@@ -37,7 +37,13 @@ enum RaiunTheme {
         ? UIColor(red: 0.514, green: 0.820, blue: 0.898, alpha: 1)
         : UIColor(red: 0, green: 0.404, blue: 0.498, alpha: 1)
     })
-  static let folder = Color(red: 1, green: 0.706, blue: 0.137)
+  static let folder = accent
+  static let mutedText = Color(
+    uiColor: UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(red: 0.678, green: 0.745, blue: 0.776, alpha: 1)
+        : UIColor(red: 0.322, green: 0.388, blue: 0.427, alpha: 1)
+    })
 }
 
 struct RaiunBrand: View {

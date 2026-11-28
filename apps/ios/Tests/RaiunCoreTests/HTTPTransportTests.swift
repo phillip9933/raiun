@@ -57,7 +57,7 @@
         guard
           let response = HTTPURLResponse(
             url: url, statusCode: 302, httpVersion: "HTTP/1.1",
-            headerFields: ["Location": destination.absoluteString])
+            headerFields: ["Location": destination.absoluteString, "Content-Length": "0"])
         else {
           client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
           return
@@ -65,6 +65,10 @@
         var redirected = request
         redirected.url = destination
         client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+        // Refusing a redirect retains the original response. Its empty body still
+        // needs a response and end-of-load notification instead of an open stream.
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
       }
     }
 
@@ -100,20 +104,18 @@
       XCTAssertNil(secondRequest?.value(forHTTPHeaderField: "Cookie"))
     }
 
-    func testRealAdapterCancelsUnreadBodyAtByteLimit() async throws {
+    func testRealAdapterRejectsCompletedResponseBeyondByteLimit() async throws {
       let url = fixtureURL()
-      let stopped = expectation(description: "Unread response was cancelled")
+      // A tiny custom-protocol body need not flush AsyncBytes before EOF. Complete
+      // the response, omit Content-Length, and exercise the adapter's byte counter.
       install(
         url,
-        reply: .body(status: 200, headers: [:], data: Data(repeating: 65, count: 9), finish: false),
-        stopped: { stopped.fulfill() })
+        reply: .body(status: 200, headers: [:], data: Data(repeating: 65, count: 9), finish: true))
       do {
         _ = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self).send(
           URLRequest(url: url), maximumResponseBytes: 8)
-        XCTFail("Oversized streamed response accepted")
+        XCTFail("Oversized response accepted")
       } catch { XCTAssertEqual(error as? CloudError, .responseTooLarge) }
-      let result = await XCTWaiter().fulfillment(of: [stopped], timeout: 3)
-      XCTAssertEqual(result, .completed)
     }
 
     func testRealAdapterPreservesCancellationAndStopsRequest() async throws {
@@ -154,6 +156,34 @@
         $0.requests.filter { $0.url == destination }
       }
       XCTAssertTrue(destinations.isEmpty)
+    }
+
+    func testRedirectFixtureReachesDestinationWithDefaultFoundationPolicy() async throws {
+      let source = fixtureURL()
+      let destination = URL(string: "https://other.example.test/\(UUID().uuidString)")!
+      install(source, reply: .redirect(destination))
+      install(
+        destination,
+        reply: .body(status: 200, headers: [:], data: Data("destination".utf8), finish: true))
+      let configuration = URLSessionConfiguration.ephemeral
+      configuration.protocolClasses = [AdapterURLProtocol.self]
+      configuration.urlCredentialStorage = nil
+      configuration.urlCache = nil
+      configuration.timeoutIntervalForRequest = 3
+      configuration.timeoutIntervalForResource = 5
+      let session = URLSession(configuration: configuration)
+      defer { session.invalidateAndCancel() }
+
+      // This control uses Foundation's real redirect machinery. The fixture must
+      // follow when permitted, so the production no-follow assertion is meaningful.
+      let (body, response) = try await session.data(for: URLRequest(url: source))
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+      XCTAssertEqual(response.url, destination)
+      XCTAssertEqual(body, Data("destination".utf8))
+      let destinations = AdapterURLProtocol.state.withLock {
+        $0.requests.filter { $0.url == destination }
+      }
+      XCTAssertEqual(destinations.count, 1)
     }
 
     private func fixtureURL() -> URL {

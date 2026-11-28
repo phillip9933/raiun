@@ -2,7 +2,7 @@
 
 ## Status and audience
 
-This document describes the current SwiftUI source and the design direction for an iOS companion to the Android OpenCloud client. The intended users and product priorities are assumed to match the current Android client until confirmed. The initial CI baseline at `c85388b` (run `46147792229`) compiled Debug app/tests and an unsigned Release Simulator app, passed 14 core tests and two of four UI tests. Its Dynamic Type audit failed as unsupported and large-text audit timed out. Captures were exported but have no visual review pass. The later local download, offline catalog and account-removal source remains uncompiled and untested. Do not treat source or fixtures as proof of a working interface.
+This document describes the current SwiftUI source and the design direction for an iOS companion to the Android OpenCloud client. The intended users and product priorities are assumed to match the current Android client until confirmed. At source `7edf9e2`, GitHub run `46149370538` compiled Debug/test and unsigned Release Simulator apps on iOS 18.5 phone and tablet. All three native account/offline recovery tests passed on each device. Core tests passed 52 of 54 cases; two URLProtocol fixtures failed. UI tests passed two of four cases on phone and one of four on tablet. These failures remain failures. Browser and settings captures were reviewed; full visual and accessibility acceptance remains open.
 
 ## Platform approach
 
@@ -10,7 +10,7 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in uses a server app password. **Offline** lists files saved for the selected account, opens the local copy with QuickLook, and allows its removal. **Transfers** shows foreground download progress and per-account history, with cancellation; restored in-progress entries become interrupted. Account removal clears that account's offline files and transfer history after cancelling active work. These latest behaviors are source-only, uncompiled and unverified. Keep native tab/stack navigation and visible account/server context.
+The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in uses a server app password. **Offline** lists files saved for the selected account, opens the local copy with QuickLook, and allows its removal. **Transfers** shows foreground download progress and per-account history, with cancellation; restored in-progress entries become interrupted. Account removal clears that account's offline files and transfer history after cancelling active work. Native recovery tests cover interrupted downloads and account-removal cleanup. Live server download and physical-device acceptance remain pending. Keep native tab/stack navigation and visible account/server context.
 
 Planned screen groups from Android source:
 
@@ -75,7 +75,7 @@ Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/clou
 
 ## Capture and review plan
 
-The first CI run exported screenshots, but they were not visually reviewed and no visual pass is claimed. Do not use Android captures as iOS evidence. Once the current source builds, capture the actual candidate with synthetic account/file data:
+Run `46149370538` exported native screenshots and hierarchies. The reviewed phone browser, dark settings and tablet browser retain native navigation and neutral surfaces. Large text wraps file names; the fixed icon column was too narrow. Search placeholder contrast was weak. The local revision uses a persistent search label, shared muted-text colors and a scaled icon column. Folder icons use the teal content accent, matching Android browser captures. These revisions require a new native capture and audit. Do not use Android captures as iOS evidence. Complete the following capture set with synthetic account/file data:
 
 1. Sign-in, account choice and server-connection settings.
 2. Personal list, file preview, empty state, error state, and search results.
@@ -85,7 +85,7 @@ The first CI run exported screenshots, but they were not visually reviewed and n
 6. Backup setup, exclusions and paused/failed state.
 7. Settings and account-color selection.
 
-Review light and dark appearance on a compact iPhone and a larger iPhone. Check default and large Dynamic Type, and perform VoiceOver and keyboard/focus passes. The initial audit reported Dynamic Type unsupported; treat that as an open design/accessibility issue. Record device/simulator, OS version, build identity, route, state and capture path with each review. Mark unrun combinations pending. Screenshots are visual evidence only; they do not prove network, TLS, credential, encryption, backup or accessibility behavior by themselves.
+Review light and dark appearance on a compact iPhone and a larger iPhone. Check default and large Dynamic Type, and perform VoiceOver and keyboard/focus passes. The current audit reports Dynamic Type unsupported at default size and a contrast failure at large size, without identifying the element. Large-text screenshots show actual scaling, but do not establish an audit pass. Both failures remain open. Record device/simulator, OS version, build identity, route, state and capture path with each review. Mark unrun combinations pending. Screenshots are visual evidence only; they do not prove network, TLS, credential, encryption, backup or accessibility behavior by themselves.
 
 ## Evidence and related sources
 
@@ -98,3 +98,11 @@ Review light and dark appearance on a compact iPhone and a larger iPhone. Check 
 - Android backup behavior: `apps/android/feature/files` and `apps/android/core/sync`.
 
 Visual references in the repository root (`docs/screenshots/android-files-list.png`, `android-files-grid.png`, `android-light.png`, and `android-dark.png`) show Android only. They help identify information hierarchy and visual tone; they are not iOS captures or a pixel-level target.
+
+## Reviewed native capture evidence
+
+Source: `7edf9e2e8a7ff6441088aac2c595df4063f2a35a`. Build: [GitHub run 46149370538](https://github.com/phillip9933/raiun/actions/runs/46149370538), Xcode 16.4, iOS 18.5. Use `--ui-testing --ui-theme light` or `dark` on the CI simulator; only synthetic accounts and files are present. The separate large-text phase sets the simulator's system content size.
+
+The artifact attachment manifests map capture names to files. Reviewed names: `light-files-synthetic`, `dark-settings-synthetic`, `light-accessibility-text-files-synthetic` on phone; `light-fixture-launch-synthetic` on tablet. Review found the contrast and icon-width issues above. Tablet diagnostics show nested tab controls with identical labels and frames. Test selection now requires a hittable exact-label control and rejects different-frame ambiguity. The browser root identifier previously replaced the search field identifier; it has been removed. Search and destination assertions remain.
+
+Android comparison uses the rendered `file_browser_DEFAULT_TABLE_0_false.png` and `settings_dark.png` in Android's `app/src/test/snapshots/rendered/`. Accessibility-tree diagrams are not visual references. Native iOS tabs, system backgrounds and large navigation titles intentionally differ from Android. Feature coverage and screen-reader acceptance are incomplete.

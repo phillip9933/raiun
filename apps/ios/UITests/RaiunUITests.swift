@@ -15,11 +15,10 @@ final class RaiunUITests: XCTestCase {
   @MainActor
   func testTabsAndSearchWithSyntheticFiles() throws {
     continueAfterFailure = false
-    let app = launchFixture(theme: "light")
+    let app = try launchFixture(theme: "light")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Autumn in Kyoto.jpg"].exists)
     capture(app, name: "light-files-synthetic")
-    try auditSynthetic(app)
 
     let search = app.textFields["files.search"]
     XCTAssertTrue(search.exists)
@@ -30,25 +29,33 @@ final class RaiunUITests: XCTestCase {
     capture(app, name: "light-search-synthetic")
     // Clear the filter before checking the separate tab destinations.
     app.buttons["Clear search"].tap()
-    app.buttons["Offline"].tap()
+    try navigationButton("Offline", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.offline"].waitForExistence(timeout: 5))
     capture(app, name: "light-offline-synthetic")
-    app.buttons["Transfers"].tap()
+    try navigationButton("Transfers", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
     capture(app, name: "light-transfers-synthetic")
-    app.buttons["Settings"].tap()
+    try navigationButton("Settings", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-settings-synthetic")
     try auditSynthetic(app)
   }
 
   @MainActor
-  func testDarkThemeCaptures() {
+  func testFileAccessibility() throws {
     continueAfterFailure = false
-    let app = launchFixture(theme: "dark")
+    let app = try launchFixture(theme: "light")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    try auditSynthetic(app)
+  }
+
+  @MainActor
+  func testDarkThemeCaptures() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "dark")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     capture(app, name: "dark-files-synthetic")
-    app.buttons["Settings"].tap()
+    try navigationButton("Settings", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "dark-settings-synthetic")
   }
@@ -56,29 +63,61 @@ final class RaiunUITests: XCTestCase {
   @MainActor
   func testAccessibilityTextRemainsNavigable() throws {
     continueAfterFailure = false
-    let app = launchFixture(theme: "light")
+    let app = try launchFixture(theme: "light")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     capture(app, name: "light-accessibility-text-files-synthetic")
     try auditSynthetic(app)
-    app.buttons["Settings"].tap()
+    try navigationButton("Settings", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-accessibility-text-settings-synthetic")
   }
 
+  private enum NavigationSelectionError: Error {
+    case unavailable, ambiguous
+  }
+
   @MainActor
-  private func launchFixture(theme: String) -> XCUIApplication {
+  private func launchFixture(theme: String) throws -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme]
     app.launch()
-    let ready = app.buttons["Files"].waitForExistence(timeout: 10)
-    capture(app, name: "\(theme)-fixture-launch-synthetic")
+    _ = try navigationButton("Files", in: app)
+    captureSyntheticState(app, name: "\(theme)-fixture-launch")
+    return app
+  }
+
+  @MainActor
+  private func navigationButton(_ label: String, in app: XCUIApplication) throws -> XCUIElement {
+    let query = app.buttons.matching(NSPredicate(format: "label == %@", label))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
+    let result = XCTWaiter.wait(for: [ready], timeout: 10)
+    let hittable = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard result == .completed, let control = hittable.last else {
+      captureSyntheticState(app, name: "navigation-\(label)-unavailable")
+      XCTFail("No hittable navigation button labelled \(label).")
+      throw NavigationSelectionError.unavailable
+    }
+    guard hittable.allSatisfy({ $0.frame == control.frame }) else {
+      captureSyntheticState(app, name: "navigation-\(label)-ambiguous")
+      XCTFail("Distinct hittable navigation controls have the same label: \(label).")
+      throw NavigationSelectionError.ambiguous
+    }
+    // iPadOS 18 exposes a wrapper and nested tab button with the same label/frame.
+    // Prefer its inner hittable element only after excluding distinct control frames.
+    return control
+  }
+
+  @MainActor
+  private func captureSyntheticState(_ app: XCUIApplication, name: String) {
+    XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    capture(app, name: "\(name)-synthetic")
     let hierarchy = XCTAttachment(string: app.debugDescription)
-    hierarchy.name = "\(theme)-fixture-hierarchy-synthetic"
+    hierarchy.name = "\(name)-hierarchy-synthetic"
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
-    XCTAssertTrue(ready)
-    XCTAssertTrue(app.buttons["Files"].isHittable)
-    return app
   }
 
   @MainActor
@@ -100,6 +139,7 @@ final class RaiunUITests: XCTestCase {
       attachment.name = "synthetic-accessibility-issue"
       attachment.lifetime = .keepAlways
       self.add(attachment)
+      self.captureSyntheticState(app, name: "accessibility-issue")
       // False leaves every detected issue as a test failure.
       return false
     }

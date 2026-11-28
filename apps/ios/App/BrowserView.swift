@@ -22,9 +22,16 @@ struct BrowserView: View {
   var body: some View {
     VStack(spacing: 0) {
       if store.selectedSpace != nil {
+        Text("Search this folder")
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal).padding(.bottom, 4)
         HStack {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-          TextField("Search this folder", text: $search)
+          Image(systemName: "magnifyingglass")
+            .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
+          TextField("Search this folder", text: $search,
+                    prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText))
+            .font(.body)
             .accessibilityIdentifier("files.search")
             .textInputAutocapitalization(.never).autocorrectionDisabled()
           if !search.isEmpty {
@@ -37,14 +44,14 @@ struct BrowserView: View {
           }
         }
         .padding(12).frame(minHeight: 48).background(
-          .quaternary, in: RoundedRectangle(cornerRadius: 12)
+          Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
         )
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
         .padding(.horizontal).padding(.bottom, 8)
       }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       content
     }
-    .accessibilityIdentifier("screen.files")
     .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
@@ -214,18 +221,20 @@ struct BrowserView: View {
 
 struct FileRow: View {
   let item: CloudItem
+  @ScaledMetric(relativeTo: .title2) private var iconWidth = 34
   var body: some View {
     HStack(spacing: 14) {
       Image(systemName: item.isFolder ? "folder.fill" : symbol)
         .font(.title2).foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
-        .frame(width: 34).accessibilityHidden(true)
+        .frame(width: iconWidth).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
-        Text(item.name).foregroundStyle(.primary)
-        Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(.secondary)
+        Text(item.name).font(.body).foregroundStyle(.primary)
+        Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(RaiunTheme.mutedText)
       }
       Spacer(minLength: 4)
       if item.isFolder {
-        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        Image(systemName: "chevron.right").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .accessibilityHidden(true)
       }
     }.padding(.vertical, 6)
   }
