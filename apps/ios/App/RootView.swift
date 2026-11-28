@@ -21,23 +21,23 @@ struct RootView: View {
       } else if store.accounts.isEmpty {
         LoginView()
       } else {
-        TabView {
-          NavigationStack { BrowserView() }
-            .tabItem { Label("Files", systemImage: "folder") }
-          NavigationStack { OfflineView() }
-            .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
-          NavigationStack { TransfersView() }
-            .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
-          NavigationStack { SettingsView() }
-            .tabItem { Label("Settings", systemImage: "gearshape") }
+        AppNavigation {
+          BrowserView()
+        } offline: {
+          OfflineView()
+        } transfers: {
+          TransfersView()
+        } settings: {
+          SettingsView()
         }
       }
     }
     .safeAreaInset(edge: .bottom) {
       if pickerCopies.failedCount > 0 {
         Button("Retry temporary file cleanup") {
-          do { try pickerCopies.retryFailed() }
-          catch { library.message = UploadPickerError.cleanup.localizedDescription }
+          do { try pickerCopies.retryFailed() } catch {
+            library.message = UploadPickerError.cleanup.localizedDescription
+          }
         }
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("app.retry-picker-cleanup")

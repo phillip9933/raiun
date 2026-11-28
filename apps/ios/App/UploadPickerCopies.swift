@@ -37,7 +37,8 @@ final class UploadPickerCopies: ObservableObject {
   private let temporary: URL
   private var failed: [UUID: UploadPickerCopy] = [:]
   private var receipts: URL {
-    container.appendingPathComponent("Library/Application Support/Raiun/PickerCopies", isDirectory: true)
+    container.appendingPathComponent(
+      "Library/Application Support/Raiun/PickerCopies", isDirectory: true)
   }
 
   fileprivate struct Fingerprint: Codable, Equatable {
@@ -63,9 +64,9 @@ final class UploadPickerCopies: ObservableObject {
     }
 
     func sameContentIdentity(as other: Self) -> Bool {
-      device == other.device && inode == other.inode && size == other.size &&
-        birth == other.birth && birthNanos == other.birthNanos &&
-        modified == other.modified && modifiedNanos == other.modifiedNanos
+      device == other.device && inode == other.inode && size == other.size && birth == other.birth
+        && birthNanos == other.birthNanos && modified == other.modified
+        && modifiedNanos == other.modifiedNanos
     }
   }
 
@@ -81,7 +82,8 @@ final class UploadPickerCopies: ObservableObject {
   }
 
   private init() {
-    container = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    container =
+      URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
       .resolvingSymlinksInPath().standardizedFileURL
     temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
   }
@@ -104,7 +106,8 @@ final class UploadPickerCopies: ObservableObject {
       parent, canonical.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard descriptor >= 0 else { throw UploadPickerError.unsupportedCopy }
     defer { Darwin.close(descriptor) }
-    let before = try fingerprint(descriptor: descriptor, parent: parent, name: canonical.lastPathComponent)
+    let before = try fingerprint(
+      descriptor: descriptor, parent: parent, name: canonical.lastPathComponent)
     let id = UUID()
     func identifiedCopy(_ fingerprint: Fingerprint, phase: Record.Phase) -> UploadPickerCopy {
       let record = Record(
@@ -129,7 +132,8 @@ final class UploadPickerCopies: ObservableObject {
         protectionFailed = true
       }
       guard Darwin.fsync(descriptor) == 0 else { throw UploadPickerError.storage }
-      let after = try fingerprint(descriptor: descriptor, parent: parent, name: canonical.lastPathComponent)
+      let after = try fingerprint(
+        descriptor: descriptor, parent: parent, name: canonical.lastPathComponent)
       guard before.sameContentIdentity(as: after)
       else { throw UploadPickerError.changedCopy }
       copy = identifiedCopy(after, phase: .ready)
@@ -160,7 +164,8 @@ final class UploadPickerCopies: ObservableObject {
         var info = stat()
         if Darwin.fstatat(parent, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 {
           let current = Fingerprint(info)
-          let matches = copy.record.phase == .securing
+          let matches =
+            copy.record.phase == .securing
             ? copy.record.fingerprint.sameContentIdentity(as: current)
             : copy.record.fingerprint == current
           guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, matches
@@ -237,7 +242,8 @@ final class UploadPickerCopies: ObservableObject {
       guard record.version == 2, record.id == copyID, record.accountID == id else {
         throw UploadPickerError.cleanup
       }
-      let copy = UploadPickerCopy(id: record.id, accountID: id, url: try sourceURL(record), record: record)
+      let copy = UploadPickerCopy(
+        id: record.id, accountID: id, url: try sourceURL(record), record: record)
       try release(copy)
     }
     if names.count > 128 { throw UploadPickerError.cleanup }
@@ -265,7 +271,8 @@ final class UploadPickerCopies: ObservableObject {
   }
 
   private func privateCopyURL(_ url: URL) throws -> URL {
-    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil, url.password == nil,
+    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil,
+      url.password == nil,
       url.host == nil || url.host == "" || url.host == "localhost",
       !url.path.utf8.contains(0), !url.hasDirectoryPath, !url.lastPathComponent.isEmpty
     else { throw UploadPickerError.unsupportedCopy }
@@ -295,7 +302,8 @@ final class UploadPickerCopies: ObservableObject {
   }
 
   private func fingerprint(descriptor: Int32, parent: Int32, name: String) throws -> Fingerprint {
-    var opened = stat(), named = stat()
+    var opened = stat()
+    var named = stat()
     guard Darwin.fstat(descriptor, &opened) == 0,
       Darwin.fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
       opened.st_mode & S_IFMT == S_IFREG, named.st_mode & S_IFMT == S_IFREG,
@@ -329,7 +337,8 @@ final class UploadPickerCopies: ObservableObject {
     let file = Darwin.openat(descriptor, url.lastPathComponent, O_RDONLY | O_NOFOLLOW)
     guard file >= 0 else { throw UploadPickerError.storage }
     defer { Darwin.close(file) }
-    guard Darwin.fchmod(file, 0o600) == 0, Darwin.fsync(file) == 0, Darwin.fsync(descriptor) == 0 else {
+    guard Darwin.fchmod(file, 0o600) == 0, Darwin.fsync(file) == 0, Darwin.fsync(descriptor) == 0
+    else {
       throw UploadPickerError.storage
     }
   }
@@ -346,7 +355,9 @@ final class UploadPickerCopies: ObservableObject {
 
   /// Walk only beneath the canonical app container, refusing every symlink component.
   private func directory(_ url: URL, create: Bool) throws -> Int32 {
-    guard inside(url, container) || url == container else { throw UploadPickerError.unsupportedCopy }
+    guard inside(url, container) || url == container else {
+      throw UploadPickerError.unsupportedCopy
+    }
     var descriptor = Darwin.open(container.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard descriptor >= 0 else { throw UploadPickerError.storage }
     do {

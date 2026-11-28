@@ -97,7 +97,7 @@ enum DavMultistatus {
 
   static func parse(
     _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
-    children: Bool, expectedID: String? = nil
+    children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
@@ -138,6 +138,7 @@ enum DavMultistatus {
         paths.insert(parts.joined(separator: "/")).inserted
       else { throw CloudError.invalidResponse }
       let properties = try successfulProperties(response)
+      if requireOrdinaryMetadata { try requireMarkerEvidence(response) }
       let resourceType = try required(properties, "resourcetype")
       let collections = resourceType.direct("collection")
       guard collections.count <= 1 else { throw CloudError.invalidResponse }
@@ -148,7 +149,7 @@ enum DavMultistatus {
       guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
       let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
       let encrypted =
-        optional(properties, "getcontenttype") == "application/vnd.opencloud.vault"
+        optional(properties, "getcontenttype")?.caseInsensitiveCompare("application/vnd.opencloud.vault") == .orderedSame
         || !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
@@ -159,6 +160,7 @@ enum DavMultistatus {
         foundSelf = true
         guard !encrypted else { throw CloudError.vaultUnsupported }
       } else if encrypted {
+        if requireOrdinaryMetadata { throw OrdinaryPlacementError.encryptedTree }
         continue
       }
       try policy.resource(url, in: root)
@@ -177,6 +179,27 @@ enum DavMultistatus {
     }
     guard foundSelf else { throw CloudError.invalidResponse }
     return result
+  }
+
+  /// An absent marker must be explicitly reported as absent, not lost to an omitted
+  /// or failed property response. Ordinary browsing retains its existing filtering policy.
+  private static func requireMarkerEvidence(_ response: XMLNode) throws {
+    for (name, namespace) in [("getcontenttype", "DAV:"), ("integrity-id", "ocrclone")] {
+      var codes: [Int] = []
+      for stat in response.direct("propstat") {
+        for property in try stat.only("prop").direct(name, namespace) {
+          guard property.children.isEmpty else { throw OrdinaryPlacementError.unverifiedMetadata }
+          let code = try statusCode(stat.only("status").text)
+          guard code != 404 || property.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw OrdinaryPlacementError.unverifiedMetadata
+          }
+          codes.append(code)
+        }
+      }
+      guard codes.count == 1, codes[0] == 200 || codes[0] == 404 else {
+        throw OrdinaryPlacementError.unverifiedMetadata
+      }
+    }
   }
 
   private static func successfulProperties(_ response: XMLNode) throws -> [String: XMLNode] {

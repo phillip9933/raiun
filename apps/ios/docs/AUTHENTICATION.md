@@ -2,11 +2,11 @@
 
 ## Current source
 
-The app source now offers browser sign-in and an app-password alternative. Discovery and callback policies have 64 passing core tests in the first completed Xcode 16.4 job at `39748773`. The native coordinator failed compilation due to an imported method label; the current SDK also required Sendable completion closures. Those source corrections and the new login/session integration require a new native build. No live sign-in acceptance is claimed.
+The app offers browser sign-in and an app-password alternative. At `c3eb012`, all 91 core tests passed per GitHub runner, including discovery/callback checks. All twelve hosted OAuth session tests passed on iOS 18.5 phone/tablet and iOS 26.5 phone, and native Debug/test plus unsigned Release Simulator compilation passed. The overall jobs failed other gates; see [parity status](PARITY.md). No live sign-in acceptance is claimed.
 
 AppAuth 3.0.0 supplies S256 PKCE, browser authorization and refresh. A saved session includes an exact account/server/issuer/client/endpoint binding in its device-only Keychain archive. Account metadata contains no token. Before using the saved state, the app replaces its stored archive with an invalid marker. It replaces that marker with the new archive before returning a token. A crash, cancellation before commit or failed save can therefore require sign-in again; it cannot silently restore pre-refresh tokens. Account removal invalidates memory state before deleting Keychain data. Late refresh callbacks cannot restore the removed account. AppAuth does not expose cancellation of an in-flight token request.
 
-The native session tests cover exact binding, cached tokens, rotation storage, failure and cancellation. Their current result is pending. No client has been registered, no live credentials have been used, and no production signing is configured.
+The native session tests cover exact binding, cached tokens, rotation storage, failure and cancellation. All twelve passed at the source above; physical Keychain and live provider acceptance remain pending. No client has been registered, no live credentials have been used, and no production signing is configured.
 
 ## Discovery and account-origin policy
 

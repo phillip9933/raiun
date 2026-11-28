@@ -128,33 +128,35 @@ final class FileLibrary: ObservableObject {
         transfers.removeAll { $0.id == entry.id }
         throw error
       }
-      tasks[entry.id] = ActiveTransfer(accountID: account.id, task: Task {
-        defer { tasks[entry.id] = nil }
-        do {
-          _ = try await FileDownloader().download(
-            request: request, expectedETag: etag,
-            expectedLength: length, destination: staging
-          ) { [weak self] received, _ in
-            await self?.updateProgress(id: entry.id, received: received)
-          }
-          try Task.checkCancellation()
-          guard admittedAccounts.contains(account.id) else { throw CancellationError() }
-          _ = try catalog.commit(record, downloadedFile: staging)
-          finish(id: entry.id, status: .completed)
-          if activeAccountID == account.id { selectAccount(account.id) }
-        } catch {
-          // Only this transfer owns this staging destination.
-          if FileManager.default.fileExists(atPath: staging.path) {
-            do { try FileManager.default.removeItem(at: staging) } catch {
-              message =
-                "A temporary download could not be removed. Unlock your device and retry account recovery."
+      tasks[entry.id] = ActiveTransfer(
+        accountID: account.id,
+        task: Task {
+          defer { tasks[entry.id] = nil }
+          do {
+            _ = try await FileDownloader().download(
+              request: request, expectedETag: etag,
+              expectedLength: length, destination: staging
+            ) { [weak self] received, _ in
+              await self?.updateProgress(id: entry.id, received: received)
             }
+            try Task.checkCancellation()
+            guard admittedAccounts.contains(account.id) else { throw CancellationError() }
+            _ = try catalog.commit(record, downloadedFile: staging)
+            finish(id: entry.id, status: .completed)
+            if activeAccountID == account.id { selectAccount(account.id) }
+          } catch {
+            // Only this transfer owns this staging destination.
+            if FileManager.default.fileExists(atPath: staging.path) {
+              do { try FileManager.default.removeItem(at: staging) } catch {
+                message =
+                  "A temporary download could not be removed. Unlock your device and retry account recovery."
+              }
+            }
+            finish(
+              id: entry.id,
+              status: Task.isCancelled || error is CancellationError ? .cancelled : .failed)
           }
-          finish(
-            id: entry.id,
-            status: Task.isCancelled || error is CancellationError ? .cancelled : .failed)
-        }
-      })
+        })
     } catch {
       message = "The download could not be started. Check available storage and unlock your device."
     }
@@ -170,22 +172,32 @@ final class FileLibrary: ObservableObject {
   ) -> String? {
     guard admittedAccounts.contains(account.id) else { return nil }
     do {
-      let client = OpenCloudClient(account: CloudAccount(id: account.id, server: account.server,
-        displayName: account.displayName))
-      let checked = try client.childURL(name: name, parent: destination.deletingLastPathComponent(), in: space)
-      guard checked.absoluteString == destination.absoluteString else { throw CloudError.invalidEndpoint }
-      guard !transfers.contains(where: {
-        $0.accountID == account.id && $0.transferDirection == .upload
-          && $0.item.url == destination && $0.status.isActive
-      }) else {
+      let client = OpenCloudClient(
+        account: CloudAccount(
+          id: account.id, server: account.server,
+          displayName: account.displayName))
+      let checked = try client.childURL(
+        name: name, parent: destination.deletingLastPathComponent(), in: space)
+      guard checked.absoluteString == destination.absoluteString else {
+        throw CloudError.invalidEndpoint
+      }
+      guard
+        !transfers.contains(where: {
+          $0.accountID == account.id && $0.transferDirection == .upload
+            && $0.item.url == destination && $0.status.isActive
+        })
+      else {
         message = "This destination already has an upload in progress."
         return nil
       }
-      let staging = try UploadStaging(root: root().appendingPathComponent("Uploads", isDirectory: true))
+      let staging = try UploadStaging(
+        root: root().appendingPathComponent("Uploads", isDirectory: true))
       let id = UUID().uuidString
-      let item = CloudItem(id: id, name: name, url: destination, isFolder: false,
+      let item = CloudItem(
+        id: id, name: name, url: destination, isFolder: false,
         size: nil, modifiedAt: nil, etag: nil)
-      let entry = TransferEntry(id: id, accountID: account.id, item: item, space: space,
+      let entry = TransferEntry(
+        id: id, accountID: account.id, item: item, space: space,
         startedAt: Date(), status: .preparing, received: 0, direction: .upload)
       transfers.insert(entry, at: 0)
       do { try persistTransfers() } catch {
@@ -193,14 +205,21 @@ final class FileLibrary: ObservableObject {
         throw error
       }
       // The main actor cannot run this task until registration completes; no await precedes it.
-      tasks[id] = ActiveTransfer(accountID: account.id, task: Task {
-        defer { tasks[id] = nil; refreshLocalRecoveryAccounts() }
-        await runUpload(source: source, entry: entry, client: client, staging: staging,
-          credential: credential, sourceFinished: sourceFinished)
-      })
+      tasks[id] = ActiveTransfer(
+        accountID: account.id,
+        task: Task {
+          defer {
+            tasks[id] = nil
+            refreshLocalRecoveryAccounts()
+          }
+          await runUpload(
+            source: source, entry: entry, client: client, staging: staging,
+            credential: credential, sourceFinished: sourceFinished)
+        })
       return id
     } catch {
-      message = "The upload could not be queued. Check the destination, available storage and device lock."
+      message =
+        "The upload could not be queued. Check the destination, available storage and device lock."
       return nil
     }
   }
@@ -219,26 +238,36 @@ final class FileLibrary: ObservableObject {
     func releaseSource() {
       guard !sourceReleased else { return }
       sourceReleased = true
-      if scopedAccess { source.stopAccessingSecurityScopedResource(); scopedAccess = false }
+      if scopedAccess {
+        source.stopAccessingSecurityScopedResource()
+        scopedAccess = false
+      }
       do { try sourceFinished() } catch { sourceCleanupFailed = true }
     }
     do {
       try requireAdmission(entry.accountID)
       // Private picker copies need no grant; a false return does not mean access was denied.
       scopedAccess = source.startAccessingSecurityScopedResource()
-      let file = try await staging.importFile(from: source, accountID: entry.accountID, maximumBytes: .max) {
+      let file = try await staging.importFile(
+        from: source, accountID: entry.accountID, maximumBytes: .max
+      ) {
         [weak self] copied, total in
-        await self?.preparationProgress(id: entry.id, accountID: entry.accountID, copied: copied, total: total)
+        await self?.preparationProgress(
+          id: entry.id, accountID: entry.accountID, copied: copied, total: total)
       }
       prepared = file
       releaseSource()
       try requireAdmission(entry.accountID)
-      preparationProgress(id: entry.id, accountID: entry.accountID, copied: file.length, total: file.length)
+      preparationProgress(
+        id: entry.id, accountID: entry.accountID, copied: file.length, total: file.length)
       let authorization = try await credential()
       try requireAdmission(entry.accountID)
-      let request = try client.uploadRequest(to: entry.item.url, in: entry.space, length: file.length,
+      let request = try client.uploadRequest(
+        to: entry.item.url, in: entry.space, length: file.length,
         contentType: "application/octet-stream", condition: .createOnly, credential: authorization)
-      guard let index = transfers.firstIndex(where: { $0.id == entry.id }) else { throw CancellationError() }
+      guard let index = transfers.firstIndex(where: { $0.id == entry.id }) else {
+        throw CancellationError()
+      }
       transfers[index].status = .uploading
       try persistTransfers()
       submitted = true
@@ -250,9 +279,11 @@ final class FileLibrary: ObservableObject {
       if status != .completed {
         status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
         if submitted {
-          message = "The upload stopped. The server may have saved the file. Check the destination before trying again."
+          message =
+            "The upload stopped. The server may have saved the file. Check the destination before trying again."
         } else if status == .failed {
-          message = "The upload could not be prepared. Check available storage, your sign-in and the destination."
+          message =
+            "The upload could not be prepared. Check available storage, your sign-in and the destination."
         }
       }
     }
@@ -273,8 +304,11 @@ final class FileLibrary: ObservableObject {
       if cleanupFailed { issues.append("The private upload copy could not be removed.") }
       if sourceCleanupFailed { issues.append("The imported source copy could not be released.") }
       if !historySaved { issues.append("Transfer history could not be saved.") }
-      message = (status == .completed ? "Upload complete. " : "Upload stopped; check the destination before trying again. ")
-        + issues.joined(separator: " ") + " Unlock your device, then choose Retry local cleanup in Transfers."
+      message =
+        (status == .completed
+          ? "Upload complete. " : "Upload stopped; check the destination before trying again. ")
+        + issues.joined(separator: " ")
+        + " Unlock your device, then choose Retry local cleanup in Transfers."
     }
   }
 
@@ -284,11 +318,13 @@ final class FileLibrary: ObservableObject {
   func retryLocalCleanup(
     accountID: String, sourceCleanup: @MainActor () throws -> Void = {}
   ) -> Bool {
-    guard admittedAccounts.contains(accountID), pendingLocalRecoveryAccounts.contains(accountID) else { return false }
+    guard admittedAccounts.contains(accountID), pendingLocalRecoveryAccounts.contains(accountID)
+    else { return false }
     var failed = false
     if let copies = failedUploadCopies[accountID], !copies.isEmpty {
       do {
-        let staging = try UploadStaging(root: root().appendingPathComponent("Uploads", isDirectory: true))
+        let staging = try UploadStaging(
+          root: root().appendingPathComponent("Uploads", isDirectory: true))
         for (transferID, file) in copies where tasks[transferID] == nil {
           do {
             try staging.discard(file)
@@ -311,7 +347,8 @@ final class FileLibrary: ObservableObject {
     }
     refreshLocalRecoveryAccounts()
     if failed || pendingLocalRecoveryAccounts.contains(accountID) {
-      message = "Local cleanup could not finish. Unlock your device and choose Retry local cleanup again."
+      message =
+        "Local cleanup could not finish. Unlock your device and choose Retry local cleanup again."
       return false
     }
     message = "Local cleanup finished."
@@ -332,8 +369,10 @@ final class FileLibrary: ObservableObject {
   }
 
   private func preparationProgress(id: String, accountID: String, copied: Int64, total: Int64) {
-    guard admittedAccounts.contains(accountID), let index = transfers.firstIndex(where: { $0.id == id }),
-      transfers[index].status == .preparing else { return }
+    guard admittedAccounts.contains(accountID),
+      let index = transfers.firstIndex(where: { $0.id == id }),
+      transfers[index].status == .preparing
+    else { return }
     transfers[index].received = copied
     transfers[index].totalBytes = total
   }
@@ -381,12 +420,17 @@ final class FileLibrary: ObservableObject {
   }
 
   @discardableResult
-  private func finish(id: String, status: TransferEntry.Status, reportFailure: Bool = true) -> Bool {
+  private func finish(id: String, status: TransferEntry.Status, reportFailure: Bool = true) -> Bool
+  {
     guard let index = transfers.firstIndex(where: { $0.id == id }) else { return true }
     transfers[index].status = status
-    do { try persistTransfers(); return true } catch {
+    do {
+      try persistTransfers()
+      return true
+    } catch {
       if reportFailure {
-        message = "Transfer history could not be saved. Check available storage and unlock your device."
+        message =
+          "Transfer history could not be saved. Check available storage and unlock your device."
       }
       return false
     }

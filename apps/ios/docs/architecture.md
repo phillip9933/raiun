@@ -2,7 +2,7 @@
 
 ## Status
 
-At source `7edf9e2`, GitHub run `46149370538` compiled Debug/test and unsigned Release Simulator apps on phone and tablet. All three native recovery tests passed per device. Core tests passed 52 of 54 cases per job; two transport fixtures failed. UI tests passed two of four cases on phone and one of four on tablet. Browser and settings captures were reviewed; accessibility failures remain open. Later source revisions require a new CI run. No live-server or physical-device acceptance is claimed.
+The current native baseline is recorded in [feature parity](PARITY.md). At `c3eb012`, all 91 core tests passed per runner and Debug/test plus unsigned Release Simulator compilation passed. Hosted tests passed 17/18; the failing protection assertion was corrected to read Foundation's documented string value. Product/reference accessibility, formatting and the Debug binary inspector also had failures. At `15684ec`, run `46201545184` passed all 91 core and 40/42 hosted testcases, including all 10 upload queue/recovery cases; two protection cases fail because Simulator does not return protection attributes. Unsigned device-SDK compilation and bundle inspections passed. Picker cancellation and accessibility failures remain recorded in parity status. No live-server or physical-device acceptance is claimed.
 
 **Documentation review gap:** These English documents have not had a complete ASD-STE100 Issue 9 terminology review.
 
@@ -10,9 +10,9 @@ At source `7edf9e2`, GitHub run `46149370538` compiled Debug/test and unsigned R
 
 | Component | Location | Current role |
 | --- | --- | --- |
-| SwiftUI host and screens | `App/` | Lifecycle, app-password sign-in, account/Space browser and four-tab shell. |
+| SwiftUI host and screens | `App/` | Lifecycle, browser/app-password sign-in, account/Space browser and four-tab shell. |
 | Account state and credentials | `App/AppStore.swift`, `App/AccountStorage.swift`, `App/FileLibraryDisk.swift` | Account routing, recovery/removal journal integration, protected metadata and Keychain password access. |
-| File library | `App/FileLibrary.swift`, `App/LibraryViews.swift` | Foreground downloads, per-account progress/history, offline inventory, local QuickLook and removal. |
+| File library | `App/FileLibrary.swift`, `App/LibraryViews.swift` | Foreground downloads/uploads, per-account progress/history, offline inventory, local QuickLook and cleanup recovery. |
 | Shared native contracts | `Sources/RaiunCore/` | Swift OpenCloud Graph/WebDAV contracts, endpoint policy, bounded transport, download staging, catalog and removal journal. |
 | Package, hosted and UI tests | `Tests/RaiunCoreTests/`, `AppTests/`, `UITests/` | Protocol, storage, download and native lifecycle checks; see status above. |
 | Browser authorization | `App/OAuthCoordinator.swift`, `Sources/RaiunCore/OAuthCallbackPolicy.swift` | Pinned AppAuth coordinator and callback policy. Browser login, bound Keychain state and refresh integration; native acceptance pending. |
@@ -21,19 +21,19 @@ At source `7edf9e2`, GitHub run `46149370538` compiled Debug/test and unsigned R
 
 ## Account origin and storage boundaries
 
-1. `LoginView` accepts an HTTPS server URL, username and app password. `AppStore` discovers Spaces before storing the account. OIDC discovery is tested. Browser login, callback validation and saved-session refresh are now connected in source; their native integration tests are pending; see [authentication](AUTHENTICATION.md) for the proposed integration and registration boundary.
+1. `LoginView` accepts an HTTPS server URL, username and app password. `AppStore` discovers Spaces before storing the account. OIDC discovery is tested. Browser login, callback validation and saved-session refresh are connected; twelve synthetic native session tests pass per runner, with live identity-provider and Keychain acceptance pending; see [authentication](AUTHENTICATION.md) for the proposed integration and registration boundary.
 2. Account metadata is written to an atomically replaced, complete-file-protected Application Support file. The directory is excluded from device backup. The app password or bound OAuth archive is stored separately in Keychain with `WhenUnlockedThisDeviceOnly` and synchronization disabled. Do not log credentials or response bodies.
 3. An account-bound `OpenCloudClient` uses that account's server origin and Basic or refreshed Bearer authorization. `URLSessionTransport` uses an ephemeral session without cookies, URL credentials, disk cache or redirects; response bodies are bounded and network errors are generic. HTTPS certificate validation remains enabled. No custom TLS trust bypass or mTLS client-certificate flow is implemented.
 4. `EndpointPolicy` checks HTTPS and exact server origin, constrains Graph pagination to the expected API path, and constrains DAV resources to a discovered Space root. Download URLs also remain on the source origin and path. The server remains the authorization authority.
-5. Mutations refresh item identity/version before delete or move, use strong ETags, and prohibit MOVE overwrite. Upload request builders are not an uploader. The current download path is foreground-only and admits ordinary, non-vault files.
+5. Mutations refresh item identity/version before delete or move, use strong ETags, and prohibit MOVE overwrite. Foreground download and upload admit ordinary, non-vault files. Upload uses a private immutable staged file, create-only HEAD preflight and conditional PUT, refuses redirects, bounds response bytes and does not automatically retry.
 
 ## Offline files and removal
 
 `FileDownloader` accepts a refreshed strong ETag and expected size, sends `If-Match` with identity encoding, rejects redirects and unexpected response metadata, streams into an exclusive private staging file, checks the final byte count, then atomically publishes without replacing an existing destination. On iOS, the staged file receives complete file protection. Cancellation and failure remove the transfer's staging file when possible.
 
-`OfflineCatalog` keeps account-scoped metadata and opaque local filenames under protected, backup-excluded Application Support storage. It rejects folders, encrypted boundaries, malformed records and invalid local files. A catalog entry appears only after the download commits. Offline removal deletes the local copy; it does not change the server file. `QuickLook` opens the saved local copy. There is no background transfer session, upload, conflict UI, external Files provider or server-side offline operation.
+`OfflineCatalog` keeps account-scoped metadata and opaque local filenames under protected, backup-excluded Application Support storage. It rejects folders, encrypted boundaries, malformed records and invalid local files. A catalog entry appears only after the download commits. Offline removal deletes the local copy; it does not change the server file. `QuickLook` opens the saved local copy. There is no background transfer session, conflict UI, external Files provider or server-side offline operation.
 
-Transfer history stores account/resource metadata and status, not credentials. A restored `downloading` entry becomes `interrupted`; it is not resumed automatically. Account removal blocks new account work, cancels and awaits active transfers, persists a durable tombstone before credential deletion, and removes that account's offline files and history. Pending removals are replayed before account access; failed recovery blocks access until retried. Core storage and hosted recovery cases passed at the source identified above. Physical Keychain, protected-data and live transfer acceptance remain pending.
+Transfer history stores account/resource metadata and status, not credentials. A restored active download, preparation or upload becomes `interrupted`; it is not resumed automatically. Account removal blocks new account work, cancels and awaits active transfers, persists a durable tombstone before credential deletion, and removes that account's offline files, staged uploads, recorded picker copies and history. Pending removals are replayed before account access; failed recovery blocks access until retried. Core storage and hosted recovery cases passed at the source identified above. Physical Keychain, protected-data and live transfer acceptance remain pending.
 
 ## Native contracts and staged acceptance
 
@@ -55,3 +55,19 @@ Simulator/package evidence does not establish live OIDC, Keychain, TLS client ce
 `LoginView` obtains its browser presentation controller from its own window. The app accepts the registered callback only through the active coordinator's raw callback policy. Account removal cancels sign-in and invalidates the session before deleting app-password and OAuth credentials. The removal journal still controls local-file and history cleanup. AppAuth token HTTP requests have no cancellation handle; late results cannot restore a removed session.
 
 The native tests use synthetic auth state, including a real AppAuth cached-token path. Injected refresh callbacks exist only in Debug tests. Keychain protection on locked hardware, real identity-provider returns and server token rotation remain unverified.
+
+## Picker copies and upload recovery
+
+`UIDocumentPickerViewController` requests one copy. `UploadPickerCopies` admits only regular, singly linked files under this app's private temporary or Inbox directories. A protected account-scoped receipt stores a container-relative path and file identity. The securing phase permits the copy's own protection-related ctime change; after source metadata is synced, the ready phase stores the complete fingerprint. Cleanup refuses changed/replaced files and links. This ordering was reviewed, but power-loss behavior has not been reproduced on hardware.
+
+The confirmation captures account, Space and folder context. Admission checks that context before starting; the queued task stages the file, closes its source grant, releases the picker copy, obtains current credentials, and then uploads. Removal cancels and awaits the whole preparation/upload task before its journal removes local files. Startup cleans abandoned receipts before restoring accounts. Failed completed-transfer cleanup retains the owned leaf and offers an explicit retry without touching active transfers. A server success remains successful if later local cleanup/history persistence fails. Cancellation cannot undo a server operation already accepted.
+
+Preparation reports real copied bytes. The network stage uses an indeterminate indicator because this first adapter does not report sent-byte progress. Sources and credentials are not saved for automatic replay. The source now has hosted recovery and picker boundary tests; its picker cancellation test passed on iOS 26.5 and failed on iOS 18.5; positive provider delivery and server upload still require acceptance.
+
+## Ordinary copy and move
+
+The relocation sheet captures the source account, Space, folder, item and navigation generation. Destination browsing has independent state, uses only discovered Spaces for that account, and rechecks admission after credential acquisition and each request. Cancelling, switching accounts or removing an account invalidates the captured target. Late messages and refreshed items are published only into the same admitted context. The user reviews destination/name and confirms before mutation.
+
+Core placement validates source identity/type/strong ETag and the destination folder, then sends COPY or MOVE with `If-Match`, `Overwrite: F` and `Depth: infinity`. Folder placement, including folder rename, scans ordinary descendants first, bounded to 10,000 entries, 128 folders and 32 levels. Strict metadata inspection requires each encryption-related marker to be explicitly present or absent; unknown, failed or encrypted descendants stop the operation. Ordinary browsing retains its original filtering behavior.
+
+The preflight does not atomically attest the entire subtree. Server conditional enforcement and concurrent server edits still matter; there is no automatic retry, overwrite fallback or rollback claim. After an interrupted operation, the user must check both locations. Synthetic protocol and native-source tests are added but await GitHub execution.

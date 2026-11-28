@@ -9,6 +9,7 @@ struct BrowserView: View {
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
+  @State private var relocation: RelocationTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -92,15 +93,18 @@ struct BrowserView: View {
             Button("New folder", systemImage: "folder.badge.plus") { newFolder = true }
               .disabled(store.isUITest)
             Button("Upload file", systemImage: "arrow.up.doc") {
-              guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
+              guard let account = store.selectedAccount, let space = store.selectedSpace else {
+                return
+              }
               uploadDestination = UploadDestination(
                 account: account, space: space, folder: store.folder)
             }
           } label: {
             Label("Add", systemImage: "plus")
           }
-          .disabled((store.isUITest && !UploadPickerUITestMode.enabled) ||
-            store.loading || store.recoveryRequired)
+          .disabled(
+            (store.isUITest && !UploadPickerUITestMode.enabled) || store.loading
+              || store.recoveryRequired)
         }
       }
     }
@@ -117,6 +121,7 @@ struct BrowserView: View {
       RenameItemView(target: target) { search = "" }
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+    .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
       Button("Cancel", role: .cancel) { folderName = "" }
@@ -204,6 +209,7 @@ struct BrowserView: View {
         .accessibilityIdentifier("files.item.\(item.id)")
         .contextMenu { itemActions(item) }
       }.listStyle(.plain)
+        .accessibilityIdentifier("files.list")
     }
   }
 
@@ -219,6 +225,14 @@ struct BrowserView: View {
         item: item, account: account, space: space, folder: store.folder)
     } label: {
       Label("Rename", systemImage: "pencil")
+    }
+    .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
+    Button("Copy", systemImage: "doc.on.doc") {
+      relocation = store.relocationTarget(item: item, operation: .copy)
+    }
+    .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
+    Button("Move", systemImage: "folder") {
+      relocation = store.relocationTarget(item: item, operation: .move)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
     if !store.isUITest {

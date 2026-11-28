@@ -441,7 +441,23 @@ final class AppStore: ObservableObject {
     }
   }
 
-  private func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value)
+  var relocationGeneration: UUID { generation }
+
+  func beginRelocation(generation expected: UUID) throws {
+    try Task.checkCancellation()
+    guard generation == expected, !loading else { throw CancellationError() }
+    loading = true
+  }
+
+  func endRelocation(generation expected: UUID) {
+    if generation == expected { loading = false }
+  }
+
+  func publishRelocationItems(_ result: [CloudItem], generation expected: UUID) {
+    if generation == expected { items = result }
+  }
+
+  func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value)
     async throws -> Value
   {
     let id = UUID()

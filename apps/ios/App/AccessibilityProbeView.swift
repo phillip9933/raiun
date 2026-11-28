@@ -56,15 +56,14 @@
       case .navigation:
         NavigationStack { content.navigationTitle("Reference") }
       case .tabs:
-        TabView {
-          NavigationStack { content.navigationTitle("Reference") }
-            .tabItem { Label("Files", systemImage: "folder") }
+        AppNavigation {
+          content.navigationTitle("Reference")
+        } offline: {
           Text("Offline reference").font(.body)
-            .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
+        } transfers: {
           Text("Transfers reference").font(.body)
-            .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
+        } settings: {
           Text("Settings reference").font(.body)
-            .tabItem { Label("Settings", systemImage: "gearshape") }
         }
       case .list:
         NavigationStack {
@@ -80,11 +79,14 @@
       case .rows:
         NavigationStack {
           List {
-            Button {} label: { FileRow(item: referenceFolder) }
-              .contextMenu {
-                Button("Details", systemImage: "info.circle") {}
-                Button("Rename", systemImage: "pencil") {}
-              }
+            Button {
+            } label: {
+              FileRow(item: referenceFolder)
+            }
+            .contextMenu {
+              Button("Details", systemImage: "info.circle") {}
+              Button("Rename", systemImage: "pencil") {}
+            }
           }
           .listStyle(.plain)
           .navigationTitle("Reference")
@@ -120,12 +122,18 @@
           .onSubmit { searchFocused = false }
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           if !search.isEmpty {
-            Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-              .accessibilityLabel("Clear search")
+            Button {
+              search = ""
+            } label: {
+              Image(systemName: "xmark.circle.fill")
+            }
+            .accessibilityLabel("Clear search")
           }
         }
         .padding(12).frame(minHeight: 48)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(
+          Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
+        )
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
         .padding(.horizontal).padding(.bottom, 8)
         Text("Accessibility reference body")
@@ -138,14 +146,22 @@
           Button("Done") { searchFocused = false }.accessibilityLabel("Dismiss search keyboard")
         }
         ToolbarItem(placement: .topBarLeading) {
-          Button {} label: { Label("Back", systemImage: "chevron.left") }
+          Button {
+          } label: {
+            Label("Back", systemImage: "chevron.left")
+          }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-          Button {} label: { Label("Grid view", systemImage: "square.grid.2x2") }
+          Button {
+          } label: {
+            Label("Grid view", systemImage: "square.grid.2x2")
+          }
           Menu {
             Button("New folder", systemImage: "folder.badge.plus") {}
               .disabled(true)
-          } label: { Label("Add", systemImage: "plus") }
+          } label: {
+            Label("Add", systemImage: "plus")
+          }
           .disabled(true)
         }
       }

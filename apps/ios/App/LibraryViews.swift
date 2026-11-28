@@ -80,17 +80,23 @@ struct TransfersView: View {
               Spacer()
               if entry.status.isActive {
                 Button("Cancel", role: .cancel) { library.cancel(entry.id) }
-                  .accessibilityLabel("Cancel \(entry.transferDirection == .upload ? "upload" : "download") of \(entry.item.name)")
+                  .accessibilityLabel(
+                    "Cancel \(entry.transferDirection == .upload ? "upload" : "download") of \(entry.item.name)"
+                  )
               }
             }
             if entry.status == .downloading {
-              ProgressView(value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1)))
-                .accessibilityLabel("Download progress")
+              ProgressView(
+                value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1))
+              )
+              .accessibilityLabel("Download progress")
             } else if entry.status == .preparing {
               if let total = entry.totalBytes {
                 ProgressView(value: Double(entry.received), total: Double(max(total, 1)))
                   .accessibilityLabel("Upload preparation progress")
-              } else { ProgressView().accessibilityLabel("Preparing upload") }
+              } else {
+                ProgressView().accessibilityLabel("Preparing upload")
+              }
             } else if entry.status == .uploading {
               ProgressView().accessibilityLabel("Upload in progress")
             }
@@ -101,7 +107,9 @@ struct TransfersView: View {
       }
     }
     .safeAreaInset(edge: .bottom) {
-      if let accountID = store.selectedAccount?.id, library.pendingLocalRecoveryAccounts.contains(accountID) {
+      if let accountID = store.selectedAccount?.id,
+        library.pendingLocalRecoveryAccounts.contains(accountID)
+      {
         Button("Retry local cleanup") {
           library.retryLocalCleanup(accountID: accountID) {
             try UploadPickerCopies.shared.retryFailed(accountID: accountID)

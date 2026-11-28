@@ -5,6 +5,21 @@ public enum UploadCondition: Sendable {
   case replace(expectedETag: String)
 }
 
+public enum OrdinaryPlacementError: Error, Equatable, Sendable, LocalizedError {
+  case encryptedTree, unverifiedMetadata, treeLimit
+
+  public var errorDescription: String? {
+    switch self {
+    case .encryptedTree:
+      "This folder contains an encrypted location. Use a vault client to copy or move it."
+    case .unverifiedMetadata:
+      "The server did not return enough information to check this location safely. Refresh or choose another location."
+    case .treeLimit:
+      "This folder is too large or deep to check safely. Choose a smaller folder."
+    }
+  }
+}
+
 /// Ordinary files only. Vault operations use a separate authenticated encryption boundary.
 public struct OpenCloudClient: Sendable {
   public let account: CloudAccount
@@ -100,20 +115,63 @@ public struct OpenCloudClient: Sendable {
     item: CloudItem, to destination: URL, in space: CloudSpace,
     credential: AccessCredential
   ) async throws {
+    try await move(item: item, to: destination, sourceSpace: space,
+      destinationSpace: space, credential: credential)
+  }
+
+  /// The destination is the final child URL within an ordinary folder of this account.
+  /// Server support and enforcement remain required; no fallback retries the mutation.
+  public func move(
+    item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
+    credential: AccessCredential
+  ) async throws {
+    try await place(item: item, to: destination, sourceSpace: sourceSpace,
+      destinationSpace: destinationSpace, method: .move, credential: credential)
+  }
+
+  public func copy(
+    item: CloudItem, to destination: URL, in space: CloudSpace,
+    credential: AccessCredential
+  ) async throws {
+    try await copy(item: item, to: destination, sourceSpace: space,
+      destinationSpace: space, credential: credential)
+  }
+
+  /// COPY preserves the source and refuses destination replacement, including across Spaces.
+  public func copy(
+    item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
+    credential: AccessCredential
+  ) async throws {
+    try await place(item: item, to: destination, sourceSpace: sourceSpace,
+      destinationSpace: destinationSpace, method: .copy, credential: credential)
+  }
+
+  private enum PlacementMethod: String { case copy = "COPY", move = "MOVE" }
+
+  private func place(
+    item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
+    method: PlacementMethod, credential: AccessCredential
+  ) async throws {
+    try Task.checkCancellation()
+    try validateItem(item, space: sourceSpace)
     let policy = try EndpointPolicy(server: account.server)
-    try policy.resource(destination, in: space.davRoot, allowRoot: false)
-    try await requireCurrent(item, space: space, credential: credential)
+    try policy.resource(destination, in: destinationSpace.davRoot, allowRoot: false)
+    try EndpointPolicy.validateName(destination.lastPathComponent)
     guard destination.cloudPathSegments != item.url.cloudPathSegments,
       !(item.isFolder && destination.cloudPathSegments.starts(with: item.url.cloudPathSegments))
-    else {
-      throw CloudError.invalidEndpoint
-    }
+    else { throw CloudError.invalidEndpoint }
+    try await requireCurrent(
+      item, space: sourceSpace, credential: credential, requireOrdinaryMetadata: true)
+    if item.isFolder { try await requireOrdinaryTree(item, space: sourceSpace, credential: credential) }
     try await requireFolder(
-      destination.deletingLastPathComponent(), space: space, credential: credential)
-    var mutation = try request(item.url, method: "MOVE", credential: credential)
+      destination.deletingLastPathComponent(), space: destinationSpace, credential: credential,
+      requireOrdinaryMetadata: true)
+    try Task.checkCancellation()
+    var mutation = try request(item.url, method: method.rawValue, credential: credential)
     mutation.setValue(try Self.strongETag(item.etag), forHTTPHeaderField: "If-Match")
     mutation.setValue("F", forHTTPHeaderField: "Overwrite")
     mutation.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
+    mutation.setValue("infinity", forHTTPHeaderField: "Depth")
     _ = try await execute(mutation, expected: [201, 204])
   }
 
@@ -163,27 +221,66 @@ public struct OpenCloudClient: Sendable {
     return upload
   }
 
-  private func requireCurrent(_ item: CloudItem, space: CloudSpace, credential: AccessCredential)
-    async throws
-  {
+  private func requireCurrent(
+    _ item: CloudItem, space: CloudSpace, credential: AccessCredential,
+    requireOrdinaryMetadata: Bool = false
+  ) async throws {
     try validateItem(item, space: space)
     let version = try Self.strongETag(item.etag)
     let current = try await listing(
-      item.url, space: space, children: false, expectedID: item.id, credential: credential)
+      item.url, space: space, children: false, expectedID: item.id, credential: credential,
+      requireOrdinaryMetadata: requireOrdinaryMetadata)
     guard current.count == 1, current[0].etag == version, current[0].isFolder == item.isFolder
     else {
       throw CloudError.preconditionRequired
     }
   }
 
-  private func requireFolder(_ url: URL, space: CloudSpace, credential: AccessCredential)
-    async throws
-  {
+  private func requireFolder(
+    _ url: URL, space: CloudSpace, credential: AccessCredential,
+    requireOrdinaryMetadata: Bool = false
+  ) async throws {
     let items = try await listing(
       url, space: space, children: false,
       expectedID: url.cloudPathSegments == space.davRoot.cloudPathSegments ? space.rootItemID : nil,
-      credential: credential)
+      credential: credential, requireOrdinaryMetadata: requireOrdinaryMetadata)
     guard items.count == 1, items[0].isFolder else { throw CloudError.invalidResponse }
+  }
+
+  /// Bounded foreground metadata preflight, not an atomic snapshot of the server tree.
+  /// The final If-Match still protects only the source resource's server-enforced version.
+  private func requireOrdinaryTree(
+    _ source: CloudItem, space: CloudSpace, credential: AccessCredential
+  ) async throws {
+    let maximumEntries = 10_000
+    let maximumFolders = 128
+    let maximumDepth = 32
+    var pending = [(item: source, depth: 0)]
+    var identities: Set<String> = [source.id]
+    var paths: Set<[String]> = [source.url.cloudPathSegments]
+    var entries = 1
+    var folders = 1
+    while let directory = pending.popLast() {
+      try Task.checkCancellation()
+      let children = try await listing(
+        directory.item.url, space: space, children: true, expectedID: directory.item.id,
+        credential: credential, requireOrdinaryMetadata: true)
+      for child in children {
+        try Task.checkCancellation()
+        guard identities.insert(child.id).inserted, paths.insert(child.url.cloudPathSegments).inserted else {
+          throw OrdinaryPlacementError.unverifiedMetadata
+        }
+        entries += 1
+        guard entries <= maximumEntries, directory.depth + 1 <= maximumDepth else {
+          throw OrdinaryPlacementError.treeLimit
+        }
+        if child.isFolder {
+          folders += 1
+          guard folders <= maximumFolders else { throw OrdinaryPlacementError.treeLimit }
+          pending.append((child, directory.depth + 1))
+        }
+      }
+    }
   }
 
   private func validateItem(_ item: CloudItem, space: CloudSpace) throws {
@@ -194,7 +291,7 @@ public struct OpenCloudClient: Sendable {
 
   private func listing(
     _ url: URL, space: CloudSpace, children: Bool, expectedID: String?,
-    credential: AccessCredential
+    credential: AccessCredential, requireOrdinaryMetadata: Bool = false
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(url, in: space.davRoot)
@@ -205,7 +302,7 @@ public struct OpenCloudClient: Sendable {
     let response = try await execute(propfind, expected: [207])
     return try DavMultistatus.parse(
       response.body, requested: url, root: space.davRoot, policy: policy,
-      children: children, expectedID: expectedID)
+      children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata)
   }
 
   private func request(_ url: URL, method: String, credential: AccessCredential) throws

@@ -16,8 +16,8 @@ enum UploadPickerUITestMode {
   static var enabled: Bool {
     #if DEBUG
       // DEV-LIMIT(IOS-008): Only opens the real picker; fixture uploads stay disabled.
-      ProcessInfo.processInfo.arguments.contains("--ui-testing") &&
-        ProcessInfo.processInfo.arguments.contains("--ui-upload-picker-test")
+      ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        && ProcessInfo.processInfo.arguments.contains("--ui-upload-picker-test")
     #else
       false
     #endif
@@ -34,9 +34,10 @@ struct UploadItemView: View {
   @State private var name = ""
 
   private var contextAvailable: Bool {
-    !store.recoveryRequired && !store.recoveryInProgress &&
-      store.selectedAccount == destination.account && store.accounts.contains(destination.account) &&
-      store.selectedSpace == destination.space && store.folder == destination.folder
+    !store.recoveryRequired && !store.recoveryInProgress
+      && store.selectedAccount == destination.account
+      && store.accounts.contains(destination.account) && store.selectedSpace == destination.space
+      && store.folder == destination.folder
   }
 
   private var validationMessage: String? {
@@ -56,43 +57,56 @@ struct UploadItemView: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Destination") {
-          LabeledContent("Account", value: destination.account.displayName)
-          LabeledContent(
-            "Server", value: destination.account.server.host ?? destination.account.server.absoluteString)
-          LabeledContent("Space", value: destination.space.name)
-          LabeledContent("Folder", value: folderName)
+        Section {
+          detail("Account", value: destination.account.displayName)
+          detail(
+            "Server",
+            value: destination.account.server.host ?? destination.account.server.absoluteString)
+          detail("Space", value: destination.space.name)
+          detail("Folder", value: folderName)
+        } header: {
+          Text("Destination").foregroundStyle(RaiunTheme.mutedText)
         }
-        Section("File") {
+        Section {
           if let copy = selection.copy {
             Text(copy.url.lastPathComponent)
             Text(ByteCountFormatter.string(fromByteCount: copy.size, countStyle: .file))
-              .font(.caption).foregroundStyle(.secondary)
+              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
           }
-          Button(selection.copy == nil ? "Choose file" : "Choose another file", systemImage: "doc.badge.plus") {
+          Button(
+            selection.copy == nil ? "Choose file" : "Choose another file",
+            systemImage: "doc.badge.plus"
+          ) {
             guard selection.releaseSelection() else { return }
             pickerPresented = true
           }
           .disabled(
-            !contextAvailable || store.loading ||
-              (store.isUITest && !UploadPickerUITestMode.enabled) || selection.closed)
+            !contextAvailable || store.loading
+              || (store.isUITest && !UploadPickerUITestMode.enabled) || selection.closed
+          )
           .accessibilityIdentifier("upload.choose")
+        } header: {
+          Text("File").foregroundStyle(RaiunTheme.mutedText)
         }
         if selection.copy != nil {
-          Section("File name") {
+          Section {
             TextField("File name", text: $name)
               .textInputAutocapitalization(.never).autocorrectionDisabled()
               .accessibilityIdentifier("upload.name")
+          } header: {
+            Text("File name").foregroundStyle(RaiunTheme.mutedText)
           }
         }
         Section {
-          Text("Keep Raiun open while the file is prepared and uploaded. Follow progress or cancel in Transfers.")
+          Text(
+            "Keep Raiun open while the file is prepared and uploaded. Follow progress or cancel in Transfers."
+          )
         }
         if let message = selection.message ?? validationMessage {
           Section { Label(message, systemImage: "exclamationmark.triangle") }
         }
         if copies.failedCount > 0 {
-          Section("Temporary file cleanup") {
+          Section {
             Text("A temporary copy still needs cleanup. Your original file is not removed.")
             Button("Retry cleanup") {
               do {
@@ -102,6 +116,8 @@ struct UploadItemView: View {
                 selection.message = UploadPickerError.cleanup.localizedDescription
               }
             }
+          } header: {
+            Text("Temporary file cleanup").foregroundStyle(RaiunTheme.mutedText)
           }
         }
       }
@@ -116,8 +132,9 @@ struct UploadItemView: View {
         ToolbarItem(placement: .confirmationAction) {
           Button("Upload") { enqueue() }
             .disabled(
-              selection.copy == nil || selection.closed || validationMessage != nil ||
-                store.loading || store.isUITest)
+              selection.copy == nil || selection.closed || validationMessage != nil || store.loading
+                || store.isUITest
+            )
             .accessibilityIdentifier("upload.submit")
         }
       }
@@ -133,7 +150,9 @@ struct UploadItemView: View {
           {
             store.library.message = message
           }
-        } onCancel: { pickerPresented = false }
+        } onCancel: {
+          pickerPresented = false
+        }
       }
       .onChange(of: contextAvailable) { _, available in
         if !available {
@@ -145,9 +164,15 @@ struct UploadItemView: View {
         }
       }
       .onDisappear {
-        if !selection.abandon() { store.library.message = UploadPickerError.cleanup.localizedDescription }
+        if !selection.abandon() {
+          store.library.message = UploadPickerError.cleanup.localizedDescription
+        }
       }
     }
+  }
+
+  private func detail(_ title: String, value: String) -> some View {
+    LabeledContent(title) { Text(value).foregroundStyle(RaiunTheme.mutedText) }
   }
 
   private var folderName: String {
@@ -191,7 +216,8 @@ private final class UploadSelection: ObservableObject {
           let result = try UploadPickerCopies.shared.accept(url: url, accountID: accountID)
           try UploadPickerCopies.shared.release(result)
         } catch {
-          message = (error as? UploadPickerError)?.localizedDescription
+          message =
+            (error as? UploadPickerError)?.localizedDescription
             ?? UploadPickerError.cleanup.localizedDescription
         }
       }
@@ -202,7 +228,8 @@ private final class UploadSelection: ObservableObject {
       copy = try UploadPickerCopies.shared.accept(url: urls[0], accountID: accountID)
       message = nil
     } catch {
-      message = (error as? UploadPickerError)?.localizedDescription
+      message =
+        (error as? UploadPickerError)?.localizedDescription
         ?? UploadPickerError.storage.localizedDescription
     }
   }
@@ -214,7 +241,8 @@ private final class UploadSelection: ObservableObject {
       self.copy = nil
       return true
     } catch {
-      message = (error as? UploadPickerError)?.localizedDescription
+      message =
+        (error as? UploadPickerError)?.localizedDescription
         ?? UploadPickerError.cleanup.localizedDescription
       return false
     }
@@ -244,11 +272,15 @@ private struct UploadDocumentPicker: UIViewControllerRepresentable {
   final class Coordinator: NSObject, UIDocumentPickerDelegate {
     let onSelected: @MainActor ([URL]) -> Void
     let onCancel: @MainActor () -> Void
-    init(onSelected: @escaping @MainActor ([URL]) -> Void, onCancel: @escaping @MainActor () -> Void) {
+    init(
+      onSelected: @escaping @MainActor ([URL]) -> Void, onCancel: @escaping @MainActor () -> Void
+    ) {
       self.onSelected = onSelected
       self.onCancel = onCancel
     }
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    func documentPicker(
+      _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+    ) {
       onSelected(urls)
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onCancel() }

@@ -74,6 +74,35 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testCopyAndMoveFormsCancelWithoutChangingSyntheticSource() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let original = app.buttons["files.item.project-plan"]
+    for action in ["Copy", "Move"] {
+      XCTAssertTrue(original.waitForExistence(timeout: 10))
+      original.press(forDuration: 1)
+      let menu = app.buttons[action]
+      XCTAssertTrue(menu.waitForExistence(timeout: 5))
+      menu.tap()
+      let name = app.textFields["relocation.name"]
+      XCTAssertTrue(name.waitForExistence(timeout: 5))
+      XCTAssertEqual(name.value as? String, "Project plan.pdf")
+      XCTAssertTrue(app.descendants(matching: .any)["relocation.destination"].exists)
+      XCTAssertFalse(app.buttons["relocation.submit"].isEnabled)
+      name.tap()
+      name.typeText(" revised")
+      XCTAssertTrue((name.value as? String)?.contains(" revised") == true)
+      capture(app, name: "light-\(action.lowercased())-confirmation-synthetic")
+      app.buttons["relocation.cancel"].tap()
+      let dismissed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == false"), object: name)
+      XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+      XCTAssertTrue(original.exists)
+      XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    }
+  }
+
+  @MainActor
   func testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile() {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -93,11 +122,15 @@ final class RaiunUITests: XCTestCase {
       choose.tap()
       // Use the actual system picker, without selecting, injecting or capturing files.
       // Exclude the confirmation's Cancel control so this cannot cancel the form.
-      let cancel = app.buttons.matching(NSPredicate(
-        format: "label == %@ AND identifier != %@", "Cancel", "upload.cancel")).firstMatch
+      let cancel = app.buttons.matching(
+        NSPredicate(
+          format: "label == %@ AND identifier != %@", "Cancel", "upload.cancel")
+      ).firstMatch
       let presented = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "exists == true AND hittable == true"), object: cancel)
-      XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 10), .completed)
+      // The retained iOS 18 first-presentation recording shows native Cancel only
+      // near the former deadline. Wait for the same real control; never retry taps.
+      XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 30), .completed)
       XCTAssertFalse(choose.isHittable)
       cancel.tap()
       let returned = XCTNSPredicateExpectation(
@@ -137,13 +170,14 @@ final class RaiunUITests: XCTestCase {
   func testAccessibilityTextRemainsNavigable() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
-    XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
+    let fileList = app.collectionViews["files.list"]
+    XCTAssertTrue(fileList.waitForExistence(timeout: 10))
     capture(app, name: "light-accessibility-text-files-top-synthetic")
     let plan = app.buttons["files.item.project-plan"]
     // Large text makes the ordinary list scroll; verify the same item remains reachable.
     for _ in 0..<5 {
       if plan.exists && plan.isHittable { break }
-      app.collectionViews.firstMatch.swipeUp()
+      fileList.swipeUp()
     }
     XCTAssertTrue(plan.exists && plan.isHittable)
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
@@ -170,7 +204,10 @@ final class RaiunUITests: XCTestCase {
 
   @MainActor
   private func navigationButton(_ label: String, in app: XCUIApplication) throws -> XCUIElement {
-    let query = app.buttons.matching(NSPredicate(format: "label == %@", label))
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR (elementType == %d AND label == %@)",
+        "navigation.\(label.lowercased())", XCUIElement.ElementType.button.rawValue, label))
     let ready = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in
         query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
@@ -206,6 +243,9 @@ final class RaiunUITests: XCTestCase {
   private func auditSynthetic(_ app: XCUIApplication) throws {
     // Detailed element output is restricted to the explicitly synthetic fixture process.
     XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    let previousFailureBehavior = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previousFailureBehavior }
     try app.performAccessibilityAudit(for: .all) { issue in
       let element = issue.element
       let details = """

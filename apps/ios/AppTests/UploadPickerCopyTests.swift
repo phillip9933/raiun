@@ -11,7 +11,7 @@
     private let account = "A1111111-1111-4111-8111-111111111111"
     private let otherAccount = "B2222222-2222-4222-8222-222222222222"
 
-    func testAcceptedCopyHasProtectedReceiptBeforeHandoffAndPreservesOriginal() throws {
+    func testAcceptedCopyHasPrivateReceiptBeforeHandoffAndPreservesOriginal() throws {
       let root = try container()
       let original = try file(root, "Documents/original.txt")
       let picked = try file(root, "tmp/import/picked.txt")
@@ -22,22 +22,34 @@
       let receipt = receiptURL(root, copy)
       XCTAssertTrue(FileManager.default.fileExists(atPath: receipt.path))
       let attributes = try FileManager.default.attributesOfItem(atPath: receipt.path)
-      XCTAssertEqual(
-        try XCTUnwrap(attributes[.protectionKey] as? String), FileProtectionType.complete.rawValue)
+      try assertCompleteFileProtectionIfObservable(attributes)
       XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
       let receiptRoot = receipt.deletingLastPathComponent().deletingLastPathComponent()
       XCTAssertEqual(
-        try receiptRoot.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        try receiptRoot.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup,
+        true)
       XCTAssertEqual(copy.url, picked)
       XCTAssertEqual(copy.size, 6)
       let copyAttributes = try FileManager.default.attributesOfItem(atPath: picked.path)
-      XCTAssertEqual(
-        try XCTUnwrap(copyAttributes[.protectionKey] as? String), FileProtectionType.complete.rawValue)
+      try assertCompleteFileProtectionIfObservable(copyAttributes)
       XCTAssertEqual((copyAttributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
       try store.release(copy)
       XCTAssertFalse(FileManager.default.fileExists(atPath: picked.path))
       XCTAssertFalse(FileManager.default.fileExists(atPath: receipt.path))
       XCTAssertEqual(try Data(contentsOf: original), Data("abcdef".utf8))
+    }
+
+    func testAcceptedCopyAndReceiptReportCompleteProtectionOnPhysicalDevice() throws {
+      try requirePhysicalFileProtectionTest()
+      let root = try container()
+      let picked = try file(root, "tmp/picked.txt")
+      let store = UploadPickerCopies(testContainer: root)
+      let copy = try store.accept(url: picked, accountID: account)
+      try assertCompleteFileProtectionIfObservable(
+        FileManager.default.attributesOfItem(atPath: copy.url.path))
+      try assertCompleteFileProtectionIfObservable(
+        FileManager.default.attributesOfItem(atPath: receiptURL(root, copy).path))
+      try store.release(copy)
     }
 
     func testSecuringReceiptRecoversAfterProtectionChangedCtime() throws {
@@ -57,7 +69,8 @@
       for replacement in [false, true] {
         let root = try container()
         let picked = try file(root, "tmp/picked")
-        let copy = try UploadPickerCopies(testContainer: root).accept(url: picked, accountID: account)
+        let copy = try UploadPickerCopies(testContainer: root).accept(
+          url: picked, accountID: account)
         try markSecuring(root, copy)
         if replacement {
           try FileManager.default.removeItem(at: picked)
@@ -65,10 +78,12 @@
         } else {
           try Data("ghijkl".utf8).write(to: picked)
           try FileManager.default.setAttributes(
-            [.modificationDate: Date(timeIntervalSince1970: 123_456_789)], ofItemAtPath: picked.path)
+            [.modificationDate: Date(timeIntervalSince1970: 123_456_789)], ofItemAtPath: picked.path
+          )
         }
 
-        XCTAssertThrowsError(try UploadPickerCopies(testContainer: root).cleanup(accountID: account))
+        XCTAssertThrowsError(
+          try UploadPickerCopies(testContainer: root).cleanup(accountID: account))
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: picked.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: receiptURL(root, copy).path))
@@ -244,7 +259,8 @@
       let picked = try file(root, "tmp/picked")
       let copy = try UploadPickerCopies(testContainer: root).accept(url: picked, accountID: account)
       let receipt = receiptURL(root, copy)
-      var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receipt)) as? [String: Any])
+      var record = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: receipt)) as? [String: Any])
       record["components"] = ["Documents", "original.txt"]
       try JSONSerialization.data(withJSONObject: record).write(to: receipt, options: .atomic)
 
@@ -278,7 +294,8 @@
 
     private func markSecuring(_ root: URL, _ copy: UploadPickerCopy) throws {
       let receipt = receiptURL(root, copy)
-      var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receipt)) as? [String: Any])
+      var record = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: receipt)) as? [String: Any])
       record["phase"] = "securing"
       try JSONSerialization.data(withJSONObject: record).write(to: receipt, options: .atomic)
     }

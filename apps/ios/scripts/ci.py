@@ -80,6 +80,10 @@ def inspect_bundle(bundle, checkout):
     }
     with (bundle / "Info.plist").open("rb") as info_file:
         info = plistlib.load(info_file)
+    document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
+    if any(info.get(key, False) is not False for key in document_keys):
+        raise ValueError("Normal app builds must not expose their Documents directory")
+    evidence["documents_visibility"] = {key: info.get(key, False) for key in document_keys}
     primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
     if primary_icon.get("CFBundleIconName") != "AppIcon" or not primary_icon.get("CFBundleIconFiles"):
         raise ValueError("Compiled app is missing the Raiun AppIcon configuration")

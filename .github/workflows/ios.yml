@@ -50,7 +50,7 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes
       - name: Test package, native app and Release compilation
-        run: python3 apps/ios/scripts/ci.py
+        run: python3 -u apps/ios/scripts/ci.py
       - name: Upload native evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

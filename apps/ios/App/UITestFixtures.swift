@@ -8,7 +8,8 @@
       let server = URL(string: "https://cloud.example.invalid")!
       let root = server.appendingPathComponent("dav/spaces/personal/", isDirectory: true)
       let account = SavedAccount(
-        id: "ui-account", server: server, username: "alex", displayName: "Alex Morgan")
+        id: "11111111-1111-4111-8111-111111111111",
+        server: server, username: "alex", displayName: "Alex Morgan")
       let space = CloudSpace(id: "personal", name: "Personal", davRoot: root, rootItemID: "root")
       let fixtureItems = [
         CloudItem(
