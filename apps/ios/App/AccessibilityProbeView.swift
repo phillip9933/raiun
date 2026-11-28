@@ -34,10 +34,14 @@
         .onChange(of: dynamicTypeSize) { _, value in
           trace.record(reason: "swiftui-category-changed", dynamicTypeSize: value)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
+        .onReceive(
+          NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
+        ) { _ in
           trace.record(reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+        .onReceive(
+          NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+        ) { _ in
           trace.record(reason: "became-active", dynamicTypeSize: dynamicTypeSize)
         }
     }
@@ -115,9 +119,12 @@
         swiftUIDynamicType: String(describing: dynamicTypeSize),
         sceneContentSizeCategory: traits?.preferredContentSizeCategory.rawValue ?? "unavailable",
         activeSceneCount: activeScenes.count,
-        bodyPoints: Double(UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits).pointSize),
-        captionPoints: Double(UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits).pointSize),
-        largeTitlePoints: Double(UIFont.preferredFont(forTextStyle: .largeTitle, compatibleWith: traits).pointSize))
+        bodyPoints: Double(
+          UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits).pointSize),
+        captionPoints: Double(
+          UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits).pointSize),
+        largeTitlePoints: Double(
+          UIFont.preferredFont(forTextStyle: .largeTitle, compatibleWith: traits).pointSize))
       events.append(event)
       do {
         let snapshot = Snapshot(
@@ -132,7 +139,8 @@
         }
         let directory = caches.appendingPathComponent("AccessibilityProbes", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try encoded.write(to: directory.appendingPathComponent(mode.rawValue + ".json"), options: .atomic)
+        try encoded.write(
+          to: directory.appendingPathComponent(mode.rawValue + ".json"), options: .atomic)
         // Contains only controlled category names, font sizes and sequence metadata.
         let line = try JSONEncoder().encode(event)
         print("RaiunAccessibilityProbe \(mode.rawValue): \(String(decoding: line, as: UTF8.self))")

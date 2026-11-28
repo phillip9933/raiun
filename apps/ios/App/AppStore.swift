@@ -241,7 +241,8 @@ final class AppStore: ObservableObject {
       let account = selectedAccount, accounts.contains(account),
       let space = selectedSpace, spaces.contains(space), items.contains(item)
     else {
-      throw RenameFailure(message: "This item is not available for renaming. Refresh and try again.")
+      throw RenameFailure(
+        message: "This item is not available for renaming. Refresh and try again.")
     }
     let epoch = generation
     let requestedFolder = folder
@@ -265,8 +266,9 @@ final class AppStore: ObservableObject {
         selectedAccount == account, accounts.contains(account), selectedSpace == space,
         folder == requestedFolder
       else { throw CancellationError() }
-    } catch is CancellationError { throw CancellationError() }
-    catch { throw RenameFailure(message: userMessage(error)) }
+    } catch is CancellationError { throw CancellationError() } catch {
+      throw RenameFailure(message: userMessage(error))
+    }
 
     do {
       let refreshed = try await network {
@@ -278,11 +280,12 @@ final class AppStore: ObservableObject {
         folder == requestedFolder
       else { throw CancellationError() }
       items = refreshed
-    } catch is CancellationError { throw CancellationError() }
-    catch {
+    } catch is CancellationError { throw CancellationError() } catch {
       if generation == epoch, selectedAccount == account, selectedSpace == space,
-        folder == requestedFolder, !recoveryRequired {
-        message = "The item was renamed, but this folder could not be refreshed. Pull down to refresh."
+        folder == requestedFolder, !recoveryRequired
+      {
+        message =
+          "The item was renamed, but this folder could not be refreshed. Pull down to refresh."
       }
     }
   }

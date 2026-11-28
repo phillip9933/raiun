@@ -273,9 +273,9 @@ private struct RenameItemView: View {
   }
 
   private var contextAvailable: Bool {
-    !store.recoveryRequired && !store.recoveryInProgress && store.selectedAccount == target.account &&
-      store.selectedSpace == target.space && store.folder == target.folder &&
-      store.items.contains(target.item)
+    !store.recoveryRequired && !store.recoveryInProgress && store.selectedAccount == target.account
+      && store.selectedSpace == target.space && store.folder == target.folder
+      && store.items.contains(target.item)
   }
 
   private var validationMessage: String? {
@@ -284,13 +284,14 @@ private struct RenameItemView: View {
       _ = try store.makeClient(target.account).childURL(
         name: name, parent: target.item.url.deletingLastPathComponent(), in: target.space)
       return nil
-    } catch let error as CloudError { return error.localizedDescription }
-    catch { return "Enter a valid file or folder name." }
+    } catch let error as CloudError { return error.localizedDescription } catch {
+      return "Enter a valid file or folder name."
+    }
   }
 
   private var canSubmit: Bool {
-    !saving && !store.loading && !store.isUITest && validationMessage == nil &&
-      !name.utf8.elementsEqual(target.item.name.utf8)
+    !saving && !store.loading && !store.isUITest && validationMessage == nil
+      && !name.utf8.elementsEqual(target.item.name.utf8)
   }
 
   var body: some View {
@@ -299,7 +300,8 @@ private struct RenameItemView: View {
         Section("Item") {
           Text(target.item.name)
           LabeledContent("Account", value: target.account.displayName)
-          LabeledContent("Server", value: target.account.server.host ?? target.account.server.absoluteString)
+          LabeledContent(
+            "Server", value: target.account.server.host ?? target.account.server.absoluteString)
           LabeledContent("Space", value: target.space.name)
         }
         Section {

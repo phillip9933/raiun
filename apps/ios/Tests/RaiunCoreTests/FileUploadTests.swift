@@ -47,7 +47,8 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
     case .networkFailure: throw URLError(.networkConnectionLost)
     case .replaceSource: try Data("abcdef".utf8).write(to: source, options: .atomic)
     }
-    return FileUploadResponse(url: responseURL ?? request.url!, status: status, receivedBytes: responseBytes)
+    return FileUploadResponse(
+      url: responseURL ?? request.url!, status: status, receivedBytes: responseBytes)
   }
 
   func captured() -> ([URLRequest], [URL]) { (requests, sourceURLs) }
@@ -82,7 +83,8 @@ final class FileUploadTests: XCTestCase {
       let source = try preparedSource(content: length == 0 ? "" : "abcdef")
       let fixture = UploadFixture(status: 204)
       _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
-        request: request(length: Int64(length), condition: .replace(expectedETag: "\"v1\"")), source: source)
+        request: request(length: Int64(length), condition: .replace(expectedETag: "\"v1\"")),
+        source: source)
       let (requests, sources) = await fixture.captured()
       XCTAssertEqual(requests.map(\.httpMethod), ["PUT"])
       XCTAssertEqual(requests[0].value(forHTTPHeaderField: "If-Match"), "\"v1\"")
@@ -96,10 +98,12 @@ final class FileUploadTests: XCTestCase {
       let source = try preparedSource()
       let fixture = UploadFixture(headStatus: status)
       do {
-        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: source)
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request(), source: source)
         XCTFail("Non-404 preflight admitted an upload")
       } catch {
-        XCTAssertEqual(error as? CloudError,
+        XCTAssertEqual(
+          error as? CloudError,
           (200..<300).contains(status) ? .preconditionRequired : .http(status))
       }
       let (requests, sources) = await fixture.captured()
@@ -123,7 +127,9 @@ final class FileUploadTests: XCTestCase {
     var body = try request()
     body.httpBody = Data("abcdef".utf8)
     invalid.append(body)
-    for destination in ["http://cloud.example.test/file", "https://cloud.example.test/folder.VAULT/file"] {
+    for destination in [
+      "http://cloud.example.test/file", "https://cloud.example.test/folder.VAULT/file",
+    ] {
       var value = try request()
       value.url = URL(string: destination)!
       invalid.append(value)
@@ -131,7 +137,8 @@ final class FileUploadTests: XCTestCase {
     for request in invalid {
       let fixture = UploadFixture()
       do {
-        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request, source: source)
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request, source: source)
         XCTFail("Invalid request admitted")
       } catch { XCTAssertTrue(error is FileUploadError || error is CloudError) }
       let (requests, _) = await fixture.captured()
@@ -149,7 +156,8 @@ final class FileUploadTests: XCTestCase {
     for value in [symlink, directory, directory.appendingPathComponent("missing"), fifo] {
       let fixture = UploadFixture()
       do {
-        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: value)
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request(), source: value)
         XCTFail("Nonregular source admitted")
       } catch { XCTAssertEqual(error as? FileUploadError, .invalidSource) }
       let (requests, _) = await fixture.captured()
@@ -162,7 +170,8 @@ final class FileUploadTests: XCTestCase {
     let source = try preparedSource()
     let fixture = UploadFixture(changeDuringPreflight: source)
     do {
-      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: source)
+      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+        request: request(), source: source)
       XCTFail("Changed source uploaded")
     } catch { XCTAssertEqual(error as? FileUploadError, .sourceChanged) }
     let (requests, sources) = await fixture.captured()
@@ -175,7 +184,8 @@ final class FileUploadTests: XCTestCase {
     let source = try preparedSource()
     let fixture = UploadFixture(finish: .replaceSource)
     do {
-      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: source)
+      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+        request: request(), source: source)
       XCTFail("Replaced source reported as unchanged")
     } catch { XCTAssertEqual(error as? FileUploadError, .sourceChanged) }
     let (requests, _) = await fixture.captured()
@@ -184,11 +194,14 @@ final class FileUploadTests: XCTestCase {
   }
 
   func testFailureConflictAndCancellationPreserveSourceAndNeverRetryPut() async throws {
-    for (status, finish) in [(412, UploadFixture.Finish.success), (201, .networkFailure), (201, .cancelled)] {
+    for (status, finish) in [
+      (412, UploadFixture.Finish.success), (201, .networkFailure), (201, .cancelled),
+    ] {
       let source = try preparedSource()
       let fixture = UploadFixture(status: status, finish: finish)
       do {
-        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: source)
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request(), source: source)
         XCTFail("Failed upload succeeded")
       } catch {
         switch finish {
@@ -212,7 +225,8 @@ final class FileUploadTests: XCTestCase {
       let source = try preparedSource()
       let fixture = UploadFixture(responseURL: URL(string: url), responseBytes: bytes)
       do {
-        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(request: request(), source: source)
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request(), source: source)
         XCTFail("Invalid response admitted")
       } catch { XCTAssertTrue(error is CloudError || error is FileUploadError) }
       XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
@@ -262,7 +276,9 @@ final class FileUploadTests: XCTestCase {
     return source
   }
 
-  private func request(length: Int64 = 6, condition: UploadCondition = .createOnly) throws -> URLRequest {
+  private func request(length: Int64 = 6, condition: UploadCondition = .createOnly) throws
+    -> URLRequest
+  {
     let account = CloudAccount(id: "synthetic-account", server: server, displayName: "Synthetic")
     let space = CloudSpace(id: "space", name: "Personal", davRoot: root, rootItemID: "root")
     return try OpenCloudClient(account: account).uploadRequest(

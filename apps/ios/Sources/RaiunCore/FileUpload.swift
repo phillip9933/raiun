@@ -64,8 +64,11 @@ public struct FileUploader: Sendable {
           head.setValue(nil, forHTTPHeaderField: field)
         }
         head.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        let response = try await preflight.send(head, maximumResponseBytes: Self.maximumResponseBytes)
-        guard response.body.count <= Self.maximumResponseBytes else { throw CloudError.responseTooLarge }
+        let response = try await preflight.send(
+          head, maximumResponseBytes: Self.maximumResponseBytes)
+        guard response.body.count <= Self.maximumResponseBytes else {
+          throw CloudError.responseTooLarge
+        }
         try Task.checkCancellation()
         guard response.status == 404 else {
           if (200..<300).contains(response.status) { throw CloudError.preconditionRequired }
@@ -107,8 +110,10 @@ private struct UploadRequest {
       ![type, authorization].contains(where: { value in
         value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
       }),
-      ["Cookie", "Host", "Proxy-Authorization", "Range", "Content-Range", "Content-Encoding",
-        "Transfer-Encoding"].allSatisfy({ request.value(forHTTPHeaderField: $0) == nil })
+      [
+        "Cookie", "Host", "Proxy-Authorization", "Range", "Content-Range", "Content-Encoding",
+        "Transfer-Encoding",
+      ].allSatisfy({ request.value(forHTTPHeaderField: $0) == nil })
     else { throw FileUploadError.invalidRequest }
     let policy = try EndpointPolicy(server: destination)
     try policy.refuseVault(destination)
@@ -119,14 +124,17 @@ private struct UploadRequest {
     } else if absent == nil, let match {
       _ = try OpenCloudClient.strongETag(match)
       createOnly = false
-    } else { throw FileUploadError.invalidRequest }
+    } else {
+      throw FileUploadError.invalidRequest
+    }
     self.destination = destination
     self.length = length
   }
 
   func validate(_ response: FileUploadResponse, maximumResponseBytes: Int) throws {
     try EndpointPolicy(server: destination).sameOrigin(response.url)
-    guard response.url.absoluteString == destination.absoluteString, response.receivedBytes >= 0 else {
+    guard response.url.absoluteString == destination.absoluteString, response.receivedBytes >= 0
+    else {
       throw FileUploadError.invalidResponse
     }
     guard response.receivedBytes <= maximumResponseBytes else { throw CloudError.responseTooLarge }
@@ -214,9 +222,12 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     let response = try await withTaskCancellationHandler {
       try Task.checkCancellation()
       return try await withCheckedThrowingContinuation { continuation in
-        delegate.start(session.uploadTask(with: request, fromFile: original.url), continuation: continuation)
+        delegate.start(
+          session.uploadTask(with: request, fromFile: original.url), continuation: continuation)
       }
-    } onCancel: { delegate.cancel() }
+    } onCancel: {
+      delegate.cancel()
+    }
     try Task.checkCancellation()
     try original.verify()
     try validated.validate(response, maximumResponseBytes: maximumResponseBytes)
@@ -292,7 +303,10 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
         try state.counter.acceptDeclaredLength(response.expectedContentLength)
         state.response = http
         return true
-      } catch { state.failure = error; return false }
+      } catch {
+        state.failure = error
+        return false
+      }
     }
     completionHandler(accepted ? .allow : .cancel)
   }
@@ -300,22 +314,34 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     let accepted = state.withLock { state in
       guard state.failure == nil else { return false }
-      do { try state.counter.consume(data.count); return true }
-      catch { state.failure = error; return false }
+      do {
+        try state.counter.consume(data.count)
+        return true
+      } catch {
+        state.failure = error
+        return false
+      }
     }
     if !accepted { dataTask.cancel() }
   }
 
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+  ) {
     let completion = state.withLock { state in
       let continuation = state.continuation
       state.continuation = nil
       state.task = nil
       let result: Result<FileUploadResponse, any Error>
-      if let failure = state.failure ?? error { result = .failure(failure) }
-      else if let http = state.response, let url = http.url {
-        result = .success(FileUploadResponse(url: url, status: http.statusCode, receivedBytes: state.counter.received))
-      } else { result = .failure(FileUploadError.invalidResponse) }
+      if let failure = state.failure ?? error {
+        result = .failure(failure)
+      } else if let http = state.response, let url = http.url {
+        result = .success(
+          FileUploadResponse(
+            url: url, status: http.statusCode, receivedBytes: state.counter.received))
+      } else {
+        result = .failure(FileUploadError.invalidResponse)
+      }
       return (continuation, result)
     }
     completion.0?.resume(with: completion.1)
