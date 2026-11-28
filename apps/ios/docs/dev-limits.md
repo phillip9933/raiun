@@ -37,9 +37,19 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Location:** `App/OAuthSession.swift`, Debug convenience initializer and executor.
 - **Control:** The injected executor and branch exist only under `#if DEBUG`. Release always calls AppAuth.
 - **Purpose:** Test token rotation, storage failure, cancellation and late callbacks with synthetic auth state.
-- **Verification:** Source reviewed; native execution and Release artifact inspection remain pending.
+- **Verification:** At `875288f`, all 12 native OAuth session tests and unsigned Release compilation passed on iOS 18.5 phone/tablet and iOS 26.5 phone. Binary-level exclusion inspection remains pending.
 - **Status:** Open until native validation confirms the boundary.
+
+## DEV-LIMIT(IOS-005): Debug accessibility reference screens
+
+- **Type:** Test-only diagnostic screens.
+- **Location:** `App/AccessibilityProbeView.swift`, `App/RaiunApp.swift`, `UITests/AccessibilityProbeTests.swift`.
+- **Control:** The screens, argument parsing and metrics collection exist only under `#if DEBUG`. Both `--ui-testing` and `--ui-accessibility-probe plain|navigation|tabs` are required. Release opens the normal app.
+- **Purpose:** Compare the same semantic body and caption text without navigation, with `NavigationStack`, and with `TabView` plus navigation. Each reference has a separate strict `.all` audit. Existing product audits are unchanged.
+- **Data:** No account restoration, Keychain access or network requests occur on the reference route. At most 32 synthetic category/font records are written to each `Library/Caches/AccessibilityProbes/<mode>.json` file, with a 64-KiB file limit. The app also writes these records to its diagnostic log. Records contain no user text or credentials. They do not change the audited accessibility tree. Cache files can be removed with the disposable test app.
+- **Verification:** Source and static checks only. Native compilation, reference-audit results and Release exclusion checks remain pending.
+- **Status:** Open. These references diagnose an unresolved audit failure; they do not establish product accessibility acceptance.
 
 ## Incomplete features
 
-Live OIDC acceptance, uploads, copy/move UI, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration are not implemented. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.
+Live OIDC acceptance, upload picker/queue integration, copy/move UI, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. The standalone foreground upload primitive is implemented in source; native validation is pending. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.

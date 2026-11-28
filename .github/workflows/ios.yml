@@ -60,6 +60,7 @@ jobs:
             ${{ env.IOS_CI_ARTIFACTS }}/metadata.json
             ${{ env.IOS_CI_ARTIFACTS }}/*.log
             ${{ env.IOS_CI_ARTIFACTS }}/format.patch
+            ${{ env.IOS_CI_ARTIFACTS }}/accessibility-probes/**
             ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**
             ${{ env.IOS_CI_ARTIFACTS }}/*.xcresult/**
           if-no-files-found: error

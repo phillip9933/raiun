@@ -58,6 +58,12 @@ def inspect_bundle(bundle, checkout):
         evidence["notices"].append({"path": relative, "sha256": hashlib.sha256(content).hexdigest()})
     if (bundle / "AppAuth-LICENSE.txt").read_bytes() != (checkout / "LICENSE").read_bytes():
         raise ValueError("Bundled AppAuth license differs from the resolved dependency")
+    executable = (bundle / "Raiun").read_bytes()
+    probe_marker = b"--ui-accessibility-probe"
+    debug = bundle.parent.name.startswith("Debug-")
+    if (probe_marker in executable) != debug:
+        raise ValueError("Synthetic accessibility probe boundary differs from build configuration")
+    evidence["synthetic_probe_marker"] = "present in Debug" if debug else "absent from Release"
     return evidence
 
 
@@ -192,6 +198,7 @@ def main():
                                     "--batteryState", "charged", "--batteryLevel", "100"])
         require_phase("simctl-ui-help", ["xcrun", "simctl", "help", "ui"])
         require_phase("default-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
+        require_phase("default-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         testing = ["test", "-configuration", "Debug", "-destination",
                    f"platform=iOS Simulator,id={device_id}", "-parallel-testing-enabled", "NO",
                    "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
@@ -199,6 +206,16 @@ def main():
         large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
         phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
               "-resultBundlePath", str(results[0])])
+        phase("post-ui-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        def collect_probes():
+            container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
+            directory = container / "Library/Caches/AccessibilityProbes"
+            shutil.copytree(directory, artifacts / "accessibility-probes")
+            names = sorted(path.name for path in directory.glob("*.json"))
+            if names != ["navigation.json", "plain.json", "tabs.json"]:
+                raise ValueError("All three synthetic accessibility traces are required")
+            return {"files": names, "mode": "DEBUG-only synthetic references"}
+        inspection("accessibility-probes", collect_probes)
         products = artifacts / "DerivedData/Build/Products"
         inspection("debug-bundle", lambda: inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", checkout))
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",
@@ -206,8 +223,10 @@ def main():
         inspection("release-bundle", lambda: inspect_bundle(products / "Release-iphonesimulator/Raiun.app", checkout))
         require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
                                                 "content_size", "accessibility-extra-large"])
+        require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
               "-resultBundlePath", str(results[1])])
+        phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
         inspection("final-resolved-packages", lambda: inspect_packages(packages, original_lock))
 

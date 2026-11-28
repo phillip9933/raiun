@@ -27,6 +27,10 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
     XCTAssertFalse(app.staticTexts["Autumn in Kyoto.jpg"].exists)
     capture(app, name: "light-search-synthetic")
+    search.typeText("\n")
+    let keyboardDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     // Clear the filter before checking the separate tab destinations.
     app.buttons["Clear search"].tap()
     try navigationButton("Offline", in: app).tap()
@@ -39,6 +43,34 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-settings-synthetic")
     try auditSynthetic(app)
+  }
+
+  @MainActor
+  func testRenameFormEditsAndCancelsWithoutChangingSyntheticItem() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let original = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(original.waitForExistence(timeout: 10))
+    original.press(forDuration: 1)
+    let rename = app.buttons["Rename"]
+    XCTAssertTrue(rename.waitForExistence(timeout: 5))
+    rename.tap()
+
+    let name = app.textFields["rename.name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    XCTAssertEqual(name.value as? String, "Project plan.pdf")
+    name.tap()
+    name.typeText(" draft")
+    XCTAssertTrue((name.value as? String)?.contains(" draft") == true)
+    XCTAssertFalse(app.buttons["rename.submit"].isEnabled)
+    capture(app, name: "light-rename-edited-synthetic")
+
+    app.buttons["rename.cancel"].tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: name)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(original.exists)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
   }
 
   @MainActor
@@ -64,7 +96,16 @@ final class RaiunUITests: XCTestCase {
   func testAccessibilityTextRemainsNavigable() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
-    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
+    capture(app, name: "light-accessibility-text-files-top-synthetic")
+    let plan = app.buttons["files.item.project-plan"]
+    // Large text makes the ordinary list scroll; verify the same item remains reachable.
+    for _ in 0..<5 {
+      if plan.exists && plan.isHittable { break }
+      app.collectionViews.firstMatch.swipeUp()
+    }
+    XCTAssertTrue(plan.exists && plan.isHittable)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
     capture(app, name: "light-accessibility-text-files-synthetic")
     try auditSynthetic(app)
     try navigationButton("Settings", in: app).tap()

@@ -85,9 +85,8 @@ final class OAuthSession {
 
   #if DEBUG
     // DEV-LIMIT(IOS-004): Test-only refresh injection. Release always uses AppAuth.
-    typealias RefreshExecutor = @MainActor (
-      OIDAuthState, @escaping @MainActor (String?, (any Error)?) -> Void
-    ) -> Void
+    typealias RefreshCompletion = @MainActor (String?, (any Error)?) -> Void
+    typealias RefreshExecutor = @MainActor (OIDAuthState, @escaping RefreshCompletion) -> Void
     private var refreshExecutor: RefreshExecutor?
 
     convenience init(

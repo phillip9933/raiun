@@ -8,6 +8,13 @@ struct SavedAccount: Codable, Identifiable, Hashable, Sendable {
   let username: String
   var displayName: String
   var oauth: OAuthSessionBinding? = nil
+
+  func requiredOAuthBinding() throws -> OAuthSessionBinding {
+    guard let oauth, oauth.accountID.utf8.elementsEqual(id.utf8),
+      oauth.server.absoluteString.utf8.elementsEqual(server.absoluteString.utf8)
+    else { throw LocalStorageError.credentialUnavailable }
+    return oauth
+  }
 }
 
 enum LocalStorageError: Error {
@@ -89,9 +96,8 @@ struct AccountStorage {
   }
 
   func insertOAuthArchive(_ archive: Data, account: SavedAccount) throws {
-    guard let binding = account.oauth, binding.accountID == account.id,
-      binding.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
-      try journal.permitsCredentialSave(accountID: account.id)
+    _ = try account.requiredOAuthBinding()
+    guard try journal.permitsCredentialSave(accountID: account.id)
     else { throw LocalStorageError.credentialUnavailable }
     var query = oauthQuery(account.id)
     query[kSecValueData] = archive
@@ -138,7 +144,8 @@ struct AccountStorage {
   }
 
   private func requireSavedOAuthAccount(_ account: SavedAccount) throws {
-    guard account.oauth != nil, try journal.permitsCredentialAccess(accountID: account.id),
+    _ = try account.requiredOAuthBinding()
+    guard try journal.permitsCredentialAccess(accountID: account.id),
       try journal.read().contains(account)
     else { throw LocalStorageError.credentialUnavailable }
   }

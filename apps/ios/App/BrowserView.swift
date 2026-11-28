@@ -7,9 +7,11 @@ struct BrowserView: View {
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
+  @State private var pendingRename: RenameTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
+  @FocusState private var searchFocused: Bool
 
   private var visibleItems: [CloudItem] {
     store.items.filter { search.isEmpty || $0.name.localizedStandardContains(search) }
@@ -34,6 +36,9 @@ struct BrowserView: View {
             prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
+          .focused($searchFocused)
+          .submitLabel(.search)
+          .onSubmit { searchFocused = false }
           .accessibilityIdentifier("files.search")
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           if !search.isEmpty {
@@ -52,10 +57,15 @@ struct BrowserView: View {
         .padding(.horizontal).padding(.bottom, 8)
       }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
-      content
+      content.scrollDismissesKeyboard(.interactively)
     }
     .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
     .toolbar {
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Done") { searchFocused = false }
+          .accessibilityLabel("Dismiss search keyboard")
+      }
       ToolbarItem(placement: .topBarLeading) {
         if store.selectedSpace != nil {
           Button {
@@ -95,6 +105,9 @@ struct BrowserView: View {
     }
     .sheet(isPresented: $addAccount) { LoginView() }
     .sheet(item: $detail) { ItemDetailsView(item: $0) }
+    .sheet(item: $pendingRename) { target in
+      RenameItemView(target: target) { search = "" }
+    }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
       Button("Cancel", role: .cancel) { folderName = "" }
@@ -168,6 +181,7 @@ struct BrowserView: View {
                 .background(.background, in: RoundedRectangle(cornerRadius: 14))
             }
             .accessibilityIdentifier("files.item.\(item.id)")
+            .contextMenu { itemActions(item) }
           }
         }.padding()
       }.background(Color(.systemGroupedBackground))
@@ -179,26 +193,36 @@ struct BrowserView: View {
           FileRow(item: item)
         }
         .accessibilityIdentifier("files.item.\(item.id)")
-        .contextMenu {
-          Button {
-            detail = item
-          } label: {
-            Label("Details", systemImage: "info.circle")
-          }
-          if !store.isUITest {
-            if !item.isFolder {
-              Button("Save offline", systemImage: "arrow.down.circle") {
-                Task { await store.download(item) }
-              }
-            }
-            Button(role: .destructive) {
-              pendingDelete = item
-            } label: {
-              Label("Delete", systemImage: "trash")
-            }
-          }
-        }
+        .contextMenu { itemActions(item) }
       }.listStyle(.plain)
+    }
+  }
+
+  @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {
+    Button {
+      detail = item
+    } label: {
+      Label("Details", systemImage: "info.circle")
+    }
+    Button {
+      guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
+      pendingRename = RenameTarget(
+        item: item, account: account, space: space, folder: store.folder)
+    } label: {
+      Label("Rename", systemImage: "pencil")
+    }
+    .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
+    if !store.isUITest {
+      if !item.isFolder {
+        Button("Save offline", systemImage: "arrow.down.circle") {
+          Task { await store.download(item) }
+        }
+      }
+      Button(role: .destructive) {
+        pendingDelete = item
+      } label: {
+        Label("Delete", systemImage: "trash")
+      }
     }
   }
 
@@ -219,6 +243,125 @@ struct BrowserView: View {
       Task { await store.openFolder(item) }
     } else {
       detail = item
+    }
+  }
+}
+
+private struct RenameTarget: Identifiable {
+  let id = UUID()
+  let item: CloudItem
+  let account: SavedAccount
+  let space: CloudSpace
+  let folder: URL?
+}
+
+private struct RenameItemView: View {
+  let target: RenameTarget
+  let onRenamed: () -> Void
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @State private var name: String
+  @State private var errorMessage: String?
+  @State private var saving = false
+  @State private var operation: Task<Void, Never>?
+  @FocusState private var nameFocused: Bool
+
+  init(target: RenameTarget, onRenamed: @escaping () -> Void) {
+    self.target = target
+    self.onRenamed = onRenamed
+    _name = State(initialValue: target.item.name)
+  }
+
+  private var contextAvailable: Bool {
+    !store.recoveryRequired && !store.recoveryInProgress && store.selectedAccount == target.account &&
+      store.selectedSpace == target.space && store.folder == target.folder &&
+      store.items.contains(target.item)
+  }
+
+  private var validationMessage: String? {
+    guard contextAvailable else { return "This folder changed. Cancel and reopen Rename." }
+    do {
+      _ = try store.makeClient(target.account).childURL(
+        name: name, parent: target.item.url.deletingLastPathComponent(), in: target.space)
+      return nil
+    } catch let error as CloudError { return error.localizedDescription }
+    catch { return "Enter a valid file or folder name." }
+  }
+
+  private var canSubmit: Bool {
+    !saving && !store.loading && !store.isUITest && validationMessage == nil &&
+      !name.utf8.elementsEqual(target.item.name.utf8)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section("Item") {
+          Text(target.item.name)
+          LabeledContent("Account", value: target.account.displayName)
+          LabeledContent("Server", value: target.account.server.host ?? target.account.server.absoluteString)
+          LabeledContent("Space", value: target.space.name)
+        }
+        Section {
+          TextField("New name", text: $name)
+            .accessibilityIdentifier("rename.name")
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .focused($nameFocused).submitLabel(.done)
+            .disabled(saving || store.loading)
+            .onSubmit { if canSubmit { submit() } }
+        } header: {
+          Text("New name")
+        } footer: {
+          Text("Choose a new name in the same folder.")
+        }
+        if let message = errorMessage ?? validationMessage {
+          Section {
+            Label(message, systemImage: "exclamationmark.triangle")
+              .accessibilityIdentifier("rename.error")
+          }
+        }
+        if saving {
+          Section { ProgressView("Renaming…") }
+        }
+      }
+      .navigationTitle("Rename")
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel", role: .cancel) {
+            operation?.cancel()
+            dismiss()
+          }
+          .accessibilityIdentifier("rename.cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Rename") { submit() }
+            .accessibilityIdentifier("rename.submit")
+            .disabled(!canSubmit)
+        }
+      }
+      .interactiveDismissDisabled(saving)
+      .task { nameFocused = true }
+      .onChange(of: name) { _, _ in errorMessage = nil }
+      .onDisappear { operation?.cancel() }
+    }
+  }
+
+  private func submit() {
+    guard canSubmit, contextAvailable else { return }
+    saving = true
+    errorMessage = nil
+    let requestedName = name
+    operation = Task {
+      do {
+        guard contextAvailable else { throw CancellationError() }
+        try await store.rename(target.item, name: requestedName)
+        try Task.checkCancellation()
+        onRenamed()
+        dismiss()
+      } catch is CancellationError {
+        if !Task.isCancelled { errorMessage = "This folder changed. Cancel and reopen Rename." }
+      } catch { errorMessage = error.localizedDescription }
+      saving = false
     }
   }
 }

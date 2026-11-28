@@ -231,6 +231,62 @@ final class AppStore: ObservableObject {
     } catch { if generation == epoch { message = userMessage(error) } }
   }
 
+  func rename(_ item: CloudItem, name: String) async throws {
+    struct RenameFailure: LocalizedError {
+      let message: String
+      var errorDescription: String? { message }
+    }
+    try Task.checkCancellation()
+    guard !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
+      let account = selectedAccount, accounts.contains(account),
+      let space = selectedSpace, spaces.contains(space), items.contains(item)
+    else {
+      throw RenameFailure(message: "This item is not available for renaming. Refresh and try again.")
+    }
+    let epoch = generation
+    let requestedFolder = folder
+    loading = true
+    defer { if generation == epoch { loading = false } }
+    let client = makeClient(account)
+    let credential: AccessCredential
+    do {
+      _ = try client.childURL(name: name, parent: item.url.deletingLastPathComponent(), in: space)
+      credential = try await self.credential(account)
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+        selectedAccount == account, accounts.contains(account), selectedSpace == space,
+        folder == requestedFolder, items.contains(item)
+      else { throw CancellationError() }
+      try await network {
+        try await client.rename(item: item, name: name, in: space, credential: credential)
+      }
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+        selectedAccount == account, accounts.contains(account), selectedSpace == space,
+        folder == requestedFolder
+      else { throw CancellationError() }
+    } catch is CancellationError { throw CancellationError() }
+    catch { throw RenameFailure(message: userMessage(error)) }
+
+    do {
+      let refreshed = try await network {
+        try await client.children(in: space, folder: requestedFolder, credential: credential)
+      }
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+        selectedAccount == account, accounts.contains(account), selectedSpace == space,
+        folder == requestedFolder
+      else { throw CancellationError() }
+      items = refreshed
+    } catch is CancellationError { throw CancellationError() }
+    catch {
+      if generation == epoch, selectedAccount == account, selectedSpace == space,
+        folder == requestedFolder, !recoveryRequired {
+        message = "The item was renamed, but this folder could not be refreshed. Pull down to refresh."
+      }
+    }
+  }
+
   func removeAccount(_ account: SavedAccount) async {
     guard !isUITest, !recoveryInProgress, accounts.contains(account) else { return }
     recoveryInProgress = true
@@ -284,10 +340,11 @@ final class AppStore: ObservableObject {
     guard !recoveryRequired, accounts.contains(account), selectedAccount == account else {
       throw LocalStorageError.credentialUnavailable
     }
-    guard let binding = account.oauth else {
+    guard account.oauth != nil else {
       return .basic(
         username: account.username, password: try storage.password(accountID: account.id))
     }
+    let binding = try account.requiredOAuthBinding()
     let epoch = generation
     let session: OAuthSession
     if let existing = oauthSessions[account.id] {
@@ -296,10 +353,8 @@ final class AppStore: ObservableObject {
       let storage = storage
       session = try OAuthSession(
         archive: storage.oauthArchive(account: account), binding: binding,
-        prepareForUse: { try storage.beginOAuthUse(account: account) }
-      ) {
-        try storage.updateOAuthArchive($0, account: account)
-      }
+        prepareForUse: { try storage.beginOAuthUse(account: account) },
+        persist: { try storage.updateOAuthArchive($0, account: account) })
       oauthSessions[account.id] = session
     }
     let token: String

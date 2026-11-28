@@ -60,8 +60,8 @@ private final class BoundedXML: NSObject, XMLParserDelegate {
     node.text += string
   }
 
-  func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
-    guard let text = String(data: CDATABlock, encoding: .utf8) else {
+  func parser(_ parser: XMLParser, foundCDATA cdataBlock: Data) {
+    guard let text = String(data: cdataBlock, encoding: .utf8) else {
       reject(parser)
       return
     }

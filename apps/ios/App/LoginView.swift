@@ -60,6 +60,7 @@ struct LoginView: View {
               : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain."
           )
         }
+        .disabled(store.loading)
         Section {
           Button(action: connect) {
             HStack {

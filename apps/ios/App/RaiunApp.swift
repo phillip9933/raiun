@@ -7,14 +7,31 @@ struct RaiunApp: App {
 
   var body: some Scene {
     WindowGroup {
-      RootView()
+      rootContent
         .environmentObject(store)
         .environmentObject(store.library)
         .tint(RaiunTheme.accent)
         .preferredColorScheme(preferredScheme)
-        .task { await store.restore() }
+        .task {
+          #if DEBUG
+            if AccessibilityProbeView.Mode.requested != nil { return }
+          #endif
+          await store.restore()
+        }
         .onOpenURL { store.oauthCoordinator.resume(url: $0) }
     }
+  }
+
+  @ViewBuilder private var rootContent: some View {
+    #if DEBUG
+      if let mode = AccessibilityProbeView.Mode.requested {
+        AccessibilityProbeView(mode: mode)
+      } else {
+        RootView()
+      }
+    #else
+      RootView()
+    #endif
   }
 
   private var preferredScheme: ColorScheme? {
