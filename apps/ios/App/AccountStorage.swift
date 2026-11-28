@@ -7,6 +7,7 @@ struct SavedAccount: Codable, Identifiable, Hashable, Sendable {
   let server: URL
   let username: String
   var displayName: String
+  var oauth: OAuthSessionBinding? = nil
 }
 
 enum LocalStorageError: Error {
@@ -16,6 +17,7 @@ enum LocalStorageError: Error {
 
 struct AccountStorage {
   private let service = "app.raiun.ios.accounts"
+  private let oauthService = "app.raiun.ios.oauth"
 
   func read() throws -> [SavedAccount] {
     try journal.read()
@@ -42,6 +44,7 @@ struct AccountStorage {
       },
       deleteCredential: { accountID in
         try removePassword(accountID: accountID)
+        try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)
       }
     )
@@ -83,6 +86,66 @@ struct AccountStorage {
     guard result == errSecSuccess || result == errSecItemNotFound else {
       throw LocalStorageError.unavailable
     }
+  }
+
+  func insertOAuthArchive(_ archive: Data, account: SavedAccount) throws {
+    guard let binding = account.oauth, binding.accountID == account.id,
+      binding.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
+      try journal.permitsCredentialSave(accountID: account.id)
+    else { throw LocalStorageError.credentialUnavailable }
+    var query = oauthQuery(account.id)
+    query[kSecValueData] = archive
+    query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    // Initial authorization must never replace a saved session.
+    guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else {
+      throw LocalStorageError.unavailable
+    }
+  }
+
+  func oauthArchive(account: SavedAccount) throws -> Data {
+    try requireSavedOAuthAccount(account)
+    var query = oauthQuery(account.id)
+    query[kSecReturnData] = true
+    query[kSecMatchLimit] = kSecMatchLimitOne
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+      let data = result as? Data
+    else { throw LocalStorageError.credentialUnavailable }
+    return data
+  }
+
+  func updateOAuthArchive(_ archive: Data, account: SavedAccount) throws {
+    try requireSavedOAuthAccount(account)
+    // Refresh cannot recreate a missing credential or a removed account.
+    guard SecItemUpdate(oauthQuery(account.id) as CFDictionary,
+                       [kSecValueData: archive] as CFDictionary) == errSecSuccess
+    else { throw LocalStorageError.unavailable }
+  }
+
+  func beginOAuthUse(account: SavedAccount) throws {
+    // A crash or failed save after token rotation must not restore old tokens.
+    // The empty value is deliberately not a valid session archive.
+    try updateOAuthArchive(Data(), account: account)
+  }
+
+  func removeOAuthArchive(accountID: String) throws {
+    let result = SecItemDelete(oauthQuery(accountID) as CFDictionary)
+    guard result == errSecSuccess || result == errSecItemNotFound else {
+      throw LocalStorageError.unavailable
+    }
+  }
+
+  private func requireSavedOAuthAccount(_ account: SavedAccount) throws {
+    guard account.oauth != nil, try journal.permitsCredentialAccess(accountID: account.id),
+      try journal.read().contains(account)
+    else { throw LocalStorageError.credentialUnavailable }
+  }
+
+  private func oauthQuery(_ accountID: String) -> [CFString: Any] {
+    [
+      kSecClass: kSecClassGenericPassword, kSecAttrService: oauthService,
+      kSecAttrAccount: accountID, kSecAttrSynchronizable: false,
+    ]
   }
 
   private func keyQuery(_ accountID: String) -> [CFString: Any] {

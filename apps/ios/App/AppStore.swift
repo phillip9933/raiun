@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import RaiunCore
+import UIKit
 
 @MainActor
 final class AppStore: ObservableObject {
@@ -20,6 +21,8 @@ final class AppStore: ObservableObject {
   private var generation = UUID()
   private var didRestore = false
   private var requestCancellations: [UUID: @Sendable () -> Void] = [:]
+  private var oauthSessions: [String: OAuthSession] = [:]
+  let oauthCoordinator = OAuthCoordinator()
   private(set) var isUITest = false
 
   #if DEBUG
@@ -86,6 +89,7 @@ final class AppStore: ObservableObject {
       let discovered = try await network {
         try await client.listSpaces(credential: .basic(username: username, password: password))
       }
+      try Task.checkCancellation()
       guard generation == epoch else { return false }
       try storage.savePassword(password, accountID: account.id)
       do { try storage.write(accounts + [account]) } catch {
@@ -111,6 +115,7 @@ final class AppStore: ObservableObject {
   func selectAccount(_ account: SavedAccount) async {
     guard !recoveryRequired, accounts.contains(account) else { return }
     cancelRequests()
+    oauthCoordinator.cancel()
     generation = UUID()
     selectedAccount = account
     library.selectAccount(account.id)
@@ -130,7 +135,7 @@ final class AppStore: ObservableObject {
     defer { if generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
-      let credential = try credential(account)
+      let credential = try await credential(account)
       let result = try await network { try await client.listSpaces(credential: credential) }
       guard generation == epoch else { return }
       spaces = result
@@ -177,7 +182,7 @@ final class AppStore: ObservableObject {
     defer { if generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
-      let credential = try credential(account)
+      let credential = try await credential(account)
       let result = try await network {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
@@ -198,7 +203,7 @@ final class AppStore: ObservableObject {
     defer { if generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
-      let credential = try credential(account)
+      let credential = try await credential(account)
       try await network {
         try await client.createFolder(
           name: name, in: space, parent: requestedFolder, credential: credential)
@@ -219,7 +224,7 @@ final class AppStore: ObservableObject {
     defer { if generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
-      let credential = try credential(account)
+      let credential = try await credential(account)
       try await network { try await client.delete(item: item, in: space, credential: credential) }
       guard generation == epoch, folder == requestedFolder else { return }
       await refreshFolder()
@@ -231,6 +236,8 @@ final class AppStore: ObservableObject {
     recoveryInProgress = true
     defer { recoveryInProgress = false }
     cancelRequests()
+    oauthCoordinator.cancel()
+    oauthSessions.removeValue(forKey: account.id)?.invalidate()
     generation = UUID()
     selectedAccount = nil
     selectedSpace = nil
@@ -253,13 +260,15 @@ final class AppStore: ObservableObject {
     }
   }
 
-  func download(_ item: CloudItem) {
+  func download(_ item: CloudItem) async {
     guard !isUITest, !recoveryRequired, items.contains(item),
       let account = selectedAccount, let space = selectedSpace
     else { return }
     do {
       let request = try makeClient(account).downloadRequest(
-        for: item, in: space, credential: credential(account))
+        for: item, in: space, credential: try await credential(account))
+      guard !recoveryRequired, selectedAccount == account, selectedSpace == space,
+        items.contains(item) else { return }
       library.download(item: item, space: space, account: account, request: request)
     } catch { message = userMessage(error) }
   }
@@ -270,8 +279,91 @@ final class AppStore: ObservableObject {
         id: account.id, server: account.server, displayName: account.displayName))
   }
 
-  func credential(_ account: SavedAccount) throws -> AccessCredential {
-    .basic(username: account.username, password: try storage.password(accountID: account.id))
+  func credential(_ account: SavedAccount) async throws -> AccessCredential {
+    guard !recoveryRequired, accounts.contains(account), selectedAccount == account else {
+      throw LocalStorageError.credentialUnavailable
+    }
+    guard let binding = account.oauth else {
+      return .basic(username: account.username, password: try storage.password(accountID: account.id))
+    }
+    let epoch = generation
+    let session: OAuthSession
+    if let existing = oauthSessions[account.id] {
+      session = existing
+    } else {
+      let storage = storage
+      session = try OAuthSession(archive: storage.oauthArchive(account: account), binding: binding,
+        prepareForUse: { try storage.beginOAuthUse(account: account) }) {
+        try storage.updateOAuthArchive($0, account: account)
+      }
+      oauthSessions[account.id] = session
+    }
+    let token: String
+    do {
+      token = try await session.freshAccessToken()
+    } catch OAuthSessionError.busy {
+      throw OAuthSessionError.busy
+    } catch {
+      session.invalidate()
+      oauthSessions[account.id] = nil
+      throw error
+    }
+    guard !recoveryRequired, generation == epoch, selectedAccount == account,
+      accounts.contains(account) else { throw CancellationError() }
+    return .bearer(token)
+  }
+
+  func connectWithBrowser(server: String, administratorClientID: String?,
+                          presenting: UIViewController) async -> Bool {
+    guard !loading, !recoveryRequired, !isUITest else { return false }
+    guard let url = URL(string: server.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+      message = "Enter your HTTPS server address."
+      return false
+    }
+    loading = true
+    let epoch = UUID()
+    generation = epoch
+    defer { if generation == epoch { loading = false } }
+    do {
+      let configuration = try await network {
+        try await OIDCDiscovery().discover(server: url, administratorClientID: administratorClientID)
+      }
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      let result = try await oauthCoordinator.signIn(configuration: configuration, presenting: presenting)
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      let binding = OAuthSessionBinding(accountID: result.accountID, server: result.server,
+        issuer: result.issuer, clientID: result.clientID,
+        authorizationEndpoint: configuration.authorizationEndpoint, tokenEndpoint: configuration.tokenEndpoint)
+      let account = SavedAccount(id: result.accountID, server: result.server, username: "",
+        displayName: result.server.host ?? "OpenCloud", oauth: binding)
+      let archive = try OAuthSession.bind(archive: result.serializedAuthState, binding: binding)
+      let client = makeClient(account)
+      let discovered = try await network {
+        try await client.listSpaces(credential: .bearer(result.accessToken))
+      }
+      try Task.checkCancellation()
+      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      try storage.insertOAuthArchive(archive, account: account)
+      do { try storage.write(accounts + [account]) } catch {
+        try storage.removeOAuthArchive(accountID: account.id)
+        throw error
+      }
+      accounts.append(account)
+      library.admit(account.id)
+      library.selectAccount(account.id)
+      selectedAccount = account
+      spaces = discovered
+      selectedSpace = nil
+      items = []
+      breadcrumbs = []
+      folder = nil
+      return true
+    } catch {
+      if generation == epoch, !(error is CancellationError) { message = userMessage(error) }
+      return false
+    }
   }
 
   private func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value)
@@ -297,6 +389,9 @@ final class AppStore: ObservableObject {
     if error is CancellationError { return "The operation was cancelled." }
     if error is LocalStorageError { return "Unlock your device to access this account." }
     if let cloudError = error as? CloudError { return cloudError.localizedDescription }
+    if let discoveryError = error as? OIDCDiscoveryError { return discoveryError.localizedDescription }
+    if let oauthError = error as? OAuthCoordinatorError { return oauthError.localizedDescription }
+    if let sessionError = error as? OAuthSessionError { return sessionError.localizedDescription }
     return
       "The operation could not finish. Check your connection, account and server permissions, then try again."
   }

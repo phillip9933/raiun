@@ -10,7 +10,7 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in uses a server app password. **Offline** lists files saved for the selected account, opens the local copy with QuickLook, and allows its removal. **Transfers** shows foreground download progress and per-account history, with cancellation; restored in-progress entries become interrupted. Account removal clears that account's offline files and transfer history after cancelling active work. Native recovery tests cover interrupted downloads and account-removal cleanup. Live server download and physical-device acceptance remain pending. Keep native tab/stack navigation and visible account/server context.
+The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in now offers the server browser flow, with an app-password alternative. The new login screen needs native capture and acceptance. **Offline** lists files saved for the selected account, opens the local copy with QuickLook, and allows its removal. **Transfers** shows foreground download progress and per-account history, with cancellation; restored in-progress entries become interrupted. Account removal clears that account's offline files and transfer history after cancelling active work. Native recovery tests cover interrupted downloads and account-removal cleanup. Live server download and physical-device acceptance remain pending. Keep native tab/stack navigation and visible account/server context.
 
 Planned screen groups from Android source:
 
@@ -26,7 +26,7 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
-1. **Connect:** current source enters a server, username and app password. OIDC/PKCE is planned, not implemented. When added, use browser OIDC/PKCE, return to Raiun, and select an account. Include cancellation, invalid server, browser-return failure and expired-session recovery.
+1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse available account/Space content and search the current folder. Current local implementation downloads ordinary files to Offline, shows progress/history, supports cancellation, and previews saved local copies with QuickLook. Upload, copy/move UI, online preview and conflict resolution are not implemented.
 3. **Share:** inspect current permissions; create or manage an explicitly requested guest invitation; show the recipient path through the server web client. Opening management must not send an invitation.
 4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.

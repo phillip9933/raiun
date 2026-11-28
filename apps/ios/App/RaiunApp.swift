@@ -13,6 +13,7 @@ struct RaiunApp: App {
         .tint(RaiunTheme.accent)
         .preferredColorScheme(preferredScheme)
         .task { await store.restore() }
+        .onOpenURL { store.oauthCoordinator.resume(url: $0) }
     }
   }
 

@@ -2,9 +2,13 @@
 
 ## Current source
 
-The app currently uses an HTTPS server URL, username and app password. WebFinger/OIDC discovery tests passed in native CI. The login screen does not yet use discovery. AppAuth 3.0.0 is pinned for a new browser coordinator. Its source requires S256 PKCE, validates the raw callback before code exchange, and returns a secure auth-state archive for Keychain storage. The coordinator and callback policy still require CI compilation and tests. Saved OAuth accounts, token refresh and login UI integration remain unimplemented. Authentication integration described here is a roadmap, not a supported login flow. No client has been registered and no live credentials or production signing are configured.
+The app source now offers browser sign-in and an app-password alternative. Discovery and callback policies have 64 passing core tests in the first completed Xcode 16.4 job at `39748773`. The native coordinator failed compilation due to an imported method label; the current SDK also required Sendable completion closures. Those source corrections and the new login/session integration require a new native build. No live sign-in acceptance is claimed.
 
-## Planned discovery and account-origin policy
+AppAuth 3.0.0 supplies S256 PKCE, browser authorization and refresh. A saved session includes an exact account/server/issuer/client/endpoint binding in its device-only Keychain archive. Account metadata contains no token. Before using the saved state, the app replaces its stored archive with an invalid marker. It replaces that marker with the new archive before returning a token. A crash, cancellation before commit or failed save can therefore require sign-in again; it cannot silently restore pre-refresh tokens. Account removal invalidates memory state before deleting Keychain data. Late refresh callbacks cannot restore the removed account. AppAuth does not expose cancellation of an in-flight token request.
+
+The native session tests cover exact binding, cached tokens, rotation storage, failure and cancellation. Their current result is pending. No client has been registered, no live credentials have been used, and no production signing is configured.
+
+## Discovery and account-origin policy
 
 For OpenCloud deployments, begin with WebFinger discovery for the user-entered canonical server URL. Read the OIDC issuer and the iOS client ID/scopes from the advertised OpenCloud links. Treat the discovered issuer as the identity provider, which may have a different origin from the OpenCloud server. Fetch OIDC discovery metadata from that issuer, require its declared issuer to match exactly, require HTTPS endpoints, and bind the resulting authorization flow to this discovered issuer. Never silently substitute an issuer or client from another server/account.
 
@@ -12,7 +16,7 @@ OpenCloud documents `WEBFINGER_IOS_OIDC_CLIENT_ID` and `WEBFINGER_IOS_OIDC_CLIEN
 
 Raiun's chosen redirect URI is **`app.raiun.ios:/oauth`**. This is Raiun's own app identity and must be registered separately with the identity provider. Do not claim the official OpenCloud iOS redirect `oc://ios.opencloud.eu` or use it as a callback: that belongs to the official client. OpenCloud's WebFinger iOS client slot is deployment-level configuration; an administrator must decide whether the registered client accepts Raiun's additional redirect or whether to publish a separate client ID for Raiun. The latter may affect all iOS clients on that deployment, so deployment impact must be reviewed before rollout.
 
-## Native flow plan
+## Native flow
 
 Use OpenID Foundation's AppAuth-iOS with `ASWebAuthenticationSession` for an external user agent. Request authorization code with S256 PKCE. Validate the returned state and issuer before code exchange; bind exchange/token requests to the discovered issuer endpoints. Keep tokens in Keychain with account and issuer binding. Define refresh, revocation/logout, expiry, account-switch and removal behavior before enabling saved OIDC accounts. Do not use an embedded web view or a hand-written authorization flow.
 
@@ -21,7 +25,7 @@ Register the exact callback string above in the app URL types and in each suppor
 ## Implementation and acceptance gaps
 
 1. Retain WebFinger discovery tests for missing, malformed, conflicting and cross-origin metadata. Run the new exact-byte issuer regressions.
-2. Validate AppAuth orchestration in the iOS host. Implement account-bound Keychain storage and refresh before enabling saved browser sign-in. Refresh must preserve issuer, client, endpoint and server binding, save rotated tokens, and refuse late results after account removal. Never let a token for one issuer or server authorize another.
+2. Validate the new AppAuth orchestration, account-bound Keychain storage and refresh integration in the iOS host. Refresh must preserve issuer, client, endpoint and server binding, save rotated tokens, and refuse late results after account removal. Never let a token for one issuer or server authorize another.
 3. Register `app.raiun.ios:/oauth` in a controlled OpenCloud identity provider. Record which deployment-level client configuration is used and verify the official OpenCloud client remains unaffected.
 4. Exercise browser return, Keychain lifecycle, cancellation, account switching, logout and TLS behavior on a test device and controlled deployment. Simulator fixtures alone do not prove IdP registration or live login.
 

@@ -187,7 +187,9 @@ struct BrowserView: View {
           }
           if !store.isUITest {
             if !item.isFolder {
-              Button("Save offline", systemImage: "arrow.down.circle") { store.download(item) }
+              Button("Save offline", systemImage: "arrow.down.circle") {
+                Task { await store.download(item) }
+              }
             }
             Button(role: .destructive) {
               pendingDelete = item
@@ -265,7 +267,7 @@ struct ItemDetailsView: View {
         if !item.isFolder {
           Section {
             Button("Save offline", systemImage: "arrow.down.circle") {
-              store.download(item)
+              Task { await store.download(item) }
               dismiss()
             }.disabled(store.isUITest)
           }

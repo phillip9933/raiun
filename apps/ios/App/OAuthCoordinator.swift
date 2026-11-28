@@ -244,10 +244,18 @@ private final class CheckedOAuthUserAgent: NSObject, @preconcurrency OIDExternal
     return native.present(request, session: gate)
   }
 
-  func dismiss(animated: Bool, completion: @escaping () -> Void) {
-    gate = nil
-    native.dismiss(animated: animated, completion: completion)
-  }
+  // New Clang importers infer Sendable for these Objective-C completion blocks.
+  #if compiler(>=6.2)
+    func dismiss(animated: Bool, completion: @escaping @Sendable () -> Void) {
+      gate = nil
+      native.dismiss(animated: animated, completion: completion)
+    }
+  #else
+    func dismiss(animated: Bool, completion: @escaping () -> Void) {
+      gate = nil
+      native.dismiss(animated: animated, completion: completion)
+    }
+  #endif
 
   func resume(url: URL) -> Bool {
     guard let gate else { return false }
@@ -282,9 +290,15 @@ private final class CheckedOAuthSession: NSObject, @preconcurrency OIDExternalUs
   }
 
   func cancel() { backing.cancel() }
-  func cancel(withCompletion completion: (() -> Void)?) {
-    backing.cancel(withCompletion: completion)
-  }
+  #if compiler(>=6.2)
+    func cancel(completion: (@Sendable () -> Void)?) {
+      backing.cancel(completion: completion)
+    }
+  #else
+    func cancel(completion: (() -> Void)?) {
+      backing.cancel(completion: completion)
+    }
+  #endif
 
   @available(*, deprecated, message: "AppAuth compatibility witness; use the throwing method.")
   func resumeExternalUserAgentFlow(with url: URL) -> Bool {
@@ -327,7 +341,7 @@ private final class OAuthTokenRedirectPolicy: NSObject, URLSessionTaskDelegate {
 }
 
 @MainActor
-private enum OAuthTokenTransport {
+enum OAuthTokenTransport {
   // One intentional process-lifetime AppAuth transport, rather than one retained
   // delegate/session per request. AppAuth remains responsible for token requests.
   private static let session: URLSession = {
