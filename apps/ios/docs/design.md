@@ -2,7 +2,7 @@
 
 ## Status and audience
 
-This document describes the current SwiftUI shell and the design direction for an iOS companion to the Android OpenCloud client. The intended users and product priorities are assumed to match the current Android client until the owner confirms them. Source for sign-in, browsing, settings, Offline and Transfers screens, plus UI tests, exists. It has not been compiled or exercised for this baseline, and no native capture artifact was inspected. Do not treat source or test fixtures as proof of a working interface.
+This document describes the current SwiftUI source and the design direction for an iOS companion to the Android OpenCloud client. The intended users and product priorities are assumed to match the current Android client until confirmed. The initial CI baseline at `c85388b` (run `46147792229`) compiled Debug app/tests and an unsigned Release Simulator app, passed 14 core tests and two of four UI tests. Its Dynamic Type audit failed as unsupported and large-text audit timed out. Captures were exported but have no visual review pass. The later local download, offline catalog and account-removal source remains uncompiled and untested. Do not treat source or fixtures as proof of a working interface.
 
 ## Platform approach
 
@@ -10,7 +10,7 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and the discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in uses a server app password. Offline and Transfers currently show empty-state placeholders; their presence in the tab bar is not feature implementation. Keep native tab/stack navigation and the visible account/server context. Later parity work may add destinations or entry points using native iOS conventions.
+The current iOS shell uses four native tabs: **Files**, **Offline**, **Transfers** and **Settings**. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, current-folder search, folder creation and deletion. Sign-in uses a server app password. **Offline** lists files saved for the selected account, opens the local copy with QuickLook, and allows its removal. **Transfers** shows foreground download progress and per-account history, with cancellation; restored in-progress entries become interrupted. Account removal clears that account's offline files and transfer history after cancelling active work. These latest behaviors are source-only, uncompiled and unverified. Keep native tab/stack navigation and visible account/server context.
 
 Planned screen groups from Android source:
 
@@ -26,10 +26,10 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
-1. **Connect:** enter or discover the server, complete browser OIDC/PKCE, return to Raiun, and select an account. Include cancellation, invalid server, browser-return failure and expired-session recovery.
-2. **Browse and act:** switch among Personal, Shares and Spaces; search or open an item; preview it; upload/download or copy/move; resolve conflicts; inspect transfer progress and retry only when safe.
+1. **Connect:** current source enters a server, username and app password. OIDC/PKCE is planned, not implemented. When added, use browser OIDC/PKCE, return to Raiun, and select an account. Include cancellation, invalid server, browser-return failure and expired-session recovery.
+2. **Browse and act:** browse available account/Space content and search the current folder. Current local implementation downloads ordinary files to Offline, shows progress/history, supports cancellation, and previews saved local copies with QuickLook. Upload, copy/move UI, online preview and conflict resolution are not implemented.
 3. **Share:** inspect current permissions; create or manage an explicitly requested guest invitation; show the recipient path through the server web client. Opening management must not send an invitation.
-4. **Use an encrypted location:** unlock with the password or a supported protected device credential; browse and preview; edit or queue work; lock or leave; explain online requirements and offline availability.
+4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
 5. **Back up:** choose source and destination, set exclusions and schedule behavior, pause or resume, inspect queued work, and recover from permission or network failure. Explain that backup queues uploads and does not mirror deletions.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
 
@@ -75,17 +75,17 @@ Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/clou
 
 ## Capture and review plan
 
-No native iOS captures exist in this worktree. Do not use Android captures as iOS evidence. After the first runnable iOS screens exist, capture the actual candidate build with synthetic account/file data:
+The first CI run exported screenshots, but they were not visually reviewed and no visual pass is claimed. Do not use Android captures as iOS evidence. Once the current source builds, capture the actual candidate with synthetic account/file data:
 
 1. Sign-in, account choice and server-connection settings.
 2. Personal list, file preview, empty state, error state, and search results.
 3. Spaces and shares, including guest sender management without a native recipient-opening path.
-4. Transfer progress, conflict choice, and failure/recovery.
+4. Offline saved-file list and QuickLook preview; transfer progress, cancellation, interrupted history, and failure/recovery.
 5. Encrypted-location unlock, locked/offline state and decrypted preview, with synthetic content only.
 6. Backup setup, exclusions and paused/failed state.
 7. Settings and account-color selection.
 
-Review light and dark appearance on a compact iPhone and a larger iPhone. Check at default and largest practical Dynamic Type sizes, and perform VoiceOver and keyboard/focus passes. Record device/simulator, OS version, build identity, route, state and capture path with each review. Mark unrun combinations pending. Screenshots are visual evidence only; they do not prove network, TLS, credential, encryption, backup or accessibility behavior by themselves.
+Review light and dark appearance on a compact iPhone and a larger iPhone. Check default and large Dynamic Type, and perform VoiceOver and keyboard/focus passes. The initial audit reported Dynamic Type unsupported; treat that as an open design/accessibility issue. Record device/simulator, OS version, build identity, route, state and capture path with each review. Mark unrun combinations pending. Screenshots are visual evidence only; they do not prove network, TLS, credential, encryption, backup or accessibility behavior by themselves.
 
 ## Evidence and related sources
 

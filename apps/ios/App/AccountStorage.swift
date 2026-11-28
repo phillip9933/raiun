@@ -1,7 +1,8 @@
 import Foundation
+import RaiunCore
 import Security
 
-struct SavedAccount: Codable, Identifiable, Hashable {
+struct SavedAccount: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let server: URL
     let username: String
@@ -17,17 +18,39 @@ struct AccountStorage {
     private let service = "app.raiun.ios.accounts"
 
     func read() throws -> [SavedAccount] {
-        let file = try directory().appendingPathComponent("accounts.json")
-        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-        return try JSONDecoder().decode([SavedAccount].self, from: Data(contentsOf: file))
+        try journal.read()
     }
 
     func write(_ accounts: [SavedAccount]) throws {
-        let file = try directory().appendingPathComponent("accounts.json")
-        try JSONEncoder().encode(accounts).write(to: file, options: [.atomic, .completeFileProtection])
+        try journal.write(accounts)
+    }
+
+    func remove(accountID: String) throws -> [SavedAccount] {
+        try journal.remove(accountID: accountID)
+    }
+
+    private var journal: AccountRemovalStore<SavedAccount> {
+        AccountRemovalStore(
+            load: {
+                let file = try directory().appendingPathComponent("accounts.json")
+                guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+                return try Data(contentsOf: file)
+            },
+            save: { data in
+                let file = try directory().appendingPathComponent("accounts.json")
+                try data.write(to: file, options: [.atomic, .completeFileProtection])
+            },
+            deleteCredential: { accountID in
+                try removePassword(accountID: accountID)
+                try FileLibraryDisk.removeAccount(accountID)
+            }
+        )
     }
 
     func savePassword(_ password: String, accountID: String) throws {
+        guard try journal.permitsCredentialSave(accountID: accountID) else {
+            throw LocalStorageError.credentialUnavailable
+        }
         let query = keyQuery(accountID)
         let data = Data(password.utf8)
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
@@ -42,6 +65,9 @@ struct AccountStorage {
     }
 
     func password(accountID: String) throws -> String {
+        guard try journal.permitsCredentialAccess(accountID: accountID) else {
+            throw LocalStorageError.credentialUnavailable
+        }
         var query = keyQuery(accountID)
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne

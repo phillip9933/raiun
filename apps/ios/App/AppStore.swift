@@ -13,9 +13,13 @@ final class AppStore: ObservableObject {
     @Published private(set) var breadcrumbs: [(name: String, url: URL)] = []
     @Published private(set) var loading = false
     @Published var message: String?
+    @Published private(set) var recoveryRequired = false
+    @Published private(set) var recoveryInProgress = false
+    let library = FileLibrary()
     private let storage = AccountStorage()
     private var generation = UUID()
     private var didRestore = false
+    private var requestCancellations: [UUID: @Sendable () -> Void] = [:]
     private(set) var isUITest = false
 
     #if DEBUG
@@ -43,14 +47,25 @@ final class AppStore: ObservableObject {
         #endif
         do {
             accounts = try storage.read()
+            try library.restore(accounts: accounts)
             if let first = accounts.first { await selectAccount(first) }
         } catch {
+            recoveryRequired = true
             message = "Saved accounts could not be opened. Unlock your device and try again."
         }
     }
 
+    func retryRecovery() async {
+        guard !recoveryInProgress else { return }
+        recoveryInProgress = true
+        defer { recoveryInProgress = false }
+        didRestore = false
+        recoveryRequired = false
+        await restore()
+    }
+
     func connect(server: String, username: String, password: String) async -> Bool {
-        guard !loading else { return false }
+        guard !loading, !recoveryRequired, !isUITest else { return false }
         guard let url = URL(string: server.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme?.lowercased() == "https", url.host != nil, url.user == nil,
               url.password == nil, url.query == nil, url.fragment == nil,
@@ -66,7 +81,9 @@ final class AppStore: ObservableObject {
                                    username: username, displayName: username)
         do {
             let client = makeClient(account)
-            let discovered = try await client.listSpaces(credential: .basic(username: username, password: password))
+            let discovered = try await network {
+                try await client.listSpaces(credential: .basic(username: username, password: password))
+            }
             guard generation == epoch else { return false }
             try storage.savePassword(password, accountID: account.id)
             do { try storage.write(accounts + [account]) }
@@ -75,6 +92,8 @@ final class AppStore: ObservableObject {
                 throw error
             }
             accounts.append(account)
+            library.admit(account.id)
+            library.selectAccount(account.id)
             selectedAccount = account
             spaces = discovered
             items = []
@@ -89,8 +108,11 @@ final class AppStore: ObservableObject {
     }
 
     func selectAccount(_ account: SavedAccount) async {
+        guard !recoveryRequired, accounts.contains(account) else { return }
+        cancelRequests()
         generation = UUID()
         selectedAccount = account
+        library.selectAccount(account.id)
         selectedSpace = nil
         folder = nil
         breadcrumbs = []
@@ -101,17 +123,21 @@ final class AppStore: ObservableObject {
 
     func refreshSpaces() async {
         guard !isUITest, let account = selectedAccount else { return }
-        let epoch = generation
+        let epoch = UUID()
+        generation = epoch
         loading = true
         defer { if generation == epoch { loading = false } }
         do {
-            let result = try await makeClient(account).listSpaces(credential: credential(account))
+            let client = makeClient(account)
+            let credential = try credential(account)
+            let result = try await network { try await client.listSpaces(credential: credential) }
             guard generation == epoch else { return }
             spaces = result
         } catch { if generation == epoch { message = userMessage(error) } }
     }
 
     func selectSpace(_ space: CloudSpace) async {
+        guard !recoveryRequired, spaces.contains(space) else { return }
         selectedSpace = space
         folder = space.davRoot
         breadcrumbs = [(space.name, space.davRoot)]
@@ -120,7 +146,7 @@ final class AppStore: ObservableObject {
     }
 
     func openFolder(_ item: CloudItem) async {
-        guard item.isFolder else { return }
+        guard !recoveryRequired, item.isFolder, items.contains(item) else { return }
         folder = item.url
         breadcrumbs.append((item.name, item.url))
         await refreshFolder()
@@ -128,6 +154,8 @@ final class AppStore: ObservableObject {
 
     func goBack() async {
         guard breadcrumbs.count > 1 else {
+            generation = UUID()
+            loading = false
             selectedSpace = nil
             folder = nil
             breadcrumbs = []
@@ -141,51 +169,89 @@ final class AppStore: ObservableObject {
 
     func refreshFolder() async {
         guard !isUITest, let account = selectedAccount, let space = selectedSpace else { return }
-        let epoch = generation
+        let epoch = UUID()
+        generation = epoch
         let requestedFolder = folder
         loading = true
         defer { if generation == epoch { loading = false } }
         do {
-            let result = try await makeClient(account).children(in: space, folder: requestedFolder,
-                                                               credential: credential(account))
+            let client = makeClient(account)
+            let credential = try credential(account)
+            let result = try await network {
+                try await client.children(in: space, folder: requestedFolder, credential: credential)
+            }
             guard generation == epoch, selectedSpace?.id == space.id, folder == requestedFolder else { return }
             items = result
         } catch { if generation == epoch { message = userMessage(error) } }
     }
 
     func createFolder(name: String) async {
-        guard let account = selectedAccount, let space = selectedSpace else { return }
+        guard !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else { return }
+        let epoch = generation
+        let requestedFolder = folder
+        loading = true
+        defer { if generation == epoch { loading = false } }
         do {
-            try await makeClient(account).createFolder(name: name, in: space, parent: folder,
-                                                       credential: credential(account))
+            let client = makeClient(account)
+            let credential = try credential(account)
+            try await network {
+                try await client.createFolder(name: name, in: space, parent: requestedFolder, credential: credential)
+            }
+            guard generation == epoch, folder == requestedFolder else { return }
             await refreshFolder()
-        } catch { message = userMessage(error) }
+        } catch { if generation == epoch { message = userMessage(error) } }
     }
 
     func remove(_ item: CloudItem) async {
-        guard let account = selectedAccount, let space = selectedSpace else { return }
+        guard items.contains(item), !recoveryRequired else { return }
+        guard !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else { return }
+        let epoch = generation
+        let requestedFolder = folder
+        loading = true
+        defer { if generation == epoch { loading = false } }
         do {
-            try await makeClient(account).delete(item: item, in: space, credential: credential(account))
+            let client = makeClient(account)
+            let credential = try credential(account)
+            try await network { try await client.delete(item: item, in: space, credential: credential) }
+            guard generation == epoch, folder == requestedFolder else { return }
             await refreshFolder()
-        } catch { message = userMessage(error) }
+        } catch { if generation == epoch { message = userMessage(error) } }
     }
 
     func removeAccount(_ account: SavedAccount) async {
-        let remaining = accounts.filter { $0.id != account.id }
+        guard !isUITest, !recoveryInProgress, accounts.contains(account) else { return }
+        recoveryInProgress = true
+        defer { recoveryInProgress = false }
+        cancelRequests()
+        generation = UUID()
+        selectedAccount = nil
+        selectedSpace = nil
+        spaces = []
+        items = []
+        folder = nil
+        breadcrumbs = []
+        loading = false
+        accounts = []
+        recoveryRequired = true
+        await library.cancelAll(accountID: account.id)
         do {
-            generation = UUID()
-            try storage.removePassword(accountID: account.id)
-            try storage.write(remaining)
-            accounts = remaining
-            selectedAccount = nil
-            selectedSpace = nil
-            spaces = []
-            items = []
-            folder = nil
-            breadcrumbs = []
-            loading = false
-            if let first = remaining.first { await selectAccount(first) }
-        } catch { message = "Account removal could not finish. Unlock your device and try again." }
+            accounts = try storage.remove(accountID: account.id)
+            library.forgetRemovedAccount(account.id)
+            recoveryRequired = false
+            if let first = accounts.first { await selectAccount(first) }
+        } catch {
+            recoveryRequired = true
+            message = "Account removal could not finish. Unlock your device, then retry account recovery."
+        }
+    }
+
+    func download(_ item: CloudItem) {
+        guard !isUITest, !recoveryRequired, items.contains(item),
+              let account = selectedAccount, let space = selectedSpace else { return }
+        do {
+            let request = try makeClient(account).downloadRequest(for: item, in: space, credential: credential(account))
+            library.download(item: item, space: space, account: account, request: request)
+        } catch { message = userMessage(error) }
     }
 
     func makeClient(_ account: SavedAccount) -> OpenCloudClient {
@@ -194,6 +260,23 @@ final class AppStore: ObservableObject {
 
     func credential(_ account: SavedAccount) throws -> AccessCredential {
         .basic(username: account.username, password: try storage.password(accountID: account.id))
+    }
+
+    private func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        let id = UUID()
+        let task = Task { try await operation() }
+        requestCancellations[id] = { task.cancel() }
+        defer { requestCancellations[id] = nil }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func cancelRequests() {
+        for cancel in requestCancellations.values { cancel() }
+        requestCancellations.removeAll()
     }
 
     private func userMessage(_ error: Error) -> String {

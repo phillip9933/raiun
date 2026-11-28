@@ -2,7 +2,7 @@
 
 Raiun for iOS is an independent native OpenCloud client in early development. It is not an official OpenCloud product. There is no public iOS release or TestFlight route yet.
 
-The current source has a SwiftUI sign-in and browsing shell, app-password account storage in Keychain, OpenCloud Space discovery and WebDAV browsing. Basic file-operation requests exist. The app has not been compiled or tested for this snapshot. Offline and Transfers are empty-state screens. OIDC, completed upload/download execution, background transfers, encrypted vaults, guest sharing, backup and Files integration are not implemented. See [feature parity](docs/PARITY.md), [architecture](docs/architecture.md) and [design](docs/design.md).
+The current source has a SwiftUI app-password sign-in and browsing flow, Keychain-backed account credentials, OpenCloud Space discovery and WebDAV browsing. It also includes foreground file download, an account-scoped Offline catalog, QuickLook for saved files, per-account transfer history with progress and cancellation, and journaled account removal. Core, native app and UI test cases are present, but the local download, catalog and removal additions have not been compiled or tested. The earlier phone job at `c85388b` (run `46147792229`) covered the then-current baseline only: 14 core tests passed and Debug app/test plus unsigned Release Simulator builds succeeded; two of four UI tests passed, while the Dynamic Type audit failed and the large-text audit timed out. It does not validate the later local additions. OIDC, uploads, background transfers, encrypted vaults, sharing, backup and Files integration are not implemented. See [feature parity](docs/PARITY.md), [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md).
 
 ## Requirements
 
@@ -30,7 +30,7 @@ On a disposable GitHub-hosted macOS runner with Xcode 16.4, the native workflow 
 python3 apps/ios/scripts/ci.py
 ```
 
-The script requires GitHub Actions and `IOS_CI_ARTIFACTS`; the workflow sets both. It runs package tests, iPhone and iPad Simulator UI tests, an unsigned Release configuration compile, and Swift formatting checks. It exports test captures and build metadata as CI artifacts. This command is not a local check. No build or test pass is claimed for the current source snapshot.
+The script requires GitHub Actions and `IOS_CI_ARTIFACTS`; the workflow sets both. It runs package tests, iPhone and iPad Simulator UI tests, an unsigned Release configuration compile, and Swift formatting checks. It exports test captures and build metadata as CI artifacts. This command is not a local check. The `c85388b` result does not include the later uncompiled local download/catalog/removal source. Captures were exported, but upload initially failed and no visual review pass is claimed.
 
 ## Source map
 

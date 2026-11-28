@@ -12,7 +12,7 @@ import tempfile
 import time
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests")
+SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
 
 
 def output(*arguments):
@@ -37,7 +37,9 @@ def main():
         "device_family": family,
         "application": {"bundle_id": "app.raiun.ios", "version": "0.1.0", "build": "1"},
         "data_mode": "DEBUG-only synthetic fixtures (--ui-testing); default-launch capture has no account",
-        "capture_variants": ["light", "dark", "light with accessibility text"],
+        "capture_variants": ["light", "dark", "light with system accessibility-extra-large text"],
+        "system_content_sizes": {"normal": "large", "accessibility": "accessibility-extra-large"},
+        "per_test_timeout_seconds": 120,
         "capture_names": "Attachment names identify theme, screen, text size and synthetic/default mode.",
         "capture_origin": "XCTAttachment from XCUIApplication.screenshot(); native iOS Simulator",
         "signing": "disabled; simulator only",
@@ -98,7 +100,7 @@ def main():
         phase("format-lint", ["swift", "format", "lint", "--strict", "--recursive", *SWIFT_DIRECTORIES])
 
     device_id = None
-    result = artifacts / "RaiunUITests.xcresult"
+    results = [artifacts / "RaiunUITests.xcresult", artifacts / "RaiunLargeText.xcresult"]
     try:
         # Build/test evidence is collected before formatting, even when lint will fail.
         phase("core-tests", ["swift", "test", "--parallel"])
@@ -120,31 +122,47 @@ def main():
         require_phase("status-bar", ["xcrun", "simctl", "status_bar", device_id, "override", "--time", "9:41",
                                     "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3",
                                     "--batteryState", "charged", "--batteryLevel", "100"])
+        require_phase("simctl-ui-help", ["xcrun", "simctl", "help", "ui"])
+        require_phase("default-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
         common = ["xcodebuild", "-project", "Raiun.xcodeproj", "-scheme", "Raiun",
                   "-derivedDataPath", str(artifacts / "DerivedData"), "CODE_SIGNING_ALLOWED=NO"]
-        phase("native-ui-tests", common + ["test", "-configuration", "Debug", "-destination",
-              f"platform=iOS Simulator,id={device_id}", "-parallel-testing-enabled", "NO",
-              "-resultBundlePath", str(result)])
+        testing = ["test", "-configuration", "Debug", "-destination",
+                   f"platform=iOS Simulator,id={device_id}", "-parallel-testing-enabled", "NO",
+                   "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
+                   "-maximum-test-execution-time-allowance", "120"]
+        large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
+        phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
+              "-resultBundlePath", str(results[0])])
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",
               "generic/platform=iOS Simulator"])
+        require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
+                                                "content_size", "accessibility-extra-large"])
+        phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
+              "-resultBundlePath", str(results[1])])
+        phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
+
     except Exception as error:
         metadata["failures"].append(f"native-setup ({type(error).__name__})")
         print(str(error), file=sys.stderr)
     finally:
         try:
-            if result.exists():
-                if phase("export-screenshots", ["xcrun", "xcresulttool", "export", "attachments", "--path",
-                         str(result), "--output-path", str(artifacts / "screenshots")]):
-                    screenshots = sorted(str(p.relative_to(artifacts)) for p in (artifacts / "screenshots").rglob("*.png"))
-                    metadata["screenshots"] = screenshots
-                    if not screenshots:
-                        metadata["failures"].append("missing-native-screenshots")
+            metadata["screenshots"] = []
+            for result in results:
+                if result.exists():
+                    capture_directory = artifacts / "screenshots" / result.stem
+                    if phase(f"export-{result.stem}", ["xcrun", "xcresulttool", "export", "attachments", "--path",
+                             str(result), "--output-path", str(capture_directory)]):
+                        screenshots = sorted(str(p.relative_to(artifacts)) for p in capture_directory.rglob("*.png"))
+                        metadata["screenshots"].extend(screenshots)
+                        if not screenshots:
+                            metadata["failures"].append(f"missing-native-screenshots-{result.stem}")
             formatting_evidence()
         except Exception as error:
             metadata["failures"].append(f"evidence ({type(error).__name__})")
             print(str(error), file=sys.stderr)
         finally:
             if device_id:
+                subprocess.run(["xcrun", "simctl", "ui", device_id, "content_size", "large"], check=False)
                 subprocess.run(["xcrun", "simctl", "shutdown", device_id], check=False)
                 subprocess.run(["xcrun", "simctl", "delete", device_id], check=False)
             save_metadata()

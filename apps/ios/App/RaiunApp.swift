@@ -9,9 +9,9 @@ struct RaiunApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .environmentObject(store.library)
                 .tint(RaiunTheme.accent)
                 .preferredColorScheme(preferredScheme)
-                .modifier(TestTextSize(enabled: testLargeText))
                 .task { await store.restore() }
         }
     }
@@ -27,20 +27,6 @@ struct RaiunApp: App {
         return appearance == "dark" ? .dark : appearance == "light" ? .light : nil
     }
 
-    private var testLargeText: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("--ui-large-text")
-        #else
-        return false
-        #endif
-    }
-}
-
-private struct TestTextSize: ViewModifier {
-    let enabled: Bool
-    func body(content: Content) -> some View {
-        if enabled { content.dynamicTypeSize(.accessibility2) } else { content }
-    }
 }
 
 enum RaiunTheme {

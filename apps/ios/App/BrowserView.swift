@@ -121,6 +121,9 @@ struct BrowserView: View {
                     .contextMenu {
                         Button { detail = item } label: { Label("Details", systemImage: "info.circle") }
                         if !store.isUITest {
+                            if !item.isFolder {
+                                Button("Save offline", systemImage: "arrow.down.circle") { store.download(item) }
+                            }
                             Button(role: .destructive) { pendingDelete = item } label: { Label("Delete", systemImage: "trash") }
                         }
                     }
@@ -150,7 +153,7 @@ struct FileRow: View {
                 .font(.title2).foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
                 .frame(width: 34).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.name).foregroundStyle(.primary).lineLimit(2)
+                Text(item.name).foregroundStyle(.primary)
                 Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
@@ -171,10 +174,19 @@ struct FileRow: View {
 struct ItemDetailsView: View {
     let item: CloudItem
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: AppStore
     var body: some View {
         NavigationStack {
             Form {
                 Section { FileRow(item: item) }
+                if !item.isFolder {
+                    Section {
+                        Button("Save offline", systemImage: "arrow.down.circle") {
+                            store.download(item)
+                            dismiss()
+                        }.disabled(store.isUITest)
+                    }
+                }
                 Section("Details") {
                     LabeledContent("Name", value: item.name)
                     if let size = item.size { LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }

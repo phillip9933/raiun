@@ -23,9 +23,24 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 
 /// No cookie store, credential store, disk cache, redirects or background session.
 public struct URLSessionTransport: HTTPTransport {
-    private let session: URLSession
+    #if DEBUG
+    private let testProtocolClasses: [AnyClass]
+    #endif
 
     public init() {
+        #if DEBUG
+        testProtocolClasses = []
+        #endif
+    }
+
+    #if DEBUG
+    // DEV-LIMIT(IOS-003): Only tests supply URLProtocol fixtures; absent from Release.
+    init(testProtocolClass: AnyClass) {
+        testProtocolClasses = [testProtocolClass]
+    }
+    #endif
+
+    private func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -34,13 +49,19 @@ public struct URLSessionTransport: HTTPTransport {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 90
-        session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
+        #if DEBUG
+        if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
+        #endif
+        return URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
     public func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
         guard let url = request.url, maximumResponseBytes > 0 else { throw CloudError.invalidEndpoint }
         try EndpointPolicy.validate(url, allowQuery: true)
         try Task.checkCancellation()
+        // Explicit invalidation releases URLSession's retained delegate and cancels an unread body.
+        let session = makeSession()
+        defer { session.invalidateAndCancel() }
         do {
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse else { throw CloudError.invalidResponse }

@@ -2,10 +2,21 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var library: FileLibrary
 
     var body: some View {
         Group {
-            if store.accounts.isEmpty {
+            if store.recoveryRequired {
+                ContentUnavailableView {
+                    Label("Account recovery required", systemImage: "person.crop.circle.badge.exclamationmark")
+                } description: {
+                    Text("Unlock your device and retry to finish opening or removing saved accounts.")
+                } actions: {
+                    Button("Retry") { Task { await store.retryRecovery() } }
+                        .disabled(store.recoveryInProgress)
+                    if store.recoveryInProgress { ProgressView() }
+                }
+            } else if store.accounts.isEmpty {
                 LoginView()
             } else {
                 TabView {
@@ -20,9 +31,11 @@ struct RootView: View {
                 }
             }
         }
-        .alert("Raiun", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
-            Button("OK") { store.message = nil }
-        } message: { Text(store.message ?? "") }
+        .alert("Raiun", isPresented: Binding(get: { store.message != nil || library.message != nil }, set: {
+            if !$0 { store.message = nil; library.message = nil }
+        })) {
+            Button("OK") { store.message = nil; library.message = nil }
+        } message: { Text(store.message ?? library.message ?? "") }
     }
 }
 
@@ -78,6 +91,7 @@ struct LoginView: View {
             }
             .accessibilityIdentifier("login.screen")
             .navigationTitle("Welcome")
+            .interactiveDismissDisabled(store.loading)
             .onDisappear { password = "" }
         }
     }

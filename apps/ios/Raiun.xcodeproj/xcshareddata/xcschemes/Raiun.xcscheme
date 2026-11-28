@@ -10,6 +10,9 @@
    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
          <TestableReference skipped="NO" parallelizable="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A20000000000000000000007" BuildableName="RaiunAppTests.xctest" BlueprintName="RaiunAppTests" ReferencedContainer="container:Raiun.xcodeproj"/>
+         </TestableReference>
+         <TestableReference skipped="NO" parallelizable="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A10000000000000000000015" BuildableName="RaiunUITests.xctest" BlueprintName="RaiunUITests" ReferencedContainer="container:Raiun.xcodeproj"/>
          </TestableReference>
       </Testables>

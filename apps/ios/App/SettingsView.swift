@@ -46,20 +46,3 @@ struct SettingsView: View {
         } message: { Text("Server files are not deleted. You will need to sign in again to reconnect.") }
     }
 }
-
-// DEV-LIMIT(IOS-002): Storage and transfer execution are pending; blocks complete release.
-struct OfflineView: View {
-    var body: some View {
-        ContentUnavailableView("No files saved offline", systemImage: "arrow.down.circle",
-                               description: Text("Files saved on this device will appear here."))
-            .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
-    }
-}
-
-struct TransfersView: View {
-    var body: some View {
-        ContentUnavailableView("No transfers", systemImage: "arrow.up.arrow.down",
-                               description: Text("Your uploads and downloads will appear here."))
-            .navigationTitle("Transfers").accessibilityIdentifier("screen.transfers")
-    }
-}

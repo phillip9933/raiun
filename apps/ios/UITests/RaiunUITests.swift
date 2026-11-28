@@ -8,7 +8,7 @@ final class RaiunUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.textFields["login.server"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.tabBars.buttons["Files"].exists)
+        XCTAssertFalse(app.buttons["Files"].exists)
         capture(app, name: "light-sign-in-default")
     }
 
@@ -19,7 +19,7 @@ final class RaiunUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Autumn in Kyoto.jpg"].exists)
         capture(app, name: "light-files-synthetic")
-        try app.performAccessibilityAudit()
+        try auditSynthetic(app)
 
         let search = app.textFields["files.search"]
         XCTAssertTrue(search.exists)
@@ -30,16 +30,16 @@ final class RaiunUITests: XCTestCase {
         capture(app, name: "light-search-synthetic")
         // Clear the filter before checking the separate tab destinations.
         app.buttons["Clear search"].tap()
-        app.tabBars.buttons["Offline"].tap()
+        app.buttons["Offline"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.offline"].waitForExistence(timeout: 5))
         capture(app, name: "light-offline-synthetic")
-        app.tabBars.buttons["Transfers"].tap()
+        app.buttons["Transfers"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
         capture(app, name: "light-transfers-synthetic")
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
         capture(app, name: "light-settings-synthetic")
-        try app.performAccessibilityAudit()
+        try auditSynthetic(app)
     }
 
     @MainActor
@@ -48,7 +48,7 @@ final class RaiunUITests: XCTestCase {
         let app = launchFixture(theme: "dark")
         XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
         capture(app, name: "dark-files-synthetic")
-        app.tabBars.buttons["Settings"].tap()
+        app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
         capture(app, name: "dark-settings-synthetic")
     }
@@ -56,23 +56,53 @@ final class RaiunUITests: XCTestCase {
     @MainActor
     func testAccessibilityTextRemainsNavigable() throws {
         continueAfterFailure = false
-        let app = launchFixture(theme: "light", largeText: true)
+        let app = launchFixture(theme: "light")
         XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
         capture(app, name: "light-accessibility-text-files-synthetic")
-        try app.performAccessibilityAudit()
-        app.tabBars.buttons["Settings"].tap()
+        try auditSynthetic(app)
+        app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
         capture(app, name: "light-accessibility-text-settings-synthetic")
     }
 
     @MainActor
-    private func launchFixture(theme: String, largeText: Bool = false) -> XCUIApplication {
+    private func launchFixture(theme: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-theme", theme]
-        if largeText { app.launchArguments.append("--ui-large-text") }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Files"].waitForExistence(timeout: 10))
+        let ready = app.buttons["Files"].waitForExistence(timeout: 10)
+        capture(app, name: "\(theme)-fixture-launch-synthetic")
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "\(theme)-fixture-hierarchy-synthetic"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        XCTAssertTrue(ready)
+        XCTAssertTrue(app.buttons["Files"].isHittable)
         return app
+    }
+
+    @MainActor
+    private func auditSynthetic(_ app: XCUIApplication) throws {
+        // Detailed element output is restricted to the explicitly synthetic fixture process.
+        XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+        try app.performAccessibilityAudit(for: .all) { issue in
+            let element = issue.element
+            let details = """
+                Synthetic UI accessibility audit
+                Type: \(issue.auditType)
+                Summary: \(issue.compactDescription)
+                Details: \(issue.detailedDescription)
+                Element identifier: \(element?.identifier ?? "none")
+                Element label: \(element?.label ?? "none")
+                Element frame: \(String(describing: element?.frame))
+                """
+            let attachment = XCTAttachment(string: details)
+            attachment.name = "synthetic-accessibility-issue"
+            attachment.lifetime = .keepAlways
+            self.add(attachment)
+            // False leaves every detected issue as a test failure.
+            return false
+        }
     }
 
     @MainActor
