@@ -5,20 +5,20 @@
   },
   "evidence_files": {
     "scanner-native-build-manifest.json": "112002dce280f738bb4bb369d3f374d73d09a4ffa9ec38a245cbbf4adc951749",
-    "security-backports.json": "617db13c4b0436c7b2cd599f2b990534c2992093694f018d59054ea5578d02b5"
+    "security-backports.json": "638fc2af687645a20ebfc76bffa9753ca1f4c27c2bb7836eb19776a09178da3f"
   },
   "artifacts": {
     "androidx.graphics:graphics-path:1.0.1": {
       "sha256": "8ca4032b6d79b351f0b59ad4b580eddbb9423e1652f7c958830687f1eee2ec03"
     },
-    "androidx.datastore:datastore-core-android:1.1.7": {
-      "sha256": "adca1d7cde73406fcca2a0eeabac63459adc9d1fe201b79ba08711fa2e331984"
+    "androidx.datastore:datastore-core-android:1.3.0": {
+      "sha256": "b518fe03fbc8cdd1bfaddc1c0ab8a28ba7570c42462ac0a8c6caed7a389cc875"
     },
     "androidx.camera:camera-core:1.4.2": {
       "sha256": "bbca13760ce1587502eb15723d0e17fa0a3495d084e609c4e4c8d3c2e1c85cf8"
     },
-    "net.java.dev.jna:jna:5.17.0": {
-      "sha256": "4dbeffffa665d97ad5aa7eee297531d3c841a86716ab7f774fd6956422b3cf38"
+    "net.java.dev.jna:jna:5.19.1": {
+      "sha256": "b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed"
     },
     "com.microsoft.onnxruntime:onnxruntime-android:1.24.1": {
       "sha256": "133134e2b01ffb91f8f66d46a3149f7fe402ac2e3e2d1df4f8fc679e999689f6"
@@ -82,30 +82,32 @@
       }
     },
     "jna-dispatch": {
-      "version": "5.17.0",
+      "version": "5.19.1",
       "artifacts": [
-        "net.java.dev.jna:jna:5.17.0"
+        "net.java.dev.jna:jna:5.19.1"
       ],
       "evidence": [
-        "https://github.com/java-native-access/jna/blob/5.17.0/native/Makefile"
+        "https://github.com/java-native-access/jna/blob/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/native/Makefile",
+        "https://github.com/java-native-access/jna/blob/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/lib/native/android-aarch64.jar",
+        "https://github.com/java-native-access/jna/blob/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/lib/native/android-x86-64.jar"
       ],
-      "coverage_gap": "Wrapper source tag queried; no reproducible build/source attestation for distributed dispatch binaries.",
-      "source_tag": "5.17.0",
+      "coverage_gap": "Wrapper source tag queried. Both Android AAR dispatch binaries match the tagged repository prebuilts and the prior 5.17.0 AAR member hashes. No reproducible source-to-binary build attestation.",
+      "source_tag": "5.19.1",
       "osv_query": {
         "package": {
           "ecosystem": "GIT",
           "name": "https://github.com/java-native-access/jna.git"
         },
-        "version": "5.17.0"
+        "version": "5.19.1"
       }
     },
     "libffi": {
       "version": "3.4.4",
       "artifacts": [
-        "net.java.dev.jna:jna:5.17.0"
+        "net.java.dev.jna:jna:5.19.1"
       ],
       "evidence": [
-        "https://github.com/java-native-access/jna/blob/5.17.0/native/libffi/configure.ac"
+        "https://github.com/java-native-access/jna/blob/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/native/libffi/configure.ac"
       ],
       "coverage_gap": "Vendored configure.ac declares3.4.4; JNA may carry patches. Upstream tag query would misrepresent this fork; manual review/source commit inventory remains required."
     },
@@ -149,14 +151,17 @@
       "coverage_gap": "Maven-coordinate coverage exists in check_runtime_advisories.py; native transitive revisions/build flags not attested."
     },
     "androidx-datastore": {
-      "version": "1.1.7",
+      "version": "1.3.0",
       "artifacts": [
-        "androidx.datastore:datastore-core-android:1.1.7"
+        "androidx.datastore:datastore-core-android:1.3.0"
       ],
       "evidence": [
-        "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.7/datastore-core-android-1.1.7.aar"
+        "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.3.0/datastore-core-android-1.3.0.module",
+        "https://developer.android.com/jetpack/androidx/releases/datastore#1.3.0",
+        "https://android.googlesource.com/platform/frameworks/support/+/de4cda56f812357e582b3e1aa32bc737636614a2/datastore/datastore-core/build.gradle",
+        "https://android.googlesource.com/platform/frameworks/support/+/de4cda56f812357e582b3e1aa32bc737636614a2/datastore/datastore-core/src/androidMain/cpp/"
       ],
-      "coverage_gap": "Maven-coordinate coverage exists in check_runtime_advisories.py; native transitive revisions/build flags not attested."
+      "coverage_gap": "Maven-coordinate coverage exists in check_runtime_advisories.py. The release source snapshot identifies the shared-counter target and C++ inputs. The publisher module pins AAR bytes; native build flags and a reproducible source-to-binary binding remain unverified."
     },
     "libyuv": {
       "version": null,
@@ -192,8 +197,8 @@
     {
       "apk_entry": "lib/arm64-v8a/libdatastore_shared_counter.so",
       "source_entry": "jni/arm64-v8a/libdatastore_shared_counter.so",
-      "sha256": "d3e48717c9aa147e0ab21063ba0e8e0211cabf8bf40b222640829519edbf58e1",
-      "artifact": "androidx.datastore:datastore-core-android:1.1.7",
+      "sha256": "11bd2537cc881528f7a249a74e42b87ff779ef99617b7cb93146ae9c1866a2d6",
+      "artifact": "androidx.datastore:datastore-core-android:1.3.0",
       "components": [
         "androidx-datastore"
       ]
@@ -212,7 +217,7 @@
       "apk_entry": "lib/arm64-v8a/libjnidispatch.so",
       "source_entry": "jni/arm64-v8a/libjnidispatch.so",
       "sha256": "abc26e994517bcaa3309acdb0a27373864086c7569c89d3087b8626fada9ef06",
-      "artifact": "net.java.dev.jna:jna:5.17.0",
+      "artifact": "net.java.dev.jna:jna:5.19.1",
       "components": [
         "jna-dispatch",
         "libffi"
@@ -284,8 +289,8 @@
     {
       "apk_entry": "lib/x86_64/libdatastore_shared_counter.so",
       "source_entry": "jni/x86_64/libdatastore_shared_counter.so",
-      "sha256": "fb6c9208988c49ae94943bc3236fa763ba584722e044fa4ea9a12d2941027105",
-      "artifact": "androidx.datastore:datastore-core-android:1.1.7",
+      "sha256": "e52c438933dd5b7347199cedd14d4c2fb552d300e190282405d5f022dc4d73d9",
+      "artifact": "androidx.datastore:datastore-core-android:1.3.0",
       "components": [
         "androidx-datastore"
       ]
@@ -304,7 +309,7 @@
       "apk_entry": "lib/x86_64/libjnidispatch.so",
       "source_entry": "jni/x86_64/libjnidispatch.so",
       "sha256": "3809247e9b804a05ed8377b87d545cf5b5e97f960f75e725bc8497b40260e417",
-      "artifact": "net.java.dev.jna:jna:5.17.0",
+      "artifact": "net.java.dev.jna:jna:5.19.1",
       "components": [
         "jna-dispatch",
         "libffi"

@@ -6910,5 +6910,1115 @@
             <sha256 value="93f19daee1511dd5cc9af899949fa4ce107b70255cc911c9d219862855c96107" origin="Raiun scanner1.1.0 native repackaging; third_party/native-security-fixes/provenance/scanner-1.1.0-repackaging.json"/>
          </artifact>
       </component>
+      <component group="androidx.annotation" name="annotation" version="1.10.0">
+         <artifact name="annotation-1.10.0.pom">
+            <sha256 value="880f7bf4b35d060746cbef319d4a052b4bd826bb71b40500e55319721ffa4e76" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotation-1.10.0.module">
+            <sha256 value="5b2d4387f384e5913a4aec979a20ece13bb5ce992bc90a962dea1feea7fa89e9" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.annotation" name="annotation-jvm" version="1.10.0">
+         <artifact name="annotation-jvm-1.10.0.pom">
+            <sha256 value="5eece0903b4810aa1da85414dc4c2746046d878a543aa12dd4f1fe74171f7506" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotation-jvm-1.10.0.module">
+            <sha256 value="42afca374194273e4067b937cfc447bd3c8c4fd441f41d44f954050dfd6106dd" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotation-jvm-1.10.0.jar">
+            <sha256 value="ddd072ddbb553178e205517ce777b2f05aa9e412982d9ecb4eedc74f1212f697" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.appcompat" name="appcompat" version="1.8.0">
+         <artifact name="appcompat-1.8.0.aar">
+            <sha256 value="773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="appcompat-1.8.0.module">
+            <sha256 value="b98ad6065af0dc9873c55d53e7cbf5130592b6884e9fab17265ef3ca68b3a0c5" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="appcompat-1.8.0.pom">
+            <sha256 value="2d6c30b8b8bb3f684e08c7f21b2d20bf853533227b178a8e5069966efec4ec93" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.appcompat" name="appcompat-resources" version="1.8.0">
+         <artifact name="appcompat-resources-1.8.0.aar">
+            <sha256 value="3fe48cc3df409bed03063a4f5f5f9f8c51f1d63ea9e88d41e6489bf58495a5af" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="appcompat-resources-1.8.0.module">
+            <sha256 value="72b547663663e1e316777f860b296ac0d559bf96008833e5203c73a0fb3d51a6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="appcompat-resources-1.8.0.pom">
+            <sha256 value="cc6e87c34b66e610d8ac0ad8ed0f657a086f4a8765244f7927b15e6099bf3a17" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.browser" name="browser" version="1.10.0">
+         <artifact name="browser-1.10.0.aar">
+            <sha256 value="fb40d1ee5fd910c9d112200868a9534156a7a999abc28fbb3c6815a2e3ac5150" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="browser-1.10.0.module">
+            <sha256 value="dddcac467d097d324d290440a45d97e90ddb447d688788820ba62b2066e466d1" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="browser-1.10.0.pom">
+            <sha256 value="254a898df892f733d06524225039cb5e2324f07e5a0fe90a63ddaf42bff8d8c4" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.collection" name="collection" version="1.6.0">
+         <artifact name="collection-1.6.0.pom">
+            <sha256 value="0e12fc515b33ede942f2e0881960a9d36fd4392ad3e5a8b82118e54306713234" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="collection-1.6.0.module">
+            <sha256 value="2cad9397bf1cce162f14732b3cfcefa36081b422e35a17b6c3c9c0d617ec523b" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.collection" name="collection-jvm" version="1.6.0">
+         <artifact name="collection-jvm-1.6.0.pom">
+            <sha256 value="87a94bb3e8b6a1472f3b0ddc177a9f121ef71aa01e1e30491d1a065b57d70712" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="collection-jvm-1.6.0.module">
+            <sha256 value="28d88aee55c1b5c02640cfcda134a793e2cee40ea815561dd8f6174de883dc59" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="collection-jvm-1.6.0.jar">
+            <sha256 value="839fcec147704611a222159fa84e3e062f68eee80caa549ddd1222d5210a13df" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore" version="1.3.0">
+         <artifact name="datastore-1.3.0.aar">
+            <sha256 value="c41ced5b0af612f914abf4fd5a6910e695adcc2a283470717f49817a12ec4d4a" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-1.3.0.jar">
+            <sha256 value="2fa6a80eafb5fddb1422ee2ba858625be66dfb46fdc4d5eb509e6170d474e713" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-1.3.0.module">
+            <sha256 value="ff46ef0c1515c6cc50185727bfa32323d32441b765d61f01c94799bedbe05d6d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-1.3.0.pom">
+            <sha256 value="4c9d8cc805fd0a939d20914e64a2efe5feb98c65199edf01fcf2cc5b69affe7e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore-android" version="1.3.0">
+         <artifact name="datastore-android-1.3.0.aar">
+            <sha256 value="c187fea8ed248eb25f43c71af323e6108db1d3c35945120983954f77e7769eb9" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-android-1.3.0.module">
+            <sha256 value="ef65cd1baf3e5402bc32b6ba081ca0febceea44d40b62a2c2376d3efcb0c0a90" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-android-1.3.0.pom">
+            <sha256 value="ab652694e3d2087e14a71b059c85e18df9d8e77c724418ec7a093531dcaa08af" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore.aar">
+            <sha256 value="c187fea8ed248eb25f43c71af323e6108db1d3c35945120983954f77e7769eb9" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore-core" version="1.3.0">
+         <artifact name="datastore-core-1.3.0.aar">
+            <sha256 value="e3bb3b100d1e855075fb2044a4c52eb895d66545ad58c3d1361515a2e52e841f" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-1.3.0.jar">
+            <sha256 value="2334aafff90a100f19a7e4fd9833cbf0156e8e17ccf3463ea16226bfac283ab4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-1.3.0.module">
+            <sha256 value="d10a4600bedc1758104ae0625a1444a52e40584afc41bfaf2bf9501b3016ddaa" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-1.3.0.pom">
+            <sha256 value="8b3751f99c7aeda91cd5b73a8db4fff5166071519be5e1c48ce0899c1eb3eb6a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore-core-android" version="1.3.0">
+         <artifact name="datastore-core-android-1.3.0.aar">
+            <sha256 value="b518fe03fbc8cdd1bfaddc1c0ab8a28ba7570c42462ac0a8c6caed7a389cc875" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-android-1.3.0.module">
+            <sha256 value="99a4556d8b11edae8acc3e120d8ac58ab81378a4de9b4f7ce3e2c70d9f8dda86" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-android-1.3.0.pom">
+            <sha256 value="f3f3058388634d0f012467e6123a11c2095a9d866fcd828199e8cd5262f9f759" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core.aar">
+            <sha256 value="b518fe03fbc8cdd1bfaddc1c0ab8a28ba7570c42462ac0a8c6caed7a389cc875" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore-core-okio" version="1.3.0">
+         <artifact name="datastore-core-okio-1.3.0.jar">
+            <sha256 value="31a6f4f098db6b7a989124f210825ca4b61ceb1c3eb184be1b00d44c90eb1457" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-okio-1.3.0.module">
+            <sha256 value="8c4ba97523de5eee361878bc4c7dd31d7a3a28653ce1ee69205358dd7e7100cd" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-okio-1.3.0.pom">
+            <sha256 value="2d6dfefc1e8250d1d800be75d017948daeb66b274f132f83d67d4f947d92fb00" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.datastore" name="datastore-core-okio-jvm" version="1.3.0">
+         <artifact name="datastore-core-okio-jvm-1.3.0.jar">
+            <sha256 value="54cbdc3e6d477078a2f1dba43b6328870dfee23cc356da5aa1b2271151cc29a4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-okio-jvm-1.3.0.module">
+            <sha256 value="a382545de79348f552ca564d893bd1f4d550ba02ddb8791b66a6785bbfa49f05" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="datastore-core-okio-jvm-1.3.0.pom">
+            <sha256 value="591f0db1357b30378a0338682404235232f96e5f735ccfb16a01639cebfb44b0" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.fragment" name="fragment" version="1.9.1">
+         <artifact name="fragment-1.9.1.aar">
+            <sha256 value="72f70815c0a4d502f15c57e5e6bc861e64c5338ea06de75aed83969b17a2a727" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="fragment-1.9.1.module">
+            <sha256 value="066557e66adc00d5d53f67890f15620170ecb8700a0f214393748156b70fa66a" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="fragment-1.9.1.pom">
+            <sha256 value="a85cd6d57de5f9ee3415f9ea38e24286de9d6939b5e2a1d0b94e7f1f4c011ab4" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-common" version="2.10.0">
+         <artifact name="lifecycle-common-2.10.0.pom">
+            <sha256 value="1004f4df05118b13c2a909846badc66646ed277944706a604e4dd8284d53548b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-common-2.10.0.module">
+            <sha256 value="5d1247b1edfbdc9ddedcbe525c9d2629567b1c538cb7a9c620cd044a124b5c73" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-common-jvm" version="2.10.0">
+         <artifact name="lifecycle-common-jvm-2.10.0.pom">
+            <sha256 value="ca062b9abb0298b0d40ae10c2d1ca06d4129f5f60efdc5e8c44c6c2b3375d15b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-common-jvm-2.10.0.module">
+            <sha256 value="93d9016b3afd03639a407f51a119d5ca4dae988de376c380f0e51dd9d88e686d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-common-jvm-2.10.0.jar">
+            <sha256 value="15943082d87bcd78830398fa377f2c8b12643de290d0906ed8e49a2d335ddb54" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata-core" version="2.10.0">
+         <artifact name="lifecycle-livedata-core-2.10.0.pom">
+            <sha256 value="4bed5e91cd2a7c01558320b6a176dbb867fca3c4c697db948e203be45f910d64" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-livedata-core-2.10.0.module">
+            <sha256 value="1d83bd5f3ccc1298eda25b9ed128e8c187f830e7f3af8d0294be688abb03c35d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-livedata-core-2.10.0.aar">
+            <sha256 value="12dd61a9843ccebb4547d3ebe2f6d030ca8f6988d22f8fad19c0af93b4a97e95" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.10.0">
+         <artifact name="lifecycle-runtime-2.10.0.pom">
+            <sha256 value="4a8b5eec54d5ecdf099ea53b2e4e9f24db2967ea5d393097b6a6c549ed69308d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-2.10.0.module">
+            <sha256 value="da805fa017a4acce13f501469a75a3f306248eebc58f5bcc28019b0015dfba65" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime-android" version="2.10.0">
+         <artifact name="lifecycle-runtime-android-2.10.0.pom">
+            <sha256 value="e97ee01daf6f4dccb900bdb7672baab5ad3c7c25c45491fdccf5eba33b6eafff" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-android-2.10.0.module">
+            <sha256 value="749b6e7a4422914581e0795d9d48fb4f96daa3fee97747421ff4234860185f47" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-android-2.10.0.aar">
+            <sha256 value="2193a1573d623f37b20c7d27d1a8f903a72f651cc6f32e5794f85dda744fee75" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime.aar">
+            <sha256 value="2193a1573d623f37b20c7d27d1a8f903a72f651cc6f32e5794f85dda744fee75" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime-compose" version="2.10.0">
+         <artifact name="lifecycle-runtime-compose-2.10.0.pom">
+            <sha256 value="0f790ce151911010d537cd20452675017ff25fdff1fb5cdf499bf3a05ad42caa" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-compose-2.10.0.module">
+            <sha256 value="632ba85b243a0404f6f33ad6e7c996f7ba9a42f377db084734ae7a318eaa6ec8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime-compose-android" version="2.10.0">
+         <artifact name="lifecycle-runtime-compose-android-2.10.0.pom">
+            <sha256 value="807830efa27130649286b0061c972ad9dc0b1a61d1bfc2d71a2e8ddf71f62bc5" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-compose-android-2.10.0.module">
+            <sha256 value="a594f7eb93930fef52c2cbb194f8f41b2590679f9e66aec335954c451a2c08f8" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-compose-android-2.10.0.aar">
+            <sha256 value="46e996d526829596f6db4626169a967f056fde7103507ff596bcd177b73c3675" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-compose.aar">
+            <sha256 value="46e996d526829596f6db4626169a967f056fde7103507ff596bcd177b73c3675" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx" version="2.10.0">
+         <artifact name="lifecycle-runtime-ktx-2.10.0.pom">
+            <sha256 value="060ad1753381e7af9d7a5b89829f394ef6fd47f77e31ba4c812462bc37bda618" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-ktx-2.10.0.module">
+            <sha256 value="556f15957376858b6e3abc08fb3df566ea5eb4067149253194bf2a049606db4e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx-android" version="2.10.0">
+         <artifact name="lifecycle-runtime-ktx-android-2.10.0.pom">
+            <sha256 value="5c1a269dd0f0ace87f22832883b898bd7b4252d6a87f04c17347d83e3128660e" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-ktx-android-2.10.0.module">
+            <sha256 value="980a1be146cafa16ab3b1680991dde14b2077a4b13d5b31427cb98dc8930f24b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-ktx-android-2.10.0.aar">
+            <sha256 value="871883703339f87284d232cb436e317c6f4af5612d92b43f27c6b13b92109fa7" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-runtime-ktx.aar">
+            <sha256 value="871883703339f87284d232cb436e317c6f4af5612d92b43f27c6b13b92109fa7" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-2.10.0.pom">
+            <sha256 value="1d860aff0ca598d48e8e83da3f4e6769078498574a18d3b889ec2b8c4090b198" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-2.10.0.module">
+            <sha256 value="4fd71df733245c46e4b88e85b4a90b82c9af4a359ef31f2bdf250f93a02c7452" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-2.10.0.aar">
+            <sha256 value="4b809cf9eb7323d200504e95921feb777ff080215cadb8237742d5ed0ba5b792" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-android" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-android-2.10.0.pom">
+            <sha256 value="0aa171a50f50a85c90687ad82dcd37f31afdd1bfd2463c215d1322960e51e228" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-android-2.10.0.module">
+            <sha256 value="06b07a07ae17c7592a30c533c3d46a125fcb1bef096d7e6134e2420db2464d0a" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-android-2.10.0.aar">
+            <sha256 value="9303287030027ca0b8cf98a748ddeb121ec1bfa1312c0069428e4765bbabce78" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel.aar">
+            <sha256 value="9303287030027ca0b8cf98a748ddeb121ec1bfa1312c0069428e4765bbabce78" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-compose" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-compose-2.10.0.pom">
+            <sha256 value="480b70b66c935a1f492742ef5ae16df974d7b4957a011f2795002072d5ed5259" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-compose-2.10.0.module">
+            <sha256 value="27c1036d01cc82d0142b04e0d4d7db3c99100472a592beaf758bc2e8659f2ee7" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-compose-android" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-compose-android-2.10.0.pom">
+            <sha256 value="363387a71f0f312517514becd9a401ec8589fbcb8d0934a1cac3c5f05eb00c8a" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-compose-android-2.10.0.module">
+            <sha256 value="552a254d62c5d9aa830bd79da2987208251e1c81afd93c3c2bffb026d42f45ca" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-compose-android-2.10.0.aar">
+            <sha256 value="225904e54ad5154768630471e108b98e143c261df0c08380ff43ea7e832dad7e" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-compose.aar">
+            <sha256 value="225904e54ad5154768630471e108b98e143c261df0c08380ff43ea7e832dad7e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-ktx" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-ktx-2.10.0.pom">
+            <sha256 value="e139dbb1a00ce08aaed86557aa968eec7151d6d4b304c324e2e572275aacd908" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-ktx-2.10.0.module">
+            <sha256 value="837bfdd848eefef77544fa289dbff4c428680dd9820641eadb841cc7a74c83f9" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-ktx-2.10.0.aar">
+            <sha256 value="54295ac86b67886dc0613e38f621c531995d0662005fc763e340e19a90994f84" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-savedstate-2.10.0.pom">
+            <sha256 value="59656ffcae1e0e147043b0d6d89966a5f96752f05291ebfa028406ed94444dd1" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-savedstate-2.10.0.module">
+            <sha256 value="50857781e3ddf8e39905e4e4a57a30496c245f9901d1b7d3f17382382188347d" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate-android" version="2.10.0">
+         <artifact name="lifecycle-viewmodel-savedstate-android-2.10.0.pom">
+            <sha256 value="5fcd429ba57e1dde1b438534e53c23d6274d234e33c748963f6faa9f81933c87" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-savedstate-android-2.10.0.module">
+            <sha256 value="949d2a862b6b584cee91af70a9e017bdb117d225bb46096da9424a1728ca79e9" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-savedstate-android-2.10.0.aar">
+            <sha256 value="19404239fa584322c2f81e9659e162bc011b746d29dc950a11d260624d83225e" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-viewmodel-savedstate.aar">
+            <sha256 value="19404239fa584322c2f81e9659e162bc011b746d29dc950a11d260624d83225e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-common" version="2.8.5">
+         <artifact name="room-common-2.8.5.pom">
+            <sha256 value="74d2d936b97a34c53f1823435394c947779de5760c18c5e4e4794e6d687860b4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-common-2.8.5.module">
+            <sha256 value="f54bdce2bc68aeac2f4d6cfca30ea20b956e852ef3e4c3c1b99e2474ca8a3b5d" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-common-jvm" version="2.8.5">
+         <artifact name="room-common-jvm-2.8.5.pom">
+            <sha256 value="ade6667dad5e05dc5b3aca95a6ba417f4ad10cabf657b1d5065ba8e4d515b0b0" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-common-jvm-2.8.5.module">
+            <sha256 value="a574f7f5e30810b39493a33fe75e3715ae90c6831227284031baabd7829f8d3e" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-common-jvm-2.8.5.jar">
+            <sha256 value="dc7b4e1a75a790f29c97afd5516b8bf8002d9b6e83e295bc569b33566f3b1ec0" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-compiler" version="2.8.5">
+         <artifact name="room-compiler-2.8.5.jar">
+            <sha256 value="9c253ed45e1b0cbfde8a62ff0bd7a2405fb9099176e0f0f9d11a57135cce95bb" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-compiler-2.8.5.module">
+            <sha256 value="00b72916d96512871308f64b1b1b35609f2cd19fc39bea95835526dec3e77616" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-compiler-2.8.5.pom">
+            <sha256 value="52856c537f3f771df2394a66399eaf35a7090b2da29150901859b9ebbf3f8dd6" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-compiler-processing" version="2.8.5">
+         <artifact name="room-compiler-processing-2.8.5.pom">
+            <sha256 value="ede02ae92a5c4989b3e7d354dec4bf78d8b7c5c35cb0b71581a79fbc655bed0b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-compiler-processing-2.8.5.module">
+            <sha256 value="557b03aad72b54fd4e85d10219aefcc1df9f679010de8e2e75f9f2a9fe6167e1" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-compiler-processing-2.8.5.jar">
+            <sha256 value="a4282eceb6720a712f15cff50747f160a7efe6ac3974e86d514c45e3f416085f" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-external-antlr" version="2.8.5">
+         <artifact name="room-external-antlr-2.8.5.pom">
+            <sha256 value="8e3b934efb116e489c74d01930f268cf940b559bc10f89fd29bacdebaf0e99a4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-external-antlr-2.8.5.module">
+            <sha256 value="6dafdb4bf5ed17495631d4a6c63a86b0d43b63848db340ce014427a883ab0ddd" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-external-antlr-2.8.5.jar">
+            <sha256 value="6bf794bffe8de263826502511b4c7df0570312b6cc99312ca7fc6bdb0880ca1e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-ktx" version="2.8.5">
+         <artifact name="room-ktx-2.8.5.aar">
+            <sha256 value="9eddc00f8a23a169b7fbbcec72600f3580e15c92fc4fcdbf48fae6ee69247033" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-ktx-2.8.5.module">
+            <sha256 value="cd6f4ae432f6ec537d3a1a22d0864d1f144f8c5a8de472e6a72114074064dec6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-ktx-2.8.5.pom">
+            <sha256 value="c5288abf46069a2268ad61f193fbdfba0377a116fe1df8c298bcf9aa22326f77" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-migration" version="2.8.5">
+         <artifact name="room-migration-2.8.5.pom">
+            <sha256 value="8ed74efb2ccf65e447a49eedfec9d7bb5bfd069256707d75e15d63bd1b959f19" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-migration-2.8.5.module">
+            <sha256 value="adf45e72e8502cf3e932863c1951a2337253a02892224c09ea672ad0f983f753" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-migration-jvm" version="2.8.5">
+         <artifact name="room-migration-jvm-2.8.5.pom">
+            <sha256 value="dad25ac7ccf77d873c41c8c232d4856036769de090f7a5b6086637980a35e589" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-migration-jvm-2.8.5.module">
+            <sha256 value="b864dd2f4ccf9a224d66bd71d7cb06ed71b96fa39cda598fbc22eb5a9592c22d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-migration-jvm-2.8.5.jar">
+            <sha256 value="18e63f4ec289cf3f4545face849c6bbdd33eea9596eebe0b7293d49c00c511e2" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-runtime" version="2.8.5">
+         <artifact name="room-runtime-2.8.5.aar">
+            <sha256 value="5bdd0e2af35a30412d0ab89ba6bd521b6fb91d8fcb072ac27d0e4fa625bfcc95" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime-2.8.5.jar">
+            <sha256 value="8a8e9377329f77de391a1ef29dabed07ec55bd57a965b618aff8946ac6e7e463" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime-2.8.5.module">
+            <sha256 value="a02eebccc172c6839563764d922f385996ef4b84b25ddbfd575383076ea0d6dc" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime-2.8.5.pom">
+            <sha256 value="0f13072c552ae6171780ecfb746bee061769fc17ca215455d548dc3384553b37" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.room" name="room-runtime-android" version="2.8.5">
+         <artifact name="room-runtime-android-2.8.5.aar">
+            <sha256 value="ab6f951f6e7b63ed419eaf740b34dbe51560532f78289fd9c5dadabf46401dba" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime-android-2.8.5.module">
+            <sha256 value="dd4dd36e34ff39b39a79f5008f565ab6281479c7d605a50d51747c53530174ef" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime-android-2.8.5.pom">
+            <sha256 value="da0d9ea1349dbf668496b7afff90ae8078155e5a884ea1583dbcfa156f2a0595" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="room-runtime.aar">
+            <sha256 value="ab6f951f6e7b63ed419eaf740b34dbe51560532f78289fd9c5dadabf46401dba" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.sqlite" name="sqlite" version="2.6.2">
+         <artifact name="sqlite-2.6.2.pom">
+            <sha256 value="ed8ff01ea1ae7c9903126a8217e6b0d849cfc2cdf198d0ee93513d96b700f41c" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-2.6.2.module">
+            <sha256 value="4c07c73ad3e06a6e523dcd591d892eda3500ecde14e51977c1f92821e51dbf7e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.sqlite" name="sqlite-android" version="2.6.2">
+         <artifact name="sqlite-android-2.6.2.pom">
+            <sha256 value="1407cf53cb40a813434903fee252420f32c109f88560ac8adc771858260d7a3c" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-android-2.6.2.module">
+            <sha256 value="d1be3d7890b541d28f7677f0a5a6cf74d1cc412efab32cf712f8d16c2ac73f35" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-android-2.6.2.aar">
+            <sha256 value="514f8de4f7bdba2fa8d748d2b22fdcdfb623bd3770a667bf0adc0ad259f03ed2" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite.aar">
+            <sha256 value="514f8de4f7bdba2fa8d748d2b22fdcdfb623bd3770a667bf0adc0ad259f03ed2" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.sqlite" name="sqlite-framework" version="2.6.2">
+         <artifact name="sqlite-framework-2.6.2.pom">
+            <sha256 value="90fbc4507a16d2969558d9e9f14f1a11898c6eda789b703f49a79d77b5a297b2" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-framework-2.6.2.module">
+            <sha256 value="d2b02979d1c6fbbd399d3a35e8be6906ee03f651c196ad76d79a317ff3beca91" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.sqlite" name="sqlite-framework-android" version="2.6.2">
+         <artifact name="sqlite-framework-android-2.6.2.pom">
+            <sha256 value="2618a352ec57009a207575830c11bd6013cd5548df472a0dba678c64821c0446" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-framework-android-2.6.2.module">
+            <sha256 value="589f0d6b6fc030696f12f89f539efe614978d8a8fdfe0c9d20844dd5243773c1" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-framework-android-2.6.2.aar">
+            <sha256 value="b19125c7fff34222e0f380361fc179ab214e4d82e1a50b0c068ca26c851a6231" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sqlite-framework.aar">
+            <sha256 value="b19125c7fff34222e0f380361fc179ab214e4d82e1a50b0c068ca26c851a6231" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing" version="2.0.0">
+         <artifact name="tracing-2.0.0.pom">
+            <sha256 value="94589006088a43c6f28d6f1057ff4084b23c1bcd73e7bcdfd9d471cc3e1427a7" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-2.0.0.module">
+            <sha256 value="407139f993e891940a7f71a3cca099f5ee8d7828845bbb8239717eedf80c9553" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing" version="2.0.1">
+         <artifact name="tracing-2.0.1.pom">
+            <sha256 value="bf8746609d53a10652196df9ca5e275ce0a186930fdc41cb25e411ca849d62d6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-2.0.1.module">
+            <sha256 value="530892153af98547f3b9416006579ffb577625bfff2f614e65fe2223a5e9eb69" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-android" version="2.0.0">
+         <artifact name="tracing-android-2.0.0.pom">
+            <sha256 value="aa93b0f737882bcb61726bd21631e8eed13ad615ef3d4dbb46b9a8483b295770" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-android-2.0.0.module">
+            <sha256 value="d2baa5464529169efa7ae5e7351b424c9b56d445f090d1824d1f87d1472e4510" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-android-2.0.0.aar">
+            <sha256 value="b21800b83ed0e3e214742c8a94edee90130e0a9970c85e59161d161546f5fe9a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-android" version="2.0.1">
+         <artifact name="tracing-android-2.0.1.pom">
+            <sha256 value="3b2064b50360f6c62356fced0327e9c79feb74b04257c6cfd025042d97ded2fb" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-android-2.0.1.module">
+            <sha256 value="c810ba588a1b1e6134088c72c7d0706331b008e4618c024bad61ca0d23b638d5" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-android-2.0.1.aar">
+            <sha256 value="d094408d356e5d2556db33362eae90c4fe0f22856c72982dd5f744634fdeb18c" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing.aar">
+            <sha256 value="d094408d356e5d2556db33362eae90c4fe0f22856c72982dd5f744634fdeb18c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.work" name="work-runtime" version="2.12.0">
+         <artifact name="work-runtime-2.12.0.aar">
+            <sha256 value="a967c776d2c2ff9a7a541679d2fb51cefdc78d4010fcf68f3fdd4c57c29e89dc" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-runtime-2.12.0.module">
+            <sha256 value="94580b65309cc319020fc18bb4136b035aea2e0c20a448a3df7f7b258a90e296" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-runtime-2.12.0.pom">
+            <sha256 value="68544d4ed7062252edc5cbc2540b3e071a31ab045baea017c6684c150d357379" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.work" name="work-runtime-ktx" version="2.12.0">
+         <artifact name="work-runtime-ktx-2.12.0.aar">
+            <sha256 value="3289cd418c15179fd0a4e61c4985a691dd9004e3394baba39969f808ae362d78" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-runtime-ktx-2.12.0.module">
+            <sha256 value="7c07867638172ab8d8e98584cc58926114fa10ddaa9a9587e14403a01271538b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-runtime-ktx-2.12.0.pom">
+            <sha256 value="f19d2d7fceb36ce076f9777e9924cc0643da62918bfbb8e4aa71a72f799a289a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.work" name="work-testing" version="2.12.0">
+         <artifact name="work-testing-2.12.0.aar">
+            <sha256 value="eeb7898f7e3098ce6b694ad0b3641316d45122525c1629d7bbe2e50a2b2ed132" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-testing-2.12.0.module">
+            <sha256 value="80c9c9bd6be5531f5d9424f91509f9f857dac5e1681c7cb8da270a7cc5a68594" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="work-testing-2.12.0.pom">
+            <sha256 value="a60baf4204dbbe1f6069cbfa2c6ec10ee5df08e45751aedc0011720c5c53f87a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.okio" name="okio" version="3.17.0">
+         <artifact name="okio-3.17.0.pom">
+            <sha256 value="15b4831e84f5ca52dd37c1d6e1709a2907e2e9bc2a9c3ea13f282031de0c0135" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="okio-3.17.0.module">
+            <sha256 value="3d878db9ffd4e959c30f9a8366a88c22d001e9b324378d7dbeed98568e7ec559" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.squareup.okio" name="okio-jvm" version="3.17.0">
+         <artifact name="okio-jvm-3.17.0.pom">
+            <sha256 value="e4e44237a66f4091bc0f5b1d5a2bbe228ac014ab3c0f918cd6fc02ba31999030" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="okio-jvm-3.17.0.module">
+            <sha256 value="d4617d0df71f202e7299471848e625f4f36d7fa64d46c3503f70acf4821a45de" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="okio-jvm-3.17.0.jar">
+            <sha256 value="3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="net.java.dev.jna" name="jna" version="5.19.1">
+         <artifact name="jna-5.19.1.aar">
+            <sha256 value="b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="jna-5.19.1.jar">
+            <sha256 value="4fb141dd8ef6b0585ffceea4bc49602fbc6312fa977e2c488794ea3e6aafecae" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="jna-5.19.1.pom">
+            <sha256 value="911b754a03b66af0fed2bbdfdc3a86807360dd036ad3b481ef5162c685e456bf" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.bouncycastle" name="bcprov-jdk18on" version="1.87">
+         <artifact name="bcprov-jdk18on-1.87.jar">
+            <sha256 value="12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="bcprov-jdk18on-1.87.pom">
+            <sha256 value="5f47acac9808ce09227323c51fb0d2301b1a985bfb8fb8eefdfd3c0dd9825a0c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-android" version="1.11.0">
+         <artifact name="kotlinx-coroutines-android-1.11.0.jar">
+            <sha256 value="c2cb206d27017c7d1bf5ff179787397543d13748dbabb0d7237e1585e0b29044" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-android-1.11.0.module">
+            <sha256 value="7b7d1dddf188817deaad738e92e11faa5abdf937c87120cdf036102566ad4be3" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-android-1.11.0.pom">
+            <sha256 value="224567420d3e0ed5fef40f789fded45dfd51b162319e28d77d3c9a8dec4821b8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-bom" version="1.11.0">
+         <artifact name="kotlinx-coroutines-bom-1.11.0.pom">
+            <sha256 value="f65860bce58a2bfadf05fdc516d38333421f0e387fef87e24449c0394c80d254" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.11.0">
+         <artifact name="kotlinx-coroutines-core-1.11.0.jar">
+            <sha256 value="04e7737fb15cf5f3aed83a91141a5303a0b2acd886f5bbc35cdbe791ad63dfee" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-core-1.11.0.module">
+            <sha256 value="1e19785d34728b7525d7a77ff32ead4547d51cc7a45d4ac44d4de608169b0c0d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-core-1.11.0.pom">
+            <sha256 value="41b6e78c1b0d11bc99de795390df9e4ece64dc113f482d6e308f1b7a421c1d30" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core-jvm" version="1.11.0">
+         <artifact name="kotlinx-coroutines-core-jvm-1.11.0.jar">
+            <sha256 value="d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-core-jvm-1.11.0.module">
+            <sha256 value="5b255653ad6b1f21e0c46108605f129e3aa56ed9414849cc9f5b436441517528" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-core-jvm-1.11.0.pom">
+            <sha256 value="dd54b97aa3fab91fc24f5df2916c22be9429a339d2f45b7ff092332f6c19dc39" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test" version="1.11.0">
+         <artifact name="kotlinx-coroutines-test-1.11.0.jar">
+            <sha256 value="8567a0ef58da0d4355b73f708371e84fb39bd28e07788004a8764e3706eb7780" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-1.11.0.module">
+            <sha256 value="ba1e78c5397aa934a74b9e799d290e6b769f604daadb30640f91ae6fcaf81d6d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-1.11.0.pom">
+            <sha256 value="9fe5cd4c606c785cc14fc4692ed1ec6cb4053c1f5e67fa8b3fa3adf1c71af9aa" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test-jvm" version="1.11.0">
+         <artifact name="kotlinx-coroutines-test-jvm-1.11.0.jar">
+            <sha256 value="d4f7ee71da708af4719dceb6d3200c8f9dc5146ea1a812cb628ed53c64196f96" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-jvm-1.11.0.module">
+            <sha256 value="83553592a446adf922dc66afb7565a3b00c52958708c210c284e7761d31d0f86" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-jvm-1.11.0.pom">
+            <sha256 value="84d119326de6496b8f20a985abe33d18e2d262b0cf2045305a91ebc57fb1f5b6" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.protobuf" name="protobuf-gradle-plugin" version="0.10.1">
+         <artifact name="protobuf-gradle-plugin-0.10.1.pom">
+            <sha256 value="52012d6b3357ea11eee384eec30ada902f842fe7cd86409144678fee4a6efe67" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="protobuf-gradle-plugin-0.10.1.jar">
+            <sha256 value="6cbcf1b3f2aa4d267995b4891dafa96d4e72c21893d938f3ac49127be35e814c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="robolectric" version="4.18.1">
+         <artifact name="robolectric-4.18.1.pom">
+            <sha256 value="21e2c8168d92741e27f3ebe6636ac0d3fb9e8a26d6fb258c537cc262114d8b1b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="robolectric-4.18.1.module">
+            <sha256 value="efd6261f47e97838921ba576e426da2523bc82a567e4b34cd447496564216582" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="robolectric-4.18.1.jar">
+            <sha256 value="218fcb25bc9629262c157ea44af196d33b963ef15966d28fc87513bcdd7fb8b4" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="annotations" version="4.18.1">
+         <artifact name="annotations-4.18.1.pom">
+            <sha256 value="fa7555328a915943e9ef0c21d4c38278f9dfbe29192a7ca6cab54690f7012071" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotations-4.18.1.module">
+            <sha256 value="bad7c3e5ac150aafc4223a285d66f6bbd5dbe6fd558bba07545799e757d3b9b8" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotations-4.18.1.jar">
+            <sha256 value="1ed14d1d099dd083042a70e70babc0f03874fd56167094e3f430527dc6035773" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="junit" version="4.18.1">
+         <artifact name="junit-4.18.1.pom">
+            <sha256 value="dfb3bf2d2f2d1897ba35550f6d57e071b8ba23439082854242a7e28913690ee6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="junit-4.18.1.module">
+            <sha256 value="eb0dbf5467421cc24c13bacfa75e3e8011e620bb6e9aef183ac4ae38d7b3c3b2" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="junit-4.18.1.jar">
+            <sha256 value="6a0914eee6f23c7eed95890c325a74ca79743f7abfa72f5b2051255158bbee0d" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="pluginapi" version="4.18.1">
+         <artifact name="pluginapi-4.18.1.pom">
+            <sha256 value="4629b9026b5c8c9e83ac119d119959160705101e0024bebe666802b36b5f9a16" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="pluginapi-4.18.1.module">
+            <sha256 value="cadf960373e3cc1111ec309b2d6f9788c56fcd2938a55feaf76892290efb899d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="pluginapi-4.18.1.jar">
+            <sha256 value="10b0c220c058458b52387d30f2790a66c597ad3e47e7bfbcff32993d5f3fa81c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="resources" version="4.18.1">
+         <artifact name="resources-4.18.1.pom">
+            <sha256 value="d3563718f27656ceb2e9a08b137bbe2a5f3efcfdb540cc7400f18cc08bf955bc" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="resources-4.18.1.module">
+            <sha256 value="6741aa20ad51dab909465ca6cde4c6620f7202b4be71fcee9529a228682bf057" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="resources-4.18.1.jar">
+            <sha256 value="7e89f0eb99c24ca0ecdd22e8930f71e7f133205f7fab8a33908fcaadd02997aa" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="sandbox" version="4.18.1">
+         <artifact name="sandbox-4.18.1.pom">
+            <sha256 value="17b35954d67a7b673bdeedf71d46c747198afd804c63c43be3d0e94733d01a49" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sandbox-4.18.1.module">
+            <sha256 value="465aec0956b43c42d21df6e57fc9ab93c7261f8afae43f246c5969bc63aad925" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="sandbox-4.18.1.jar">
+            <sha256 value="5e883c877e04c48b155b2147ce1602e695c87be30b8e25d8687b9a3806f48bb5" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="utils-reflector" version="4.18.1">
+         <artifact name="utils-reflector-4.18.1.pom">
+            <sha256 value="a48b67adc4488c4aa950dba6fd9c4a401962ea8a62bf5292eb9c5eb457c53e72" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="utils-reflector-4.18.1.module">
+            <sha256 value="f5c20e848c77e81cccda19b323704e001ecf56e9efbf4c4b96abd66ecbc4ea77" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="utils-reflector-4.18.1.jar">
+            <sha256 value="f80de68e0f8538b6204576af42eeea9e6806426dcf313558d7df16d4cabc4f41" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="shadows-framework" version="4.18.1">
+         <artifact name="shadows-framework-4.18.1.pom">
+            <sha256 value="1fe9dcbcb61e2f973a8015254615cb8bc9f87cb1d01d27443366e50328514af6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="shadows-framework-4.18.1.module">
+            <sha256 value="a3ac1a1ee87a6c05333df462d7cb056a97cfe896780e8ceb219ff03c32306cf7" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="shadows-framework-4.18.1.jar">
+            <sha256 value="61ff68ef6a7d067538839cb0fb47fda18f3d7755312462ab33107bbc5c82ec33" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="nativeruntime" version="4.18.1">
+         <artifact name="nativeruntime-4.18.1.pom">
+            <sha256 value="6fd45eab98aeb26fbc7675d47884ab9ad4ad63456f99e7ab7ffb34e56db7058b" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="nativeruntime-4.18.1.module">
+            <sha256 value="29f5ed9adac84cbb2bd5be31fb872ce4bd6572dda51b4d8a7e2640f2cf6a2cff" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="nativeruntime-4.18.1.jar">
+            <sha256 value="fc65221504669f0f3de0c646da026d0108b49689045763bfb71a26d9daa5ba6c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="shadowapi" version="4.18.1">
+         <artifact name="shadowapi-4.18.1.pom">
+            <sha256 value="4f135fa907ab0c8bade749f9e01e4760cb87c33d51d1f63343e5486dda7206e6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="shadowapi-4.18.1.module">
+            <sha256 value="e757e7d199744de4645b04cf81ebfafe0f7c15a761d522a5f3e19f4527abc383" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="shadowapi-4.18.1.jar">
+            <sha256 value="80bb9d40a46676943718c59a2d66e6244b334259a051941c4e94c7ad98f6cab6" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="utils" version="4.18.1">
+         <artifact name="utils-4.18.1.pom">
+            <sha256 value="07aac8e14e6b239da4500355c848904b9f9b737418bbfd25e157240767c9c2dc" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="utils-4.18.1.jar">
+            <sha256 value="88b0c34a5d1cd53fab538fd9c94208cf2361c960625a142726dfede05fea636b" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="plugins-maven-dependency-resolver" version="4.18.1">
+         <artifact name="plugins-maven-dependency-resolver-4.18.1.pom">
+            <sha256 value="2f7880a4cb767118fd4b8c5bb10ee6d1a165f700450448851f5cb8abbaba37e9" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="plugins-maven-dependency-resolver-4.18.1.jar">
+            <sha256 value="eab00f15e1a9215136590199ca103f867ff13c818b636da175c898b3772633af" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.protobuf" name="com.google.protobuf.gradle.plugin" version="0.10.1">
+         <artifact name="com.google.protobuf.gradle.plugin-0.10.1.pom">
+            <sha256 value="b55acabb5384a06bf94f96e5b05536b4cc37c86f14baf9aecf7b8ec5cd51e8b8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.activity" name="activity-ktx" version="1.8.1">
+         <artifact name="activity-ktx-1.8.1.module">
+            <sha256 value="bea2f811b8d8c1b8a835e11d3c68219097c597c458429d3ceafd728e0ca2c6d1" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.annotation" name="annotation-experimental" version="1.5.0">
+         <artifact name="annotation-experimental-1.5.0.aar">
+            <sha256 value="02b0a4256618f85386c92e5cec166dc7f300820888a290227a3c0c65b82cbb36" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="annotation-experimental-1.5.0.module">
+            <sha256 value="b50a657d94756f6904abaa00587f9b99b223f0f6e6363da5e19303e9c33fa2ff" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.collection" name="collection-ktx" version="1.4.2">
+         <artifact name="collection-ktx-1.4.2.module">
+            <sha256 value="8a68e297cd92c80789acc033e2b3d7cbd7941f9234335f00c037205df200bcf5" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.collection" name="collection-ktx" version="1.6.0">
+         <artifact name="collection-ktx-1.6.0.jar">
+            <sha256 value="939b4a8697640e77d83e4e8b4c4a9d18f8130198c5961194af8dd9db9dc7c353" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="collection-ktx-1.6.0.module">
+            <sha256 value="9d79ed80238d17125ead24a57fd7f9032ac4cda71c99710f60d7eb62a34fffae" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-common-java8" version="2.10.0">
+         <artifact name="lifecycle-common-java8-2.10.0.jar">
+            <sha256 value="497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-common-java8-2.10.0.module">
+            <sha256 value="45328f75ac077a36381dc53d68c05288ba198137cabc41fdd4d24dc447eeddba" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata" version="2.10.0">
+         <artifact name="lifecycle-livedata-2.10.0.aar">
+            <sha256 value="3e8c009fc88da1c52e4ed05a81269d5ac9bd405046f300307f5e3a17e201a6df" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-livedata-2.10.0.module">
+            <sha256 value="3a6d473b3104c983501de4883d6ba7684dc83330c460ef958390a8265b078310" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-livedata-core-ktx" version="2.10.0">
+         <artifact name="lifecycle-livedata-core-ktx-2.10.0.aar">
+            <sha256 value="5f18429749a183e19178d8665ae42bf7b6310b50358ae9e0e0cc452afd6e0bc3" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-livedata-core-ktx-2.10.0.module">
+            <sha256 value="2b28a03201f3077b2ae3e2853f983944afdf518b02939acfc9fe9e5fcab87275" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-process" version="2.10.0">
+         <artifact name="lifecycle-process-2.10.0.aar">
+            <sha256 value="10bb5bb12773dca11d8343c014cfd17dfb40967d6ece37e8f15d04d8ceb0775c" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-process-2.10.0.module">
+            <sha256 value="c68aec7cc1d0d19f51328e7d28c91dcfb4ac8e1a9843cfd6181e1aa94ae19c9b" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-process" version="2.4.1">
+         <artifact name="lifecycle-process-2.4.1.module">
+            <sha256 value="e3aae3ed04b4744ff31452e98fd299e3adfd28d3b5723661d9678b92fa09ceb4" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-process" version="2.6.1">
+         <artifact name="lifecycle-process-2.6.1.module">
+            <sha256 value="58c9e27371ccf7a22a233f44926d348c9d07e78c41a56588a4265ff6ae76645a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.lifecycle" name="lifecycle-service" version="2.10.0">
+         <artifact name="lifecycle-service-2.10.0.aar">
+            <sha256 value="60bea13bbea42b6aa007e5a48c0b432c9b3dd05887482a43baa8f5a9042dc2e2" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="lifecycle-service-2.10.0.module">
+            <sha256 value="4f13973559bff5ea98e056556488c526a705df7776559d6551bfefaecf15a79a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.savedstate" name="savedstate" version="1.4.0">
+         <artifact name="savedstate-1.4.0.module">
+            <sha256 value="a0f2ac5a076063f0c813cf75a46dfb780bd5a5a2c8677240bca8551554da8fd2" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.savedstate" name="savedstate-android" version="1.4.0">
+         <artifact name="savedstate-android-1.4.0.module">
+            <sha256 value="0062514dcb80c2ea7e0411fa8be54550853bab7bf6b1bf14c2517c2ef874ff50" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="savedstate.aar">
+            <sha256 value="1656ce62cd233d488bdbbd42e533b80b22435b7a690acae6dbe7302392512c14" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.savedstate" name="savedstate-compose" version="1.4.0">
+         <artifact name="savedstate-compose-1.4.0.module">
+            <sha256 value="7275211901a07ee3973e40a3455e8ad12955d1d234dc2489f8686fcfc820b8a8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.savedstate" name="savedstate-compose-android" version="1.4.0">
+         <artifact name="savedstate-compose-android-1.4.0.module">
+            <sha256 value="2be8c753a07c920cf2f5d63d66e8743fb08a933d04c02b7a388b77b66fca848f" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="savedstate-compose.aar">
+            <sha256 value="0f0ae3032d6c6eea834ee22179c8976160d09d841d30e47f53f56b1b3438774b" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.savedstate" name="savedstate-ktx" version="1.4.0">
+         <artifact name="savedstate-ktx-1.4.0.aar">
+            <sha256 value="23593939446bc5a154a1e35fddd87b82f19e2adf072207f115bf29a8b431c1d3" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="savedstate-ktx-1.4.0.module">
+            <sha256 value="7cf86881220aa594c4ad1685ebd0f295e3d97b9c0fdc31b28300f4318a5045a8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-ktx" version="2.0.0">
+         <artifact name="tracing-ktx-2.0.0.module">
+            <sha256 value="f30609942614488befb6edaa36aa4d3b4fb1c1b7b79780630d3ca3a02b08c0a5" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="androidx.tracing" name="tracing-ktx" version="2.0.1">
+         <artifact name="tracing-ktx-2.0.1.aar">
+            <sha256 value="65b9f5d4ebbc7c286379d0dd9d70c68b1ed68c7452c22541f501e8467c31282d" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="tracing-ktx-2.0.1.module">
+            <sha256 value="76cfe7acdd08c3346b210e697b52508d65f39312b5efd12b02567ba062fc8030" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlin" name="kotlin-metadata-jvm" version="2.2.0">
+         <artifact name="kotlin-metadata-jvm-2.2.0.jar">
+            <sha256 value="501222ae7d63527e55f2e5e645f18d4eff2c19074c85b9bc055866e3ed2b17bf" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlin-metadata-jvm-2.2.0.pom">
+            <sha256 value="55abfa46dacefa103160cc04e0c51e560aba0ca232003fdbcfb4ed8cdd399b45" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlin" name="kotlin-reflect" version="2.0.10">
+         <artifact name="kotlin-reflect-2.0.10.jar">
+            <sha256 value="77ff5b0a597ba697c97556d661f68991a019ca71d40c49e8ccb6991f4f93e308" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlin-reflect-2.0.10.pom">
+            <sha256 value="3666cd411f81ef8e2764bd971e1cf1e5b7622a60c8353013bb54c9759255f75d" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.squareup" name="kotlinpoet" version="2.0.0">
+         <artifact name="kotlinpoet-2.0.0.module">
+            <sha256 value="b99042c934ecc75268b6750480927ff190b79636ce3eae0409ab969fbc4a6d72" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.squareup" name="kotlinpoet-javapoet" version="2.0.0">
+         <artifact name="kotlinpoet-javapoet-2.0.0.jar">
+            <sha256 value="2929f3b9a8d739d0aea40bf3c7bd01fad3a7cd2d0fb56f2de248ebb9b46774a4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinpoet-javapoet-2.0.0.module">
+            <sha256 value="401aed980472320fd3bda4ccb5ab82204727949370f3301a7695dc9ecb088ac8" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.squareup" name="kotlinpoet-jvm" version="2.0.0">
+         <artifact name="kotlinpoet-jvm-2.0.0.jar">
+            <sha256 value="65e2d5e1c7844861d134635692791f7dbac808adb060da7329c18c4bd88d2acb" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="kotlinpoet-jvm-2.0.0.module">
+            <sha256 value="d34b8d48a7d4eb8b68e611a23e12b4f871cb9963a466838ee0816d893ec3b940" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.auto.value" name="auto-value-annotations" version="1.11.1">
+         <artifact name="auto-value-annotations-1.11.1.pom">
+            <sha256 value="b8a68cde9600622903732f6a8258588fd097d290cb1378a3f092f2cdc432fcb6" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="auto-value-annotations-1.11.1.jar">
+            <sha256 value="6c61a11420a5cddf3313888e9d335d5eedfbeb9a8da26591470fbfe61f5bf859" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.auto.value" name="auto-value-parent" version="1.11.1">
+         <artifact name="auto-value-parent-1.11.1.pom">
+            <sha256 value="76996ca8c9dec171fd59b42f5a73a74d18ec3ac933a31697cc192e52d5a6e02e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.errorprone" name="error_prone_annotations" version="2.50.0">
+         <artifact name="error_prone_annotations-2.50.0.pom">
+            <sha256 value="71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="error_prone_annotations-2.50.0.jar">
+            <sha256 value="4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.errorprone" name="error_prone_parent" version="2.50.0">
+         <artifact name="error_prone_parent-2.50.0.pom">
+            <sha256 value="abf45a019db125b50ff55134ec2af94ae3519761038adf0a60b9bd7b4b8b6254" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.guava" name="guava" version="33.7.2-jre">
+         <artifact name="guava-33.7.2-jre.pom">
+            <sha256 value="5d1501a97230f90df54ea33164831a61c6714a8b2a4c6a04e90bb729581bbabc" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="guava-33.7.2-jre.module">
+            <sha256 value="7170b42bdc6a9cbfd78a2142d6dfb423473503c584bedbae85d24359dca5029f" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="guava-33.7.2-jre.jar">
+            <sha256 value="b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="guava-33.7.2-android.jar">
+            <sha256 value="b949fe975a32421c1a2633c07a4f1578b462f2f467668aa0a4023c5ff7c4a808" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.guava" name="guava-parent" version="33.7.2-jre">
+         <artifact name="guava-parent-33.7.2-jre.pom">
+            <sha256 value="a81570d53c8710355e0216a4405afa93834b17c4cdd0ed9aa8beede3a132bbbe" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.j2objc" name="j2objc-annotations" version="3.1">
+         <artifact name="j2objc-annotations-3.1.pom">
+            <sha256 value="14570838500034fc1b47c8205ce1c9d6b255c1ccdd2d1afdcdcbf75e89b24a33" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="j2objc-annotations-3.1.jar">
+            <sha256 value="84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.testparameterinjector" name="test-parameter-injector" version="1.25">
+         <artifact name="test-parameter-injector-1.25.pom">
+            <sha256 value="d257d443602f894746baf5fbc750e8220370ddf6de28dd940ad30a10459dcafb" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="test-parameter-injector-1.25.jar">
+            <sha256 value="e1b347a1d40f16470e8b23107971f23ad797fe16b1b8eb4e2cf53792e96e2a51" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.google.testparameterinjector" name="test-parameter-injector-parent" version="1.25">
+         <artifact name="test-parameter-injector-parent-1.25.pom">
+            <sha256 value="9c2f0f24cf03cad93793c49a8678e81337a3957daef8c1dac14610ab23ee5651" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="com.ibm.icu" name="icu4j" version="79.1">
+         <artifact name="icu4j-79.1.pom">
+            <sha256 value="8586d64603f6d4bc62df87ef919a3c52d9c9f373d24e3abe3b727375d3d26178" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="icu4j-79.1.jar">
+            <sha256 value="28b292e60d0d00c496bae88a15b2615f89f781be13670aeac9dc90f189570e07" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.bouncycastle" name="bc-jdk18on-bom" version="1.86.2">
+         <artifact name="bc-jdk18on-bom-1.86.2.pom">
+            <sha256 value="8cb87b667b1ea3e36e4ec5bc8f7ceaa9309fe245079206b146605b499295abc3" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="bc-jdk18on-bom-1.86.2.module">
+            <sha256 value="54b5128412f435090407265da17f93ceb320260641caf97439ea3e30132c6510" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.bouncycastle" name="bcprov-jdk18on" version="1.86">
+         <artifact name="bcprov-jdk18on-1.86.pom">
+            <sha256 value="970b70cb75a184639b6fb9ba3c465aca6a4e1a5f3fff4d65ce8574b2fd79ef38" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="bcprov-jdk18on-1.86.jar">
+            <sha256 value="2af190b300cbb0b35e248ccf5f4a06b6072030aeb3da7a98ec73abe5b4cb371f" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.conscrypt" name="conscrypt-openjdk-uber" version="2.8.0">
+         <artifact name="conscrypt-openjdk-uber-2.8.0.pom">
+            <sha256 value="b3fd84c79e610edc1a7711b23ff8d1603d9d038ed2585f7ad75fe4d4f3b8d7cb" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="conscrypt-openjdk-uber-2.8.0.jar">
+            <sha256 value="4022024808c54211275c7d58ed81e4e13ed8ba170351588cba19f6b947478668" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.jspecify" name="jspecify" version="1.0.1">
+         <artifact name="jspecify-1.0.1.pom">
+            <sha256 value="55b38bf1a7b1d8ea518cf2f4f3ae9aaa236e61bbf0b6bd31ffb49753a059dd5e" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="jspecify-1.0.1.module">
+            <sha256 value="6835d6ac762a99c85e6c3ba6c942be2c6997aaec98f07dedfe9917dae22bda96" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="jspecify-1.0.1.jar">
+            <sha256 value="070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.ow2.asm" name="asm" version="9.11.1">
+         <artifact name="asm-9.11.1.pom">
+            <sha256 value="11fbc3d89590bf8a8c76012d4588aa03aacf54fbacfbe94b1e765a77f86c219a" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="asm-9.11.1.jar">
+            <sha256 value="ae4e6e10d59d0a1500317764b21881ad883f8550e33c66e6142f7032c6fb566c" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.ow2.asm" name="asm-commons" version="9.11.1">
+         <artifact name="asm-commons-9.11.1.pom">
+            <sha256 value="24e6c516ab9da57ad117369c8e915d106a3979cdb0ac41249010d7d5d7e55b01" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="asm-commons-9.11.1.jar">
+            <sha256 value="6a5095ec53726156a78b2cd2efd45bc4e877754eca7c234f61224a53d6bfa661" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.ow2.asm" name="asm-tree" version="9.11.1">
+         <artifact name="asm-tree-9.11.1.pom">
+            <sha256 value="c3725048603f7c9c6891c252b95a5585320aa821a1e3c08ec00826c0b97d5ff7" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="asm-tree-9.11.1.jar">
+            <sha256 value="2b15c3c1b288a9fad3bb2cd6d988ba9521554914ed1f2a2029141fa3f483154a" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.robolectric" name="nativeruntime-dist-compat" version="1.0.20">
+         <artifact name="nativeruntime-dist-compat-1.0.20.pom">
+            <sha256 value="6ed047e73f94de759b41f00a731f3f21a627881561262f74110a59273b238362" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="nativeruntime-dist-compat-1.0.20.jar">
+            <sha256 value="f25c88ce3a02c5f88cf2fb474c2e9c220ec5fa7ba3ac3deeef3d6d26d7861385" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
+      <component group="org.yaml" name="snakeyaml" version="2.7">
+         <artifact name="snakeyaml-2.7.pom">
+            <sha256 value="59e8bbfd43e3541c1a3e26f168c95ec8fee0076db91acfa4d78ede95509f26b4" origin="Verified official publisher artifact"/>
+         </artifact>
+         <artifact name="snakeyaml-2.7.jar">
+            <sha256 value="2e194eba45a67dee19a4e272f4a04b18de8054e9f598b094382f6dae0b0e4b5e" origin="Verified official publisher artifact"/>
+         </artifact>
+      </component>
    </components>
 </verification-metadata>

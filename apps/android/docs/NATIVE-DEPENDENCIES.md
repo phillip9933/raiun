@@ -95,9 +95,19 @@ artifact builds. Published source tags alone cannot express these backports.
 - OpenCV source: [4.12.0 archive](https://github.com/opencv/opencv/archive/refs/tags/4.12.0.zip), SHA256 `fa3faf7581f1fa943c9e670cf57dd6ba1c5b4178f363a188a2c8bff1eb28b7e4`, plus the bundled typed-dispatch patch. The [two-ABI rebuild recipe](../third_party/native-security-fixes/provenance/opencv-rebuild/README.md) replays the pinned core, imgproc and Java bindings build. Static transitive coverage is incomplete.
 - libsodium source: [1.0.20 release tarball](https://github.com/jedisct1/libsodium/releases/download/1.0.20-RELEASE/libsodium-1.0.20.tar.gz), SHA256 `ebb65ef6ca439333c2bb41a0c1990587288da07f6c7fd07cb3a18cc18d30ce19`, plus the exact upstream patch. Source-tree admission rejects extra/missing/changed files and symlinks before compilation. Wrapper Java remains Lazysodium 5.2.0.
 - NDK libc++: original scanner runtime retained, publisher evidence declares NDK 28.2.13676358. No verified OSV identity mapping; an NDK revision is not a libc++ upstream version.
-- JNA 5.17.0/libffi: source declares vendored libffi 3.4.4, but its patch-level/binary attestation remains incomplete. Do not pretend this is the exact unmodified upstream tag.
+- JNA 5.19.1/libffi: the two supported dispatch libraries match both the tagged
+  publisher prebuilts and the previous AAR member hashes. The release source
+  declares vendored libffi 3.4.4. The exact libffi patch set and reproducible
+  source-to-binary build remain unverified.
 - CameraX 1.4.2/libyuv: exact pinned AAR bytes are verified; the embedded libyuv revision remains unbound. Attribution URLs are not version proof.
-- AndroidX graphics/datastore and ONNX Runtime: pinned bytes and mapped wrapper/source queries remain; transitive build/source coverage is incomplete.
+- AndroidX graphics and ONNX Runtime: pinned bytes and mapped wrapper/source
+  queries remain. Transitive build/source coverage is incomplete.
+- DataStore 1.3.0: Google Maven module metadata pins the core Android AAR.
+  The [publisher release source](https://developer.android.com/jetpack/androidx/releases/datastore#1.3.0)
+  identifies the shared-counter target and C++ inputs. Both supported
+  shared-counter libraries changed and have 16-KiB-aligned ELF load segments.
+  APK packaging is checked separately. Native build flags and reproducible
+  source-to-binary provenance remain unverified.
 
 Before a release or dependency upgrade, refresh queries, review newly observed
 IDs and coverage gaps, verify the exact APK and preserve dated reports/R8 maps.

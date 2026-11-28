@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_inventory": "docs/release-audit/runtime-dependencies.json",
-  "dependency_count": 171,
+  "dependency_count": 170,
   "cache_root": "Gradle module cache at ~/.gradle/caches/modules-2/files-2.1",
   "scanner_reference": "https://github.com/phillip9933/open-android-doc-scanner/blob/v1.1.0/THIRD-PARTY-NOTICES.md",
   "missing_full_license_texts": [],
@@ -113,12 +113,12 @@
     },
     {
       "coordinate": "androidx.annotation:annotation",
-      "version": "1.9.1",
-      "pom_source": "Gradle module cache / androidx.annotation/annotation/1.9.1/67deed6cfcb79363aa9125ca08355b05a6571b30/annotation-1.9.1.pom",
+      "version": "1.10.0",
+      "pom_source": "Gradle module cache / androidx.annotation/annotation/1.10.0/5c94600349507212aa9caf9f173348e7629db184/annotation-1.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.annotation/annotation/1.9.1/67deed6cfcb79363aa9125ca08355b05a6571b30/annotation-1.9.1.pom"
+        "Gradle module cache / androidx.annotation/annotation/1.10.0/5c94600349507212aa9caf9f173348e7629db184/annotation-1.10.0.pom"
       ],
-      "pom_sha256": "c733881c2e17d5f7c8661cc02a9159cb160b7b2094a27d593916c87d3e250636",
+      "pom_sha256": "880f7bf4b35d060746cbef319d4a052b4bd826bb71b40500e55319721ffa4e76",
       "license_status": "declared",
       "licenses": [
         {
@@ -126,12 +126,40 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.annotation/annotation/1.9.1/7d1eff28a93c44697d9706b0b5fd63b8f50b034b/annotation-metadata-1.9.1.jar",
-      "artifact_sha256": "38322afa7345c37e29c65ec8852178ae1c26e23096a0634d07a4a3893931f58c",
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
+      "license_texts": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+          "path": "license-texts/The_Apache_Software_License_Version_2.0.txt",
+          "source": "scanner SDK 1.1.0 Maven ZIP / LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    {
+      "coordinate": "androidx.annotation:annotation-experimental",
+      "version": "1.5.0",
+      "pom_source": "Gradle module cache / androidx.annotation/annotation-experimental/1.5.0/cede80dfc5814ccd10f013b5333b6fe4fb7a0f92/annotation-experimental-1.5.0.pom",
+      "pom_chain": [
+        "Gradle module cache / androidx.annotation/annotation-experimental/1.5.0/cede80dfc5814ccd10f013b5333b6fe4fb7a0f92/annotation-experimental-1.5.0.pom"
+      ],
+      "pom_sha256": "7a94595399931c25a49f9af93daa4e977dc2d375458e4e74bb8d35ebcb51848d",
+      "license_status": "declared",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "artifact": "Gradle module cache / androidx.annotation/annotation-experimental/1.5.0/32dbc530366c901bf5638ab2dcea5ba8a009b3d9/annotation-experimental-1.5.0.aar",
+      "artifact_sha256": "02b0a4256618f85386c92e5cec166dc7f300820888a290227a3c0c65b82cbb36",
       "embedded_notice_files": [
         {
-          "archive_entry": "META-INF/androidx/annotation/annotation/LICENSE.txt",
-          "path": "embedded/androidx_annotation_annotation/META-INF/androidx/annotation/annotation/LICENSE.txt",
+          "archive_entry": "META-INF/androidx/annotation/annotation-experimental/LICENSE.txt",
+          "path": "embedded/androidx_annotation_annotation-experimental/META-INF/androidx/annotation/annotation-experimental/LICENSE.txt",
           "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
           "size_bytes": 10175
         }
@@ -147,41 +175,13 @@
       ]
     },
     {
-      "coordinate": "androidx.annotation:annotation-experimental",
-      "version": "1.4.1",
-      "pom_source": "Gradle module cache / androidx.annotation/annotation-experimental/1.4.1/9e57caeeb7f02cecfe51c27d11352284b5161276/annotation-experimental-1.4.1.pom",
-      "pom_chain": [
-        "Gradle module cache / androidx.annotation/annotation-experimental/1.4.1/9e57caeeb7f02cecfe51c27d11352284b5161276/annotation-experimental-1.4.1.pom"
-      ],
-      "pom_sha256": "fe57b228417f4d7c677903dc61fb4a7cf993d603499de26d8d8113e477cc4f1b",
-      "license_status": "declared",
-      "licenses": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ],
-      "artifact": "Gradle module cache / androidx.annotation/annotation-experimental/1.4.1/7851235e2a16ce50270a74b555edaf9209b42864/annotation-experimental-1.4.1.aar",
-      "artifact_sha256": "6bd4c7c7476f8260cd3bdbb81183583e93fc9f790c27dea7dc314181cbf87aa0",
-      "embedded_notice_files": [],
-      "license_texts": [
-        {
-          "name": "The Apache Software License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-          "path": "license-texts/The_Apache_Software_License_Version_2.0.txt",
-          "source": "scanner SDK 1.1.0 Maven ZIP / LICENSE",
-          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-        }
-      ]
-    },
-    {
       "coordinate": "androidx.annotation:annotation-jvm",
-      "version": "1.9.1",
-      "pom_source": "Gradle module cache / androidx.annotation/annotation-jvm/1.9.1/33599f2420d44099d3d9fa410a6c855928f59e82/annotation-jvm-1.9.1.pom",
+      "version": "1.10.0",
+      "pom_source": "Gradle module cache / androidx.annotation/annotation-jvm/1.10.0/5bc0942d5f2e5d5b34799e60f29aa657b281261c/annotation-jvm-1.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.annotation/annotation-jvm/1.9.1/33599f2420d44099d3d9fa410a6c855928f59e82/annotation-jvm-1.9.1.pom"
+        "Gradle module cache / androidx.annotation/annotation-jvm/1.10.0/5bc0942d5f2e5d5b34799e60f29aa657b281261c/annotation-jvm-1.10.0.pom"
       ],
-      "pom_sha256": "89b99c218d60019316b50aab79816707bc21696c896a030e1b1ae038961bcb8e",
+      "pom_sha256": "5eece0903b4810aa1da85414dc4c2746046d878a543aa12dd4f1fe74171f7506",
       "license_status": "declared",
       "licenses": [
         {
@@ -189,8 +189,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.annotation/annotation-jvm/1.9.1/b17951747e38bf3986a24431b9ba0d039958aa5f/annotation-jvm-1.9.1.jar",
-      "artifact_sha256": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0",
+      "artifact": "Gradle module cache / androidx.annotation/annotation-jvm/1.10.0/388cfaa79001d0f024d28f6a13d5a3dfc2f0e18f/annotation-jvm-1.10.0.jar",
+      "artifact_sha256": "ddd072ddbb553178e205517ce777b2f05aa9e412982d9ecb4eedc74f1212f697",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/annotation/annotation/LICENSE.txt",
@@ -211,12 +211,12 @@
     },
     {
       "coordinate": "androidx.appcompat:appcompat",
-      "version": "1.7.1",
-      "pom_source": "Gradle module cache / androidx.appcompat/appcompat/1.7.1/b03a9adbcce3c54f15e0d0be60c7afe4d0060870/appcompat-1.7.1.pom",
+      "version": "1.8.0",
+      "pom_source": "Gradle module cache / androidx.appcompat/appcompat/1.8.0/916a0b728b4da874d18c7352423d48b59c4f089/appcompat-1.8.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.appcompat/appcompat/1.7.1/b03a9adbcce3c54f15e0d0be60c7afe4d0060870/appcompat-1.7.1.pom"
+        "Gradle module cache / androidx.appcompat/appcompat/1.8.0/916a0b728b4da874d18c7352423d48b59c4f089/appcompat-1.8.0.pom"
       ],
-      "pom_sha256": "1f79910cc20de198acf3867b1e93f9ed59ddb643585b2e9c28ee55518af1bc00",
+      "pom_sha256": "2d6c30b8b8bb3f684e08c7f21b2d20bf853533227b178a8e5069966efec4ec93",
       "license_status": "declared",
       "licenses": [
         {
@@ -224,9 +224,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.appcompat/appcompat/1.7.1/6c5b56046c7b08e7bf94b6dd14cb616453e6be11/appcompat-1.7.1.aar",
-      "artifact_sha256": "2ad334a323b28046e89b738c77d184cb3dcca32a551ab048851b2fda23a3ba26",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.appcompat/appcompat/1.8.0/23eefa68662dbae82240634abb9b14d98f7aec6f/appcompat-1.8.0.aar",
+      "artifact_sha256": "773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/appcompat/appcompat/LICENSE.txt",
+          "path": "embedded/androidx_appcompat_appcompat/META-INF/androidx/appcompat/appcompat/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -239,12 +246,12 @@
     },
     {
       "coordinate": "androidx.appcompat:appcompat-resources",
-      "version": "1.7.1",
-      "pom_source": "Gradle module cache / androidx.appcompat/appcompat-resources/1.7.1/31130db4e028b10fed8dd2c38eb0a3785348b730/appcompat-resources-1.7.1.pom",
+      "version": "1.8.0",
+      "pom_source": "Gradle module cache / androidx.appcompat/appcompat-resources/1.8.0/1f769ce06f7053e706db8131de9337be2c88ab3c/appcompat-resources-1.8.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.appcompat/appcompat-resources/1.7.1/31130db4e028b10fed8dd2c38eb0a3785348b730/appcompat-resources-1.7.1.pom"
+        "Gradle module cache / androidx.appcompat/appcompat-resources/1.8.0/1f769ce06f7053e706db8131de9337be2c88ab3c/appcompat-resources-1.8.0.pom"
       ],
-      "pom_sha256": "2faf922e8c3d706f29d862b3fbb3aa1347705c21c6eae18586d2bb1f7366ea01",
+      "pom_sha256": "cc6e87c34b66e610d8ac0ad8ed0f657a086f4a8765244f7927b15e6099bf3a17",
       "license_status": "declared",
       "licenses": [
         {
@@ -252,9 +259,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.appcompat/appcompat-resources/1.7.1/a0696fa573503263c7d5570ecd5e6032d397a287/appcompat-resources-1.7.1.aar",
-      "artifact_sha256": "8e2db31224ca53b108c784da2b361959062716d416b210cfef3d5a3828306df0",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.appcompat/appcompat-resources/1.8.0/898003a0ec0d6faa6bf117cd8b76b726aec57a46/appcompat-resources-1.8.0.aar",
+      "artifact_sha256": "3fe48cc3df409bed03063a4f5f5f9f8c51f1d63ea9e88d41e6489bf58495a5af",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/appcompat/appcompat-resources/LICENSE.txt",
+          "path": "embedded/androidx_appcompat_appcompat-resources/META-INF/androidx/appcompat/appcompat-resources/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -379,12 +393,12 @@
     },
     {
       "coordinate": "androidx.browser:browser",
-      "version": "1.8.0",
-      "pom_source": "Gradle module cache / androidx.browser/browser/1.8.0/8f4434051aa9a2a7b68ec52b5bdcd1bd1bee9741/browser-1.8.0.pom",
+      "version": "1.10.0",
+      "pom_source": "Gradle module cache / androidx.browser/browser/1.10.0/1aface5c6723e1d6ce9f86b61649db94351749fe/browser-1.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.browser/browser/1.8.0/8f4434051aa9a2a7b68ec52b5bdcd1bd1bee9741/browser-1.8.0.pom"
+        "Gradle module cache / androidx.browser/browser/1.10.0/1aface5c6723e1d6ce9f86b61649db94351749fe/browser-1.10.0.pom"
       ],
-      "pom_sha256": "8c9d7d544a81be5f1e8ded2a4ff474c27e95d52d508f59d479291eaf7fe0337f",
+      "pom_sha256": "254a898df892f733d06524225039cb5e2324f07e5a0fe90a63ddaf42bff8d8c4",
       "license_status": "declared",
       "licenses": [
         {
@@ -392,9 +406,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.browser/browser/1.8.0/ba4defb5ed7790335783a908f93dd08d7715d148/browser-1.8.0.aar",
-      "artifact_sha256": "2d6167b33bf6a064c37501501543702349e850ac62c732d1efa4e71063675456",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.browser/browser/1.10.0/cfaf02f4ba3b190f84497ca4e8b86dc5371a19f4/browser-1.10.0.aar",
+      "artifact_sha256": "fb40d1ee5fd910c9d112200868a9534156a7a999abc28fbb3c6815a2e3ac5150",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/browser/browser/LICENSE.txt",
+          "path": "embedded/androidx_browser_browser/META-INF/androidx/browser/browser/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -593,12 +614,12 @@
     },
     {
       "coordinate": "androidx.collection:collection",
-      "version": "1.5.0",
-      "pom_source": "Gradle module cache / androidx.collection/collection/1.5.0/f7fe387eb2f661c870036ea307f237e84ea5ab9c/collection-1.5.0.pom",
+      "version": "1.6.0",
+      "pom_source": "Gradle module cache / androidx.collection/collection/1.6.0/e2556c28f283e7e2bf00d6ea1e54897d01d2ef62/collection-1.6.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.collection/collection/1.5.0/f7fe387eb2f661c870036ea307f237e84ea5ab9c/collection-1.5.0.pom"
+        "Gradle module cache / androidx.collection/collection/1.6.0/e2556c28f283e7e2bf00d6ea1e54897d01d2ef62/collection-1.6.0.pom"
       ],
-      "pom_sha256": "2d65c8d0b36d4b4faadc44aff9bade23d871d7159eedf2b3f02d802b34b77a57",
+      "pom_sha256": "0e12fc515b33ede942f2e0881960a9d36fd4392ad3e5a8b82118e54306713234",
       "license_status": "declared",
       "licenses": [
         {
@@ -606,16 +627,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.collection/collection/1.5.0/d66e9caa66ead0ba263710ff4c1af78c575f329f/collection-metadata-1.5.0.jar",
-      "artifact_sha256": "f5ffb8f461c4b5d6f2883a2c7047977773b31d5b23ef030c057514c0c9eceb47",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/collection/collection/LICENSE.txt",
-          "path": "embedded/androidx_collection_collection/META-INF/androidx/collection/collection/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -628,12 +642,12 @@
     },
     {
       "coordinate": "androidx.collection:collection-jvm",
-      "version": "1.5.0",
-      "pom_source": "Gradle module cache / androidx.collection/collection-jvm/1.5.0/c244730b1ae1455937809d767b662a938a52bda0/collection-jvm-1.5.0.pom",
+      "version": "1.6.0",
+      "pom_source": "Gradle module cache / androidx.collection/collection-jvm/1.6.0/3c60b4aac89fa784ee9067177d8cff8a95b31691/collection-jvm-1.6.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.collection/collection-jvm/1.5.0/c244730b1ae1455937809d767b662a938a52bda0/collection-jvm-1.5.0.pom"
+        "Gradle module cache / androidx.collection/collection-jvm/1.6.0/3c60b4aac89fa784ee9067177d8cff8a95b31691/collection-jvm-1.6.0.pom"
       ],
-      "pom_sha256": "11c415864d3402f61d426e67210158dce1b04680412526a994f1823ecd3cb388",
+      "pom_sha256": "87a94bb3e8b6a1472f3b0ddc177a9f121ef71aa01e1e30491d1a065b57d70712",
       "license_status": "declared",
       "licenses": [
         {
@@ -641,8 +655,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.collection/collection-jvm/1.5.0/7ba2c69414d46ebc2dd76598bdd0a75c54281a57/collection-jvm-1.5.0.jar",
-      "artifact_sha256": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341",
+      "artifact": "Gradle module cache / androidx.collection/collection-jvm/1.6.0/f53ad8c314e5fb7acad45fab5ee00ee3e8c5ca07/collection-jvm-1.6.0.jar",
+      "artifact_sha256": "839fcec147704611a222159fa84e3e062f68eee80caa549ddd1222d5210a13df",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/collection/collection/LICENSE.txt",
@@ -663,12 +677,12 @@
     },
     {
       "coordinate": "androidx.collection:collection-ktx",
-      "version": "1.5.0",
-      "pom_source": "Gradle module cache / androidx.collection/collection-ktx/1.5.0/9eb0f5f31647327a2a70b0ee346cb7c617343baa/collection-ktx-1.5.0.pom",
+      "version": "1.6.0",
+      "pom_source": "Gradle module cache / androidx.collection/collection-ktx/1.6.0/98ee4f5c8f0ec83862a4fb3ba35a60b729854742/collection-ktx-1.6.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.collection/collection-ktx/1.5.0/9eb0f5f31647327a2a70b0ee346cb7c617343baa/collection-ktx-1.5.0.pom"
+        "Gradle module cache / androidx.collection/collection-ktx/1.6.0/98ee4f5c8f0ec83862a4fb3ba35a60b729854742/collection-ktx-1.6.0.pom"
       ],
-      "pom_sha256": "983f8d0630d072d5bfcd166a498ac7213f3a44a98c09051004ce96429d867cea",
+      "pom_sha256": "3ab4624b71ed2294dedca050ac68437799d1ec3c901b7345942c27db014f6258",
       "license_status": "declared",
       "licenses": [
         {
@@ -676,7 +690,7 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.collection/collection-ktx/1.5.0/27c78a926a16a1bf792b2285cf2834e8caae4a07/collection-ktx-1.5.0.jar",
+      "artifact": "Gradle module cache / androidx.collection/collection-ktx/1.6.0/27c78a926a16a1bf792b2285cf2834e8caae4a07/collection-ktx-1.6.0.jar",
       "artifact_sha256": "939b4a8697640e77d83e4e8b4c4a9d18f8130198c5961194af8dd9db9dc7c353",
       "embedded_notice_files": [
         {
@@ -711,16 +725,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.animation/animation/1.10.0/d05cab2f6fa192a624f8781bd79b6ea149d1d7a8/animation-metadata-1.10.0.jar",
-      "artifact_sha256": "e98112512a87229f9cfdd46295cde38594533659a6d4980f7d4039b653f94be2",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/animation/animation/LICENSE.txt",
-          "path": "embedded/androidx_compose_animation_animation/META-INF/androidx/compose/animation/animation/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -781,16 +788,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.animation/animation-core/1.10.0/94dea49c9a3a2ad812c3b0378d2ec99a707a6608/animation-core-metadata-1.10.0.jar",
-      "artifact_sha256": "51f0d393ccadef06b82c486958cdd1d7668376ffe0aa8e6acfd5a72fa1046683",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/animation/animation-core/LICENSE.txt",
-          "path": "embedded/androidx_compose_animation_animation-core/META-INF/androidx/compose/animation/animation-core/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -851,16 +851,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.foundation/foundation/1.10.0/b1c4b89cd8b13809c0d79a5c6ea6588a954b857b/foundation-metadata-1.10.0.jar",
-      "artifact_sha256": "7fef47f4260d3adff9a3ab4d0730be2a31f4dc92628e30ae586e1666ea3630a7",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/foundation/foundation/LICENSE.txt",
-          "path": "embedded/androidx_compose_foundation_foundation/META-INF/androidx/compose/foundation/foundation/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -921,16 +914,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.foundation/foundation-layout/1.10.0/a2143a5ed43904dda7d5b91dc79d3ea07900e084/foundation-layout-metadata-1.10.0.jar",
-      "artifact_sha256": "cde6b408694825f7ab9a91c91e88c1e3ae0bff42acf994d23f0e1e8b1e582723",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt",
-          "path": "embedded/androidx_compose_foundation_foundation-layout/META-INF/androidx/compose/foundation/foundation-layout/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -991,16 +977,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.material3/material3/1.4.0/a0d1a1cbe08248dbb1e2dff23b97503905134b2d/material3-metadata-1.4.0.jar",
-      "artifact_sha256": "99f229e3030f7d11504177f1c15f9dbebc15b413fd910c6f18bfc12824600167",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/material3/material3/LICENSE.txt",
-          "path": "embedded/androidx_compose_material3_material3/META-INF/androidx/compose/material3/material3/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1061,8 +1040,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.material/material-icons-core/1.7.8/32a0e6996da0950faefd49b848a3ea3d1df99342/material-icons-core-metadata-1.7.8.jar",
-      "artifact_sha256": "951f2a3a6c0913819dfaae7c69cb8cdf977f7c79bd53fef03e4faf459ee30a0f",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -1117,8 +1096,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.material/material-icons-extended/1.7.8/dc62b0482b48b733105221b084a2c4628fbcd77a/material-icons-extended-metadata-1.7.8.jar",
-      "artifact_sha256": "714e2bfc4095b291e0dbcbd7626bc0e420fc2f6a78f2416398596504debd9117",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -1173,16 +1152,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.material/material-ripple/1.10.0/6063fd1044ba0b9c44a687960af2b3c0c6210761/material-ripple-metadata-1.10.0.jar",
-      "artifact_sha256": "43daf1945465ac4e2df58a5aa56d324cce7a3de44c74baff81ba94a60169c05d",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/material/material-ripple/LICENSE.txt",
-          "path": "embedded/androidx_compose_material_material-ripple/META-INF/androidx/compose/material/material-ripple/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1243,16 +1215,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.runtime/runtime/1.10.0/e9a1675b78e524ba17372e6a082e5de010b92065/runtime-metadata-1.10.0.jar",
-      "artifact_sha256": "393451f535d2194da58ea4b3bbda0da09bbc0de1d0415176abe01d56764a0ce3",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/runtime/runtime/LICENSE.txt",
-          "path": "embedded/androidx_compose_runtime_runtime/META-INF/androidx/compose/runtime/runtime/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1313,16 +1278,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.runtime/runtime-annotation/1.10.0/c0314068c667cb3b8b559a01c5e5d206224d2359/runtime-annotation-metadata-1.10.0.jar",
-      "artifact_sha256": "5d4ce82699f501a0c8e1e672658f1f8089534e06989bf253bdfab11e2c730595",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt",
-          "path": "embedded/androidx_compose_runtime_runtime-annotation/META-INF/androidx/compose/runtime/runtime-annotation/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1383,16 +1341,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.runtime/runtime-retain/1.10.0/56a704791340b5d3877647afb9cf255ddf459bf3/runtime-retain-metadata-1.10.0.jar",
-      "artifact_sha256": "af1635d56e849fcaee002d9da9e1de66ccb71542cba1d196764441194dc15443",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt",
-          "path": "embedded/androidx_compose_runtime_runtime-retain/META-INF/androidx/compose/runtime/runtime-retain/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1453,16 +1404,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.runtime/runtime-saveable/1.10.0/e6ea5599aa2c947b7a7759322d1915d4416b08c7/runtime-saveable-metadata-1.10.0.jar",
-      "artifact_sha256": "fa2be3ec83c4b129bcb7a9b15ce1fcb0d1d76334e7eddb7b8f35ce9adf7b0811",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt",
-          "path": "embedded/androidx_compose_runtime_runtime-saveable/META-INF/androidx/compose/runtime/runtime-saveable/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1523,16 +1467,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui/1.10.0/8e43d1135592099df2a3e1ae1ae32bc508edd7dc/ui-metadata-1.10.0.jar",
-      "artifact_sha256": "1d3de76ca7982665e31055561d3c723c32f5110175b60c426f0dbff2a4cf91e1",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui/META-INF/androidx/compose/ui/ui/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1593,16 +1530,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-geometry/1.10.0/d95ee1d985fa0d63de9df03411c0a314294a5333/ui-geometry-metadata-1.10.0.jar",
-      "artifact_sha256": "e29f3c194db2dd9fffa0b6dd304f7f7df7ba17b341b08e8f1655a889f624e58e",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-geometry/META-INF/androidx/compose/ui/ui-geometry/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1663,16 +1593,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-graphics/1.10.0/4d0f4ef1c7e7ed83a1ed000e1bf2b6639030574b/ui-graphics-metadata-1.10.0.jar",
-      "artifact_sha256": "0cae0912c5d4d2009dd59d4064ae8786b34b5724be433d5d5138d6ec8aa12609",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-graphics/META-INF/androidx/compose/ui/ui-graphics/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1733,16 +1656,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-text/1.10.0/9dedd567781c7e0a2c0c51fd167e80357a4ab788/ui-text-metadata-1.10.0.jar",
-      "artifact_sha256": "383c7e6aeee37b896071e7c22f3f54db49332d43cd44b4f8e19576c3143c74dd",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-text/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-text/META-INF/androidx/compose/ui/ui-text/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1803,16 +1719,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-tooling-preview/1.10.0/5b6b626322095d4c3e9381eea091d6d01904694d/ui-tooling-preview-metadata-1.10.0.jar",
-      "artifact_sha256": "fafcf1088d2f65b51f65a9806a79b6ec97289dcb3938c34211d13599e5dd0d10",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-tooling-preview/META-INF/androidx/compose/ui/ui-tooling-preview/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1873,16 +1782,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-unit/1.10.0/123ae8c02e94be3b7dfd9d5cbe0d4c4415780645/ui-unit-metadata-1.10.0.jar",
-      "artifact_sha256": "54e052bdd08ce99266917ef427070221ff067c2b10b2299518ed337185f36da8",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-unit/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-unit/META-INF/androidx/compose/ui/ui-unit/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -1943,16 +1845,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.compose.ui/ui-util/1.10.0/a60017b98fa05aa72eb37f15c3c1465feb71a113/ui-util-metadata-1.10.0.jar",
-      "artifact_sha256": "f9672bfc0ebcbc8d2a613dd1b2363acf48ef50ad02ae321f8d96a76158a0bc19",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/compose/ui/ui-util/LICENSE.txt",
-          "path": "embedded/androidx_compose_ui_ui-util/META-INF/androidx/compose/ui/ui-util/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2273,12 +2168,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore/1.1.7/d12c8563312544a10c4d12793aaa266df4bdf748/datastore-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore/1.3.0/a6f1b60cfae4085c342650b651b0dfc60896728f/datastore-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore/1.1.7/d12c8563312544a10c4d12793aaa266df4bdf748/datastore-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore/1.3.0/a6f1b60cfae4085c342650b651b0dfc60896728f/datastore-1.3.0.pom"
       ],
-      "pom_sha256": "1f7dc83fe4bc96d9fbd2b00e105d41a6f00d9a5302028edd30e2def424100770",
+      "pom_sha256": "4c9d8cc805fd0a939d20914e64a2efe5feb98c65199edf01fcf2cc5b69affe7e",
       "license_status": "declared",
       "licenses": [
         {
@@ -2286,8 +2181,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore/1.1.7/30513e515d8f76bce1f40cdfaf083a132c9eb56a/datastore-metadata-1.1.7.jar",
-      "artifact_sha256": "4ab4086b6359ea81eb359451f0f005c78bc508d75c070555154cdf6313b0e1cb",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -2301,12 +2196,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore-android",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore-android/1.1.7/19bb9e197a34b9f843a0604440fbd76b206319b3/datastore-android-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore-android/1.3.0/7bc64e74ac45ab639e1d3175ffb951e36a0bc00a/datastore-android-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore-android/1.1.7/19bb9e197a34b9f843a0604440fbd76b206319b3/datastore-android-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore-android/1.3.0/7bc64e74ac45ab639e1d3175ffb951e36a0bc00a/datastore-android-1.3.0.pom"
       ],
-      "pom_sha256": "30a077aec57ed8931be7d97d8423f6ab6547264339c508e85958165d2f35bb77",
+      "pom_sha256": "ab652694e3d2087e14a71b059c85e18df9d8e77c724418ec7a093531dcaa08af",
       "license_status": "declared",
       "licenses": [
         {
@@ -2314,9 +2209,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore-android/1.1.7/4c12c47f19bc951e572ddd78fd7917630bae27f9/datastore-release.aar",
-      "artifact_sha256": "26c12c6417e7e4cfd36386aa8cc2b9839fe87a6792f820805827bde4d27f9e6e",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.datastore/datastore-android/1.3.0/785cf6340398b246611b1309d920e8daad8df018/datastore.aar",
+      "artifact_sha256": "c187fea8ed248eb25f43c71af323e6108db1d3c35945120983954f77e7769eb9",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/datastore/datastore/LICENSE.txt",
+          "path": "embedded/androidx_datastore_datastore-android/META-INF/androidx/datastore/datastore/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2329,12 +2231,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore-core",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore-core/1.1.7/7f0e062f50318953e6d9e5fecc4dc3e77eb6cd53/datastore-core-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore-core/1.3.0/d473ce6bc0f227ebcb708ea5d61b2b55828e10f1/datastore-core-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore-core/1.1.7/7f0e062f50318953e6d9e5fecc4dc3e77eb6cd53/datastore-core-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore-core/1.3.0/d473ce6bc0f227ebcb708ea5d61b2b55828e10f1/datastore-core-1.3.0.pom"
       ],
-      "pom_sha256": "b2284564c24f4d1bca9f1aabaa329e3ba45ff1d7e29e7bbeee37ca91fcadebfa",
+      "pom_sha256": "8b3751f99c7aeda91cd5b73a8db4fff5166071519be5e1c48ce0899c1eb3eb6a",
       "license_status": "declared",
       "licenses": [
         {
@@ -2342,8 +2244,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore-core/1.1.7/9b37c9db5bdc14fd36cbbc024e901a09c8512407/datastore-core-metadata-1.1.7.jar",
-      "artifact_sha256": "749fa5e6aa1999c4210d9b33ed2a09fc8fab48ab4c4fb9549720e052526b6e85",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -2357,12 +2259,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore-core-android",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-android/1.1.7/c7fa2329686e805638408c2b7a227de3045c0951/datastore-core-android-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-android/1.3.0/75d9d3a2a6e5080fbd3d1539a83f79458419f580/datastore-core-android-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore-core-android/1.1.7/c7fa2329686e805638408c2b7a227de3045c0951/datastore-core-android-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore-core-android/1.3.0/75d9d3a2a6e5080fbd3d1539a83f79458419f580/datastore-core-android-1.3.0.pom"
       ],
-      "pom_sha256": "c85fbe122a236c82a2babe68e3ea862c49b7b38db336c1929ca8352ec9025646",
+      "pom_sha256": "f3f3058388634d0f012467e6123a11c2095a9d866fcd828199e8cd5262f9f759",
       "license_status": "declared",
       "licenses": [
         {
@@ -2370,9 +2272,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore-core-android/1.1.7/a9f2c979b8890eece47fadf583fe9647107c624a/datastore-core-release.aar",
-      "artifact_sha256": "adca1d7cde73406fcca2a0eeabac63459adc9d1fe201b79ba08711fa2e331984",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.datastore/datastore-core-android/1.3.0/7f918fc5cc4ce7a96dd7d789e6eeeb282adb89b4/datastore-core.aar",
+      "artifact_sha256": "b518fe03fbc8cdd1bfaddc1c0ab8a28ba7570c42462ac0a8c6caed7a389cc875",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/datastore/datastore-core/LICENSE.txt",
+          "path": "embedded/androidx_datastore_datastore-core-android/META-INF/androidx/datastore/datastore-core/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2385,12 +2294,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore-core-okio",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-okio/1.1.7/3ff5ef6b8dbed0813e5e436a62a6deb617816068/datastore-core-okio-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-okio/1.3.0/a62a7d39c082c6cac6748c3ed552f4255c4772a3/datastore-core-okio-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore-core-okio/1.1.7/3ff5ef6b8dbed0813e5e436a62a6deb617816068/datastore-core-okio-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore-core-okio/1.3.0/a62a7d39c082c6cac6748c3ed552f4255c4772a3/datastore-core-okio-1.3.0.pom"
       ],
-      "pom_sha256": "b075b36b395c19246370f86f0d865f91914be8619e76083dc855ea8ce1c767cd",
+      "pom_sha256": "2d6dfefc1e8250d1d800be75d017948daeb66b274f132f83d67d4f947d92fb00",
       "license_status": "declared",
       "licenses": [
         {
@@ -2398,8 +2307,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore-core-okio/1.1.7/5f1d75f519a8807dbc8009d9139b986dd64de54a/datastore-core-okio-metadata-1.1.7.jar",
-      "artifact_sha256": "117beb462cad6a885864fe0296ed8cfee509da08d064c44d226efbd60538599b",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -2413,12 +2322,12 @@
     },
     {
       "coordinate": "androidx.datastore:datastore-core-okio-jvm",
-      "version": "1.1.7",
-      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.1.7/2818c7a4e7a367a213a69ce7fe8832862e6d0ac6/datastore-core-okio-jvm-1.1.7.pom",
+      "version": "1.3.0",
+      "pom_source": "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.3.0/f42e44c2c41eb92c0a310dae4e646110bfc6031e/datastore-core-okio-jvm-1.3.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.1.7/2818c7a4e7a367a213a69ce7fe8832862e6d0ac6/datastore-core-okio-jvm-1.1.7.pom"
+        "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.3.0/f42e44c2c41eb92c0a310dae4e646110bfc6031e/datastore-core-okio-jvm-1.3.0.pom"
       ],
-      "pom_sha256": "09ceb29d3ee5462c76e2dd3fac657ab1c4c503738deccc3476dcfa8fe94d4d7f",
+      "pom_sha256": "591f0db1357b30378a0338682404235232f96e5f735ccfb16a01639cebfb44b0",
       "license_status": "declared",
       "licenses": [
         {
@@ -2426,9 +2335,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.1.7/ce08f132812044a9778547b299fd812e34dbd602/datastore-core-okio-jvm-1.1.7.jar",
-      "artifact_sha256": "291506b4fce398249793e327207635bd4df25181d9539808d7181a4abd0875f5",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.datastore/datastore-core-okio-jvm/1.3.0/f2c7ec19197dea75968ccb3c090eab7573c7f9db/datastore-core-okio-jvm-1.3.0.jar",
+      "artifact_sha256": "54cbdc3e6d477078a2f1dba43b6328870dfee23cc356da5aa1b2271151cc29a4",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/datastore/datastore-core-okio/LICENSE.txt",
+          "path": "embedded/androidx_datastore_datastore-core-okio-jvm/META-INF/androidx/datastore/datastore-core-okio/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2616,12 +2532,12 @@
     },
     {
       "coordinate": "androidx.fragment:fragment",
-      "version": "1.8.9",
-      "pom_source": "Gradle module cache / androidx.fragment/fragment/1.8.9/43a5b2cf3b755e1e6c870efbd2200dfc58863b3c/fragment-1.8.9.pom",
+      "version": "1.9.1",
+      "pom_source": "Gradle module cache / androidx.fragment/fragment/1.9.1/601283e47a8f1c65c3ed3eb204f66dd0d82aa039/fragment-1.9.1.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.fragment/fragment/1.8.9/43a5b2cf3b755e1e6c870efbd2200dfc58863b3c/fragment-1.8.9.pom"
+        "Gradle module cache / androidx.fragment/fragment/1.9.1/601283e47a8f1c65c3ed3eb204f66dd0d82aa039/fragment-1.9.1.pom"
       ],
-      "pom_sha256": "8135a58b3ec9379c8afb4acce863f35e7654fddf1c602191f8d3feec13afed36",
+      "pom_sha256": "a85cd6d57de5f9ee3415f9ea38e24286de9d6939b5e2a1d0b94e7f1f4c011ab4",
       "license_status": "declared",
       "licenses": [
         {
@@ -2629,9 +2545,16 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.fragment/fragment/1.8.9/4e56c58068ca1c53f37e2081cc0b7ff0f1aa1ca9/fragment-1.8.9.aar",
-      "artifact_sha256": "12de5b89ab6641c1d8da82b63dc816652622b06d2781b949b6fbd2dff9fac492",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.fragment/fragment/1.9.1/c2ddd89b39c8e7af8abd96128836320c2af79ffe/fragment-1.9.1.aar",
+      "artifact_sha256": "72f70815c0a4d502f15c57e5e6bc861e64c5338ea06de75aed83969b17a2a727",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/fragment/fragment/LICENSE.txt",
+          "path": "embedded/androidx_fragment_fragment/META-INF/androidx/fragment/fragment/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2728,12 +2651,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-common",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common/2.9.4/97632b1e958b0f992080687e71a40c90d2c8f4b4/lifecycle-common-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common/2.10.0/393cede6736b2d4db838fa4d8f2b47ddac813abb/lifecycle-common-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-common/2.9.4/97632b1e958b0f992080687e71a40c90d2c8f4b4/lifecycle-common-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-common/2.10.0/393cede6736b2d4db838fa4d8f2b47ddac813abb/lifecycle-common-2.10.0.pom"
       ],
-      "pom_sha256": "0e3a0c8798d26f49238550a3dc4d6bd465d49b82bcb759ca3c463a31600e721c",
+      "pom_sha256": "1004f4df05118b13c2a909846badc66646ed277944706a604e4dd8284d53548b",
       "license_status": "declared",
       "licenses": [
         {
@@ -2741,16 +2664,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-common/2.9.4/ce3d041078964ff3bdf190199759d70f5fb974b4/lifecycle-common-metadata-2.9.4.jar",
-      "artifact_sha256": "c7a6e835da0712d15efeae0d72df91e6631042df4fcf0f9c20ceca740638c685",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-common/META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -2763,12 +2679,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-common-java8",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.9.4/fc7fbf9eec2c25364ee54cdec8999c3fc3c52992/lifecycle-common-java8-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.10.0/f4b56c1d036a707a6808d54a7aac0e0411993e7d/lifecycle-common-java8-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.9.4/fc7fbf9eec2c25364ee54cdec8999c3fc3c52992/lifecycle-common-java8-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.10.0/f4b56c1d036a707a6808d54a7aac0e0411993e7d/lifecycle-common-java8-2.10.0.pom"
       ],
-      "pom_sha256": "f7a0077f2b20312c30ea74c9fe77626fbe2ad09bb48922851cde20bcd1a33266",
+      "pom_sha256": "afaa5d85193a6b108a25f6fa8a8ae3e7b2b0b2b2b7cf53597f72bcb4f5942718",
       "license_status": "declared",
       "licenses": [
         {
@@ -2776,7 +2692,7 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.9.4/86a8e6b9d0ba0c964fdc7223a38b6ce74bcb24dd/lifecycle-common-java8-2.9.4.jar",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-common-java8/2.10.0/86a8e6b9d0ba0c964fdc7223a38b6ce74bcb24dd/lifecycle-common-java8-2.10.0.jar",
       "artifact_sha256": "497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651",
       "embedded_notice_files": [
         {
@@ -2798,12 +2714,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-common-jvm",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.9.4/42c2796c95ff82607ded037f2720e2435a3b49e3/lifecycle-common-jvm-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.10.0/91583e45b0dc9670f9cc9ea6b3abf2824c83202b/lifecycle-common-jvm-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.9.4/42c2796c95ff82607ded037f2720e2435a3b49e3/lifecycle-common-jvm-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.10.0/91583e45b0dc9670f9cc9ea6b3abf2824c83202b/lifecycle-common-jvm-2.10.0.pom"
       ],
-      "pom_sha256": "31735e9953aaeeab4e07fcffa4c6ab3519f90b331c4b1da8173df911607d3906",
+      "pom_sha256": "ca062b9abb0298b0d40ae10c2d1ca06d4129f5f60efdc5e8c44c6c2b3375d15b",
       "license_status": "declared",
       "licenses": [
         {
@@ -2811,8 +2727,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.9.4/ab739bccdb3541983385af169565c7c035d897e7/lifecycle-common-jvm-2.9.4.jar",
-      "artifact_sha256": "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-common-jvm/2.10.0/2b7a92c746f3339efc533a2da0024e596760f816/lifecycle-common-jvm-2.10.0.jar",
+      "artifact_sha256": "15943082d87bcd78830398fa377f2c8b12643de290d0906ed8e49a2d335ddb54",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt",
@@ -2833,12 +2749,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.9.4/87f34a5521bb2a8207f2d3ba779e832a480a965c/lifecycle-livedata-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.10.0/c2c013b4cfeb915012f824296467d2ac1ca11e40/lifecycle-livedata-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.9.4/87f34a5521bb2a8207f2d3ba779e832a480a965c/lifecycle-livedata-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.10.0/c2c013b4cfeb915012f824296467d2ac1ca11e40/lifecycle-livedata-2.10.0.pom"
       ],
-      "pom_sha256": "24f8b944549912ab683aa70e61d32b5e1aa83c2f1f9d42f09e8eda3237760ab1",
+      "pom_sha256": "b6b93686c55a1ca8ec20e7d84a5fe341267e5dac6e390fb1cca398383111eb08",
       "license_status": "declared",
       "licenses": [
         {
@@ -2846,8 +2762,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.9.4/a445cc747a3b97b2c716a41456edd6b88db8b325/lifecycle-livedata-2.9.4.aar",
-      "artifact_sha256": "f240c2c94a96d4a5eae5d379c2a8589d426a33b989d83ae9f0e01f69502c0181",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata/2.10.0/ce0b5f930a64679a621c8bc67c060a7820c0a57b/lifecycle-livedata-2.10.0.aar",
+      "artifact_sha256": "3e8c009fc88da1c52e4ed05a81269d5ac9bd405046f300307f5e3a17e201a6df",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-livedata/LICENSE.txt",
@@ -2868,12 +2784,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.9.4/8cda7e11bf0f4f80b54c2d090d3dfec925eb84e4/lifecycle-livedata-core-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.10.0/6df44fa0ce405b9996e1ede1e66072e3684e73a7/lifecycle-livedata-core-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.9.4/8cda7e11bf0f4f80b54c2d090d3dfec925eb84e4/lifecycle-livedata-core-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.10.0/6df44fa0ce405b9996e1ede1e66072e3684e73a7/lifecycle-livedata-core-2.10.0.pom"
       ],
-      "pom_sha256": "cec1161148e3f6c4b7d513aa989729e84a8ee9471f0c47c03478b3fb3c49ea21",
+      "pom_sha256": "4bed5e91cd2a7c01558320b6a176dbb867fca3c4c697db948e203be45f910d64",
       "license_status": "declared",
       "licenses": [
         {
@@ -2881,8 +2797,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.9.4/8ffb4401079c231b0a85014cf2e4df02c804d53b/lifecycle-livedata-core-2.9.4.aar",
-      "artifact_sha256": "ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core/2.10.0/d7f69935e30d0eef2301f9130590bcbbe4cdf618/lifecycle-livedata-core-2.10.0.aar",
+      "artifact_sha256": "12dd61a9843ccebb4547d3ebe2f6d030ca8f6988d22f8fad19c0af93b4a97e95",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-livedata-core/LICENSE.txt",
@@ -2903,12 +2819,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.9.4/5f1fd49fb777444f31b947b62c2ce194baad108e/lifecycle-livedata-core-ktx-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.10.0/42aec5de5bd27b9a2d0731fded77be596084c10a/lifecycle-livedata-core-ktx-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.9.4/5f1fd49fb777444f31b947b62c2ce194baad108e/lifecycle-livedata-core-ktx-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.10.0/42aec5de5bd27b9a2d0731fded77be596084c10a/lifecycle-livedata-core-ktx-2.10.0.pom"
       ],
-      "pom_sha256": "ca2073ac46d364107fdf4d832c5b729e610cdc7d12e736d9151b5a5119be80b9",
+      "pom_sha256": "d982082c3279eeb9c187d9897665ca9a90d3443f35dadc689261f4b27c72d9ac",
       "license_status": "declared",
       "licenses": [
         {
@@ -2916,8 +2832,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.9.4/68b88348bde12d53ab420ce6b5ac3cb9a8c45a11/lifecycle-livedata-core-ktx-2.9.4.aar",
-      "artifact_sha256": "f55b7a8d433e9b8163154ccaa42fa2be55c70cd1ede5eeea521a4b4b884dd4fe",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-livedata-core-ktx/2.10.0/36747ef57ca806dff81300a8fdec448d334a8caf/lifecycle-livedata-core-ktx-2.10.0.aar",
+      "artifact_sha256": "5f18429749a183e19178d8665ae42bf7b6310b50358ae9e0e0cc452afd6e0bc3",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-livedata-core-ktx/LICENSE.txt",
@@ -2938,12 +2854,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-process",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-process/2.9.4/8d4daf1dcb613bb6c7746ff8ab9f16cf9e1d979a/lifecycle-process-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-process/2.10.0/d31fd4147b900589c1d70edfd21698a3b332da73/lifecycle-process-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-process/2.9.4/8d4daf1dcb613bb6c7746ff8ab9f16cf9e1d979a/lifecycle-process-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-process/2.10.0/d31fd4147b900589c1d70edfd21698a3b332da73/lifecycle-process-2.10.0.pom"
       ],
-      "pom_sha256": "5eac5a0a27138477f40f0aa0e749cd07fbf5580d4a9adc6d2d59db64cac49b10",
+      "pom_sha256": "a2c3062320873f9ac29ded1d9ca4a2415529c2e4568d53b5f2b813ec52adc664",
       "license_status": "declared",
       "licenses": [
         {
@@ -2951,8 +2867,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-process/2.9.4/6b51ead80ff00bb23d5801f08e67aa6b628e07b5/lifecycle-process-2.9.4.aar",
-      "artifact_sha256": "4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-process/2.10.0/4ab31583648a75b444d39fe2e41f348ef2fd8602/lifecycle-process-2.10.0.aar",
+      "artifact_sha256": "10bb5bb12773dca11d8343c014cfd17dfb40967d6ece37e8f15d04d8ceb0775c",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-process/LICENSE.txt",
@@ -2973,12 +2889,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime/2.9.4/2d7d21ec505fceab55b726272982bc4c925aa25e/lifecycle-runtime-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime/2.10.0/126126c513354c0a8d1d9d122bba67b84594786a/lifecycle-runtime-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime/2.9.4/2d7d21ec505fceab55b726272982bc4c925aa25e/lifecycle-runtime-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime/2.10.0/126126c513354c0a8d1d9d122bba67b84594786a/lifecycle-runtime-2.10.0.pom"
       ],
-      "pom_sha256": "d617a519ddb36a308213f5b9af99163b0a3a3739ce0381b6c8d0fa6814613a08",
+      "pom_sha256": "4a8b5eec54d5ecdf099ea53b2e4e9f24db2967ea5d393097b6a6c549ed69308d",
       "license_status": "declared",
       "licenses": [
         {
@@ -2986,16 +2902,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime/2.9.4/e2ab0349b31fcea72c0d0d15eab3583d35a53b22/lifecycle-runtime-metadata-2.9.4.jar",
-      "artifact_sha256": "ba566d0f46dc01c2169778d27238789ecebaa00655642e02c24e4e83e7dc5905",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-runtime/META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3008,12 +2917,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.9.4/6b41b8cbc6c621ee898ece52040a8ca97e17d037/lifecycle-runtime-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.10.0/b6807aaf25b927c9b8136d5b70501eb6e53de017/lifecycle-runtime-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.9.4/6b41b8cbc6c621ee898ece52040a8ca97e17d037/lifecycle-runtime-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.10.0/b6807aaf25b927c9b8136d5b70501eb6e53de017/lifecycle-runtime-android-2.10.0.pom"
       ],
-      "pom_sha256": "271e54009fdf3a2cd5ab414e8a09e6af4251b63d484a42c530ab868974a5ea1f",
+      "pom_sha256": "e97ee01daf6f4dccb900bdb7672baab5ad3c7c25c45491fdccf5eba33b6eafff",
       "license_status": "declared",
       "licenses": [
         {
@@ -3021,8 +2930,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.9.4/fd218d3a91d46511975ef11165ffba7d696c04a/lifecycle-runtime-release.aar",
-      "artifact_sha256": "86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-android/2.10.0/40be68aed3188a20bbf08da48a4ef65ebc4abfe0/lifecycle-runtime.aar",
+      "artifact_sha256": "2193a1573d623f37b20c7d27d1a8f903a72f651cc6f32e5794f85dda744fee75",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime/LICENSE.txt",
@@ -3043,12 +2952,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-compose",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose/2.9.4/fc5713658ec413765252713ce565b8502499892c/lifecycle-runtime-compose-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose/2.10.0/6df3ffe4141e31cd295774b480cb840c2dd23582/lifecycle-runtime-compose-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose/2.9.4/fc5713658ec413765252713ce565b8502499892c/lifecycle-runtime-compose-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose/2.10.0/6df3ffe4141e31cd295774b480cb840c2dd23582/lifecycle-runtime-compose-2.10.0.pom"
       ],
-      "pom_sha256": "0ef3fb28f89b80b90c78ad6ba345164d5590889ee3459b027f26695936291575",
+      "pom_sha256": "0f790ce151911010d537cd20452675017ff25fdff1fb5cdf499bf3a05ad42caa",
       "license_status": "declared",
       "licenses": [
         {
@@ -3056,16 +2965,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose/2.9.4/b9e5c5f27d37dd2aa1841cd4df876b1375a8d69e/lifecycle-runtime-compose-metadata-2.9.4.jar",
-      "artifact_sha256": "8835416ac59a23f7152eb0f217bdab742a377e985462307639c12bafc1408e41",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-runtime-compose/META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3078,12 +2980,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.9.4/f3782c6aaeced2684aeffa1a83306288e4255f5/lifecycle-runtime-compose-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.10.0/83691fb17491338b3ce20e8696657caa9df26a2c/lifecycle-runtime-compose-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.9.4/f3782c6aaeced2684aeffa1a83306288e4255f5/lifecycle-runtime-compose-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.10.0/83691fb17491338b3ce20e8696657caa9df26a2c/lifecycle-runtime-compose-android-2.10.0.pom"
       ],
-      "pom_sha256": "a7a073c7db10974627ba883f648a34fe8053f50c294d9192e183c901daea8c65",
+      "pom_sha256": "807830efa27130649286b0061c972ad9dc0b1a61d1bfc2d71a2e8ddf71f62bc5",
       "license_status": "declared",
       "licenses": [
         {
@@ -3091,8 +2993,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.9.4/ca8d7bbd9529da9346e0e6a27462fafcdc324ae/lifecycle-runtime-compose-release.aar",
-      "artifact_sha256": "b6803f906a89fd85c77df343dd4aeeb349125ca79e12d55d68d4cf42f42231f6",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-compose-android/2.10.0/8017df86b60b6d7ad5424d1233409be37797ef2b/lifecycle-runtime-compose.aar",
+      "artifact_sha256": "46e996d526829596f6db4626169a967f056fde7103507ff596bcd177b73c3675",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime-compose/LICENSE.txt",
@@ -3113,12 +3015,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx/2.9.4/2dfbd4069944839d0850ba6fca96c2f219f80d66/lifecycle-runtime-ktx-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx/2.10.0/be1bec53a9f1e5d84362533663ac2f0ccdfe7c3a/lifecycle-runtime-ktx-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx/2.9.4/2dfbd4069944839d0850ba6fca96c2f219f80d66/lifecycle-runtime-ktx-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx/2.10.0/be1bec53a9f1e5d84362533663ac2f0ccdfe7c3a/lifecycle-runtime-ktx-2.10.0.pom"
       ],
-      "pom_sha256": "0af68ccd282a3f98d832f391b6655098d476f19d91f40f909d3c695814a11cab",
+      "pom_sha256": "060ad1753381e7af9d7a5b89829f394ef6fd47f77e31ba4c812462bc37bda618",
       "license_status": "declared",
       "licenses": [
         {
@@ -3126,16 +3028,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx/2.9.4/fb55f05d0fa494c4cbb84d7814fcd16e55c2319f/lifecycle-runtime-ktx-metadata-2.9.4.jar",
-      "artifact_sha256": "5d74d1e9c45d538aafc48b2313e598eff9b4a13bfee9f2f3d776f5274d5cde22",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-runtime-ktx/META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3148,12 +3043,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.9.4/6dbeb2ec033ab03f28b4fffb2785261ef3926cf1/lifecycle-runtime-ktx-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.10.0/f39b89e28463e3aa35613529f77f345cf7cdf321/lifecycle-runtime-ktx-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.9.4/6dbeb2ec033ab03f28b4fffb2785261ef3926cf1/lifecycle-runtime-ktx-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.10.0/f39b89e28463e3aa35613529f77f345cf7cdf321/lifecycle-runtime-ktx-android-2.10.0.pom"
       ],
-      "pom_sha256": "78aace79fbced8eb8c17e0b02b2d55be9906fbdda053e6a617ee6e595fcace14",
+      "pom_sha256": "5c1a269dd0f0ace87f22832883b898bd7b4252d6a87f04c17347d83e3128660e",
       "license_status": "declared",
       "licenses": [
         {
@@ -3161,8 +3056,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.9.4/58b7a78b98c61ac487551aa60cd17e1a4d01af96/lifecycle-runtime-ktx.aar",
-      "artifact_sha256": "970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-runtime-ktx-android/2.10.0/95f019107651ac50e0402896f6eb2e9944e344be/lifecycle-runtime-ktx.aar",
+      "artifact_sha256": "871883703339f87284d232cb436e317c6f4af5612d92b43f27c6b13b92109fa7",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-runtime-ktx/LICENSE.txt",
@@ -3183,12 +3078,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-service",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-service/2.9.4/febabbd19144e826188cd5fd909ee32598206ea9/lifecycle-service-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-service/2.10.0/ee84d7ff56cf470da55b752cef351aae22c2b055/lifecycle-service-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-service/2.9.4/febabbd19144e826188cd5fd909ee32598206ea9/lifecycle-service-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-service/2.10.0/ee84d7ff56cf470da55b752cef351aae22c2b055/lifecycle-service-2.10.0.pom"
       ],
-      "pom_sha256": "94e595483076d88e6acee7cd1ba1e165d9b6aa9ff0dd54db8119d81f93342f6a",
+      "pom_sha256": "2de9428f9e1a3f71fa209658213d2d85f75877761cc1fd20a8c9b2b54aa7078a",
       "license_status": "declared",
       "licenses": [
         {
@@ -3196,8 +3091,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-service/2.9.4/a5cfb1c9642dbec8a9ae90a5afca94f6e9865147/lifecycle-service-2.9.4.aar",
-      "artifact_sha256": "674155d592d5de18175ef0727442f7827a86cf8fe68d9927ba6a4140b69a5bc9",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-service/2.10.0/dd03a4f7c84bfd29291d1c26313bd8623ef9817d/lifecycle-service-2.10.0.aar",
+      "artifact_sha256": "60bea13bbea42b6aa007e5a48c0b432c9b3dd05887482a43baa8f5a9042dc2e2",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-service/LICENSE.txt",
@@ -3218,12 +3113,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.9.4/7e78eb2dcc87c4b26dcbc6d14c48de7b95159d6b/lifecycle-viewmodel-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.10.0/c52da73de9d82e84996e309df023c1d0beff9e38/lifecycle-viewmodel-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.9.4/7e78eb2dcc87c4b26dcbc6d14c48de7b95159d6b/lifecycle-viewmodel-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.10.0/c52da73de9d82e84996e309df023c1d0beff9e38/lifecycle-viewmodel-2.10.0.pom"
       ],
-      "pom_sha256": "054db6f92d9230103b3aca8b0dabcc0d63de26e440ff98eb5b19a2555d3eb037",
+      "pom_sha256": "1d860aff0ca598d48e8e83da3f4e6769078498574a18d3b889ec2b8c4090b198",
       "license_status": "declared",
       "licenses": [
         {
@@ -3231,8 +3126,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.9.4/8f4ec32b47aad807accb172e851839dca2502de4/lifecycle-viewmodel-2.9.4.aar",
-      "artifact_sha256": "cab404b05d5faed209104a2aef14c0cbb316ab9fabe4a8f037b043e5d2f43435",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel/2.10.0/b96d5a503c79113267ed4b20c100c7d0de00c5b6/lifecycle-viewmodel-2.10.0.aar",
+      "artifact_sha256": "4b809cf9eb7323d200504e95921feb777ff080215cadb8237742d5ed0ba5b792",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt",
@@ -3253,12 +3148,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.9.4/4d07d9795f66229744bc96722d4273d43605098d/lifecycle-viewmodel-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.10.0/a0929a33edd8ea4ca07ec50d435b09309d2bf443/lifecycle-viewmodel-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.9.4/4d07d9795f66229744bc96722d4273d43605098d/lifecycle-viewmodel-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.10.0/a0929a33edd8ea4ca07ec50d435b09309d2bf443/lifecycle-viewmodel-android-2.10.0.pom"
       ],
-      "pom_sha256": "9660b5a2d80ffe0f0e5b4f993b581d15972a8c14aae51784b6097bc97be0379e",
+      "pom_sha256": "0aa171a50f50a85c90687ad82dcd37f31afdd1bfd2463c215d1322960e51e228",
       "license_status": "declared",
       "licenses": [
         {
@@ -3266,8 +3161,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.9.4/d7f04dd2b3815ea592642340dabc73352c3786a3/lifecycle-viewmodel-release.aar",
-      "artifact_sha256": "4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-android/2.10.0/927c91fe0892e3f71d67cd430538475af9aefc29/lifecycle-viewmodel.aar",
+      "artifact_sha256": "9303287030027ca0b8cf98a748ddeb121ec1bfa1312c0069428e4765bbabce78",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel/LICENSE.txt",
@@ -3288,12 +3183,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose/2.9.4/ebf37a3b1c7873458dc5a1f444e0624fbd65b6e0/lifecycle-viewmodel-compose-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose/2.10.0/d21ac78eeb599d87deb1f4e429a0f14cee979041/lifecycle-viewmodel-compose-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose/2.9.4/ebf37a3b1c7873458dc5a1f444e0624fbd65b6e0/lifecycle-viewmodel-compose-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose/2.10.0/d21ac78eeb599d87deb1f4e429a0f14cee979041/lifecycle-viewmodel-compose-2.10.0.pom"
       ],
-      "pom_sha256": "88903aa2f881fc75beb1f05480edb0d759d6d0b1bacb5f788e0f13161305dc79",
+      "pom_sha256": "480b70b66c935a1f492742ef5ae16df974d7b4957a011f2795002072d5ed5259",
       "license_status": "declared",
       "licenses": [
         {
@@ -3301,16 +3196,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose/2.9.4/3fd6bbc50302fc128cdf211ea9a205bd81609094/lifecycle-viewmodel-compose-metadata-2.9.4.jar",
-      "artifact_sha256": "73b5e68cbb713cc0bc5cc0b1bee3570624e3ddff664c00acf108a8fd4f3050eb",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-viewmodel-compose/META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3323,12 +3211,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.9.4/b7ca210f26f67a133ee63aab8f7aaf185581559a/lifecycle-viewmodel-compose-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.10.0/999ea7d0cc09d77531c537ae926103ce503f27e5/lifecycle-viewmodel-compose-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.9.4/b7ca210f26f67a133ee63aab8f7aaf185581559a/lifecycle-viewmodel-compose-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.10.0/999ea7d0cc09d77531c537ae926103ce503f27e5/lifecycle-viewmodel-compose-android-2.10.0.pom"
       ],
-      "pom_sha256": "b3640e3af379113aa2b4bff9403be9102ae989e8c87dae04711679bf0e8d7568",
+      "pom_sha256": "363387a71f0f312517514becd9a401ec8589fbcb8d0934a1cac3c5f05eb00c8a",
       "license_status": "declared",
       "licenses": [
         {
@@ -3336,8 +3224,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.9.4/19d9b04291f0ea3b40d629ffafadd8942c9d9f31/lifecycle-viewmodel-compose-release.aar",
-      "artifact_sha256": "f7825a08ca661de84044b6891293084bea8fbcc84aa08d8c13a3c558fc5956c9",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-compose-android/2.10.0/40cce68130b940a7bca73b55358fdbb2526b407d/lifecycle-viewmodel-compose.aar",
+      "artifact_sha256": "225904e54ad5154768630471e108b98e143c261df0c08380ff43ea7e832dad7e",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel-compose/LICENSE.txt",
@@ -3358,12 +3246,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.9.4/8b175bfe3775a7e8d7f26deb1ebf838dc744ef9a/lifecycle-viewmodel-ktx-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.10.0/1851a7ece7d3a74b4d963b5720b3b9cda43c2ad7/lifecycle-viewmodel-ktx-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.9.4/8b175bfe3775a7e8d7f26deb1ebf838dc744ef9a/lifecycle-viewmodel-ktx-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.10.0/1851a7ece7d3a74b4d963b5720b3b9cda43c2ad7/lifecycle-viewmodel-ktx-2.10.0.pom"
       ],
-      "pom_sha256": "0ccd0e9d361ad69b6a7253ab4ed2124a3bd4fbf9b338e36c1431b3c5ee7bc794",
+      "pom_sha256": "e139dbb1a00ce08aaed86557aa968eec7151d6d4b304c324e2e572275aacd908",
       "license_status": "declared",
       "licenses": [
         {
@@ -3371,8 +3259,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.9.4/83844a139f46cf3d195148d78f1820ecebf61294/lifecycle-viewmodel-ktx-2.9.4.aar",
-      "artifact_sha256": "b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-ktx/2.10.0/5d6ee8e35b6f1c771fc6e98db62005a05cfdefa9/lifecycle-viewmodel-ktx-2.10.0.aar",
+      "artifact_sha256": "54295ac86b67886dc0613e38f621c531995d0662005fc763e340e19a90994f84",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel-ktx/LICENSE.txt",
@@ -3393,12 +3281,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate/2.9.4/c73dd27088ff2b8d0ad10d4726513a47d998d591/lifecycle-viewmodel-savedstate-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate/2.10.0/ecdafa85a854ce2c1864c5eb14679757aba46c98/lifecycle-viewmodel-savedstate-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate/2.9.4/c73dd27088ff2b8d0ad10d4726513a47d998d591/lifecycle-viewmodel-savedstate-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate/2.10.0/ecdafa85a854ce2c1864c5eb14679757aba46c98/lifecycle-viewmodel-savedstate-2.10.0.pom"
       ],
-      "pom_sha256": "6912b55c745c579ec6fcbeb0065d5a17d8b5f06dd0a58788037d41e40db50202",
+      "pom_sha256": "59656ffcae1e0e147043b0d6d89966a5f96752f05291ebfa028406ed94444dd1",
       "license_status": "declared",
       "licenses": [
         {
@@ -3406,16 +3294,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate/2.9.4/704a540daa1655f68408f19a1f64825b62f32675/lifecycle-viewmodel-savedstate-2.9.4.aar",
-      "artifact_sha256": "ae70b02386c0733b193644c58a42608ad3e4f8e7731eda859f7888405b5f36b9",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt",
-          "path": "embedded/androidx_lifecycle_lifecycle-viewmodel-savedstate/META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3428,12 +3309,12 @@
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android",
-      "version": "2.9.4",
-      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/f9c38bc712d8ed1a8866e52f2a316688e262b14b/lifecycle-viewmodel-savedstate-android-2.9.4.pom",
+      "version": "2.10.0",
+      "pom_source": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.10.0/48cdf0c74a9c1a3baa1e8d6a5bdc0704b934d416/lifecycle-viewmodel-savedstate-android-2.10.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/f9c38bc712d8ed1a8866e52f2a316688e262b14b/lifecycle-viewmodel-savedstate-android-2.9.4.pom"
+        "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.10.0/48cdf0c74a9c1a3baa1e8d6a5bdc0704b934d416/lifecycle-viewmodel-savedstate-android-2.10.0.pom"
       ],
-      "pom_sha256": "34ab8491e6b631123ce5f7f0ae06dfa238c211dcf3e71033ed61656f9d47718c",
+      "pom_sha256": "5fcd429ba57e1dde1b438534e53c23d6274d234e33c748963f6faa9f81933c87",
       "license_status": "declared",
       "licenses": [
         {
@@ -3441,8 +3322,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/5ec9278f5df344e931a5e57d91f91f181a165055/lifecycle-viewmodel-savedstate-release.aar",
-      "artifact_sha256": "079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421",
+      "artifact": "Gradle module cache / androidx.lifecycle/lifecycle-viewmodel-savedstate-android/2.10.0/a7cc58b26d9dc7c9780dea3f2feb9b996f898412/lifecycle-viewmodel-savedstate.aar",
+      "artifact_sha256": "19404239fa584322c2f81e9659e162bc011b746d29dc950a11d260624d83225e",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/lifecycle/lifecycle-viewmodel-savedstate/LICENSE.txt",
@@ -3610,12 +3491,12 @@
     },
     {
       "coordinate": "androidx.room:room-common",
-      "version": "2.7.2",
-      "pom_source": "Gradle module cache / androidx.room/room-common/2.7.2/a4dd77c11a5b4ff048970bb72f62f765e5285d56/room-common-2.7.2.pom",
+      "version": "2.8.5",
+      "pom_source": "Gradle module cache / androidx.room/room-common/2.8.5/7b8fe56d6f2a01718e48ebcba2d1bbdda22d6fc0/room-common-2.8.5.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.room/room-common/2.7.2/a4dd77c11a5b4ff048970bb72f62f765e5285d56/room-common-2.7.2.pom"
+        "Gradle module cache / androidx.room/room-common/2.8.5/7b8fe56d6f2a01718e48ebcba2d1bbdda22d6fc0/room-common-2.8.5.pom"
       ],
-      "pom_sha256": "fe83621e1cce455fd6ffb8d8bf725b54fc17c3399eb7e29368071e24ee83d38e",
+      "pom_sha256": "74d2d936b97a34c53f1823435394c947779de5760c18c5e4e4794e6d687860b4",
       "license_status": "declared",
       "licenses": [
         {
@@ -3623,16 +3504,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.room/room-common/2.7.2/29115c3f3b19e5abe29801ed9d2538384d3507a1/room-common-metadata-2.7.2.jar",
-      "artifact_sha256": "37a82a2dfcd131c150bfaae869be7cfc25daec3b135f42be170b28e4d96f8999",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/room/room-common/LICENSE.txt",
-          "path": "embedded/androidx_room_room-common/META-INF/androidx/room/room-common/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3645,12 +3519,12 @@
     },
     {
       "coordinate": "androidx.room:room-common-jvm",
-      "version": "2.7.2",
-      "pom_source": "Gradle module cache / androidx.room/room-common-jvm/2.7.2/992d2461c8b7e099d0960391d23544109494758a/room-common-jvm-2.7.2.pom",
+      "version": "2.8.5",
+      "pom_source": "Gradle module cache / androidx.room/room-common-jvm/2.8.5/5b512fa16e1f7b34d2a8c90fd015acbe1230e658/room-common-jvm-2.8.5.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.room/room-common-jvm/2.7.2/992d2461c8b7e099d0960391d23544109494758a/room-common-jvm-2.7.2.pom"
+        "Gradle module cache / androidx.room/room-common-jvm/2.8.5/5b512fa16e1f7b34d2a8c90fd015acbe1230e658/room-common-jvm-2.8.5.pom"
       ],
-      "pom_sha256": "0cdf9b35e6df499aa052729af4feaf93a232fbd9f9a9c77f6f7c922f2a220358",
+      "pom_sha256": "ade6667dad5e05dc5b3aca95a6ba417f4ad10cabf657b1d5065ba8e4d515b0b0",
       "license_status": "declared",
       "licenses": [
         {
@@ -3658,8 +3532,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.room/room-common-jvm/2.7.2/46a9845444d0b849131baeb85bfe4051828261ad/room-common-jvm-2.7.2.jar",
-      "artifact_sha256": "b2a00b88c8b8d810d07ecbdf92fdff47db7f0ea884efe5c31cda7a526c9b1ae5",
+      "artifact": "Gradle module cache / androidx.room/room-common-jvm/2.8.5/3aeefef6615720bec8c860dd0786b48552ef3300/room-common-jvm-2.8.5.jar",
+      "artifact_sha256": "dc7b4e1a75a790f29c97afd5516b8bf8002d9b6e83e295bc569b33566f3b1ec0",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/room/room-common/LICENSE.txt",
@@ -3680,12 +3554,12 @@
     },
     {
       "coordinate": "androidx.room:room-ktx",
-      "version": "2.7.2",
-      "pom_source": "Gradle module cache / androidx.room/room-ktx/2.7.2/ac8b350b4cfe118193e474d5862d1ac5bf576a76/room-ktx-2.7.2.pom",
+      "version": "2.8.5",
+      "pom_source": "Gradle module cache / androidx.room/room-ktx/2.8.5/661e760ea64c134ba5baa82bb8b378eb8506fbbf/room-ktx-2.8.5.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.room/room-ktx/2.7.2/ac8b350b4cfe118193e474d5862d1ac5bf576a76/room-ktx-2.7.2.pom"
+        "Gradle module cache / androidx.room/room-ktx/2.8.5/661e760ea64c134ba5baa82bb8b378eb8506fbbf/room-ktx-2.8.5.pom"
       ],
-      "pom_sha256": "394fa4d2759f160983b5b065e7e8cad8df2fbb9d221d5c8764719ef273f60338",
+      "pom_sha256": "c5288abf46069a2268ad61f193fbdfba0377a116fe1df8c298bcf9aa22326f77",
       "license_status": "declared",
       "licenses": [
         {
@@ -3693,8 +3567,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.room/room-ktx/2.7.2/998998a09a938fec8e161b8a92c56346ae3f415a/room-ktx-2.7.2.aar",
-      "artifact_sha256": "721e00a36367d9e6e43f86de1ce5bfa43043ab7091170e44100a239d0ebda4ab",
+      "artifact": "Gradle module cache / androidx.room/room-ktx/2.8.5/22705e99f5fd91fe55702e9ec08c496f803d004a/room-ktx-2.8.5.aar",
+      "artifact_sha256": "9eddc00f8a23a169b7fbbcec72600f3580e15c92fc4fcdbf48fae6ee69247033",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/room/room-ktx/LICENSE.txt",
@@ -3715,12 +3589,12 @@
     },
     {
       "coordinate": "androidx.room:room-runtime",
-      "version": "2.7.2",
-      "pom_source": "Gradle module cache / androidx.room/room-runtime/2.7.2/ba3bcf0d0498616ff14910aed5211761b949b2c1/room-runtime-2.7.2.pom",
+      "version": "2.8.5",
+      "pom_source": "Gradle module cache / androidx.room/room-runtime/2.8.5/ef889ca5a0955c49fcb9f1e7ab5cb32737d76e8b/room-runtime-2.8.5.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.room/room-runtime/2.7.2/ba3bcf0d0498616ff14910aed5211761b949b2c1/room-runtime-2.7.2.pom"
+        "Gradle module cache / androidx.room/room-runtime/2.8.5/ef889ca5a0955c49fcb9f1e7ab5cb32737d76e8b/room-runtime-2.8.5.pom"
       ],
-      "pom_sha256": "674d71a3b93c8efe252e89bbfbcb767735ce733f2ecf4673dc081821ed057bb2",
+      "pom_sha256": "0f13072c552ae6171780ecfb746bee061769fc17ca215455d548dc3384553b37",
       "license_status": "declared",
       "licenses": [
         {
@@ -3728,16 +3602,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.room/room-runtime/2.7.2/ec7f9eec5037ed4f04ca67b5538bb8c6745b227f/room-runtime-metadata-2.7.2.jar",
-      "artifact_sha256": "b55ad84daa43a2b1ffb4f44f01619b1023e577cc643780d8ce416a74c3fbbab4",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/room/room-runtime/LICENSE.txt",
-          "path": "embedded/androidx_room_room-runtime/META-INF/androidx/room/room-runtime/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3750,12 +3617,12 @@
     },
     {
       "coordinate": "androidx.room:room-runtime-android",
-      "version": "2.7.2",
-      "pom_source": "Gradle module cache / androidx.room/room-runtime-android/2.7.2/2ab05e8c644d6058b9f7da7becdc80f3595549c6/room-runtime-android-2.7.2.pom",
+      "version": "2.8.5",
+      "pom_source": "Gradle module cache / androidx.room/room-runtime-android/2.8.5/fa82f4b5cbcc2d3072be73e17c5d934593414613/room-runtime-android-2.8.5.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.room/room-runtime-android/2.7.2/2ab05e8c644d6058b9f7da7becdc80f3595549c6/room-runtime-android-2.7.2.pom"
+        "Gradle module cache / androidx.room/room-runtime-android/2.8.5/fa82f4b5cbcc2d3072be73e17c5d934593414613/room-runtime-android-2.8.5.pom"
       ],
-      "pom_sha256": "99469a033aaf4e5f7c7444a25a11b9ed02d0031e3d062df7e83f4946f260864b",
+      "pom_sha256": "da0d9ea1349dbf668496b7afff90ae8078155e5a884ea1583dbcfa156f2a0595",
       "license_status": "declared",
       "licenses": [
         {
@@ -3763,8 +3630,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.room/room-runtime-android/2.7.2/fc6c43e4678764219bb82ae548afbd84272a3e80/room-runtime-release.aar",
-      "artifact_sha256": "1382348cc0b63869b1019f35bfc75c7d86e8b3991d87be96e1a245e42314910c",
+      "artifact": "Gradle module cache / androidx.room/room-runtime-android/2.8.5/5ae804920099147d5591f8f1fb64e62bc4931c7c/room-runtime.aar",
+      "artifact_sha256": "ab6f951f6e7b63ed419eaf740b34dbe51560532f78289fd9c5dadabf46401dba",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/room/room-runtime/LICENSE.txt",
@@ -3785,12 +3652,12 @@
     },
     {
       "coordinate": "androidx.savedstate:savedstate",
-      "version": "1.3.2",
-      "pom_source": "Gradle module cache / androidx.savedstate/savedstate/1.3.2/dd634810e92948e995fe5ee395a8b5049f11cf07/savedstate-1.3.2.pom",
+      "version": "1.4.0",
+      "pom_source": "Gradle module cache / androidx.savedstate/savedstate/1.4.0/fff88ff9a8ff3cb316cefb2656bc8d186e62d84e/savedstate-1.4.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.savedstate/savedstate/1.3.2/dd634810e92948e995fe5ee395a8b5049f11cf07/savedstate-1.3.2.pom"
+        "Gradle module cache / androidx.savedstate/savedstate/1.4.0/fff88ff9a8ff3cb316cefb2656bc8d186e62d84e/savedstate-1.4.0.pom"
       ],
-      "pom_sha256": "950c897dca07c256745da55b861b9e8a57fe7a41758ba098a3c30821d941e7f8",
+      "pom_sha256": "d2b68a2d0cc76f23cebc6d4ea9bbf2d63fb536ffd94e05514ad9da6c5f530492",
       "license_status": "declared",
       "licenses": [
         {
@@ -3798,16 +3665,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.savedstate/savedstate/1.3.2/68cebd3dbc9fc58b1f753fa12cb4decdb5eb8042/savedstate-metadata-1.3.2.jar",
-      "artifact_sha256": "84a7b7c75a3bed96f5b1345247a7a07bebefb50168e4ced654bf290d990e17b7",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/savedstate/savedstate/LICENSE.txt",
-          "path": "embedded/androidx_savedstate_savedstate/META-INF/androidx/savedstate/savedstate/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3820,12 +3680,12 @@
     },
     {
       "coordinate": "androidx.savedstate:savedstate-android",
-      "version": "1.3.2",
-      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-android/1.3.2/46d3643299d0e5b55cf51e5bf492f713f04df0e9/savedstate-android-1.3.2.pom",
+      "version": "1.4.0",
+      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-android/1.4.0/1922bf5307813705622ed1498ab3a02f7adae7bf/savedstate-android-1.4.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.savedstate/savedstate-android/1.3.2/46d3643299d0e5b55cf51e5bf492f713f04df0e9/savedstate-android-1.3.2.pom"
+        "Gradle module cache / androidx.savedstate/savedstate-android/1.4.0/1922bf5307813705622ed1498ab3a02f7adae7bf/savedstate-android-1.4.0.pom"
       ],
-      "pom_sha256": "df09758721e2fe8d5714a2101dcc0941ac824a424b08466e2818876851cdb826",
+      "pom_sha256": "b44b215b4cce24ca64b5faa58ff463f4b91abc02af95ba405ade488828f4f779",
       "license_status": "declared",
       "licenses": [
         {
@@ -3833,8 +3693,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.savedstate/savedstate-android/1.3.2/2d0bd847019e056e14327f62cab1d6b26f1cb1dc/savedstate-release.aar",
-      "artifact_sha256": "1e26f137705596d09d3f4f52559a29026d9a1a6688be7f1a948316a4f1e39b20",
+      "artifact": "Gradle module cache / androidx.savedstate/savedstate-android/1.4.0/8cf8663a8d810d4d50110ff135b3cd1d7227c867/savedstate.aar",
+      "artifact_sha256": "1656ce62cd233d488bdbbd42e533b80b22435b7a690acae6dbe7302392512c14",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/savedstate/savedstate/LICENSE.txt",
@@ -3855,12 +3715,12 @@
     },
     {
       "coordinate": "androidx.savedstate:savedstate-compose",
-      "version": "1.3.2",
-      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-compose/1.3.2/42e34fee0f53f3d782441841eef1cb5c71879eaa/savedstate-compose-1.3.2.pom",
+      "version": "1.4.0",
+      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-compose/1.4.0/b0ce5214af89bb9571ba3ccc8b64dedb89af566d/savedstate-compose-1.4.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.savedstate/savedstate-compose/1.3.2/42e34fee0f53f3d782441841eef1cb5c71879eaa/savedstate-compose-1.3.2.pom"
+        "Gradle module cache / androidx.savedstate/savedstate-compose/1.4.0/b0ce5214af89bb9571ba3ccc8b64dedb89af566d/savedstate-compose-1.4.0.pom"
       ],
-      "pom_sha256": "95ffc22b591ec37aeab8c7738f434d0ecd8831da2084f207396839a7f71c0083",
+      "pom_sha256": "b15f47b42585442c9b6a9d416afc30782c69dbf9a5760a2c37175f0024f0d17e",
       "license_status": "declared",
       "licenses": [
         {
@@ -3868,16 +3728,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.savedstate/savedstate-compose/1.3.2/8f5051f8d3e234f5dba19e0bbe457de1df626182/savedstate-compose-metadata-1.3.2.jar",
-      "artifact_sha256": "9a8d6197b3eb23452add1aa1e6d2c3dc7711f07e32d72199906de12cdb553e50",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt",
-          "path": "embedded/androidx_savedstate_savedstate-compose/META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3890,12 +3743,12 @@
     },
     {
       "coordinate": "androidx.savedstate:savedstate-compose-android",
-      "version": "1.3.2",
-      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.3.2/1c3cd23afda4f278e4446d71abe6e7f9ee18e09a/savedstate-compose-android-1.3.2.pom",
+      "version": "1.4.0",
+      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.4.0/37c9e45b7200b299d8596c75401217aa0050fe8d/savedstate-compose-android-1.4.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.3.2/1c3cd23afda4f278e4446d71abe6e7f9ee18e09a/savedstate-compose-android-1.3.2.pom"
+        "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.4.0/37c9e45b7200b299d8596c75401217aa0050fe8d/savedstate-compose-android-1.4.0.pom"
       ],
-      "pom_sha256": "701c5a665f8f3d29bd7c622481f6e34785338738e899de3c44c3ce362f03d90a",
+      "pom_sha256": "de19831dabb84a4d0e120e86dceb08cf62c08606b5d99e91a8f8e6b4a4658883",
       "license_status": "declared",
       "licenses": [
         {
@@ -3903,8 +3756,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.3.2/f19f69cc6e9a996295d61e674f54f7f63454b7e4/savedstate-compose.aar",
-      "artifact_sha256": "93426691f25441cc3179494b25f401a8a468aabbee4c40b90c0327413fd65523",
+      "artifact": "Gradle module cache / androidx.savedstate/savedstate-compose-android/1.4.0/2a31e3f86f04a6373fcf13cee48a923ff899b88f/savedstate-compose.aar",
+      "artifact_sha256": "0f0ae3032d6c6eea834ee22179c8976160d09d841d30e47f53f56b1b3438774b",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/savedstate/savedstate-compose/LICENSE.txt",
@@ -3925,12 +3778,12 @@
     },
     {
       "coordinate": "androidx.savedstate:savedstate-ktx",
-      "version": "1.3.2",
-      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-ktx/1.3.2/33f62c640ba33c46a8d0df179e12518977ce5b63/savedstate-ktx-1.3.2.pom",
+      "version": "1.4.0",
+      "pom_source": "Gradle module cache / androidx.savedstate/savedstate-ktx/1.4.0/2e8cafe70ca40cea7135eb54fd9d0ec5007b05ab/savedstate-ktx-1.4.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.savedstate/savedstate-ktx/1.3.2/33f62c640ba33c46a8d0df179e12518977ce5b63/savedstate-ktx-1.3.2.pom"
+        "Gradle module cache / androidx.savedstate/savedstate-ktx/1.4.0/2e8cafe70ca40cea7135eb54fd9d0ec5007b05ab/savedstate-ktx-1.4.0.pom"
       ],
-      "pom_sha256": "7c0d5190b3ea64e14782bcf93d9a8f336a026f5609bdaa1f35f63ff426015081",
+      "pom_sha256": "b085af7cc4bb297ed0f25ca85d3629613ab253c0b532684c6cf77c2aee7471c5",
       "license_status": "declared",
       "licenses": [
         {
@@ -3938,8 +3791,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.savedstate/savedstate-ktx/1.3.2/d09ffd11731a36f819dedbfe93f941458e63484f/savedstate-ktx-1.3.2.aar",
-      "artifact_sha256": "1c300732ece8e9d0001fb19cc693b0f77f19e77cdf90ca5c4cd56d5e6951d02b",
+      "artifact": "Gradle module cache / androidx.savedstate/savedstate-ktx/1.4.0/e41710c322b045e933fa8710d0c4540987574daa/savedstate-ktx-1.4.0.aar",
+      "artifact_sha256": "23593939446bc5a154a1e35fddd87b82f19e2adf072207f115bf29a8b431c1d3",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/savedstate/savedstate-ktx/LICENSE.txt",
@@ -3960,12 +3813,12 @@
     },
     {
       "coordinate": "androidx.sqlite:sqlite",
-      "version": "2.5.1",
-      "pom_source": "Gradle module cache / androidx.sqlite/sqlite/2.5.1/bbae9fc25d6f527929a5185fd152896005f578ae/sqlite-2.5.1.pom",
+      "version": "2.6.2",
+      "pom_source": "Gradle module cache / androidx.sqlite/sqlite/2.6.2/bea49be7484c9382592195683311d8668ae6fe6c/sqlite-2.6.2.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.sqlite/sqlite/2.5.1/bbae9fc25d6f527929a5185fd152896005f578ae/sqlite-2.5.1.pom"
+        "Gradle module cache / androidx.sqlite/sqlite/2.6.2/bea49be7484c9382592195683311d8668ae6fe6c/sqlite-2.6.2.pom"
       ],
-      "pom_sha256": "fccd4124343daffbd5cdcc90566bc4b64e42a5fd15073e95f65efd11642f6124",
+      "pom_sha256": "ed8ff01ea1ae7c9903126a8217e6b0d849cfc2cdf198d0ee93513d96b700f41c",
       "license_status": "declared",
       "licenses": [
         {
@@ -3973,16 +3826,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.sqlite/sqlite/2.5.1/7c3759c8260b9a8d559fce87eed5adc467f40492/sqlite-metadata-2.5.1.jar",
-      "artifact_sha256": "cbb309763b5fe5ac5b1ecdd510e38c75d0bc97f145a9dca32324ffb58c3ce9ae",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/sqlite/sqlite/LICENSE.txt",
-          "path": "embedded/androidx_sqlite_sqlite/META-INF/androidx/sqlite/sqlite/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -3995,12 +3841,12 @@
     },
     {
       "coordinate": "androidx.sqlite:sqlite-android",
-      "version": "2.5.1",
-      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-android/2.5.1/4c36ee2bc0826b38cdff35c0eccc9f4390c5fb81/sqlite-android-2.5.1.pom",
+      "version": "2.6.2",
+      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-android/2.6.2/a96e6560455ff488d80a3235922cd74c9ea1188d/sqlite-android-2.6.2.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.sqlite/sqlite-android/2.5.1/4c36ee2bc0826b38cdff35c0eccc9f4390c5fb81/sqlite-android-2.5.1.pom"
+        "Gradle module cache / androidx.sqlite/sqlite-android/2.6.2/a96e6560455ff488d80a3235922cd74c9ea1188d/sqlite-android-2.6.2.pom"
       ],
-      "pom_sha256": "9e40dc225ff2e6f293a5158eea4e4774b13c78b38117df1e649012534a68ba27",
+      "pom_sha256": "1407cf53cb40a813434903fee252420f32c109f88560ac8adc771858260d7a3c",
       "license_status": "declared",
       "licenses": [
         {
@@ -4008,8 +3854,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.sqlite/sqlite-android/2.5.1/123891a29433366d334bfb7b5732da78b699741a/sqlite-release.aar",
-      "artifact_sha256": "4b0494c5d7e22f7448a8bf2b73f4e995fa3165030554bc39673803c9d046a416",
+      "artifact": "Gradle module cache / androidx.sqlite/sqlite-android/2.6.2/a1467d9ce76f1fa004cad7eea2ecc5ad733bf5fb/sqlite.aar",
+      "artifact_sha256": "514f8de4f7bdba2fa8d748d2b22fdcdfb623bd3770a667bf0adc0ad259f03ed2",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/sqlite/sqlite/LICENSE.txt",
@@ -4030,12 +3876,12 @@
     },
     {
       "coordinate": "androidx.sqlite:sqlite-framework",
-      "version": "2.5.1",
-      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-framework/2.5.1/f0c3ed799c9088136cd0dda0ee2abc40b413dac0/sqlite-framework-2.5.1.pom",
+      "version": "2.6.2",
+      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-framework/2.6.2/c2b807196c7ff96ff01cac71de13cd2cdf7d8f07/sqlite-framework-2.6.2.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.sqlite/sqlite-framework/2.5.1/f0c3ed799c9088136cd0dda0ee2abc40b413dac0/sqlite-framework-2.5.1.pom"
+        "Gradle module cache / androidx.sqlite/sqlite-framework/2.6.2/c2b807196c7ff96ff01cac71de13cd2cdf7d8f07/sqlite-framework-2.6.2.pom"
       ],
-      "pom_sha256": "04fe5db534236849bfd8dacff7b8339de884c501ac4bd3bab80e8bcd250fecdc",
+      "pom_sha256": "90fbc4507a16d2969558d9e9f14f1a11898c6eda789b703f49a79d77b5a297b2",
       "license_status": "declared",
       "licenses": [
         {
@@ -4043,16 +3889,9 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.sqlite/sqlite-framework/2.5.1/204af1b7f92f34c8c5bc800c6dcb091458f78f92/sqlite-framework-metadata-2.5.1.jar",
-      "artifact_sha256": "69859dc22be411215e587a6f84593c2488c522ecbbb700ed9df39c2b63f7700b",
-      "embedded_notice_files": [
-        {
-          "archive_entry": "META-INF/androidx/sqlite/sqlite-framework/LICENSE.txt",
-          "path": "embedded/androidx_sqlite_sqlite-framework/META-INF/androidx/sqlite/sqlite-framework/LICENSE.txt",
-          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
-          "size_bytes": 10175
-        }
-      ],
+      "artifact": null,
+      "artifact_sha256": null,
+      "embedded_notice_files": [],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -4065,12 +3904,12 @@
     },
     {
       "coordinate": "androidx.sqlite:sqlite-framework-android",
-      "version": "2.5.1",
-      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.5.1/80c7d8275ee331acf2e06bfc85bf4dda48903220/sqlite-framework-android-2.5.1.pom",
+      "version": "2.6.2",
+      "pom_source": "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.6.2/85a22c5c097c1bf86d1491b0160b3408f04d8a56/sqlite-framework-android-2.6.2.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.5.1/80c7d8275ee331acf2e06bfc85bf4dda48903220/sqlite-framework-android-2.5.1.pom"
+        "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.6.2/85a22c5c097c1bf86d1491b0160b3408f04d8a56/sqlite-framework-android-2.6.2.pom"
       ],
-      "pom_sha256": "d96481998593017f70a5bee65af3d93e5370e734f50e2d39c03f8540dcac10f0",
+      "pom_sha256": "2618a352ec57009a207575830c11bd6013cd5548df472a0dba678c64821c0446",
       "license_status": "declared",
       "licenses": [
         {
@@ -4078,8 +3917,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.5.1/bb7d57c19e68f1930702cbba284ded661422a8f1/sqlite-framework-release.aar",
-      "artifact_sha256": "fb2cbae463280caa382e13cafc22e7ae76564f22bdb352a1b01fdf7069f11d72",
+      "artifact": "Gradle module cache / androidx.sqlite/sqlite-framework-android/2.6.2/bac7e6b60ef8191d18290976164f981890c02929/sqlite-framework.aar",
+      "artifact_sha256": "b19125c7fff34222e0f380361fc179ab214e4d82e1a50b0c068ca26c851a6231",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/sqlite/sqlite-framework/LICENSE.txt",
@@ -4128,12 +3967,12 @@
     },
     {
       "coordinate": "androidx.tracing:tracing",
-      "version": "1.2.0",
-      "pom_source": "Gradle module cache / androidx.tracing/tracing/1.2.0/141eea2b77be286c2f1821af2c5b4992aaef964a/tracing-1.2.0.pom",
+      "version": "2.0.1",
+      "pom_source": "Gradle module cache / androidx.tracing/tracing/2.0.1/513b961eca78e5e3dbed7c91879b7453d90c0ab2/tracing-2.0.1.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.tracing/tracing/1.2.0/141eea2b77be286c2f1821af2c5b4992aaef964a/tracing-1.2.0.pom"
+        "Gradle module cache / androidx.tracing/tracing/2.0.1/513b961eca78e5e3dbed7c91879b7453d90c0ab2/tracing-2.0.1.pom"
       ],
-      "pom_sha256": "f34bec4eb58871d31002901377108aaa1ebfe77fa6d882b8b86200b158e26ea1",
+      "pom_sha256": "bf8746609d53a10652196df9ca5e275ce0a186930fdc41cb25e411ca849d62d6",
       "license_status": "declared",
       "licenses": [
         {
@@ -4141,8 +3980,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.tracing/tracing/1.2.0/a6ac2cc501278fdc99c56b428548e0cd1e9300f7/tracing-1.2.0.aar",
-      "artifact_sha256": "6faa90390d1fdbf0adb9a99bf99de67b94c6c6f35aea9510593a9d17973736a2",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -4155,13 +3994,13 @@
       ]
     },
     {
-      "coordinate": "androidx.tracing:tracing-ktx",
-      "version": "1.2.0",
-      "pom_source": "Gradle module cache / androidx.tracing/tracing-ktx/1.2.0/b4ff2671cd314e5a32657c1a72d15957fa8ffe68/tracing-ktx-1.2.0.pom",
+      "coordinate": "androidx.tracing:tracing-android",
+      "version": "2.0.1",
+      "pom_source": "Gradle module cache / androidx.tracing/tracing-android/2.0.1/235c3199f5f9201b0dfa8cbfd825e6eba819856a/tracing-android-2.0.1.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.tracing/tracing-ktx/1.2.0/b4ff2671cd314e5a32657c1a72d15957fa8ffe68/tracing-ktx-1.2.0.pom"
+        "Gradle module cache / androidx.tracing/tracing-android/2.0.1/235c3199f5f9201b0dfa8cbfd825e6eba819856a/tracing-android-2.0.1.pom"
       ],
-      "pom_sha256": "8958b5a0153c1a82cb133703d3d11155898738280a354e92ca1817d7ca6f4cb7",
+      "pom_sha256": "3b2064b50360f6c62356fced0327e9c79feb74b04257c6cfd025042d97ded2fb",
       "license_status": "declared",
       "licenses": [
         {
@@ -4169,9 +4008,51 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.tracing/tracing-ktx/1.2.0/f151f88aed5054c9db05c90acb6b09728d3b1d81/tracing-ktx-1.2.0.aar",
-      "artifact_sha256": "c33f9cbd931e6190ca38aa09bf8a7a8a19391d4b0fb7a7605a6b59f2d42580d1",
-      "embedded_notice_files": [],
+      "artifact": "Gradle module cache / androidx.tracing/tracing-android/2.0.1/89f756acf67ecd1baba74fa1ba6bc9ad9cf7a634/tracing.aar",
+      "artifact_sha256": "d094408d356e5d2556db33362eae90c4fe0f22856c72982dd5f744634fdeb18c",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/tracing/tracing/LICENSE.txt",
+          "path": "embedded/androidx_tracing_tracing-android/META-INF/androidx/tracing/tracing/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
+      "license_texts": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+          "path": "license-texts/The_Apache_Software_License_Version_2.0.txt",
+          "source": "scanner SDK 1.1.0 Maven ZIP / LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
+    },
+    {
+      "coordinate": "androidx.tracing:tracing-ktx",
+      "version": "2.0.1",
+      "pom_source": "Gradle module cache / androidx.tracing/tracing-ktx/2.0.1/e05b34ab60ab21594f056708cd1dcfed1609d522/tracing-ktx-2.0.1.pom",
+      "pom_chain": [
+        "Gradle module cache / androidx.tracing/tracing-ktx/2.0.1/e05b34ab60ab21594f056708cd1dcfed1609d522/tracing-ktx-2.0.1.pom"
+      ],
+      "pom_sha256": "2dc476b4f6057b75f0e6622f4092ba95f659ef5172e8749cab0f69ce59b6c42c",
+      "license_status": "declared",
+      "licenses": [
+        {
+          "name": "The Apache Software License, Version 2.0",
+          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "artifact": "Gradle module cache / androidx.tracing/tracing-ktx/2.0.1/cc39482be156479ddf76bf82164696776fcbbedf/tracing-ktx-2.0.1.aar",
+      "artifact_sha256": "65b9f5d4ebbc7c286379d0dd9d70c68b1ed68c7452c22541f501e8467c31282d",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/androidx/tracing/tracing-ktx/LICENSE.txt",
+          "path": "embedded/androidx_tracing_tracing-ktx/META-INF/androidx/tracing/tracing-ktx/LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "size_bytes": 10175
+        }
+      ],
       "license_texts": [
         {
           "name": "The Apache Software License, Version 2.0",
@@ -4464,12 +4345,12 @@
     },
     {
       "coordinate": "androidx.work:work-runtime",
-      "version": "2.11.2",
-      "pom_source": "Gradle module cache / androidx.work/work-runtime/2.11.2/118a4d918c2dd36d43b214f2b3991bca63677707/work-runtime-2.11.2.pom",
+      "version": "2.12.0",
+      "pom_source": "Gradle module cache / androidx.work/work-runtime/2.12.0/23b775c9e73e1375d409d56424216cf782d395e8/work-runtime-2.12.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.work/work-runtime/2.11.2/118a4d918c2dd36d43b214f2b3991bca63677707/work-runtime-2.11.2.pom"
+        "Gradle module cache / androidx.work/work-runtime/2.12.0/23b775c9e73e1375d409d56424216cf782d395e8/work-runtime-2.12.0.pom"
       ],
-      "pom_sha256": "f0703497ea0c6cf4c3b242ef9baa6d8cc28c194563f95340e57f0eff4ae29ee4",
+      "pom_sha256": "68544d4ed7062252edc5cbc2540b3e071a31ab045baea017c6684c150d357379",
       "license_status": "declared",
       "licenses": [
         {
@@ -4477,8 +4358,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.work/work-runtime/2.11.2/a1b65a5abe2e7bb0f34675466f3b2422620c129c/work-runtime-2.11.2.aar",
-      "artifact_sha256": "7ed55d308f72d274bad72b224d568f70ae82b968de40aea31465688fb5c08d5c",
+      "artifact": "Gradle module cache / androidx.work/work-runtime/2.12.0/fb02bd5a882c33bc4fb3e73db7db776c1fbe8b5a/work-runtime-2.12.0.aar",
+      "artifact_sha256": "a967c776d2c2ff9a7a541679d2fb51cefdc78d4010fcf68f3fdd4c57c29e89dc",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/work/work-runtime/LICENSE.txt",
@@ -4499,12 +4380,12 @@
     },
     {
       "coordinate": "androidx.work:work-runtime-ktx",
-      "version": "2.11.2",
-      "pom_source": "Gradle module cache / androidx.work/work-runtime-ktx/2.11.2/b60acb5b588d941da6a5117674c1aac0745daba1/work-runtime-ktx-2.11.2.pom",
+      "version": "2.12.0",
+      "pom_source": "Gradle module cache / androidx.work/work-runtime-ktx/2.12.0/b9ae008da94f9f9ffd2e8149461ee2f97d0af5b0/work-runtime-ktx-2.12.0.pom",
       "pom_chain": [
-        "Gradle module cache / androidx.work/work-runtime-ktx/2.11.2/b60acb5b588d941da6a5117674c1aac0745daba1/work-runtime-ktx-2.11.2.pom"
+        "Gradle module cache / androidx.work/work-runtime-ktx/2.12.0/b9ae008da94f9f9ffd2e8149461ee2f97d0af5b0/work-runtime-ktx-2.12.0.pom"
       ],
-      "pom_sha256": "e23d98c31e5048618b4be584a0e33f30ac427394fbd2c3612dd850b2f1ffa68f",
+      "pom_sha256": "f19d2d7fceb36ce076f9777e9924cc0643da62918bfbb8e4aa71a72f799a289a",
       "license_status": "declared",
       "licenses": [
         {
@@ -4512,8 +4393,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / androidx.work/work-runtime-ktx/2.11.2/178d2db885b01022578dfa943e90073888f72ac2/work-runtime-ktx-2.11.2.aar",
-      "artifact_sha256": "1f4908483508d780d19ddb6ff345c75672327388499d7ddbb7dd0dd6b588a753",
+      "artifact": "Gradle module cache / androidx.work/work-runtime-ktx/2.12.0/b3399e404cbf066810b496aaa5c7d4134830c349/work-runtime-ktx-2.12.0.aar",
+      "artifact_sha256": "3289cd418c15179fd0a4e61c4985a691dd9004e3394baba39969f808ae362d78",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/androidx/work/work-runtime-ktx/LICENSE.txt",
@@ -4766,12 +4647,12 @@
     },
     {
       "coordinate": "com.squareup.okio:okio",
-      "version": "3.6.0",
-      "pom_source": "Gradle module cache / com.squareup.okio/okio/3.6.0/33276ca93e49afe91d541b0c571c9cf6b6ddc32c/okio-3.6.0.pom",
+      "version": "3.17.0",
+      "pom_source": "Gradle module cache / com.squareup.okio/okio/3.17.0/724caa58b056ec672f9bbcd576307825ce5cbbcc/okio-3.17.0.pom",
       "pom_chain": [
-        "Gradle module cache / com.squareup.okio/okio/3.6.0/33276ca93e49afe91d541b0c571c9cf6b6ddc32c/okio-3.6.0.pom"
+        "Gradle module cache / com.squareup.okio/okio/3.17.0/724caa58b056ec672f9bbcd576307825ce5cbbcc/okio-3.17.0.pom"
       ],
-      "pom_sha256": "aeb3b70a24c103ed0c54541f35f5c511d27ce60cae376a596d7d653697f8cc95",
+      "pom_sha256": "15b4831e84f5ca52dd37c1d6e1709a2907e2e9bc2a9c3ea13f282031de0c0135",
       "license_status": "declared",
       "licenses": [
         {
@@ -4779,8 +4660,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / com.squareup.okio/okio/3.6.0/564fbb1b15e8bef07e10ecf8648591917d80eeb9/okio-metadata-3.6.0-all.jar",
-      "artifact_sha256": "2bbd3f0645a3ada7e6532b2e6db471af4861464e1a140f95f807dfd16aa049e3",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -4794,12 +4675,12 @@
     },
     {
       "coordinate": "com.squareup.okio:okio-jvm",
-      "version": "3.6.0",
-      "pom_source": "Gradle module cache / com.squareup.okio/okio-jvm/3.6.0/3695a53d374b2b7ab8a1b375095f7360da66fb2e/okio-jvm-3.6.0.pom",
+      "version": "3.17.0",
+      "pom_source": "Gradle module cache / com.squareup.okio/okio-jvm/3.17.0/5aaf7e6f7accb52c5f9382c5c0732fb5b0c6d4a6/okio-jvm-3.17.0.pom",
       "pom_chain": [
-        "Gradle module cache / com.squareup.okio/okio-jvm/3.6.0/3695a53d374b2b7ab8a1b375095f7360da66fb2e/okio-jvm-3.6.0.pom"
+        "Gradle module cache / com.squareup.okio/okio-jvm/3.17.0/5aaf7e6f7accb52c5f9382c5c0732fb5b0c6d4a6/okio-jvm-3.17.0.pom"
       ],
-      "pom_sha256": "61b4d7c515a0894ffad925fd7052620c1425a86433fd35113b5fab0de890a57f",
+      "pom_sha256": "e4e44237a66f4091bc0f5b1d5a2bbe228ac014ab3c0f918cd6fc02ba31999030",
       "license_status": "declared",
       "licenses": [
         {
@@ -4807,8 +4688,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / com.squareup.okio/okio-jvm/3.6.0/5600569133b7bdefe1daf9ec7f4abeb6d13e1786/okio-jvm-3.6.0.jar",
-      "artifact_sha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
+      "artifact": "Gradle module cache / com.squareup.okio/okio-jvm/3.17.0/a12d684ec0df9541b3869ae60a4a5257fd3613df/okio-jvm-3.17.0.jar",
+      "artifact_sha256": "3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -4969,12 +4850,12 @@
     },
     {
       "coordinate": "net.java.dev.jna:jna",
-      "version": "5.17.0",
-      "pom_source": "Gradle module cache / net.java.dev.jna/jna/5.17.0/bf690bbd2f47bae28b4c348de5f7d4b8fc899be9/jna-5.17.0.pom",
+      "version": "5.19.1",
+      "pom_source": "Gradle module cache / net.java.dev.jna/jna/5.19.1/1b3d0b73f0055bf1e92b5fd0d85f790afc51adea/jna-5.19.1.pom",
       "pom_chain": [
-        "Gradle module cache / net.java.dev.jna/jna/5.17.0/bf690bbd2f47bae28b4c348de5f7d4b8fc899be9/jna-5.17.0.pom"
+        "Gradle module cache / net.java.dev.jna/jna/5.19.1/1b3d0b73f0055bf1e92b5fd0d85f790afc51adea/jna-5.19.1.pom"
       ],
-      "pom_sha256": "501a0ff05d84a4ad10f6de25be94f49398b70a31be8f3a0ed9f4c6b44fbefee4",
+      "pom_sha256": "911b754a03b66af0fed2bbdfdc3a86807360dd036ad3b481ef5162c685e456bf",
       "license_status": "declared",
       "licenses": [
         {
@@ -4986,8 +4867,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / net.java.dev.jna/jna/5.17.0/4134d63c53cbf9650b11ee950df093add29f14cf/jna-5.17.0.aar",
-      "artifact_sha256": "4dbeffffa665d97ad5aa7eee297531d3c841a86716ab7f774fd6956422b3cf38",
+      "artifact": "Gradle module cache / net.java.dev.jna/jna/5.19.1/af25a9b1e286a62e2786388671c703b9a1f75a65/jna-5.19.1.aar",
+      "artifact_sha256": "b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5008,12 +4889,12 @@
     },
     {
       "coordinate": "org.bouncycastle:bcprov-jdk18on",
-      "version": "1.85.2",
-      "pom_source": "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.85.2/728800ace5b352bd0dc47805202823e49cab5d69/bcprov-jdk18on-1.85.2.pom",
+      "version": "1.87",
+      "pom_source": "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.87/b44d93ade808345c647ac1c9fca51253305ebbc5/bcprov-jdk18on-1.87.pom",
       "pom_chain": [
-        "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.85.2/728800ace5b352bd0dc47805202823e49cab5d69/bcprov-jdk18on-1.85.2.pom"
+        "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.87/b44d93ade808345c647ac1c9fca51253305ebbc5/bcprov-jdk18on-1.87.pom"
       ],
-      "pom_sha256": "774ffb514ef342d7e7543805944fec32e4da2c4292ba5d7d8560f05a65a7c2dd",
+      "pom_sha256": "5f47acac9808ce09227323c51fb0d2301b1a985bfb8fb8eefdfd3c0dd9825a0c",
       "license_status": "declared",
       "licenses": [
         {
@@ -5021,8 +4902,8 @@
           "url": "https://www.bouncycastle.org/licence.html"
         }
       ],
-      "artifact": "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.85.2/aeb3dac02f799ed4783d5ed5900513339880727f/bcprov-jdk18on-1.85.2.jar",
-      "artifact_sha256": "986b0fb92ec10e0c66b43e036ce0077e6150cfaecd1db9fb92b56672e157afe5",
+      "artifact": "Gradle module cache / org.bouncycastle/bcprov-jdk18on/1.87/3cf2bbc1280a743fd3d4d7d556883c13e5d28be5/bcprov-jdk18on-1.87.jar",
+      "artifact_sha256": "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
       "embedded_notice_files": [
         {
           "archive_entry": "META-INF/LICENSE.md",
@@ -5042,64 +4923,8 @@
           "name": "Bouncy Castle Licence",
           "url": "https://www.bouncycastle.org/licence.html",
           "path": "license-texts/Bouncy_Castle_Licence.txt",
-          "source": "preserved vetted release text (original source: https://raw.githubusercontent.com/bcgit/bc-java/r1rv85v2/LICENSE.md)",
+          "source": "preserved vetted release text (original source: https://raw.githubusercontent.com/bcgit/bc-java/r1rv87/LICENSE.md)",
           "sha256": "0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd"
-        }
-      ]
-    },
-    {
-      "coordinate": "org.jetbrains.kotlin:kotlin-android-extensions-runtime",
-      "version": "1.9.22",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-android-extensions-runtime/1.9.22/a9b8c69d4293098afccf7442ff50c1601167a337/kotlin-android-extensions-runtime-1.9.22.pom",
-      "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlin/kotlin-android-extensions-runtime/1.9.22/a9b8c69d4293098afccf7442ff50c1601167a337/kotlin-android-extensions-runtime-1.9.22.pom"
-      ],
-      "pom_sha256": "73bc8813701afeca3706d55e264ce0ee4125ccfb38dfd82a0cfc05f75c3950ce",
-      "license_status": "declared",
-      "licenses": [
-        {
-          "name": "The Apache License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-android-extensions-runtime/1.9.22/ee3bc0c3b55cb516ac92d6a093e1b939166b86a2/kotlin-android-extensions-runtime-1.9.22.jar",
-      "artifact_sha256": "f00537c7023e604933f6a9563b1bb3b83e61fbfd2cc3d0e9900d616bab6862a4",
-      "embedded_notice_files": [],
-      "license_texts": [
-        {
-          "name": "The Apache License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-          "path": "license-texts/The_Apache_License_Version_2.0.txt",
-          "source": "scanner SDK 1.1.0 Maven ZIP / LICENSE",
-          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-        }
-      ]
-    },
-    {
-      "coordinate": "org.jetbrains.kotlin:kotlin-parcelize-runtime",
-      "version": "1.9.22",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-parcelize-runtime/1.9.22/281cfb2081d9e6f03266ad74329f71c3f82fae1e/kotlin-parcelize-runtime-1.9.22.pom",
-      "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlin/kotlin-parcelize-runtime/1.9.22/281cfb2081d9e6f03266ad74329f71c3f82fae1e/kotlin-parcelize-runtime-1.9.22.pom"
-      ],
-      "pom_sha256": "ab8fc408b4a72aa5e3687bbcd5acdde84c84cc1828bcfe4ea5c71e8671fa94b4",
-      "license_status": "declared",
-      "licenses": [
-        {
-          "name": "The Apache License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
-        }
-      ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-parcelize-runtime/1.9.22/de4a21d6560cadd035c69ba3af3ad1afecc95299/kotlin-parcelize-runtime-1.9.22.jar",
-      "artifact_sha256": "f0077f35ec828e148ac92d0c6aa141a732b5eb7a4a391679aeefa59fa9a1a5cc",
-      "embedded_notice_files": [],
-      "license_texts": [
-        {
-          "name": "The Apache License, Version 2.0",
-          "url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
-          "path": "license-texts/The_Apache_License_Version_2.0.txt",
-          "source": "scanner SDK 1.1.0 Maven ZIP / LICENSE",
-          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
         }
       ]
     },
@@ -5118,8 +4943,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib/2.2.20/60a0940e504374fe89029a3a8ab449eb0fecdb89/kotlin-stdlib-2.2.20-all.jar",
-      "artifact_sha256": "555cdb4c884a584c1b5d59f696fb76cd660917fab36b8ae8032bcd62c750efe5",
+      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib/2.2.20/5380b19fa1924399b62ce3a1faffebb2b4f82272/kotlin-stdlib-2.2.20.jar",
+      "artifact_sha256": "8836ccffd3585fadda9901244b20d42901d2f3cd581058d8434e2ffabcf3a3e7",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5161,12 +4986,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
-      "version": "1.9.10",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.9.10/f950735eef8882220e8e37de420ac683e7f0ad20/kotlin-stdlib-jdk7-1.9.10.pom",
+      "version": "1.8.21",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.8.21/d23a31049e8289c21e78078e888f3968c82ad0ac/kotlin-stdlib-jdk7-1.8.21.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.9.10/f950735eef8882220e8e37de420ac683e7f0ad20/kotlin-stdlib-jdk7-1.9.10.pom"
+        "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.8.21/d23a31049e8289c21e78078e888f3968c82ad0ac/kotlin-stdlib-jdk7-1.8.21.pom"
       ],
-      "pom_sha256": "c7fa67c7961320b89d85a3ca59a2e18c2c65850845595dcae4b46af6945edcd5",
+      "pom_sha256": "9bb107d5d5e3930bc5977f007a43cd20b7d24d91b1c1e528ea6ee0f248f14d36",
       "license_status": "declared",
       "licenses": [
         {
@@ -5174,8 +4999,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.9.10/bc5bfc2690338defd5195b05c57562f2194eeb10/kotlin-stdlib-jdk7-1.9.10.jar",
-      "artifact_sha256": "ac6361bf9ad1ed382c2103d9712c47cdec166232b4903ed596e8876b0681c9b7",
+      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk7/1.8.21/7473b8cd3c0ef9932345baf569bc398e8a717046/kotlin-stdlib-jdk7-1.8.21.jar",
+      "artifact_sha256": "33d148db0e11debd0d90677d28242bced907f9c77730000fd597867089039d86",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5189,12 +5014,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
-      "version": "1.9.10",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.9.10/47f81bffe293f0a88443df19c5b55eb673770e99/kotlin-stdlib-jdk8-1.9.10.pom",
+      "version": "1.8.21",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.8.21/3e5d957c0d7c874093cdf22483d4fc024476479a/kotlin-stdlib-jdk8-1.8.21.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.9.10/47f81bffe293f0a88443df19c5b55eb673770e99/kotlin-stdlib-jdk8-1.9.10.pom"
+        "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.8.21/3e5d957c0d7c874093cdf22483d4fc024476479a/kotlin-stdlib-jdk8-1.8.21.pom"
       ],
-      "pom_sha256": "5f4b94dd3065a7764c37fa15de2ad6d81f40d59f8cb33f17d181c6384fb7a72e",
+      "pom_sha256": "3839d728d7c309a5c368b0270b44b4f1c7878ff5ca5d32a9a204faa3491459d8",
       "license_status": "declared",
       "licenses": [
         {
@@ -5202,8 +5027,8 @@
           "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.9.10/c7510d64a83411a649c76f2778304ddf71d7437b/kotlin-stdlib-jdk8-1.9.10.jar",
-      "artifact_sha256": "a4c74d94d64ce1abe53760fe0389dd941f6fc558d0dab35e47c085a11ec80f28",
+      "artifact": "Gradle module cache / org.jetbrains.kotlin/kotlin-stdlib-jdk8/1.8.21/67f57e154437cd9e6e9cf368394b95814836ff88/kotlin-stdlib-jdk8-1.8.21.jar",
+      "artifact_sha256": "3db752a30074f06ee6c57984aa6f27da44f4d2bbc7f5442651f6988f1cb2b7d7",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5217,12 +5042,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
-      "version": "1.10.2",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.10.2/f301310c3e7e01e8ef5c86bcb98efe349da80288/kotlinx-coroutines-android-1.10.2.pom",
+      "version": "1.11.0",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.11.0/c1803771dc96ca0454ed9aced9a218ed8cf37cbc/kotlinx-coroutines-android-1.11.0.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.10.2/f301310c3e7e01e8ef5c86bcb98efe349da80288/kotlinx-coroutines-android-1.10.2.pom"
+        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.11.0/c1803771dc96ca0454ed9aced9a218ed8cf37cbc/kotlinx-coroutines-android-1.11.0.pom"
       ],
-      "pom_sha256": "b92d3672e7f9e8f4c4e2ab187c3e31fecc506496396f4a5f27ee1c957a42b319",
+      "pom_sha256": "224567420d3e0ed5fef40f789fded45dfd51b162319e28d77d3c9a8dec4821b8",
       "license_status": "declared",
       "licenses": [
         {
@@ -5230,8 +5055,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.10.2/c8705d275d81f19e8afaf3ff9b5bf7a4b6b6c19b/kotlinx-coroutines-android-1.10.2.jar",
-      "artifact_sha256": "e713f1f874244115a07571065cffa0f24f5e78300e9720fea16de3af1d75fd41",
+      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-android/1.11.0/51ffb50a6478872fbbac6cbd48f09553bf4e9e7d/kotlinx-coroutines-android-1.11.0.jar",
+      "artifact_sha256": "c2cb206d27017c7d1bf5ff179787397543d13748dbabb0d7237e1585e0b29044",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5245,12 +5070,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
-      "version": "1.10.2",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-bom/1.10.2/bc3b109335d4fa0106a1e17b7863e388ef93c553/kotlinx-coroutines-bom-1.10.2.pom",
+      "version": "1.11.0",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-bom/1.11.0/b4ca3dd84d1f380f6ef1e8c1a81bdf9977a3a2d6/kotlinx-coroutines-bom-1.11.0.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-bom/1.10.2/bc3b109335d4fa0106a1e17b7863e388ef93c553/kotlinx-coroutines-bom-1.10.2.pom"
+        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-bom/1.11.0/b4ca3dd84d1f380f6ef1e8c1a81bdf9977a3a2d6/kotlinx-coroutines-bom-1.11.0.pom"
       ],
-      "pom_sha256": "faf0c6538e53ddc0499a63664d8e763c216580b2e18e722ccbdf1b431a6afe26",
+      "pom_sha256": "f65860bce58a2bfadf05fdc516d38333421f0e387fef87e24449c0394c80d254",
       "license_status": "declared",
       "licenses": [
         {
@@ -5273,12 +5098,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
-      "version": "1.10.2",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core/1.10.2/828afd085f442cafb6d5d9b6556c2227142a4d03/kotlinx-coroutines-core-1.10.2.pom",
+      "version": "1.11.0",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core/1.11.0/d82d89f0543debc20787622e379033c2439a857a/kotlinx-coroutines-core-1.11.0.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core/1.10.2/828afd085f442cafb6d5d9b6556c2227142a4d03/kotlinx-coroutines-core-1.10.2.pom"
+        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core/1.11.0/d82d89f0543debc20787622e379033c2439a857a/kotlinx-coroutines-core-1.11.0.pom"
       ],
-      "pom_sha256": "519da5400096f3462a4dae80783ad050413d4bc81ec7ae53fae76aef0ccbed4c",
+      "pom_sha256": "41b6e78c1b0d11bc99de795390df9e4ece64dc113f482d6e308f1b7a421c1d30",
       "license_status": "declared",
       "licenses": [
         {
@@ -5286,8 +5111,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core/1.10.2/98c822b26e7e596cb9a9d95bb5bab18ba65e6074/kotlinx-coroutines-core-metadata-1.10.2.jar",
-      "artifact_sha256": "319b653009d49c70982f98df29cc84fc7025b092cb0571c8e7532e3ad4366dae",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5301,12 +5126,12 @@
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
-      "version": "1.10.2",
-      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2/bbb9139f1d9ee60ca991bfb4979b13ddd9ef1c8e/kotlinx-coroutines-core-jvm-1.10.2.pom",
+      "version": "1.11.0",
+      "pom_source": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.11.0/2cb8283844ee479838d1a756a6a7f1c6f1acbb76/kotlinx-coroutines-core-jvm-1.11.0.pom",
       "pom_chain": [
-        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2/bbb9139f1d9ee60ca991bfb4979b13ddd9ef1c8e/kotlinx-coroutines-core-jvm-1.10.2.pom"
+        "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.11.0/2cb8283844ee479838d1a756a6a7f1c6f1acbb76/kotlinx-coroutines-core-jvm-1.11.0.pom"
       ],
-      "pom_sha256": "658f576b96c832e7382406adb197d64d8e2e97de10e96dfa3700decfa2a60def",
+      "pom_sha256": "dd54b97aa3fab91fc24f5df2916c22be9429a339d2f45b7ff092332f6c19dc39",
       "license_status": "declared",
       "licenses": [
         {
@@ -5314,8 +5139,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2/4a9f78ef49483748e2c129f3d124b8fa249dafbf/kotlinx-coroutines-core-jvm-1.10.2.jar",
-      "artifact_sha256": "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd",
+      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.11.0/3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79/kotlinx-coroutines-core-jvm-1.11.0.jar",
+      "artifact_sha256": "d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa",
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5370,8 +5195,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-serialization-core/1.8.1/46e82d7b117c844a352f9abaa476fdf070e75f5b/kotlinx-serialization-core-metadata-1.8.1.jar",
-      "artifact_sha256": "d99859ff8cc49ae769f948af823f46947b3e5617fec2683fde951d4d0e0a7749",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
@@ -5426,8 +5251,8 @@
           "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
         }
       ],
-      "artifact": "Gradle module cache / org.jetbrains.kotlinx/kotlinx-serialization-json/1.8.1/4b72d1f15cf899bc751c5d7d9d8c93797e9001fb/kotlinx-serialization-json-metadata-1.8.1.jar",
-      "artifact_sha256": "58adf3358a0f99dd8d66a550fbe19064d395e0d5f7f1e46515cd3470a56fbbb0",
+      "artifact": null,
+      "artifact_sha256": null,
       "embedded_notice_files": [],
       "license_texts": [
         {
