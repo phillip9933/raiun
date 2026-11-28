@@ -29,11 +29,13 @@ struct BrowserView: View {
         HStack {
           Image(systemName: "magnifyingglass")
             .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
-          TextField("Search this folder", text: $search,
-                    prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText))
-            .font(.body)
-            .accessibilityIdentifier("files.search")
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
+          TextField(
+            "Search this folder", text: $search,
+            prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
+          )
+          .font(.body)
+          .accessibilityIdentifier("files.search")
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
           if !search.isEmpty {
             Button {
               search = ""
@@ -229,7 +231,8 @@ struct FileRow: View {
         .frame(width: iconWidth).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name).font(.body).foregroundStyle(.primary)
-        Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(
+          RaiunTheme.mutedText)
       }
       Spacer(minLength: 4)
       if item.isFolder {
