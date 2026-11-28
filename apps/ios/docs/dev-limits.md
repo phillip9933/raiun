@@ -50,6 +50,16 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Verification:** Source and static checks only. Native compilation, reference-audit results and Release exclusion checks remain pending.
 - **Status:** Open. These references diagnose an unresolved audit failure; they do not establish product accessibility acceptance.
 
+## DEV-LIMIT(IOS-006): Debug upload URLProtocol adapter
+
+- **Type:** Test-only transport injection.
+- **Location:** `Sources/RaiunCore/FileUpload.swift`, `URLSessionFileUploadTransport.init(testProtocolClass:)`.
+- **Control:** The initializer, stored protocol classes and session injection exist only under `#if DEBUG`. Release uses the normal Foundation transport.
+- **Purpose:** Test native upload response callbacks, redirect refusal, response limits and cancellation with isolated synthetic `URLProtocol` fixtures. A default Foundation upload control must follow the same redirect fixture.
+- **Scope:** These tests do not verify delivery of the file body, live server conditions or server-side atomicity. The production HTTPS and conditional-request policies are unchanged.
+- **Verification:** Static checks only. Native compilation, test execution and Release exclusion checks remain pending.
+- **Status:** Open until native validation confirms the test boundary.
+
 ## Incomplete features
 
 Live OIDC acceptance, upload picker/queue integration, copy/move UI, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. The standalone foreground upload primitive is implemented in source; native validation is pending. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.

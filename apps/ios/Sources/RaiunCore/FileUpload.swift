@@ -200,7 +200,22 @@ private struct UploadSource {
 
 /// The delegate counts and discards response chunks; it never buffers an entire response body.
 public struct URLSessionFileUploadTransport: FileUploadTransport {
-  public init() {}
+  #if DEBUG
+    private let testProtocolClasses: [AnyClass]
+  #endif
+
+  public init() {
+    #if DEBUG
+      testProtocolClasses = []
+    #endif
+  }
+
+  #if DEBUG
+    // DEV-LIMIT(IOS-006): Native adapter fixtures; absent from Release.
+    init(testProtocolClass: AnyClass) {
+      testProtocolClasses = [testProtocolClass]
+    }
+  #endif
 
   public func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
     async throws -> FileUploadResponse
@@ -217,6 +232,9 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     configuration.timeoutIntervalForRequest = 30
     configuration.timeoutIntervalForResource = 3_600
+    #if DEBUG
+      if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
+    #endif
     let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     let response = try await withTaskCancellationHandler {
@@ -267,7 +285,7 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
   func start(
     _ task: URLSessionUploadTask, continuation: CheckedContinuation<FileUploadResponse, any Error>
   ) {
-    let failure = state.withLock { state in
+    let failure = state.withLock { state -> (any Error)? in
       if let failure = state.failure { return failure }
       state.task = task
       state.continuation = continuation

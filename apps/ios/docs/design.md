@@ -63,6 +63,8 @@ Android uses a stable account-ID-derived accent by default and permits a local p
 
 Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/cloud-crest.svg) and [`design/raiun/wordmark.svg`](../../../design/raiun/wordmark.svg). Preserve their paths and colors; do not redraw, stretch, or recolor them. The crest uses `#A9B8E8`; the wordmark uses `#405080`.
 
+The iOS `AppIcon.appiconset` uses the unchanged crest on Android's `#182326` launcher background. It is a square, opaque 1024×1024 RGB PNG; iOS supplies the corner mask. The original 108-unit SVG canvas provides the margins. Regenerate with `python3 apps/ios/scripts/generate_app_icon.py` from the repository root, or append `--check` to compare without changes. The command uses an existing `rsvg-convert` installation; version 2.63.4 was used for this asset. Ordinary builds use the committed PNG. Local raster review is complete; native Home Screen appearance and asset compilation remain pending.
+
 ## Accessibility and privacy
 
 - Meet WCAG 2.2 AA mapped to native iOS behavior. Review VoiceOver labels/order, Dynamic Type and reflow, contrast, visible focus for keyboard use, and touch target size.
