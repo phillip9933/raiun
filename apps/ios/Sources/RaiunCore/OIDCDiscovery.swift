@@ -64,7 +64,9 @@ public struct OIDCDiscovery: Sendable {
     let issuerURL = try Self.endpoint(issuer, allowQuery: false)
     let endpoint = issuerURL.appendingPathComponent(".well-known/openid-configuration").standardized
     let metadata = try await document(endpoint, as: ProviderMetadata.self)
-    guard try Self.metadataString(metadata.issuer) == issuer else {
+    let declaredIssuer = try Self.metadataString(metadata.issuer)
+    // Issuer spelling is exact; Swift String equality normalizes Unicode.
+    guard declaredIssuer.utf8.elementsEqual(issuer.utf8) else {
       throw OIDCDiscoveryError.issuerMismatch
     }
     _ = try Self.endpoint(metadata.issuer, allowQuery: false)

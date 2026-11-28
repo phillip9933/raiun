@@ -7,6 +7,9 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* RaiunCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* RaiunCore */; };
 		A20000000000000000000001 /* RaiunCore in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000002 /* RaiunCore */; };
+		A30000000000000000000001 /* AppAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000002 /* AppAuth */; };
+		A30000000000000000000003 /* AppAuth-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000004; };
+		A30000000000000000000007 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000008; };
 /* End PBXBuildFile section */
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000003 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A10000000000000000000005; remoteInfo = Raiun; };
@@ -19,6 +22,9 @@
 		A1000000000000000000000A /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		A20000000000000000000003 /* RaiunAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RaiunAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000004 /* AppTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AppTests.xcconfig; sourceTree = "<group>"; };
+		A30000000000000000000004 /* AppAuth-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ThirdParty/AppAuth-LICENSE.txt"; sourceTree = "<group>"; };
+		A30000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A1000000000000000000000B /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
@@ -26,13 +32,13 @@
 		A20000000000000000000005 /* AppTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = AppTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 /* Begin PBXFrameworksBuildPhase section */
-		A1000000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* RaiunCore in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
+		A1000000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* RaiunCore in Frameworks */, A30000000000000000000001 /* AppAuth in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		A1000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A20000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A20000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
-		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */,); sourceTree = "<group>"; };
-		A10000000000000000000010 /* Config */ = {isa = PBXGroup; children = (A1000000000000000000000A, A10000000000000000000008, A10000000000000000000009, A20000000000000000000004,); path = Config; sourceTree = "<group>"; };
+		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */, A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */,); sourceTree = "<group>"; };
+		A10000000000000000000010 /* Config */ = {isa = PBXGroup; children = (A1000000000000000000000A, A10000000000000000000008, A10000000000000000000009, A20000000000000000000004, A30000000000000000000005, A30000000000000000000004,); path = Config; sourceTree = "<group>"; };
 		A10000000000000000000011 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000006, A10000000000000000000007, A20000000000000000000003,); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
@@ -44,7 +50,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (A1000000000000000000000B,);
 			name = Raiun;
-			packageProductDependencies = (A10000000000000000000002,);
+			packageProductDependencies = (A10000000000000000000002, A30000000000000000000002,);
 			productName = Raiun;
 			productReference = A10000000000000000000006;
 			productType = "com.apple.product-type.application";
@@ -86,7 +92,7 @@
 			knownRegions = (en, Base,);
 			mainGroup = A1000000000000000000000F;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (A1000000000000000000001B,);
+			packageReferences = (A1000000000000000000001B, A30000000000000000000006,);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000011;
 			projectDirPath = "";
@@ -95,7 +101,7 @@
 		};
 /* End PBXProject section */
 /* Begin PBXResourcesBuildPhase section */
-		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000003, A30000000000000000000007,); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000018 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A2000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
@@ -127,9 +133,17 @@
 /* Begin XCLocalSwiftPackageReference section */
 		A1000000000000000000001B = {isa = XCLocalSwiftPackageReference; relativePath = .; };
 /* End XCLocalSwiftPackageReference section */
+/* Begin XCRemoteSwiftPackageReference section */
+        A30000000000000000000006 /* AppAuth-iOS */ = {
+            isa = XCRemoteSwiftPackageReference;
+            repositoryURL = "https://github.com/openid/AppAuth-iOS.git";
+            requirement = {kind = exactVersion; version = 3.0.0; };
+        };
+/* End XCRemoteSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000002 /* RaiunCore */ = {isa = XCSwiftPackageProductDependency; package = A1000000000000000000001B; productName = RaiunCore; };
 		A20000000000000000000002 /* RaiunCore */ = {isa = XCSwiftPackageProductDependency; package = A1000000000000000000001B; productName = RaiunCore; };
+		A30000000000000000000002 /* AppAuth */ = {isa = XCSwiftPackageProductDependency; package = A30000000000000000000006; productName = AppAuth; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000004 /* Project object */;

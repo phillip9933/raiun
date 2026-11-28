@@ -21,17 +21,24 @@ concurrency:
 
 jobs:
   simulator:
-    name: Xcode 16.4 / ${{ matrix.device }}
-    runs-on: macos-15
+    name: Xcode ${{ matrix.xcode }} / iOS ${{ matrix.runtime }} / ${{ matrix.device }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, tablet]
+        include:
+          - {runner: macos-15, xcode: '16.4', runtime: '18.5', device: phone, model: 'iPhone 16 Pro'}
+          - {runner: macos-15, xcode: '16.4', runtime: '18.5', device: tablet, model: 'iPad Pro 11-inch (M4)'}
+          # Stable toolchain and installed runtime from actions/runner-images:
+          # images/macos/macos-26-arm64-Readme.md (reviewed 2026-11-29).
+          - {runner: macos-26, xcode: '26.6', runtime: '26.5', device: phone, model: 'iPhone 17 Pro'}
     env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       IOS_DEVICE_FAMILY: ${{ matrix.device }}
-      IOS_CI_ARTIFACTS: ${{ github.workspace }}/ios-ci-${{ matrix.device }}
+      IOS_SIMULATOR_RUNTIME: ${{ matrix.runtime }}
+      IOS_SIMULATOR_MODEL: ${{ matrix.model }}
+      IOS_CI_ARTIFACTS: ${{ github.workspace }}/ios-ci-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -48,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-${{ matrix.device }}-${{ github.sha }}
+          name: raiun-ios-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
           path: |
             ${{ env.IOS_CI_ARTIFACTS }}/metadata.json
             ${{ env.IOS_CI_ARTIFACTS }}/*.log

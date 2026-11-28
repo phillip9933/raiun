@@ -1,0 +1,37 @@
+# Apple platform and distribution support
+
+Research checked 28 November 2026. This records Apple documentation and project gates; it does not claim App Store approval or physical-device acceptance.
+
+## App Store fit
+
+I found no App Review rule that bars an independent cloud-storage client because it overlaps with Files or iCloud Drive. This is an inference from the published guidelines, not a guarantee of approval. Guideline 4.2 requires useful, app-like functionality; 4.1 bars copycat design and impersonation and restricts others' names, brands and icons. Keep Raiun clearly identified as an independent client, use its own branding and native interaction, and avoid implying that it is Apple Files, iCloud, or the official OpenCloud app.
+
+Guideline 2.5.15 says apps that let people view and select files should include items from Files and the user's iCloud documents. Raiun currently browses a configured OpenCloud server and saves local offline copies. If a later feature presents a general file picker or lets users select files from device storage, include Files and iCloud document sources in that flow. App Review also expects accurate metadata, a privacy-policy link in the app and store metadata, working backend services, and a reviewable account-based flow; provide an active demo account or a complete demo mode when submitting.
+
+## Background execution limits
+
+The current iOS download implementation is foreground-only. iOS does not provide one always-running worker equivalent to Android's persistent worker model. Use the platform's distinct mechanisms according to the user journey:
+
+- A background `URLSession` transfers HTTP(S) files in a system process while Raiun is suspended or system-terminated, then can relaunch Raiun for completion handling if the app is not force-quit. Recreate the session with its stable identifier at launch. Apple's documentation says user force-quit prevents automatic relaunch. Background-session redirects are always followed, even when the app implements a redirect delegate; this differs from Raiun's present redirect-refusal policy and must be resolved before using it for downloads.
+- `BGAppRefreshTask` and `BGProcessingTask` are scheduled requests. The system decides when to run them; a requested earliest start is not a start-time promise. Processing tasks can be interrupted or terminated when the user starts using the device. They suit deferred refresh/maintenance, not a predictable sync timer.
+- Work started in the foreground may receive limited background time to finish. The app must handle expiration and cancellation. Do not promise uninterrupted sync or automatic transfer recovery after a user force-quits Raiun.
+
+Before adding background downloads, test durable task identity and callback restoration, protected staging, account removal while a task is active, lost connectivity, redirect behavior, relaunch after system termination, and explicit user force-quit. Keep the current foreground experience available when background execution is unavailable.
+
+## Build, signing and acceptance gates
+
+Xcode 16.4 with the iOS 18.5 SDK is the current repository CI baseline. It can support source/debug validation but is **not sufficient for App Store Connect submission** as of this review: since 28 April 2026, Apple requires iOS submissions to use Xcode 26 or later and the iOS 26 SDK. This is an SDK/toolchain requirement, separate from the app's iOS deployment target (currently iOS 18). A current-Xcode CI lane is now configured; its first result is pending. A Simulator build, including a successful Release Simulator build, is not a signed distribution archive or Store validation.
+
+Apple permits Xcode development and installation on a developer's own devices without paid program membership. App Store Connect, TestFlight, distribution certificates and provisioning resources require Apple Developer Program membership and account access. Raiun has no production signing or distribution setup in this candidate.
+
+Before claiming device acceptance, install a current-source, appropriately signed build on a physical iPhone and iPad, record exact app/build/OS identity, and exercise sign-in and server trust, account switching/removal, file browse/download/offline reopen/cancel/relaunch, locked-device storage behavior, VoiceOver and Dynamic Type. Use a dedicated test server/account and synthetic files. Record failures and unsupported cases. This project has not completed that physical acceptance matrix.
+
+## Sources
+
+- [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) — sections 2.5.15, 4.1, 4.2, and account-based review requirements.
+- [Apple Developer membership programs](https://developer.apple.com/help/account/membership/programs-overview) — free development and membership distribution resources.
+- [Apple Developer Program](https://developer.apple.com/programs/) — TestFlight, App Store Connect and program benefits.
+- [App Store submission requirements](https://developer.apple.com/news/upcoming-requirements/) — Xcode 26/iOS 26 SDK requirement since 28 April 2026.
+- [Xcode system requirements](https://developer.apple.com/xcode/system-requirements/) — supported Xcode, SDK and deployment target matrix.
+- [Downloading files in the background](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background) and [background URLSession configuration](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background%28withidentifier%3A%29) — transfer lifecycle, force-quit and redirect behavior.
+- [Choosing background strategies](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app) and [using background tasks](https://developer.apple.com/documentation/uikit/using-background-tasks-to-update-your-app) — scheduling and expiration limits.

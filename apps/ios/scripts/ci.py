@@ -2,9 +2,11 @@
 """Run unsigned native validation on a disposable GitHub-hosted macOS runner."""
 
 import difflib
+import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -13,10 +15,50 @@ import time
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
+RESOLVED_PACKAGES = APP_ROOT / "Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 
 
 def output(*arguments):
     return subprocess.check_output(arguments, text=True, cwd=APP_ROOT).strip()
+
+
+def inspect_packages(packages, original_lock):
+    if RESOLVED_PACKAGES.read_bytes() != original_lock:
+        raise ValueError("Package.resolved changed during validation")
+    pins = json.loads(original_lock)["pins"]
+    if len(pins) != 1 or pins[0]["identity"] != "appauth-ios" or pins[0]["state"]["version"] != "3.0.0":
+        raise ValueError("Expected the committed AppAuth 3.0.0 dependency pin")
+    checkout = packages / "checkouts/AppAuth-iOS"
+    revision = output("git", "-C", str(checkout), "rev-parse", "HEAD")
+    if revision != pins[0]["state"]["revision"]:
+        raise ValueError("AppAuth checkout does not match Package.resolved")
+    return {"pins": pins, "lock_sha256": hashlib.sha256(original_lock).hexdigest(), "checkout_revision": revision}
+
+
+def inspect_bundle(bundle, checkout):
+    # Compare parsed manifests because Xcode can convert XML plists to binary.
+    manifests = {
+        "PrivacyInfo.xcprivacy": APP_ROOT / "App/PrivacyInfo.xcprivacy",
+        "AppAuth_AppAuth.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuth/Resources/PrivacyInfo.xcprivacy",
+        "AppAuth_AppAuthCore.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuthCore/Resources/PrivacyInfo.xcprivacy",
+    }
+    evidence = {"bundle": str(bundle), "privacy_manifests": [], "notices": []}
+    for relative, source in manifests.items():
+        with (bundle / relative).open("rb") as built, source.open("rb") as original:
+            if plistlib.load(built) != plistlib.load(original):
+                raise ValueError(f"Compiled privacy manifest differs from source: {relative}")
+        evidence["privacy_manifests"].append(relative)
+    for relative, source in {
+        "AppAuth-LICENSE.txt": APP_ROOT / "Config/ThirdParty/AppAuth-LICENSE.txt",
+        "THIRD_PARTY_NOTICES.md": APP_ROOT / "THIRD_PARTY_NOTICES.md",
+    }.items():
+        content = (bundle / relative).read_bytes()
+        if content != source.read_bytes():
+            raise ValueError(f"Compiled notice differs from source: {relative}")
+        evidence["notices"].append({"path": relative, "sha256": hashlib.sha256(content).hexdigest()})
+    if (bundle / "AppAuth-LICENSE.txt").read_bytes() != (checkout / "LICENSE").read_bytes():
+        raise ValueError("Bundled AppAuth license differs from the resolved dependency")
+    return evidence
 
 
 def main():
@@ -25,6 +67,8 @@ def main():
     family = os.environ.get("IOS_DEVICE_FAMILY", "phone")
     if family not in {"phone", "tablet"}:
         raise SystemExit("IOS_DEVICE_FAMILY must be phone or tablet")
+    runtime_version = os.environ["IOS_SIMULATOR_RUNTIME"]
+    model = os.environ["IOS_SIMULATOR_MODEL"]
     artifacts = Path(os.environ["IOS_CI_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {
@@ -35,6 +79,8 @@ def main():
         "swift": output("swift", "--version"),
         "runner": os.environ.get("ImageVersion", "unknown"),
         "device_family": family,
+        "requested_runtime": runtime_version,
+        "requested_model": model,
         "application": {"bundle_id": "app.raiun.ios", "version": "0.1.0", "build": "1"},
         "data_mode": "DEBUG-only synthetic fixtures (--ui-testing); default-launch capture has no account",
         "capture_variants": ["light", "dark", "light with system accessibility-extra-large text"],
@@ -73,6 +119,19 @@ def main():
         if not phase(name, arguments):
             raise RuntimeError(f"Required setup phase failed: {name}")
 
+    def inspection(name, verify):
+        start = time.monotonic()
+        try:
+            metadata[name] = verify()
+            code = 0
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+            code = 1
+            metadata["failures"].append(name)
+            print(f"{name}: {error}", file=sys.stderr)
+        metadata["phases"].append({"name": name, "seconds": round(time.monotonic() - start, 2), "exit_code": code})
+        save_metadata()
+        return code == 0
+
     def formatting_evidence():
         # Format only a temporary copy. The files built and tested stay unchanged.
         with tempfile.TemporaryDirectory(prefix="raiun-ios-format-") as temporary:
@@ -100,20 +159,29 @@ def main():
         phase("format-lint", ["swift", "format", "lint", "--strict", "--recursive", *SWIFT_DIRECTORIES])
 
     device_id = None
+    original_lock = RESOLVED_PACKAGES.read_bytes()
+    packages = artifacts / "SourcePackages"
+    checkout = packages / "checkouts/AppAuth-iOS"
+    common = ["xcodebuild", "-project", "Raiun.xcodeproj", "-scheme", "Raiun",
+              "-derivedDataPath", str(artifacts / "DerivedData"),
+              "-clonedSourcePackagesDirPath", str(packages), "-disableAutomaticPackageResolution",
+              "CODE_SIGNING_ALLOWED=NO"]
     results = [artifacts / "RaiunUITests.xcresult", artifacts / "RaiunLargeText.xcresult"]
     try:
         # Build/test evidence is collected before formatting, even when lint will fail.
         phase("core-tests", ["swift", "test", "--parallel"])
+        require_phase("resolve-packages", common + ["-resolvePackageDependencies"])
+        if not inspection("resolved-packages", lambda: inspect_packages(packages, original_lock)):
+            raise RuntimeError("Resolved dependency validation failed")
         runtimes = json.loads(output("xcrun", "simctl", "list", "runtimes", "--json"))["runtimes"]
-        runtime = next((r for r in runtimes if r.get("isAvailable") and r.get("version") == "18.5"
+        runtime = next((r for r in runtimes if r.get("isAvailable") and r.get("version") == runtime_version
                         and "iOS" in r["name"]), None)
         if runtime is None:
-            raise RuntimeError("Xcode 16.4 validation requires installed iOS 18.5 Simulator runtime")
+            raise RuntimeError(f"Validation requires installed iOS {runtime_version} Simulator runtime")
         types = json.loads(output("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
-        prefix = "iPhone 16 Pro" if family == "phone" else "iPad Pro 11-inch (M4)"
-        device_type = next((d for d in types if d["name"].startswith(prefix)), None)
+        device_type = next((d for d in types if d["name"] == model), None)
         if device_type is None:
-            raise RuntimeError(f"Required simulator device is unavailable: {prefix}")
+            raise RuntimeError(f"Required simulator device is unavailable: {model}")
         device_id = output("xcrun", "simctl", "create", f"Raiun-CI-{family}-{os.getpid()}",
                            device_type["identifier"], runtime["identifier"])
         metadata["simulator"] = {"udid": device_id, "device": device_type, "runtime": runtime}
@@ -124,8 +192,6 @@ def main():
                                     "--batteryState", "charged", "--batteryLevel", "100"])
         require_phase("simctl-ui-help", ["xcrun", "simctl", "help", "ui"])
         require_phase("default-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
-        common = ["xcodebuild", "-project", "Raiun.xcodeproj", "-scheme", "Raiun",
-                  "-derivedDataPath", str(artifacts / "DerivedData"), "CODE_SIGNING_ALLOWED=NO"]
         testing = ["test", "-configuration", "Debug", "-destination",
                    f"platform=iOS Simulator,id={device_id}", "-parallel-testing-enabled", "NO",
                    "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
@@ -133,13 +199,17 @@ def main():
         large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
         phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
               "-resultBundlePath", str(results[0])])
+        products = artifacts / "DerivedData/Build/Products"
+        inspection("debug-bundle", lambda: inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", checkout))
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",
               "generic/platform=iOS Simulator"])
+        inspection("release-bundle", lambda: inspect_bundle(products / "Release-iphonesimulator/Raiun.app", checkout))
         require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
                                                 "content_size", "accessibility-extra-large"])
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
               "-resultBundlePath", str(results[1])])
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
+        inspection("final-resolved-packages", lambda: inspect_packages(packages, original_lock))
 
     except Exception as error:
         metadata["failures"].append(f"native-setup ({type(error).__name__})")

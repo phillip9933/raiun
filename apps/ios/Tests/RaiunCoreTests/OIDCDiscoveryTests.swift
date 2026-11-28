@@ -128,6 +128,26 @@ final class OIDCDiscoveryTests: XCTestCase {
     }
   }
 
+  func testExactIssuerMatchRejectsDifferentUnicodeRepresentation() async throws {
+    let expectedIssuer = "https://identity.example.test/caf\u{00e9}"
+    let differentIssuer = "https://identity.example.test/cafe\u{0301}"
+    let webFinger: [String: Any] = [
+      "links": [["rel": "http://openid.net/specs/connect/1.0/issuer", "href": expectedIssuer]],
+      "properties": clientProperties(),
+    ]
+    let matching = try fixture(
+      webFinger: webFinger, provider: provider(extra: ["issuer": expectedIssuer]))
+    let configuration = try await OIDCDiscovery(transport: matching).discover(server: server)
+    XCTAssertTrue(configuration.issuer.utf8.elementsEqual(expectedIssuer.utf8))
+
+    let mismatched = try fixture(
+      webFinger: webFinger, provider: provider(extra: ["issuer": differentIssuer]))
+    do {
+      _ = try await OIDCDiscovery(transport: mismatched).discover(server: server)
+      XCTFail("Differently spelled issuer accepted")
+    } catch { XCTAssertEqual(error as? OIDCDiscoveryError, .issuerMismatch) }
+  }
+
   func testStandardIssuerPrecedesLegacyButDuplicateSelectedLinksFailClosed() async throws {
     let legacy = [
       "rel": "http://opencloud.eu/ns/oidc/issuer", "href": "https://legacy.example.test",

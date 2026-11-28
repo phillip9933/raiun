@@ -2,7 +2,7 @@
 
 ## Current source
 
-The app currently uses an HTTPS server URL, username and app password. The core now has unverified WebFinger/OIDC discovery code and tests. The login screen does not yet use it. AppAuth, browser authorization, PKCE, token storage and callback handling remain unimplemented. Authentication integration described here is a roadmap, not a supported login flow. No client has been registered and no live credentials or production signing are configured.
+The app currently uses an HTTPS server URL, username and app password. WebFinger/OIDC discovery tests passed in native CI. The login screen does not yet use discovery. AppAuth 3.0.0 is pinned for a new browser coordinator. Its source requires S256 PKCE, validates the raw callback before code exchange, and returns a secure auth-state archive for Keychain storage. The coordinator and callback policy still require CI compilation and tests. Saved OAuth accounts, token refresh and login UI integration remain unimplemented. Authentication integration described here is a roadmap, not a supported login flow. No client has been registered and no live credentials or production signing are configured.
 
 ## Planned discovery and account-origin policy
 
@@ -20,8 +20,8 @@ Register the exact callback string above in the app URL types and in each suppor
 
 ## Implementation and acceptance gaps
 
-1. Add WebFinger parsing and issuer/client/scope policy in `RaiunCore`, with fixtures for missing, malformed, conflicting and cross-origin metadata.
-2. Add AppAuth orchestration in the iOS host, retaining account-scoped issuer and server origin. Never let a token for one issuer or server authorize another.
+1. Retain WebFinger discovery tests for missing, malformed, conflicting and cross-origin metadata. Run the new exact-byte issuer regressions.
+2. Validate AppAuth orchestration in the iOS host. Implement account-bound Keychain storage and refresh before enabling saved browser sign-in. Refresh must preserve issuer, client, endpoint and server binding, save rotated tokens, and refuse late results after account removal. Never let a token for one issuer or server authorize another.
 3. Register `app.raiun.ios:/oauth` in a controlled OpenCloud identity provider. Record which deployment-level client configuration is used and verify the official OpenCloud client remains unaffected.
 4. Exercise browser return, Keychain lifecycle, cancellation, account switching, logout and TLS behavior on a test device and controlled deployment. Simulator fixtures alone do not prove IdP registration or live login.
 

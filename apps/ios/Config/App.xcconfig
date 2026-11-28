@@ -2,6 +2,8 @@
 // Provisional identity. Distribution requires owner-approved signing setup.
 PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios
 PRODUCT_NAME = Raiun
+// Merge callback registration with the existing generated SwiftUI launch keys.
+INFOPLIST_FILE = Config/Info.plist
 INFOPLIST_KEY_CFBundleDisplayName = Raiun
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.productivity
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
