@@ -19,7 +19,24 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
-  private func auditReference(mode: String) throws {
+  func testListSemanticTextAccessibility() throws {
+    try auditReference(mode: "list")
+  }
+
+  @MainActor
+  func testFileRowButtonAccessibility() throws {
+    try auditReference(mode: "rows", anchors: ["Synthetic folder", "Folder"])
+  }
+
+  @MainActor
+  func testSearchAndToolbarAccessibility() throws {
+    try auditReference(mode: "search")
+  }
+
+  @MainActor
+  private func auditReference(
+    mode: String, anchors: [String] = ["accessibility.probe.body", "accessibility.probe.caption"]
+  ) throws {
     continueAfterFailure = true
     let app = XCUIApplication()
     app.launchArguments = [
@@ -27,14 +44,14 @@ final class AccessibilityProbeTests: XCTestCase {
     ]
     app.launch()
     defer { app.terminate() }
-    guard app.staticTexts["accessibility.probe.body"].waitForExistence(timeout: 10),
-      app.staticTexts["accessibility.probe.caption"].exists
+    guard app.staticTexts[anchors[0]].waitForExistence(timeout: 10),
+      app.staticTexts[anchors[1]].exists
     else {
       XCTFail("The synthetic accessibility reference screen did not open.")
       return
     }
-    capture(app, mode: mode, stage: "before")
-    defer { capture(app, mode: mode, stage: "after") }
+    capture(app, mode: mode, stage: "before", anchors: anchors)
+    defer { capture(app, mode: mode, stage: "after", anchors: anchors) }
 
     try app.performAccessibilityAudit(for: .all) { issue in
       let element = issue.element
@@ -48,19 +65,19 @@ final class AccessibilityProbeTests: XCTestCase {
         Element frame: \(String(describing: element?.frame))
         """
       self.attach(details, name: "probe-\(mode)-audit-issue-synthetic")
-      self.capture(app, mode: mode, stage: "issue")
+      self.capture(app, mode: mode, stage: "issue", anchors: anchors)
       return false
     }
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, mode: String, stage: String) {
+  private func capture(_ app: XCUIApplication, mode: String, stage: String, anchors: [String]) {
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "probe-\(mode)-\(stage)-synthetic"
     screenshot.lifetime = .keepAlways
     add(screenshot)
     attach(app.debugDescription, name: "probe-\(mode)-\(stage)-hierarchy-synthetic")
-    for identifier in ["accessibility.probe.body", "accessibility.probe.caption"] {
+    for identifier in anchors {
       let element = app.staticTexts[identifier]
       attach(
         "identifier=\(identifier) frame=\(element.frame)",

@@ -44,10 +44,10 @@ This is a foreground flow only. It does not implement uploads, background transf
 
 - **Type:** Test-only diagnostic screens.
 - **Location:** `App/AccessibilityProbeView.swift`, `App/RaiunApp.swift`, `UITests/AccessibilityProbeTests.swift`.
-- **Control:** The screens, argument parsing and metrics collection exist only under `#if DEBUG`. Both `--ui-testing` and `--ui-accessibility-probe plain|navigation|tabs` are required. Release opens the normal app.
-- **Purpose:** Compare the same semantic body and caption text without navigation, with `NavigationStack`, and with `TabView` plus navigation. Each reference has a separate strict `.all` audit. Existing product audits are unchanged.
+- **Control:** The screens, argument parsing and metrics collection exist only under `#if DEBUG`. Both `--ui-testing` and `--ui-accessibility-probe plain|navigation|tabs|list|rows|search` are required. Release opens the normal app.
+- **Purpose:** Compare the same semantic body and caption text without navigation, with `NavigationStack`, and with `TabView` plus navigation. Additional constituents isolate a semantic List, actual file-row buttons/context menus, and the search field/toolbar. Each reference has a separate strict `.all` audit. Existing product audits are unchanged.
 - **Data:** No account restoration, Keychain access or network requests occur on the reference route. At most 32 synthetic category/font records are written to each `Library/Caches/AccessibilityProbes/<mode>.json` file, with a 64-KiB file limit. The app also writes these records to its diagnostic log. Records contain no user text or credentials. They do not change the audited accessibility tree. Cache files can be removed with the disposable test app.
-- **Verification:** Source and static checks only. Native compilation, reference-audit results and Release exclusion checks remain pending.
+- **Verification:** At `c3eb012`, plain/navigation references passed on all three runners; tabs passed on both phones and failed Dynamic Type checks on iPad. The three new constituent modes and updated Debug-companion/Release binary inspection await native CI.
 - **Status:** Open. These references diagnose an unresolved audit failure; they do not establish product accessibility acceptance.
 
 ## DEV-LIMIT(IOS-006): Debug upload URLProtocol adapter
@@ -57,9 +57,27 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Control:** The initializer, stored protocol classes and session injection exist only under `#if DEBUG`. Release uses the normal Foundation transport.
 - **Purpose:** Test native upload response callbacks, redirect refusal, response limits and cancellation with isolated synthetic `URLProtocol` fixtures. A default Foundation upload control must follow the same redirect fixture.
 - **Scope:** These tests do not verify delivery of the file body, live server conditions or server-side atomicity. The production HTTPS and conditional-request policies are unchanged.
-- **Verification:** Static checks only. Native compilation, test execution and Release exclusion checks remain pending.
+- **Verification:** All six Foundation upload adapter tests passed in the 91-case core suite on all three runners at `c3eb012`. Release compilation passed; broader test-seam exclusion inspection remains pending.
 - **Status:** Open until native validation confirms the test boundary.
+
+## DEV-LIMIT(IOS-007): Debug picker-copy container injection
+
+- **Type:** Test-only filesystem boundary injection.
+- **Location:** `App/UploadPickerCopies.swift`, `AppTests/UploadPickerCopyTests.swift`.
+- **Control:** `init(testContainer:)` exists only under `#if DEBUG`. Production uses the canonical app container and its private temporary directory.
+- **Purpose:** Test exact private-copy receipts, protection, relaunch cleanup and refusal of changed files, links and paths outside the accepted roots using isolated synthetic files. These tests do not exercise a provider or document-picker delivery.
+- **Verification:** Static checks only. Native execution and Release exclusion inspection remain pending.
+- **Status:** Open until native validation confirms the boundary.
+
+## DEV-LIMIT(IOS-008): Debug native picker cancellation journey
+
+- **Type:** Test-only UI entry permission.
+- **Location:** `App/UploadItemView.swift`, `App/BrowserView.swift`, `UITests/RaiunUITests.swift`.
+- **Control:** Both `--ui-testing` and `--ui-upload-picker-test` are required; their paired argument parser exists only under `#if DEBUG`. Release has no argument override. Ordinary synthetic fixture launches keep Add disabled.
+- **Purpose:** Allow the synthetic Files destination to open the upload confirmation and real system document picker, cancel it, and reopen it. New-folder submission and Upload remain disabled in fixture mode. No file is selected or injected, and the test makes no explicit picker screenshots or hierarchy attachments. Existing strict accessibility audits remain unchanged.
+- **Verification:** Static checks only. Native presentation/cancellation and Release exclusion inspection remain pending. This journey does not establish provider-copy delivery or successful upload acceptance.
+- **Status:** Open until native validation confirms the boundary.
 
 ## Incomplete features
 
-Live OIDC acceptance, upload picker/queue integration, copy/move UI, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. The standalone foreground upload primitive is implemented in source; native validation is pending. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.
+Live OIDC acceptance, native/physical upload picker acceptance, copy/move UI, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. The foreground upload primitive passed core tests; picker/queue integration and its recovery tests are implemented in source and await native validation. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.

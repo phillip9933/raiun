@@ -1,13 +1,14 @@
 #if DEBUG
   import Combine
   import Foundation
+  import RaiunCore
   import SwiftUI
   import UIKit
 
   // DEV-LIMIT(IOS-005): Opt-in synthetic references; absent from Release.
   struct AccessibilityProbeView: View {
     enum Mode: String {
-      case plain, navigation, tabs
+      case plain, navigation, tabs, list, rows, search
 
       static var requested: Mode? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -22,6 +23,8 @@
     let mode: Mode
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var trace: AccessibilityProbeTrace
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
 
     init(mode: Mode) {
       self.mode = mode
@@ -62,6 +65,88 @@
             .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
           Text("Settings reference").font(.body)
             .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+      case .list:
+        NavigationStack {
+          List {
+            Text("Accessibility reference body")
+              .font(.body).accessibilityIdentifier("accessibility.probe.body")
+            Text("Accessibility reference caption")
+              .font(.caption).accessibilityIdentifier("accessibility.probe.caption")
+          }
+          .listStyle(.plain)
+          .navigationTitle("Reference")
+        }
+      case .rows:
+        NavigationStack {
+          List {
+            Button {} label: { FileRow(item: referenceFolder) }
+              .contextMenu {
+                Button("Details", systemImage: "info.circle") {}
+                Button("Rename", systemImage: "pencil") {}
+              }
+          }
+          .listStyle(.plain)
+          .navigationTitle("Reference")
+        }
+      case .search:
+        NavigationStack { searchContent.navigationTitle("Reference") }
+      }
+    }
+
+    private var referenceFolder: CloudItem {
+      CloudItem(
+        id: "reference-folder", name: "Synthetic folder",
+        url: URL(string: "https://cloud.example.invalid/dav/spaces/reference/folder")!,
+        isFolder: true, size: nil, modifiedAt: nil, etag: nil)
+    }
+
+    /// Keep the search/control boundary separate from List and compound file rows.
+    private var searchContent: some View {
+      VStack(spacing: 0) {
+        Text("Search this folder")
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .accessibilityIdentifier("accessibility.probe.caption")
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal).padding(.bottom, 4)
+        HStack {
+          Image(systemName: "magnifyingglass")
+            .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
+          TextField(
+            "Search this folder", text: $search,
+            prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
+          )
+          .font(.body).focused($searchFocused).submitLabel(.search)
+          .onSubmit { searchFocused = false }
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          if !search.isEmpty {
+            Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+              .accessibilityLabel("Clear search")
+          }
+        }
+        .padding(12).frame(minHeight: 48)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
+        .padding(.horizontal).padding(.bottom, 8)
+        Text("Accessibility reference body")
+          .font(.body).accessibilityIdentifier("accessibility.probe.body")
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
+      }
+      .toolbar {
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { searchFocused = false }.accessibilityLabel("Dismiss search keyboard")
+        }
+        ToolbarItem(placement: .topBarLeading) {
+          Button {} label: { Label("Back", systemImage: "chevron.left") }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button {} label: { Label("Grid view", systemImage: "square.grid.2x2") }
+          Menu {
+            Button("New folder", systemImage: "folder.badge.plus") {}
+              .disabled(true)
+          } label: { Label("Add", systemImage: "plus") }
+          .disabled(true)
         }
       }
     }

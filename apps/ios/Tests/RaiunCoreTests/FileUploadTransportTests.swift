@@ -45,8 +45,9 @@
       fixture.started()
       switch fixture.reply {
       case .body(let status, let headers, let chunks, let finish):
-        guard let response = HTTPURLResponse(
-          url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
         else {
           client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
           return
@@ -55,9 +56,10 @@
         for chunk in chunks { client?.urlProtocol(self, didLoad: chunk) }
         if finish { client?.urlProtocolDidFinishLoading(self) }
       case .redirect(let destination):
-        guard let response = HTTPURLResponse(
-          url: url, statusCode: 302, httpVersion: "HTTP/1.1",
-          headerFields: ["Location": destination.absoluteString, "Content-Length": "0"])
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+            headerFields: ["Location": destination.absoluteString, "Content-Length": "0"])
         else {
           client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
           return
@@ -87,9 +89,11 @@
   final class FileUploadTransportTests: XCTestCase {
     func testNativeUploadAdapterReturnsCompletedBoundedResponse() async throws {
       let url = fixtureURL()
-      install(url, reply: .body(
-        status: 201, headers: ["Content-Length": "4"],
-        chunks: [Data("ab".utf8), Data("cd".utf8)], finish: true))
+      install(
+        url,
+        reply: .body(
+          status: 201, headers: ["Content-Length": "4"],
+          chunks: [Data("ab".utf8), Data("cd".utf8)], finish: true))
       let source = try preparedSource()
       let response = try await adapter().upload(
         request(url), from: source, maximumResponseBytes: 8)
@@ -108,8 +112,10 @@
       let url = fixtureURL()
       // No body is delivered: this must fail the declared-length check, rather
       // than relying on the chunk counter to detect overflow later.
-      install(url, reply: .body(
-        status: 201, headers: ["Content-Length": "9"], chunks: [], finish: true))
+      install(
+        url,
+        reply: .body(
+          status: 201, headers: ["Content-Length": "9"], chunks: [], finish: true))
       do {
         _ = try await adapter().upload(
           request(url), from: preparedSource(), maximumResponseBytes: 8)
@@ -119,9 +125,11 @@
 
     func testNativeUploadAdapterRejectsUnknownLengthChunkedResponseOverflow() async throws {
       let url = fixtureURL()
-      install(url, reply: .body(
-        status: 201, headers: [:],
-        chunks: [Data(repeating: 65, count: 3), Data(repeating: 66, count: 6)], finish: true))
+      install(
+        url,
+        reply: .body(
+          status: 201, headers: [:],
+          chunks: [Data(repeating: 65, count: 3), Data(repeating: 66, count: 6)], finish: true))
       do {
         _ = try await adapter().upload(
           request(url), from: preparedSource(), maximumResponseBytes: 8)
@@ -172,8 +180,10 @@
       let source = fixtureURL()
       let destination = fixtureURL(host: "other.example.test")
       install(source, reply: .redirect(destination))
-      install(destination, reply: .body(
-        status: 201, headers: ["Content-Length": "2"], chunks: [Data("ok".utf8)], finish: true))
+      install(
+        destination,
+        reply: .body(
+          status: 201, headers: ["Content-Length": "2"], chunks: [Data("ok".utf8)], finish: true))
       let configuration = URLSessionConfiguration.ephemeral
       configuration.protocolClasses = [UploadAdapterURLProtocol.self]
       configuration.httpCookieStorage = nil
@@ -184,7 +194,8 @@
       let session = URLSession(configuration: configuration)
       defer { session.invalidateAndCancel() }
 
-      let (body, response) = try await session.upload(for: request(source), fromFile: preparedSource())
+      let (body, response) = try await session.upload(
+        for: request(source), fromFile: preparedSource())
       XCTAssertEqual(response.url, destination)
       XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 201)
       XCTAssertEqual(body, Data("ok".utf8))
@@ -198,7 +209,8 @@
     private func request(_ url: URL) -> URLRequest {
       var request = URLRequest(url: url)
       request.httpMethod = "PUT"
-      request.setValue(String(Data("synthetic file".utf8).count), forHTTPHeaderField: "Content-Length")
+      request.setValue(
+        String(Data("synthetic file".utf8).count), forHTTPHeaderField: "Content-Length")
       request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
       request.setValue("Bearer synthetic-token", forHTTPHeaderField: "Authorization")
       request.setValue("\"synthetic-version\"", forHTTPHeaderField: "If-Match")
@@ -214,7 +226,8 @@
     }
 
     private func preparedSource() throws -> URL {
-      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString)
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let source = directory.appendingPathComponent("private-prepared-file")
       try Data("synthetic file".utf8).write(to: source)

@@ -14,7 +14,8 @@ final class UploadStagingTests: XCTestCase {
   private let account = "11111111-1111-4111-8111-111111111111"
   private let otherAccount = "22222222-2222-4222-8222-222222222222"
 
-  func testImportsBoundedChunksIntoOpaqueProtectedAccountFileWithoutChangingOriginal() async throws {
+  func testImportsBoundedChunksIntoOpaqueProtectedAccountFileWithoutChangingOriginal() async throws
+  {
     let parent = try workspace()
     let original = parent.appendingPathComponent("private-source-name.txt")
     let content = Data(repeating: 0x61, count: 150_000)
@@ -39,11 +40,17 @@ final class UploadStagingTests: XCTestCase {
     XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     XCTAssertEqual((attributes[.referenceCount] as? NSNumber)?.intValue, 1)
     #if os(iOS)
-      XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+      // FileManager returns an NSString, rather than the Swift protection wrapper.
+      let value = try XCTUnwrap(attributes[.protectionKey], "Missing file protection attribute")
+      let protection = try XCTUnwrap(
+        value as? String, "Expected NSString protection, got \(type(of: value))")
+      XCTAssertEqual(protection, FileProtectionType.complete.rawValue)
     #endif
     let root = imported.url.deletingLastPathComponent().deletingLastPathComponent()
-    XCTAssertEqual(try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-    XCTAssertEqual(try entries(in: imported.url.deletingLastPathComponent()), [imported.url.lastPathComponent])
+    XCTAssertEqual(
+      try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    XCTAssertEqual(
+      try entries(in: imported.url.deletingLastPathComponent()), [imported.url.lastPathComponent])
   }
 
   func testEmptyFileAndRepeatedImportsUseIndependentOpaqueFiles() async throws {
@@ -140,8 +147,9 @@ final class UploadStagingTests: XCTestCase {
         from: source, accountID: account, maximumBytes: 100_000,
         progress: { copied, _ in
           if copied == 65_536 {
-            do { try Data("new".utf8).write(to: source, options: .atomic) }
-            catch { XCTFail("Could not replace the synthetic source") }
+            do { try Data("new".utf8).write(to: source, options: .atomic) } catch {
+              XCTFail("Could not replace the synthetic source")
+            }
           }
         })
       XCTFail("Changed source admitted")
@@ -185,7 +193,8 @@ final class UploadStagingTests: XCTestCase {
     _ = try staging.cleanupOrphans(accountID: account)
     let directory = root.appendingPathComponent(account)
     for _ in 0..<128 {
-      try Data().write(to: directory.appendingPathComponent(UUID().uuidString.lowercased() + ".upload"))
+      try Data().write(
+        to: directory.appendingPathComponent(UUID().uuidString.lowercased() + ".upload"))
     }
     try FileManager.default.createSymbolicLink(
       at: directory.appendingPathComponent(UUID().uuidString.lowercased() + ".upload"),
@@ -210,7 +219,8 @@ final class UploadStagingTests: XCTestCase {
       try FileManager.default.createDirectory(at: entry, withIntermediateDirectories: false)
       try Data("preserve".utf8).write(to: entry.appendingPathComponent("child"))
       XCTAssertThrowsError(try staging.cleanupOrphans(accountID: account))
-      XCTAssertEqual(try Data(contentsOf: entry.appendingPathComponent("child")), Data("preserve".utf8))
+      XCTAssertEqual(
+        try Data(contentsOf: entry.appendingPathComponent("child")), Data("preserve".utf8))
     }
   }
 

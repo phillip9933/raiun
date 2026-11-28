@@ -2,7 +2,7 @@
 
 Raiun for iOS is an independent native OpenCloud client in early development. It is not an official OpenCloud product. There is no public iOS release or TestFlight route yet.
 
-The current source has a SwiftUI app-password sign-in and browsing flow, Keychain-backed account credentials, OpenCloud Space discovery and WebDAV browsing. It also includes foreground file download, an account-scoped Offline catalog, QuickLook for saved files, per-account transfer history with progress and cancellation, and journaled account removal. At source `7edf9e2`, GitHub run `46149370538` compiled Debug/test and unsigned Release Simulator apps on phone and tablet. All three native recovery tests passed per device. Core tests passed 52 of 54 cases per job; two transport fixtures failed. UI tests passed two of four cases on phone and one of four on tablet. Browser and settings captures were reviewed; accessibility failures remain open. Later source revisions require a new CI run. No live-server or physical-device acceptance is claimed. Browser sign-in and saved OAuth sessions are connected in the current source, with native integration tests pending. Uploads, background transfers, encrypted vaults, sharing, backup and Files integration remain incomplete. See [feature parity](docs/PARITY.md), [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md).
+The current source has native browser/app-password sign-in, saved accounts, Space discovery, WebDAV browsing, rename, foreground downloads, an Offline catalog with QuickLook, transfer history/cancellation and journaled account removal. Protected picker-copy uploads are now connected in source and awaiting native integration tests. At `c3eb012`, GitHub run `46199532507` compiled Debug/test and unsigned Release Simulator apps on iOS 18.5 phone/tablet and iOS 26.5 phone; all 91 core tests passed per runner. Hosted tests passed 17/18; a protection test used the wrong Foundation return-value cast. UI, formatting and Debug bundle-inspection failures also remain recorded. Corrections and additional tests are in development. No live-server or physical-device acceptance is claimed. Background transfers, encrypted vaults, sharing, backup and Files integration remain incomplete. See [feature parity](docs/PARITY.md), [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md) for precise status.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ These are repository configuration requirements, not evidence that the current s
 
 ## Open and run
 
-Open `Raiun.xcodeproj` in Xcode, select the `Raiun` scheme and an iOS 18 or later Simulator, then select **Run**. The app currently uses server username and app-password sign-in. Use a development server and synthetic data. Do not enter personal production credentials during development checks.
+Open `Raiun.xcodeproj` in Xcode, select the `Raiun` scheme and an iOS 18 or later Simulator, then select **Run**. The app supports browser authorization and server username/app-password sign-in. Use a development server and synthetic data. Do not enter personal production credentials during development checks.
 
 ## Test and check
 
@@ -30,11 +30,11 @@ From the repository root, the native workflow runs this command on disposable Gi
 python3 apps/ios/scripts/ci.py
 ```
 
-The workflow sets `IOS_CI_ARTIFACTS`, `IOS_DEVICE_FAMILY`, `IOS_SIMULATOR_RUNTIME` and `IOS_SIMULATOR_MODEL`. Each lane runs package tests, native app and UI tests, an unsigned Release Simulator compile, and strict Swift formatting checks. The large-text test runs separately at the system accessibility text size. No test is omitted from the complete lane.
+The workflow sets `IOS_CI_ARTIFACTS`, `IOS_DEVICE_FAMILY`, `IOS_SIMULATOR_RUNTIME` and `IOS_SIMULATOR_MODEL`. Each lane runs package tests, native app and UI tests, unsigned Release Simulator and device-SDK compilation, and strict Swift formatting checks. The large-text test runs separately at the system accessibility text size. No test is omitted from the complete lane.
 
 The script resolves AppAuth 3.0.0 from the committed `Package.resolved` file. It refuses a changed lockfile or a checkout at a different revision. It inspects the compiled Debug and Release apps for the app and AppAuth privacy manifests, AppAuth license, and third-party notices. These checks do not establish App Store acceptance. Each lane exports captures, logs and metadata under a distinct Xcode/runtime/device artifact name.
 
-The current lane uses `macos-26`, `/Applications/Xcode_26.6.app` and iOS 26.5. These versions are listed in the official [macOS 26 runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md). Runner images can change; CI records the actual image and tool versions and fails if a required tool or runtime is absent. The new lane is configured but has not yet run. Earlier results do not validate these changes or establish a visual review pass.
+The current lane uses `macos-26`, `/Applications/Xcode_26.6.app` and iOS 26.5. These versions are listed in the official [macOS 26 runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md). Runner images can change; CI records the actual image and tool versions and fails if a required tool or runtime is absent. This lane has run; exact-source results are recorded in the parity document. Earlier results do not validate these changes or establish a visual review pass.
 
 ## Source map
 

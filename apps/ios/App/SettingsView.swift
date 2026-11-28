@@ -7,12 +7,12 @@ struct SettingsView: View {
   @State private var pendingRemoval: SavedAccount?
   var body: some View {
     Form {
-      Section("Accounts") {
+      Section {
         ForEach(store.accounts) { account in
           HStack {
             VStack(alignment: .leading) {
               Text(account.displayName)
-              Text(account.server.host ?? "").font(.caption).foregroundStyle(.secondary)
+              Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
             }
             Spacer()
             Button(role: .destructive) {
@@ -24,20 +24,28 @@ struct SettingsView: View {
           }
         }
         Button("Add account", systemImage: "person.badge.plus") { addAccount = true }
+      } header: {
+        Text("Accounts").foregroundStyle(RaiunTheme.mutedText)
       }
-      Section("Appearance") {
+      Section {
         Picker("Theme", selection: $appearance) {
           Text("System").tag("system")
           Text("Light").tag("light")
           Text("Dark").tag("dark")
         }.accessibilityIdentifier("settings.appearance")
+      } header: {
+        Text("Appearance").foregroundStyle(RaiunTheme.mutedText)
       }
-      Section("About") {
-        LabeledContent("App", value: "Raiun for iOS")
-        Text("An independent OpenCloud client.").foregroundStyle(.secondary)
+      Section {
+        LabeledContent("App") {
+          Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText)
+        }
+        Text("An independent OpenCloud client.").foregroundStyle(RaiunTheme.mutedText)
         Link(
           "Source and support", destination: URL(string: "https://github.com/phillip9933/raiun")!)
-        Text("Licensed under AGPL-3.0-only.").font(.caption).foregroundStyle(.secondary)
+        Text("Licensed under AGPL-3.0-only.").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      } header: {
+        Text("About").foregroundStyle(RaiunTheme.mutedText)
       }
     }
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")

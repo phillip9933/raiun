@@ -64,9 +64,11 @@ public struct UploadStaging: Sendable {
     guard destinationFD >= 0 else { throw UploadStagingError.localStorage }
     var published = false
     do {
-      try Self.protect(account.url.appendingPathComponent(partial), descriptor: destinationFD, mode: 0o600)
+      try Self.protect(
+        account.url.appendingPathComponent(partial), descriptor: destinationFD, mode: 0o600)
       try await Self.copy(
-        source: sourceFD, destination: destinationFD, expectedLength: original.length, progress: progress)
+        source: sourceFD, destination: destinationFD, expectedLength: original.length,
+        progress: progress)
       guard try SourceFingerprint(descriptor: sourceFD, path: input) == original else {
         throw UploadStagingError.sourceChanged
       }
@@ -83,7 +85,8 @@ public struct UploadStaging: Sendable {
       try Self.unlink(partial, in: account.descriptor)
       guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.localStorage }
       try Task.checkCancellation()
-      return StagedUploadFile(id: id, accountID: account.id, length: original.length,
+      return StagedUploadFile(
+        id: id, accountID: account.id, length: original.length,
         url: account.url.appendingPathComponent(final))
     } catch {
       var failed = false
@@ -102,14 +105,18 @@ public struct UploadStaging: Sendable {
     let account = try openAccount(file.accountID)
     defer { Darwin.close(account.descriptor) }
     let name = file.id.uuidString.lowercased() + ".upload"
-    guard file.url == account.url.appendingPathComponent(name) else { throw UploadStagingError.invalidPath }
+    guard file.url == account.url.appendingPathComponent(name) else {
+      throw UploadStagingError.invalidPath
+    }
     try Self.unlink(name, in: account.descriptor)
     guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.localStorage }
   }
 
   /// Startup: retain only IDs admitted by the caller's journal. Account removal: retain none.
   /// Each call unlinks at most 128 owned leaves and never follows symlinks or descends directories.
-  public func cleanupOrphans(accountID: String, retaining: Set<UUID> = []) throws -> UploadStagingCleanup {
+  public func cleanupOrphans(accountID: String, retaining: Set<UUID> = []) throws
+    -> UploadStagingCleanup
+  {
     let account = try openAccount(accountID)
     defer { Darwin.close(account.descriptor) }
     let duplicate = Darwin.dup(account.descriptor)
@@ -130,7 +137,9 @@ public struct UploadStaging: Sendable {
       }
       let capacity = MemoryLayout.size(ofValue: entry.pointee.d_name)
       let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) { String(validatingCString: $0) }
+        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) {
+          String(validatingCString: $0)
+        }
       }
       guard let name else { throw UploadStagingError.invalidPath }
       if name == "." || name == ".." { continue }
@@ -144,23 +153,28 @@ public struct UploadStaging: Sendable {
         try Self.unlink(name, in: account.descriptor)
         removed += 1
         if removed == Self.cleanupBatch {
-          guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.cleanupFailed }
+          guard Darwin.fsync(account.descriptor) == 0 else {
+            throw UploadStagingError.cleanupFailed
+          }
           return UploadStagingCleanup(removed: removed, more: true)
         }
       }
     }
   }
 
-  private func openAccount(_ accountID: String) throws -> (id: String, url: URL, descriptor: Int32) {
+  private func openAccount(_ accountID: String) throws -> (id: String, url: URL, descriptor: Int32)
+  {
     guard let uuid = UUID(uuidString: accountID) else { throw UploadStagingError.invalidPath }
     let id = uuid.uuidString.lowercased()
-    let parentFD = Darwin.open(root.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let parentFD = Darwin.open(
+      root.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard parentFD >= 0 else { throw UploadStagingError.invalidPath }
     defer { Darwin.close(parentFD) }
     if Darwin.mkdirat(parentFD, root.lastPathComponent, mode_t(0o700)) != 0, errno != EEXIST {
       throw UploadStagingError.localStorage
     }
-    let rootFD = Darwin.openat(parentFD, root.lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    let rootFD = Darwin.openat(
+      parentFD, root.lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard rootFD >= 0 else { throw UploadStagingError.invalidPath }
     defer { Darwin.close(rootFD) }
     try Self.protect(root, descriptor: rootFD, mode: 0o700)
@@ -171,14 +185,19 @@ public struct UploadStaging: Sendable {
     // The root's own name belongs to its parent. Sync even an existing root so
     // retrying an interrupted first import also completes that directory entry.
     guard Darwin.fsync(parentFD) == 0 else { throw UploadStagingError.localStorage }
-    if Darwin.mkdirat(rootFD, id, mode_t(0o700)) != 0, errno != EEXIST { throw UploadStagingError.localStorage }
+    if Darwin.mkdirat(rootFD, id, mode_t(0o700)) != 0, errno != EEXIST {
+      throw UploadStagingError.localStorage
+    }
     let accountFD = Darwin.openat(rootFD, id, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard accountFD >= 0 else { throw UploadStagingError.invalidPath }
     let url = root.appendingPathComponent(id, isDirectory: true)
     do {
       try Self.protect(url, descriptor: accountFD, mode: 0o700)
       guard Darwin.fsync(rootFD) == 0 else { throw UploadStagingError.localStorage }
-    } catch { Darwin.close(accountFD); throw error }
+    } catch {
+      Darwin.close(accountFD)
+      throw error
+    }
     return (id, url, accountFD)
   }
 
@@ -186,7 +205,8 @@ public struct UploadStaging: Sendable {
     guard Darwin.fchmod(descriptor, mode) == 0 else { throw UploadStagingError.localStorage }
     #if os(iOS)
       do {
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes(
+          [.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
       } catch { throw UploadStagingError.localStorage }
     #endif
   }
@@ -223,7 +243,8 @@ public struct UploadStaging: Sendable {
   }
 
   private static func validateLocalURL(_ url: URL) throws {
-    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil, url.password == nil,
+    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil,
+      url.password == nil,
       url.host == nil || url.host == "" || url.host == "localhost", !url.path.utf8.contains(0)
     else { throw UploadStagingError.invalidPath }
   }
@@ -234,7 +255,9 @@ public struct UploadStaging: Sendable {
       identifier = String(name.dropFirst().dropLast(8))
     } else if name.hasSuffix(".upload") {
       identifier = String(name.dropLast(7))
-    } else { return false }
+    } else {
+      return false
+    }
     guard let id = UUID(uuidString: identifier) else { return false }
     return identifier == id.uuidString.lowercased()
   }

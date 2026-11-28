@@ -70,40 +70,77 @@ struct TransfersView: View {
       if entries.isEmpty {
         ContentUnavailableView(
           "No transfers", systemImage: "arrow.up.arrow.down",
-          description: Text("Downloads for this account will appear here."))
+          description: Text("Uploads and downloads for this account will appear here."))
       } else {
         List(entries) { entry in
           VStack(alignment: .leading, spacing: 10) {
             FileRow(item: entry.item)
             HStack {
-              Text(status(entry.status)).font(.subheadline)
+              Text(status(entry)).font(.subheadline)
               Spacer()
-              if entry.status == .downloading {
+              if entry.status.isActive {
                 Button("Cancel", role: .cancel) { library.cancel(entry.id) }
-                  .accessibilityLabel("Cancel download of \(entry.item.name)")
+                  .accessibilityLabel("Cancel \(entry.transferDirection == .upload ? "upload" : "download") of \(entry.item.name)")
               }
             }
             if entry.status == .downloading {
-              ProgressView(
-                value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1))
-              )
-              .accessibilityLabel("Download progress")
+              ProgressView(value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1)))
+                .accessibilityLabel("Download progress")
+            } else if entry.status == .preparing {
+              if let total = entry.totalBytes {
+                ProgressView(value: Double(entry.received), total: Double(max(total, 1)))
+                  .accessibilityLabel("Upload preparation progress")
+              } else { ProgressView().accessibilityLabel("Preparing upload") }
+            } else if entry.status == .uploading {
+              ProgressView().accessibilityLabel("Upload in progress")
             }
-            Text(ByteCountFormatter.string(fromByteCount: entry.received, countStyle: .file))
+            Text(byteSummary(entry))
               .font(.caption).foregroundStyle(.secondary)
           }.padding(.vertical, 4)
         }.listStyle(.plain)
       }
-    }.navigationTitle("Transfers").accessibilityIdentifier("screen.transfers")
+    }
+    .safeAreaInset(edge: .bottom) {
+      if let accountID = store.selectedAccount?.id, library.pendingLocalRecoveryAccounts.contains(accountID) {
+        Button("Retry local cleanup") {
+          library.retryLocalCleanup(accountID: accountID) {
+            try UploadPickerCopies.shared.retryFailed(accountID: accountID)
+          }
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("transfers.retry-local-cleanup")
+        .padding()
+      }
+    }
+    .navigationTitle("Transfers").accessibilityIdentifier("screen.transfers")
   }
 
-  private func status(_ value: TransferEntry.Status) -> String {
-    switch value {
-    case .downloading: "Downloading"
-    case .completed: "Download complete"
-    case .failed: "Download failed — refresh the file and try again"
-    case .cancelled: "Cancelled"
-    case .interrupted: "Interrupted — refresh the file and try again"
+  private func byteSummary(_ entry: TransferEntry) -> String {
+    let bytes = ByteCountFormatter.string(fromByteCount: entry.received, countStyle: .file)
+    guard entry.transferDirection == .upload else { return bytes }
+    return entry.status == .completed ? "\(bytes) uploaded" : "\(bytes) prepared"
+  }
+
+  private func status(_ entry: TransferEntry) -> String {
+    if entry.transferDirection == .upload {
+      switch entry.status {
+      case .preparing: return "Preparing upload"
+      case .uploading: return "Uploading"
+      case .completed: return "Upload complete"
+      case .failed: return "Upload failed — check the destination before trying again"
+      case .cancelled: return "Upload cancelled — check the destination before trying again"
+      case .interrupted: return "Upload interrupted — check the destination before trying again"
+      case .downloading: return "Preparing upload"
+      }
+    }
+    switch entry.status {
+    case .preparing: return "Preparing"
+    case .uploading: return "Uploading"
+    case .downloading: return "Downloading"
+    case .completed: return "Download complete"
+    case .failed: return "Download failed — refresh the file and try again"
+    case .cancelled: return "Cancelled"
+    case .interrupted: return "Interrupted — refresh the file and try again"
     }
   }
 }

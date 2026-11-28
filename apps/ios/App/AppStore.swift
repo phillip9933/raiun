@@ -20,6 +20,7 @@ final class AppStore: ObservableObject {
   private let storage = AccountStorage()
   private var generation = UUID()
   private var didRestore = false
+  private var pickerStartupCleanupCompleted = false
   private var requestCancellations: [UUID: @Sendable () -> Void] = [:]
   private var oauthSessions: [String: OAuthSession] = [:]
   let oauthCoordinator = OAuthCoordinator()
@@ -49,6 +50,10 @@ final class AppStore: ObservableObject {
       }
     #endif
     do {
+      if !pickerStartupCleanupCompleted {
+        try UploadPickerCopies.shared.cleanupAll()
+        pickerStartupCleanupCompleted = true
+      }
       accounts = try storage.read()
       try library.restore(accounts: accounts)
       if let first = accounts.first { await selectAccount(first) }

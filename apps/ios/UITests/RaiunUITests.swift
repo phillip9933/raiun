@@ -74,6 +74,47 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test"]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    app.buttons["Add"].tap()
+    let upload = app.buttons["Upload file"]
+    XCTAssertTrue(upload.waitForExistence(timeout: 5))
+    upload.tap()
+    let choose = app.buttons["upload.choose"]
+    XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    XCTAssertTrue(choose.isEnabled)
+    XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
+
+    for _ in 0..<2 {
+      choose.tap()
+      // Use the actual system picker, without selecting, injecting or capturing files.
+      // Exclude the confirmation's Cancel control so this cannot cancel the form.
+      let cancel = app.buttons.matching(NSPredicate(
+        format: "label == %@ AND identifier != %@", "Cancel", "upload.cancel")).firstMatch
+      let presented = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND hittable == true"), object: cancel)
+      XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 10), .completed)
+      XCTAssertFalse(choose.isHittable)
+      cancel.tap()
+      let returned = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+        object: choose)
+      XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+      XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
+    }
+
+    app.buttons["upload.cancel"].tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: choose)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+  }
+
+  @MainActor
   func testFileAccessibility() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")

@@ -58,12 +58,32 @@ def inspect_bundle(bundle, checkout):
         evidence["notices"].append({"path": relative, "sha256": hashlib.sha256(content).hexdigest()})
     if (bundle / "AppAuth-LICENSE.txt").read_bytes() != (checkout / "LICENSE").read_bytes():
         raise ValueError("Bundled AppAuth license differs from the resolved dependency")
-    executable = (bundle / "Raiun").read_bytes()
-    probe_marker = b"--ui-accessibility-probe"
     debug = bundle.parent.name.startswith("Debug-")
-    if (probe_marker in executable) != debug:
-        raise ValueError("Synthetic accessibility probe boundary differs from build configuration")
-    evidence["synthetic_probe_marker"] = "present in Debug" if debug else "absent from Release"
+    # Xcode 16+ can put Debug app code in a companion dylib and leave a stub
+    # executable. Inspect both, retaining a positive Debug control for each flag.
+    # https://developer.apple.com/documentation/xcode/understanding-build-product-layout-changes
+    binaries = [bundle / "Raiun"]
+    companion = bundle / "Raiun.debug.dylib"
+    if companion.exists():
+        if not debug:
+            raise ValueError("Release app unexpectedly contains a Debug companion library")
+        binaries.append(companion)
+    code = [path.read_bytes() for path in binaries]
+    markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test")
+    for marker in markers:
+        if any(marker in content for content in code) != debug:
+            raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")
+    evidence["synthetic_markers"] = {
+        "binaries": [path.name for path in binaries],
+        "markers": [marker.decode() for marker in markers],
+        "expected": "present in Debug" if debug else "absent from Release",
+    }
+    with (bundle / "Info.plist").open("rb") as info_file:
+        info = plistlib.load(info_file)
+    primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
+    if primary_icon.get("CFBundleIconName") != "AppIcon" or not primary_icon.get("CFBundleIconFiles"):
+        raise ValueError("Compiled app is missing the Raiun AppIcon configuration")
+    evidence["app_icon"] = primary_icon
     return evidence
 
 
@@ -94,7 +114,7 @@ def main():
         "per_test_timeout_seconds": 120,
         "capture_names": "Attachment names identify theme, screen, text size and synthetic/default mode.",
         "capture_origin": "XCTAttachment from XCUIApplication.screenshot(); native iOS Simulator",
-        "signing": "disabled; simulator only",
+        "signing": "disabled; simulator execution and unsigned device compilation only",
         "phases": [],
         "failures": [],
     }
@@ -212,8 +232,8 @@ def main():
             directory = container / "Library/Caches/AccessibilityProbes"
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
-            if names != ["navigation.json", "plain.json", "tabs.json"]:
-                raise ValueError("All three synthetic accessibility traces are required")
+            if names != ["list.json", "navigation.json", "plain.json", "rows.json", "search.json", "tabs.json"]:
+                raise ValueError("All six synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
         products = artifacts / "DerivedData/Build/Products"
@@ -221,6 +241,9 @@ def main():
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",
               "generic/platform=iOS Simulator"])
         inspection("release-bundle", lambda: inspect_bundle(products / "Release-iphonesimulator/Raiun.app", checkout))
+        phase("device-release-compile", common + ["build", "-configuration", "Release", "-destination",
+              "generic/platform=iOS"])
+        inspection("device-release-bundle", lambda: inspect_bundle(products / "Release-iphoneos/Raiun.app", checkout))
         require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
                                                 "content_size", "accessibility-extra-large"])
         require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])

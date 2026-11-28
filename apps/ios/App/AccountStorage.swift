@@ -22,6 +22,7 @@ enum LocalStorageError: Error {
   case credentialUnavailable
 }
 
+@MainActor
 struct AccountStorage {
   private let service = "app.raiun.ios.accounts"
   private let oauthService = "app.raiun.ios.oauth"

@@ -233,7 +233,11 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     configuration.timeoutIntervalForRequest = 30
     configuration.timeoutIntervalForResource = 3_600
     #if DEBUG
-      if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
+      if !testProtocolClasses.isEmpty {
+        configuration.protocolClasses = testProtocolClasses
+        configuration.timeoutIntervalForRequest = 3
+        configuration.timeoutIntervalForResource = 5
+      }
     #endif
     let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     defer { session.invalidateAndCancel() }

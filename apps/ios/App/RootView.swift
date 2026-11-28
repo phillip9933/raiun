@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
+  @ObservedObject private var pickerCopies = UploadPickerCopies.shared
 
   var body: some View {
     Group {
@@ -30,6 +31,17 @@ struct RootView: View {
           NavigationStack { SettingsView() }
             .tabItem { Label("Settings", systemImage: "gearshape") }
         }
+      }
+    }
+    .safeAreaInset(edge: .bottom) {
+      if pickerCopies.failedCount > 0 {
+        Button("Retry temporary file cleanup") {
+          do { try pickerCopies.retryFailed() }
+          catch { library.message = UploadPickerError.cleanup.localizedDescription }
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("app.retry-picker-cleanup")
+        .padding()
       }
     }
     .alert(

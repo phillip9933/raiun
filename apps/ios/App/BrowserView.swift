@@ -8,6 +8,7 @@ struct BrowserView: View {
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
+  @State private var uploadDestination: UploadDestination?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -87,12 +88,19 @@ struct BrowserView: View {
               grid ? "List view" : "Grid view",
               systemImage: grid ? "list.bullet" : "square.grid.2x2")
           }
-          Button {
-            newFolder = true
+          Menu {
+            Button("New folder", systemImage: "folder.badge.plus") { newFolder = true }
+              .disabled(store.isUITest)
+            Button("Upload file", systemImage: "arrow.up.doc") {
+              guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
+              uploadDestination = UploadDestination(
+                account: account, space: space, folder: store.folder)
+            }
           } label: {
-            Label("New folder", systemImage: "folder.badge.plus")
+            Label("Add", systemImage: "plus")
           }
-          .disabled(store.isUITest)
+          .disabled((store.isUITest && !UploadPickerUITestMode.enabled) ||
+            store.loading || store.recoveryRequired)
         }
       }
     }
@@ -108,6 +116,7 @@ struct BrowserView: View {
     .sheet(item: $pendingRename) { target in
       RenameItemView(target: target) { search = "" }
     }
+    .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
       Button("Cancel", role: .cancel) { folderName = "" }

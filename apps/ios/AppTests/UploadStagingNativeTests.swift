@@ -17,7 +17,11 @@ final class UploadStagingNativeTests: XCTestCase {
       from: source, accountID: UUID().uuidString, maximumBytes: Int64(bytes.count))
     XCTAssertEqual(try Data(contentsOf: copy.url), bytes)
     let attributes = try FileManager.default.attributesOfItem(atPath: copy.url.path)
-    XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+    // FileManager returns an NSString, rather than the Swift protection wrapper.
+    let value = try XCTUnwrap(attributes[.protectionKey], "Missing file protection attribute")
+    let protection = try XCTUnwrap(
+      value as? String, "Expected NSString protection, got \(type(of: value))")
+    XCTAssertEqual(protection, FileProtectionType.complete.rawValue)
     XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     try staging.discard(copy)
     XCTAssertFalse(FileManager.default.fileExists(atPath: copy.url.path))
