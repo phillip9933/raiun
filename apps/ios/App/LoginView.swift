@@ -47,14 +47,18 @@ struct LoginView: View {
               TextField("Registered iOS client ID (optional)", text: $clientID)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityLabel("Registered iOS client ID")
-              Text("Usually your server supplies this. Enter a value only if your administrator provided it for Raiun.")
-                .font(.caption).foregroundStyle(.secondary)
+              Text(
+                "Usually your server supplies this. Enter a value only if your administrator provided it for Raiun."
+              )
+              .font(.caption).foregroundStyle(.secondary)
             }
           }
         } footer: {
-          Text(useAppPassword
-            ? "Use an app password issued by your server. It stays in this device’s Keychain."
-            : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain.")
+          Text(
+            useAppPassword
+              ? "Use an app password issued by your server. It stays in this device’s Keychain."
+              : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain."
+          )
         }
         Section {
           Button(action: connect) {
@@ -64,8 +68,11 @@ struct LoginView: View {
               if store.loading { ProgressView() } else { Image(systemName: "arrow.right") }
             }
           }
-          .disabled(store.loading || server.isEmpty || (useAppPassword
-            ? username.isEmpty || password.isEmpty : presenter == nil))
+          .disabled(
+            store.loading || server.isEmpty
+              || (useAppPassword
+                ? username.isEmpty || password.isEmpty : presenter == nil)
+          )
           .accessibilityIdentifier("login.connect")
           if store.loading {
             Button("Cancel sign-in", role: .cancel) {
@@ -92,9 +99,12 @@ struct LoginView: View {
         connected = await store.connect(server: server, username: username, password: password)
       } else if let presenter {
         let configuredID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        connected = await store.connectWithBrowser(server: server,
+        connected = await store.connectWithBrowser(
+          server: server,
           administratorClientID: configuredID.isEmpty ? nil : configuredID, presenting: presenter)
-      } else { return }
+      } else {
+        return
+      }
       if connected {
         password = ""
         dismiss()

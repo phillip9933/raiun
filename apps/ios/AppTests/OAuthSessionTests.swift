@@ -47,8 +47,10 @@ final class OAuthSessionTests: XCTestCase {
       makeBinding(authorization: "https://other-id.example.test/authorize"),
       makeBinding(token: "https://other-id.example.test/token"),
     ] {
-      XCTAssertThrowsError(try OAuthSession(
-        archive: archive, binding: changed, prepareForUse: {}, persist: { _ in })) {
+      XCTAssertThrowsError(
+        try OAuthSession(
+          archive: archive, binding: changed, prepareForUse: {}, persist: { _ in })
+      ) {
         XCTAssertEqual($0 as? OAuthSessionError, .bindingMismatch)
       }
     }
@@ -59,16 +61,20 @@ final class OAuthSessionTests: XCTestCase {
     let decomposed = makeBinding(issuer: "https://id.example.test/cafe\u{0301}")
     let archive = try OAuthSession.bind(
       archive: rawArchive(authorizationBinding: composed), binding: composed)
-    XCTAssertThrowsError(try OAuthSession(
-      archive: archive, binding: decomposed, prepareForUse: {}, persist: { _ in })) {
+    XCTAssertThrowsError(
+      try OAuthSession(
+        archive: archive, binding: decomposed, prepareForUse: {}, persist: { _ in })
+    ) {
       XCTAssertEqual($0 as? OAuthSessionError, .bindingMismatch)
     }
   }
 
   func testRawArchiveRequiresBindingAndMalformedDataIsRejected() throws {
     for archive in [try rawArchive(), Data("invalid archive".utf8), Data()] {
-      XCTAssertThrowsError(try OAuthSession(
-        archive: archive, binding: makeBinding(), prepareForUse: {}, persist: { _ in })) {
+      XCTAssertThrowsError(
+        try OAuthSession(
+          archive: archive, binding: makeBinding(), prepareForUse: {}, persist: { _ in })
+      ) {
         XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
       }
     }
@@ -208,8 +214,10 @@ final class OAuthSessionTests: XCTestCase {
       } catch { XCTAssertEqual(error as? OAuthSessionError, .persistenceFailed) }
       XCTAssertTrue(attemptedSave)
       XCTAssertTrue(durableCredential.isEmpty)
-      XCTAssertThrowsError(try OAuthSession(
-        archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })) {
+      XCTAssertThrowsError(
+        try OAuthSession(
+          archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
+      ) {
         XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
       }
       XCTAssertThrowsError(try session.serializedArchive()) {
@@ -235,8 +243,10 @@ final class OAuthSessionTests: XCTestCase {
       await held.waitForRequest()
 
       XCTAssertTrue(durableCredential.isEmpty)
-      XCTAssertThrowsError(try OAuthSession(
-        archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })) {
+      XCTAssertThrowsError(
+        try OAuthSession(
+          archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
+      ) {
         XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
       }
 
@@ -352,7 +362,8 @@ final class OAuthSessionTests: XCTestCase {
     redirect: URL = OIDCConfiguration.redirectURI, includeAccessToken: Bool = true
   ) throws -> Data {
     let response = authorization(binding: authorizationBinding ?? makeBinding(), redirect: redirect)
-    let tokenAuthorization = tokenBinding.map { authorization(binding: $0, redirect: redirect) } ?? response
+    let tokenAuthorization =
+      tokenBinding.map { authorization(binding: $0, redirect: redirect) } ?? response
     let tokenRequest = try XCTUnwrap(tokenAuthorization.tokenExchangeRequest())
     var parameters: [String: NSObject & NSCopying] = [
       "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: 3_600),

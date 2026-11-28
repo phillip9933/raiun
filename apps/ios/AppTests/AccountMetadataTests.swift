@@ -6,7 +6,8 @@ import XCTest
 final class AccountMetadataTests: XCTestCase {
   func testExistingAppPasswordMetadataDecodesWithoutOAuthMigrationOrCredentialChanges() throws {
     // This is the accounts payload written before browser sign-in was added.
-    let original = Data("""
+    let original = Data(
+      """
       [{"id":"existing-account","server":"https://cloud.example.test",
         "username":"alex","displayName":"Alex"}]
       """.utf8)

@@ -12,8 +12,10 @@ struct OAuthSessionBinding: Codable, Hashable, Sendable {
   let tokenEndpoint: URL
 
   private var identifiers: [String] {
-    [accountID, server.absoluteString, issuer, clientID,
-      authorizationEndpoint.absoluteString, tokenEndpoint.absoluteString]
+    [
+      accountID, server.absoluteString, issuer, clientID,
+      authorizationEndpoint.absoluteString, tokenEndpoint.absoluteString,
+    ]
   }
 
   static func == (lhs: Self, rhs: Self) -> Bool {
@@ -137,8 +139,7 @@ final class OAuthSession {
     try Task.checkCancellation()
     guard let state else { throw OAuthSessionError.invalidated }
     guard pending == nil else { throw OAuthSessionError.busy }
-    do { try Self.validate(state, binding: binding) }
-    catch {
+    do { try Self.validate(state, binding: binding) } catch {
       invalidate()
       throw error
     }
@@ -153,8 +154,7 @@ final class OAuthSession {
           cancel(id: id)
           return
         }
-        do { try prepareForUse() }
-        catch {
+        do { try prepareForUse() } catch {
           guard pending?.id == id else { return }
           stateDiscarded(operation, error: OAuthSessionError.persistenceFailed)
           return
@@ -223,8 +223,7 @@ final class OAuthSession {
       else { throw OAuthSessionError.invalidToken }
       let archive = try Self.encode(state, binding: binding)
       guard !operation.cancellation.isCancelled else { throw CancellationError() }
-      do { try persist(archive) }
-      catch { throw OAuthSessionError.persistenceFailed }
+      do { try persist(archive) } catch { throw OAuthSessionError.persistenceFailed }
       // Persistence may synchronously invalidate the session after an admission
       // check. Never release credentials from that removed or replaced account.
       guard pending?.id == id, self.state != nil else { return }
@@ -246,8 +245,9 @@ final class OAuthSession {
   private static func decode(_ archive: Data) throws -> OIDAuthState {
     guard archive.count <= maximumArchiveBytes else { throw OAuthSessionError.invalidArchive }
     do {
-      guard let state = try NSKeyedUnarchiver.unarchivedObject(
-        ofClass: OIDAuthState.self, from: archive)
+      guard
+        let state = try NSKeyedUnarchiver.unarchivedObject(
+          ofClass: OIDAuthState.self, from: archive)
       else { throw OAuthSessionError.invalidArchive }
       return state
     } catch { throw OAuthSessionError.invalidArchive }
@@ -257,7 +257,8 @@ final class OAuthSession {
     do {
       let authState = try NSKeyedArchiver.archivedData(
         withRootObject: state, requiringSecureCoding: true)
-      let archive = try JSONEncoder().encode(Archive(version: 1, binding: binding, authState: authState))
+      let archive = try JSONEncoder().encode(
+        Archive(version: 1, binding: binding, authState: authState))
       guard archive.count <= maximumArchiveBytes else { throw OAuthSessionError.invalidArchive }
       return archive
     } catch { throw OAuthSessionError.invalidArchive }
@@ -289,7 +290,9 @@ final class OAuthSession {
     else { throw OAuthSessionError.bindingMismatch }
     switch token.request.grantType {
     case OIDGrantTypeAuthorizationCode:
-      guard exact(token.request.redirectURL?.absoluteString, OIDCConfiguration.redirectURI.absoluteString),
+      guard
+        exact(
+          token.request.redirectURL?.absoluteString, OIDCConfiguration.redirectURI.absoluteString),
         exact(token.request.authorizationCode, authorization.authorizationCode),
         exact(token.request.codeVerifier, request.codeVerifier)
       else { throw OAuthSessionError.bindingMismatch }
@@ -310,16 +313,21 @@ final class OAuthSession {
 
   private static func validateBinding(_ binding: OAuthSessionBinding) throws {
     guard !binding.accountID.isEmpty, !binding.clientID.isEmpty,
-      !binding.accountID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
-      !binding.clientID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+      !binding.accountID.unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.contains($0)
+      }),
+      !binding.clientID.unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.contains($0)
+      }),
       let issuer = URL(string: binding.issuer)
     else { throw OAuthSessionError.bindingMismatch }
     try validateHTTPS(binding.server, allowQuery: false)
     guard !binding.server.path.hasSuffix("/") else { throw OAuthSessionError.bindingMismatch }
     try validateHTTPS(issuer, allowQuery: false)
     try validateHTTPS(binding.tokenEndpoint, allowQuery: true)
-    do { try OAuthCallbackPolicy.validateAuthorizationEndpoint(binding.authorizationEndpoint) }
-    catch { throw OAuthSessionError.bindingMismatch }
+    do {
+      try OAuthCallbackPolicy.validateAuthorizationEndpoint(binding.authorizationEndpoint)
+    } catch { throw OAuthSessionError.bindingMismatch }
   }
 
   private static func validateHTTPS(_ url: URL, allowQuery: Bool) throws {
@@ -336,7 +344,8 @@ final class OAuthSession {
   ) throws {
     guard let issuer = URL(string: binding.issuer),
       exact(service.issuer?.absoluteString, issuer.absoluteString),
-      exact(service.authorizationEndpoint.absoluteString, binding.authorizationEndpoint.absoluteString),
+      exact(
+        service.authorizationEndpoint.absoluteString, binding.authorizationEndpoint.absoluteString),
       exact(service.tokenEndpoint.absoluteString, binding.tokenEndpoint.absoluteString)
     else { throw OAuthSessionError.bindingMismatch }
   }

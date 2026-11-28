@@ -117,8 +117,10 @@ struct AccountStorage {
   func updateOAuthArchive(_ archive: Data, account: SavedAccount) throws {
     try requireSavedOAuthAccount(account)
     // Refresh cannot recreate a missing credential or a removed account.
-    guard SecItemUpdate(oauthQuery(account.id) as CFDictionary,
-                       [kSecValueData: archive] as CFDictionary) == errSecSuccess
+    guard
+      SecItemUpdate(
+        oauthQuery(account.id) as CFDictionary,
+        [kSecValueData: archive] as CFDictionary) == errSecSuccess
     else { throw LocalStorageError.unavailable }
   }
 

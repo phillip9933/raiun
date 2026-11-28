@@ -268,7 +268,8 @@ final class AppStore: ObservableObject {
       let request = try makeClient(account).downloadRequest(
         for: item, in: space, credential: try await credential(account))
       guard !recoveryRequired, selectedAccount == account, selectedSpace == space,
-        items.contains(item) else { return }
+        items.contains(item)
+      else { return }
       library.download(item: item, space: space, account: account, request: request)
     } catch { message = userMessage(error) }
   }
@@ -284,7 +285,8 @@ final class AppStore: ObservableObject {
       throw LocalStorageError.credentialUnavailable
     }
     guard let binding = account.oauth else {
-      return .basic(username: account.username, password: try storage.password(accountID: account.id))
+      return .basic(
+        username: account.username, password: try storage.password(accountID: account.id))
     }
     let epoch = generation
     let session: OAuthSession
@@ -292,8 +294,10 @@ final class AppStore: ObservableObject {
       session = existing
     } else {
       let storage = storage
-      session = try OAuthSession(archive: storage.oauthArchive(account: account), binding: binding,
-        prepareForUse: { try storage.beginOAuthUse(account: account) }) {
+      session = try OAuthSession(
+        archive: storage.oauthArchive(account: account), binding: binding,
+        prepareForUse: { try storage.beginOAuthUse(account: account) }
+      ) {
         try storage.updateOAuthArchive($0, account: account)
       }
       oauthSessions[account.id] = session
@@ -309,12 +313,15 @@ final class AppStore: ObservableObject {
       throw error
     }
     guard !recoveryRequired, generation == epoch, selectedAccount == account,
-      accounts.contains(account) else { throw CancellationError() }
+      accounts.contains(account)
+    else { throw CancellationError() }
     return .bearer(token)
   }
 
-  func connectWithBrowser(server: String, administratorClientID: String?,
-                          presenting: UIViewController) async -> Bool {
+  func connectWithBrowser(
+    server: String, administratorClientID: String?,
+    presenting: UIViewController
+  ) async -> Bool {
     guard !loading, !recoveryRequired, !isUITest else { return false }
     guard let url = URL(string: server.trimmingCharacters(in: .whitespacesAndNewlines)) else {
       message = "Enter your HTTPS server address."
@@ -326,17 +333,22 @@ final class AppStore: ObservableObject {
     defer { if generation == epoch { loading = false } }
     do {
       let configuration = try await network {
-        try await OIDCDiscovery().discover(server: url, administratorClientID: administratorClientID)
+        try await OIDCDiscovery().discover(
+          server: url, administratorClientID: administratorClientID)
       }
       try Task.checkCancellation()
       guard generation == epoch, !recoveryRequired else { throw CancellationError() }
-      let result = try await oauthCoordinator.signIn(configuration: configuration, presenting: presenting)
+      let result = try await oauthCoordinator.signIn(
+        configuration: configuration, presenting: presenting)
       try Task.checkCancellation()
       guard generation == epoch, !recoveryRequired else { throw CancellationError() }
-      let binding = OAuthSessionBinding(accountID: result.accountID, server: result.server,
+      let binding = OAuthSessionBinding(
+        accountID: result.accountID, server: result.server,
         issuer: result.issuer, clientID: result.clientID,
-        authorizationEndpoint: configuration.authorizationEndpoint, tokenEndpoint: configuration.tokenEndpoint)
-      let account = SavedAccount(id: result.accountID, server: result.server, username: "",
+        authorizationEndpoint: configuration.authorizationEndpoint,
+        tokenEndpoint: configuration.tokenEndpoint)
+      let account = SavedAccount(
+        id: result.accountID, server: result.server, username: "",
         displayName: result.server.host ?? "OpenCloud", oauth: binding)
       let archive = try OAuthSession.bind(archive: result.serializedAuthState, binding: binding)
       let client = makeClient(account)
@@ -389,7 +401,9 @@ final class AppStore: ObservableObject {
     if error is CancellationError { return "The operation was cancelled." }
     if error is LocalStorageError { return "Unlock your device to access this account." }
     if let cloudError = error as? CloudError { return cloudError.localizedDescription }
-    if let discoveryError = error as? OIDCDiscoveryError { return discoveryError.localizedDescription }
+    if let discoveryError = error as? OIDCDiscoveryError {
+      return discoveryError.localizedDescription
+    }
     if let oauthError = error as? OAuthCoordinatorError { return oauthError.localizedDescription }
     if let sessionError = error as? OAuthSessionError { return sessionError.localizedDescription }
     return
