@@ -31,7 +31,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_DEVICE_FAMILY: ${{ matrix.device }}
-      IOS_CI_ARTIFACTS: ${{ runner.temp }}/raiun-ios-${{ matrix.device }}
+      IOS_CI_ARTIFACTS: ${{ github.workspace }}/.ios-ci-${{ matrix.device }}
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
