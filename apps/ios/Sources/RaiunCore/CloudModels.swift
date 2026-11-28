@@ -1,96 +1,103 @@
 import Foundation
 
 public struct CloudAccount: Identifiable, Codable, Hashable, Sendable {
-    public let id: String
-    public let server: URL
-    public let displayName: String
+  public let id: String
+  public let server: URL
+  public let displayName: String
 
-    public init(id: String, server: URL, displayName: String) {
-        self.id = id
-        self.server = server
-        self.displayName = displayName
-    }
+  public init(id: String, server: URL, displayName: String) {
+    self.id = id
+    self.server = server
+    self.displayName = displayName
+  }
 }
 
 public struct CloudSpace: Identifiable, Codable, Hashable, Sendable {
-    public let id: String
-    public let name: String
-    public let davRoot: URL
-    public let rootItemID: String
+  public let id: String
+  public let name: String
+  public let davRoot: URL
+  public let rootItemID: String
 
-    public init(id: String, name: String, davRoot: URL, rootItemID: String) {
-        self.id = id
-        self.name = name
-        self.davRoot = davRoot
-        self.rootItemID = rootItemID
-    }
+  public init(id: String, name: String, davRoot: URL, rootItemID: String) {
+    self.id = id
+    self.name = name
+    self.davRoot = davRoot
+    self.rootItemID = rootItemID
+  }
 }
 
 public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
-    public let id: String
-    public let name: String
-    public let url: URL
-    public let isFolder: Bool
-    public let size: Int64?
-    public let modifiedAt: Date?
-    public let etag: String?
-    public let permissions: String?
-    public let isEncryptedBoundary: Bool
+  public let id: String
+  public let name: String
+  public let url: URL
+  public let isFolder: Bool
+  public let size: Int64?
+  public let modifiedAt: Date?
+  public let etag: String?
+  public let permissions: String?
+  public let isEncryptedBoundary: Bool
 
-    public init(id: String, name: String, url: URL, isFolder: Bool, size: Int64?,
-                modifiedAt: Date?, etag: String?, permissions: String? = nil, isEncryptedBoundary: Bool = false) {
-        self.id = id
-        self.name = name
-        self.url = url
-        self.isFolder = isFolder
-        self.size = size
-        self.modifiedAt = modifiedAt
-        self.etag = etag
-        self.permissions = permissions
-        self.isEncryptedBoundary = isEncryptedBoundary
-    }
+  public init(
+    id: String, name: String, url: URL, isFolder: Bool, size: Int64?,
+    modifiedAt: Date?, etag: String?, permissions: String? = nil, isEncryptedBoundary: Bool = false
+  ) {
+    self.id = id
+    self.name = name
+    self.url = url
+    self.isFolder = isFolder
+    self.size = size
+    self.modifiedAt = modifiedAt
+    self.etag = etag
+    self.permissions = permissions
+    self.isEncryptedBoundary = isEncryptedBoundary
+  }
 }
 
 /// Credentials belong to the caller's account session. The client never persists them.
 public enum AccessCredential: Sendable {
-    case bearer(String)
-    case basic(username: String, password: String)
+  case bearer(String)
+  case basic(username: String, password: String)
 
-    func header() throws -> String {
-        switch self {
-        case .bearer(let token):
-            guard !token.isEmpty, token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
-                throw CloudError.invalidCredential
-            }
-            return "Bearer \(token)"
-        case .basic(let username, let password):
-            guard !username.isEmpty, !username.contains(":"),
-                  !(username + password).unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-            else { throw CloudError.invalidCredential }
-            return "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
-        }
+  func header() throws -> String {
+    switch self {
+    case .bearer(let token):
+      guard !token.isEmpty, token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
+        throw CloudError.invalidCredential
+      }
+      return "Bearer \(token)"
+    case .basic(let username, let password):
+      guard !username.isEmpty, !username.contains(":"),
+        !(username + password).unicodeScalars.contains(where: {
+          CharacterSet.controlCharacters.contains($0)
+        })
+      else { throw CloudError.invalidCredential }
+      return "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
     }
+  }
 }
 
 public enum CloudError: Error, Equatable, Sendable, LocalizedError {
-    case invalidEndpoint, invalidResponse, invalidName, invalidCredential
-    case network, http(Int), responseTooLarge, preconditionRequired, vaultUnsupported
+  case invalidEndpoint, invalidResponse, invalidName, invalidCredential
+  case network
+  case http(Int)
+  case responseTooLarge, preconditionRequired, vaultUnsupported
 
-    public var errorDescription: String? {
-        switch self {
-        case .invalidEndpoint: "This server or file address is not permitted."
-        case .invalidResponse: "The server returned an invalid response."
-        case .invalidName: "Enter a valid file or folder name."
-        case .invalidCredential: "Sign in again to continue."
-        case .network: "The server could not be reached. Check your connection."
-        case .http(401): "Sign in again to continue."
-        case .http(403): "You do not have permission for this action."
-        case .http(404): "This item is no longer available."
-        case .http(409), .http(412): "This item changed or the destination already exists. Refresh and try again."
-        case .http: "The server could not complete this action."
-        case .responseTooLarge: "The server response exceeds the supported size."
-        case .preconditionRequired: "Refresh this item before changing it."
-        case .vaultUnsupported: "Encrypted vaults require a vault client."
-        }
+  public var errorDescription: String? {
+    switch self {
+    case .invalidEndpoint: "This server or file address is not permitted."
+    case .invalidResponse: "The server returned an invalid response."
+    case .invalidName: "Enter a valid file or folder name."
+    case .invalidCredential: "Sign in again to continue."
+    case .network: "The server could not be reached. Check your connection."
+    case .http(401): "Sign in again to continue."
+    case .http(403): "You do not have permission for this action."
+    case .http(404): "This item is no longer available."
+    case .http(409), .http(412):
+      "This item changed or the destination already exists. Refresh and try again."
+    case .http: "The server could not complete this action."
+    case .responseTooLarge: "The server response exceeds the supported size."
+    case .preconditionRequired: "Refresh this item before changing it."
+    case .vaultUnsupported: "Encrypted vaults require a vault client."
     }
+  }
 }

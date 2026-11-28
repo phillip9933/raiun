@@ -1,230 +1,297 @@
 import Foundation
 import XCTest
+
 @testable import RaiunCore
 
 private actor FixtureTransport: HTTPTransport {
-    var responses: [HTTPResponse]
-    var requests: [URLRequest] = []
-    init(_ responses: [HTTPResponse]) { self.responses = responses }
-    func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
-        requests.append(request)
-        guard !responses.isEmpty else { throw CloudError.network }
-        return responses.removeFirst()
-    }
-    func recorded() -> [URLRequest] { requests }
+  var responses: [HTTPResponse]
+  var requests: [URLRequest] = []
+  init(_ responses: [HTTPResponse]) { self.responses = responses }
+  func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
+    requests.append(request)
+    guard !responses.isEmpty else { throw CloudError.network }
+    return responses.removeFirst()
+  }
+  func recorded() -> [URLRequest] { requests }
 }
 
 final class OpenCloudClientTests: XCTestCase {
-    private let server = URL(string: "https://cloud.example.test")!
-    private let root = URL(string: "https://cloud.example.test/dav/spaces/space")!
-    private var account: CloudAccount { CloudAccount(id: "account", server: server, displayName: "Example") }
-    private var space: CloudSpace { CloudSpace(id: "space", name: "Personal", davRoot: root, rootItemID: "root") }
-    private var credential: AccessCredential { .bearer("synthetic-token") }
+  private let server = URL(string: "https://cloud.example.test")!
+  private let root = URL(string: "https://cloud.example.test/dav/spaces/space")!
+  private var account: CloudAccount {
+    CloudAccount(id: "account", server: server, displayName: "Example")
+  }
+  private var space: CloudSpace {
+    CloudSpace(id: "space", name: "Personal", davRoot: root, rootItemID: "root")
+  }
+  private var credential: AccessCredential { .bearer("synthetic-token") }
 
-    func testSpacesFollowsSameEndpointPaginationAndExcludesVaults() async throws {
-        let page1 = #"{"value":[{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}],"@odata.nextLink":"?page=2"}"#
-        let page2 = #"{"value":[{"id":"vault","name":"Encrypted","@libre.graph.contentType":"application/vnd.opencloud.vault"}]}"#
-        let transport = FixtureTransport([json(page1), json(page2)])
-        let client = OpenCloudClient(account: account, transport: transport)
-        let spaces = try await client.listSpaces(credential: credential)
-        XCTAssertEqual(spaces, [space])
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(requests[1].url?.query, "page=2")
-        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
-    }
+  func testSpacesFollowsSameEndpointPaginationAndExcludesVaults() async throws {
+    let page1 =
+      #"{"value":[{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}],"@odata.nextLink":"?page=2"}"#
+    let page2 =
+      #"{"value":[{"id":"vault","name":"Encrypted","@libre.graph.contentType":"application/vnd.opencloud.vault"}]}"#
+    let transport = FixtureTransport([json(page1), json(page2)])
+    let client = OpenCloudClient(account: account, transport: transport)
+    let spaces = try await client.listSpaces(credential: credential)
+    XCTAssertEqual(spaces, [space])
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(requests[1].url?.query, "page=2")
+    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
+  }
 
-    func testForeignPaginationNeverReceivesCredential() async throws {
-        let payload = #"{"value":[],"@odata.nextLink":"https://other.example.test/graph/v1.0/me/drives"}"#
-        let transport = FixtureTransport([json(payload)])
-        do {
-            _ = try await OpenCloudClient(account: account, transport: transport).listSpaces(credential: credential)
-            XCTFail("Foreign pagination accepted")
-        } catch { XCTAssertEqual(error as? CloudError, .invalidEndpoint) }
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.count, 1)
-    }
+  func testForeignPaginationNeverReceivesCredential() async throws {
+    let payload =
+      #"{"value":[],"@odata.nextLink":"https://other.example.test/graph/v1.0/me/drives"}"#
+    let transport = FixtureTransport([json(payload)])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+        credential: credential)
+      XCTFail("Foreign pagination accepted")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidEndpoint) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+  }
 
-    func testDuplicateSpacesFailEntireSnapshot() async throws {
-        let drive = #"{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}"#
-        let transport = FixtureTransport([json("{\"value\":[\(drive),\(drive)]}")])
-        do {
-            _ = try await OpenCloudClient(account: account, transport: transport).listSpaces(credential: credential)
-            XCTFail("Duplicate space accepted")
-        } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
-    }
+  func testDuplicateSpacesFailEntireSnapshot() async throws {
+    let drive =
+      #"{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}"#
+    let transport = FixtureTransport([json("{\"value\":[\(drive),\(drive)]}")])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+        credential: credential)
+      XCTFail("Duplicate space accepted")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+  }
 
-    func testDAVListingParsesRealPropertiesAndExcludesEncryptedChildren() async throws {
-        let payload = multistatus([
-            response(href: "/dav/spaces/space/", id: "root", folder: true),
-            response(href: "/dav/spaces/space/A%20%26%20B.txt", id: "file", folder: false),
-            response(href: "/dav/spaces/space/secret", id: "secret", folder: true, marker: "token")
-        ])
-        let transport = FixtureTransport([xml(payload)])
-        let items = try await OpenCloudClient(account: account, transport: transport).children(in: space, credential: credential)
-        XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items[0].name, "A & B.txt")
-        XCTAssertEqual(items[0].size, 12)
-        XCTAssertEqual(items[0].etag, "\"v1\"")
-        XCTAssertEqual(items[0].modifiedAt, Date(timeIntervalSince1970: 784111777))
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.first?.httpMethod, "PROPFIND")
-        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
-    }
+  func testDAVListingParsesRealPropertiesAndExcludesEncryptedChildren() async throws {
+    let payload = multistatus([
+      response(href: "/dav/spaces/space/", id: "root", folder: true),
+      response(href: "/dav/spaces/space/A%20%26%20B.txt", id: "file", folder: false),
+      response(href: "/dav/spaces/space/secret", id: "secret", folder: true, marker: "token"),
+    ])
+    let transport = FixtureTransport([xml(payload)])
+    let items = try await OpenCloudClient(account: account, transport: transport).children(
+      in: space, credential: credential)
+    XCTAssertEqual(items.count, 1)
+    XCTAssertEqual(items[0].name, "A & B.txt")
+    XCTAssertEqual(items[0].size, 12)
+    XCTAssertEqual(items[0].etag, "\"v1\"")
+    XCTAssertEqual(items[0].modifiedAt, Date(timeIntervalSince1970: 784_111_777))
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.first?.httpMethod, "PROPFIND")
+    XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
+  }
 
-    func testDAVRejectsMissingSelfForeignHrefDuplicatesAndFailedResourceType() throws {
-        let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
-        let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)
-        let invalidListings = [
-            multistatus([child]),
-            multistatus([selfEntry, response(href: "https://other.example.test/dav/spaces/space/file", id: "file", folder: false)]),
-            multistatus([selfEntry, child, child]),
-            multistatus([selfEntry, child.replacingOccurrences(of: "HTTP/1.1 200 OK", with: "HTTP/1.1 403 Forbidden")]),
-            multistatus([selfEntry, response(href: "/dav/spaces/space/deep/file", id: "file", folder: false)])
-        ]
-        for fixture in invalidListings {
-            XCTAssertThrowsError(try parse(fixture))
-        }
+  func testDAVRejectsMissingSelfForeignHrefDuplicatesAndFailedResourceType() throws {
+    let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
+    let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)
+    let invalidListings = [
+      multistatus([child]),
+      multistatus([
+        selfEntry,
+        response(
+          href: "https://other.example.test/dav/spaces/space/file", id: "file", folder: false),
+      ]),
+      multistatus([selfEntry, child, child]),
+      multistatus([
+        selfEntry,
+        child.replacingOccurrences(of: "HTTP/1.1 200 OK", with: "HTTP/1.1 403 Forbidden"),
+      ]),
+      multistatus([
+        selfEntry, response(href: "/dav/spaces/space/deep/file", id: "file", folder: false),
+      ]),
+    ]
+    for fixture in invalidListings {
+      XCTAssertThrowsError(try parse(fixture))
     }
+  }
 
-    func testDAVRejectsEntitiesOversizeAndVaultRoot() throws {
-        XCTAssertThrowsError(try parse("<!DOCTYPE x [<!ENTITY x SYSTEM 'file:///private/example'>]><x>&x;</x>"))
-        XCTAssertThrowsError(try parse(multistatus([response(href: "/dav/spaces/space", id: "root", folder: true, marker: "encrypted")]))) {
-            XCTAssertEqual($0 as? CloudError, .vaultUnsupported)
-        }
-        let policy = try EndpointPolicy(server: server)
-        XCTAssertThrowsError(try DavMultistatus.parse(Data(repeating: 32, count: DavMultistatus.maximumBytes + 1),
-                                                       requested: root, root: root, policy: policy, children: true)) {
-            XCTAssertEqual($0 as? CloudError, .responseTooLarge)
-        }
+  func testDAVRejectsEntitiesOversizeAndVaultRoot() throws {
+    XCTAssertThrowsError(
+      try parse("<!DOCTYPE x [<!ENTITY x SYSTEM 'file:///private/example'>]><x>&x;</x>"))
+    XCTAssertThrowsError(
+      try parse(
+        multistatus([
+          response(href: "/dav/spaces/space", id: "root", folder: true, marker: "encrypted")
+        ]))
+    ) {
+      XCTAssertEqual($0 as? CloudError, .vaultUnsupported)
     }
+    let policy = try EndpointPolicy(server: server)
+    XCTAssertThrowsError(
+      try DavMultistatus.parse(
+        Data(repeating: 32, count: DavMultistatus.maximumBytes + 1),
+        requested: root, root: root, policy: policy, children: true)
+    ) {
+      XCTAssertEqual($0 as? CloudError, .responseTooLarge)
+    }
+  }
 
-    func testDAVAcceptsOwnCloudSizeAndCDATAAndRefusesNestedVaultMarker() throws {
-        let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
-        let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)
-            .replacingOccurrences(of: "<d:getcontentlength>12</d:getcontentlength>", with: "<oc:size><![CDATA[12]]></oc:size>")
-        XCTAssertEqual(try parse(multistatus([selfEntry, child])).first?.size, 12)
-        let malformed = child.replacingOccurrences(of: "<v:integrity-id></v:integrity-id>",
-                                                   with: "<v:integrity-id><v:token>encrypted</v:token></v:integrity-id>")
-        XCTAssertThrowsError(try parse(multistatus([selfEntry, malformed])))
-    }
+  func testDAVAcceptsOwnCloudSizeAndCDATAAndRefusesNestedVaultMarker() throws {
+    let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
+    let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)
+      .replacingOccurrences(
+        of: "<d:getcontentlength>12</d:getcontentlength>", with: "<oc:size><![CDATA[12]]></oc:size>"
+      )
+    XCTAssertEqual(try parse(multistatus([selfEntry, child])).first?.size, 12)
+    let malformed = child.replacingOccurrences(
+      of: "<v:integrity-id></v:integrity-id>",
+      with: "<v:integrity-id><v:token>encrypted</v:token></v:integrity-id>")
+    XCTAssertThrowsError(try parse(multistatus([selfEntry, malformed])))
+  }
 
-    func testGraphAcceptsEmptyDeletedFacetWithoutHidingOrdinarySpace() async throws {
-        let payload = #"{"value":[{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space","deleted":{}}}]}"#
-        let transport = FixtureTransport([json(payload)])
-        let spaces = try await OpenCloudClient(account: account, transport: transport).listSpaces(credential: credential)
-        XCTAssertEqual(spaces, [space])
-    }
+  func testGraphAcceptsEmptyDeletedFacetWithoutHidingOrdinarySpace() async throws {
+    let payload =
+      #"{"value":[{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space","deleted":{}}}]}"#
+    let transport = FixtureTransport([json(payload)])
+    let spaces = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+      credential: credential)
+    XCTAssertEqual(spaces, [space])
+  }
 
-    func testEndpointPolicyRefusesCredentialsTraversalInsecureAndVaultPaths() throws {
-        for value in ["http://cloud.example.test", "https://user:password@cloud.example.test", "https://cloud.example.test?secret=x",
-                      "https://cloud.example.test/dav/%2e%2e/private", "https://cloud.example.test/dav/%252e%252e/private",
-                      "https://cloud.example.test/dav/a%2Fb"] {
-            XCTAssertThrowsError(try EndpointPolicy(server: URL(string: value)!))
-        }
-        let client = OpenCloudClient(account: account)
-        for name in ["..", ".", "a/b", "a\\b", "bad\nname", "key.VAULT"] {
-            XCTAssertThrowsError(try client.childURL(name: name, parent: root, in: space))
-        }
-        XCTAssertEqual(try client.childURL(name: "A & B.txt", parent: root, in: space).lastPathComponent, "A & B.txt")
-        XCTAssertEqual(try client.childURL(name: "100% complete.txt", parent: root, in: space).lastPathComponent, "100% complete.txt")
+  func testEndpointPolicyRefusesCredentialsTraversalInsecureAndVaultPaths() throws {
+    for value in [
+      "http://cloud.example.test", "https://user:password@cloud.example.test",
+      "https://cloud.example.test?secret=x",
+      "https://cloud.example.test/dav/%2e%2e/private",
+      "https://cloud.example.test/dav/%252e%252e/private",
+      "https://cloud.example.test/dav/a%2Fb",
+    ] {
+      XCTAssertThrowsError(try EndpointPolicy(server: URL(string: value)!))
     }
+    let client = OpenCloudClient(account: account)
+    for name in ["..", ".", "a/b", "a\\b", "bad\nname", "key.VAULT"] {
+      XCTAssertThrowsError(try client.childURL(name: name, parent: root, in: space))
+    }
+    XCTAssertEqual(
+      try client.childURL(name: "A & B.txt", parent: root, in: space).lastPathComponent, "A & B.txt"
+    )
+    XCTAssertEqual(
+      try client.childURL(name: "100% complete.txt", parent: root, in: space).lastPathComponent,
+      "100% complete.txt")
+  }
 
-    func testConditionalRequestsNeverAllowUnconditionalOverwrite() throws {
-        let client = OpenCloudClient(account: account)
-        let destination = root.appendingPathComponent("file")
-        let create = try client.uploadRequest(to: destination, in: space, length: 12, contentType: "text/plain",
-                                              condition: .createOnly, credential: credential)
-        XCTAssertEqual(create.value(forHTTPHeaderField: "If-None-Match"), "*")
-        let replace = try client.uploadRequest(to: destination, in: space, length: 12, contentType: "text/plain",
-                                               condition: .replace(expectedETag: "\"v1\""), credential: credential)
-        XCTAssertEqual(replace.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
-        for invalid in ["*", "W/\"v1\"", "\"one\", \"two\"", "\"bad\nvalue\""] {
-            XCTAssertThrowsError(try client.uploadRequest(to: destination, in: space, length: 12, contentType: "text/plain",
-                                                         condition: .replace(expectedETag: invalid), credential: credential))
-        }
-        let item = CloudItem(id: "file", name: "file", url: destination, isFolder: false, size: 12, modifiedAt: nil, etag: "\"v1\"")
-        let download = try client.downloadRequest(for: item, in: space, credential: credential)
-        XCTAssertEqual(download.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
-        XCTAssertEqual(download.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+  func testConditionalRequestsNeverAllowUnconditionalOverwrite() throws {
+    let client = OpenCloudClient(account: account)
+    let destination = root.appendingPathComponent("file")
+    let create = try client.uploadRequest(
+      to: destination, in: space, length: 12, contentType: "text/plain",
+      condition: .createOnly, credential: credential)
+    XCTAssertEqual(create.value(forHTTPHeaderField: "If-None-Match"), "*")
+    let replace = try client.uploadRequest(
+      to: destination, in: space, length: 12, contentType: "text/plain",
+      condition: .replace(expectedETag: "\"v1\""), credential: credential)
+    XCTAssertEqual(replace.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+    for invalid in ["*", "W/\"v1\"", "\"one\", \"two\"", "\"bad\nvalue\""] {
+      XCTAssertThrowsError(
+        try client.uploadRequest(
+          to: destination, in: space, length: 12, contentType: "text/plain",
+          condition: .replace(expectedETag: invalid), credential: credential))
     }
+    let item = CloudItem(
+      id: "file", name: "file", url: destination, isFolder: false, size: 12, modifiedAt: nil,
+      etag: "\"v1\"")
+    let download = try client.downloadRequest(for: item, in: space, credential: credential)
+    XCTAssertEqual(download.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+    XCTAssertEqual(download.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+  }
 
-    func testDeleteRefreshesIdentityAndVersionAndSendsConditionalMutation() async throws {
-        let item = CloudItem(id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
-                             size: 12, modifiedAt: nil, etag: "\"v1\"")
-        let stat = multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)])
-        let transport = FixtureTransport([xml(stat), HTTPResponse(status: 204, body: Data())])
-        try await OpenCloudClient(account: account, transport: transport).delete(item: item, in: space, credential: credential)
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "DELETE"])
-        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "If-Match"), "\"v1\"")
-    }
+  func testDeleteRefreshesIdentityAndVersionAndSendsConditionalMutation() async throws {
+    let item = CloudItem(
+      id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
+      size: 12, modifiedAt: nil, etag: "\"v1\"")
+    let stat = multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)])
+    let transport = FixtureTransport([xml(stat), HTTPResponse(status: 204, body: Data())])
+    try await OpenCloudClient(account: account, transport: transport).delete(
+      item: item, in: space, credential: credential)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "DELETE"])
+    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+  }
 
-    func testChangedVersionStopsMutation() async throws {
-        let item = CloudItem(id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
-                             size: 12, modifiedAt: nil, etag: "\"older\"")
-        let transport = FixtureTransport([xml(multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)]))])
-        do {
-            try await OpenCloudClient(account: account, transport: transport).delete(item: item, in: space, credential: credential)
-            XCTFail("Stale deletion accepted")
-        } catch { XCTAssertEqual(error as? CloudError, .preconditionRequired) }
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.count, 1)
-    }
+  func testChangedVersionStopsMutation() async throws {
+    let item = CloudItem(
+      id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
+      size: 12, modifiedAt: nil, etag: "\"older\"")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)]))
+    ])
+    do {
+      try await OpenCloudClient(account: account, transport: transport).delete(
+        item: item, in: space, credential: credential)
+      XCTFail("Stale deletion accepted")
+    } catch { XCTAssertEqual(error as? CloudError, .preconditionRequired) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+  }
 
-    func testRenameVerifiesParentAndNeverOverwritesDestination() async throws {
-        let item = CloudItem(id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
-                             size: 12, modifiedAt: nil, etag: "\"v1\"")
-        let transport = FixtureTransport([
-            xml(multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)])),
-            xml(multistatus([response(href: "/dav/spaces/space", id: "root", folder: true)])),
-            HTTPResponse(status: 201, body: Data())
-        ])
-        try await OpenCloudClient(account: account, transport: transport).rename(item: item, name: "renamed.txt", in: space,
-                                                                                credential: credential)
-        let requests = await transport.recorded()
-        XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "PROPFIND", "MOVE"])
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Overwrite"), "F")
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "If-Match"), "\"v1\"")
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Destination"), root.appendingPathComponent("renamed.txt").absoluteString)
-    }
+  func testRenameVerifiesParentAndNeverOverwritesDestination() async throws {
+    let item = CloudItem(
+      id: "file", name: "file", url: root.appendingPathComponent("file"), isFolder: false,
+      size: 12, modifiedAt: nil, etag: "\"v1\"")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: "/dav/spaces/space/file", id: "file", folder: false)])),
+      xml(multistatus([response(href: "/dav/spaces/space", id: "root", folder: true)])),
+      HTTPResponse(status: 201, body: Data()),
+    ])
+    try await OpenCloudClient(account: account, transport: transport).rename(
+      item: item, name: "renamed.txt", in: space,
+      credential: credential)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "PROPFIND", "MOVE"])
+    XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Overwrite"), "F")
+    XCTAssertEqual(requests[2].value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+    XCTAssertEqual(
+      requests[2].value(forHTTPHeaderField: "Destination"),
+      root.appendingPathComponent("renamed.txt").absoluteString)
+  }
 
-    func testSpaceRootAndVaultItemsCannotBeDeleted() async throws {
-        let transport = FixtureTransport([])
-        let client = OpenCloudClient(account: account, transport: transport)
-        let protectedItems = [
-            CloudItem(id: "root", name: "Personal", url: root, isFolder: true, size: nil, modifiedAt: nil, etag: "\"v1\""),
-            CloudItem(id: "vault", name: "secret", url: root.appendingPathComponent("secret"), isFolder: true,
-                      size: nil, modifiedAt: nil, etag: "\"v1\"", isEncryptedBoundary: true)
-        ]
-        for item in protectedItems {
-            do {
-                try await client.delete(item: item, in: space, credential: credential)
-                XCTFail("Protected item deletion accepted")
-            } catch { XCTAssertTrue(error is CloudError) }
-        }
-        let requests = await transport.recorded()
-        XCTAssertTrue(requests.isEmpty)
+  func testSpaceRootAndVaultItemsCannotBeDeleted() async throws {
+    let transport = FixtureTransport([])
+    let client = OpenCloudClient(account: account, transport: transport)
+    let protectedItems = [
+      CloudItem(
+        id: "root", name: "Personal", url: root, isFolder: true, size: nil, modifiedAt: nil,
+        etag: "\"v1\""),
+      CloudItem(
+        id: "vault", name: "secret", url: root.appendingPathComponent("secret"), isFolder: true,
+        size: nil, modifiedAt: nil, etag: "\"v1\"", isEncryptedBoundary: true),
+    ]
+    for item in protectedItems {
+      do {
+        try await client.delete(item: item, in: space, credential: credential)
+        XCTFail("Protected item deletion accepted")
+      } catch { XCTAssertTrue(error is CloudError) }
     }
+    let requests = await transport.recorded()
+    XCTAssertTrue(requests.isEmpty)
+  }
 
-    private func parse(_ text: String) throws -> [CloudItem] {
-        try DavMultistatus.parse(Data(text.utf8), requested: root, root: root,
-                                policy: EndpointPolicy(server: server), children: true, expectedID: "root")
-    }
+  private func parse(_ text: String) throws -> [CloudItem] {
+    try DavMultistatus.parse(
+      Data(text.utf8), requested: root, root: root,
+      policy: EndpointPolicy(server: server), children: true, expectedID: "root")
+  }
 
-    private func json(_ text: String) -> HTTPResponse { HTTPResponse(status: 200, body: Data(text.utf8)) }
-    private func xml(_ text: String) -> HTTPResponse { HTTPResponse(status: 207, body: Data(text.utf8)) }
-    private func multistatus(_ entries: [String]) -> String {
-        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(entries.joined())</d:multistatus>"
-    }
-    private func response(href: String, id: String, folder: Bool, marker: String = "") -> String {
-        """
-        <d:response><d:href>\(href)</d:href><d:propstat><d:prop>
-        <oc:fileid>\(id)</oc:fileid><d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype>
-        <d:getcontentlength>12</d:getcontentlength><d:getetag>"v1"</d:getetag>
-        <d:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</d:getlastmodified>
-        <d:getcontenttype>\(folder ? "httpd/unix-directory" : "text/plain")</d:getcontenttype>
-        <v:integrity-id>\(marker)</v:integrity-id></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
-        """
-    }
+  private func json(_ text: String) -> HTTPResponse {
+    HTTPResponse(status: 200, body: Data(text.utf8))
+  }
+  private func xml(_ text: String) -> HTTPResponse {
+    HTTPResponse(status: 207, body: Data(text.utf8))
+  }
+  private func multistatus(_ entries: [String]) -> String {
+    "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(entries.joined())</d:multistatus>"
+  }
+  private func response(href: String, id: String, folder: Bool, marker: String = "") -> String {
+    """
+    <d:response><d:href>\(href)</d:href><d:propstat><d:prop>
+    <oc:fileid>\(id)</oc:fileid><d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype>
+    <d:getcontentlength>12</d:getcontentlength><d:getetag>"v1"</d:getetag>
+    <d:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</d:getlastmodified>
+    <d:getcontenttype>\(folder ? "httpd/unix-directory" : "text/plain")</d:getcontenttype>
+    <v:integrity-id>\(marker)</v:integrity-id></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+    """
+  }
 }

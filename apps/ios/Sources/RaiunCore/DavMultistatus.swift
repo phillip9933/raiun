@@ -1,192 +1,236 @@
 import Foundation
 
 private final class XMLNode {
-    let name: String
-    let namespace: String
-    var text = ""
-    var children: [XMLNode] = []
-    init(_ name: String, _ namespace: String) {
-        self.name = name
-        self.namespace = namespace
-    }
-    func direct(_ name: String, _ namespace: String = "DAV:") -> [XMLNode] {
-        children.filter { $0.name == name && $0.namespace == namespace }
-    }
-    func only(_ name: String, _ namespace: String = "DAV:") throws -> XMLNode {
-        let matches = direct(name, namespace)
-        guard matches.count == 1 else { throw CloudError.invalidResponse }
-        return matches[0]
-    }
+  let name: String
+  let namespace: String
+  var text = ""
+  var children: [XMLNode] = []
+  init(_ name: String, _ namespace: String) {
+    self.name = name
+    self.namespace = namespace
+  }
+  func direct(_ name: String, _ namespace: String = "DAV:") -> [XMLNode] {
+    children.filter { $0.name == name && $0.namespace == namespace }
+  }
+  func only(_ name: String, _ namespace: String = "DAV:") throws -> XMLNode {
+    let matches = direct(name, namespace)
+    guard matches.count == 1 else { throw CloudError.invalidResponse }
+    return matches[0]
+  }
 }
 
 private final class BoundedXML: NSObject, XMLParserDelegate {
-    var root: XMLNode?
-    var stack: [XMLNode] = []
-    var failed = false
-    var nodes = 0
-    var cancelled = false
+  var root: XMLNode?
+  var stack: [XMLNode] = []
+  var failed = false
+  var nodes = 0
+  var cancelled = false
 
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
-                qualifiedName qName: String?, attributes attributeDict: [String: String]) {
-        nodes += 1
-        if Task.isCancelled {
-            cancelled = true
-            reject(parser)
-            return
-        }
-        guard nodes <= 200_000, stack.count < 32 else { reject(parser); return }
-        let node = XMLNode(elementName, namespaceURI ?? "")
-        if let parent = stack.last { parent.children.append(node) }
-        else if root == nil { root = node }
-        else { reject(parser); return }
-        stack.append(node)
+  func parser(
+    _ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+    qualifiedName qName: String?, attributes attributeDict: [String: String]
+  ) {
+    nodes += 1
+    if Task.isCancelled {
+      cancelled = true
+      reject(parser)
+      return
     }
+    guard nodes <= 200_000, stack.count < 32 else {
+      reject(parser)
+      return
+    }
+    let node = XMLNode(elementName, namespaceURI ?? "")
+    if let parent = stack.last {
+      parent.children.append(node)
+    } else if root == nil {
+      root = node
+    } else {
+      reject(parser)
+      return
+    }
+    stack.append(node)
+  }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard let node = stack.last, node.text.utf8.count + string.utf8.count <= 1_048_576 else {
-            reject(parser); return
-        }
-        node.text += string
+  func parser(_ parser: XMLParser, foundCharacters string: String) {
+    guard let node = stack.last, node.text.utf8.count + string.utf8.count <= 1_048_576 else {
+      reject(parser)
+      return
     }
+    node.text += string
+  }
 
-    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
-        guard let text = String(data: CDATABlock, encoding: .utf8) else { reject(parser); return }
-        self.parser(parser, foundCharacters: text)
+  func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+    guard let text = String(data: CDATABlock, encoding: .utf8) else {
+      reject(parser)
+      return
     }
+    self.parser(parser, foundCharacters: text)
+  }
 
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
-        guard stack.last?.name == elementName else { reject(parser); return }
-        stack.removeLast()
+  func parser(
+    _ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?,
+    qualifiedName: String?
+  ) {
+    guard stack.last?.name == elementName else {
+      reject(parser)
+      return
     }
+    stack.removeLast()
+  }
 
-    func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
-        reject(parser)
-        return nil
-    }
+  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?)
+    -> Data?
+  {
+    reject(parser)
+    return nil
+  }
 
-    private func reject(_ parser: XMLParser) {
-        failed = true
-        parser.abortParsing()
-    }
+  private func reject(_ parser: XMLParser) {
+    failed = true
+    parser.abortParsing()
+  }
 }
 
 enum DavMultistatus {
-    static let maximumBytes = 16 * 1_024 * 1_024
+  static let maximumBytes = 16 * 1_024 * 1_024
 
-    static func parse(_ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
-                      children: Bool, expectedID: String? = nil) throws -> [CloudItem] {
-        try Task.checkCancellation()
-        guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
-        guard let text = String(data: data, encoding: .utf8),
-              !text.localizedCaseInsensitiveContains("<!DOCTYPE"),
-              !text.localizedCaseInsensitiveContains("<!ENTITY") else { throw CloudError.invalidResponse }
-        let delegate = BoundedXML()
-        let parser = XMLParser(data: data)
-        parser.shouldProcessNamespaces = true
-        parser.shouldResolveExternalEntities = false
-        parser.delegate = delegate
-        let parsed = parser.parse()
-        if delegate.cancelled { throw CancellationError() }
-        guard parsed, !delegate.failed, delegate.stack.isEmpty,
-              let document = delegate.root, document.name == "multistatus", document.namespace == "DAV:",
-              document.children.allSatisfy({ $0.name == "response" && $0.namespace == "DAV:" })
-        else { throw CloudError.invalidResponse }
-        var result: [CloudItem] = []
-        var paths = Set<String>()
-        var ids = Set<String>()
-        var foundSelf = false
-        for response in document.children {
-            try Task.checkCancellation()
-            let href = try response.only("href").text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URL(string: href, relativeTo: requested)?.absoluteURL else { throw CloudError.invalidResponse }
-            // Vault paths are excluded, but are still checked for origin, traversal and depth first.
-            try policy.sameOrigin(url)
-            let requestedParts = requested.cloudPathSegments
-            let parts = url.cloudPathSegments
-            let isSelf = parts == requestedParts
-            guard isSelf || (children && parts.count == requestedParts.count + 1 &&
-                              Array(parts.prefix(requestedParts.count)) == requestedParts),
-                  paths.insert(parts.joined(separator: "/")).inserted else { throw CloudError.invalidResponse }
-            let properties = try successfulProperties(response)
-            let resourceType = try required(properties, "resourcetype")
-            let collections = resourceType.direct("collection")
-            guard collections.count <= 1 else { throw CloudError.invalidResponse }
-            let folder = collections.count == 1
-            let id = optional(properties, "fileid", "http://owncloud.org/ns") ??
-                optional(properties, "id", "http://owncloud.org/ns")
-            guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
-            let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
-            let encrypted = optional(properties, "getcontenttype") == "application/vnd.opencloud.vault" ||
-                !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty ||
-                name.lowercased().hasSuffix(".vault") ||
-                parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
-            if isSelf {
-                guard !foundSelf, folder || !children, expectedID == nil || id == expectedID else {
-                    throw CloudError.invalidResponse
-                }
-                foundSelf = true
-                guard !encrypted else { throw CloudError.vaultUnsupported }
-            } else if encrypted { continue }
-            try policy.resource(url, in: root)
-            let sizeText = optional(properties, "getcontentlength") ?? optional(properties, "size", "http://owncloud.org/ns")
-            let size = sizeText.flatMap(Int64.init)
-            guard folder || (size.map { $0 >= 0 } == true) else { throw CloudError.invalidResponse }
-            try EndpointPolicy.validateName(name)
-            let item = CloudItem(id: id, name: name, url: url, isFolder: folder, size: folder ? nil : size,
-                                 modifiedAt: optional(properties, "getlastmodified").flatMap(httpDate),
-                                 etag: optional(properties, "getetag"),
-                                 permissions: optional(properties, "permissions", "http://owncloud.org/ns"))
-            if !children || !isSelf { result.append(item) }
+  static func parse(
+    _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
+    children: Bool, expectedID: String? = nil
+  ) throws -> [CloudItem] {
+    try Task.checkCancellation()
+    guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
+    guard let text = String(data: data, encoding: .utf8),
+      !text.localizedCaseInsensitiveContains("<!DOCTYPE"),
+      !text.localizedCaseInsensitiveContains("<!ENTITY")
+    else { throw CloudError.invalidResponse }
+    let delegate = BoundedXML()
+    let parser = XMLParser(data: data)
+    parser.shouldProcessNamespaces = true
+    parser.shouldResolveExternalEntities = false
+    parser.delegate = delegate
+    let parsed = parser.parse()
+    if delegate.cancelled { throw CancellationError() }
+    guard parsed, !delegate.failed, delegate.stack.isEmpty,
+      let document = delegate.root, document.name == "multistatus", document.namespace == "DAV:",
+      document.children.allSatisfy({ $0.name == "response" && $0.namespace == "DAV:" })
+    else { throw CloudError.invalidResponse }
+    var result: [CloudItem] = []
+    var paths = Set<String>()
+    var ids = Set<String>()
+    var foundSelf = false
+    for response in document.children {
+      try Task.checkCancellation()
+      let href = try response.only("href").text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let url = URL(string: href, relativeTo: requested)?.absoluteURL else {
+        throw CloudError.invalidResponse
+      }
+      // Vault paths are excluded, but are still checked for origin, traversal and depth first.
+      try policy.sameOrigin(url)
+      let requestedParts = requested.cloudPathSegments
+      let parts = url.cloudPathSegments
+      let isSelf = parts == requestedParts
+      guard
+        isSelf
+          || (children && parts.count == requestedParts.count + 1
+            && Array(parts.prefix(requestedParts.count)) == requestedParts),
+        paths.insert(parts.joined(separator: "/")).inserted
+      else { throw CloudError.invalidResponse }
+      let properties = try successfulProperties(response)
+      let resourceType = try required(properties, "resourcetype")
+      let collections = resourceType.direct("collection")
+      guard collections.count <= 1 else { throw CloudError.invalidResponse }
+      let folder = collections.count == 1
+      let id =
+        optional(properties, "fileid", "http://owncloud.org/ns")
+        ?? optional(properties, "id", "http://owncloud.org/ns")
+      guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
+      let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
+      let encrypted =
+        optional(properties, "getcontenttype") == "application/vnd.opencloud.vault"
+        || !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty
+        || name.lowercased().hasSuffix(".vault")
+        || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
+      if isSelf {
+        guard !foundSelf, folder || !children, expectedID == nil || id == expectedID else {
+          throw CloudError.invalidResponse
         }
-        guard foundSelf else { throw CloudError.invalidResponse }
-        return result
+        foundSelf = true
+        guard !encrypted else { throw CloudError.vaultUnsupported }
+      } else if encrypted {
+        continue
+      }
+      try policy.resource(url, in: root)
+      let sizeText =
+        optional(properties, "getcontentlength")
+        ?? optional(properties, "size", "http://owncloud.org/ns")
+      let size = sizeText.flatMap(Int64.init)
+      guard folder || (size.map { $0 >= 0 } == true) else { throw CloudError.invalidResponse }
+      try EndpointPolicy.validateName(name)
+      let item = CloudItem(
+        id: id, name: name, url: url, isFolder: folder, size: folder ? nil : size,
+        modifiedAt: optional(properties, "getlastmodified").flatMap(httpDate),
+        etag: optional(properties, "getetag"),
+        permissions: optional(properties, "permissions", "http://owncloud.org/ns"))
+      if !children || !isSelf { result.append(item) }
     }
+    guard foundSelf else { throw CloudError.invalidResponse }
+    return result
+  }
 
-    private static func successfulProperties(_ response: XMLNode) throws -> [String: XMLNode] {
-        if let status = response.direct("status").first {
-            let code = try statusCode(status.text)
-            guard (200..<300).contains(code) else { throw CloudError.http(code) }
+  private static func successfulProperties(_ response: XMLNode) throws -> [String: XMLNode] {
+    if let status = response.direct("status").first {
+      let code = try statusCode(status.text)
+      guard (200..<300).contains(code) else { throw CloudError.http(code) }
+    }
+    var result: [String: XMLNode] = [:]
+    for stat in response.direct("propstat") {
+      let code = try statusCode(stat.only("status").text)
+      let prop = try stat.only("prop")
+      guard code == 200 else { continue }
+      for node in prop.children {
+        let key = node.namespace + "|" + node.name
+        let scalarProperties: Set<String> = [
+          "DAV:|getcontentlength", "DAV:|getcontenttype", "DAV:|getetag", "DAV:|getlastmodified",
+          "http://owncloud.org/ns|fileid", "http://owncloud.org/ns|id",
+          "http://owncloud.org/ns|name",
+          "http://owncloud.org/ns|size", "http://owncloud.org/ns|permissions",
+          "ocrclone|integrity-id",
+        ]
+        if scalarProperties.contains(key), !node.children.isEmpty {
+          throw CloudError.invalidResponse
         }
-        var result: [String: XMLNode] = [:]
-        for stat in response.direct("propstat") {
-            let code = try statusCode(stat.only("status").text)
-            let prop = try stat.only("prop")
-            guard code == 200 else { continue }
-            for node in prop.children {
-                let key = node.namespace + "|" + node.name
-                let scalarProperties: Set<String> = [
-                    "DAV:|getcontentlength", "DAV:|getcontenttype", "DAV:|getetag", "DAV:|getlastmodified",
-                    "http://owncloud.org/ns|fileid", "http://owncloud.org/ns|id", "http://owncloud.org/ns|name",
-                    "http://owncloud.org/ns|size", "http://owncloud.org/ns|permissions", "ocrclone|integrity-id"
-                ]
-                if scalarProperties.contains(key), !node.children.isEmpty { throw CloudError.invalidResponse }
-                guard result.updateValue(node, forKey: key) == nil else { throw CloudError.invalidResponse }
-            }
-        }
-        return result
+        guard result.updateValue(node, forKey: key) == nil else { throw CloudError.invalidResponse }
+      }
     }
+    return result
+  }
 
-    private static func statusCode(_ text: String) throws -> Int {
-        let parts = text.split(whereSeparator: { $0.isWhitespace })
-        guard parts.count >= 2, parts[0].hasPrefix("HTTP/"), let code = Int(parts[1]), (100...599).contains(code)
-        else { throw CloudError.invalidResponse }
-        return code
-    }
+  private static func statusCode(_ text: String) throws -> Int {
+    let parts = text.split(whereSeparator: { $0.isWhitespace })
+    guard parts.count >= 2, parts[0].hasPrefix("HTTP/"), let code = Int(parts[1]),
+      (100...599).contains(code)
+    else { throw CloudError.invalidResponse }
+    return code
+  }
 
-    private static func required(_ props: [String: XMLNode], _ name: String) throws -> XMLNode {
-        guard let value = props["DAV:|" + name] else { throw CloudError.invalidResponse }
-        return value
-    }
+  private static func required(_ props: [String: XMLNode], _ name: String) throws -> XMLNode {
+    guard let value = props["DAV:|" + name] else { throw CloudError.invalidResponse }
+    return value
+  }
 
-    private static func optional(_ props: [String: XMLNode], _ name: String, _ namespace: String = "DAV:") -> String? {
-        props[namespace + "|" + name]?.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+  private static func optional(
+    _ props: [String: XMLNode], _ name: String, _ namespace: String = "DAV:"
+  ) -> String? {
+    props[namespace + "|" + name]?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
 
-    private static func httpDate(_ text: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return formatter.date(from: text)
-    }
+  private static func httpDate(_ text: String) -> Date? {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return formatter.date(from: text)
+  }
 }
