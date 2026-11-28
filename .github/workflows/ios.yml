@@ -1,0 +1,59 @@
+name: iOS native validation
+
+on:
+  push:
+    branches: [main, work/ios-app-20261128]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: Xcode 16.4 / ${{ matrix.device }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone, tablet]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_DEVICE_FAMILY: ${{ matrix.device }}
+      IOS_CI_ARTIFACTS: ${{ runner.temp }}/raiun-ios-${{ matrix.device }}
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify installed Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Test package, native app and Release compilation
+        run: python3 apps/ios/scripts/ci.py
+      - name: Upload native evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-${{ matrix.device }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_CI_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_CI_ARTIFACTS }}/*.log
+            ${{ env.IOS_CI_ARTIFACTS }}/format.patch
+            ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_CI_ARTIFACTS }}/RaiunUITests.xcresult/**
+          if-no-files-found: error
+          retention-days: 14

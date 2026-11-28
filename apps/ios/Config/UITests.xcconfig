@@ -1,0 +1,4 @@
+#include "Base.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios.uitests
+PRODUCT_NAME = RaiunUITests
+TEST_TARGET_NAME = Raiun
