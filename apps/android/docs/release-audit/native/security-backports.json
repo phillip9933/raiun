@@ -4,7 +4,7 @@
   "scope": "Exact local native-only security backports; no arm64 execution or general security certification.",
   "bundle_manifest_sha256": "809b9c5655210f4003ec3f5da150304763f9d5108abf5ac6eaa76677ef300af4",
   "bundle_checksums_sha256": "0db18c037710939c143bc90d396598740a0b6ae1f4c6a9d82fb51547f6166e43",
-  "verification_metadata_sha256": "f239516a3c13d344021c537dd838f82adedbc08bcec5c834a387fb399f8ad92b",
+  "verification_metadata_sha256": "1f1c00ba422c0d03cde9489092a19958503b672555310933ed2c6c8096cd8789",
   "opencv": {
     "source_archive_sha256": "fa3faf7581f1fa943c9e670cf57dd6ba1c5b4178f363a188a2c8bff1eb28b7e4",
     "source_url": "https://github.com/opencv/opencv/archive/refs/tags/4.12.0.zip",
@@ -489,5 +489,10 @@
     "new_processing_classes_preserved": true,
     "new_local_coordinate": "app.raiun.vendor:scanner-processing-opencv:1.1.0-raiun-native.1",
     "new_local_aar_sha256": "534c7cb90938e3fe06322d1e8e613b600778158397d81c55b61263981740554f"
+  },
+  "verification_metadata_review": {
+    "date": "2026-11-28",
+    "previous_sha256": "f239516a3c13d344021c537dd838f82adedbc08bcec5c834a387fb399f8ad92b",
+    "scope": "Rebound after independent publisher review of dependency additions. All previous checksum rows, backport artifact bytes and historical native-test records are unchanged. This metadata review is not a new execution of those historical tests."
   }
 }

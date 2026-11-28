@@ -61,10 +61,20 @@ VETTED_LICENSE_TEXTS = {
         "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
         "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
     ),
+    ("net.java.dev.jna:jna", "5.19.1", "LGPL-2.1-or-later"): (
+        "LGPL-2.1-or-later.txt",
+        "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95",
+        "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt",
+    ),
     ("org.bouncycastle:bcprov-jdk18on", "1.85.2", "Bouncy Castle Licence"): (
         "Bouncy_Castle_Licence.txt",
         "0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd",
         "https://raw.githubusercontent.com/bcgit/bc-java/r1rv85v2/LICENSE.md",
+    ),
+    ("org.bouncycastle:bcprov-jdk18on", "1.87", "Bouncy Castle Licence"): (
+        "Bouncy_Castle_Licence.txt",
+        "0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd",
+        "https://raw.githubusercontent.com/bcgit/bc-java/r1rv87/LICENSE.md",
     ),
 }
 

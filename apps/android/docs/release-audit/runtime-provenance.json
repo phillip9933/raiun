@@ -2,14 +2,6 @@
   "time_utc": "2026-10-24T04:05:22.494817+00:00",
   "artifacts": [
     {
-      "coordinate": "androidx.activity:activity",
-      "version": "1.10.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.10.1/activity-1.10.1.aar",
-      "sha256": "b62b528c917de9be497eb6f88830197c20e9d21267c3916c613492e5ee837d4d",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.10.1/activity-1.10.1.aar.sha256"
-    },
-    {
       "coordinate": "androidx.activity:activity-compose",
       "version": "1.10.1",
       "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity-compose/1.10.1/activity-compose-1.10.1.aar",
@@ -26,41 +18,61 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/activity/activity-ktx/1.10.1/activity-ktx-1.10.1.aar.sha256"
     },
     {
-      "coordinate": "androidx.annotation:annotation",
-      "version": "1.9.1",
-      "status": "no-runtime-binary"
+      "coordinate": "androidx.activity:activity",
+      "version": "1.10.1",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.10.1/activity-1.10.1.aar",
+      "sha256": "b62b528c917de9be497eb6f88830197c20e9d21267c3916c613492e5ee837d4d",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.10.1/activity-1.10.1.aar.sha256"
     },
     {
       "coordinate": "androidx.annotation:annotation-experimental",
-      "version": "1.4.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.1/annotation-experimental-1.4.1.aar",
-      "sha256": "6bd4c7c7476f8260cd3bdbb81183583e93fc9f790c27dea7dc314181cbf87aa0",
+      "version": "1.5.0",
+      "sha256": "02b0a4256618f85386c92e5cec166dc7f300820888a290227a3c0c65b82cbb36",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.5.0/annotation-experimental-1.5.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.1/annotation-experimental-1.4.1.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.5.0/annotation-experimental-1.5.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 45139,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.annotation:annotation-jvm",
-      "version": "1.9.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar",
-      "sha256": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0",
+      "version": "1.10.0",
+      "sha256": "ddd072ddbb553178e205517ce777b2f05aa9e412982d9ecb4eedc74f1212f697",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.10.0/annotation-jvm-1.10.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.10.0/annotation-jvm-1.10.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 62171,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.appcompat:appcompat",
-      "version": "1.7.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.1/appcompat-1.7.1.aar",
-      "sha256": "2ad334a323b28046e89b738c77d184cb3dcca32a551ab048851b2fda23a3ba26",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.7.1/appcompat-1.7.1.aar.sha256"
+      "coordinate": "androidx.annotation:annotation",
+      "version": "1.10.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.appcompat:appcompat-resources",
-      "version": "1.7.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.1/appcompat-resources-1.7.1.aar",
-      "sha256": "8e2db31224ca53b108c784da2b361959062716d416b210cfef3d5a3828306df0",
+      "version": "1.8.0",
+      "sha256": "3fe48cc3df409bed03063a4f5f5f9f8c51f1d63ea9e88d41e6489bf58495a5af",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.8.0/appcompat-resources-1.8.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.7.1/appcompat-resources-1.7.1.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat-resources/1.8.0/appcompat-resources-1.8.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 67369,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.appcompat:appcompat",
+      "version": "1.8.0",
+      "sha256": "773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.8.0/appcompat-1.8.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/appcompat/appcompat/1.8.0/appcompat-1.8.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 1197540,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.arch.core:core-common",
@@ -97,11 +109,14 @@
     },
     {
       "coordinate": "androidx.browser:browser",
-      "version": "1.8.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/browser/browser/1.8.0/browser-1.8.0.aar",
-      "sha256": "2d6167b33bf6a064c37501501543702349e850ac62c732d1efa4e71063675456",
+      "version": "1.10.0",
+      "sha256": "fb40d1ee5fd910c9d112200868a9534156a7a999abc28fbb3c6815a2e3ac5150",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/browser/browser/1.10.0/browser-1.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/browser/browser/1.8.0/browser-1.8.0.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/browser/browser/1.10.0/browser-1.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 289248,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.camera:camera-camera2",
@@ -144,29 +159,30 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/camera/camera-view/1.4.2/camera-view-1.4.2.aar.sha256"
     },
     {
-      "coordinate": "androidx.collection:collection",
-      "version": "1.5.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.collection:collection-jvm",
-      "version": "1.5.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar",
-      "sha256": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341",
+      "version": "1.6.0",
+      "sha256": "839fcec147704611a222159fa84e3e062f68eee80caa549ddd1222d5210a13df",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.6.0/collection-jvm-1.6.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.6.0/collection-jvm-1.6.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 914238,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.collection:collection-ktx",
-      "version": "1.5.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.5.0/collection-ktx-1.5.0.jar",
+      "version": "1.6.0",
       "sha256": "939b4a8697640e77d83e4e8b4c4a9d18f8130198c5961194af8dd9db9dc7c353",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.6.0/collection-ktx-1.6.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.5.0/collection-ktx-1.5.0.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.6.0/collection-ktx-1.6.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 4799,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.compose.animation:animation",
-      "version": "1.10.0",
+      "coordinate": "androidx.collection:collection",
+      "version": "1.6.0",
       "status": "no-runtime-binary"
     },
     {
@@ -179,11 +195,6 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.animation:animation-core",
-      "version": "1.10.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.compose.animation:animation-core-android",
       "version": "1.10.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-core-android/1.10.0/animation-core.aar",
@@ -193,7 +204,12 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.foundation:foundation",
+      "coordinate": "androidx.compose.animation:animation-core",
+      "version": "1.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.compose.animation:animation",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -207,11 +223,6 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.foundation:foundation-layout",
-      "version": "1.10.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.compose.foundation:foundation-layout-android",
       "version": "1.10.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/compose/foundation/foundation-layout-android/1.10.0/foundation-layout.aar",
@@ -221,8 +232,13 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.material3:material3",
-      "version": "1.4.0",
+      "coordinate": "androidx.compose.foundation:foundation-layout",
+      "version": "1.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.compose.foundation:foundation",
+      "version": "1.10.0",
       "status": "no-runtime-binary"
     },
     {
@@ -235,8 +251,8 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.material:material-icons-core",
-      "version": "1.7.8",
+      "coordinate": "androidx.compose.material3:material3",
+      "version": "1.4.0",
       "status": "no-runtime-binary"
     },
     {
@@ -249,7 +265,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.material:material-icons-extended",
+      "coordinate": "androidx.compose.material:material-icons-core",
       "version": "1.7.8",
       "status": "no-runtime-binary"
     },
@@ -263,8 +279,8 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.material:material-ripple",
-      "version": "1.10.0",
+      "coordinate": "androidx.compose.material:material-icons-extended",
+      "version": "1.7.8",
       "status": "no-runtime-binary"
     },
     {
@@ -277,7 +293,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.runtime:runtime",
+      "coordinate": "androidx.compose.material:material-ripple",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -291,11 +307,6 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.runtime:runtime-annotation",
-      "version": "1.10.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.compose.runtime:runtime-annotation-android",
       "version": "1.10.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-android/1.10.0/runtime-annotation.aar",
@@ -305,7 +316,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.runtime:runtime-retain",
+      "coordinate": "androidx.compose.runtime:runtime-annotation",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -319,7 +330,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.runtime:runtime-saveable",
+      "coordinate": "androidx.compose.runtime:runtime-retain",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -333,7 +344,12 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui",
+      "coordinate": "androidx.compose.runtime:runtime-saveable",
+      "version": "1.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.compose.runtime:runtime",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -347,11 +363,6 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-geometry",
-      "version": "1.10.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.compose.ui:ui-geometry-android",
       "version": "1.10.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-geometry-android/1.10.0/ui-geometry.aar",
@@ -361,7 +372,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-graphics",
+      "coordinate": "androidx.compose.ui:ui-geometry",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -375,7 +386,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-text",
+      "coordinate": "androidx.compose.ui:ui-graphics",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -389,7 +400,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-tooling-preview",
+      "coordinate": "androidx.compose.ui:ui-text",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -403,7 +414,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-unit",
+      "coordinate": "androidx.compose.ui:ui-tooling-preview",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -417,7 +428,7 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose.ui:ui-util",
+      "coordinate": "androidx.compose.ui:ui-unit",
       "version": "1.10.0",
       "status": "no-runtime-binary"
     },
@@ -431,17 +442,19 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.compose:compose-bom",
-      "version": "2025.12.01",
+      "coordinate": "androidx.compose.ui:ui-util",
+      "version": "1.10.0",
       "status": "no-runtime-binary"
     },
     {
-      "coordinate": "androidx.concurrent:concurrent-futures",
-      "version": "1.1.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
-      "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar.sha256"
+      "coordinate": "androidx.compose.ui:ui",
+      "version": "1.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.compose:compose-bom",
+      "version": "2025.12.01",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.concurrent:concurrent-futures-ktx",
@@ -452,12 +465,12 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures-ktx/1.1.0/concurrent-futures-ktx-1.1.0.jar.sha256"
     },
     {
-      "coordinate": "androidx.core:core",
-      "version": "1.16.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.16.0/core-1.16.0.aar",
-      "sha256": "6bf03d39dbe3744acce227d3b697374c3625aae1025fbec8ad9fd7bd58bce431",
+      "coordinate": "androidx.concurrent:concurrent-futures",
+      "version": "1.1.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
+      "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.16.0/core-1.16.0.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar.sha256"
     },
     {
       "coordinate": "androidx.core:core-ktx",
@@ -476,6 +489,14 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/core/core-viewtree/1.0.0/core-viewtree-1.0.0.aar.sha256"
     },
     {
+      "coordinate": "androidx.core:core",
+      "version": "1.16.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.16.0/core-1.16.0.aar",
+      "sha256": "6bf03d39dbe3744acce227d3b697374c3625aae1025fbec8ad9fd7bd58bce431",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.16.0/core-1.16.0.aar.sha256"
+    },
+    {
       "coordinate": "androidx.cursoradapter:cursoradapter",
       "version": "1.0.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.aar",
@@ -483,6 +504,14 @@
       "status": "verified",
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/cursoradapter/cursoradapter/1.0.0/cursoradapter-1.0.0.aar",
       "bytes": 10591
+    },
+    {
+      "coordinate": "androidx.customview:customview-poolingcontainer",
+      "version": "1.0.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.aar",
+      "sha256": "3584102fc49bf399c56e3b7be4bfe12000c46112320cd8cf85cc0a8f93f3e752",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.aar.sha256"
     },
     {
       "coordinate": "androidx.customview:customview",
@@ -494,53 +523,52 @@
       "bytes": 33238
     },
     {
-      "coordinate": "androidx.customview:customview-poolingcontainer",
-      "version": "1.0.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.aar",
-      "sha256": "3584102fc49bf399c56e3b7be4bfe12000c46112320cd8cf85cc0a8f93f3e752",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.datastore:datastore",
-      "version": "1.1.7",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.datastore:datastore-android",
-      "version": "1.1.7",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.1.7/datastore-release.aar",
-      "sha256": "26c12c6417e7e4cfd36386aa8cc2b9839fe87a6792f820805827bde4d27f9e6e",
+      "version": "1.3.0",
+      "sha256": "c187fea8ed248eb25f43c71af323e6108db1d3c35945120983954f77e7769eb9",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.3.0/datastore-android-1.3.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.1.7/datastore-android-1.1.7.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.datastore:datastore-core",
-      "version": "1.1.7",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.3.0/datastore-android-1.3.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 30682,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.datastore:datastore-core-android",
-      "version": "1.1.7",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.7/datastore-core-release.aar",
-      "sha256": "adca1d7cde73406fcca2a0eeabac63459adc9d1fe201b79ba08711fa2e331984",
+      "version": "1.3.0",
+      "sha256": "b518fe03fbc8cdd1bfaddc1c0ab8a28ba7570c42462ac0a8c6caed7a389cc875",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.3.0/datastore-core-android-1.3.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.7/datastore-core-android-1.1.7.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.datastore:datastore-core-okio",
-      "version": "1.1.7",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.3.0/datastore-core-android-1.3.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 269458,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.datastore:datastore-core-okio-jvm",
-      "version": "1.1.7",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.1.7/datastore-core-okio-jvm-1.1.7.jar",
-      "sha256": "291506b4fce398249793e327207635bd4df25181d9539808d7181a4abd0875f5",
+      "version": "1.3.0",
+      "sha256": "54cbdc3e6d477078a2f1dba43b6328870dfee23cc356da5aa1b2271151cc29a4",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.3.0/datastore-core-okio-jvm-1.3.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.1.7/datastore-core-okio-jvm-1.1.7.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.3.0/datastore-core-okio-jvm-1.3.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 32493,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.datastore:datastore-core-okio",
+      "version": "1.3.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.datastore:datastore-core",
+      "version": "1.3.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.datastore:datastore",
+      "version": "1.3.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.documentfile:documentfile",
@@ -570,20 +598,20 @@
       "bytes": 32597
     },
     {
-      "coordinate": "androidx.emoji2:emoji2",
-      "version": "1.4.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar",
-      "sha256": "433febd3434a45667176c76a64f3f205ca6335a6b544c5b5d57f25a38a375242",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar.sha256"
-    },
-    {
       "coordinate": "androidx.emoji2:emoji2-views-helper",
       "version": "1.4.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.4.0/emoji2-views-helper-1.4.0.aar",
       "sha256": "ed5d3ed772a5fbf0d570f7526f585cd61a180e60f9372584c328a68e2cff3375",
       "status": "verified",
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2-views-helper/1.4.0/emoji2-views-helper-1.4.0.aar.sha256"
+    },
+    {
+      "coordinate": "androidx.emoji2:emoji2",
+      "version": "1.4.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar",
+      "sha256": "433febd3434a45667176c76a64f3f205ca6335a6b544c5b5d57f25a38a375242",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar.sha256"
     },
     {
       "coordinate": "androidx.exifinterface:exifinterface",
@@ -595,11 +623,14 @@
     },
     {
       "coordinate": "androidx.fragment:fragment",
-      "version": "1.8.9",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.8.9/fragment-1.8.9.aar",
-      "sha256": "12de5b89ab6641c1d8da82b63dc816652622b06d2781b949b6fbd2dff9fac492",
+      "version": "1.9.1",
+      "sha256": "72f70815c0a4d502f15c57e5e6bc861e64c5338ea06de75aed83969b17a2a727",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.9.1/fragment-1.9.1.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.8.9/fragment-1.8.9.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.9.1/fragment-1.9.1.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 431225,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.graphics:graphics-path",
@@ -628,163 +659,199 @@
       "bytes": 4104
     },
     {
-      "coordinate": "androidx.lifecycle:lifecycle-common",
-      "version": "2.9.4",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.lifecycle:lifecycle-common-java8",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-java8/2.9.4/lifecycle-common-java8-2.9.4.jar",
+      "version": "2.10.0",
       "sha256": "497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-java8/2.10.0/lifecycle-common-java8-2.10.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-java8/2.9.4/lifecycle-common-java8-2.9.4.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-java8/2.10.0/lifecycle-common-java8-2.10.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 4839,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-common-jvm",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar",
-      "sha256": "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184",
+      "version": "2.10.0",
+      "sha256": "15943082d87bcd78830398fa377f2c8b12643de290d0906ed8e49a2d335ddb54",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.10.0/lifecycle-common-jvm-2.10.0.jar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.10.0/lifecycle-common-jvm-2.10.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 60791,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.lifecycle:lifecycle-livedata",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.9.4/lifecycle-livedata-2.9.4.aar",
-      "sha256": "f240c2c94a96d4a5eae5d379c2a8589d426a33b989d83ae9f0e01f69502c0181",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.9.4/lifecycle-livedata-2.9.4.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-livedata-core",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.9.4/lifecycle-livedata-core-2.9.4.aar",
-      "sha256": "ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.9.4/lifecycle-livedata-core-2.9.4.aar.sha256"
+      "coordinate": "androidx.lifecycle:lifecycle-common",
+      "version": "2.10.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-livedata-core-ktx",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.4/lifecycle-livedata-core-ktx-2.9.4.aar",
-      "sha256": "f55b7a8d433e9b8163154ccaa42fa2be55c70cd1ede5eeea521a4b4b884dd4fe",
+      "version": "2.10.0",
+      "sha256": "5f18429749a183e19178d8665ae42bf7b6310b50358ae9e0e0cc452afd6e0bc3",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core-ktx/2.10.0/lifecycle-livedata-core-ktx-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core-ktx/2.9.4/lifecycle-livedata-core-ktx-2.9.4.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core-ktx/2.10.0/lifecycle-livedata-core-ktx-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5834,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata-core",
+      "version": "2.10.0",
+      "sha256": "12dd61a9843ccebb4547d3ebe2f6d030ca8f6988d22f8fad19c0af93b4a97e95",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.10.0/lifecycle-livedata-core-2.10.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.10.0/lifecycle-livedata-core-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 34341,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-livedata",
+      "version": "2.10.0",
+      "sha256": "3e8c009fc88da1c52e4ed05a81269d5ac9bd405046f300307f5e3a17e201a6df",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.10.0/lifecycle-livedata-2.10.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata/2.10.0/lifecycle-livedata-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 55037,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-process",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.9.4/lifecycle-process-2.9.4.aar",
-      "sha256": "4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6",
+      "version": "2.10.0",
+      "sha256": "10bb5bb12773dca11d8343c014cfd17dfb40967d6ece37e8f15d04d8ceb0775c",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.10.0/lifecycle-process-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.9.4/lifecycle-process-2.9.4.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-runtime",
-      "version": "2.9.4",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.10.0/lifecycle-process-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 19845,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.9.4/lifecycle-runtime-release.aar",
-      "sha256": "86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173",
+      "version": "2.10.0",
+      "sha256": "2193a1573d623f37b20c7d27d1a8f903a72f651cc6f32e5794f85dda744fee75",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.10.0/lifecycle-runtime-android-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.9.4/lifecycle-runtime-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose",
-      "version": "2.9.4",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.10.0/lifecycle-runtime-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 80161,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.9.4/lifecycle-runtime-compose-release.aar",
-      "sha256": "b6803f906a89fd85c77df343dd4aeeb349125ca79e12d55d68d4cf42f42231f6",
+      "version": "2.10.0",
+      "sha256": "46e996d526829596f6db4626169a967f056fde7103507ff596bcd177b73c3675",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.10.0/lifecycle-runtime-compose-android-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.9.4/lifecycle-runtime-compose-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.10.0/lifecycle-runtime-compose-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 1051246,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx",
-      "version": "2.9.4",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose",
+      "version": "2.10.0",
       "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.4/lifecycle-runtime-ktx.aar",
-      "sha256": "970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b",
+      "version": "2.10.0",
+      "sha256": "871883703339f87284d232cb436e317c6f4af5612d92b43f27c6b13b92109fa7",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx-android/2.10.0/lifecycle-runtime-ktx-android-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx-android/2.9.4/lifecycle-runtime-ktx-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx-android/2.10.0/lifecycle-runtime-ktx-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5337,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.lifecycle:lifecycle-service",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-service/2.9.4/lifecycle-service-2.9.4.aar",
-      "sha256": "674155d592d5de18175ef0727442f7827a86cf8fe68d9927ba6a4140b69a5bc9",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-service/2.9.4/lifecycle-service-2.9.4.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel/2.9.4/lifecycle-viewmodel-2.9.4.aar",
-      "sha256": "cab404b05d5faed209104a2aef14c0cbb316ab9fabe4a8f037b043e5d2f43435",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel/2.9.4/lifecycle-viewmodel-2.9.4.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.9.4/lifecycle-viewmodel-release.aar",
-      "sha256": "4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.9.4/lifecycle-viewmodel-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose",
-      "version": "2.9.4",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx",
+      "version": "2.10.0",
       "status": "no-runtime-binary"
     },
     {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.4/lifecycle-viewmodel-compose-release.aar",
-      "sha256": "f7825a08ca661de84044b6891293084bea8fbcc84aa08d8c13a3c558fc5956c9",
+      "coordinate": "androidx.lifecycle:lifecycle-runtime",
+      "version": "2.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-service",
+      "version": "2.10.0",
+      "sha256": "60bea13bbea42b6aa007e5a48c0b432c9b3dd05887482a43baa8f5a9042dc2e2",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-service/2.10.0/lifecycle-service-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose-android/2.9.4/lifecycle-viewmodel-compose-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-service/2.10.0/lifecycle-service-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 9951,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-android",
+      "version": "2.10.0",
+      "sha256": "9303287030027ca0b8cf98a748ddeb121ec1bfa1312c0069428e4765bbabce78",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.10.0/lifecycle-viewmodel-android-2.10.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.10.0/lifecycle-viewmodel-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 64099,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-android",
+      "version": "2.10.0",
+      "sha256": "225904e54ad5154768630471e108b98e143c261df0c08380ff43ea7e832dad7e",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose-android/2.10.0/lifecycle-viewmodel-compose-android-2.10.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose-android/2.10.0/lifecycle-viewmodel-compose-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 1025140,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose",
+      "version": "2.10.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.4/lifecycle-viewmodel-ktx-2.9.4.aar",
-      "sha256": "b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1",
+      "version": "2.10.0",
+      "sha256": "54295ac86b67886dc0613e38f621c531995d0662005fc763e340e19a90994f84",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-ktx/2.10.0/lifecycle-viewmodel-ktx-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-ktx/2.9.4/lifecycle-viewmodel-ktx-2.9.4.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.9.4/lifecycle-viewmodel-savedstate-2.9.4.aar",
-      "sha256": "ae70b02386c0733b193644c58a42608ad3e4f8e7731eda859f7888405b5f36b9",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate/2.9.4/lifecycle-viewmodel-savedstate-2.9.4.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-ktx/2.10.0/lifecycle-viewmodel-ktx-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5812,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-android",
-      "version": "2.9.4",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/lifecycle-viewmodel-savedstate-release.aar",
-      "sha256": "079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421",
+      "version": "2.10.0",
+      "sha256": "19404239fa584322c2f81e9659e162bc011b746d29dc950a11d260624d83225e",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.10.0/lifecycle-viewmodel-savedstate-android-2.10.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.9.4/lifecycle-viewmodel-savedstate-android-2.9.4.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.10.0/lifecycle-viewmodel-savedstate-android-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 56701,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate",
+      "version": "2.10.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel",
+      "version": "2.10.0",
+      "sha256": "4b809cf9eb7323d200504e95921feb777ff080215cadb8237742d5ed0ba5b792",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel/2.10.0/lifecycle-viewmodel-2.10.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel/2.10.0/lifecycle-viewmodel-2.10.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 4568,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.loader:loader",
@@ -830,103 +897,122 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/resourceinspection/resourceinspection-annotation/1.0.1/resourceinspection-annotation-1.0.1.jar.sha256"
     },
     {
-      "coordinate": "androidx.room:room-common",
-      "version": "2.7.2",
-      "status": "no-runtime-binary"
+      "coordinate": "androidx.room:room-common-jvm",
+      "version": "2.8.5",
+      "sha256": "dc7b4e1a75a790f29c97afd5516b8bf8002d9b6e83e295bc569b33566f3b1ec0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.8.5/room-common-jvm-2.8.5.jar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.8.5/room-common-jvm-2.8.5.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 62722,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.room:room-common-jvm",
-      "version": "2.7.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.7.2/room-common-jvm-2.7.2.jar",
-      "sha256": "b2a00b88c8b8d810d07ecbdf92fdff47db7f0ea884efe5c31cda7a526c9b1ae5",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.7.2/room-common-jvm-2.7.2.jar.sha256"
+      "coordinate": "androidx.room:room-common",
+      "version": "2.8.5",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.room:room-ktx",
-      "version": "2.7.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.7.2/room-ktx-2.7.2.aar",
-      "sha256": "721e00a36367d9e6e43f86de1ce5bfa43043ab7091170e44100a239d0ebda4ab",
+      "version": "2.8.5",
+      "sha256": "9eddc00f8a23a169b7fbbcec72600f3580e15c92fc4fcdbf48fae6ee69247033",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.8.5/room-ktx-2.8.5.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.7.2/room-ktx-2.7.2.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.room:room-runtime",
-      "version": "2.7.2",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.8.5/room-ktx-2.8.5.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 6061,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.room:room-runtime-android",
-      "version": "2.7.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.7.2/room-runtime-release.aar",
-      "sha256": "1382348cc0b63869b1019f35bfc75c7d86e8b3991d87be96e1a245e42314910c",
+      "version": "2.8.5",
+      "sha256": "ab6f951f6e7b63ed419eaf740b34dbe51560532f78289fd9c5dadabf46401dba",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.8.5/room-runtime-android-2.8.5.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.7.2/room-runtime-android-2.7.2.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.8.5/room-runtime-android-2.8.5.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 572156,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.savedstate:savedstate",
-      "version": "1.3.2",
+      "coordinate": "androidx.room:room-runtime",
+      "version": "2.8.5",
       "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.savedstate:savedstate-android",
-      "version": "1.3.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-android/1.3.2/savedstate-release.aar",
-      "sha256": "1e26f137705596d09d3f4f52559a29026d9a1a6688be7f1a948316a4f1e39b20",
+      "version": "1.4.0",
+      "sha256": "1656ce62cd233d488bdbbd42e533b80b22435b7a690acae6dbe7302392512c14",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-android/1.4.0/savedstate-android-1.4.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-android/1.3.2/savedstate-android-1.3.2.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.savedstate:savedstate-compose",
-      "version": "1.3.2",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-android/1.4.0/savedstate-android-1.4.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 136412,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.savedstate:savedstate-compose-android",
-      "version": "1.3.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-android/1.3.2/savedstate-compose.aar",
-      "sha256": "93426691f25441cc3179494b25f401a8a468aabbee4c40b90c0327413fd65523",
+      "version": "1.4.0",
+      "sha256": "0f0ae3032d6c6eea834ee22179c8976160d09d841d30e47f53f56b1b3438774b",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-android/1.4.0/savedstate-compose-android-1.4.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-android/1.3.2/savedstate-compose-android-1.3.2.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-android/1.4.0/savedstate-compose-android-1.4.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 15893,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.savedstate:savedstate-compose",
+      "version": "1.4.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.savedstate:savedstate-ktx",
-      "version": "1.3.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.3.2/savedstate-ktx-1.3.2.aar",
-      "sha256": "1c300732ece8e9d0001fb19cc693b0f77f19e77cdf90ca5c4cd56d5e6951d02b",
+      "version": "1.4.0",
+      "sha256": "23593939446bc5a154a1e35fddd87b82f19e2adf072207f115bf29a8b431c1d3",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.4.0/savedstate-ktx-1.4.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.3.2/savedstate-ktx-1.3.2.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.4.0/savedstate-ktx-1.4.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5764,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "androidx.sqlite:sqlite",
-      "version": "2.5.1",
+      "coordinate": "androidx.savedstate:savedstate",
+      "version": "1.4.0",
       "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.sqlite:sqlite-android",
-      "version": "2.5.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.5.1/sqlite-release.aar",
-      "sha256": "4b0494c5d7e22f7448a8bf2b73f4e995fa3165030554bc39673803c9d046a416",
+      "version": "2.6.2",
+      "sha256": "514f8de4f7bdba2fa8d748d2b22fdcdfb623bd3770a667bf0adc0ad259f03ed2",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.6.2/sqlite-android-2.6.2.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.5.1/sqlite-android-2.5.1.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
-    },
-    {
-      "coordinate": "androidx.sqlite:sqlite-framework",
-      "version": "2.5.1",
-      "status": "no-runtime-binary"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.6.2/sqlite-android-2.6.2.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 38190,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.sqlite:sqlite-framework-android",
-      "version": "2.5.1",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.5.1/sqlite-framework-release.aar",
-      "sha256": "fb2cbae463280caa382e13cafc22e7ae76564f22bdb352a1b01fdf7069f11d72",
+      "version": "2.6.2",
+      "sha256": "b19125c7fff34222e0f380361fc179ab214e4d82e1a50b0c068ca26c851a6231",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.6.2/sqlite-framework-android-2.6.2.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.5.1/sqlite-framework-android-2.5.1.module",
-      "evidence_kind": "publisher-gradle-module-sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.6.2/sqlite-framework-android-2.6.2.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 60894,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.sqlite:sqlite-framework",
+      "version": "2.6.2",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.sqlite:sqlite",
+      "version": "2.6.2",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.startup:startup-runtime",
@@ -937,20 +1023,31 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar.sha256"
     },
     {
-      "coordinate": "androidx.tracing:tracing",
-      "version": "1.2.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.2.0/tracing-1.2.0.aar",
-      "sha256": "6faa90390d1fdbf0adb9a99bf99de67b94c6c6f35aea9510593a9d17973736a2",
+      "coordinate": "androidx.tracing:tracing-android",
+      "version": "2.0.1",
+      "sha256": "d094408d356e5d2556db33362eae90c4fe0f22856c72982dd5f744634fdeb18c",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-android/2.0.1/tracing-android-2.0.1.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.2.0/tracing-1.2.0.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-android/2.0.1/tracing-android-2.0.1.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 148026,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "androidx.tracing:tracing-ktx",
-      "version": "1.2.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-ktx/1.2.0/tracing-ktx-1.2.0.aar",
-      "sha256": "c33f9cbd931e6190ca38aa09bf8a7a8a19391d4b0fb7a7605a6b59f2d42580d1",
+      "version": "2.0.1",
+      "sha256": "65b9f5d4ebbc7c286379d0dd9d70c68b1ed68c7452c22541f501e8467c31282d",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-ktx/2.0.1/tracing-ktx-2.0.1.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-ktx/1.2.0/tracing-ktx-1.2.0.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing-ktx/2.0.1/tracing-ktx-2.0.1.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5925,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.tracing:tracing",
+      "version": "2.0.1",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "androidx.transition:transition",
@@ -961,15 +1058,6 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/transition/transition/1.6.0/transition-1.6.0.aar.sha256"
     },
     {
-      "coordinate": "androidx.vectordrawable:vectordrawable",
-      "version": "1.1.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
-      "sha256": "46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
-      "bytes": 33236
-    },
-    {
       "coordinate": "androidx.vectordrawable:vectordrawable-animated",
       "version": "1.1.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.aar",
@@ -977,6 +1065,15 @@
       "status": "verified",
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable-animated/1.1.0/vectordrawable-animated-1.1.0.aar",
       "bytes": 34496
+    },
+    {
+      "coordinate": "androidx.vectordrawable:vectordrawable",
+      "version": "1.1.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
+      "sha256": "46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/vectordrawable/vectordrawable/1.1.0/vectordrawable-1.1.0.aar",
+      "bytes": 33236
     },
     {
       "coordinate": "androidx.versionedparcelable:versionedparcelable",
@@ -1005,19 +1102,6 @@
       "evidence": "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0.aar.sha256"
     },
     {
-      "coordinate": "androidx.window:window",
-      "version": "1.5.0",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/window/window/1.5.0/window-1.5.0.aar",
-      "sha256": "5de2d48aa578402f46deb5294a955cee62f0c7d8c1840ef626fc7afb8abe22f9",
-      "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/window/window/1.5.0/window-1.5.0.aar.sha256"
-    },
-    {
-      "coordinate": "androidx.window:window-core",
-      "version": "1.5.0",
-      "status": "no-runtime-binary"
-    },
-    {
       "coordinate": "androidx.window:window-core-android",
       "version": "1.5.0",
       "url": "https://dl.google.com/dl/android/maven2/androidx/window/window-core-android/1.5.0/window-core.aar",
@@ -1027,20 +1111,57 @@
       "evidence_kind": "publisher-gradle-module-sha256"
     },
     {
-      "coordinate": "androidx.work:work-runtime",
-      "version": "2.11.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime/2.11.2/work-runtime-2.11.2.aar",
-      "sha256": "7ed55d308f72d274bad72b224d568f70ae82b968de40aea31465688fb5c08d5c",
+      "coordinate": "androidx.window:window-core",
+      "version": "1.5.0",
+      "status": "no-runtime-binary"
+    },
+    {
+      "coordinate": "androidx.window:window",
+      "version": "1.5.0",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/window/window/1.5.0/window-1.5.0.aar",
+      "sha256": "5de2d48aa578402f46deb5294a955cee62f0c7d8c1840ef626fc7afb8abe22f9",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime/2.11.2/work-runtime-2.11.2.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/window/window/1.5.0/window-1.5.0.aar.sha256"
     },
     {
       "coordinate": "androidx.work:work-runtime-ktx",
-      "version": "2.11.2",
-      "url": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/2.11.2/work-runtime-ktx-2.11.2.aar",
-      "sha256": "1f4908483508d780d19ddb6ff345c75672327388499d7ddbb7dd0dd6b588a753",
+      "version": "2.12.0",
+      "sha256": "3289cd418c15179fd0a4e61c4985a691dd9004e3394baba39969f808ae362d78",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/2.12.0/work-runtime-ktx-2.12.0.aar",
       "status": "verified",
-      "evidence": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/2.11.2/work-runtime-ktx-2.11.2.aar.sha256"
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime-ktx/2.12.0/work-runtime-ktx-2.12.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 5931,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "androidx.work:work-runtime",
+      "version": "2.12.0",
+      "sha256": "a967c776d2c2ff9a7a541679d2fb51cefdc78d4010fcf68f3fdd4c57c29e89dc",
+      "url": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime/2.12.0/work-runtime-2.12.0.aar",
+      "status": "verified",
+      "evidence": "https://dl.google.com/dl/android/maven2/androidx/work/work-runtime/2.12.0/work-runtime-2.12.0.aar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 1264436,
+      "verified_at": "2026-11-28"
+    },
+    {
+      "coordinate": "app.raiun.vendor:lazysodium-android",
+      "version": "5.2.0-raiun-native.1",
+      "sha256": "83326921726084e014289bffed0407bfeaa496622b9e01c862d684b32b56e6bc",
+      "status": "local-backport-bundle-pin",
+      "evidence": "native/security-backports.json",
+      "evidence_kind": "checksum-pinned local native backport",
+      "verified_at": "2026-11-06"
+    },
+    {
+      "coordinate": "app.raiun.vendor:scanner-processing-opencv",
+      "version": "1.1.0-raiun-native.1",
+      "sha256": "534c7cb90938e3fe06322d1e8e613b600778158397d81c55b61263981740554f",
+      "status": "local-backport-bundle-pin",
+      "evidence": "native/security-backports.json",
+      "evidence_kind": "checksum-pinned local native backport",
+      "verified_at": "2026-11-20"
     },
     {
       "coordinate": "com.google.auto.value:auto-value-annotations",
@@ -1095,17 +1216,20 @@
       "evidence": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar.sha256"
     },
     {
-      "coordinate": "com.squareup.okio:okio",
-      "version": "3.6.0",
-      "status": "no-runtime-binary"
+      "coordinate": "com.squareup.okio:okio-jvm",
+      "version": "3.17.0",
+      "sha256": "3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73",
+      "url": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.17.0/okio-jvm-3.17.0.jar",
+      "status": "verified",
+      "evidence": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.17.0/okio-jvm-3.17.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 381985,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "com.squareup.okio:okio-jvm",
-      "version": "3.6.0",
-      "url": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar",
-      "sha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
-      "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar.sha256"
+      "coordinate": "com.squareup.okio:okio",
+      "version": "3.17.0",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "dev.offlinescan:scanner-camera",
@@ -1156,38 +1280,52 @@
     },
     {
       "coordinate": "net.java.dev.jna:jna",
-      "version": "5.17.0",
-      "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.aar",
-      "sha256": "4dbeffffa665d97ad5aa7eee297531d3c841a86716ab7f774fd6956422b3cf38",
+      "version": "5.19.1",
+      "sha256": "b57125cb7d16253f0d65a80f7d3a4c3664effa711b8bdbb7f87fb572ce1624ed",
+      "url": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.19.1/jna-5.19.1.aar",
       "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.17.0/jna-5.17.0.aar",
-      "bytes": 522249
+      "evidence": "https://raw.githubusercontent.com/java-native-access/jna/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/dist/jna.aar",
+      "evidence_kind": "publisher artifact and tagged repository bytes",
+      "bytes": 525093,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "org.bouncycastle:bcprov-jdk18on",
-      "version": "1.85.2",
-      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.85.2/bcprov-jdk18on-1.85.2.jar",
-      "sha256": "986b0fb92ec10e0c66b43e036ce0077e6150cfaecd1db9fb92b56672e157afe5",
+      "version": "1.87",
+      "sha256": "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa",
+      "url": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.87/bcprov-jdk18on-1.87.jar",
       "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk18on/1.85.2/bcprov-jdk18on-1.85.2.jar.sha256"
+      "evidence": "https://downloads.bouncycastle.org/java/docs/CHECKSUMS-1.87.csv",
+      "evidence_kind": "publisher artifact and published SHA-256",
+      "bytes": 7337657,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "org.jetbrains.kotlin:kotlin-android-extensions-runtime",
-      "version": "1.9.22",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.jar",
-      "sha256": "f00537c7023e604933f6a9563b1bb3b83e61fbfd2cc3d0e9900d616bab6862a4",
-      "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.jar",
-      "bytes": 9709
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common",
+      "version": "2.2.20",
+      "status": "no-runtime-binary"
     },
     {
-      "coordinate": "org.jetbrains.kotlin:kotlin-parcelize-runtime",
-      "version": "1.9.22",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.jar",
-      "sha256": "f0077f35ec828e148ac92d0c6aa141a732b5eb7a4a391679aeefa59fa9a1a5cc",
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
+      "version": "1.8.21",
+      "sha256": "33d148db0e11debd0d90677d28242bced907f9c77730000fd597867089039d86",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar",
       "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.jar",
-      "bytes": 7000
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.21/kotlin-stdlib-jdk7-1.8.21.jar",
+      "evidence_kind": "historical dependency verification publisher artifact bytes",
+      "bytes": 963,
+      "verified_at": "2026-10-25T14:42:53.523419+00:00"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
+      "version": "1.8.21",
+      "sha256": "3db752a30074f06ee6c57984aa6f27da44f4d2bbc7f5442651f6988f1cb2b7d7",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar",
+      "status": "verified",
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.21/kotlin-stdlib-jdk8-1.8.21.jar",
+      "evidence_kind": "historical dependency verification publisher artifact bytes",
+      "bytes": 968,
+      "verified_at": "2026-10-25T14:42:53.523419+00:00"
     },
     {
       "coordinate": "org.jetbrains.kotlin:kotlin-stdlib",
@@ -1199,61 +1337,39 @@
       "bytes": 1761444
     },
     {
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-common",
-      "version": "2.2.20",
-      "status": "no-runtime-binary"
-    },
-    {
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
-      "version": "1.9.10",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.jar",
-      "sha256": "ac6361bf9ad1ed382c2103d9712c47cdec166232b4903ed596e8876b0681c9b7",
-      "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.9.10/kotlin-stdlib-jdk7-1.9.10.jar",
-      "bytes": 959
-    },
-    {
-      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
-      "version": "1.9.10",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.9.10/kotlin-stdlib-jdk8-1.9.10.jar",
-      "sha256": "a4c74d94d64ce1abe53760fe0389dd941f6fc558d0dab35e47c085a11ec80f28",
-      "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.9.10/kotlin-stdlib-jdk8-1.9.10.jar",
-      "bytes": 965
-    },
-    {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
-      "version": "1.10.2",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.10.2/kotlinx-coroutines-android-1.10.2.jar",
-      "sha256": "e713f1f874244115a07571065cffa0f24f5e78300e9720fea16de3af1d75fd41",
+      "version": "1.11.0",
+      "sha256": "c2cb206d27017c7d1bf5ff179787397543d13748dbabb0d7237e1585e0b29044",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.11.0/kotlinx-coroutines-android-1.11.0.jar",
       "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.10.2/kotlinx-coroutines-android-1.10.2.jar.sha256"
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.11.0/kotlinx-coroutines-android-1.11.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 17819,
+      "verified_at": "2026-11-28"
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-bom",
-      "version": "1.10.2",
-      "status": "no-runtime-binary"
-    },
-    {
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
-      "version": "1.10.2",
+      "version": "1.11.0",
       "status": "no-runtime-binary"
     },
     {
       "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
-      "version": "1.10.2",
-      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar",
-      "sha256": "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd",
+      "version": "1.11.0",
+      "sha256": "d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa",
+      "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar",
       "status": "verified",
-      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar.sha256"
+      "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar",
+      "evidence_kind": "publisher artifact bytes",
+      "bytes": 1577052,
+      "verified_at": "2026-11-28"
     },
     {
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-bom",
-      "version": "1.8.1",
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+      "version": "1.11.0",
       "status": "no-runtime-binary"
     },
     {
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core",
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-bom",
       "version": "1.8.1",
       "status": "no-runtime-binary"
     },
@@ -1266,7 +1382,7 @@
       "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.8.1/kotlinx-serialization-core-jvm-1.8.1.jar.sha256"
     },
     {
-      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-json",
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core",
       "version": "1.8.1",
       "status": "no-runtime-binary"
     },
@@ -1277,6 +1393,11 @@
       "sha256": "8769e5647557e3700919c32d508f5c5dad53c5d8234cd10846354fbcff14aa24",
       "status": "verified",
       "evidence": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.8.1/kotlinx-serialization-json-jvm-1.8.1.jar.sha256"
+    },
+    {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-json",
+      "version": "1.8.1",
+      "status": "no-runtime-binary"
     },
     {
       "coordinate": "org.jetbrains:annotations",
@@ -1312,5 +1433,35 @@
     "source_commit": "e955add9eb6c24df588952245366b43ce521590c",
     "archive_sha256": "caa07accbd07328f0e4066d3d9c5fce85b479a4da97fd7f246f1f2426ab2ad82",
     "scope": "Only scanner publisher entries refreshed; earlier unrelated provenance timestamps retained"
+  },
+  "maintenance_review": {
+    "date": "2026-11-28",
+    "scope": "Release runtime dependency graph, selected binary hashes, and retained upstream native inputs for advisory coverage. Prior publisher and bundle evidence retains its original dates. Runtime resolution and source evidence establish artifact identity.",
+    "baseline_revision": "8ac37da908e970c4dd26ea15290fc306c76126ca",
+    "verification_metadata": "gradle/verification-metadata.xml",
+    "verification_metadata_sha256": "1f1c00ba422c0d03cde9489092a19958503b672555310933ed2c6c8096cd8789",
+    "runtime_artifact_pins": "gradle/runtime-artifact-pins.sha256",
+    "runtime_artifact_pins_sha256": "76d31fa96f81119599f6b9be513eeb3370f9f5d16441813c24802e5403a39921",
+    "historical_dependency_verification": {
+      "record": "docs/release-audit/dependency-verification-provenance.json",
+      "verified_at": "2026-10-25T14:42:53.523419+00:00",
+      "verification_metadata_sha256": "f239516a3c13d344021c537dd838f82adedbc08bcec5c834a387fb399f8ad92b"
+    },
+    "retained_upstream_native_inputs": [
+      "com.goterl:lazysodium-android:5.2.0",
+      "dev.offlinescan:scanner-processing-opencv:1.1.0"
+    ],
+    "counts": {
+      "resolved_graph_coordinates": 170,
+      "unique_resolved_runtime_binaries": 124,
+      "runtime_artifact_pins": 126,
+      "graph_metadata_only": 46,
+      "inherited_local_native_backport_runtime": 2,
+      "inherited_publisher_sdk_runtime": 5,
+      "inherited_runtime_publisher": 72,
+      "new_runtime_publisher_receipts": 43,
+      "new_runtime_selection_inherited_verification": 2,
+      "retained_upstream_native_inputs": 2
+    }
   }
 }

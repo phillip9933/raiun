@@ -3,15 +3,21 @@ package eu.opencloud.android.next.core.datastore
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import eu.opencloud.android.next.core.datastore.proto.AppSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
+import kotlin.io.path.createTempDirectory
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
@@ -107,6 +113,68 @@ class SettingsRepositoryTest {
             assertEquals(SettingsBrowserLayout.TILES, settings.browserLayout)
             assertEquals("account-2", settings.activeAccountId)
             assertEquals(365, settings.cacheRetentionDays)
+        }
+
+    @Test fun `disk settings keep existing choices across writes and reopen`() =
+        runTest {
+            val directory = createTempDirectory("raiun-settings").toFile()
+            val file = File(directory, "opencloud-settings.pb")
+            val seeded =
+                UserSettings(
+                    activeAccountId = "synthetic-account",
+                    appearance = Appearance.DARK,
+                    pinnedNavigationItems =
+                        listOf(
+                            NavigationItem.TRANSFERS,
+                            NavigationItem.PERSONAL,
+                            NavigationItem.OFFLINE,
+                        ),
+                    fileOpening = FileOpening(externalPdf = true, externalImages = true),
+                )
+
+            suspend fun withFileStore(action: suspend (SettingsRepository) -> Unit) {
+                val job = Job(backgroundScope.coroutineContext[Job])
+                val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+                try {
+                    val store =
+                        DataStoreFactory.create(
+                            serializer = AppSettingsSerializer,
+                            scope = scope,
+                            produceFile = { file },
+                        )
+                    action(SettingsRepository.create(store))
+                } finally {
+                    withContext(NonCancellable) { job.cancelAndJoin() }
+                }
+            }
+
+            try {
+                file.outputStream().use {
+                    AppSettings
+                        .newBuilder()
+                        .setActiveAccountId("synthetic-account")
+                        .setAppearance(AppSettings.Appearance.DARK)
+                        .addAllPinnedNavigationItems(listOf("TRANSFERS", "PERSONAL", "OFFLINE"))
+                        .setExternalPdf(true)
+                        .setExternalImages(true)
+                        .build()
+                        .writeTo(it)
+                }
+                withFileStore { repository ->
+                    assertEquals(seeded, repository.settings.first())
+                    repository.setCacheRetentionDays(7)
+                }
+                val afterFirstWrite = seeded.copy(cacheRetentionDays = 7)
+                withFileStore { repository ->
+                    assertEquals(afterFirstWrite, repository.settings.first())
+                    repository.setLocalDiagnosticsEnabled(true)
+                }
+                withFileStore { repository ->
+                    assertEquals(afterFirstWrite.copy(localDiagnosticsEnabled = true), repository.settings.first())
+                }
+            } finally {
+                directory.deleteRecursively()
+            }
         }
 
     @Test fun `diagnostics are opt in and unrelated settings preserve the choice`() =
