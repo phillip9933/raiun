@@ -150,3 +150,15 @@ The earlier five-action toolbar moved Add into an automatic overflow menu on
 the iOS 18.5 phone at b6ebf438. Native journeys now require the direct Add action
 and navigate through the explicit menu for history. Action permissions and
 account boundaries are unchanged. New captures and accessibility checks are pending.
+
+
+## Settings label sizing
+
+At b6ebf438, the isolated About section passed on all three runners. The Add
+account label produced a named clipping finding on both phones. Its accessible
+text frame included the symbol, while the visible text started after the symbol.
+The control now separates its decorative image from body text with intrinsic
+vertical sizing. Theme also has an explicit body-sized, wrapping label and
+Debug geometry measurement. The iOS 18 Appearance failures remain unresolved;
+this label correction requires a fresh strict audit. Picker choices, selection
+and account actions are unchanged.

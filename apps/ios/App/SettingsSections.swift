@@ -29,8 +29,16 @@ struct SettingsAccountsSection: View {
             .settingsProbeGeometry("Remove account")
         }
       }
-      Button("Add account", systemImage: "person.badge.plus") { onAdd() }
-        .settingsProbeGeometry("Add account")
+      Button(action: onAdd) {
+        HStack {
+          Image(systemName: "person.badge.plus").accessibilityHidden(true)
+          Text("Add account")
+            .fixedSize(horizontal: false, vertical: true)
+            .settingsProbeGeometry("Add account label")
+        }
+        .font(.body)
+      }
+      .settingsProbeGeometry("Add account")
     } header: {
       Text("Accounts").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Accounts")
     }
@@ -42,10 +50,14 @@ struct SettingsAppearanceSection: View {
 
   var body: some View {
     Section {
-      Picker("Theme", selection: $appearance) {
+      Picker(selection: $appearance) {
         Text("System").settingsProbeGeometry("System").tag("system")
         Text("Light").settingsProbeGeometry("Light").tag("light")
         Text("Dark").settingsProbeGeometry("Dark").tag("dark")
+      } label: {
+        Text("Theme").font(.body)
+          .fixedSize(horizontal: false, vertical: true)
+          .settingsProbeGeometry("Theme")
       }
       .pickerStyle(.inline)
       .accessibilityIdentifier("settings.appearance")
