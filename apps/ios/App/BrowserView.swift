@@ -13,6 +13,7 @@ struct BrowserView: View {
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
+  @State private var itemSharing: ItemSharingContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -151,6 +152,9 @@ struct BrowserView: View {
     .sheet(item: $accountRecents) { context in
       RecentsView(context: context) { search = "" }
     }
+    .sheet(item: $itemSharing) { context in
+      ItemSharingView(context: context)
+    }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
       Button("Cancel", role: .cancel) { folderName = "" }
@@ -243,6 +247,10 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {
+    Button("Sharing", systemImage: "person.2") {
+      itemSharing = store.sharingContext(for: item)
+    }
+    .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress || item.isEncryptedBoundary)
     FavoritesFileActions(item: item, model: store.favorites)
     Button {
       detail = item
