@@ -115,6 +115,16 @@ jobs:
             !${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
           if-no-files-found: error
           retention-days: 14
+      # Keep exported videos separately downloadable when the complete raw
+      # xcresult archive exceeds the review connector's per-file size limit.
+      - name: Upload native screen recordings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-recordings-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
+          path: ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+          if-no-files-found: warn
+          retention-days: 14
       - name: Preserve original native results and recordings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
