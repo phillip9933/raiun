@@ -114,6 +114,7 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(.bordered)
+        .tint(.primary)
         .accessibilityIdentifier("search.account.close")
         .padding()
         .background(.bar)
