@@ -29,7 +29,7 @@ The current native baseline is recorded in [feature parity](PARITY.md). At `c3eb
 
 ## Offline files and removal
 
-`FileDownloader` accepts a refreshed strong ETag and expected size, sends `If-Match` with identity encoding, rejects redirects and unexpected response metadata, streams into an exclusive private staging file, checks the final byte count, then atomically publishes without replacing an existing destination. On iOS, the staged file receives complete file protection. Cancellation and failure remove the transfer's staging file when possible.
+`FileDownloader` accepts a refreshed strong ETag and expected size, sends `If-Match` with identity encoding, rejects redirects and unexpected response metadata, streams into an exclusive private staging file, checks the final byte count, then atomically publishes without replacing an existing destination. On iOS, the staged file receives complete file protection. Cancellation and failure remove the transfer's staging file when possible. Request/response ETags and decoded final paths use exact UTF-8 comparison; Unicode normalization cannot substitute a different version or path.
 
 `OfflineCatalog` keeps account-scoped metadata and opaque local filenames under protected, backup-excluded Application Support storage. It rejects folders, encrypted boundaries, malformed records and invalid local files. A catalog entry appears only after the download commits. Offline removal deletes the local copy; it does not change the server file. `QuickLook` opens the saved local copy. There is no background transfer session, conflict UI, external Files provider or server-side offline operation.
 

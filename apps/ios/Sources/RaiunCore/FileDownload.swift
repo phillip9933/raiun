@@ -130,7 +130,8 @@ public struct FileDownloader: Sendable {
       request.httpBody == nil, request.httpBodyStream == nil,
       request.value(forHTTPHeaderField: "Cookie") == nil,
       request.value(forHTTPHeaderField: "Range") == nil,
-      request.value(forHTTPHeaderField: "If-Match") == expectedETag,
+      let condition = request.value(forHTTPHeaderField: "If-Match"),
+      condition.utf8.elementsEqual(expectedETag.utf8),
       request.value(forHTTPHeaderField: "Accept-Encoding") == "identity"
     else {
       throw FileDownloadError.invalidRequest
@@ -173,9 +174,13 @@ public struct FileDownloader: Sendable {
     try Task.checkCancellation()
     let policy = try EndpointPolicy(server: source)
     try policy.sameOrigin(metadata.url)
-    guard metadata.url.path == source.path else { throw FileDownloadError.invalidResponse }
+    guard metadata.url.path.utf8.elementsEqual(source.path.utf8) else {
+      throw FileDownloadError.invalidResponse
+    }
     guard metadata.status == 200 else { throw CloudError.http(metadata.status) }
-    guard try metadata.header("ETag") == expectedETag else {
+    guard let version = try metadata.header("ETag"),
+      version.utf8.elementsEqual(expectedETag.utf8)
+    else {
       throw FileDownloadError.versionMismatch
     }
     if let encoding = try metadata.header("Content-Encoding"), encoding.lowercased() != "identity" {
