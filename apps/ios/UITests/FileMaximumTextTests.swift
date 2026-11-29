@@ -69,6 +69,16 @@ final class FileMaximumTextTests: XCTestCase {
     for attempt in 0...maximumDrags {
       let viewport = visibleViewport(list: list, app: app)
       guard viewport.width > 0, viewport.height > 0 else { break }
+      let rowFrame = row.exists ? row.frame : nil
+      if let frame = rowFrame, frame.width > 0, frame.height > viewport.height {
+        capture(app, stage: fixture.id + "-row-exceeds-viewport", geometry: lastGeometry)
+        let oversized = XCTAttachment(string: "row=\(frame) viewport=\(viewport)")
+        oversized.name = "files-maximum-text-oversized-row"
+        oversized.lifetime = .keepAlways
+        add(oversized)
+        XCTFail("The full row is taller than the usable viewport: " + fixture.title)
+        throw VisibilityError.unavailable
+      }
       if row.exists, title.exists, caption.exists {
         let geometry = Geometry(
           viewport: viewport, row: row.frame, title: title.frame, caption: caption.frame)
@@ -80,8 +90,21 @@ final class FileMaximumTextTests: XCTestCase {
         }
       }
       guard attempt < maximumDrags else { break }
-      let distance = min(96, viewport.height / 5)
-      let reverse = row.exists && row.frame.minY < viewport.minY
+      var distance = min(96, viewport.height / 5)
+      var reverse = false
+      if let frame = rowFrame {
+        if frame.width > 0, frame.height > 0 {
+          // Center within the spare height without jumping across a short
+          // full-visibility interval. Unloaded rows retain the fallback step.
+          let cushion = min(CGFloat(16), (viewport.height - frame.height) / 2)
+          if frame.minY < viewport.minY {
+            reverse = true
+            distance = min(distance, viewport.minY - frame.minY + cushion)
+          } else if frame.maxY > viewport.maxY {
+            distance = min(distance, frame.maxY - viewport.maxY + cushion)
+          }
+        }
+      }
       let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
         CGVector(dx: viewport.midX, dy: viewport.midY))
       let end = start.withOffset(CGVector(dx: 0, dy: reverse ? distance : -distance))

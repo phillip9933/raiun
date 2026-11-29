@@ -288,6 +288,9 @@ def main():
         phase("device-release-compile", common + ["build", "-configuration", "Release", "-destination",
               "generic/platform=iOS"])
         inspection("device-release-bundle", lambda: inspect_bundle(products / "Release-iphoneos/Raiun.app", checkout))
+        if os.environ.get("IOS_ARCHIVE_PREFLIGHT") == "true":
+            phase("unsigned-archive-preflight", [sys.executable, str(APP_ROOT / "scripts/archive_check.py"),
+                  "--artifacts", str(artifacts)])
         require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
                                                 "content_size", "accessibility-extra-large"])
         require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])

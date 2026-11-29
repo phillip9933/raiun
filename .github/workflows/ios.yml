@@ -50,6 +50,8 @@ jobs:
             exit 1
           fi
           exit "$format_status"
+      - name: Check unsigned archive inspection boundaries
+        run: python3 -m unittest discover -s apps/ios/scripts/tests -p 'test_*.py'
       - name: Upload formatting evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -77,6 +79,7 @@ jobs:
       IOS_DEVICE_FAMILY: ${{ matrix.device }}
       IOS_SIMULATOR_RUNTIME: ${{ matrix.runtime }}
       IOS_SIMULATOR_MODEL: ${{ matrix.model }}
+      IOS_ARCHIVE_PREFLIGHT: ${{ matrix.xcode == '26.6' && 'true' || 'false' }}
       IOS_CI_ARTIFACTS: ${{ github.workspace }}/ios-ci-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}
     steps:
       - name: Check out source without stored credentials
@@ -102,6 +105,8 @@ jobs:
             ${{ env.IOS_CI_ARTIFACTS }}/format.patch
             ${{ env.IOS_CI_ARTIFACTS }}/accessibility-probes/**
             ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry/**
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.json
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.log
             ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**
             !${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
           if-no-files-found: error
@@ -114,5 +119,7 @@ jobs:
           path: |
             ${{ env.IOS_CI_ARTIFACTS }}/*.xcresult/**
             ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.xcarchive/**
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.xcresult/**
           if-no-files-found: warn
           retention-days: 14

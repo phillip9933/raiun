@@ -329,6 +329,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     let previous = continueAfterFailure
     continueAfterFailure = true
     defer { continueAfterFailure = previous }
+    var capturedIssue = false
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let details = XCTAttachment(
@@ -344,7 +345,10 @@ final class PublicLinksJourneyTests: XCTestCase {
         details.name = "public-links-\(stage)-accessibility-issue-synthetic"
         details.lifetime = .keepAlways
         self.add(details)
-        self.capture(app, stage: "\(stage)-accessibility-issue")
+        if !capturedIssue {
+          capturedIssue = true
+          self.capture(app, stage: "\(stage)-accessibility-issue")
+        }
         return false
       }
     } catch {
