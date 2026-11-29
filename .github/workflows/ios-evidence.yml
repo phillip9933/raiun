@@ -1,0 +1,89 @@
+name: iOS evidence review repack
+
+on:
+  push:
+    branches: [work/ios-app-20261128]
+    paths:
+      - '.github/workflows/ios-evidence.yml'
+      - '.github/scripts/repack_ios_evidence.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ios-evidence-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Repack fixed native evidence / ${{ matrix.lane }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: phone18
+            artifact: raiun-ios-xcode-16.4-ios-18.5-phone-b6ebf438aa3b22540523ea202a08581db1709d4f
+          - lane: tablet
+            artifact: raiun-ios-xcode-16.4-ios-18.5-tablet-b6ebf438aa3b22540523ea202a08581db1709d4f
+          - lane: phone26
+            artifact: raiun-ios-xcode-26.6-ios-26.5-phone-b6ebf438aa3b22540523ea202a08581db1709d4f
+    steps:
+      - name: Check out the reviewed helper without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Download the original artifact from the fixed source run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: 46216489760
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ios-evidence-source
+      - name: Verify source metadata and prepare bounded review parts
+        id: repack
+        env:
+          EVIDENCE_LANE: ${{ matrix.lane }}
+        run: >-
+          python3 .github/scripts/repack_ios_evidence.py
+          --source "$RUNNER_TEMP/ios-evidence-source"
+          --output "$RUNNER_TEMP/ios-evidence-review"
+          --lane "$EVIDENCE_LANE"
+      - name: Upload review part 1 and source receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-review-46216489760-${{ matrix.lane }}-part-1
+          path: ${{ runner.temp }}/ios-evidence-review/part-1/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload review part 2
+        if: steps.repack.outputs.part2 == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-review-46216489760-${{ matrix.lane }}-part-2
+          path: ${{ runner.temp }}/ios-evidence-review/part-2/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload review part 3
+        if: steps.repack.outputs.part3 == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-review-46216489760-${{ matrix.lane }}-part-3
+          path: ${{ runner.temp }}/ios-evidence-review/part-3/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload review part 4
+        if: steps.repack.outputs.part4 == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-review-46216489760-${{ matrix.lane }}-part-4
+          path: ${{ runner.temp }}/ios-evidence-review/part-4/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
