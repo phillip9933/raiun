@@ -52,23 +52,13 @@
 
     // Observe the real UIKit call without depending on the parent's presented
     // relationship being populated synchronously during a pending transition.
-    #if compiler(>=6.2)
-      override func present(
-        _ viewControllerToPresent: UIViewController, animated flag: Bool,
-        completion: (@Sendable () -> Void)? = nil
-      ) {
-        requestedPreview = viewControllerToPresent as? QLPreviewController
-        super.present(viewControllerToPresent, animated: flag, completion: completion)
-      }
-    #else
-      override func present(
-        _ viewControllerToPresent: UIViewController, animated flag: Bool,
-        completion: (() -> Void)? = nil
-      ) {
-        requestedPreview = viewControllerToPresent as? QLPreviewController
-        super.present(viewControllerToPresent, animated: flag, completion: completion)
-      }
-    #endif
+    override func present(
+      _ viewControllerToPresent: UIViewController, animated flag: Bool,
+      completion: (() -> Void)? = nil
+    ) {
+      requestedPreview = viewControllerToPresent as? QLPreviewController
+      super.present(viewControllerToPresent, animated: flag, completion: completion)
+    }
   }
 
   @MainActor
