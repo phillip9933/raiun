@@ -32,7 +32,12 @@ struct RootView: View {
         }
       }
     }
+    .background(
+      LocalPreviewAnchor(presenter: store.localPreview)
+        .frame(width: 0, height: 0).allowsHitTesting(false)
+    )
     .safeAreaInset(edge: .bottom) {
+      OnlinePreviewRecoveryView(model: store.onlinePreview) { store.retryPreviewCleanup() }
       if pickerCopies.failedCount > 0 {
         Button("Retry temporary file cleanup") {
           do { try pickerCopies.retryFailed() } catch {

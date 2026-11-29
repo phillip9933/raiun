@@ -61,8 +61,8 @@ final class FileLibrary: ObservableObject {
     guard restored || tasks.isEmpty else { throw LocalStorageError.unavailable }
     admittedAccounts = Set(accounts.map(\.id))
     if restored {
-      for entry in transfers where !admittedAccounts.contains(entry.accountID) {
-        tasks[entry.id]?.task.cancel()
+      for work in tasks.values where !admittedAccounts.contains(work.accountID) {
+        work.task.cancel()
       }
       transfers.removeAll { !admittedAccounts.contains($0.accountID) }
       if let activeAccountID, !admittedAccounts.contains(activeAccountID) { selectAccount(nil) }
@@ -88,6 +88,7 @@ final class FileLibrary: ObservableObject {
     for account in accounts {
       try catalog().discardInterruptedDownloads(accountID: account.id)
       try FileLibraryDisk.cleanupUploads(accountID: account.id, root: root())
+      try FileLibraryDisk.cleanupPreviews(accountID: account.id, root: root())
     }
     restored = true
   }
@@ -375,6 +376,27 @@ final class FileLibrary: ObservableObject {
     else { return }
     transfers[index].received = copied
     transfers[index].totalBytes = total
+  }
+
+  /// Registers a transient account lifetime without creating transfer history or
+  /// an Offline entry. Cancellation/removal awaits the same task through cleanup.
+  @discardableResult
+  func enqueueAccountTask(
+    accountID: String, operation: @escaping @MainActor () async -> Void
+  ) -> String? {
+    guard admittedAccounts.contains(accountID), !Task.isCancelled else { return nil }
+    let id = UUID().uuidString
+    tasks[id] = ActiveTransfer(accountID: accountID, task: Task { @MainActor in
+      defer { self.tasks[id] = nil }
+      await operation()
+    })
+    return id
+  }
+
+  func isAccountAdmitted(_ accountID: String) -> Bool { admittedAccounts.contains(accountID) }
+
+  func waitForAccountTask(_ id: String) async {
+    if let task = tasks[id]?.task { await task.value }
   }
 
   func cancel(_ id: String) { tasks[id]?.task.cancel() }

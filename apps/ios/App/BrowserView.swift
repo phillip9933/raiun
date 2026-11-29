@@ -63,6 +63,9 @@ struct BrowserView: View {
         .padding(.horizontal).padding(.bottom, 8)
       }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
+      OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
+        store.cancelOnlinePreview()
+      }
       content.scrollDismissesKeyboard(.interactively)
     }
     .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
@@ -253,6 +256,12 @@ struct BrowserView: View {
     .disabled(
       store.loading || store.recoveryRequired || store.recoveryInProgress
         || item.isEncryptedBoundary)
+    if !item.isFolder {
+      Button("Preview", systemImage: "eye") { store.preview(item) }
+        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress
+          || item.isEncryptedBoundary)
+        .accessibilityIdentifier("files.preview")
+    }
     FavoritesFileActions(item: item, model: store.favorites)
     Button {
       detail = item

@@ -98,6 +98,7 @@ extension AppStore {
 
   func presentLocalPreview(_ record: OfflineRecord) throws {
     guard !isUITest else { throw AccountRecentsError.sampleAccount }
+    onlinePreview.browserContextChanged()
     guard let account = selectedAccount else { throw LocalPreviewError.unavailable }
     try requireRecentsAccount(account)
     let admission = recents.admissionTicket
@@ -122,6 +123,7 @@ extension AppStore {
   }
 
   func invalidateRecentsAdmission() {
+    onlinePreview.cancel()
     localPreview.invalidate()
     recents.invalidate()
   }
@@ -132,7 +134,9 @@ extension AppStore {
 
   /// No disk tombstone until AccountRemovalStore has saved its durable intent.
   func drainRecents() async {
-    localPreview.invalidate()
+    onlinePreview.cancel()
+    await localPreview.invalidateAndWait()
+    await onlinePreview.drain()
     await recents.drain()
   }
 }

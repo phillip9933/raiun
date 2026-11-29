@@ -16,12 +16,15 @@ final class AppStore: ObservableObject {
   @Published var message: String?
   @Published private(set) var recoveryRequired = false
   @Published private(set) var recoveryInProgress = false
-  let library = FileLibrary()
+  let library: FileLibrary
   let favorites = FavoritesModel()
   let recents = RecentsModel()
   let localPreview = LocalPreviewPresenter()
+  let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
-  private var generation = UUID()
+  private var generation = UUID() {
+    didSet { onlinePreview.browserContextChanged() }
+  }
   private var didRestore = false
   private var pickerStartupCleanupCompleted = false
   private var requestCancellations: [UUID: @Sendable () -> Void] = [:]
@@ -29,7 +32,12 @@ final class AppStore: ObservableObject {
   let oauthCoordinator = OAuthCoordinator()
   private(set) var isUITest = false
 
+  init() { library = FileLibrary() }
+
   #if DEBUG
+    // DEV-LIMIT(IOS-013): Isolated native-test storage; absent from Release.
+    init(testLibrary: FileLibrary) { library = testLibrary }
+
     func adoptUITest(
       account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
     ) {
@@ -337,6 +345,7 @@ final class AppStore: ObservableObject {
       await drainRecents()
       accounts = try storage.remove(accountID: account.id)
       library.forgetRemovedAccount(account.id)
+      onlinePreview.forgetRemovedAccount(account.id)
       recoveryRequired = false
       if let first = accounts.first { await selectAccount(first) }
     } catch {

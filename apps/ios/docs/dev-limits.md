@@ -119,6 +119,16 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Verification:** Source and tests are in progress. Native execution, captures, strict accessibility and positive Debug/negative Release marker inspection are pending. Markers are `--ui-public-links` and `RaiunPublicLinksUITestTransport-v1`.
 - **Status:** Open. Fixture results do not establish live-server sharing, password enforcement or effective revocation acceptance.
 
+## DEV-LIMIT(IOS-013): Debug online-preview service tests
+
+- **Type:** Hosted-test credential, request, download and presentation dependencies.
+- **Location:** `App/OnlinePreviewModel.swift`, `App/AppStorePreview.swift`, `App/AppStore.swift`, `AppTests/OnlinePreviewTests.swift` and `AppTests/OnlinePreviewNativeTests.swift`.
+- **Control:** The stored override, installer, test-library initializer and selection branch exist only inside `#if DEBUG`. Ordinary sample accounts fail before service selection, credentials or temporary-file ownership. Release constructs the real services; there is no launch-argument bypass.
+- **Purpose:** Check registration before the first suspension, late credentials/body cancellation, exact viewer dismissal, failed cleanup retry, account removal and unchanged Offline/history with isolated synthetic files. Deferred viewer callbacks are policy tests, not actual UIKit or renderer acceptance.
+- **Storage bound:** One ordinary temporary preview at a time, up to 100 MiB. This is a product storage bound, not an assertion about QuickLook memory use. Physical-device resource acceptance is pending.
+- **Verification:** Source/tests implemented; native execution, actual viewer lifecycle, sample-boundary captures, accessibility and Release inspection are pending. The separate real UIKit tests must be reported independently from injected drivers.
+- **Status:** Open. No live download, physical protection or complete preview acceptance is claimed.
+
 ## Incomplete features
 
 Live OIDC acceptance, native/physical upload picker and copy/move acceptance, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. Copy/move source now includes bounded ordinary-folder validation and destination UI; current native verification is pending. The foreground upload primitive passed core tests; picker/queue integration and its recovery tests are implemented in source and await native validation. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.
