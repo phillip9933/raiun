@@ -91,7 +91,8 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
     guard current(), ready else { throw LocalPreviewError.unavailable }
     active = session
     session.controller.delegate = self
-    let completion = { [weak self, weak controller = session.controller] in
+    let completion: @MainActor @Sendable () -> Void = {
+      [weak self, weak controller = session.controller] in
       guard let self, let controller else { return }
       self.completed(request.id, controller: controller)
     }
