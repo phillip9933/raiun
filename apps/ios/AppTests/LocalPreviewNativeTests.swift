@@ -32,6 +32,46 @@
   }
 
   @MainActor
+  private final class PendingPreviewWindowController: UIViewController {
+    private let appeared: XCTestExpectation
+    private var announced = false
+    private(set) var requestedPreview: QLPreviewController?
+
+    init(appeared: XCTestExpectation) {
+      self.appeared = appeared
+      super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { return nil }
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      if !announced {
+        announced = true
+        appeared.fulfill()
+      }
+    }
+
+    // Observe the real UIKit call without depending on the parent's presented
+    // relationship being populated synchronously during a pending transition.
+    #if compiler(>=6.2)
+      override func present(
+        _ viewControllerToPresent: UIViewController, animated flag: Bool,
+        completion: (@Sendable () -> Void)? = nil
+      ) {
+        requestedPreview = viewControllerToPresent as? QLPreviewController
+        super.present(viewControllerToPresent, animated: flag, completion: completion)
+      }
+    #else
+      override func present(
+        _ viewControllerToPresent: UIViewController, animated flag: Bool,
+        completion: (() -> Void)? = nil
+      ) {
+        requestedPreview = viewControllerToPresent as? QLPreviewController
+        super.present(viewControllerToPresent, animated: flag, completion: completion)
+      }
+    #endif
+  }
+
+  @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
     func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws
     {
@@ -40,19 +80,24 @@
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
       let presenter = LocalPreviewPresenter()  // Actual production transition gate.
-      let mounted = expectation(description: "SwiftUI anchor mounted for immediate dismissal")
-      let host = PreviewWindowController(presenter: presenter, appeared: mounted)
+      let mounted = expectation(description: "Native host mounted for immediate dismissal")
+      let host = PendingPreviewWindowController(appeared: mounted)
       let window = UIWindow(windowScene: scene)
       window.rootViewController = host
       window.makeKeyAndVisible()
-      defer {
-        presenter.invalidate()
-        window.isHidden = true
-        window.rootViewController = nil
-        previousKey?.makeKey()
+      // This runs before the harness teardown removes its synthetic bytes,
+      // including when an assertion throws while presentation is still pending.
+      addTeardownBlock {
+        await presenter.invalidateAndWait()
+        await MainActor.run {
+          window.isHidden = true
+          window.rootViewController = nil
+          previousKey?.makeKey()
+        }
       }
       let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
       XCTAssertEqual(mountResult, .completed)
+      presenter.attach(host)
       let finished = expectation(description: "Pending presentation actually dismissed")
       var controller: QLPreviewController?
       var receipts = 0
@@ -77,7 +122,7 @@
       XCTAssertEqual(finishes, 0)
       XCTAssertFalse(lifetime.isFinished)
       XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
-      controller = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
+      controller = try XCTUnwrap(host.requestedPreview)
       XCTAssertNotNil(controller?.dataSource)
       let dismissalResult = await XCTWaiter().fulfillment(of: [finished], timeout: 10)
       XCTAssertEqual(dismissalResult, .completed)

@@ -25,7 +25,6 @@ struct OnlinePreviewStatusView: View {
       }
       .font(.body).frame(maxWidth: .infinity, alignment: .leading)
       .padding().background(Color(.secondarySystemGroupedBackground))
-      .accessibilityIdentifier("preview.status")
     }
   }
 

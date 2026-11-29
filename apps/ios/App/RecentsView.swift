@@ -34,6 +34,8 @@ private struct RecentsContent: View {
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
         } footer: {
           Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
         }
         if !available {
           Text("This account or folder changed. Close Recents and open it again.")
@@ -41,9 +43,14 @@ private struct RecentsContent: View {
           if model.busy { ProgressView("Opening Recents…") }
           if let failure = model.failure {
             Section {
-              Label(failure, systemImage: "exclamationmark.triangle")
-                .accessibilityIdentifier("recents.error")
-              Button("Try again") { reload() }.disabled(model.busy)
+              HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier("recents.error")
+              }
+              Button { reload() } label: {
+                Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
+              }.disabled(model.busy)
             }
           }
           if model.loaded && model.entries.isEmpty {
@@ -85,15 +92,19 @@ private struct RecentsContent: View {
         }
       }
       .navigationTitle("Recents")
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            actionTask?.cancel()
-            dismiss()
-          } label: {
-            Text("Close").font(.body).fixedSize()
-          }.accessibilityIdentifier("recents.close")
+      .safeAreaInset(edge: .bottom) {
+        Button {
+          actionTask?.cancel()
+          dismiss()
+        } label: {
+          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 48)
         }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("recents.close")
+        .padding()
+        .background(.bar)
       }
       .task(id: context.id) { await store.loadRecents(context: context) }
       .refreshable {

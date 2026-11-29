@@ -107,6 +107,7 @@ struct SearchView: View {
           dismiss()
         } label: {
           Text("Close").font(.body)
+            .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 48)
         }

@@ -35,9 +35,14 @@ struct ItemSharingView: View {
           if loading { ProgressView("Checking sharing…") }
           if let failure {
             Section {
-              Label(failure, systemImage: "exclamationmark.triangle")
-                .accessibilityIdentifier("sharing.error")
-              Button("Try again") { retryCount += 1 }.disabled(loading || links.busy)
+              HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier("sharing.error")
+              }
+              Button { retryCount += 1 } label: {
+                Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
+              }.disabled(loading || links.busy)
             }
           }
           if let inspection {
@@ -69,15 +74,19 @@ struct ItemSharingView: View {
         }
       }
       .navigationTitle("Sharing")
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            links.cancel()
-            dismiss()
-          } label: {
-            Text("Close").font(.body).fixedSize()
-          }.accessibilityIdentifier("sharing.close")
+      .safeAreaInset(edge: .bottom) {
+        Button {
+          links.cancel()
+          dismiss()
+        } label: {
+          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 48)
         }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("sharing.close")
+        .padding()
+        .background(.bar)
       }
       .task(id: "\(retryCount):\(available)") { _ = await load() }
       .refreshable { if available && !loading && !links.busy { _ = await load() } }

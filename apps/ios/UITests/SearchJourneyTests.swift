@@ -85,10 +85,7 @@ final class SearchJourneyTests: XCTestCase {
 
     // Capture both states before the audit changes Dynamic Type categories.
     // The separate empty-state journey retains its own strict all-category audit.
-    query.tap()
-    query.typeText(
-      String(repeating: XCUIKeyboardKey.delete.rawValue, count: "No fixture matches".count))
-    query.typeText("Project plan\n")
+    try replaceQuery(query, with: "Project plan", in: app)
     waitForSearchSubmission(app, query: query, expected: "Project plan")
     let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
       .containing(.staticText, identifier: "Show in folder").firstMatch
@@ -144,6 +141,36 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
+  }
+
+  @MainActor
+  private func replaceQuery(_ query: XCUIElement, with value: String, in app: XCUIApplication) throws {
+    enum EditingError: Error { case unavailableOrAmbiguous }
+    // A tap can position the caret in the middle of a long single-line query.
+    // Replace the native selection instead of deleting a guessed prefix length.
+    query.tap()
+    query.press(forDuration: 1)
+    let actions = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label == %@ AND (elementType == %d OR elementType == %d)",
+        "Select All", XCUIElement.ElementType.button.rawValue,
+        XCUIElement.ElementType.menuItem.rawValue))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        actions.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
+    let state = XCTWaiter.wait(for: [ready], timeout: 5)
+    let controls = actions.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard state == .completed, let selected = controls.last,
+      controls.allSatisfy({ $0.frame == selected.frame })
+    else {
+      capture(app, stage: "maximum-query-selection-unavailable")
+      XCTFail("The native Select All action must be available for query replacement.")
+      throw EditingError.unavailableOrAmbiguous
+    }
+    selected.tap()
+    capture(app, stage: "maximum-query-selected-all")
+    query.typeText(value + "\n")
   }
 
   @MainActor

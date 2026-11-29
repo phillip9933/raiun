@@ -44,9 +44,15 @@ private struct FavoritesContent: View {
           }
           if let failure = model.failure {
             Section {
-              Label(failure, systemImage: "exclamationmark.triangle")
-                .accessibilityIdentifier("favorites.error")
-              Button("Refresh Favorites") { refresh() }.disabled(model.busy)
+              HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier("favorites.error")
+              }
+              Button { refresh() } label: {
+                Text("Refresh Favorites").font(.body)
+                  .fixedSize(horizontal: false, vertical: true)
+              }.disabled(model.busy)
             }
           }
           if let listing = model.listing {
@@ -99,20 +105,25 @@ private struct FavoritesContent: View {
       }
       .navigationTitle("Favorites")
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            model.cancel()
-            dismiss()
-          } label: {
-            Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
-          }
-          .accessibilityIdentifier("favorites.close")
-        }
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
             .disabled(!available || model.busy)
             .accessibilityIdentifier("favorites.refresh")
         }
+      }
+      .safeAreaInset(edge: .bottom) {
+        Button {
+          model.cancel()
+          dismiss()
+        } label: {
+          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("favorites.close")
+        .padding()
+        .background(.bar)
       }
       .refreshable {
         if available && !model.busy {

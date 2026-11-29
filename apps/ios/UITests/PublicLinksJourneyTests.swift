@@ -51,7 +51,7 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  func testCreateFormEditsCancelWithoutCreatingLinkOrChangingFiles() throws {
+  func testProtectedFormAccessibilityAndCancelPreserveShares() throws {
     continueAfterFailure = false
     let app = launchFixture()
     defer { app.terminate() }
@@ -61,6 +61,24 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertFalse(app.buttons["public-link-create.submit"].isEnabled)
     capture(app, stage: "empty-create-form")
     audit(app, stage: "empty-create-form")
+    app.buttons["public-link-create.cancel"].tap()
+    waitAbsent(app.buttons["public-link-create.cancel"])
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.staticTexts["Review copy"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    try closeSharingAndCheckFiles(app, original: original, stage: "form-cancel-transfers-empty")
+  }
+
+  @MainActor
+  func testCreateFormEditsCancelWithoutCreatingLinkOrChangingFiles() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    openCreate(app)
+    XCTAssertFalse(app.buttons["public-link-create.submit"].isEnabled)
+    capture(app, stage: "empty-create-form")
     fillForm(app, label: "Discarded draft", password: "Do not create")
     XCTAssertTrue(app.buttons["public-link-create.submit"].isEnabled)
     capture(app, stage: "edited-create-form-before-cancel")
@@ -131,16 +149,15 @@ final class PublicLinksJourneyTests: XCTestCase {
     let revoke = app.buttons["Revoke link"]
     reveal(revoke, in: app)
     revoke.tap()
-    let cancel = app.buttons["Cancel"]
-    XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+    let dismiss = revokeDismissControl(app)
     capture(app, stage: "revoke-confirmation-before-cancel")
-    cancel.tap()
-    waitAbsent(cancel)
+    dismiss.tap()
+    waitAbsent(dismiss)
     XCTAssertTrue(app.staticTexts["Review copy"].exists)
     XCTAssertTrue(app.staticTexts["Existing team link"].exists)
     reveal(revoke, in: app)
     revoke.tap()
-    XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+    _ = revokeDismissControl(app)
     let confirmations = app.buttons.matching(identifier: "Revoke link")
       .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
     let confirm = try XCTUnwrap(confirmations.last)
@@ -154,6 +171,19 @@ final class PublicLinksJourneyTests: XCTestCase {
     capture(app, stage: "revoked-unrelated-share-preserved")
     audit(app, stage: "revoked-unrelated-share-preserved")
     try closeSharingAndCheckFiles(app, original: original, stage: "revoke-transfers-empty")
+  }
+
+  @MainActor
+  private func revokeDismissControl(_ app: XCUIApplication) -> XCUIElement {
+    let cancel = app.buttons["Cancel"]
+    let popoverDismiss = app.otherElements["PopoverDismissRegion"]
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        (cancel.exists && cancel.isHittable) || (popoverDismiss.exists && popoverDismiss.isHittable)
+      }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+    // Native popover confirmations dismiss outside instead of displaying Cancel.
+    return cancel.exists && cancel.isHittable ? cancel : popoverDismiss
   }
 
   @MainActor
@@ -237,9 +267,11 @@ final class PublicLinksJourneyTests: XCTestCase {
     let secret = app.secureTextFields["public-link-create.password"]
     XCTAssertTrue(secret.waitForExistence(timeout: 5))
     reveal(secret, in: app)
-    secret.tap()
+    // Name's Return moves focus here; tapping again opens the native AutoFill menu.
     capture(app, stage: "password-focused-before-typing")
-    secret.typeText(password + "\n")
+    secret.typeText(password)
+    capture(app, stage: "password-typed-before-return")
+    secret.typeText("\n")
     waitAbsent(app.keyboards.firstMatch)
   }
 
