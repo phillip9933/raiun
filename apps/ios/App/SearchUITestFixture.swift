@@ -12,11 +12,15 @@
 
     static func search(_ pattern: String, account: SavedAccount) async throws -> SearchPage {
       let cloud = try admitted(account)
-      return try await SearchClient(account: cloud, transport: SearchUITestTransport(pattern: pattern))
-        .search(pattern: pattern, credential: .bearer(SearchUITestTransport.sentinel))
+      return try await SearchClient(
+        account: cloud, transport: SearchUITestTransport(pattern: pattern)
+      )
+      .search(pattern: pattern, credential: .bearer(SearchUITestTransport.sentinel))
     }
 
-    static func resolve(_ locator: SearchLocator, account: SavedAccount) async throws -> SearchLocation {
+    static func resolve(_ locator: SearchLocator, account: SavedAccount) async throws
+      -> SearchLocation
+    {
       let cloud = try admitted(account)
       return try await SearchHydrator(account: cloud, transport: SearchUITestTransport())
         .resolve(locator, credential: .bearer(SearchUITestTransport.sentinel))
@@ -46,25 +50,41 @@
       let body: Data
       let status: Int
       switch (request.httpMethod, url.absoluteString) {
-      case ("GET", server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString + "?format=json"):
+      case (
+        "GET",
+        server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString
+          + "?format=json"
+      ):
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
         body = try JSONSerialization.data(withJSONObject: [
-          "ocs": ["meta": ["statuscode": 100], "data": ["capabilities": ["dav": ["reports": ["search-files"]]]]],
+          "ocs": [
+            "meta": ["statuscode": 100],
+            "data": ["capabilities": ["dav": ["reports": ["search-files"]]]],
+          ],
           "synthetic_mode": "RaiunSearchUITestTransport-v1",
         ])
         status = 200
       case ("GET", server.appendingPathComponent("graph/v1.0/me/drives").absoluteString):
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
         let space = UITestFiles.space
-        body = try JSONSerialization.data(withJSONObject: ["value": [[
-          "id": space.id, "name": space.name,
-          "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
-        ]]])
+        body = try JSONSerialization.data(withJSONObject: [
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
+        ])
         status = 200
-      case ("REPORT", server.appendingPathComponent("remote.php/dav/spaces", isDirectory: true).absoluteString):
+      case (
+        "REPORT",
+        server.appendingPathComponent("remote.php/dav/spaces", isDirectory: true).absoluteString
+      ):
         guard let pattern, let requestBody = request.httpBody, requestBody.count <= 32_768,
           let xml = String(data: requestBody, encoding: .utf8),
-          xml.contains("<oc:pattern>\(Self.escape(pattern.trimmingCharacters(in: .whitespacesAndNewlines)))</oc:pattern>"),
+          xml.contains(
+            "<oc:pattern>\(Self.escape(pattern.trimmingCharacters(in: .whitespacesAndNewlines)))</oc:pattern>"
+          ),
           xml.contains("<oc:limit>51</oc:limit>")
         else { throw CloudError.invalidResponse }
         let query = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,8 +110,9 @@
     }
 
     private static func multistatus(_ rows: [String]) -> Data {
-      Data(("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">"
-        + rows.joined() + "</d:multistatus>").utf8)
+      Data(
+        ("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">"
+          + rows.joined() + "</d:multistatus>").utf8)
     }
 
     private static func row(_ item: CloudItem) -> String {

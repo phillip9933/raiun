@@ -84,12 +84,14 @@ final class SearchJourneyTests: XCTestCase {
   @MainActor
   private func selectTransfers(_ app: XCUIApplication) throws {
     enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(NSPredicate(
-      format: "identifier == %@ OR (elementType == %d AND label == %@)",
-      "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-    }, object: nil)
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR (elementType == %d AND label == %@)",
+        "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
     let state = XCTWaiter.wait(for: [ready], timeout: 5)
     let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
     guard state == .completed, let selected = controls.last,
@@ -106,13 +108,14 @@ final class SearchJourneyTests: XCTestCase {
   private func capture(_ app: XCUIApplication, stage: String) {
     XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
     XCTAssertTrue(app.launchArguments.contains("--ui-search-results"))
-    let provenance = XCTAttachment(string: """
-      mode=synthetic in-memory HTTPTransport; real SearchClient and SearchHydrator
-      required paired flags=--ui-testing --ui-search-results
-      launch arguments=\(app.launchArguments.joined(separator: " "))
-      stage=\(stage)
-      no live server, Keychain, sockets, previews, transfers or mutations
-      """)
+    let provenance = XCTAttachment(
+      string: """
+        mode=synthetic in-memory HTTPTransport; real SearchClient and SearchHydrator
+        required paired flags=--ui-testing --ui-search-results
+        launch arguments=\(app.launchArguments.joined(separator: " "))
+        stage=\(stage)
+        no live server, Keychain, sockets, previews, transfers or mutations
+        """)
     provenance.name = "account-search-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
