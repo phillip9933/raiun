@@ -11,6 +11,7 @@ struct BrowserView: View {
   @State private var uploadDestination: UploadDestination?
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
+  @State private var accountFavorites: AccountSearchContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -82,6 +83,9 @@ struct BrowserView: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
+        FavoritesToolbarButton(model: store.favorites) {
+          accountFavorites = store.searchContext()
+        }
         Button {
           accountSearch = store.searchContext()
         } label: {
@@ -132,6 +136,9 @@ struct BrowserView: View {
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .sheet(item: $accountSearch) { context in
       SearchView(context: context) { search = "" }
+    }
+    .sheet(item: $accountFavorites) { context in
+      FavoritesView(context: context) { search = "" }
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -225,6 +232,7 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {
+    FavoritesFileActions(item: item, model: store.favorites)
     Button {
       detail = item
     } label: {

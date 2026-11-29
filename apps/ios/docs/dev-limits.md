@@ -25,10 +25,10 @@ This is a foreground flow only. It does not implement uploads, background transf
 ## DEV-LIMIT(IOS-003): Debug URLProtocol adapter
 
 - **Type:** Test transport injection seam.
-- **Location:** `Sources/RaiunCore/HTTPTransport.swift`, `URLSessionTransport.init(testProtocolClass:)`.
+- **Location:** `Sources/RaiunCore/HTTPTransport.swift`, `URLSessionTransport.init(testProtocolClass:)`; `Sources/RaiunCore/FavoriteActionTransport.swift`, `FavoriteActionTransport.init(server:testProtocolClass:)`.
 - **Control:** The stored protocol-class list, initializer, and URLSession configuration injection are all inside `#if DEBUG`. Release has no initializer or injection branch.
 - **Purpose:** Allow deterministic transport tests through Foundation `URLProtocol` fixtures.
-- **Verification:** At `39748773`, all 64 core tests passed in the first completed Xcode 16.4 job, including real Foundation redirect refusal, the positive redirect control, overflow and cancellation. Native AppAuth compilation failed separately; Release artifact inspection remains pending.
+- **Verification:** At `39748773`, all 64 core tests passed in the first completed Xcode 16.4 job, including real Foundation redirect refusal, the positive redirect control, overflow and cancellation. Native AppAuth compilation failed separately. The new Favorites adapter tests and current Release boundary verification remain pending.
 - **Status:** Open until current Debug/Release builds and artifact inspection confirm the boundary.
 
 ## DEV-LIMIT(IOS-004): Debug OAuth refresh executor
@@ -87,6 +87,16 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Data:** The in-memory transport admits only the fixed `.invalid` server and exact read-only GET, REPORT and PROPFIND routes. It uses a fixed public sentinel for the core credential parameter, without credential lookup, Keychain, sockets or a network fallback. Responses, patterns and results remain in memory; native attachments contain synthetic data only. No preview, transfer, account change or mutation is enabled.
 - **Verification:** Source checks only. Native compilation, UI journeys, captures and positive Debug/negative Release inspection are pending. The binary markers are `--ui-search-results` and `RaiunSearchUITestTransport-v1`; the transport type is excluded structurally by `#if DEBUG`.
 - **Status:** Open. These fixtures do not establish live-server search or hydration acceptance.
+
+
+## DEV-LIMIT(IOS-010): Debug isolated Favorites services
+
+- **Type:** Hosted-test service injection.
+- **Location:** `App/FavoritesModel.swift`, `App/FavoritesServices.swift`, `AppTests/FavoritesTestSupport.swift`.
+- **Control:** The stored override, installer and service-selection branch exist only inside `#if DEBUG`. Normal sample-account admission is rejected before the override. Release constructs the real credential, protocol and private-cache services.
+- **Purpose:** Exercise refresh, mutation, cancellation, late-result rejection and serialized removal with fixed synthetic responses and isolated temporary cache roots. No saved accounts, real credentials or live endpoints are used.
+- **Verification:** Source review only; native execution and Release inspection remain pending.
+- **Status:** Open. A hosted fixture is not live-server or physical-device acceptance.
 
 ## Incomplete features
 

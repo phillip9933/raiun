@@ -39,14 +39,16 @@ struct EndpointPolicy: Sendable {
 
   func graphPage(_ url: URL) throws {
     try sameOrigin(url, allowQuery: true)
-    guard url.path == graphEndpoint().path else { throw CloudError.invalidEndpoint }
+    guard url.path.utf8.elementsEqual(graphEndpoint().path.utf8) else {
+      throw CloudError.invalidEndpoint
+    }
   }
 
   func davRoot(_ url: URL) throws {
     try sameOrigin(url)
     let prefix = server.appendingPathComponent("dav/spaces").cloudPathSegments
     guard url.cloudPathSegments.count == prefix.count + 1,
-      Array(url.cloudPathSegments.prefix(prefix.count)) == prefix
+      Self.exactSegments(Array(url.cloudPathSegments.prefix(prefix.count)), prefix)
     else { throw CloudError.invalidEndpoint }
     try refuseVault(url)
   }
@@ -57,7 +59,7 @@ struct EndpointPolicy: Sendable {
     let rootParts = root.cloudPathSegments
     let itemParts = url.cloudPathSegments
     guard itemParts.count >= rootParts.count + (allowRoot ? 0 : 1),
-      Array(itemParts.prefix(rootParts.count)) == rootParts
+      Self.exactSegments(Array(itemParts.prefix(rootParts.count)), rootParts)
     else { throw CloudError.invalidEndpoint }
     try refuseVault(url)
   }
@@ -82,6 +84,14 @@ struct EndpointPolicy: Sendable {
   func refuseVault(_ url: URL) throws {
     guard !url.cloudPathSegments.contains(where: { $0.lowercased().hasSuffix(".vault") }) else {
       throw CloudError.vaultUnsupported
+    }
+  }
+
+  /// Server path components are opaque. Swift's linguistic equality must not
+  /// merge distinct Unicode spellings when checking an account or Space path.
+  private static func exactSegments(_ left: [String], _ right: [String]) -> Bool {
+    left.count == right.count && zip(left, right).allSatisfy { pair in
+      pair.0.utf8.elementsEqual(pair.1.utf8)
     }
   }
 

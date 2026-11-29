@@ -3,9 +3,18 @@ import Foundation
 public struct HTTPResponse: Sendable {
   public let status: Int
   public let body: Data
-  public init(status: Int, body: Data) {
+  public let contentRange: String?
+  public init(status: Int, body: Data, contentRange: String? = nil) {
     self.status = status
     self.body = body
+    self.contentRange = contentRange
+  }
+
+  static func validateContentRange(_ value: String?) throws {
+    guard let value else { return }
+    guard value.utf8.count <= 256,
+      !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    else { throw CloudError.invalidResponse }
   }
 }
 
@@ -67,6 +76,8 @@ public struct URLSessionTransport: HTTPTransport {
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else { throw CloudError.invalidResponse }
+      let contentRange = http.value(forHTTPHeaderField: "Content-Range")
+      try HTTPResponse.validateContentRange(contentRange)
       guard response.expectedContentLength <= Int64(maximumResponseBytes) else {
         throw CloudError.responseTooLarge
       }
@@ -77,7 +88,7 @@ public struct URLSessionTransport: HTTPTransport {
         body.append(byte)
       }
       try Task.checkCancellation()
-      return HTTPResponse(status: http.statusCode, body: body)
+      return HTTPResponse(status: http.statusCode, body: body, contentRange: contentRange)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as CloudError {

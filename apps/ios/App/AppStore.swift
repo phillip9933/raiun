@@ -17,6 +17,7 @@ final class AppStore: ObservableObject {
   @Published private(set) var recoveryRequired = false
   @Published private(set) var recoveryInProgress = false
   let library = FileLibrary()
+  let favorites = FavoritesModel()
   private let storage = AccountStorage()
   private var generation = UUID()
   private var didRestore = false
@@ -27,7 +28,9 @@ final class AppStore: ObservableObject {
   private(set) var isUITest = false
 
   #if DEBUG
-    func adoptUITest(account: SavedAccount, space: CloudSpace, items: [CloudItem]) {
+    func adoptUITest(account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil) {
+      favorites.cancel(clear: true)
+      if let sampleMode { isUITest = sampleMode }
       accounts = [account]
       selectedAccount = account
       spaces = [space]
@@ -83,6 +86,7 @@ final class AppStore: ObservableObject {
       return false
     }
     loading = true
+    favorites.cancel()
     let epoch = UUID()
     generation = epoch
     defer { if generation == epoch { loading = false } }
@@ -119,6 +123,7 @@ final class AppStore: ObservableObject {
 
   func selectAccount(_ account: SavedAccount) async {
     guard !recoveryRequired, accounts.contains(account) else { return }
+    favorites.cancel(clear: true)
     cancelRequests()
     oauthCoordinator.cancel()
     generation = UUID()
@@ -134,6 +139,7 @@ final class AppStore: ObservableObject {
 
   func refreshSpaces() async {
     guard !isUITest, let account = selectedAccount else { return }
+    favorites.cancel()
     let epoch = UUID()
     generation = epoch
     loading = true
@@ -164,6 +170,7 @@ final class AppStore: ObservableObject {
   }
 
   func goBack() async {
+    favorites.cancel()
     guard breadcrumbs.count > 1 else {
       generation = UUID()
       loading = false
@@ -180,6 +187,7 @@ final class AppStore: ObservableObject {
 
   func refreshFolder() async {
     guard !isUITest, let account = selectedAccount, let space = selectedSpace else { return }
+    favorites.cancel()
     let epoch = UUID()
     generation = epoch
     let requestedFolder = folder
@@ -312,8 +320,10 @@ final class AppStore: ObservableObject {
     loading = false
     accounts = []
     recoveryRequired = true
+    favorites.cancel(clear: true)
     await library.cancelAll(accountID: account.id)
     do {
+      await drainFavorites()
       accounts = try storage.remove(accountID: account.id)
       library.forgetRemovedAccount(account.id)
       recoveryRequired = false
@@ -391,6 +401,7 @@ final class AppStore: ObservableObject {
       return false
     }
     loading = true
+    favorites.cancel()
     let epoch = UUID()
     generation = epoch
     defer { if generation == epoch { loading = false } }
@@ -443,11 +454,14 @@ final class AppStore: ObservableObject {
 
   var contextGeneration: UUID { generation }
 
-  func installSearchLocation(_ location: SearchLocation, context: AccountSearchContext) throws {
+  func installSearchLocation(
+    _ location: SearchLocation, context: AccountSearchContext, preservingFavoritesWork: Bool = false
+  ) throws {
     try Task.checkCancellation()
     guard searchContextIsCurrent(context), location.accountID == context.account.id,
       location.parentItems.contains(location.item)
     else { throw AccountSearchError.unavailable }
+    if !preservingFavoritesWork { favorites.cancel() }
     cancelRequests()
     generation = UUID()
     loading = false

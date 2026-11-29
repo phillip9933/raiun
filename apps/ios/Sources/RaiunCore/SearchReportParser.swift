@@ -20,8 +20,8 @@ enum SearchReportParser {
       document.children.allSatisfy({ $0.name == "response" && $0.namespace == "DAV:" })
     else { throw CloudError.invalidResponse }
     try document.requireWhitespace()
-    var paths = Set<[String]>()
-    var identities = Set<[String]>()
+    var paths = Set<[Data]>()
+    var identities = Set<[Data]>()
     var locators: [SearchLocator] = []
     for response in document.children {
       try Task.checkCancellation()
@@ -36,15 +36,17 @@ enum SearchReportParser {
       let url = try location(href.text, endpoint: endpoint, policy: policy)
       let parts = url.cloudPathSegments
       let owners = spaces.filter {
-        Array(parts.prefix($0.davRoot.cloudPathSegments.count)) == $0.davRoot.cloudPathSegments
+        exactPath(Array(parts.prefix($0.davRoot.cloudPathSegments.count)))
+          == exactPath($0.davRoot.cloudPathSegments)
       }
       guard owners.count == 1, let space = owners.first,
-        paths.insert(parts).inserted
+        paths.insert(exactPath(parts)).inserted
       else { throw CloudError.invalidResponse }
       let properties = try SearchProperties(response)
       let resourceID = try properties.resourceID()
-      guard identities.insert([space.id, resourceID]).inserted,
-        parts != space.davRoot.cloudPathSegments || resourceID == space.rootItemID
+      guard identities.insert([Data(space.id.utf8), Data(resourceID.utf8)]).inserted,
+        exactPath(parts) != exactPath(space.davRoot.cloudPathSegments)
+          || resourceID.utf8.elementsEqual(space.rootItemID.utf8)
       else { throw CloudError.invalidResponse }
       let resourceType = try properties.required("resourcetype")
       try resourceType.requireWhitespace()
@@ -54,7 +56,7 @@ enum SearchReportParser {
             && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         })
       else { throw CloudError.invalidResponse }
-      let isRoot = parts == space.davRoot.cloudPathSegments
+      let isRoot = exactPath(parts) == exactPath(space.davRoot.cloudPathSegments)
       guard !isRoot || !resourceType.children.isEmpty else { throw CloudError.invalidResponse }
       let name = try properties.optional("name", namespace: ownCloud) ?? url.lastPathComponent
       let mime = try properties.marker("getcontenttype")
@@ -81,18 +83,24 @@ enum SearchReportParser {
   }
 
   static func validateSpaces(_ spaces: [CloudSpace], policy: EndpointPolicy) throws {
-    var spaceIDs = Set<String>()
-    var roots = Set<[String]>()
+    var spaceIDs = Set<Data>()
+    var roots = Set<[Data]>()
     for space in spaces {
       try Task.checkCancellation()
       try policy.davRoot(space.davRoot)
-      guard !space.id.isEmpty, !space.rootItemID.isEmpty, spaceIDs.insert(space.id).inserted,
-        roots.insert(space.davRoot.cloudPathSegments).inserted
+      guard !space.id.isEmpty, !space.rootItemID.isEmpty,
+        spaceIDs.insert(Data(space.id.utf8)).inserted,
+        roots.insert(exactPath(space.davRoot.cloudPathSegments)).inserted
       else { throw CloudError.invalidResponse }
     }
   }
 
-  private static func location(
+  private static func exactPath(_ components: [String]) -> [Data] {
+    components.map { Data($0.utf8) }
+  }
+
+  // Shared by the complete Favorites parser; normalization rules remain identical.
+  static func location(
     _ href: String, endpoint: URL, policy: EndpointPolicy
   ) throws -> URL {
     let value = href.trimmingCharacters(in: .whitespacesAndNewlines)

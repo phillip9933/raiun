@@ -46,29 +46,48 @@ public struct SearchHydrator: Sendable {
   public func resolve(_ locator: SearchLocator, credential: AccessCredential) async throws
     -> SearchLocation
   {
+    try await resolve(
+      ownerID: locator.accountID, admittedSpace: locator.space, resourceID: locator.resourceID,
+      url: locator.url, expectedFolder: locator.isFolder, credential: credential)
+  }
+
+  /// Favorites supplies no kind. The authoritative parent listing determines it;
+  /// all account, origin, ancestor, identity and path checks remain the same.
+  public func resolve(_ locator: FavoriteLocator, credential: AccessCredential) async throws
+    -> SearchLocation
+  {
+    try await resolve(
+      ownerID: locator.accountID, admittedSpace: locator.space, resourceID: locator.resourceID,
+      url: locator.url, expectedFolder: nil, credential: credential)
+  }
+
+  private func resolve(
+    ownerID: String, admittedSpace: CloudSpace, resourceID: String, url: URL,
+    expectedFolder: Bool?, credential: AccessCredential
+  ) async throws -> SearchLocation {
     try Task.checkCancellation()
-    guard locator.accountID.utf8.elementsEqual(account.id.utf8),
-      !locator.space.id.isEmpty, !locator.space.rootItemID.isEmpty,
-      !locator.resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    guard ownerID.utf8.elementsEqual(account.id.utf8),
+      !admittedSpace.id.isEmpty, !admittedSpace.rootItemID.isEmpty,
+      !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { throw SearchHydrationError.invalidLocator }
     let policy = try EndpointPolicy(server: account.server)
-    try policy.resource(locator.url, in: locator.space.davRoot, allowRoot: false)
+    try policy.resource(url, in: admittedSpace.davRoot, allowRoot: false)
     let relative = Array(
-      locator.url.cloudPathSegments.dropFirst(locator.space.davRoot.cloudPathSegments.count))
+      url.cloudPathSegments.dropFirst(admittedSpace.davRoot.cloudPathSegments.count))
     // One depth-1 listing per ancestor, including the Space root. The existing
     // Graph discovery has its own separate pagination and response-size bounds.
     guard relative.count <= Self.maximumListings else { throw SearchHydrationError.requestLimit }
 
     let discovered = try await client.listSpaces(credential: credential)
     try Task.checkCancellation()
-    let matching = discovered.filter { $0.id.utf8.elementsEqual(locator.space.id.utf8) }
+    let matching = discovered.filter { $0.id.utf8.elementsEqual(admittedSpace.id.utf8) }
     guard matching.count == 1, let space = matching.first,
-      space.rootItemID.utf8.elementsEqual(locator.space.rootItemID.utf8),
-      Self.samePath(space.davRoot, locator.space.davRoot),
+      space.rootItemID.utf8.elementsEqual(admittedSpace.rootItemID.utf8),
+      Self.samePath(space.davRoot, admittedSpace.davRoot),
       discovered.filter({ Self.samePath($0.davRoot, space.davRoot) }).count == 1
     else { throw SearchHydrationError.invalidLocator }
     // Both old and discovered roots must be admitted on the same account origin.
-    try policy.resource(locator.url, in: space.davRoot, allowRoot: false)
+    try policy.resource(url, in: space.davRoot, allowRoot: false)
 
     var parent = space.davRoot
     var breadcrumbs = [SearchBreadcrumb(name: space.name, url: parent)]
@@ -85,9 +104,11 @@ public struct SearchHydrator: Sendable {
       parentItems = try await client.children(in: space, folder: parent, credential: credential)
       try Task.checkCancellation()
     }
-    let item = try Self.onlyItem(at: locator.url, in: parentItems)
-    guard item.id.utf8.elementsEqual(locator.resourceID.utf8), item.isFolder == locator.isFolder
-    else {
+    let item = try Self.onlyItem(at: url, in: parentItems)
+    guard item.id.utf8.elementsEqual(resourceID.utf8) else {
+      throw SearchHydrationError.staleResource
+    }
+    if let expectedFolder, item.isFolder != expectedFolder {
       throw SearchHydrationError.staleResource
     }
     guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }

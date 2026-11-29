@@ -321,6 +321,41 @@ final class SearchHydratorTests: XCTestCase {
     }
   }
 
+  func testFavoriteLocatorDerivesFileOrFolderKindFromFreshParentMetadata() async throws {
+    for folder in [false, true] {
+      let url = space.davRoot.appendingPathComponent("Favorite", isDirectory: folder)
+      let target = FavoriteLocator(accountID: account.id, space: space, resourceID: "favorite", url: url)
+      let transport = HydrationTransport([
+        discovery(), listing([rootRow(), row(url, id: "favorite", folder: folder)]),
+      ])
+      let result = try await SearchHydrator(account: account, transport: transport).resolve(
+        target, credential: credential)
+      XCTAssertEqual(result.item.isFolder, folder)
+      XCTAssertEqual(result.item.id, "favorite")
+      XCTAssertEqual(result.parentFolder, space.davRoot)
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PROPFIND"])
+    }
+  }
+
+  func testFavoriteLocatorRetainsAccountAndResourceIdentityChecksWithoutAnExpectedKind() async throws {
+    let url = space.davRoot.appendingPathComponent("Favorite")
+    let wrongAccount = FavoriteLocator(accountID: "other", space: space, resourceID: "favorite", url: url)
+    let refused = HydrationTransport([])
+    do {
+      _ = try await SearchHydrator(account: account, transport: refused).resolve(wrongAccount, credential: credential)
+      XCTFail("A Favorite locator cannot cross account admission.")
+    } catch { XCTAssertEqual(error as? SearchHydrationError, .invalidLocator) }
+    let noRequests = await refused.recorded()
+    XCTAssertTrue(noRequests.isEmpty)
+    let target = FavoriteLocator(accountID: account.id, space: space, resourceID: "favorite", url: url)
+    let replaced = HydrationTransport([discovery(), listing([rootRow(), row(url, id: "replacement")])])
+    do {
+      _ = try await SearchHydrator(account: account, transport: replaced).resolve(target, credential: credential)
+      XCTFail("An unknown kind must not allow a replacement identity.")
+    } catch { XCTAssertEqual(error as? SearchHydrationError, .staleResource) }
+  }
+
   private func locator(
     url: URL? = nil, id: String = "target", folder: Bool = false, accountID: String? = nil
   ) -> SearchLocator {

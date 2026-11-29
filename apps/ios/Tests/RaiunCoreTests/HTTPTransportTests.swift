@@ -118,6 +118,32 @@
       } catch { XCTAssertEqual(error as? CloudError, .responseTooLarge) }
     }
 
+    func testRealAdapterExposesOnlyCaseInsensitiveBoundedContentRange() async throws {
+      let url = fixtureURL()
+      install(url, reply: .body(
+        status: 207, headers: ["cOnTeNt-RaNgE": "items 0-0/1", "Set-Cookie": "synthetic=value; Secure"],
+        data: Data("inventory".utf8), finish: true))
+      let response = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self).send(
+        URLRequest(url: url), maximumResponseBytes: 32)
+      XCTAssertEqual(response.contentRange, "items 0-0/1")
+      XCTAssertEqual(response.body, Data("inventory".utf8))
+      XCTAssertNil(HTTPResponse(status: 200, body: Data()).contentRange)
+    }
+
+    func testRealAdapterRejectsOversizedContentRangeInsteadOfDroppingIt() async throws {
+      let url = fixtureURL()
+      install(url, reply: .body(
+        status: 207, headers: ["Content-Range": String(repeating: "a", count: 257)],
+        data: Data(), finish: true))
+      do {
+        _ = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self).send(
+          URLRequest(url: url), maximumResponseBytes: 32)
+        XCTFail("Invalid response metadata must fail rather than become a missing header.")
+      } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+      let requests = AdapterURLProtocol.state.withLock { $0.requests.filter { $0.url == url } }
+      XCTAssertEqual(requests.count, 1)
+    }
+
     func testRealAdapterPreservesCancellationAndStopsRequest() async throws {
       let url = fixtureURL()
       let started = expectation(description: "Response started")
