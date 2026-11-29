@@ -52,7 +52,12 @@ final class FavoriteInventoryTests: XCTestCase {
     XCTAssertEqual(result.server, account.server)
     XCTAssertEqual(result.spaces, [space])
     XCTAssertEqual(result.locators.first?.resourceID, "storage$id!/name")
-    XCTAssertEqual(result.locators.first?.url, space.davRoot.appendingPathComponent("A+B.txt"))
+    let location = try XCTUnwrap(result.locators.first?.url)
+    XCTAssertEqual(location.lastPathComponent, "A+B.txt")
+    XCTAssertEqual(location.cloudPathSegments, space.davRoot.cloudPathSegments + ["A+B.txt"])
+    XCTAssertEqual(
+      URLComponents(url: location, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+      "/dav/spaces/storage/A%2BB.txt")
     let requests = await transport.recorded()
     XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "REPORT"])
     XCTAssertEqual(requests.last?.url, endpoint)

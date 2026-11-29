@@ -26,7 +26,7 @@ final class FavoritesJourneyTests: XCTestCase {
     entry.tap()
     XCTAssertTrue(app.navigationBars["Favorites"].waitForExistence(timeout: 5))
     let requirement = "These are sample files. Favorites needs a connected server."
-    let error = app.descendants(matching: .any)["favorites.error"]
+    let error = app.staticTexts["favorites.error"]
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
     XCTAssertTrue(app.staticTexts["Favorites has not been checked yet."].exists)
