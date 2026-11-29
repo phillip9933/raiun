@@ -2,7 +2,13 @@
 
 Raiun is an independent Android client for OpenCloud. It is not an official OpenCloud GmbH product or service. The maintainer provides it on a best-effort basis.
 
-Raiun connects to the server and identity provider you configure. File contents, names and account information are sent to those services when needed for your requested operations. Server administrators and identity providers control their own logging and retention. The app does not operate an analytics or advertising backend.
+Raiun connects over HTTPS to the server and identity provider you configure. Raiun sends account information to those services for sign-in and access. It sends file contents, file names and search queries to your server for the operations you choose, including backups you enable. Server administrators and identity providers control their own logging and retention. The app does not operate an analytics or advertising backend.
+
+## Account removal and contact
+
+Use **Accounts** in Raiun to disconnect an account and remove the account data that Raiun keeps on this device. Your OpenCloud account, cloud files, server logs and copies saved outside Raiun stay with their respective providers or apps. Contact your server administrator for OpenCloud account deletion or questions about server retention.
+
+For privacy questions, contact the maintainer through the [Raiun project](https://github.com/phillip9933/raiun). Keep private files and account details out of public issues. The [security policy](../../SECURITY.md) describes how to report a vulnerability privately.
 
 ## Encrypted vaults
 
@@ -18,13 +24,15 @@ Ordinary uploads, downloads, offline pins and temporary files use private app st
 
 Scanning runs locally through the bundled scanner SDK. Secure vault scanning uses temporary output in app-private no-backup storage while the secure scan is active. Each accepted output is encrypted before entering the separate persistent ciphertext-only transfer queue; that worker receives no encryption key or plaintext scan. Text edits use the same preparation boundary and retain the original file-version condition. Cancellation, locking and startup cleanup remove the temporary output on a best-effort basis. Android may retain storage blocks after deletion; this is not forensic erasure.
 
-Avatars are fetched from your server, not Gravatar. Android may include or omit photo metadata; Raiun does not strip metadata or promise anonymization. Notifications may show filenames; Android notification settings control their visibility. Optional local diagnostics are disabled by default and use a bounded set of event types and timestamps. Disabling diagnostics clears their history.
+Raiun fetches avatars from your server. If you change your avatar in Raiun, it sends the selected image to that server. Android may preserve metadata in a photo or video that you upload, including the location stored in the file. Notifications may show filenames. Android notification settings control their visibility. Optional local diagnostics are disabled by default and use a bounded set of event types and timestamps. Disabling diagnostics clears their history.
 
 Explicitly opening or sharing files, handing files to another app, or opening browser links transfers data or control to the recipient you choose. Those recipients have their own policies. Please exclude private documents, passwords, tokens and server logs containing secrets from public bug reports.
 
 ## App update checks
 
-By default, Raiun checks the public GitHub releases for this project about once a day, subject to Android background scheduling. Turn automatic checks off in Settings → App updates; manual checks remain available. The check uses a separate public HTTP client and sends no OpenCloud account credentials, tokens, file names or file contents. GitHub receives ordinary connection information such as the requesting IP address and HTTP headers.
+Google Play builds receive app updates through Google Play.
+
+The following update settings apply to the standalone APK. By default, it checks the public GitHub releases for this project about once a day, subject to Android background scheduling. Turn automatic checks off in Settings → App updates. Manual checks remain available. The check uses a separate public HTTPS client and sends no OpenCloud account credentials, tokens, file names or file contents. GitHub receives ordinary connection information such as the requesting IP address and HTTP headers.
 
 Automatic APK downloads on unmetered Wi-Fi are off by default. If enabled, GitHub and its release-asset hosting receive the APK download request. Downloads stay in the app-private update cache, separate from cloud files and vault credentials. Partial downloads are discarded on cancellation or failure; obsolete APKs are pruned. Android can also reclaim cache files.
 
