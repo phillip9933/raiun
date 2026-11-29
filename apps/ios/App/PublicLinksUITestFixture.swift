@@ -35,19 +35,64 @@
     }
   }
 
-  private actor PublicLinksUITestTransport: HTTPTransport {
-    private var created = false
-    private var createdOnce = false
-    private var requestCount = 0
-    private let route = "ocs/v2.php/apps/files_sharing/api/v1/shares"
-    private var diagnosticEvents: [String] = []
-
-    private enum Diagnostic: String {
+  // DEV-LIMIT(IOS-012): Internal Debug diagnostic writer for isolated file tests.
+  // Evidence cannot change fixture request admission/results.
+  struct PublicLinksUITestTrace {
+    enum Stage: String {
       case sessionStarted
       case createReceived, createRejectedRepeated, createRejectedContentType
       case createRejectedMalformedForm, createRejectedFields, createRejectedPassword, createAccepted
       case revokeReceived, revokeRejected, revokeAccepted
     }
+
+    private var events: [String] = []
+
+    init() {}
+
+    mutating func append(_ event: Stage, to trace: URL) throws {
+      if events.isEmpty {
+        // A new process restores only fixed diagnostic stages from earlier runs.
+        events = restoredEvents(from: trace)
+      }
+      events.append(event.rawValue)
+      if events.count > 256 { events.removeFirst(events.count - 256) }
+      let bytes = try JSONSerialization.data(withJSONObject: [
+        "marker": "RaiunPublicLinksUITestTransport-v1", "events": events,
+      ])
+      guard bytes.count <= 16_384 else { return }
+      try bytes.write(to: trace, options: .atomic)
+    }
+
+    // Missing, malformed or unsafe old evidence is discarded for diagnostics
+    // only. It is never used as request state or returned server metadata.
+    private func restoredEvents(from trace: URL) -> [String] {
+      do {
+        let attributes = try FileManager.default.attributesOfItem(atPath: trace.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+          let length = (attributes[.size] as? NSNumber)?.intValue,
+          (1...16_384).contains(length)
+        else { return [] }
+        let file = try FileHandle(forReadingFrom: trace)
+        defer { try? file.close() }
+        guard let bytes = try file.read(upToCount: 16_385), bytes.count == length,
+          let object = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+          Set(object.keys) == ["marker", "events"],
+          object["marker"] as? String == "RaiunPublicLinksUITestTransport-v1",
+          let events = object["events"] as? [String], (1...256).contains(events.count),
+          events.allSatisfy({ Stage(rawValue: $0) != nil })
+        else { return [] }
+        return events
+      } catch { return [] }
+    }
+  }
+
+  private actor PublicLinksUITestTransport: HTTPTransport {
+    private var created = false
+    private var createdOnce = false
+    private var requestCount = 0
+    private let route = "ocs/v2.php/apps/files_sharing/api/v1/shares"
+    private var diagnosticTrace = PublicLinksUITestTrace()
+    private typealias Diagnostic = PublicLinksUITestTrace.Stage
 
     func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
       try Task.checkCancellation()
@@ -166,20 +211,15 @@
     // DEV-LIMIT(IOS-012): Fixed stage names only; never record submitted text,
     // credentials, URLs, identifiers, password lengths or response bodies.
     private func diagnostic(_ event: Diagnostic) {
-      guard PublicLinksUITestFixture.enabled, diagnosticEvents.count < 256 else { return }
-      diagnosticEvents.append(event.rawValue)
+      guard PublicLinksUITestFixture.enabled else { return }
       print("RaiunPublicLinksUITestTransport-v1 stage=\(event.rawValue)")
       do {
         guard
           let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let bytes = try JSONSerialization.data(withJSONObject: [
-          "marker": "RaiunPublicLinksUITestTransport-v1", "events": diagnosticEvents,
-        ])
-        guard bytes.count <= 16_384 else { return }
-        try bytes.write(
-          to: directory.appendingPathComponent("PublicLinksUITestTrace.json"), options: .atomic)
+        let trace = directory.appendingPathComponent("PublicLinksUITestTrace.json")
+        try diagnosticTrace.append(event, to: trace)
       } catch {
         print("RaiunPublicLinksUITestTransport-v1 trace-write-failed")
       }
