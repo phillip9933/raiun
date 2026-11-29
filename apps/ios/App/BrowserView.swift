@@ -88,32 +88,31 @@ struct BrowserView: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
-        Button {
-          accountRecents = store.recentContext()
-        } label: {
-          Label("Recents", systemImage: "clock")
+        Menu("View and history", systemImage: "ellipsis.circle") {
+          Button("Recents", systemImage: "clock") {
+            accountRecents = store.recentContext()
+          }
+          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+          .accessibilityIdentifier("files.recents")
+          FavoritesToolbarButton(model: store.favorites) {
+            accountFavorites = store.searchContext()
+          }
+          if store.selectedSpace != nil {
+            Button(
+              grid ? "List view" : "Grid view",
+              systemImage: grid ? "list.bullet" : "square.grid.2x2"
+            ) { grid.toggle() }
+            .accessibilityIdentifier("files.view-toggle")
+          }
         }
-        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-        .accessibilityIdentifier("files.recents")
-        FavoritesToolbarButton(model: store.favorites) {
-          accountFavorites = store.searchContext()
-        }
-        Button {
+        .accessibilityIdentifier("files.view-history")
+        Button("Search account", systemImage: "magnifyingglass") {
           accountSearch = store.searchContext()
-        } label: {
-          Label("Search account", systemImage: "magnifyingglass")
         }
         .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
         .accessibilityIdentifier("files.search-account")
         if store.selectedSpace != nil {
-          Button {
-            grid.toggle()
-          } label: {
-            Label(
-              grid ? "List view" : "Grid view",
-              systemImage: grid ? "list.bullet" : "square.grid.2x2")
-          }
-          Menu {
+          Menu("Add", systemImage: "plus") {
             Button("New folder", systemImage: "folder.badge.plus") { newFolder = true }
               .disabled(store.isUITest)
             Button("Upload file", systemImage: "arrow.up.doc") {
@@ -123,12 +122,11 @@ struct BrowserView: View {
               uploadDestination = UploadDestination(
                 account: account, space: space, folder: store.folder)
             }
-          } label: {
-            Label("Add", systemImage: "plus")
           }
           .disabled(
             (store.isUITest && !UploadPickerUITestMode.enabled) || store.loading
               || store.recoveryRequired)
+          .accessibilityIdentifier("files.add")
         }
       }
     }

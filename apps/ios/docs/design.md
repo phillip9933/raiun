@@ -140,3 +140,13 @@ The tablet sidebar reference no longer reports Dynamic Type failures, but it rep
 The full Settings audit identifies a clipped Theme value and About text during its size sweep. The follow-up uses inline native theme choices and one intrinsically sized About row with separate accessible text/link children. Server text gains a meaningful “Server” accessibility prefix. These changes await native verification. The full Files audit still reports unidentified Dynamic Type and clipping findings. Tablet video shows five visible, scaling, wrapping rows; that observation does not clear the audit failures. No category or issue is waived.
 
 Search uses a single-line query field with the body text style and intrinsic height for Dynamic Type. Long queries scroll horizontally. Return submits without adding a newline and dismisses the keyboard. The bottom Close button also uses the body text style. Native tests retain exact query, keyboard dismissal, empty and matching result checks, plus a separately observed maximum system text size. The earlier multiline field inserted a newline instead of submitting in the iOS 18.5 run at b6ebf438. This correction requires new native visual and accessibility review.
+
+
+## Compact Files toolbar
+
+The Files toolbar keeps Search account and Add directly visible. The explicit
+View and history menu contains Recents, Favorites and the List/Grid choice.
+The earlier five-action toolbar moved Add into an automatic overflow menu on
+the iOS 18.5 phone at b6ebf438. Native journeys now require the direct Add action
+and navigate through the explicit menu for history. Action permissions and
+account boundaries are unchanged. New captures and accessibility checks are pending.

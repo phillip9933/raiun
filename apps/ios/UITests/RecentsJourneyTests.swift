@@ -20,6 +20,9 @@ final class RecentsJourneyTests: XCTestCase {
     let originalFilter = app.textFields["files.search"].value as? String
     capture(app, stage: "personal-before-recents")
 
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    capture(app, stage: "view-and-history-before-recents")
+
     let entry = app.buttons["files.recents"]
     XCTAssertTrue(entry.waitForExistence(timeout: 5))
     XCTAssertTrue(entry.isHittable)

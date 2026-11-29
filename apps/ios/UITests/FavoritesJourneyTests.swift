@@ -20,6 +20,9 @@ final class FavoritesJourneyTests: XCTestCase {
     let originalFilter = app.textFields["files.search"].value as? String
     capture(app, stage: "personal-before-favorites")
 
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    capture(app, stage: "view-and-history-before-favorites")
+
     let entry = app.buttons["files.favorites"]
     XCTAssertTrue(entry.waitForExistence(timeout: 5))
     XCTAssertTrue(entry.isHittable)

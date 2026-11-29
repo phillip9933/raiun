@@ -135,7 +135,14 @@ final class RaiunUITests: XCTestCase {
     app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test"]
     app.launch()
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
-    app.buttons["Add"].tap()
+    // Add stays directly available; no native overflow menu is required.
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isHittable)
+    XCTAssertTrue(add.isEnabled)
+    XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    XCTAssertTrue(app.buttons["files.view-history"].isHittable)
+    add.tap()
     let upload = app.buttons["Upload file"]
     XCTAssertTrue(upload.waitForExistence(timeout: 5))
     upload.tap()
