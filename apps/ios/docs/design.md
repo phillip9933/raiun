@@ -200,3 +200,24 @@ text heights and captures each row for visual review. No app font override is
 used. This verifies readability separately from the existing strict audits;
 it does not waive the unresolved nil-element iOS 18 findings or establish
 VoiceOver acceptance. New default-size and maximum-size captures are pending.
+
+
+## Internal people and group sharing
+
+Sharing now has a separate People and groups section. Share with people opens a
+native form that identifies the account, server, Space and item. Search is an
+explicit action and returns only its first page; the form asks users to refine
+the query for other matches. A result shows its name, person/group kind, exact
+recipient ID and available additional details. Selection does not create a grant.
+Create share explicitly requests view/download access for the selected result.
+
+Direct supported grants have a separate Revoke share confirmation. Public links
+retain their own Create protected link, Copy link and Revoke link actions. Both
+flows block competing work and require a fresh checked list after uncertain
+results. Other shares and Space membership can still grant access.
+
+The form uses native scrolling, scalable text and bottom Create/Cancel controls.
+Compilation, real captures, accessibility audits and live recipient/grant
+acceptance for this new integration remain pending. The existing public-link
+test fixture must refuse internal recipient search before credentials; it is
+not a positive internal-sharing server fixture.

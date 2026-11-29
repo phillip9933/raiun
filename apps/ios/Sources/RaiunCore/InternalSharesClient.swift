@@ -16,6 +16,16 @@ public struct InternalSharesClient: Sendable {
     self.actionTransport = actionTransport ?? InternalShareActionTransport(server: account.server)
   }
 
+  /// Metadata eligibility for a revoke control, not authorization. Revoke still
+  /// fetches the current grant and lets the server enforce the caller's rights.
+  public static func canRevoke(_ row: ItemShareRow, for item: CloudItem) -> Bool {
+    guard !item.isEncryptedBoundary else { return false }
+    do {
+      try InternalSharePolicy.managed(row, item: item)
+      return true
+    } catch { return false }
+  }
+
   /// The caller supplies its currently selected search context, not a free-form
   /// recipient. Account/navigation/query generation admission remains its job.
   public func create(
