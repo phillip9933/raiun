@@ -144,7 +144,9 @@ final class SearchJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func replaceQuery(_ query: XCUIElement, with value: String, in app: XCUIApplication) throws {
+  private func replaceQuery(_ query: XCUIElement, with value: String, in app: XCUIApplication)
+    throws
+  {
     enum EditingError: Error { case unavailableOrAmbiguous }
     // A tap can position the caret in the middle of a long single-line query.
     // Replace the native selection instead of deleting a guessed prefix length.

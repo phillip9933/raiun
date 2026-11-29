@@ -48,7 +48,9 @@ private struct RecentsContent: View {
                 Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("recents.error")
               }
-              Button { reload() } label: {
+              Button {
+                reload()
+              } label: {
                 Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
               }.disabled(model.busy)
             }

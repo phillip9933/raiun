@@ -49,7 +49,9 @@ private struct FavoritesContent: View {
                 Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("favorites.error")
               }
-              Button { refresh() } label: {
+              Button {
+                refresh()
+              } label: {
                 Text("Refresh Favorites").font(.body)
                   .fixedSize(horizontal: false, vertical: true)
               }.disabled(model.busy)

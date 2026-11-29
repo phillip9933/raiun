@@ -91,7 +91,8 @@ struct SettingsAboutSection: View {
           .settingsProbeGeometry("License")
       }
     } header: {
-      Text("About").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("About")
+      Text("About").font(.footnote).foregroundStyle(RaiunTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true).settingsProbeGeometry("About")
     }
   }
 }

@@ -40,7 +40,9 @@ struct ItemSharingView: View {
                 Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("sharing.error")
               }
-              Button { retryCount += 1 } label: {
+              Button {
+                retryCount += 1
+              } label: {
                 Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
               }.disabled(loading || links.busy)
             }

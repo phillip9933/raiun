@@ -448,7 +448,9 @@ struct FileRow: View {
       Image(systemName: item.isFolder ? "folder.fill" : symbol)
         // Decorative symbols keep a compact column so large filenames retain width.
         // The text and the full-row touch target still use Dynamic Type.
-        .font(.system(size: 26)).foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+        .font(.system(size: 26)).foregroundStyle(
+          item.isFolder ? RaiunTheme.folder : RaiunTheme.accent
+        )
         .frame(width: 34).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name).font(.body).foregroundStyle(.primary)

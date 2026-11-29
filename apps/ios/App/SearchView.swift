@@ -15,6 +15,7 @@ struct SearchView: View {
   @State private var queryID = UUID()
   @State private var retryCount = 0
   @FocusState private var focused: Bool
+  @ScaledMetric(relativeTo: .body) private var queryLineMinimum = 24
 
   private var available: Bool { store.searchContextIsCurrent(context) }
   private var query: String { pattern.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -37,6 +38,7 @@ struct SearchView: View {
           .font(.body)
           .fixedSize(horizontal: false, vertical: true)
           .textFieldStyle(.plain)
+          .frame(minHeight: queryLineMinimum)
           .padding(12)
           .frame(minHeight: 48)
           .background(

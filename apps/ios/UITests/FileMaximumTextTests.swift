@@ -131,20 +131,21 @@ final class FileMaximumTextTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String, geometry: Geometry? = nil) {
-    let scope = XCTAttachment(string: """
-      mode=ordinary Debug synthetic sample account; IOS-001
-      launch arguments=\(app.launchArguments.joined(separator: " "))
-      stage=\(stage)
-      expected system size=accessibility-extra-extra-extra-large (AX5)
-      observed system size must be retained in CI maximum-text-size-observed.log
-      real BrowserView/files.list, no app font override or extra fixture mode
-      no file activation, credentials, downloads, Quick Look or mutations
-      settled visibility checks supplement raw audits and never waive their failures
-      viewport=\(String(describing: geometry?.viewport))
-      row=\(String(describing: geometry?.row))
-      title=\(String(describing: geometry?.title))
-      caption=\(String(describing: geometry?.caption))
-      """)
+    let scope = XCTAttachment(
+      string: """
+        mode=ordinary Debug synthetic sample account; IOS-001
+        launch arguments=\(app.launchArguments.joined(separator: " "))
+        stage=\(stage)
+        expected system size=accessibility-extra-extra-extra-large (AX5)
+        observed system size must be retained in CI maximum-text-size-observed.log
+        real BrowserView/files.list, no app font override or extra fixture mode
+        no file activation, credentials, downloads, Quick Look or mutations
+        settled visibility checks supplement raw audits and never waive their failures
+        viewport=\(String(describing: geometry?.viewport))
+        row=\(String(describing: geometry?.row))
+        title=\(String(describing: geometry?.title))
+        caption=\(String(describing: geometry?.caption))
+        """)
     scope.name = "files-maximum-text-\(stage)-synthetic-scope-and-geometry"
     scope.lifetime = .keepAlways
     add(scope)
