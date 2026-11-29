@@ -104,24 +104,28 @@ struct PublicLinkCreateView: View {
         Section {
           VStack(alignment: .leading, spacing: 4) {
             Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            TextField("Optional", text: $label,
-              prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText))
-              .textInputAutocapitalization(.sentences).autocorrectionDisabled()
-              .focused($focused, equals: .label).submitLabel(.next)
-              .onSubmit { focused = .password }
-              .accessibilityIdentifier("public-link-create.label")
-              .accessibilityLabel("Link name, optional")
+            TextField(
+              "Optional", text: $label,
+              prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText)
+            )
+            .textInputAutocapitalization(.sentences).autocorrectionDisabled()
+            .focused($focused, equals: .label).submitLabel(.next)
+            .onSubmit { focused = .password }
+            .accessibilityIdentifier("public-link-create.label")
+            .accessibilityLabel("Link name, optional")
           }
           VStack(alignment: .leading, spacing: 4) {
             Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            SecureField("Required", text: $password,
-              prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText))
-              .textInputAutocapitalization(.never).autocorrectionDisabled()
-              .focused($focused, equals: .password).submitLabel(.done)
-              .onSubmit { focused = nil }
-              .privacySensitive()
-              .accessibilityIdentifier("public-link-create.password")
-              .accessibilityLabel("Password, required")
+            SecureField(
+              "Required", text: $password,
+              prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText)
+            )
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .focused($focused, equals: .password).submitLabel(.done)
+            .onSubmit { focused = nil }
+            .privacySensitive()
+            .accessibilityIdentifier("public-link-create.password")
+            .accessibilityLabel("Password, required")
           }
         } header: {
           caption("Public link")
@@ -136,7 +140,7 @@ struct PublicLinkCreateView: View {
                 Text("Set expiration date").font(.body)
                   .fixedSize(horizontal: false, vertical: true)
               }
-                .accessibilityIdentifier("public-link-create.expiration-enabled")
+              .accessibilityIdentifier("public-link-create.expiration-enabled")
             }
             if usesExpiration { expirationPicker }
           } header: {

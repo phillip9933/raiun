@@ -125,7 +125,8 @@ struct BrowserView: View {
           }
           .disabled(
             (store.isUITest && !UploadPickerUITestMode.enabled) || store.loading
-              || store.recoveryRequired)
+              || store.recoveryRequired
+          )
           .accessibilityIdentifier("files.add")
         }
       }

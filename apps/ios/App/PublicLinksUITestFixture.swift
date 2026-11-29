@@ -116,7 +116,8 @@
           diagnostic(.createRejectedRepeated)
           throw CloudError.invalidResponse
         }
-        guard request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded"
+        guard
+          request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded"
         else {
           diagnostic(.createRejectedContentType)
           throw CloudError.invalidResponse
@@ -169,14 +170,16 @@
       diagnosticEvents.append(event.rawValue)
       print("RaiunPublicLinksUITestTransport-v1 stage=\(event.rawValue)")
       do {
-        guard let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        guard
+          let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let bytes = try JSONSerialization.data(withJSONObject: [
           "marker": "RaiunPublicLinksUITestTransport-v1", "events": diagnosticEvents,
         ])
         guard bytes.count <= 16_384 else { return }
-        try bytes.write(to: directory.appendingPathComponent("PublicLinksUITestTrace.json"), options: .atomic)
+        try bytes.write(
+          to: directory.appendingPathComponent("PublicLinksUITestTrace.json"), options: .atomic)
       } catch {
         print("RaiunPublicLinksUITestTransport-v1 trace-write-failed")
       }

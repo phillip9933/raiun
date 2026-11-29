@@ -146,7 +146,9 @@ struct ItemSharingView: View {
       if inspection.capabilities.sharingEnabled && inspection.capabilities.publicLinksEnabled
         && inspection.capabilities.publicLinkPasswordSupported
       {
-        Button { creatingLink = true } label: {
+        Button {
+          creatingLink = true
+        } label: {
           HStack {
             // The title supplies the action; the icon adds no separate meaning.
             Image(systemName: "link.badge.plus").accessibilityHidden(true)
