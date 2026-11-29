@@ -206,6 +206,31 @@ public struct OpenCloudClient: Sendable {
     return download
   }
 
+  /// Refreshes Space, ordinary ancestors and exact captured file identity/version
+  /// before returning a conditional GET. This does not download bytes or attest
+  /// an atomic server subtree; the response must still pass FileDownloader checks.
+  public func checkedDownloadRequest(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> URLRequest {
+    try Task.checkCancellation()
+    let capturedRequest = try downloadRequest(for: item, in: space, credential: credential)
+    guard !account.id.isEmpty, !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      item.id.utf8.count <= 4_096,
+      !item.id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    else { throw CloudError.invalidEndpoint }
+    let locator = SearchLocator(
+      accountID: account.id, space: space, resourceID: item.id, url: item.url,
+      name: item.name, isFolder: false)
+    let location = try await SearchHydrator(account: account, transport: transport)
+      .resolve(locator, credential: credential)
+    try Task.checkCancellation()
+    let current = try Self.strongETag(location.item.etag)
+    guard let captured = capturedRequest.value(forHTTPHeaderField: "If-Match"),
+      current.utf8.elementsEqual(captured.utf8), location.item.size == item.size
+    else { throw CloudError.preconditionRequired }
+    return capturedRequest
+  }
+
   /// Request construction does not send bytes or claim server-side conditional PUT support.
   /// Create-only callers must HEAD first and require 404, as Android does. A racing create
   /// still depends on the server enforcing If-None-Match. No unconditional overwrite exists.
