@@ -443,12 +443,13 @@ private struct RenameItemView: View {
 
 struct FileRow: View {
   let item: CloudItem
-  @ScaledMetric(relativeTo: .title2) private var iconWidth = 34
   var body: some View {
     HStack(spacing: 14) {
       Image(systemName: item.isFolder ? "folder.fill" : symbol)
-        .font(.title2).foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
-        .frame(width: iconWidth).accessibilityHidden(true)
+        // Decorative symbols keep a compact column so large filenames retain width.
+        // The text and the full-row touch target still use Dynamic Type.
+        .font(.system(size: 26)).foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+        .frame(width: 34).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name).font(.body).foregroundStyle(.primary)
         Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(

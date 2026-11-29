@@ -183,3 +183,20 @@ Preview flow. Folder taps still navigate. Details remains an explicit context
 action, and Save offline remains a separate choice. The same account and
 resource checks govern both tap and context-menu Preview. Native verification
 of the tap route remains pending.
+
+
+## File names at maximum text size
+
+Recordings from b6ebf438 show that the decorative file-icon column grew to
+roughly 100 points at large accessibility sizes. That reduced the width for
+file names and split even Documents across lines on the phone. File-row icons
+now use a fixed 26-point symbol in a 34-point column. They remain decorative
+and hidden from assistive technology; title and metadata text retain their
+full Dynamic Type range. The entire row remains the touch target.
+
+A separate maximum-system-text journey scrolls through the actual Files list
+and checks that every title and caption becomes fully visible. It also checks
+text heights and captures each row for visual review. No app font override is
+used. This verifies readability separately from the existing strict audits;
+it does not waive the unresolved nil-element iOS 18 findings or establish
+VoiceOver acceptance. New default-size and maximum-size captures are pending.
