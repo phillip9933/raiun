@@ -90,7 +90,7 @@ struct PublicLinkCreateView: View {
   var body: some View {
     NavigationStack {
       Form {
-        Section("Item") {
+        Section {
           detail("Account", value: context.session.account.displayName)
           detail(
             "Server",
@@ -98,11 +98,14 @@ struct PublicLinkCreateView: View {
               ?? context.session.account.server.absoluteString)
           detail("Space", value: context.space.name)
           detail("Item", value: context.item.name)
+        } header: {
+          caption("Item")
         }
         Section {
           VStack(alignment: .leading, spacing: 4) {
             Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            TextField("Optional", text: $label)
+            TextField("Optional", text: $label,
+              prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText))
               .textInputAutocapitalization(.sentences).autocorrectionDisabled()
               .focused($focused, equals: .label).submitLabel(.next)
               .onSubmit { focused = .password }
@@ -111,7 +114,8 @@ struct PublicLinkCreateView: View {
           }
           VStack(alignment: .leading, spacing: 4) {
             Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            SecureField("Required", text: $password)
+            SecureField("Required", text: $password,
+              prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText))
               .textInputAutocapitalization(.never).autocorrectionDisabled()
               .focused($focused, equals: .password).submitLabel(.done)
               .onSubmit { focused = nil }
@@ -120,27 +124,30 @@ struct PublicLinkCreateView: View {
               .accessibilityLabel("Password, required")
           }
         } header: {
-          Text("Public link")
+          caption("Public link")
         } footer: {
-          Text("A password is required to open this link.")
+          caption("A password is required to open this link.")
         }
         .disabled(busy)
         if capabilities.publicLinkExpirationSupported {
           Section {
             if !capabilities.publicLinkExpirationEnforced {
-              Toggle("Set expiration date", isOn: $expirationEnabled)
+              Toggle(isOn: $expirationEnabled) {
+                Text("Set expiration date").font(.body)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
                 .accessibilityIdentifier("public-link-create.expiration-enabled")
             }
             if usesExpiration { expirationPicker }
           } header: {
-            Text("Expiration")
+            caption("Expiration")
           } footer: {
             if capabilities.publicLinkExpirationEnforced,
               let days = capabilities.publicLinkExpirationDays, days > 0
             {
-              Text("An expiration date within \(days) days is required. Dates use UTC.")
+              caption("An expiration date within \(days) days is required. Dates use UTC.")
             } else {
-              Text(
+              caption(
                 capabilities.publicLinkExpirationEnforced
                   ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
             }
@@ -150,7 +157,7 @@ struct PublicLinkCreateView: View {
         Section {
           Label("Can view", systemImage: "eye")
         } footer: {
-          Text("The link allows viewing and downloading this item.")
+          caption("The link allows viewing and downloading this item.")
         }
         if !busy, let message = validationMessage, showValidation || !password.isEmpty {
           Section { Label(message, systemImage: "exclamationmark.triangle") }
@@ -176,7 +183,10 @@ struct PublicLinkCreateView: View {
             submit()
           } label: {
             Text("Create").font(.body).fixedSize()
+              .foregroundStyle(
+                busy || validationMessage != nil ? RaiunTheme.mutedText : RaiunTheme.accent)
           }
+          .buttonStyle(.plain)
           .disabled(busy || validationMessage != nil)
           .accessibilityIdentifier("public-link-create.submit")
         }
@@ -219,7 +229,13 @@ struct PublicLinkCreateView: View {
     VStack(alignment: .leading, spacing: 4) {
       Text(title).font(.caption).foregroundStyle(RaiunTheme.mutedText)
       Text(value).font(.body).fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(title == "Server" ? "Server: \(value)" : value)
     }
+  }
+
+  private func caption(_ value: String) -> some View {
+    Text(value).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func hasControls(_ value: String) -> Bool {

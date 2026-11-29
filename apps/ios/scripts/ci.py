@@ -261,6 +261,23 @@ def main():
                 raise ValueError("All three Settings section geometry traces are required")
             return {"files": names, "mode": "DEBUG-only actual Settings sections with synthetic account"}
         inspection("settings-section-geometry", collect_settings_geometry)
+        def collect_public_link_trace():
+            container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
+            trace = container / "Library/Caches/PublicLinksUITestTrace.json"
+            if trace.is_symlink() or not trace.is_file() or trace.stat().st_size > 64 * 1024:
+                raise ValueError("Missing or oversized synthetic public-link trace")
+            payload = json.loads(trace.read_text())
+            allowed = {"sessionStarted", "createReceived", "createRejectedRepeated", "createRejectedContentType",
+                       "createRejectedMalformedForm", "createRejectedFields", "createRejectedPassword", "createAccepted",
+                       "revokeReceived", "revokeRejected", "revokeAccepted"}
+            if (not isinstance(payload, dict) or set(payload) != {"marker", "events"}
+                    or payload["marker"] != "RaiunPublicLinksUITestTransport-v1"
+                    or not isinstance(payload["events"], list) or not 1 <= len(payload["events"]) <= 256
+                    or any(not isinstance(value, str) or value not in allowed for value in payload["events"])):
+                raise ValueError("Unexpected synthetic public-link trace fields")
+            (artifacts / "public-links-trace.json").write_text(json.dumps(payload, indent=2) + "\n")
+            return {"events": len(payload["events"]), "mode": "DEBUG-only fixed stage names; no submitted values"}
+        inspection("public-links-trace", collect_public_link_trace)
         products = artifacts / "DerivedData/Build/Products"
         inspection("debug-bundle", lambda: inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", checkout))
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",

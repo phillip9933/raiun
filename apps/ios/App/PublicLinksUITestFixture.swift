@@ -3,7 +3,7 @@
   import RaiunCore
 
   // DEV-LIMIT(IOS-012): Paired Debug flags only; real clients/parsers over one
-  // process-local actor. No socket, credential lookup, persistence or fallback.
+  // process-local actor. No socket, credential lookup, persisted grants or fallback.
   enum PublicLinksUITestFixture {
     static var enabled: Bool {
       let arguments = ProcessInfo.processInfo.arguments
@@ -40,6 +40,14 @@
     private var createdOnce = false
     private var requestCount = 0
     private let route = "ocs/v2.php/apps/files_sharing/api/v1/shares"
+    private var diagnosticEvents: [String] = []
+
+    private enum Diagnostic: String {
+      case sessionStarted
+      case createReceived, createRejectedRepeated, createRejectedContentType
+      case createRejectedMalformedForm, createRejectedFields, createRejectedPassword, createAccepted
+      case revokeReceived, revokeRejected, revokeAccepted
+    }
 
     func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
       try Task.checkCancellation()
@@ -50,6 +58,7 @@
           == "Bearer raiun-public-links-ui-fixture-only",
         request.value(forHTTPHeaderField: "Cache-Control") == "no-store"
       else { throw CloudError.invalidEndpoint }
+      if requestCount == 0 { diagnostic(.sessionStarted) }
       requestCount += 1
       let server = UITestFiles.server
       let body: Data
@@ -102,23 +111,48 @@
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
         body = try ocs(shares())
       case ("POST", server.appendingPathComponent(route).absoluteString + "?format=json"):
-        guard !createdOnce,
-          request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded",
-          try fields(request.httpBody) == [
-            "space": "project-plan", "shareType": "3", "permissions": "1",
-            "name": "Review copy", "password": "Native fixture password!",
-          ]
-        else { throw CloudError.invalidResponse }
+        diagnostic(.createReceived)
+        guard !createdOnce else {
+          diagnostic(.createRejectedRepeated)
+          throw CloudError.invalidResponse
+        }
+        guard request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded"
+        else {
+          diagnostic(.createRejectedContentType)
+          throw CloudError.invalidResponse
+        }
+        let submitted: [String: String]
+        do { submitted = try fields(request.httpBody) } catch {
+          diagnostic(.createRejectedMalformedForm)
+          throw CloudError.invalidResponse
+        }
+        guard Set(submitted.keys) == ["space", "shareType", "permissions", "name", "password"],
+          submitted["space"] == "project-plan", submitted["shareType"] == "3",
+          submitted["permissions"] == "1", submitted["name"] == "Review copy"
+        else {
+          diagnostic(.createRejectedFields)
+          throw CloudError.invalidResponse
+        }
+        guard submitted["password"] == "Native fixture password!" else {
+          diagnostic(.createRejectedPassword)
+          throw CloudError.invalidResponse
+        }
         created = true
         createdOnce = true
         body = try ocs(createdShare())
+        diagnostic(.createAccepted)
       case (
         "DELETE",
         server.appendingPathComponent(route + "/ui-created-link").absoluteString + "?format=json"
       ):
-        guard created, request.httpBody == nil else { throw CloudError.invalidResponse }
+        diagnostic(.revokeReceived)
+        guard created, request.httpBody == nil else {
+          diagnostic(.revokeRejected)
+          throw CloudError.invalidResponse
+        }
         created = false
         body = try ocs([] as [String])
+        diagnostic(.revokeAccepted)
       default: throw CloudError.invalidEndpoint
       }
       try Task.checkCancellation()
@@ -126,6 +160,26 @@
         throw CloudError.responseTooLarge
       }
       return HTTPResponse(status: status, body: body)
+    }
+
+    // DEV-LIMIT(IOS-012): Fixed stage names only; never record submitted text,
+    // credentials, URLs, identifiers, password lengths or response bodies.
+    private func diagnostic(_ event: Diagnostic) {
+      guard PublicLinksUITestFixture.enabled, diagnosticEvents.count < 256 else { return }
+      diagnosticEvents.append(event.rawValue)
+      print("RaiunPublicLinksUITestTransport-v1 stage=\(event.rawValue)")
+      do {
+        guard let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = try JSONSerialization.data(withJSONObject: [
+          "marker": "RaiunPublicLinksUITestTransport-v1", "events": diagnosticEvents,
+        ])
+        guard bytes.count <= 16_384 else { return }
+        try bytes.write(to: directory.appendingPathComponent("PublicLinksUITestTrace.json"), options: .atomic)
+      } catch {
+        print("RaiunPublicLinksUITestTransport-v1 trace-write-failed")
+      }
     }
 
     private func shares() -> [[String: Any]] {

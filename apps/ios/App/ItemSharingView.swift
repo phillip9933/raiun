@@ -59,9 +59,9 @@ struct ItemSharingView: View {
                 }
               }
             } header: {
-              Text("Reported shares")
+              sharingCaption("Reported shares")
             } footer: {
-              Text(
+              sharingCaption(
                 "These shares describe server records. Access can also depend on Space membership and other server rules."
               )
             }
@@ -146,14 +146,25 @@ struct ItemSharingView: View {
       if inspection.capabilities.sharingEnabled && inspection.capabilities.publicLinksEnabled
         && inspection.capabilities.publicLinkPasswordSupported
       {
-        Button("Create protected link", systemImage: "link.badge.plus") { creatingLink = true }
-          .disabled(actionsUnavailable)
+        Button { creatingLink = true } label: {
+          HStack {
+            // The title supplies the action; the icon adds no separate meaning.
+            Image(systemName: "link.badge.plus").accessibilityHidden(true)
+            Text("Create protected link").font(.body)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }.disabled(actionsUnavailable)
       }
     } footer: {
-      Text(
+      sharingCaption(
         "New links allow viewing and downloading and require a password. A copied link stays on this device’s clipboard for five minutes."
       )
     }
+  }
+
+  private func sharingCaption(_ value: String) -> some View {
+    Text(value).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func load() async -> ItemSharingInspection? {

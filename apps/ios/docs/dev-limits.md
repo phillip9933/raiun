@@ -119,6 +119,8 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Verification:** Source and tests are in progress. Native execution, captures, strict accessibility and positive Debug/negative Release marker inspection are pending. Markers are `--ui-public-links` and `RaiunPublicLinksUITestTransport-v1`.
 - **Status:** Open. Fixture results do not establish live-server sharing, password enforcement or effective revocation acceptance.
 
+The paired Debug fixture also writes `Library/Caches/PublicLinksUITestTrace.json`, with at most 256 fixed stage names. It records request admission or rejection stages, never submitted fields, URLs, identifiers, password lengths, credentials or response bodies. The first admitted request resets the trace for the process. CI validates the fixed schema and a 64-KiB bound before exporting `public-links-trace.json`. This is diagnostic evidence for the synthetic fixture only. Native pre-entry and failed-status captures show the actual system password controls; no password-service override is enabled.
+
 ## DEV-LIMIT(IOS-013): Debug online-preview service tests
 
 - **Type:** Hosted-test credential, request, download and presentation dependencies.

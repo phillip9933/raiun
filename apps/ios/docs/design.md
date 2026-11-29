@@ -162,3 +162,15 @@ vertical sizing. Theme also has an explicit body-sized, wrapping label and
 Debug geometry measurement. The iOS 18 Appearance failures remain unresolved;
 this label correction requires a fresh strict audit. Picker choices, selection
 and account actions are unchanged.
+
+
+## Public-link form audit follow-up
+
+The b6ebf438 captures identified low-contrast default section text and a
+server-only accessibility value in the link form. Headers, footers and prompts
+now use the existing adaptive muted-text color. The server value has a Server
+prefix for assistive technology. Captions, the expiration label and the create
+action use intrinsic vertical sizing. Create remains disabled until valid.
+Native audits and light/dark captures must verify these corrections. The
+creation failure remains under investigation with fixed-stage diagnostics;
+password entry and system password services are unchanged.

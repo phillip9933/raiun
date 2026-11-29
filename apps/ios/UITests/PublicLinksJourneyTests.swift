@@ -238,6 +238,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertTrue(secret.waitForExistence(timeout: 5))
     reveal(secret, in: app)
     secret.tap()
+    capture(app, stage: "password-focused-before-typing")
     secret.typeText(password + "\n")
     waitAbsent(app.keyboards.firstMatch)
   }
@@ -248,7 +249,9 @@ final class PublicLinksJourneyTests: XCTestCase {
     let expected = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", prefix),
       object: status)
-    XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 10), .completed)
+    let result = XCTWaiter.wait(for: [expected], timeout: 10)
+    if result != .completed { capture(app, stage: "status-wait-failed") }
+    XCTAssertEqual(result, .completed)
   }
 
   @MainActor
