@@ -149,7 +149,8 @@ enum DavMultistatus {
       guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
       let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
       let encrypted =
-        optional(properties, "getcontenttype")?.caseInsensitiveCompare("application/vnd.opencloud.vault") == .orderedSame
+        optional(properties, "getcontenttype")?.caseInsensitiveCompare(
+          "application/vnd.opencloud.vault") == .orderedSame
         || !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
@@ -190,7 +191,8 @@ enum DavMultistatus {
         for property in try stat.only("prop").direct(name, namespace) {
           guard property.children.isEmpty else { throw OrdinaryPlacementError.unverifiedMetadata }
           let code = try statusCode(stat.only("status").text)
-          guard code != 404 || property.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          guard code != 404 || property.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          else {
             throw OrdinaryPlacementError.unverifiedMetadata
           }
           codes.append(code)

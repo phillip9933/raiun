@@ -14,6 +14,8 @@
       let originalFolder = try XCTUnwrap(store.folder)
       let item = try XCTUnwrap(store.items.first)
       let target = try XCTUnwrap(store.relocationTarget(item: item, operation: .copy))
+      XCTAssertEqual(
+        originalSpace.davRoot.absoluteString, "https://cloud.example.invalid/dav/spaces/personal/")
 
       let destination = try store.relocationDestination(
         for: target, space: originalSpace, folder: originalFolder, name: "New name.txt")
@@ -52,11 +54,13 @@
       XCTAssertFalse(store.relocationContextIsCurrent(target))
       XCTAssertThrowsError(try store.relocationSpaces(for: target))
       do {
-        _ = try await store.relocationFolders(for: target, space: target.space, folder: target.space.davRoot)
+        _ = try await store.relocationFolders(
+          for: target, space: target.space, folder: target.space.davRoot)
         XCTFail("A stale target must not browse a destination.")
       } catch { XCTAssertTrue(error is RelocationError) }
       do {
-        try await store.relocate(target, to: target.space, folder: target.space.davRoot, name: "Other.txt")
+        try await store.relocate(
+          target, to: target.space, folder: target.space.davRoot, name: "Other.txt")
         XCTFail("A stale target must not acquire credentials or mutate.")
       } catch { XCTAssertTrue(error is RelocationError) }
     }
@@ -98,19 +102,25 @@
       let root = target.space.davRoot
       let foreign = CloudSpace(
         id: "foreign", name: "Foreign", davRoot: root, rootItemID: "other-root")
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: foreign, folder: root, name: "Other"))
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: target.space,
-        folder: URL(string: "https://other.example.invalid/folder")!, name: "Other"))
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: target.space, folder: root, name: item.name))
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: target.space, folder: item.url, name: "Descendant"))
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: target.space, folder: root, name: "../escape"))
-      XCTAssertThrowsError(try store.relocationDestination(
-        for: target, space: target.space, folder: root, name: "Secret.vault"))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: foreign, folder: root, name: "Other"))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: target.space,
+          folder: URL(string: "https://other.example.invalid/folder")!, name: "Other"))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: target.space, folder: root, name: item.name))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: target.space, folder: item.url, name: "Descendant"))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: target.space, folder: root, name: "../escape"))
+      XCTAssertThrowsError(
+        try store.relocationDestination(
+          for: target, space: target.space, folder: root, name: "Secret.vault"))
     }
 
     func testCancelledBrowseStopsBeforeCredentialAccess() async throws {
@@ -119,7 +129,8 @@
       let target = try XCTUnwrap(store.relocationTarget(item: item, operation: .copy))
       // The main actor keeps this task queued until cancellation is installed.
       let operation = Task {
-        try await store.relocationFolders(for: target, space: target.space, folder: target.space.davRoot)
+        try await store.relocationFolders(
+          for: target, space: target.space, folder: target.space.davRoot)
       }
       operation.cancel()
 
@@ -131,13 +142,16 @@
 
     private func fixture(encrypted: Bool = false, folder: Bool = false) -> AppStore {
       let server = URL(string: "https://cloud.example.invalid")!
-      let root = server.appendingPathComponent("dav/spaces/personal/", isDirectory: true)
-      let account = SavedAccount(id: "fixture-account", server: server, username: "test", displayName: "Test")
+      let root = server.appendingPathComponent("dav/spaces/personal", isDirectory: true)
+      let account = SavedAccount(
+        id: "fixture-account", server: server, username: "test", displayName: "Test")
       let space = CloudSpace(id: "personal", name: "Personal", davRoot: root, rootItemID: "root")
       let item = CloudItem(
         id: "source", name: folder ? "Source" : "Source.txt",
-        url: root.appendingPathComponent(folder ? "Source/" : "Source.txt"), isFolder: folder,
-        size: folder ? nil : 6, modifiedAt: nil, etag: "\"observed\"", isEncryptedBoundary: encrypted)
+        url: root.appendingPathComponent(folder ? "Source" : "Source.txt", isDirectory: folder),
+        isFolder: folder,
+        size: folder ? nil : 6, modifiedAt: nil, etag: "\"observed\"",
+        isEncryptedBoundary: encrypted)
       let store = AppStore()
       store.adoptUITest(account: account, space: space, items: [item])
       return store

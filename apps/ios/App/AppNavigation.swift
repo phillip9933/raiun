@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 
 /// Keeps compact navigation native while giving regular-width iPads scaling sidebar rows.
-struct AppNavigation<FilesContent: View, OfflineContent: View, TransfersContent: View, SettingsContent: View>: View {
+struct AppNavigation<
+  FilesContent: View, OfflineContent: View, TransfersContent: View, SettingsContent: View
+>: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @State private var selection: Destination? = .files
   @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -79,8 +81,13 @@ struct AppNavigation<FilesContent: View, OfflineContent: View, TransfersContent:
   }
 
   private func sidebarLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
-    Label(title, systemImage: systemImage)
-      .font(.body)
-      .fixedSize(horizontal: false, vertical: true)
+    HStack {
+      // The text names the navigation action; the icon adds no separate spoken content.
+      Image(systemName: systemImage).accessibilityHidden(true)
+      Text(title)
+        .font(.body)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .font(.body)
   }
 }

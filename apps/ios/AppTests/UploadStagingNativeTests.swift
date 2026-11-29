@@ -14,14 +14,16 @@ func assertCompleteFileProtectionIfObservable(
   let value = try XCTUnwrap(
     attributes[.protectionKey], "Missing device file protection attribute", file: file, line: line)
   let protection = try XCTUnwrap(
-    value as? String, "Expected NSString protection, got \(type(of: value))", file: file, line: line)
+    value as? String, "Expected NSString protection, got \(type(of: value))", file: file, line: line
+  )
   XCTAssertEqual(protection, FileProtectionType.complete.rawValue, file: file, line: line)
 }
 
 func requirePhysicalFileProtectionTest() throws {
   #if targetEnvironment(simulator)
     throw XCTSkip(
-      "Foundation excludes Simulator protection-class observation; physical-device Complete protection remains unverified.")
+      "Foundation excludes Simulator protection-class observation; physical-device Complete protection remains unverified."
+    )
   #endif
 }
 
@@ -45,7 +47,8 @@ final class UploadStagingNativeTests: XCTestCase {
     let created = directory.appendingPathComponent("create-attributes")
     XCTAssertTrue(
       FileManager.default.createFile(
-        atPath: created.path, contents: bytes, attributes: [.protectionKey: FileProtectionType.complete]))
+        atPath: created.path, contents: bytes,
+        attributes: [.protectionKey: FileProtectionType.complete]))
     let written = directory.appendingPathComponent("data-writing-option")
     try bytes.write(to: written, options: [.atomic, .completeFileProtection])
     for url in [updated, created, written] {

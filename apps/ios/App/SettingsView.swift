@@ -13,6 +13,7 @@ struct SettingsView: View {
             VStack(alignment: .leading) {
               Text(account.displayName)
               Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                .accessibilityLabel("Server: \(account.server.host ?? "")")
             }
             Spacer()
             Button(role: .destructive) {
@@ -32,18 +33,28 @@ struct SettingsView: View {
           Text("System").tag("system")
           Text("Light").tag("light")
           Text("Dark").tag("dark")
-        }.accessibilityIdentifier("settings.appearance")
+        }
+        .pickerStyle(.inline)
+        .accessibilityIdentifier("settings.appearance")
       } header: {
         Text("Appearance").foregroundStyle(RaiunTheme.mutedText)
       }
       Section {
-        LabeledContent("App") {
-          Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText)
+        VStack(alignment: .leading, spacing: 12) {
+          LabeledContent("App") {
+            Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText)
+          }
+          Text("An independent OpenCloud client.")
+            .font(.body).foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+          Link(
+            "Source and support", destination: URL(string: "https://github.com/phillip9933/raiun")!
+          )
+          .frame(minHeight: 44, alignment: .leading)
+          Text("Licensed under AGPL-3.0-only.")
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        Text("An independent OpenCloud client.").foregroundStyle(RaiunTheme.mutedText)
-        Link(
-          "Source and support", destination: URL(string: "https://github.com/phillip9933/raiun")!)
-        Text("Licensed under AGPL-3.0-only.").font(.caption).foregroundStyle(RaiunTheme.mutedText)
       } header: {
         Text("About").foregroundStyle(RaiunTheme.mutedText)
       }

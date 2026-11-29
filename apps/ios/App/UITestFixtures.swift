@@ -6,7 +6,7 @@
     // DEV-LIMIT(IOS-001): Synthetic data for opt-in Debug UI tests only. No network or Keychain use.
     func installUITestFixtures() {
       let server = URL(string: "https://cloud.example.invalid")!
-      let root = server.appendingPathComponent("dav/spaces/personal/", isDirectory: true)
+      let root = server.appendingPathComponent("dav/spaces/personal", isDirectory: true)
       let account = SavedAccount(
         id: "11111111-1111-4111-8111-111111111111",
         server: server, username: "alex", displayName: "Alex Morgan")

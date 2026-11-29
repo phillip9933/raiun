@@ -28,7 +28,9 @@ struct RelocateItemView: View {
     self.target = target
     _name = State(initialValue: target.item.name)
     _destinationSpace = State(initialValue: target.space)
-    _trail = State(initialValue: [DestinationFolder(name: target.space.name, url: target.space.davRoot)])
+    _trail = State(initialValue: [
+      DestinationFolder(name: target.space.name, url: target.space.davRoot)
+    ])
   }
 
   private var contextAvailable: Bool { store.relocationContextIsCurrent(target) }
@@ -37,7 +39,9 @@ struct RelocateItemView: View {
 
   private var validationMessage: String? {
     guard contextAvailable else { return RelocationError.unavailable.localizedDescription }
-    guard let destinationSpace, let destinationFolder else { return "Choose a destination Space and folder." }
+    guard let destinationSpace, let destinationFolder else {
+      return "Choose a destination Space and folder."
+    }
     do {
       _ = try store.relocationDestination(
         for: target, space: destinationSpace, folder: destinationFolder, name: name)
@@ -86,7 +90,8 @@ struct RelocateItemView: View {
           } else {
             ForEach(availableSpaces) { space in
               Button(space.name, systemImage: "square.stack.3d.up") {
-                browse(space: space, trail: [DestinationFolder(name: space.name, url: space.davRoot)])
+                browse(
+                  space: space, trail: [DestinationFolder(name: space.name, url: space.davRoot)])
               }
               .disabled(busy || !contextAvailable)
             }
@@ -150,8 +155,10 @@ struct RelocateItemView: View {
         }
         Section {
           Text("An existing item at the destination is not replaced.")
-          Text("If the operation is interrupted after confirmation, check both folders before trying again.")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          Text(
+            "If the operation is interrupted after confirmation, check both folders before trying again."
+          )
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
         }
       }
       .scrollDismissesKeyboard(.interactively)
@@ -249,7 +256,8 @@ struct RelocateItemView: View {
     operation = Task {
       defer { saving = false }
       do {
-        try await store.relocate(target, to: destinationSpace, folder: destinationFolder, name: requestedName)
+        try await store.relocate(
+          target, to: destinationSpace, folder: destinationFolder, name: requestedName)
         try Task.checkCancellation()
         dismiss()
       } catch is CancellationError {

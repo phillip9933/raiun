@@ -115,7 +115,8 @@ public struct OpenCloudClient: Sendable {
     item: CloudItem, to destination: URL, in space: CloudSpace,
     credential: AccessCredential
   ) async throws {
-    try await move(item: item, to: destination, sourceSpace: space,
+    try await move(
+      item: item, to: destination, sourceSpace: space,
       destinationSpace: space, credential: credential)
   }
 
@@ -125,7 +126,8 @@ public struct OpenCloudClient: Sendable {
     item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
     credential: AccessCredential
   ) async throws {
-    try await place(item: item, to: destination, sourceSpace: sourceSpace,
+    try await place(
+      item: item, to: destination, sourceSpace: sourceSpace,
       destinationSpace: destinationSpace, method: .move, credential: credential)
   }
 
@@ -133,7 +135,8 @@ public struct OpenCloudClient: Sendable {
     item: CloudItem, to destination: URL, in space: CloudSpace,
     credential: AccessCredential
   ) async throws {
-    try await copy(item: item, to: destination, sourceSpace: space,
+    try await copy(
+      item: item, to: destination, sourceSpace: space,
       destinationSpace: space, credential: credential)
   }
 
@@ -142,11 +145,15 @@ public struct OpenCloudClient: Sendable {
     item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
     credential: AccessCredential
   ) async throws {
-    try await place(item: item, to: destination, sourceSpace: sourceSpace,
+    try await place(
+      item: item, to: destination, sourceSpace: sourceSpace,
       destinationSpace: destinationSpace, method: .copy, credential: credential)
   }
 
-  private enum PlacementMethod: String { case copy = "COPY", move = "MOVE" }
+  private enum PlacementMethod: String {
+    case copy = "COPY"
+    case move = "MOVE"
+  }
 
   private func place(
     item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
@@ -162,7 +169,9 @@ public struct OpenCloudClient: Sendable {
     else { throw CloudError.invalidEndpoint }
     try await requireCurrent(
       item, space: sourceSpace, credential: credential, requireOrdinaryMetadata: true)
-    if item.isFolder { try await requireOrdinaryTree(item, space: sourceSpace, credential: credential) }
+    if item.isFolder {
+      try await requireOrdinaryTree(item, space: sourceSpace, credential: credential)
+    }
     try await requireFolder(
       destination.deletingLastPathComponent(), space: destinationSpace, credential: credential,
       requireOrdinaryMetadata: true)
@@ -267,7 +276,9 @@ public struct OpenCloudClient: Sendable {
         credential: credential, requireOrdinaryMetadata: true)
       for child in children {
         try Task.checkCancellation()
-        guard identities.insert(child.id).inserted, paths.insert(child.url.cloudPathSegments).inserted else {
+        guard identities.insert(child.id).inserted,
+          paths.insert(child.url.cloudPathSegments).inserted
+        else {
           throw OrdinaryPlacementError.unverifiedMetadata
         }
         entries += 1
