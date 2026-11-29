@@ -174,3 +174,12 @@ action use intrinsic vertical sizing. Create remains disabled until valid.
 Native audits and light/dark captures must verify these corrections. The
 creation failure remains under investigation with fixed-stage diagnostics;
 password entry and system password services are unchanged.
+
+
+## Primary file opening
+
+Tapping an ordinary file in either list or grid now starts the existing temporary
+Preview flow. Folder taps still navigate. Details remains an explicit context
+action, and Save offline remains a separate choice. The same account and
+resource checks govern both tap and context-menu Preview. Native verification
+of the tap route remains pending.

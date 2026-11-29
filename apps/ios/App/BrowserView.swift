@@ -315,7 +315,7 @@ struct BrowserView: View {
       search = ""
       Task { await store.openFolder(item) }
     } else {
-      detail = item
+      store.preview(item)
     }
   }
 }
