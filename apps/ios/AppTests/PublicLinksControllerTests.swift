@@ -7,7 +7,8 @@
 
   @MainActor
   final class PublicLinksControllerTests: XCTestCase {
-    func testCreateAcknowledgementRequiresMatchingRefreshedShareAndNeverCopiesAutomatically() async {
+    func testCreateAcknowledgementRequiresMatchingRefreshedShareAndNeverCopiesAutomatically() async
+    {
       let h = Harness()
       h.refreshed = h.inspection([h.row()])
       h.model.create(h.draft, using: h.services())
@@ -162,9 +163,19 @@
             self.creates += 1
             if let failure = self.createFailure { throw failure }
             return PublicLinkAcknowledgement(shareID: "share")
-          }, retrieve: { _ in self.retrieves += 1; return self.link },
-          revoke: { id in self.revokes += 1; return PublicLinkAcknowledgement(shareID: id) },
-          refresh: { self.refreshes += 1; return self.refreshed },
+          },
+          retrieve: { _ in
+            self.retrieves += 1
+            return self.link
+          },
+          revoke: { id in
+            self.revokes += 1
+            return PublicLinkAcknowledgement(shareID: id)
+          },
+          refresh: {
+            self.refreshes += 1
+            return self.refreshed
+          },
           copy: { _ in self.copies += 1 })
       }
 

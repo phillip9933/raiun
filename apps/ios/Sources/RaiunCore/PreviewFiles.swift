@@ -31,7 +31,8 @@ public enum PreviewFilesError: Error, Equatable, Sendable, LocalizedError {
     case .sizeLimit: "This file exceeds the 100 MiB preview limit."
     case .accountRemoved: "This account was removed. Its preview is no longer available."
     case .fileChanged: "The temporary preview changed. Close it and try again."
-    default: "The temporary preview could not be opened or removed. Unlock your device and try again."
+    default:
+      "The temporary preview could not be opened or removed. Unlock your device and try again."
     }
   }
 }
@@ -49,23 +50,31 @@ public struct PreviewFiles: Sendable {
 
   public init(root: URL) throws { disk = try PreviewFilesDisk(root: root) }
 
-  public func reserve(accountID: String, name: String, expectedLength: Int64) throws -> PreviewReservation {
+  public func reserve(accountID: String, name: String, expectedLength: Int64) throws
+    -> PreviewReservation
+  {
     try Task.checkCancellation()
-    guard expectedLength >= 0, expectedLength <= Self.maximumBytes else { throw PreviewFilesError.sizeLimit }
+    guard expectedLength >= 0, expectedLength <= Self.maximumBytes else {
+      throw PreviewFilesError.sizeLimit
+    }
     guard name.utf8.count <= 4_096 else { throw PreviewFilesError.invalidPath }
     try EndpointPolicy.validateName(name)
     let candidate = (name as NSString).pathExtension.lowercased()
-    let safe = !candidate.isEmpty && candidate.utf8.count <= 16
+    let safe =
+      !candidate.isEmpty && candidate.utf8.count <= 16
       && candidate.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) }
     let leaf = "content." + (safe ? candidate : "data")
     return try disk.withAccount(accountID) { account in
-      guard try !disk.removed(in: account.descriptor) else { throw PreviewFilesError.accountRemoved }
+      guard try !disk.removed(in: account.descriptor) else {
+        throw PreviewFilesError.accountRemoved
+      }
       let id = UUID()
       let directoryName = id.uuidString.lowercased()
       guard Darwin.mkdirat(account.descriptor, directoryName, mode_t(0o700)) == 0 else {
         throw PreviewFilesError.storage
       }
-      let session = try disk.directory(directoryName, in: account.descriptor, parentURL: account.url, create: true)
+      let session = try disk.directory(
+        directoryName, in: account.descriptor, parentURL: account.url, create: true)
       defer { Darwin.close(session.descriptor) }
       return PreviewReservation(
         id: id, accountID: accountID, destination: session.url.appendingPathComponent(leaf),
@@ -82,7 +91,8 @@ public struct PreviewFiles: Sendable {
         throw PreviewFilesError.invalidFile
       }
       let identity = try disk.fileIdentity(
-        reservation.destination.lastPathComponent, in: session.descriptor, secureAt: reservation.destination)
+        reservation.destination.lastPathComponent, in: session.descriptor,
+        secureAt: reservation.destination)
       guard identity.length == reservation.length else { throw PreviewFilesError.invalidFile }
       try disk.sync(session.descriptor)
       try Task.checkCancellation()
@@ -94,7 +104,10 @@ public struct PreviewFiles: Sendable {
     try Task.checkCancellation()
     return try withSession(file.reservation, allowRemoved: false) { session in
       guard let session else { throw PreviewFilesError.invalidFile }
-      guard try disk.fileIdentity(file.reservation.destination.lastPathComponent, in: session.descriptor) == file.identity else {
+      guard
+        try disk.fileIdentity(
+          file.reservation.destination.lastPathComponent, in: session.descriptor) == file.identity
+      else {
         throw PreviewFilesError.fileChanged
       }
       return file.reservation.destination
@@ -113,7 +126,9 @@ public struct PreviewFiles: Sendable {
     try discard(reservation, expectedIdentity: nil)
   }
 
-  public func cleanupOrphans(accountID: String, maximumSessions: Int = 128) throws -> PreviewCleanupResult {
+  public func cleanupOrphans(accountID: String, maximumSessions: Int = 128) throws
+    -> PreviewCleanupResult
+  {
     guard (1...128).contains(maximumSessions) else { throw PreviewFilesError.invalidPath }
     return try disk.withAccount(accountID) { account in
       _ = try disk.removed(in: account.descriptor)
@@ -139,39 +154,53 @@ public struct PreviewFiles: Sendable {
       PreviewFilesDisk.payloadName(reservation.destination.lastPathComponent)
     else { throw PreviewFilesError.invalidPath }
     return try disk.withAccount(reservation.accountID) { account in
-      if try disk.removed(in: account.descriptor), !allowRemoved { throw PreviewFilesError.accountRemoved }
+      if try disk.removed(in: account.descriptor), !allowRemoved {
+        throw PreviewFilesError.accountRemoved
+      }
       let name = reservation.id.uuidString.lowercased()
       let expected = account.url.appendingPathComponent(name, isDirectory: true)
         .appendingPathComponent(reservation.destination.lastPathComponent)
-      guard reservation.destination.absoluteString.utf8.elementsEqual(expected.absoluteString.utf8) else {
+      guard reservation.destination.absoluteString.utf8.elementsEqual(expected.absoluteString.utf8)
+      else {
         throw PreviewFilesError.invalidPath
       }
       guard try disk.information(name, in: account.descriptor) != nil else { return try body(nil) }
-      let session = try disk.directory(name, in: account.descriptor, parentURL: account.url, create: false)
+      let session = try disk.directory(
+        name, in: account.descriptor, parentURL: account.url, create: false)
       defer { Darwin.close(session.descriptor) }
-      guard session.identity.sameDirectory(reservation.directoryIdentity) else { throw PreviewFilesError.fileChanged }
+      guard session.identity.sameDirectory(reservation.directoryIdentity) else {
+        throw PreviewFilesError.fileChanged
+      }
       return try body(session)
     }
   }
 
-  private func discard(_ reservation: PreviewReservation, expectedIdentity: PreviewFileIdentity?) throws {
+  private func discard(_ reservation: PreviewReservation, expectedIdentity: PreviewFileIdentity?)
+    throws
+  {
     try withSession(reservation, allowRemoved: true) { session in
       guard let session else { return }
-      try disk.clear(session, expectedName: reservation.destination.lastPathComponent, expectedIdentity: expectedIdentity)
+      try disk.clear(
+        session, expectedName: reservation.destination.lastPathComponent,
+        expectedIdentity: expectedIdentity)
       // The session descriptor stays open until after unlinking its parent name.
       try disk.withAccount(reservation.accountID) { account in
-        try removeDirectory(reservation.id.uuidString.lowercased(), in: account, matching: session.identity)
+        try removeDirectory(
+          reservation.id.uuidString.lowercased(), in: account, matching: session.identity)
       }
     }
   }
 
-  private func cleanup(_ account: PreviewDirectory, maximumSessions: Int) throws -> PreviewCleanupResult {
+  private func cleanup(_ account: PreviewDirectory, maximumSessions: Int) throws
+    -> PreviewCleanupResult
+  {
     let listing = try disk.names(in: account.descriptor, maximum: maximumSessions, skipMarker: true)
     for name in listing.values {
       guard let id = UUID(uuidString: name), name == id.uuidString.lowercased() else {
         throw PreviewFilesError.invalidPath
       }
-      let session = try disk.directory(name, in: account.descriptor, parentURL: account.url, create: false)
+      let session = try disk.directory(
+        name, in: account.descriptor, parentURL: account.url, create: false)
       defer { Darwin.close(session.descriptor) }
       try disk.clear(session)
       try removeDirectory(name, in: account, matching: session.identity)
@@ -179,11 +208,16 @@ public struct PreviewFiles: Sendable {
     return PreviewCleanupResult(removed: listing.values.count, more: listing.more)
   }
 
-  private func removeDirectory(_ name: String, in account: PreviewDirectory, matching identity: PreviewFileIdentity) throws {
-    guard let named = try disk.information(name, in: account.descriptor), named.st_mode & S_IFMT == S_IFDIR,
+  private func removeDirectory(
+    _ name: String, in account: PreviewDirectory, matching identity: PreviewFileIdentity
+  ) throws {
+    guard let named = try disk.information(name, in: account.descriptor),
+      named.st_mode & S_IFMT == S_IFDIR,
       PreviewFileIdentity(named).sameDirectory(identity)
     else { throw PreviewFilesError.fileChanged }
-    guard Darwin.unlinkat(account.descriptor, name, AT_REMOVEDIR) == 0 else { throw PreviewFilesError.storage }
+    guard Darwin.unlinkat(account.descriptor, name, AT_REMOVEDIR) == 0 else {
+      throw PreviewFilesError.storage
+    }
     try disk.sync(account.descriptor)
   }
 }

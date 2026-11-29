@@ -92,7 +92,8 @@ final class FileDownloadETagTests: XCTestCase {
   }
 
   private func request(version: String) -> URLRequest {
-    var request = URLRequest(url: URL(string: "https://cloud.example.test/dav/spaces/storage/file.txt")!)
+    var request = URLRequest(
+      url: URL(string: "https://cloud.example.test/dav/spaces/storage/file.txt")!)
     request.httpMethod = "GET"
     request.setValue(version, forHTTPHeaderField: "If-Match")
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -101,7 +102,8 @@ final class FileDownloadETagTests: XCTestCase {
 
   private func directory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "download-etag-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+      "download-etag-\(UUID().uuidString)", isDirectory: true
+    ).resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     addTeardownBlock { try FileManager.default.removeItem(at: root) }
     return root

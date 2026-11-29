@@ -143,7 +143,9 @@
       for action in 0..<3 {
         do {
           switch action {
-          case 0: _ = try await store.createPublicLink(PublicLinkDraft(password: "synthetic"), context: context)
+          case 0:
+            _ = try await store.createPublicLink(
+              PublicLinkDraft(password: "synthetic"), context: context)
           case 1: _ = try await store.retrievePublicLink(shareID: "share", context: context)
           default: _ = try await store.revokePublicLink(shareID: "share", context: context)
           }
@@ -165,7 +167,8 @@
       let context = try XCTUnwrap(store.sharingContext(for: target))
       await store.goBack()
       do {
-        _ = try await store.createPublicLink(PublicLinkDraft(password: "synthetic"), context: context)
+        _ = try await store.createPublicLink(
+          PublicLinkDraft(password: "synthetic"), context: context)
         XCTFail("A stale context cannot begin public-link creation.")
       } catch {
         guard let error = error as? AccountSharingError, case .unavailable = error else {

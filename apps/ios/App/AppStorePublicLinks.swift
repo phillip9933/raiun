@@ -53,12 +53,15 @@ extension AppStore {
     #if DEBUG
       // DEV-LIMIT(IOS-012): Paired flags select a fixed in-memory protocol actor.
       if isUITest && PublicLinksUITestFixture.enabled {
-        return (try PublicLinksUITestFixture.client(account: account), PublicLinksUITestFixture.credential)
+        return (
+          try PublicLinksUITestFixture.client(account: account), PublicLinksUITestFixture.credential
+        )
       }
     #endif
     guard !isUITest else { throw AccountSharingError.sampleAccount }
-    let client = PublicLinksClient(account: CloudAccount(
-      id: account.id, server: account.server, displayName: account.displayName))
+    let client = PublicLinksClient(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     return (client, try await credential(account))
   }
 }

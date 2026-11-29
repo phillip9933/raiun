@@ -94,16 +94,19 @@ public struct PublicLinksClient: Sendable {
     return result
   }
 
-  private func scopedRequest(resourceID: String, credential: AccessCredential) throws -> URLRequest {
+  private func scopedRequest(resourceID: String, credential: AccessCredential) throws -> URLRequest
+  {
     let policy = try EndpointPolicy(server: account.server)
-    guard var parts = URLComponents(
-      url: account.server.appendingPathComponent(PublicLinkActionPolicy.route),
-      resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent(PublicLinkActionPolicy.route),
+        resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
     parts.queryItems = [
       URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "space", value: resourceID),
     ]
-    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
     var request = URLRequest(url: url)

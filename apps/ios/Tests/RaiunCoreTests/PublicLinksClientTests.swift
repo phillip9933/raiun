@@ -56,10 +56,12 @@ final class PublicLinksClientTests: XCTestCase {
     XCTAssertEqual(request.httpMethod, "POST")
     XCTAssertEqual(request.url?.path, "/ocs/v2.php/apps/files_sharing/api/v1/shares")
     XCTAssertEqual(request.url?.query, "format=json")
-    XCTAssertEqual(request.httpBody, PublicLinkActionPolicy.form([
-      "space": item.id, "shareType": "3", "permissions": "1", "name": "Review + é",
-      "password": " secret+&= ", "expireDate": "2099-01-02",
-    ]))
+    XCTAssertEqual(
+      request.httpBody,
+      PublicLinkActionPolicy.form([
+        "space": item.id, "shareType": "3", "permissions": "1", "name": "Review + é",
+        "password": " secret+&= ", "expireDate": "2099-01-02",
+      ]))
     let limits = await actions.limits()
     XCTAssertEqual(limits, [64 * 1_024])
     XCTAssertFalse(String(describing: acknowledgement).contains("private-public-token"))
@@ -70,15 +72,18 @@ final class PublicLinksClientTests: XCTestCase {
     let item = fixture.item(id: "storage$A+B")
     var share = link(source: item.id)
     share["url"] = "https://public.example.test/s/private-token"
-    let metadata = PublicLinkRecordingTransport(inspection(item, rows: [share]) + [.response(fixture.ocs([share]))])
+    let metadata = PublicLinkRecordingTransport(
+      inspection(item, rows: [share]) + [.response(fixture.ocs([share]))])
     let actions = PublicLinkRecordingTransport([])
     let result = try await client(metadata, actions).retrieve(
       shareID: "share/id", for: item, in: fixture.space, credential: fixture.credential)
-    XCTAssertEqual(result.urlForUserAction().absoluteString, "https://public.example.test/s/private-token")
+    XCTAssertEqual(
+      result.urlForUserAction().absoluteString, "https://public.example.test/s/private-token")
     XCTAssertFalse(String(reflecting: result).contains("private-token"))
     let requests = await metadata.recorded()
     XCTAssertEqual(requests.count, 5)
-    let parts = try XCTUnwrap(URLComponents(url: requests.last!.url!, resolvingAgainstBaseURL: false))
+    let parts = try XCTUnwrap(
+      URLComponents(url: requests.last!.url!, resolvingAgainstBaseURL: false))
     XCTAssertEqual(parts.queryItems?.last, URLQueryItem(name: "space", value: item.id))
     XCTAssertTrue(parts.percentEncodedQuery?.contains("%2B") == true)
     let writes = await actions.recorded()
@@ -96,7 +101,10 @@ final class PublicLinksClientTests: XCTestCase {
     XCTAssertEqual(requests.count, 1)
     XCTAssertEqual(requests.first?.httpMethod, "DELETE")
     XCTAssertNil(requests.first?.httpBody)
-    XCTAssertEqual(requests.first?.url?.absoluteString, "https://cloud.example.test/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json")
+    XCTAssertEqual(
+      requests.first?.url?.absoluteString,
+      "https://cloud.example.test/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json"
+    )
   }
 
   func testInheritedUnknownMissingAndMismatchedLinksNeverReachActionTransport() async throws {
@@ -111,7 +119,8 @@ final class PublicLinksClientTests: XCTestCase {
       let actions = PublicLinkRecordingTransport([])
       do {
         _ = try await client(metadata, actions).revoke(
-          shareID: "share/id", for: fixture.item(), in: fixture.space, credential: fixture.credential)
+          shareID: "share/id", for: fixture.item(), in: fixture.space,
+          credential: fixture.credential)
         XCTFail("Unverified link reached revoke")
       } catch { XCTAssertEqual(error as? PublicLinkError, .unverifiedShare) }
       let requests = await actions.recorded()
@@ -126,12 +135,17 @@ final class PublicLinksClientTests: XCTestCase {
     credentials["url"] = "https://user:password@public.example.test/s/token"
     var missing = link()
     missing.removeValue(forKey: "url")
-    for rows in [[link(source: "other")], [link(permissions: 31)], [link(type: 0)], [insecure], [credentials], [missing], [link(), link()]] {
-      let metadata = PublicLinkRecordingTransport(inspection(fixture.item(), rows: [link()]) + [.response(fixture.ocs(rows))])
+    for rows in [
+      [link(source: "other")], [link(permissions: 31)], [link(type: 0)], [insecure], [credentials],
+      [missing], [link(), link()],
+    ] {
+      let metadata = PublicLinkRecordingTransport(
+        inspection(fixture.item(), rows: [link()]) + [.response(fixture.ocs(rows))])
       let actions = PublicLinkRecordingTransport([])
       do {
         _ = try await client(metadata, actions).retrieve(
-          shareID: "share/id", for: fixture.item(), in: fixture.space, credential: fixture.credential)
+          shareID: "share/id", for: fixture.item(), in: fixture.space,
+          credential: fixture.credential)
         XCTFail("Invalid fresh metadata exposed a public URL")
       } catch {
         XCTAssertTrue(error is PublicLinkError || error is CloudError)
@@ -142,7 +156,9 @@ final class PublicLinksClientTests: XCTestCase {
     }
   }
 
-  func testAfterSendNetworkCancellationMalformedAndServerFailuresAreUncertainWithoutRetry() async throws {
+  func testAfterSendNetworkCancellationMalformedAndServerFailuresAreUncertainWithoutRetry()
+    async throws
+  {
     var wrong = link(source: "replacement")
     wrong["password"] = "private-password"
     let replies: [PublicLinkRecordingTransport.Reply] = [
@@ -157,7 +173,9 @@ final class PublicLinksClientTests: XCTestCase {
       let metadata = PublicLinkRecordingTransport(inspection(fixture.item()))
       let actions = PublicLinkRecordingTransport([reply])
       do {
-        _ = try await client(metadata, actions).create(.init(password: "valid"), for: fixture.item(), in: fixture.space, credential: fixture.credential)
+        _ = try await client(metadata, actions).create(
+          .init(password: "valid"), for: fixture.item(), in: fixture.space,
+          credential: fixture.credential)
         XCTFail("A possibly sent action was reported successful")
       } catch {
         XCTAssertEqual(error as? PublicLinkError, .outcomeUncertain)
@@ -176,7 +194,9 @@ final class PublicLinksClientTests: XCTestCase {
       let metadata = PublicLinkRecordingTransport(inspection(fixture.item()))
       let actions = PublicLinkRecordingTransport([.response(response)])
       do {
-        _ = try await client(metadata, actions).create(.init(password: "valid"), for: fixture.item(), in: fixture.space, credential: fixture.credential)
+        _ = try await client(metadata, actions).create(
+          .init(password: "valid"), for: fixture.item(), in: fixture.space,
+          credential: fixture.credential)
         XCTFail("A rejected action succeeded")
       } catch {
         XCTAssertEqual(error as? PublicLinkError, .serverRejected(403))
@@ -186,11 +206,15 @@ final class PublicLinksClientTests: XCTestCase {
   }
 
   func testRevokeRequiresOCSEmptySuccessRatherThanGraph204OrUnexpectedRows() async throws {
-    for response in [HTTPResponse(status: 204, body: Data()), fixture.ocs([link()]), fixture.ocs([:])] {
+    for response in [
+      HTTPResponse(status: 204, body: Data()), fixture.ocs([link()]), fixture.ocs([:]),
+    ] {
       let metadata = PublicLinkRecordingTransport(inspection(fixture.item(), rows: [link()]))
       let actions = PublicLinkRecordingTransport([.response(response)])
       do {
-        _ = try await client(metadata, actions).revoke(shareID: "share/id", for: fixture.item(), in: fixture.space, credential: fixture.credential)
+        _ = try await client(metadata, actions).revoke(
+          shareID: "share/id", for: fixture.item(), in: fixture.space,
+          credential: fixture.credential)
         XCTFail("An invalid revoke response succeeded")
       } catch { XCTAssertEqual(error as? PublicLinkError, .outcomeUncertain) }
     }
@@ -200,21 +224,28 @@ final class PublicLinksClientTests: XCTestCase {
     let empty = PublicLinkRecordingTransport([])
     let actions = PublicLinkRecordingTransport([])
     do {
-      _ = try await client(empty, actions).create(.init(password: " "), for: fixture.item(), in: fixture.space, credential: fixture.credential)
+      _ = try await client(empty, actions).create(
+        .init(password: " "), for: fixture.item(), in: fixture.space, credential: fixture.credential
+      )
       XCTFail("Blank password accepted")
     } catch { XCTAssertEqual(error as? PublicLinkError, .passwordRequired) }
     do {
-      _ = try await client(empty, actions).create(.init(password: "valid"), for: fixture.item(encrypted: true), in: fixture.space, credential: fixture.credential)
+      _ = try await client(empty, actions).create(
+        .init(password: "valid"), for: fixture.item(encrypted: true), in: fixture.space,
+        credential: fixture.credential)
       XCTFail("Encrypted source accepted")
     } catch { XCTAssertEqual(error as? CloudError, .vaultUnsupported) }
     let reads = await empty.recorded()
     XCTAssertTrue(reads.isEmpty)
     let stale = PublicLinkRecordingTransport([
       .response(capability()), .response(fixture.discovery()),
-      .response(fixture.listing([fixture.rootRow(), fixture.row(fixture.item().url, id: "replacement")])),
+      .response(
+        fixture.listing([fixture.rootRow(), fixture.row(fixture.item().url, id: "replacement")])),
     ])
     do {
-      _ = try await client(stale, actions).create(.init(password: "valid"), for: fixture.item(), in: fixture.space, credential: fixture.credential)
+      _ = try await client(stale, actions).create(
+        .init(password: "valid"), for: fixture.item(), in: fixture.space,
+        credential: fixture.credential)
       XCTFail("Stale source accepted")
     } catch { XCTAssertEqual(error as? SearchHydrationError, .staleResource) }
     let writes = await actions.recorded()
@@ -225,29 +256,45 @@ final class PublicLinksClientTests: XCTestCase {
     let metadata = PublicLinkRecordingTransport(inspection(fixture.item()), cancelAt: 4)
     let actions = PublicLinkRecordingTransport([])
     let before = Task {
-      try await self.client(metadata, actions).create(.init(password: "valid"), for: self.fixture.item(), in: self.fixture.space, credential: self.fixture.credential)
+      try await self.client(metadata, actions).create(
+        .init(password: "valid"), for: self.fixture.item(), in: self.fixture.space,
+        credential: self.fixture.credential)
     }
-    do { _ = try await before.value; XCTFail("Cancelled admission continued") }
-    catch { XCTAssertTrue(error is CancellationError) }
+    do {
+      _ = try await before.value
+      XCTFail("Cancelled admission continued")
+    } catch { XCTAssertTrue(error is CancellationError) }
     let unsent = await actions.recorded()
     XCTAssertTrue(unsent.isEmpty)
     let fresh = PublicLinkRecordingTransport(inspection(fixture.item()))
     let sent = PublicLinkRecordingTransport([.response(fixture.ocs(link()))], cancelAt: 1)
     let after = Task {
-      try await self.client(fresh, sent).create(.init(password: "valid"), for: self.fixture.item(), in: self.fixture.space, credential: self.fixture.credential)
+      try await self.client(fresh, sent).create(
+        .init(password: "valid"), for: self.fixture.item(), in: self.fixture.space,
+        credential: self.fixture.credential)
     }
-    do { _ = try await after.value; XCTFail("Post-send cancellation became success") }
-    catch { XCTAssertEqual(error as? PublicLinkError, .outcomeUncertain) }
+    do {
+      _ = try await after.value
+      XCTFail("Post-send cancellation became success")
+    } catch { XCTAssertEqual(error as? PublicLinkError, .outcomeUncertain) }
   }
 
-  private func client(_ metadata: any HTTPTransport, _ actions: any HTTPTransport) -> PublicLinksClient {
-    PublicLinksClient(account: fixture.account, metadataTransport: metadata, actionTransport: actions)
+  private func client(_ metadata: any HTTPTransport, _ actions: any HTTPTransport)
+    -> PublicLinksClient
+  {
+    PublicLinksClient(
+      account: fixture.account, metadataTransport: metadata, actionTransport: actions)
   }
 
-  private func inspection(_ item: CloudItem, rows: [[String: Any]] = []) -> [PublicLinkRecordingTransport.Reply] {
+  private func inspection(_ item: CloudItem, rows: [[String: Any]] = [])
+    -> [PublicLinkRecordingTransport.Reply]
+  {
     [
       .response(capability()), .response(fixture.discovery()),
-      .response(fixture.listing([fixture.rootRow(), fixture.row(item.url, id: item.id, folder: item.isFolder)])),
+      .response(
+        fixture.listing([
+          fixture.rootRow(), fixture.row(item.url, id: item.id, folder: item.isFolder),
+        ])),
       .response(fixture.ocs(rows)),
     ]
   }
@@ -255,11 +302,15 @@ final class PublicLinksClientTests: XCTestCase {
   private func capability() -> HTTPResponse {
     fixture.capability([
       "api_enabled": true,
-      "public": ["enabled": true, "password": ["enforced": false], "expire_date": ["enabled": true]],
+      "public": [
+        "enabled": true, "password": ["enforced": false], "expire_date": ["enabled": true],
+      ],
     ])
   }
 
-  private func link(id: String = "share/id", source: String = "target", type: Int = 3, permissions: Int = 1) -> [String: Any] {
+  private func link(
+    id: String = "share/id", source: String = "target", type: Int = 3, permissions: Int = 1
+  ) -> [String: Any] {
     fixture.share(id: id, source: source, type: type, permissions: permissions)
   }
 }

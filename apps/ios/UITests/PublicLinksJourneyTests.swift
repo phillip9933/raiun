@@ -212,7 +212,8 @@ final class PublicLinksJourneyTests: XCTestCase {
   private func waitForStatus(_ app: XCUIApplication, prefix: String) {
     let status = app.staticTexts["sharing.link-status"]
     let expected = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", prefix), object: status)
+      predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", prefix),
+      object: status)
     XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 10), .completed)
   }
 
@@ -241,16 +242,19 @@ final class PublicLinksJourneyTests: XCTestCase {
   @MainActor
   private func selectTransfers(_ app: XCUIApplication) throws {
     enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(NSPredicate(
-      format: "identifier == %@ OR (elementType == %d AND label == %@)",
-      "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-    }, object: nil)
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR (elementType == %d AND label == %@)",
+        "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
     let state = XCTWaiter.wait(for: [ready], timeout: 5)
     let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
     guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame }) else {
+      controls.allSatisfy({ $0.frame == selected.frame })
+    else {
       capture(app, stage: "transfers-navigation-unavailable")
       XCTFail("No unique hittable Transfers destination.")
       throw NavigationError.unavailableOrAmbiguous
@@ -260,13 +264,14 @@ final class PublicLinksJourneyTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
-    let provenance = XCTAttachment(string: """
-      IOS-012; paired flags=--ui-testing --ui-public-links; stage=\(stage)
-      fixed in-memory actor; real ItemSharingClient/PublicLinksClient and protocol parsers
-      native SwiftUI/UIKit presentation; synthetic password and transient URL only
-      no live account, sockets, Keychain, persisted shares or server acceptance
-      Copy tests explicit native action/acknowledgement, not cross-app clipboard delivery
-      """)
+    let provenance = XCTAttachment(
+      string: """
+        IOS-012; paired flags=--ui-testing --ui-public-links; stage=\(stage)
+        fixed in-memory actor; real ItemSharingClient/PublicLinksClient and protocol parsers
+        native SwiftUI/UIKit presentation; synthetic password and transient URL only
+        no live account, sockets, Keychain, persisted shares or server acceptance
+        Copy tests explicit native action/acknowledgement, not cross-app clipboard delivery
+        """)
     provenance.name = "public-links-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
@@ -287,15 +292,16 @@ final class PublicLinksJourneyTests: XCTestCase {
     defer { continueAfterFailure = previous }
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
-        let details = XCTAttachment(string: """
-          Synthetic public links: \(stage)
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          Element: \(issue.element?.identifier ?? "none")
-          Label: \(issue.element?.label ?? "none")
-          Frame: \(String(describing: issue.element?.frame))
-          """)
+        let details = XCTAttachment(
+          string: """
+            Synthetic public links: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Element: \(issue.element?.identifier ?? "none")
+            Label: \(issue.element?.label ?? "none")
+            Frame: \(String(describing: issue.element?.frame))
+            """)
         details.name = "public-links-\(stage)-accessibility-issue-synthetic"
         details.lifetime = .keepAlways
         self.add(details)

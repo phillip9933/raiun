@@ -55,31 +55,50 @@
       let body: Data
       var status = 200
       switch (request.httpMethod, url.absoluteString) {
-      case ("GET", server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString + "?format=json"):
+      case (
+        "GET",
+        server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString
+          + "?format=json"
+      ):
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
-        body = try ocs(["capabilities": ["files_sharing": [
-          "api_enabled": true,
-          "public": ["enabled": true, "password": ["enforced": false],
-            "expire_date": ["enabled": true]],
-        ]]])
+        body = try ocs([
+          "capabilities": [
+            "files_sharing": [
+              "api_enabled": true,
+              "public": [
+                "enabled": true, "password": ["enforced": false],
+                "expire_date": ["enabled": true],
+              ],
+            ]
+          ]
+        ])
       case ("GET", server.appendingPathComponent("graph/v1.0/me/drives").absoluteString):
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
         let space = UITestFiles.space
-        body = try JSONSerialization.data(withJSONObject: ["value": [[
-          "id": space.id, "name": space.name,
-          "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
-        ]]])
+        body = try JSONSerialization.data(withJSONObject: [
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
+        ])
       case ("PROPFIND", UITestFiles.space.davRoot.absoluteString):
         guard request.value(forHTTPHeaderField: "Depth") == "1",
           let requestBody = request.httpBody, !requestBody.isEmpty, requestBody.count <= 32_768
         else { throw CloudError.invalidResponse }
         let space = UITestFiles.space
-        let root = CloudItem(id: space.rootItemID, name: space.name, url: space.davRoot,
+        let root = CloudItem(
+          id: space.rootItemID, name: space.name, url: space.davRoot,
           isFolder: true, size: nil, modifiedAt: nil, etag: nil)
-        body = Data(("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">"
-          + ([root] + UITestFiles.items).map(row).joined() + "</d:multistatus>").utf8)
+        body = Data(
+          ("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">"
+            + ([root] + UITestFiles.items).map(row).joined() + "</d:multistatus>").utf8)
         status = 207
-      case ("GET", server.appendingPathComponent(route).absoluteString + "?format=json&space=project-plan"):
+      case (
+        "GET",
+        server.appendingPathComponent(route).absoluteString + "?format=json&space=project-plan"
+      ):
         guard request.httpBody == nil else { throw CloudError.invalidResponse }
         body = try ocs(shares())
       case ("POST", server.appendingPathComponent(route).absoluteString + "?format=json"):
@@ -93,7 +112,10 @@
         created = true
         createdOnce = true
         body = try ocs(createdShare())
-      case ("DELETE", server.appendingPathComponent(route + "/ui-created-link").absoluteString + "?format=json"):
+      case (
+        "DELETE",
+        server.appendingPathComponent(route + "/ui-created-link").absoluteString + "?format=json"
+      ):
         guard created, request.httpBody == nil else { throw CloudError.invalidResponse }
         created = false
         body = try ocs([] as [String])
@@ -115,9 +137,11 @@
     }
 
     private func createdShare() -> [String: Any] {
-      ["id": "ui-created-link", "share_type": 3, "item_source": "project-plan",
+      [
+        "id": "ui-created-link", "share_type": 3, "item_source": "project-plan",
         "item_type": "file", "permissions": 1, "name": "Review copy",
-        "url": "https://public.example.invalid/s/ui-synthetic-link"]
+        "url": "https://public.example.invalid/s/ui-synthetic-link",
+      ]
     }
 
     private func ocs(_ value: Any) throws -> Data {
@@ -129,13 +153,16 @@
 
     private func fields(_ data: Data?) throws -> [String: String] {
       guard let data, data.count <= 8_192, let source = String(data: data, encoding: .utf8),
-        !source.isEmpty else { throw CloudError.invalidResponse }
+        !source.isEmpty
+      else { throw CloudError.invalidResponse }
       var result: [String: String] = [:]
       for field in source.split(separator: "&", omittingEmptySubsequences: false) {
         let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
         guard pair.count == 2,
-          let key = String(pair[0]).replacingOccurrences(of: "+", with: " ").removingPercentEncoding,
-          let value = String(pair[1]).replacingOccurrences(of: "+", with: " ").removingPercentEncoding,
+          let key = String(pair[0]).replacingOccurrences(of: "+", with: " ")
+            .removingPercentEncoding,
+          let value = String(pair[1]).replacingOccurrences(of: "+", with: " ")
+            .removingPercentEncoding,
           result.updateValue(value, forKey: key) == nil
         else { throw CloudError.invalidResponse }
       }

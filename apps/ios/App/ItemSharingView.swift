@@ -42,29 +42,29 @@ struct ItemSharingView: View {
           }
           if let inspection {
             publicLinkStatus(inspection)
-          Section {
-            if inspection.rows.isEmpty {
-              Text("No shares reported for this item.")
-                .accessibilityIdentifier("sharing.empty")
-            }
-            ForEach(inspection.rows, id: \.key) { row in
-              ShareMetadataView(row: row)
-              if PublicLinksController.canManage(row, item: inspection.item) {
-                Button("Copy link", systemImage: "doc.on.doc") {
-                  links.copy(row.id, using: linkServices)
-                }.disabled(actionsUnavailable)
-                Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
-                  revokingLink = row
-                }.disabled(actionsUnavailable)
+            Section {
+              if inspection.rows.isEmpty {
+                Text("No shares reported for this item.")
+                  .accessibilityIdentifier("sharing.empty")
               }
+              ForEach(inspection.rows, id: \.key) { row in
+                ShareMetadataView(row: row)
+                if PublicLinksController.canManage(row, item: inspection.item) {
+                  Button("Copy link", systemImage: "doc.on.doc") {
+                    links.copy(row.id, using: linkServices)
+                  }.disabled(actionsUnavailable)
+                  Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
+                    revokingLink = row
+                  }.disabled(actionsUnavailable)
+                }
+              }
+            } header: {
+              Text("Reported shares")
+            } footer: {
+              Text(
+                "These shares describe server records. Access can also depend on Space membership and other server rules."
+              )
             }
-          } header: {
-            Text("Reported shares")
-          } footer: {
-            Text(
-              "These shares describe server records. Access can also depend on Space membership and other server rules."
-            )
-          }
           }
         }
       }
@@ -102,7 +102,9 @@ struct ItemSharingView: View {
           }
         }
       } message: {
-        Text("This ends access through the selected link to “\(context.item.name)”. Other shares and Space membership are unchanged.")
+        Text(
+          "This ends access through the selected link to “\(context.item.name)”. Other shares and Space membership are unchanged."
+        )
       }
       .onChange(of: available) { _, current in
         if !current {
@@ -142,12 +144,15 @@ struct ItemSharingView: View {
         Button("Refresh sharing") { retryCount += 1 }.disabled(loading || links.busy)
       }
       if inspection.capabilities.sharingEnabled && inspection.capabilities.publicLinksEnabled
-        && inspection.capabilities.publicLinkPasswordSupported {
+        && inspection.capabilities.publicLinkPasswordSupported
+      {
         Button("Create protected link", systemImage: "link.badge.plus") { creatingLink = true }
           .disabled(actionsUnavailable)
       }
     } footer: {
-      Text("New links allow viewing and downloading and require a password. A copied link stays on this device’s clipboard for five minutes.")
+      Text(
+        "New links allow viewing and downloading and require a password. A copied link stays on this device’s clipboard for five minutes."
+      )
     }
   }
 

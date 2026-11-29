@@ -10,7 +10,10 @@
       let server = serverURL()
       let create = try request(server)
       let revoke = try request(server, deleting: true)
-      install(create.url!, .body(200, ["Set-Cookie": "private=value; Secure; Path=/"], Data("created".utf8), finish: true))
+      install(
+        create.url!,
+        .body(
+          200, ["Set-Cookie": "private=value; Secure; Path=/"], Data("created".utf8), finish: true))
       install(revoke.url!, .body(200, [:], Data("revoked".utf8), finish: true))
       let first = try await transport(server).send(create, maximumResponseBytes: 32)
       let second = try await transport(server).send(revoke, maximumResponseBytes: 32)
@@ -20,9 +23,13 @@
         $0.requests.filter { $0.url == create.url || $0.url == revoke.url }
       }
       XCTAssertEqual(requests.count, 2)
-      XCTAssertEqual(requests.last?.url?.absoluteString, server.absoluteString + "/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json")
+      XCTAssertEqual(
+        requests.last?.url?.absoluteString,
+        server.absoluteString
+          + "/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json")
       XCTAssertNil(requests.last?.value(forHTTPHeaderField: "Cookie"))
-      XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
+      XCTAssertEqual(
+        requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
     }
 
     func testMalformedOriginRouteMethodFormAndHeadersNeverReachFoundation() async throws {
@@ -31,7 +38,8 @@
       install(valid.url!, .body(200, [:], Data(), finish: true))
       var invalid: [URLRequest] = []
       for address in [
-        valid.url!.absoluteString.replacingOccurrences(of: "public-link.example.test", with: "foreign.example.test"),
+        valid.url!.absoluteString.replacingOccurrences(
+          of: "public-link.example.test", with: "foreign.example.test"),
         valid.url!.absoluteString.replacingOccurrences(of: "format=json", with: "format=xml"),
         server.absoluteString + "/ocs/v2.php/apps/files_sharing/api/v1/other?format=json",
         valid.url!.absoluteString + "&space=other", valid.url!.absoluteString + "#fragment",
@@ -60,7 +68,9 @@
       let revoke = try request(server, deleting: true)
       for segment in ["share/id", "share%2fid", ".", "%2E%2E"] {
         changed = revoke
-        changed.url = URL(string: server.absoluteString + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + segment + "?format=json")
+        changed.url = URL(
+          string: server.absoluteString + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + segment
+            + "?format=json")
         invalid.append(changed)
       }
       for candidate in invalid {
@@ -69,7 +79,9 @@
           XCTFail("An unadmitted action reached Foundation")
         } catch { XCTAssertEqual(error as? CloudError, .invalidEndpoint) }
       }
-      let requests = FavoriteActionProtocol.state.withLock { $0.requests.filter { $0.url == valid.url } }
+      let requests = FavoriteActionProtocol.state.withLock {
+        $0.requests.filter { $0.url == valid.url }
+      }
       XCTAssertTrue(requests.isEmpty)
     }
 
@@ -77,14 +89,17 @@
       for foreign in [false, true] {
         let server = serverURL()
         let source = try request(server)
-        let destination = foreign
+        let destination =
+          foreign
           ? URL(string: "https://other.example.test/\(UUID().uuidString)")!
           : server.appendingPathComponent("redirected")
         install(source.url!, .redirect(destination))
         install(destination, .body(200, [:], Data("followed".utf8), finish: true))
         let response = try await transport(server).send(source, maximumResponseBytes: 32)
         XCTAssertEqual(response.status, 302)
-        let followed = FavoriteActionProtocol.state.withLock { $0.requests.filter { $0.url == destination } }
+        let followed = FavoriteActionProtocol.state.withLock {
+          $0.requests.filter { $0.url == destination }
+        }
         XCTAssertTrue(followed.isEmpty)
       }
       let source = serverURL()
@@ -116,7 +131,12 @@
       }
       let server = serverURL()
       let request = try request(server)
-      install(request.url!, .failure(URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLStringErrorKey: "https://private.example.test/token"])))
+      install(
+        request.url!,
+        .failure(
+          URLError(
+            .cannotConnectToHost,
+            userInfo: [NSURLErrorFailingURLStringErrorKey: "https://private.example.test/token"])))
       do {
         _ = try await transport(server).send(request, maximumResponseBytes: 32)
         XCTFail("Native failure succeeded")
@@ -131,14 +151,18 @@
       let request = try request(server)
       let started = expectation(description: "Started")
       let stopped = expectation(description: "Stopped")
-      install(request.url!, .body(200, [:], Data(), finish: false), started: { started.fulfill() }, stopped: { stopped.fulfill() })
+      install(
+        request.url!, .body(200, [:], Data(), finish: false), started: { started.fulfill() },
+        stopped: { stopped.fulfill() })
       let transport = transport(server)
       let task = Task { try await transport.send(request, maximumResponseBytes: 32) }
       let began = await XCTWaiter().fulfillment(of: [started], timeout: 3)
       XCTAssertEqual(began, .completed)
       task.cancel()
-      do { _ = try await task.value; XCTFail("Cancelled request succeeded") }
-      catch { XCTAssertTrue(error is CancellationError) }
+      do {
+        _ = try await task.value
+        XCTFail("Cancelled request succeeded")
+      } catch { XCTAssertTrue(error is CancellationError) }
       let ended = await XCTWaiter().fulfillment(of: [stopped], timeout: 3)
       XCTAssertEqual(ended, .completed)
     }
@@ -150,7 +174,11 @@
     private func request(_ server: URL, deleting: Bool = false) throws -> URLRequest {
       try PublicLinkActionPolicy.request(
         server: server, shareID: deleting ? "share/id" : nil,
-        fields: deleting ? nil : ["space": "target", "shareType": "3", "permissions": "1", "password": "valid-password"],
+        fields: deleting
+          ? nil
+          : [
+            "space": "target", "shareType": "3", "permissions": "1", "password": "valid-password",
+          ],
         credential: .bearer("synthetic-token"))
     }
 

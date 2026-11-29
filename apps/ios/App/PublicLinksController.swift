@@ -25,22 +25,27 @@ final class PublicLinksController: ObservableObject {
   private var epoch = UUID()
   private var mutationActive = false
   private enum ExpectedChange {
-    case created(String), revoked(String)
+    case created(String)
+    case revoked(String)
   }
   private var expected: ExpectedChange?
 
   func create(_ draft: PublicLinkDraft, using services: PublicLinkServices) {
-    mutate(using: services, operation: {
-      let acknowledgement = try await services.create(draft)
-      return .created(acknowledgement.shareID)
-    })
+    mutate(
+      using: services,
+      operation: {
+        let acknowledgement = try await services.create(draft)
+        return .created(acknowledgement.shareID)
+      })
   }
 
   func revoke(_ shareID: String, using services: PublicLinkServices) {
-    mutate(using: services, operation: {
-      let acknowledgement = try await services.revoke(shareID)
-      return .revoked(acknowledgement.shareID)
-    })
+    mutate(
+      using: services,
+      operation: {
+        let acknowledgement = try await services.revoke(shareID)
+        return .revoked(acknowledgement.shareID)
+      })
   }
 
   func copy(_ shareID: String, using services: PublicLinkServices) {
@@ -73,7 +78,8 @@ final class PublicLinksController: ObservableObject {
     task?.cancel()
     if mutationActive {
       needsRefresh = true
-      notice = "The operation was cancelled. Refresh sharing before trying again; the server may have changed the link."
+      notice =
+        "The operation was cancelled. Refresh sharing before trying again; the server may have changed the link."
     }
   }
 
@@ -118,10 +124,12 @@ final class PublicLinksController: ObservableObject {
         case .revoked: notice = "The server acknowledged link revocation. Checking sharing…"
         }
         if let inspection = await services.refresh(), ticket == epoch,
-          services.current(), !Task.isCancelled {
+          services.current(), !Task.isCancelled
+        {
           reconcile(inspection)
         } else if ticket == epoch, services.current(), !Task.isCancelled {
-          notice = "The server acknowledged the change, but sharing could not be refreshed. Refresh before another action."
+          notice =
+            "The server acknowledged the change, but sharing could not be refreshed. Refresh before another action."
         }
       } catch {
         guard ticket == epoch, services.current(), !Task.isCancelled else { return }
@@ -136,7 +144,11 @@ final class PublicLinksController: ObservableObject {
   }
 
   private func reconcile(_ inspection: ItemSharingInspection) {
-    guard let expected else { needsRefresh = false; notice = nil; return }
+    guard let expected else {
+      needsRefresh = false
+      notice = nil
+      return
+    }
     let verified: Bool
     switch expected {
     case .created(let id):
@@ -146,11 +158,17 @@ final class PublicLinksController: ObservableObject {
       if verified { notice = "Link created. Use Copy link when you are ready to share it." }
     case .revoked(let id):
       verified = !inspection.rows.contains { $0.id.utf8.elementsEqual(id.utf8) }
-      if verified { notice = "Link revoked. Other shares and Space membership can still grant access." }
+      if verified {
+        notice = "Link revoked. Other shares and Space membership can still grant access."
+      }
     }
     needsRefresh = !verified
-    if verified { self.expected = nil }
-    else { notice = "The server acknowledged the change, but the list has not confirmed it. Refresh sharing before another action." }
+    if verified {
+      self.expected = nil
+    } else {
+      notice =
+        "The server acknowledged the change, but the list has not confirmed it. Refresh sharing before another action."
+    }
   }
 
   private func finish() {

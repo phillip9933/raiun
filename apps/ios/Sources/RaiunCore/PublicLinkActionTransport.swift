@@ -11,8 +11,9 @@ enum PublicLinkActionPolicy {
     credential: AccessCredential
   ) throws -> URLRequest {
     _ = try EndpointPolicy(server: server)
-    guard var parts = URLComponents(
-      url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
     if let shareID { parts.percentEncodedPath += "/" + (try PublicLinkPolicy.encodedID(shareID)) }
     parts.percentEncodedQuery = "format=json"
@@ -53,13 +54,15 @@ enum PublicLinkActionPolicy {
       auth.split(separator: " ", omittingEmptySubsequences: false).count == 2,
       auth.split(separator: " ").count == 2,
       let base = URLComponents(
-        url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)?.percentEncodedPath
+        url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)?
+        .percentEncodedPath
     else { throw CloudError.invalidEndpoint }
     let allowed: Set<String> = [
       "authorization", "ocs-apirequest", "accept", "cache-control", "x-requested-with",
       "x-request-id", "content-type",
     ]
-    guard request.allHTTPHeaderFields?.keys.allSatisfy({ allowed.contains($0.lowercased()) }) == true
+    guard
+      request.allHTTPHeaderFields?.keys.allSatisfy({ allowed.contains($0.lowercased()) }) == true
     else { throw CloudError.invalidEndpoint }
     if request.httpMethod == "POST" {
       guard parts.percentEncodedPath.utf8.elementsEqual(base.utf8),
@@ -78,7 +81,9 @@ enum PublicLinkActionPolicy {
         let canonical = try? PublicLinkPolicy.encodedID(decoded),
         canonical.utf8.elementsEqual(encoded.utf8)
       else { throw CloudError.invalidEndpoint }
-    } else { throw CloudError.invalidEndpoint }
+    } else {
+      throw CloudError.invalidEndpoint
+    }
   }
 
   private static func admitForm(_ source: String, body: Data) throws {
@@ -111,10 +116,11 @@ enum PublicLinkActionPolicy {
   }
 
   static func form(_ fields: [String: String]) -> Data {
-    Data(fields.keys.sorted().map {
-      $0.addingPercentEncoding(withAllowedCharacters: characters)! + "="
-        + fields[$0]!.addingPercentEncoding(withAllowedCharacters: characters)!
-    }.joined(separator: "&").utf8)
+    Data(
+      fields.keys.sorted().map {
+        $0.addingPercentEncoding(withAllowedCharacters: characters)! + "="
+          + fields[$0]!.addingPercentEncoding(withAllowedCharacters: characters)!
+      }.joined(separator: "&").utf8)
   }
 }
 

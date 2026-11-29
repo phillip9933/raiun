@@ -41,17 +41,23 @@ struct PublicLinkCreateView: View {
     _expirationDate = State(initialValue: Self.tomorrow)
   }
 
-  private var usesExpiration: Bool { capabilities.publicLinkExpirationEnforced || expirationEnabled }
+  private var usesExpiration: Bool {
+    capabilities.publicLinkExpirationEnforced || expirationEnabled
+  }
   private var maximumExpiration: Date? {
     guard capabilities.publicLinkExpirationEnforced,
-      let days = capabilities.publicLinkExpirationDays, days > 0 else { return nil }
-    return Self.calendar.date(byAdding: .day, value: days, to: Self.calendar.startOfDay(for: Date()))
-      .map { min($0, Self.lastExpiration) }
+      let days = capabilities.publicLinkExpirationDays, days > 0
+    else { return nil }
+    return Self.calendar.date(
+      byAdding: .day, value: days, to: Self.calendar.startOfDay(for: Date())
+    )
+    .map { min($0, Self.lastExpiration) }
   }
 
   private var validationMessage: String? {
     guard capabilities.sharingEnabled, capabilities.publicLinksEnabled,
-      capabilities.publicLinkPasswordSupported else {
+      capabilities.publicLinkPasswordSupported
+    else {
       return "This server does not support password-protected public links."
     }
     guard label.utf8.count <= 256 else { return "Choose a shorter link name." }
@@ -66,7 +72,8 @@ struct PublicLinkCreateView: View {
     }
     if usesExpiration {
       if capabilities.publicLinkExpirationEnforced,
-        let days = capabilities.publicLinkExpirationDays, days > 0, maximumExpiration == nil {
+        let days = capabilities.publicLinkExpirationDays, days > 0, maximumExpiration == nil
+      {
         return "This server’s expiration settings could not be used. Refresh Sharing and try again."
       }
       let day = Self.calendar.startOfDay(for: expirationDate)
@@ -85,29 +92,32 @@ struct PublicLinkCreateView: View {
       Form {
         Section("Item") {
           detail("Account", value: context.session.account.displayName)
-          detail("Server", value: context.session.account.server.host ?? context.session.account.server.absoluteString)
+          detail(
+            "Server",
+            value: context.session.account.server.host
+              ?? context.session.account.server.absoluteString)
           detail("Space", value: context.space.name)
           detail("Item", value: context.item.name)
         }
         Section {
           VStack(alignment: .leading, spacing: 4) {
-          Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-          TextField("Optional", text: $label)
-            .textInputAutocapitalization(.sentences).autocorrectionDisabled()
-            .focused($focused, equals: .label).submitLabel(.next)
-            .onSubmit { focused = .password }
-            .accessibilityIdentifier("public-link-create.label")
-            .accessibilityLabel("Link name, optional")
+            Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            TextField("Optional", text: $label)
+              .textInputAutocapitalization(.sentences).autocorrectionDisabled()
+              .focused($focused, equals: .label).submitLabel(.next)
+              .onSubmit { focused = .password }
+              .accessibilityIdentifier("public-link-create.label")
+              .accessibilityLabel("Link name, optional")
           }
           VStack(alignment: .leading, spacing: 4) {
-          Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-          SecureField("Required", text: $password)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .focused($focused, equals: .password).submitLabel(.done)
-            .onSubmit { focused = nil }
-            .privacySensitive()
-            .accessibilityIdentifier("public-link-create.password")
-            .accessibilityLabel("Password, required")
+            Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            SecureField("Required", text: $password)
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .focused($focused, equals: .password).submitLabel(.done)
+              .onSubmit { focused = nil }
+              .privacySensitive()
+              .accessibilityIdentifier("public-link-create.password")
+              .accessibilityLabel("Password, required")
           }
         } header: {
           Text("Public link")
@@ -125,10 +135,14 @@ struct PublicLinkCreateView: View {
           } header: {
             Text("Expiration")
           } footer: {
-            if capabilities.publicLinkExpirationEnforced, let days = capabilities.publicLinkExpirationDays, days > 0 {
+            if capabilities.publicLinkExpirationEnforced,
+              let days = capabilities.publicLinkExpirationDays, days > 0
+            {
               Text("An expiration date within \(days) days is required. Dates use UTC.")
             } else {
-              Text(capabilities.publicLinkExpirationEnforced ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
+              Text(
+                capabilities.publicLinkExpirationEnforced
+                  ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
             }
           }
           .disabled(busy)
@@ -149,12 +163,18 @@ struct PublicLinkCreateView: View {
       .scrollDismissesKeyboard(.interactively)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button { password = ""; focused = nil; onCancel() } label: {
+          Button {
+            password = ""
+            focused = nil
+            onCancel()
+          } label: {
             Text("Cancel").font(.body).fixedSize()
           }.accessibilityIdentifier("public-link-create.cancel")
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button { submit() } label: {
+          Button {
+            submit()
+          } label: {
             Text("Create").font(.body).fixedSize()
           }
           .disabled(busy || validationMessage != nil)
@@ -165,21 +185,33 @@ struct PublicLinkCreateView: View {
           Button("Done") { focused = nil }
         }
       }
-      .onChange(of: context.id) { _, _ in password = ""; focused = nil }
-      .onDisappear { password = ""; focused = nil }
+      .onChange(of: context.id) { _, _ in
+        password = ""
+        focused = nil
+      }
+      .onDisappear {
+        password = ""
+        focused = nil
+      }
     }
   }
 
   @ViewBuilder private var expirationPicker: some View {
     let minimum = Self.tomorrow
     if let maximumExpiration, maximumExpiration >= minimum {
-      DatePicker("Expires on", selection: $expirationDate, in: minimum...maximumExpiration, displayedComponents: .date)
-        .environment(\.calendar, Self.calendar).environment(\.timeZone, Self.utc)
-        .accessibilityIdentifier("public-link-create.expiration")
+      DatePicker(
+        "Expires on", selection: $expirationDate, in: minimum...maximumExpiration,
+        displayedComponents: .date
+      )
+      .environment(\.calendar, Self.calendar).environment(\.timeZone, Self.utc)
+      .accessibilityIdentifier("public-link-create.expiration")
     } else {
-      DatePicker("Expires on", selection: $expirationDate, in: minimum...Self.lastExpiration, displayedComponents: .date)
-        .environment(\.calendar, Self.calendar).environment(\.timeZone, Self.utc)
-        .accessibilityIdentifier("public-link-create.expiration")
+      DatePicker(
+        "Expires on", selection: $expirationDate, in: minimum...Self.lastExpiration,
+        displayedComponents: .date
+      )
+      .environment(\.calendar, Self.calendar).environment(\.timeZone, Self.utc)
+      .accessibilityIdentifier("public-link-create.expiration")
     }
   }
 
@@ -202,7 +234,8 @@ struct PublicLinkCreateView: View {
     formatter.calendar = Self.calendar
     formatter.timeZone = Self.utc
     formatter.dateFormat = "yyyy-MM-dd"
-    let draft = PublicLinkDraft(label: label, password: password,
+    let draft = PublicLinkDraft(
+      label: label, password: password,
       expiryString: usesExpiration ? formatter.string(from: expirationDate) : nil)
     password = ""
     focused = nil

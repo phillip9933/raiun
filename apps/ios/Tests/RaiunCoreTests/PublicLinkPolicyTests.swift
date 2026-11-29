@@ -8,8 +8,11 @@ final class PublicLinkPolicyTests: XCTestCase {
 
   func testProtectedDraftPolicyUsesUTF8BoundsAndRedactsDescriptions() throws {
     let capabilities = try capability()
-    XCTAssertNoThrow(try PublicLinkPolicy.validate(.init(password: " password "), capabilities: capabilities))
-    XCTAssertThrowsError(try PublicLinkPolicy.validate(.init(password: "  "), capabilities: capabilities)) {
+    XCTAssertNoThrow(
+      try PublicLinkPolicy.validate(.init(password: " password "), capabilities: capabilities))
+    XCTAssertThrowsError(
+      try PublicLinkPolicy.validate(.init(password: "  "), capabilities: capabilities)
+    ) {
       XCTAssertEqual($0 as? PublicLinkError, .passwordRequired)
     }
     for draft in [
@@ -37,20 +40,32 @@ final class PublicLinkPolicyTests: XCTestCase {
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!
     let today = calendar.startOfDay(for: now)
     func date(_ days: Int) -> String {
-      let parts = calendar.dateComponents([.year, .month, .day], from: today.addingTimeInterval(Double(days) * 86_400))
+      let parts = calendar.dateComponents(
+        [.year, .month, .day], from: today.addingTimeInterval(Double(days) * 86_400))
       return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
     }
     let enforced = try capability(expiration: ["enabled": true, "enforced": true, "days": 7])
     for expiry in [date(1), date(7)] {
-      XCTAssertNoThrow(try PublicLinkPolicy.validate(.init(password: "valid", expiryString: expiry), capabilities: enforced, now: now))
+      XCTAssertNoThrow(
+        try PublicLinkPolicy.validate(
+          .init(password: "valid", expiryString: expiry), capabilities: enforced, now: now))
     }
-    for expiry in [nil, date(0), date(-1), date(8), "2027-02-29", "2027-2-01", "2027-01-01Z", "２０２７-01-01"] {
-      XCTAssertThrowsError(try PublicLinkPolicy.validate(.init(password: "valid", expiryString: expiry), capabilities: enforced, now: now))
+    for expiry in [
+      nil, date(0), date(-1), date(8), "2027-02-29", "2027-2-01", "2027-01-01Z", "２０２７-01-01",
+    ] {
+      XCTAssertThrowsError(
+        try PublicLinkPolicy.validate(
+          .init(password: "valid", expiryString: expiry), capabilities: enforced, now: now))
     }
     let optional = try capability(expiration: ["enabled": true, "enforced": false, "days": 7])
-    XCTAssertNoThrow(try PublicLinkPolicy.validate(.init(password: "valid", expiryString: date(8)), capabilities: optional, now: now))
-    XCTAssertNoThrow(try PublicLinkPolicy.validate(.init(password: "valid"), capabilities: optional, now: now))
-    XCTAssertThrowsError(try PublicLinkPolicy.validate(.init(password: "valid", expiryString: date(1)), capabilities: capability(), now: now))
+    XCTAssertNoThrow(
+      try PublicLinkPolicy.validate(
+        .init(password: "valid", expiryString: date(8)), capabilities: optional, now: now))
+    XCTAssertNoThrow(
+      try PublicLinkPolicy.validate(.init(password: "valid"), capabilities: optional, now: now))
+    XCTAssertThrowsError(
+      try PublicLinkPolicy.validate(
+        .init(password: "valid", expiryString: date(1)), capabilities: capability(), now: now))
   }
 
   func testCreationRequiresExplicitPublicAndPasswordAdvertisement() throws {
@@ -62,7 +77,9 @@ final class PublicLinkPolicyTests: XCTestCase {
     ]
     for sharing in cases {
       let capabilities = try ItemSharingParser.capabilities(fixture.capability(sharing))
-      XCTAssertThrowsError(try PublicLinkPolicy.validate(.init(password: "valid"), capabilities: capabilities)) {
+      XCTAssertThrowsError(
+        try PublicLinkPolicy.validate(.init(password: "valid"), capabilities: capabilities)
+      ) {
         XCTAssertEqual($0 as? PublicLinkError, .unsupported)
       }
     }
@@ -82,7 +99,10 @@ final class PublicLinkPolicyTests: XCTestCase {
         }
       }
     }
-    var variants = [fixture.share(type: 0), fixture.share(source: "inherited", type: 3), fixture.share(source: nil, type: 3)]
+    var variants = [
+      fixture.share(type: 0), fixture.share(source: "inherited", type: 3),
+      fixture.share(source: nil, type: 3),
+    ]
     var unknown = fixture.share(type: 3)
     unknown.removeValue(forKey: "item_type")
     variants.append(unknown)
@@ -91,10 +111,13 @@ final class PublicLinkPolicyTests: XCTestCase {
     variants.append(unknown)
     for share in variants {
       let rows = try ItemSharingParser.rows(fixture.ocs([share]), resourceID: "target")
-      XCTAssertThrowsError(try PublicLinkPolicy.managedRow(rows, shareID: "42", item: fixture.item()))
+      XCTAssertThrowsError(
+        try PublicLinkPolicy.managedRow(rows, shareID: "42", item: fixture.item()))
     }
-    let rows = try ItemSharingParser.rows(fixture.ocs([fixture.share(id: "é", type: 3)]), resourceID: "target")
-    XCTAssertThrowsError(try PublicLinkPolicy.managedRow(rows, shareID: "e\u{301}", item: fixture.item()))
+    let rows = try ItemSharingParser.rows(
+      fixture.ocs([fixture.share(id: "é", type: 3)]), resourceID: "target")
+    XCTAssertThrowsError(
+      try PublicLinkPolicy.managedRow(rows, shareID: "e\u{301}", item: fixture.item()))
   }
 
   func testOpaqueIdentifiersAndServerBaseRemainByteExact() throws {
@@ -110,32 +133,44 @@ final class PublicLinkPolicyTests: XCTestCase {
     XCTAssertEqual(otherSource.first?.association, .otherResource)
     let server = URL(string: "https://cloud.example.test/caf%C3%A9")!
     var request = try PublicLinkActionPolicy.request(
-      server: server, fields: ["space": "target", "shareType": "3", "permissions": "1", "password": "valid"],
+      server: server,
+      fields: ["space": "target", "shareType": "3", "permissions": "1", "password": "valid"],
       credential: fixture.credential)
-    request.url = URL(string: request.url!.absoluteString.replacingOccurrences(of: "caf%C3%A9", with: "cafe%CC%81"))
+    request.url = URL(
+      string: request.url!.absoluteString.replacingOccurrences(of: "caf%C3%A9", with: "cafe%CC%81"))
     XCTAssertThrowsError(try PublicLinkActionPolicy.admit(request, server: server))
   }
 
   func testActionRouteAndFormAreCanonicalAndDoNotBroadenDAVAdmission() throws {
     let server = URL(string: "https://cloud.example.test/base")!
-    let request = try PublicLinkActionPolicy.request(server: server, shareID: "share/id%+?é", credential: fixture.credential)
-    XCTAssertEqual(request.url?.absoluteString, "https://cloud.example.test/base/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid%25%2B%3F%C3%A9?format=json")
+    let request = try PublicLinkActionPolicy.request(
+      server: server, shareID: "share/id%+?é", credential: fixture.credential)
+    XCTAssertEqual(
+      request.url?.absoluteString,
+      "https://cloud.example.test/base/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid%25%2B%3F%C3%A9?format=json"
+    )
     XCTAssertThrowsError(try EndpointPolicy.validate(request.url!))
     XCTAssertNoThrow(try PublicLinkActionPolicy.admit(request, server: server))
-    let fields = ["space": "id+/é&=", "shareType": "3", "permissions": "1", "password": " pass+&word "]
-    let post = try PublicLinkActionPolicy.request(server: server, fields: fields, credential: fixture.credential)
+    let fields = [
+      "space": "id+/é&=", "shareType": "3", "permissions": "1", "password": " pass+&word ",
+    ]
+    let post = try PublicLinkActionPolicy.request(
+      server: server, fields: fields, credential: fixture.credential)
     let body = String(data: post.httpBody!, encoding: .utf8)!
     XCTAssertTrue(body.contains("space=id%2B%2F%C3%A9%26%3D"))
     XCTAssertTrue(body.contains("password=%20pass%2B%26word%20"))
     XCTAssertFalse(body.contains("+"))
     for id in ["", " ", ".", "..", "a/../b", "a//b", "a\\b", "a\nb"] {
-      XCTAssertThrowsError(try PublicLinkActionPolicy.request(server: server, shareID: id, credential: fixture.credential))
+      XCTAssertThrowsError(
+        try PublicLinkActionPolicy.request(
+          server: server, shareID: id, credential: fixture.credential))
     }
     var invalid = post
     invalid.httpBody = Data((body + "&permissions=1").utf8)
     XCTAssertThrowsError(try PublicLinkActionPolicy.admit(invalid, server: server))
     invalid = post
-    invalid.httpBody = PublicLinkActionPolicy.form(fields.merging(["permissions": "3"]) { _, new in new })
+    invalid.httpBody = PublicLinkActionPolicy.form(
+      fields.merging(["permissions": "3"]) { _, new in new })
     XCTAssertThrowsError(try PublicLinkActionPolicy.admit(invalid, server: server))
     invalid = post
     invalid.setValue("session=private", forHTTPHeaderField: "Cookie")
@@ -143,9 +178,10 @@ final class PublicLinkPolicyTests: XCTestCase {
   }
 
   private func capability(expiration: [String: Any] = [:]) throws -> ItemSharingCapabilities {
-    try ItemSharingParser.capabilities(fixture.capability([
-      "api_enabled": true,
-      "public": ["enabled": true, "password": ["enforced": false], "expire_date": expiration],
-    ]))
+    try ItemSharingParser.capabilities(
+      fixture.capability([
+        "api_enabled": true,
+        "public": ["enabled": true, "password": ["enforced": false], "expire_date": expiration],
+      ]))
   }
 }

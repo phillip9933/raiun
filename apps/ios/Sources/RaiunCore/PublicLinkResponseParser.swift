@@ -68,7 +68,8 @@ enum PublicLinkResponseParser {
     var converted = root
     converted["ocs"] = ocs
     _ = try ItemSharingParser.rows(
-      HTTPResponse(status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
       resourceID: "")
   }
 

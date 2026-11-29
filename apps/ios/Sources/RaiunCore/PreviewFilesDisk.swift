@@ -46,7 +46,8 @@ struct PreviewFilesDisk: Sendable {
       root.host == nil || root.host == "" || root.host == "localhost",
       !root.path.utf8.contains(0), root.path != "/", !root.lastPathComponent.isEmpty
     else { throw PreviewFilesError.invalidPath }
-    self.root = root.deletingLastPathComponent().resolvingSymlinksInPath()
+    self.root =
+      root.deletingLastPathComponent().resolvingSymlinksInPath()
       .appendingPathComponent(root.lastPathComponent, isDirectory: true).standardizedFileURL
   }
 
@@ -63,7 +64,9 @@ struct PreviewFilesDisk: Sendable {
     return try body(account)
   }
 
-  func directory(_ name: String, in parent: Int32, parentURL: URL, create: Bool) throws -> PreviewDirectory {
+  func directory(_ name: String, in parent: Int32, parentURL: URL, create: Bool) throws
+    -> PreviewDirectory
+  {
     if create {
       guard Darwin.mkdirat(parent, name, mode_t(0o700)) == 0 || errno == EEXIST else {
         throw PreviewFilesError.storage
@@ -102,7 +105,9 @@ struct PreviewFilesDisk: Sendable {
     return info
   }
 
-  func fileIdentity(_ name: String, in directory: Int32, secureAt url: URL? = nil) throws -> PreviewFileIdentity {
+  func fileIdentity(_ name: String, in directory: Int32, secureAt url: URL? = nil) throws
+    -> PreviewFileIdentity
+  {
     guard let named = try information(name, in: directory), named.st_mode & S_IFMT == S_IFREG,
       named.st_mode & 0o777 == 0o600, named.st_nlink == 1,
       named.st_size >= 0, named.st_size <= PreviewFiles.maximumBytes
@@ -112,7 +117,8 @@ struct PreviewFilesDisk: Sendable {
     guard file >= 0 else { throw PreviewFilesError.invalidFile }
     defer { Darwin.close(file) }
     var opened = stat()
-    guard Darwin.fstat(file, &opened) == 0, PreviewFileIdentity(named) == PreviewFileIdentity(opened),
+    guard Darwin.fstat(file, &opened) == 0,
+      PreviewFileIdentity(named) == PreviewFileIdentity(opened),
       opened.st_nlink == 1, opened.st_mode & S_IFMT == S_IFREG
     else { throw PreviewFilesError.fileChanged }
     if let url {
@@ -148,7 +154,9 @@ struct PreviewFilesDisk: Sendable {
     try sync(account.descriptor)
   }
 
-  func names(in directory: Int32, maximum: Int, skipMarker: Bool = false) throws -> (values: [String], more: Bool) {
+  func names(in directory: Int32, maximum: Int, skipMarker: Bool = false) throws -> (
+    values: [String], more: Bool
+  ) {
     let duplicate = Darwin.dup(directory)
     guard duplicate >= 0 else { throw PreviewFilesError.storage }
     guard let stream = Darwin.fdopendir(duplicate) else {
@@ -165,7 +173,9 @@ struct PreviewFilesDisk: Sendable {
       }
       let capacity = MemoryLayout.size(ofValue: entry.pointee.d_name)
       let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) { String(validatingCString: $0) }
+        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) {
+          String(validatingCString: $0)
+        }
       }
       guard let name else { throw PreviewFilesError.invalidPath }
       if name == "." || name == ".." || (skipMarker && name == "removed") { continue }
@@ -174,7 +184,10 @@ struct PreviewFilesDisk: Sendable {
     }
   }
 
-  func clear(_ session: PreviewDirectory, expectedName: String? = nil, expectedIdentity: PreviewFileIdentity? = nil) throws {
+  func clear(
+    _ session: PreviewDirectory, expectedName: String? = nil,
+    expectedIdentity: PreviewFileIdentity? = nil
+  ) throws {
     let listing = try names(in: session.descriptor, maximum: 2)
     guard !listing.more else { throw PreviewFilesError.invalidPath }
     var files: [(String, stat)] = []
@@ -193,8 +206,13 @@ struct PreviewFilesDisk: Sendable {
       throw PreviewFilesError.fileChanged
     }
     if let expectedName, let expectedIdentity {
-      if listing.values.isEmpty { try sync(session.descriptor); return }
-      guard files.count == 1, files[0].0 == expectedName else { throw PreviewFilesError.fileChanged }
+      if listing.values.isEmpty {
+        try sync(session.descriptor)
+        return
+      }
+      guard files.count == 1, files[0].0 == expectedName else {
+        throw PreviewFilesError.fileChanged
+      }
       guard try fileIdentity(expectedName, in: session.descriptor) == expectedIdentity else {
         throw PreviewFilesError.fileChanged
       }
@@ -204,11 +222,15 @@ struct PreviewFilesDisk: Sendable {
     for (_, info) in files where info.st_nlink != 1 {
       guard files.count == 2, info.st_nlink == 2,
         files.filter({ Self.payloadName($0.0) }).count == 1,
-        files.allSatisfy({ $0.1.st_dev == info.st_dev && $0.1.st_ino == info.st_ino && $0.1.st_nlink == 2 })
+        files.allSatisfy({
+          $0.1.st_dev == info.st_dev && $0.1.st_ino == info.st_ino && $0.1.st_nlink == 2
+        })
       else { throw PreviewFilesError.invalidFile }
     }
     for (name, _) in files {
-      guard Darwin.unlinkat(session.descriptor, name, 0) == 0 else { throw PreviewFilesError.storage }
+      guard Darwin.unlinkat(session.descriptor, name, 0) == 0 else {
+        throw PreviewFilesError.storage
+      }
     }
     try sync(session.descriptor)
   }
