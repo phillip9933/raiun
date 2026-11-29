@@ -26,9 +26,11 @@ enum SearchReportParser {
     for response in document.children {
       try Task.checkCancellation()
       try response.requireWhitespace()
-      guard response.children.allSatisfy({
-        $0.namespace == "DAV:" && ["href", "propstat"].contains($0.name)
-      }) else { throw CloudError.invalidResponse }
+      guard
+        response.children.allSatisfy({
+          $0.namespace == "DAV:" && ["href", "propstat"].contains($0.name)
+        })
+      else { throw CloudError.invalidResponse }
       let href = try response.only("href")
       guard href.children.isEmpty else { throw CloudError.invalidResponse }
       let url = try location(href.text, endpoint: endpoint, policy: policy)
@@ -57,7 +59,8 @@ enum SearchReportParser {
       let name = try properties.optional("name", namespace: ownCloud) ?? url.lastPathComponent
       let mime = try properties.marker("getcontenttype")
       let integrity = try properties.marker("integrity-id", namespace: "ocrclone")
-      let encrypted = !integrity.isEmpty
+      let encrypted =
+        !integrity.isEmpty
         || mime.caseInsensitiveCompare("application/vnd.opencloud.vault") == .orderedSame
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
@@ -65,9 +68,10 @@ enum SearchReportParser {
       if isRoot { continue }
       try policy.resource(url, in: space.davRoot)
       try EndpointPolicy.validateName(name)
-      locators.append(SearchLocator(
-        accountID: account.id, space: space, resourceID: resourceID, url: url,
-        name: name, isFolder: !resourceType.children.isEmpty))
+      locators.append(
+        SearchLocator(
+          accountID: account.id, space: space, resourceID: resourceID, url: url,
+          name: name, isFolder: !resourceType.children.isEmpty))
     }
     try Task.checkCancellation()
     return SearchPage(
@@ -101,7 +105,8 @@ enum SearchReportParser {
     var syntax = URLComponents()
     syntax.scheme = "https"
     syntax.host = "syntax.invalid"
-    syntax.percentEncodedPath = raw.percentEncodedPath.hasPrefix("/")
+    syntax.percentEncodedPath =
+      raw.percentEncodedPath.hasPrefix("/")
       ? raw.percentEncodedPath : "/" + raw.percentEncodedPath
     guard let syntaxURL = syntax.url else { throw CloudError.invalidResponse }
     try EndpointPolicy.validate(syntaxURL)
@@ -118,7 +123,8 @@ enum SearchReportParser {
         resolvingAgainstBaseURL: false)?.percentEncodedPath
     else { throw CloudError.invalidResponse }
     // Only the documented search alias is normalized; other prefixes stay invalid.
-    if canonical.percentEncodedPath == alias || canonical.percentEncodedPath.hasPrefix(alias + "/") {
+    if canonical.percentEncodedPath == alias || canonical.percentEncodedPath.hasPrefix(alias + "/")
+    {
       canonical.percentEncodedPath = target + canonical.percentEncodedPath.dropFirst(alias.count)
     }
     guard let url = canonical.url else { throw CloudError.invalidResponse }
@@ -170,7 +176,9 @@ private struct SearchProperties {
   }
 
   func optional(_ name: String, namespace: String = "DAV:") throws -> String? {
-    guard let property = values[Self.key(name, namespace)], property.status == 200 else { return nil }
+    guard let property = values[Self.key(name, namespace)], property.status == 200 else {
+      return nil
+    }
     guard property.node.children.isEmpty else { throw CloudError.invalidResponse }
     let text = property.node.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard text.utf8.count <= 4_096,

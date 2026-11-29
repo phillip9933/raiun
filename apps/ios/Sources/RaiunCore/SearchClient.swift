@@ -46,17 +46,20 @@ public struct SearchClient: Sendable {
   /// Discovers support using this account's authenticated OCS response.
   public func capability(credential: AccessCredential) async throws -> Bool {
     let policy = try EndpointPolicy(server: account.server)
-    guard var parts = URLComponents(
-      url: account.server.appendingPathComponent("ocs/v1.php/cloud/capabilities"),
-      resolvingAgainstBaseURL: false) else { throw CloudError.invalidEndpoint }
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent("ocs/v1.php/cloud/capabilities"),
+        resolvingAgainstBaseURL: false)
+    else { throw CloudError.invalidEndpoint }
     parts.queryItems = [URLQueryItem(name: "format", value: "json")]
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     var request = try makeRequest(url, method: "GET", policy: policy, credential: credential)
     request.setValue("true", forHTTPHeaderField: "OCS-APIRequest")
     let body = try await execute(request, expected: 200, maximumBytes: Self.maximumCapabilityBytes)
     let envelope: SearchCapabilityEnvelope
-    do { envelope = try JSONDecoder().decode(SearchCapabilityEnvelope.self, from: body) }
-    catch { throw CloudError.invalidResponse }
+    do { envelope = try JSONDecoder().decode(SearchCapabilityEnvelope.self, from: body) } catch {
+      throw CloudError.invalidResponse
+    }
     try Task.checkCancellation()
     if let meta = envelope.ocs.meta, ![100, 200].contains(meta.statuscode) {
       throw CloudError.invalidResponse
@@ -86,7 +89,8 @@ public struct SearchClient: Sendable {
     let policy = try EndpointPolicy(server: account.server)
     try SearchReportParser.validateSpaces(spaces, policy: policy)
     let endpoint = account.server.appendingPathComponent("remote.php/dav/spaces", isDirectory: true)
-    var request = try makeRequest(endpoint, method: "REPORT", policy: policy, credential: credential)
+    var request = try makeRequest(
+      endpoint, method: "REPORT", policy: policy, credential: credential)
     request.setValue("application/xml", forHTTPHeaderField: "Accept")
     request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
     request.httpBody = Data(Self.report(normalized).utf8)
@@ -110,14 +114,17 @@ public struct SearchClient: Sendable {
     return request
   }
 
-  private func execute(_ request: URLRequest, expected: Int, maximumBytes: Int) async throws -> Data {
+  private func execute(_ request: URLRequest, expected: Int, maximumBytes: Int) async throws -> Data
+  {
     try Task.checkCancellation()
     let response: HTTPResponse
-    do { response = try await transport.send(request, maximumResponseBytes: maximumBytes) }
-    catch is CancellationError { throw CancellationError() }
-    catch let error as URLError where error.code == .cancelled { throw CancellationError() }
-    catch let error as CloudError { throw error }
-    catch { throw CloudError.network }
+    do {
+      response = try await transport.send(request, maximumResponseBytes: maximumBytes)
+    } catch is CancellationError { throw CancellationError() } catch let error as URLError
+      where error.code == .cancelled
+    { throw CancellationError() } catch let error as CloudError { throw error } catch {
+      throw CloudError.network
+    }
     try Task.checkCancellation()
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard response.status == expected else { throw CloudError.http(response.status) }

@@ -66,11 +66,20 @@ final class SearchXML: NSObject, XMLParserDelegate {
   ) {
     nodes += 1
     guard checkCancellation(parser), nodes <= Self.maximumNodes,
-      stack.count < Self.maximumDepth else { reject(parser); return }
+      stack.count < Self.maximumDepth
+    else {
+      reject(parser)
+      return
+    }
     let node = SearchXMLNode(elementName, namespace: namespaceURI ?? "")
-    if let parent = stack.last { parent.children.append(node) }
-    else if root == nil { root = node }
-    else { reject(parser); return }
+    if let parent = stack.last {
+      parent.children.append(node)
+    } else if root == nil {
+      root = node
+    } else {
+      reject(parser)
+      return
+    }
     stack.append(node)
   }
 
@@ -81,13 +90,17 @@ final class SearchXML: NSObject, XMLParserDelegate {
       return
     }
     guard node.text.utf8.count + string.utf8.count <= Self.maximumTextBytes else {
-      reject(parser); return
+      reject(parser)
+      return
     }
     node.text += string
   }
 
   func parser(_ parser: XMLParser, foundCDATA cdataBlock: Data) {
-    guard let text = String(data: cdataBlock, encoding: .utf8) else { reject(parser); return }
+    guard let text = String(data: cdataBlock, encoding: .utf8) else {
+      reject(parser)
+      return
+    }
     self.parser(parser, foundCharacters: text)
   }
 
@@ -96,18 +109,25 @@ final class SearchXML: NSObject, XMLParserDelegate {
     qualifiedName qName: String?
   ) {
     guard stack.last?.name == elementName, stack.last?.namespace == (namespaceURI ?? "") else {
-      reject(parser); return
+      reject(parser)
+      return
     }
     stack.removeLast()
   }
 
-  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
+  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?)
+    -> Data?
+  {
     reject(parser)
     return nil
   }
 
   private func checkCancellation(_ parser: XMLParser) -> Bool {
-    guard !Task.isCancelled else { cancelled = true; reject(parser); return false }
+    guard !Task.isCancelled else {
+      cancelled = true
+      reject(parser)
+      return false
+    }
     return true
   }
 

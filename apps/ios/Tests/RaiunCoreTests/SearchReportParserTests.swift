@@ -8,7 +8,8 @@ final class SearchReportParserTests: XCTestCase {
     let alternate = row("/remote.php/dav/spaces/storage-id/Test%20+%20test/a.txt", id: "alternate")
       .replacingOccurrences(of: "oc:fileid", with: "oc:id")
     let shared = row("/dav/spaces/shared-storage/folder", id: "shared-id", folder: true)
-    let page = try parse([alternate, shared], spaces: [SearchFixtures.space, SearchFixtures.otherSpace])
+    let page = try parse(
+      [alternate, shared], spaces: [SearchFixtures.space, SearchFixtures.otherSpace])
     XCTAssertEqual(page.locators.map(\.resourceID), ["alternate", "shared-id"])
     XCTAssertEqual(page.locators[0].url.path, "/dav/spaces/storage-id/Test + test/a.txt")
     XCTAssertEqual(page.locators[0].space.id, "drive-id")
@@ -23,15 +24,19 @@ final class SearchReportParserTests: XCTestCase {
 
   func testRawResultCountControlsCappedStateBeforeEncryptedFiltering() throws {
     let rows = (0..<51).map { index in
-      row("/dav/spaces/storage-id/file-\(index)", id: "id-\(index)", integrity: index == 0 ? "encrypted" : "")
+      row(
+        "/dav/spaces/storage-id/file-\(index)", id: "id-\(index)",
+        integrity: index == 0 ? "encrypted" : "")
     }
     let page = try parse(rows)
     XCTAssertTrue(page.isCapped)
     XCTAssertEqual(page.locators.count, 50)
     XCTAssertEqual(page.locators.first?.resourceID, "id-1")
-    let excluded = try parse(rows.map {
-      $0.replacingOccurrences(of: "<v:integrity-id/>", with: "<v:integrity-id>secret</v:integrity-id>")
-    })
+    let excluded = try parse(
+      rows.map {
+        $0.replacingOccurrences(
+          of: "<v:integrity-id/>", with: "<v:integrity-id>secret</v:integrity-id>")
+      })
     XCTAssertTrue(excluded.isCapped)
     XCTAssertTrue(excluded.locators.isEmpty)
     XCTAssertEqual(try parse(Array(rows.prefix(50))).isCapped, false)
@@ -48,23 +53,32 @@ final class SearchReportParserTests: XCTestCase {
       row("/dav/spaces/storage-id/ordinary", id: "ordinary"),
     ]
     XCTAssertEqual(try parse(rows).locators.map(\.resourceID), ["ordinary"])
-    XCTAssertThrowsError(try parse([row("https://foreign.example.test/dav/spaces/storage-id/Secret.vault", id: "foreign")]))
+    XCTAssertThrowsError(
+      try parse([
+        row("https://foreign.example.test/dav/spaces/storage-id/Secret.vault", id: "foreign")
+      ]))
     XCTAssertThrowsError(try parse([row("/dav/spaces/not-owned/Secret.vault", id: "unknown")]))
   }
 
   func testUnsafeHrefSyntaxOriginsAndSiblingPrefixesAreRejected() throws {
     let hrefs = [
-      "https://foreign.example.test/dav/spaces/storage-id/file", "http://cloud.example.test/dav/spaces/storage-id/file",
-      "https://user@cloud.example.test/dav/spaces/storage-id/file", "//foreign.example.test/dav/spaces/storage-id/file",
-      "/dav/spaces/storage-id-other/file", "/dav/spaces/unknown/file", "/dav/spaces/storage-id/file?download=1",
-      "/dav/spaces/storage-id/file#fragment", "/dav/spaces/storage-id/%2Fsecret", "/dav/spaces/storage-id/%252fsecret",
+      "https://foreign.example.test/dav/spaces/storage-id/file",
+      "http://cloud.example.test/dav/spaces/storage-id/file",
+      "https://user@cloud.example.test/dav/spaces/storage-id/file",
+      "//foreign.example.test/dav/spaces/storage-id/file",
+      "/dav/spaces/storage-id-other/file", "/dav/spaces/unknown/file",
+      "/dav/spaces/storage-id/file?download=1",
+      "/dav/spaces/storage-id/file#fragment", "/dav/spaces/storage-id/%2Fsecret",
+      "/dav/spaces/storage-id/%252fsecret",
       "/dav/spaces/storage-id/%255csecret", "/dav/spaces/storage-id/%252e%252e/file",
       "/dav/spaces/storage-id/../storage-id/file", "storage-id/../storage-id/file",
       "/dav/spaces/storage-id//file", "/unrelated/remote.php/dav/spaces/storage-id/file",
-      "/dav/spaces/storage-id/percent%2500name", "/dav/spaces/storage-id/file?", "/dav/spaces/storage-id/file#",
+      "/dav/spaces/storage-id/percent%2500name", "/dav/spaces/storage-id/file?",
+      "/dav/spaces/storage-id/file#",
     ]
     for href in hrefs { XCTAssertThrowsError(try parse([row(href, id: "id")]), href) }
-    XCTAssertEqual(try parse([row("storage-id/relative.txt", id: "relative")]).locators.first?.url.path,
+    XCTAssertEqual(
+      try parse([row("storage-id/relative.txt", id: "relative")]).locators.first?.url.path,
       "/dav/spaces/storage-id/relative.txt")
   }
 
@@ -78,35 +92,53 @@ final class SearchReportParserTests: XCTestCase {
       valid.replacingOccurrences(of: "<d:getcontenttype>text/plain</d:getcontenttype>", with: ""),
       valid.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with: ""),
       valid.replacingOccurrences(of: "<d:resourcetype></d:resourcetype>", with: ""),
-      valid.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid>id</oc:fileid><oc:fileid>other</oc:fileid>"),
-      valid.replacingOccurrences(of: "<d:resourcetype></d:resourcetype>", with: "<d:resourcetype><d:collection/><d:collection/></d:resourcetype>"),
-      valid.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid><oc:id>nested</oc:id></oc:fileid>"),
-      valid.replacingOccurrences(of: "</d:response>", with: "<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"),
-      valid.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid>   </oc:fileid>"),
+      valid.replacingOccurrences(
+        of: "<oc:fileid>id</oc:fileid>",
+        with: "<oc:fileid>id</oc:fileid><oc:fileid>other</oc:fileid>"),
+      valid.replacingOccurrences(
+        of: "<d:resourcetype></d:resourcetype>",
+        with: "<d:resourcetype><d:collection/><d:collection/></d:resourcetype>"),
+      valid.replacingOccurrences(
+        of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid><oc:id>nested</oc:id></oc:fileid>"),
+      valid.replacingOccurrences(
+        of: "</d:response>", with: "<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"),
+      valid.replacingOccurrences(
+        of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid>   </oc:fileid>"),
     ]
     for malformed in mutations { XCTAssertThrowsError(try parse([malformed])) }
     let failedSecond = row("/dav/spaces/storage-id/second", id: "second")
       .replacingOccurrences(of: "200 OK", with: "403 Forbidden")
     XCTAssertThrowsError(try parse([valid, failedSecond]))
-    let duplicateMarker = valid.replacingOccurrences(of: "</d:response>", with:
-      "<d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>")
+    let duplicateMarker = valid.replacingOccurrences(
+      of: "</d:response>",
+      with:
+        "<d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>"
+    )
     XCTAssertThrowsError(try parse([duplicateMarker]))
     let explicitAbsence = valid.replacingOccurrences(of: "<v:integrity-id/>", with: "")
-      .replacingOccurrences(of: "</d:response>", with:
-        "<d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>")
+      .replacingOccurrences(
+        of: "</d:response>",
+        with:
+          "<d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>"
+      )
     XCTAssertEqual(try parse([explicitAbsence]).locators.count, 1)
   }
 
   func testDuplicateCanonicalLocationsAndPerSpaceIDsAreRejected() throws {
     let first = row("/dav/spaces/storage-id/file", id: "id")
-    XCTAssertThrowsError(try parse([first, row("/remote.php/dav/spaces/storage-id/file", id: "other")]))
+    XCTAssertThrowsError(
+      try parse([first, row("/remote.php/dav/spaces/storage-id/file", id: "other")]))
     XCTAssertThrowsError(try parse([first, row("/dav/spaces/storage-id/other", id: "id")]))
     XCTAssertThrowsError(try parse([first, row("/dav/spaces/storage-id/%66ile", id: "other")]))
     XCTAssertThrowsError(try parse([row("/dav/spaces/storage-id", id: "wrong-root")]))
-    XCTAssertEqual(try parse([row("/dav/spaces/storage-id", id: "root-id", folder: true)]).locators.count, 0)
+    XCTAssertEqual(
+      try parse([row("/dav/spaces/storage-id", id: "root-id", folder: true)]).locators.count, 0)
     XCTAssertThrowsError(try parse([row("/dav/spaces/storage-id", id: "root-id", folder: false)]))
-    XCTAssertEqual(try parse([first, row("/dav/spaces/shared-storage/file", id: "id")],
-      spaces: [SearchFixtures.space, SearchFixtures.otherSpace]).locators.count, 2)
+    XCTAssertEqual(
+      try parse(
+        [first, row("/dav/spaces/shared-storage/file", id: "id")],
+        spaces: [SearchFixtures.space, SearchFixtures.otherSpace]
+      ).locators.count, 2)
   }
 
   func testDocumentDeclarationCommentsAndSurroundingWhitespacePreserveResults() throws {
@@ -131,53 +163,79 @@ final class SearchReportParserTests: XCTestCase {
         .replacingOccurrences(of: "</d:multistatus>", with: "</d:not-multistatus>"),
       String(xml.dropLast(8)),
       envelope(["<d:wrapper>" + row("/dav/spaces/storage-id/file", id: "id") + "</d:wrapper>"]),
-      envelope([String(repeating: "<d:wrapper>", count: 17) + String(repeating: "</d:wrapper>", count: 17)]),
+      envelope([
+        String(repeating: "<d:wrapper>", count: 17) + String(repeating: "</d:wrapper>", count: 17)
+      ]),
       envelope([String(repeating: "<d:node/>", count: 8_193)]),
-      xml.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with:
-        "<oc:fileid>" + String(repeating: "x", count: 16_385) + "</oc:fileid>"),
-      xml.replacingOccurrences(of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid>id&#xA;bad</oc:fileid>"),
+      xml.replacingOccurrences(
+        of: "<oc:fileid>id</oc:fileid>",
+        with:
+          "<oc:fileid>" + String(repeating: "x", count: 16_385) + "</oc:fileid>"),
+      xml.replacingOccurrences(
+        of: "<oc:fileid>id</oc:fileid>", with: "<oc:fileid>id&#xA;bad</oc:fileid>"),
     ]
     for value in invalid { XCTAssertThrowsError(try parseData(Data(value.utf8))) }
     XCTAssertThrowsError(try parseData(try XCTUnwrap(xml.data(using: .utf16))))
-    XCTAssertThrowsError(try parseData(Data(repeating: 0x20, count: SearchReportParser.maximumBytes + 1))) {
+    XCTAssertThrowsError(
+      try parseData(Data(repeating: 0x20, count: SearchReportParser.maximumBytes + 1))
+    ) {
       XCTAssertEqual($0 as? CloudError, .responseTooLarge)
     }
   }
 
   func testBasePathAliasNormalizationAndParserCancellation() async throws {
-    let account = CloudAccount(id: "nested", server: URL(string: "https://cloud.example.test/install")!, displayName: "Nested")
-    let space = CloudSpace(id: "drive", name: "Nested", davRoot: account.server.appendingPathComponent("dav/spaces/storage-id"), rootItemID: "root")
+    let account = CloudAccount(
+      id: "nested", server: URL(string: "https://cloud.example.test/install")!,
+      displayName: "Nested")
+    let space = CloudSpace(
+      id: "drive", name: "Nested",
+      davRoot: account.server.appendingPathComponent("dav/spaces/storage-id"), rootItemID: "root")
     let page = try SearchReportParser.parse(
       Data(envelope([row("/install/remote.php/dav/spaces/storage-id/file", id: "id")]).utf8),
-      account: account, spaces: [space], endpoint: account.server.appendingPathComponent("remote.php/dav/spaces", isDirectory: true), pattern: "file")
+      account: account, spaces: [space],
+      endpoint: account.server.appendingPathComponent("remote.php/dav/spaces", isDirectory: true),
+      pattern: "file")
     XCTAssertEqual(page.locators.first?.url.path, "/install/dav/spaces/storage-id/file")
     let empty = Data(envelope([]).utf8)
     let task = Task {
       withUnsafeCurrentTask { $0?.cancel() }
-      return try SearchReportParser.parse(empty, account: SearchFixtures.account,
+      return try SearchReportParser.parse(
+        empty, account: SearchFixtures.account,
         spaces: [SearchFixtures.space], endpoint: SearchFixtures.endpoint, pattern: "plan")
     }
-    do { _ = try await task.value; XCTFail("Cancelled parser returned results") }
-    catch is CancellationError {}
+    do {
+      _ = try await task.value
+      XCTFail("Cancelled parser returned results")
+    } catch is CancellationError {}
   }
 
-  private func parse(_ rows: [String], spaces: [CloudSpace] = [SearchFixtures.space]) throws -> SearchPage {
+  private func parse(_ rows: [String], spaces: [CloudSpace] = [SearchFixtures.space]) throws
+    -> SearchPage
+  {
     try parseData(Data(envelope(rows).utf8), spaces: spaces)
   }
 
-  private func parseData(_ data: Data, spaces: [CloudSpace] = [SearchFixtures.space]) throws -> SearchPage {
-    try SearchReportParser.parse(data, account: SearchFixtures.account, spaces: spaces,
+  private func parseData(_ data: Data, spaces: [CloudSpace] = [SearchFixtures.space]) throws
+    -> SearchPage
+  {
+    try SearchReportParser.parse(
+      data, account: SearchFixtures.account, spaces: spaces,
       endpoint: SearchFixtures.endpoint, pattern: "plan")
   }
 
   private func envelope(_ rows: [String]) -> String {
-    "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">" + rows.joined() + "</d:multistatus>"
+    "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">"
+      + rows.joined() + "</d:multistatus>"
   }
 
-  private func row(_ href: String, id: String, folder: Bool = false,
-    mime: String = "text/plain", integrity: String = "", name: String? = nil) -> String {
+  private func row(
+    _ href: String, id: String, folder: Bool = false,
+    mime: String = "text/plain", integrity: String = "", name: String? = nil
+  ) -> String {
     let nameProperty = name.map { "<oc:name>\($0)</oc:name>" } ?? ""
-    let marker = integrity.isEmpty ? "<v:integrity-id/>" : "<v:integrity-id>\(integrity)</v:integrity-id>"
-    return "<d:response><d:href>\(href)</d:href><d:propstat><d:prop><oc:fileid>\(id)</oc:fileid>\(nameProperty)<d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype><d:getcontenttype>\(mime)</d:getcontenttype>\(marker)</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+    let marker =
+      integrity.isEmpty ? "<v:integrity-id/>" : "<v:integrity-id>\(integrity)</v:integrity-id>"
+    return
+      "<d:response><d:href>\(href)</d:href><d:propstat><d:prop><oc:fileid>\(id)</oc:fileid>\(nameProperty)<d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype><d:getcontenttype>\(mime)</d:getcontenttype>\(marker)</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
   }
 }

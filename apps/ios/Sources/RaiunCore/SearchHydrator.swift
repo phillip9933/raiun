@@ -86,7 +86,8 @@ public struct SearchHydrator: Sendable {
       try Task.checkCancellation()
     }
     let item = try Self.onlyItem(at: locator.url, in: parentItems)
-    guard item.id.utf8.elementsEqual(locator.resourceID.utf8), item.isFolder == locator.isFolder else {
+    guard item.id.utf8.elementsEqual(locator.resourceID.utf8), item.isFolder == locator.isFolder
+    else {
       throw SearchHydrationError.staleResource
     }
     guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
@@ -107,8 +108,9 @@ public struct SearchHydrator: Sendable {
   private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
     let left = lhs.cloudPathSegments
     let right = rhs.cloudPathSegments
-    return left.count == right.count && zip(left, right).allSatisfy { pair in
-      pair.0.utf8.elementsEqual(pair.1.utf8)
-    }
+    return left.count == right.count
+      && zip(left, right).allSatisfy { pair in
+        pair.0.utf8.elementsEqual(pair.1.utf8)
+      }
   }
 }

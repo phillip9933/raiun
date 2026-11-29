@@ -54,8 +54,9 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(query.waitForExistence(timeout: 5))
     query.tap()
     query.typeText("Project plan\n")
-    XCTAssertTrue(app.staticTexts["These are sample files. Account-wide search needs a connected server."]
-      .waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["These are sample files. Account-wide search needs a connected server."]
+        .waitForExistence(timeout: 5))
     capture(app, name: "light-account-search-sample-boundary")
     app.buttons["search.account.close"].tap()
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))

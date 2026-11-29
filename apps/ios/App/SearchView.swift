@@ -31,14 +31,14 @@ struct SearchView: View {
             "Search this account", text: $pattern,
             prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
           )
-            .font(.body)
-            .textFieldStyle(.roundedBorder)
-            .frame(minHeight: 48)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .submitLabel(.search).focused($focused)
-            .onSubmit { focused = false }
-            .disabled(!available || locating)
-            .accessibilityIdentifier("search.account.query")
+          .font(.body)
+          .textFieldStyle(.roundedBorder)
+          .frame(minHeight: 48)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .submitLabel(.search).focused($focused)
+          .onSubmit { focused = false }
+          .disabled(!available || locating)
+          .accessibilityIdentifier("search.account.query")
         }.padding()
         List {
           if !available {
@@ -56,7 +56,9 @@ struct SearchView: View {
                 .foregroundStyle(RaiunTheme.mutedText)
             }
             if page.locators.isEmpty {
-              Text(page.isCapped ? "No ordinary files in these results." : "No matching ordinary files.")
+              Text(
+                page.isCapped
+                  ? "No ordinary files in these results." : "No matching ordinary files.")
             }
             ForEach(page.locators, id: \.self) { locator in
               Button {
@@ -112,7 +114,10 @@ struct SearchView: View {
     queryID = requestID
     page = nil
     failure = nil
-    guard !query.isEmpty, available else { searching = false; return }
+    guard !query.isEmpty, available else {
+      searching = false
+      return
+    }
     let requested = query
     searching = true
     defer { if requestID == queryID { searching = false } }

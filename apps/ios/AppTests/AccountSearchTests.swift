@@ -98,7 +98,9 @@
       let space = try XCTUnwrap(store.selectedSpace)
       let gate = SearchResultGate()
       defer { Task { await gate.release() } }
-      let task = Task { try await store.checkedSearchResult(context: context) { await gate.result() } }
+      let task = Task {
+        try await store.checkedSearchResult(context: context) { await gate.result() }
+      }
       try await waitUntilEntered(gate)
       let other = SavedAccount(
         id: "different", server: URL(string: "https://other.example.invalid")!,
@@ -119,7 +121,9 @@
       let context = try XCTUnwrap(store.searchContext())
       let gate = SearchResultGate()
       defer { Task { await gate.release() } }
-      let task = Task { try await store.checkedSearchResult(context: context) { await gate.result() } }
+      let task = Task {
+        try await store.checkedSearchResult(context: context) { await gate.result() }
+      }
       try await waitUntilEntered(gate)
       await store.goBack()
       await gate.release()
@@ -155,7 +159,9 @@
       let context = try XCTUnwrap(store.searchContext())
       let gate = SearchResultGate()
       defer { Task { await gate.release() } }
-      let task = Task { try await store.checkedSearchResult(context: context) { await gate.result() } }
+      let task = Task {
+        try await store.checkedSearchResult(context: context) { await gate.result() }
+      }
       try await waitUntilEntered(gate)
       task.cancel()
       await gate.release()
