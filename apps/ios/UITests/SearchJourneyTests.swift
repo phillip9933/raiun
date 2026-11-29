@@ -1,0 +1,159 @@
+import XCTest
+
+/// Native search rendering and navigation over in-memory protocol responses.
+/// These journeys never establish live-server, preview or mutation acceptance.
+final class SearchJourneyTests: XCTestCase {
+  @MainActor
+  func testSearchResultsRestoreVerifiedPersonalFolderFromSpaces() throws {
+    continueAfterFailure = false
+    let app = launchSearchFixture()
+    defer { app.terminate() }
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
+    let back = app.buttons["Back"]
+    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    back.tap()
+    XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["files.item.project-plan"].exists)
+    XCTAssertTrue(app.buttons["Personal"].exists)
+    capture(app, stage: "spaces-before-search")
+
+    let query = openSearch(app)
+    query.tap()
+    query.typeText("Project plan\n")
+    let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
+      .containing(.staticText, identifier: "Show in folder").firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 10))
+    XCTAssertTrue(result.isHittable)
+    XCTAssertFalse(app.descendants(matching: .any)["search.account.error"].exists)
+    capture(app, stage: "positive-results")
+    audit(app, stage: "positive-results")
+
+    result.tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: query)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
+    for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
+      XCTAssertTrue(app.buttons["files.item.\(id)"].waitForExistence(timeout: 5), id)
+    }
+    XCTAssertTrue(app.descendants(matching: .any)["files.list"].exists)
+    capture(app, stage: "verified-personal-restored")
+    audit(app, stage: "verified-personal-restored")
+    try selectTransfers(app)
+    XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
+    capture(app, stage: "transfers-remain-empty")
+  }
+
+  @MainActor
+  func testEmptySearchResultsCloseWithoutChangingFixtureFolder() throws {
+    continueAfterFailure = false
+    let app = launchSearchFixture()
+    defer { app.terminate() }
+    let query = openSearch(app)
+    query.tap()
+    query.typeText("No fixture matches\n")
+    XCTAssertTrue(app.staticTexts["No matching ordinary files."].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Show in folder"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["search.account.error"].exists)
+    capture(app, stage: "empty-results")
+    audit(app, stage: "empty-results")
+    app.buttons["search.account.close"].tap()
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["files.item.travel-photo"].exists)
+    XCTAssertTrue(app.navigationBars["Personal"].exists)
+  }
+
+  @MainActor
+  private func launchSearchFixture() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+    app.launch()
+    return app
+  }
+
+  @MainActor
+  private func openSearch(_ app: XCUIApplication) -> XCUIElement {
+    let action = app.buttons["files.search-account"]
+    XCTAssertTrue(action.waitForExistence(timeout: 10))
+    action.tap()
+    let query = app.textFields["search.account.query"]
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    return query
+  }
+
+  @MainActor
+  private func selectTransfers(_ app: XCUIApplication) throws {
+    enum NavigationError: Error { case unavailableOrAmbiguous }
+    let query = app.descendants(matching: .any).matching(NSPredicate(
+      format: "identifier == %@ OR (elementType == %d AND label == %@)",
+      "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+    }, object: nil)
+    let state = XCTWaiter.wait(for: [ready], timeout: 5)
+    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard state == .completed, let selected = controls.last,
+      controls.allSatisfy({ $0.frame == selected.frame })
+    else {
+      capture(app, stage: "transfers-navigation-unavailable")
+      XCTFail("No unique hittable Transfers destination.")
+      throw NavigationError.unavailableOrAmbiguous
+    }
+    selected.tap()
+  }
+
+  @MainActor
+  private func capture(_ app: XCUIApplication, stage: String) {
+    XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    XCTAssertTrue(app.launchArguments.contains("--ui-search-results"))
+    let provenance = XCTAttachment(string: """
+      mode=synthetic in-memory HTTPTransport; real SearchClient and SearchHydrator
+      required paired flags=--ui-testing --ui-search-results
+      launch arguments=\(app.launchArguments.joined(separator: " "))
+      stage=\(stage)
+      no live server, Keychain, sockets, previews, transfers or mutations
+      """)
+    provenance.name = "account-search-\(stage)-synthetic-provenance"
+    provenance.lifetime = .keepAlways
+    add(provenance)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "light-account-search-\(stage)-in-memory-synthetic"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "light-account-search-\(stage)-hierarchy-in-memory-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+  }
+
+  @MainActor
+  private func audit(_ app: XCUIApplication, stage: String) {
+    let previousFailureBehavior = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previousFailureBehavior }
+    do {
+      try app.performAccessibilityAudit(for: .all) { issue in
+        let element = issue.element
+        let details = """
+          Synthetic in-memory search: \(stage)
+          Type: \(issue.auditType)
+          Summary: \(issue.compactDescription)
+          Details: \(issue.detailedDescription)
+          Element identifier: \(element?.identifier ?? "none")
+          Element label: \(element?.label ?? "none")
+          Element frame: \(String(describing: element?.frame))
+          """
+        let attachment = XCTAttachment(string: details)
+        attachment.name = "account-search-\(stage)-accessibility-issue-synthetic"
+        attachment.lifetime = .keepAlways
+        self.add(attachment)
+        self.capture(app, stage: "\(stage)-accessibility-issue")
+        return false
+      }
+    } catch {
+      // Record failure while continuing through hydration and navigation checks.
+      // Every issue above remains unaccepted; this catch never changes its result.
+      XCTFail("The strict synthetic search accessibility audit failed at \(stage).")
+    }
+  }
+}

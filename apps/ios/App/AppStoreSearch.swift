@@ -33,6 +33,16 @@ extension AppStore {
 
   func search(_ pattern: String, context: AccountSearchContext) async throws -> SearchPage {
     try requireSearchContext(context)
+    #if DEBUG
+      // DEV-LIMIT(IOS-009): Paired flags use real parsers with in-memory responses only.
+      if isUITest && SearchUITestFixture.enabled {
+        let page = try await checkedSearchResult(context: context) {
+          try await SearchUITestFixture.search(pattern, account: context.account)
+        }
+        guard page.accountID == context.account.id else { throw CloudError.invalidResponse }
+        return page
+      }
+    #endif
     guard !isUITest else {
       // DEV-LIMIT(IOS-001): Sample accounts must never acquire credentials or send requests.
       throw AccountSearchError.sampleAccount
@@ -49,6 +59,16 @@ extension AppStore {
 
   func showSearchResult(_ locator: SearchLocator, context: AccountSearchContext) async throws {
     try requireSearchContext(context)
+    #if DEBUG
+      // DEV-LIMIT(IOS-009): Paired flags use real parsers with in-memory responses only.
+      if isUITest && SearchUITestFixture.enabled {
+        let location = try await checkedSearchResult(context: context) {
+          try await SearchUITestFixture.resolve(locator, account: context.account)
+        }
+        try installSearchLocation(location, context: context)
+        return
+      }
+    #endif
     guard !isUITest, locator.accountID == context.account.id else {
       throw AccountSearchError.unavailable
     }

@@ -69,7 +69,8 @@ def inspect_bundle(bundle, checkout):
             raise ValueError("Release app unexpectedly contains a Debug companion library")
         binaries.append(companion)
     code = [path.read_bytes() for path in binaries]
-    markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test")
+    markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
+               b"RaiunSearchUITestTransport-v1")
     for marker in markers:
         if any(marker in content for content in code) != debug:
             raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")
@@ -236,8 +237,8 @@ def main():
             directory = container / "Library/Caches/AccessibilityProbes"
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
-            if names != ["list.json", "navigation.json", "plain.json", "rows.json", "search.json", "tabs.json"]:
-                raise ValueError("All six synthetic accessibility traces are required")
+            if names != ["browserShell.json", "browserStandalone.json", "list.json", "navigation.json", "plain.json", "rows.json", "search.json", "tabs.json"]:
+                raise ValueError("All eight synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
         products = artifacts / "DerivedData/Build/Products"

@@ -34,6 +34,16 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testActualBrowserStandaloneAccessibility() throws {
+    try auditReference(mode: "browserStandalone", anchors: ["Project plan.pdf", "Search this folder"])
+  }
+
+  @MainActor
+  func testActualBrowserShellAccessibility() throws {
+    try auditReference(mode: "browserShell", anchors: ["Project plan.pdf", "Search this folder"])
+  }
+
+  @MainActor
   private func auditReference(
     mode: String, anchors: [String] = ["accessibility.probe.body", "accessibility.probe.caption"]
   ) throws {

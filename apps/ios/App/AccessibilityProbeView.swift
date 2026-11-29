@@ -8,7 +8,7 @@
   // DEV-LIMIT(IOS-005): Opt-in synthetic references; absent from Release.
   struct AccessibilityProbeView: View {
     enum Mode: String {
-      case plain, navigation, tabs, list, rows, search
+      case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
 
       static var requested: Mode? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -21,6 +21,7 @@
     }
 
     let mode: Mode
+    @EnvironmentObject private var store: AppStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var trace: AccessibilityProbeTrace
     @State private var search = ""
@@ -33,7 +34,15 @@
 
     var body: some View {
       reference
-        .task { trace.record(reason: "appeared", dynamicTypeSize: dynamicTypeSize) }
+        .task {
+          if mode == .browserStandalone || mode == .browserShell {
+            // This view is Debug-only; the paired probe flags admit only the
+            // ordinary in-memory fixture branch of restore, never saved accounts.
+            guard Mode.requested == mode else { return }
+            await store.restore()
+          }
+          trace.record(reason: "appeared", dynamicTypeSize: dynamicTypeSize)
+        }
         .onChange(of: dynamicTypeSize) { _, value in
           trace.record(reason: "swiftui-category-changed", dynamicTypeSize: value)
         }
@@ -93,6 +102,18 @@
         }
       case .search:
         NavigationStack { searchContent.navigationTitle("Reference") }
+      case .browserStandalone:
+        NavigationStack { BrowserView() }
+      case .browserShell:
+        AppNavigation {
+          BrowserView()
+        } offline: {
+          Text("Offline reference").font(.body)
+        } transfers: {
+          Text("Transfers reference").font(.body)
+        } settings: {
+          Text("Settings reference").font(.body)
+        }
       }
     }
 
