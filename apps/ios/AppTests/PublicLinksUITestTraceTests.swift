@@ -23,8 +23,10 @@
       }
       XCTAssertEqual(
         try events(trace),
-        ["sessionStarted", "createReceived", "createRejectedFields",
-          "sessionStarted", "createReceived", "createAccepted"])
+        [
+          "sessionStarted", "createReceived", "createRejectedFields",
+          "sessionStarted", "createReceived", "createAccepted",
+        ])
     }
 
     func testMalformedAndOversizedPriorEvidenceIsNotRetained() throws {
@@ -56,7 +58,8 @@
 
     func testTrimmingKeepsLatest256StagesAcrossSessionRestarts() throws {
       let trace = try isolatedTrace()
-      let previous = ["sessionStarted", "createReceived"]
+      let previous =
+        ["sessionStarted", "createReceived"]
         + Array(repeating: "createRejectedFields", count: 254)
       try encoded(previous).write(to: trace)
       do {

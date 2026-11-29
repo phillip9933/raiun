@@ -118,12 +118,13 @@ struct ItemSharingView: View {
             }, onCancel: { creatingLink = false })
         }
       }
-      .sheet(isPresented: Binding(
-        get: { creatingInternalShare },
-        set: { presented in
-          if creatingInternalShare && !presented { internalSharing.cancel() }
-          creatingInternalShare = presented
-        })
+      .sheet(
+        isPresented: Binding(
+          get: { creatingInternalShare },
+          set: { presented in
+            if creatingInternalShare && !presented { internalSharing.cancel() }
+            creatingInternalShare = presented
+          })
       ) {
         InternalShareCreateView(
           context: context, controller: internalSharing, services: internalServices,
@@ -136,7 +137,9 @@ struct ItemSharingView: View {
         revokingShare?.kind == .publicLink ? "Revoke this public link?" : "Revoke this share?",
         isPresented: Binding(get: { revokingShare != nil }, set: { if !$0 { revokingShare = nil } })
       ) {
-        Button(revokingShare?.kind == .publicLink ? "Revoke link" : "Revoke share", role: .destructive) {
+        Button(
+          revokingShare?.kind == .publicLink ? "Revoke link" : "Revoke share", role: .destructive
+        ) {
           if let row = revokingShare {
             revokingShare = nil
             if row.kind == .publicLink {

@@ -84,10 +84,14 @@
       return HTTPResponse(
         status: 200,
         body: try JSONSerialization.data(withJSONObject: [
-          "value": [[
-            "id": data.space.id, "name": data.space.name,
-            "root": ["id": data.space.rootItemID, "webDavUrl": data.space.davRoot.absoluteString],
-          ]]
+          "value": [
+            [
+              "id": data.space.id, "name": data.space.name,
+              "root": [
+                "id": data.space.rootItemID, "webDavUrl": data.space.davRoot.absoluteString,
+              ],
+            ]
+          ]
         ]))
     }
 
@@ -123,7 +127,8 @@
       self.data = data
       transport = InternalSharingFixtureTransport(data)
       let store = AppStore()
-      store.adoptUITest(account: data.account, space: data.space, items: [data.item], sampleMode: false)
+      store.adoptUITest(
+        account: data.account, space: data.space, items: [data.item], sampleMode: false)
       context = try XCTUnwrap(store.sharingContext(for: data.item))
       model = InternalSharingController(context: context)
     }
@@ -147,8 +152,10 @@
     }
     func services(
       search: (@MainActor (String) async throws -> RecipientSearchPage)? = nil,
-      create: (@MainActor (ShareRecipient, RecipientSearchContext) async throws
-        -> InternalShareAcknowledgement)? = nil,
+      create: (
+        @MainActor (ShareRecipient, RecipientSearchContext) async throws
+          -> InternalShareAcknowledgement
+      )? = nil,
       refresh: (@MainActor () async -> ItemSharingInspection?)? = nil
     ) -> InternalSharingServices {
       InternalSharingServices(

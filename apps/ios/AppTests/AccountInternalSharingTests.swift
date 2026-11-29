@@ -31,7 +31,8 @@
       let inputs = try await verifiedInputs()
       let store = fixture()
       let context = try XCTUnwrap(store.sharingContext(for: target))
-      store.adoptUITest(account: otherAccount, space: UITestFiles.space, items: [], sampleMode: true)
+      store.adoptUITest(
+        account: otherAccount, space: UITestFiles.space, items: [], sampleMode: true)
       await assertRefused(store, context: context, inputs: inputs, expected: .unavailable)
       XCTAssertEqual(store.selectedAccount, otherAccount)
       XCTAssertTrue(store.items.isEmpty)
@@ -42,7 +43,8 @@
       let inputs = try await verifiedInputs()
       let store = fixture()
       let context = try XCTUnwrap(store.sharingContext(for: target))
-      store.adoptUITest(account: otherAccount, space: UITestFiles.space, items: [], sampleMode: true)
+      store.adoptUITest(
+        account: otherAccount, space: UITestFiles.space, items: [], sampleMode: true)
       await store.selectAccount(otherAccount)
       // Reinstate the original fixture without changing the real selection
       // generation advanced above. Equal account/files cannot revive the receipt.
@@ -71,17 +73,20 @@
       let store = fixture()
       let session = try XCTUnwrap(store.searchContext())
       let unknown = CloudItem(
-        id: "absent", name: "Absent.txt", url: UITestFiles.root.appendingPathComponent("Absent.txt"),
+        id: "absent", name: "Absent.txt",
+        url: UITestFiles.root.appendingPathComponent("Absent.txt"),
         isFolder: false, size: 10, modifiedAt: nil, etag: "\"synthetic\"")
       await assertRefused(
-        store, context: ItemSharingContext(session: session, item: unknown, space: UITestFiles.space),
+        store,
+        context: ItemSharingContext(session: session, item: unknown, space: UITestFiles.space),
         inputs: inputs, expected: .unavailable)
       assertOriginalBrowser(store)
       let encrypted = CloudItem(
         id: "vault", name: "Private", url: UITestFiles.root.appendingPathComponent("Private"),
         isFolder: true, size: nil, modifiedAt: nil, etag: nil, isEncryptedBoundary: true)
       store.adoptUITest(
-        account: UITestFiles.account, space: UITestFiles.space, items: [encrypted], sampleMode: true)
+        account: UITestFiles.account, space: UITestFiles.space, items: [encrypted], sampleMode: true
+      )
       let encryptedSession = try XCTUnwrap(store.searchContext())
       await assertRefused(
         store,
@@ -100,7 +105,8 @@
         id: "replacement", name: target.name, url: target.url, isFolder: false,
         size: target.size, modifiedAt: nil, etag: "\"replacement\"")
       store.adoptUITest(
-        account: UITestFiles.account, space: UITestFiles.space, items: [replacement], sampleMode: true)
+        account: UITestFiles.account, space: UITestFiles.space, items: [replacement],
+        sampleMode: true)
       await assertRefused(store, context: context, inputs: inputs, expected: .unavailable)
       XCTAssertEqual(store.items, [replacement])
       assertNoFileEffects(store)
@@ -128,7 +134,8 @@
     private var otherAccount: SavedAccount {
       SavedAccount(
         id: "22222222-2222-4222-8222-222222222222",
-        server: URL(string: "https://other.example.invalid")!, username: "other", displayName: "Other")
+        server: URL(string: "https://other.example.invalid")!, username: "other",
+        displayName: "Other")
     }
 
     private func fixture() -> AppStore {
@@ -216,16 +223,25 @@
       let body: Data
       var status = 200
       switch (request.httpMethod, url.absoluteString) {
-      case ("GET", server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString + "?format=json"):
+      case (
+        "GET",
+        server.appendingPathComponent("ocs/v1.php/cloud/capabilities").absoluteString
+          + "?format=json"
+      ):
         body = try ocs(["capabilities": ["files_sharing": ["api_enabled": true]]])
       case ("GET", server.appendingPathComponent("graph/v1.0/me/drives").absoluteString):
         body = try JSONSerialization.data(withJSONObject: [
-          "value": [["id": space.id, "name": space.name,
-            "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString]]]
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
         ])
       case ("PROPFIND", space.davRoot.absoluteString):
         status = 207
-        body = Data("""
+        body = Data(
+          """
           <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
           <d:response><d:href>\(space.davRoot.absoluteString)</d:href><d:propstat><d:prop>
           <oc:fileid>\(space.rootItemID)</oc:fileid><d:resourcetype><d:collection/></d:resourcetype><v:integrity-id/>
@@ -235,15 +251,30 @@
           <d:getcontentlength>2400000</d:getcontentlength><d:getetag>&quot;fixture-1&quot;</d:getetag><v:integrity-id/>
           </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
           """.utf8)
-      case ("GET", server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/shares").absoluteString + "?format=json&space=project-plan"):
-        body = try ocs([[
-          "id": "synthetic-grant", "share_type": 0, "share_with": "synthetic-person",
-          "item_source": item.id, "item_type": "file", "permissions": 1,
-        ]])
-      case ("GET", server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/sharees").absoluteString + "?format=json&itemType=file&search=Synthetic&page=1&perPage=50"):
-        body = try ocs(["users": [[
-          "label": "Synthetic Person", "value": ["shareWith": "synthetic-person", "shareType": 0],
-        ]]])
+      case (
+        "GET",
+        server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/shares").absoluteString
+          + "?format=json&space=project-plan"
+      ):
+        body = try ocs([
+          [
+            "id": "synthetic-grant", "share_type": 0, "share_with": "synthetic-person",
+            "item_source": item.id, "item_type": "file", "permissions": 1,
+          ]
+        ])
+      case (
+        "GET",
+        server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/sharees").absoluteString
+          + "?format=json&itemType=file&search=Synthetic&page=1&perPage=50"
+      ):
+        body = try ocs([
+          "users": [
+            [
+              "label": "Synthetic Person",
+              "value": ["shareWith": "synthetic-person", "shareType": 0],
+            ]
+          ]
+        ])
       default: throw CloudError.invalidEndpoint
       }
       guard body.count <= maximumResponseBytes else { throw CloudError.responseTooLarge }

@@ -66,7 +66,8 @@ struct InternalShareCreateView: View {
           caption("New share")
         } footer: {
           caption(
-            "This new share requests viewing and downloading only. Other shares and Space membership can provide additional access.")
+            "This new share requests viewing and downloading only. Other shares and Space membership can provide additional access."
+          )
         }
       }
       .font(.body)
@@ -188,7 +189,8 @@ struct InternalShareCreateView: View {
   }
 
   private func recipientRow(_ recipient: ShareRecipient) -> some View {
-    let selected = controller.selection?.key == recipient.key
+    let selected =
+      controller.selection?.key == recipient.key
       && controller.selection?.context.id == recipient.context.id
     return Button {
       guard ready else { return }

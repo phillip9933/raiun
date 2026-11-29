@@ -69,7 +69,8 @@ final class InternalSharingController: ObservableObject {
         notice = "First page of recipients. Refine your search for other matches."
       } catch {
         guard current(ticket, services), queryTicket == queryEpoch else { return }
-        notice = (error as? RecipientSearchError)?.localizedDescription
+        notice =
+          (error as? RecipientSearchError)?.localizedDescription
           ?? (error as? AccountSharingError)?.localizedDescription
           ?? "Recipients could not be checked. Try searching again."
       }
@@ -123,7 +124,8 @@ final class InternalSharingController: ObservableObject {
     task?.cancel()
     if mutationActive {
       needsRefresh = true
-      notice = "The operation was cancelled. Sharing may have changed. Refresh before another action."
+      notice =
+        "The operation was cancelled. Sharing may have changed. Refresh before another action."
     }
   }
 
@@ -180,7 +182,8 @@ final class InternalSharingController: ObservableObject {
         if let inspection = await services.refresh(), current(ticket, services) {
           reconcile(inspection)
         } else if current(ticket, services) {
-          notice = "The server acknowledged the change, but sharing could not be refreshed. Refresh before another action."
+          notice =
+            "The server acknowledged the change, but sharing could not be refreshed. Refresh before another action."
         }
       } catch {
         guard current(ticket, services) else { return }
@@ -208,23 +211,30 @@ final class InternalSharingController: ObservableObject {
     switch expected {
     case .created(let id, let recipient):
       let rows = inspection.rows.filter { equal($0.id, id) }
-      verified = rows.count == 1 && rows.contains {
-        $0.kind == (recipient.kind == .user ? .user : .group)
-          && $0.association == .inspectedResource && $0.isFolder == context.item.isFolder
-          && $0.resourceID.map { equal($0, context.item.id) } == true
-          && $0.recipientID.map { equal($0, recipient.id) } == true
-          && $0.permissions == .recognizedBits(1)
+      verified =
+        rows.count == 1
+        && rows.contains {
+          $0.kind == (recipient.kind == .user ? .user : .group)
+            && $0.association == .inspectedResource && $0.isFolder == context.item.isFolder
+            && $0.resourceID.map { equal($0, context.item.id) } == true
+            && $0.recipientID.map { equal($0, recipient.id) } == true
+            && $0.permissions == .recognizedBits(1)
+        }
+      if verified {
+        notice = "Sharing creation confirmed. Other server rules can still affect access."
       }
-      if verified { notice = "Sharing creation confirmed. Other server rules can still affect access." }
     case .revoked(let id):
       verified = !inspection.rows.contains { equal($0.id, id) }
-      if verified { notice = "Share revoked. Other shares and Space membership can still grant access." }
+      if verified {
+        notice = "Share revoked. Other shares and Space membership can still grant access."
+      }
     }
     needsRefresh = !verified
     if verified {
       self.expected = nil
     } else {
-      notice = "The server acknowledged the change, but the list has not confirmed it. Refresh before another action."
+      notice =
+        "The server acknowledged the change, but the list has not confirmed it. Refresh before another action."
     }
   }
 

@@ -31,7 +31,8 @@ final class PublicLinksJourneyTests: XCTestCase {
     waitAbsent(app.buttons["internal-share-create.cancel"])
     XCTAssertTrue(app.staticTexts["Existing team link"].exists)
     XCTAssertFalse(app.buttons["Copy link"].exists)
-    try closeSharingAndCheckFiles(app, original: original, stage: "internal-refusal-transfers-empty")
+    try closeSharingAndCheckFiles(
+      app, original: original, stage: "internal-refusal-transfers-empty")
   }
 
   @MainActor

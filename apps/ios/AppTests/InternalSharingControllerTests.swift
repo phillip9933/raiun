@@ -92,7 +92,8 @@
       XCTAssertFalse(requests.contains { $0.httpMethod == "POST" })
     }
 
-    func testFailedRefreshKeepsAcknowledgementAndRejectsWrongGrantDespiteSameShareID() async throws {
+    func testFailedRefreshKeepsAcknowledgementAndRejectsWrongGrantDespiteSameShareID() async throws
+    {
       let h = try InternalSharingHarness()
       try await h.selected()
       h.refreshFails = true
@@ -264,18 +265,20 @@
         let gate = FavoritesGate<Bool>()
         if mutation {
           try await h.selected()
-          h.model.create(using: h.services(create: { recipient, context in
-            let ack = try await h.create(recipient, context)
-            _ = await gate.value()
-            return ack
-          }))
+          h.model.create(
+            using: h.services(create: { recipient, context in
+              let ack = try await h.create(recipient, context)
+              _ = await gate.value()
+              return ack
+            }))
         } else {
           let verified = try await h.search("person")
           h.model.setQuery("person")
-          h.model.search(using: h.services(search: { _ in
-            _ = await gate.value()
-            return verified
-          }))
+          h.model.search(
+            using: h.services(search: { _ in
+              _ = await gate.value()
+              return verified
+            }))
         }
         try await gate.entered()
         h.current = false
