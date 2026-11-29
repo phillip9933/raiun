@@ -20,7 +20,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  format:
+    name: Swift formatting
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting and prepare an exact correction patch
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          test -d "$DEVELOPER_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/ios-format"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/ios-format/source.txt"
+          xcodebuild -version > "$GITHUB_WORKSPACE/ios-format/toolchain.txt"
+          swift --version >> "$GITHUB_WORKSPACE/ios-format/toolchain.txt"
+          set +e
+          swift format lint --strict --recursive App Sources Tests UITests AppTests > "$GITHUB_WORKSPACE/ios-format/lint.log" 2>&1
+          format_status=$?
+          set -e
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$GITHUB_WORKSPACE/ios-format/format.patch"
+          if [ -s "$GITHUB_WORKSPACE/ios-format/format.patch" ]; then
+            exit 1
+          fi
+          exit "$format_status"
+      - name: Upload formatting evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-format-${{ github.sha }}
+          path: ios-format/
+          if-no-files-found: error
+          retention-days: 14
   simulator:
+    needs: format
     name: Xcode ${{ matrix.xcode }} / iOS ${{ matrix.runtime }} / ${{ matrix.device }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45

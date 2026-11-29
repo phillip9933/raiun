@@ -30,7 +30,7 @@ From the repository root, the native workflow runs this command on disposable Gi
 python3 apps/ios/scripts/ci.py
 ```
 
-The workflow sets `IOS_CI_ARTIFACTS`, `IOS_DEVICE_FAMILY`, `IOS_SIMULATOR_RUNTIME` and `IOS_SIMULATOR_MODEL`. Each lane runs package tests, native app and UI tests, unsigned Release Simulator and device-SDK compilation, and strict Swift formatting checks. The large-text test runs separately at the system accessibility text size. No test is omitted from the complete lane.
+The workflow first checks Swift formatting on an isolated macOS runner and exports an exact correction patch if it fails. Native jobs wait for this check, so a formatting-only failure does not spend three full Simulator builds. Skipped jobs are not test passes. The workflow then sets `IOS_CI_ARTIFACTS`, `IOS_DEVICE_FAMILY`, `IOS_SIMULATOR_RUNTIME` and `IOS_SIMULATOR_MODEL`. Each lane runs package tests, native app and UI tests, unsigned Release Simulator and device-SDK compilation, and strict Swift formatting checks. The large-text test runs separately at the system accessibility text size. No test is omitted from the complete lane.
 
 The script resolves AppAuth 3.0.0 from the committed `Package.resolved` file. It refuses a changed lockfile or a checkout at a different revision. It inspects the compiled Debug and Release apps for the app and AppAuth privacy manifests, AppAuth license, and third-party notices. These checks do not establish App Store acceptance. Each lane exports captures, logs and metadata under a distinct Xcode/runtime/device artifact name.
 
