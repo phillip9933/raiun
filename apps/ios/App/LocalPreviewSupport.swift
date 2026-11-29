@@ -82,8 +82,8 @@ struct LocalPreviewAnchor: UIViewControllerRepresentable {
   struct LocalPreviewTestDriver {
     let protectedDataAvailable: () -> Bool
     let canPreview: (LocalPreviewItem) -> Bool
-    let present: (QLPreviewController, @escaping @MainActor () -> Void) -> Void
+    let present: (QLPreviewController, @escaping @MainActor @Sendable () -> Void) -> Void
     let visible: (QLPreviewController) -> Bool
-    let dismiss: (QLPreviewController) -> Void
+    let dismiss: (QLPreviewController, @escaping @MainActor @Sendable () -> Void) -> Void
   }
 #endif

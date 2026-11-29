@@ -33,6 +33,133 @@
 
   @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
+    func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let previousKey = scene.windows.first { $0.isKeyWindow }
+      let presenter = LocalPreviewPresenter()  // Actual production transition gate.
+      let mounted = expectation(description: "SwiftUI anchor mounted for immediate dismissal")
+      let host = PreviewWindowController(presenter: presenter, appeared: mounted)
+      let window = UIWindow(windowScene: scene)
+      window.rootViewController = host
+      window.makeKeyAndVisible()
+      defer {
+        presenter.invalidate()
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKey?.makeKey()
+      }
+      let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      XCTAssertEqual(mountResult, .completed)
+      let finished = expectation(description: "Pending presentation actually dismissed")
+      var controller: QLPreviewController?
+      var receipts = 0, finishes = 0
+      let lifetime = try presenter.present(
+        record: h.record, account: h.data.account, admission: h.store.recents.admissionTicket,
+        current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
+        onPresented: { _ in receipts += 1 },
+        onFinished: {
+          finishes += 1
+          XCTAssertEqual(receipts, 0)
+          XCTAssertNil(host.presentedViewController)
+          XCTAssertNotNil(controller)
+          XCTAssertNil(controller?.presentingViewController)
+          XCTAssertNil(controller?.viewIfLoaded?.window)
+          XCTAssertNil(controller?.dataSource)
+          XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
+          finished.fulfill()
+        })
+      presenter.dismiss(lifetime)  // No suspension between admission and revocation.
+      XCTAssertEqual(receipts, 0)
+      XCTAssertEqual(finishes, 0)
+      XCTAssertFalse(lifetime.isFinished)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
+      controller = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
+      XCTAssertNotNil(controller?.dataSource)
+      let dismissalResult = await XCTWaiter().fulfillment(of: [finished], timeout: 10)
+      XCTAssertEqual(dismissalResult, .completed)
+      guard dismissalResult == .completed else { return }
+      await lifetime.waitUntilFinished()
+      XCTAssertTrue(lifetime.isFinished)
+      XCTAssertEqual(receipts, 0)
+      XCTAssertEqual(finishes, 1)
+      try h.catalog.remove(h.record)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: h.url.path))
+      try await h.load()
+      XCTAssertTrue(h.store.recents.entries.isEmpty)
+      presenter.previewControllerDidDismiss(try XCTUnwrap(controller))
+      XCTAssertEqual(finishes, 1)
+    }
+
+    func testRealDismissalLifetimeSettlesBeforeCallerRemovesBackingFile() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let previousKey = scene.windows.first { $0.isKeyWindow }
+      let presenter = LocalPreviewPresenter()  // Actual UIKit, no lifecycle driver.
+      let mounted = expectation(description: "SwiftUI anchor mounted for lifetime test")
+      let host = PreviewWindowController(presenter: presenter, appeared: mounted)
+      let window = UIWindow(windowScene: scene)
+      window.rootViewController = host
+      window.makeKeyAndVisible()
+      defer {
+        presenter.invalidate()
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKey?.makeKey()
+      }
+      let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      XCTAssertEqual(mountResult, .completed)
+      let appeared = expectation(description: "Actual Quick Look presentation completed")
+      let finished = expectation(description: "Actual Quick Look dismissal completed")
+      var controller: QLPreviewController?
+      var receipts = 0, finishes = 0
+      let admission = h.store.recents.admissionTicket
+      let lifetime = try presenter.present(
+        record: h.record, account: h.data.account, admission: admission,
+        current: {
+          h.store.selectedAccount == h.data.account && h.store.recents.admissionTicket == admission
+        },
+        fileURL: { try h.catalog.fileURL(for: h.record) },
+        onPresented: { receipt in
+          receipts += 1
+          h.store.recordPreview(receipt)
+          appeared.fulfill()
+        },
+        onFinished: {
+          finishes += 1
+          XCTAssertNotNil(controller)
+          XCTAssertNil(controller?.presentingViewController)
+          XCTAssertNil(controller?.viewIfLoaded?.window)
+          XCTAssertNil(controller?.dataSource)
+          XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
+          finished.fulfill()
+        })
+      let appearanceResult = await XCTWaiter().fulfillment(of: [appeared], timeout: 10)
+      XCTAssertEqual(appearanceResult, .completed)
+      controller = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
+      XCTAssertFalse(lifetime.isFinished)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
+      presenter.dismiss(lifetime)
+      let dismissalResult = await XCTWaiter().fulfillment(of: [finished], timeout: 10)
+      XCTAssertEqual(dismissalResult, .completed)
+      guard dismissalResult == .completed else { return }
+      await lifetime.waitUntilFinished()
+      XCTAssertTrue(lifetime.isFinished)
+      XCTAssertEqual(receipts, 1)
+      XCTAssertEqual(finishes, 1)
+      XCTAssertNil(controller?.presentingViewController)
+      // Synthetic test-owned bytes model the future online lease. Ordinary
+      // Offline presentation does not delete the user's saved record.
+      try h.catalog.remove(h.record)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: h.url.path))
+      try await h.load()
+      XCTAssertEqual(h.store.recents.entries.map(\.resourceID), [h.data.item.id])
+      presenter.previewControllerDidDismiss(try XCTUnwrap(controller))
+      XCTAssertEqual(finishes, 1)
+    }
+
     func testRealZeroSizeSwiftUIAnchorPresentsQuickLookAndRecordsPresentation() async throws {
       let h = try LocalPreviewHarness(test: self)
       let scene = try XCTUnwrap(

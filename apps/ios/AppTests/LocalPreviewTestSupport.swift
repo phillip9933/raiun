@@ -10,8 +10,9 @@
     var protected = true
     var supported = true
     private(set) var controllers: [QLPreviewController] = []
-    private var completions: [@MainActor () -> Void] = []
+    private var completions: [@MainActor @Sendable () -> Void] = []
     private var visible = Set<ObjectIdentifier>()
+    private var ended = Set<ObjectIdentifier>()
     private(set) var dismissals = 0
 
     func presenter() -> LocalPreviewPresenter {
@@ -23,14 +24,18 @@
             self.completions.append(completion)
           },
           visible: { self.visible.contains(ObjectIdentifier($0)) },
-          dismiss: {
+          dismiss: { controller, completion in
             self.dismissals += 1
-            self.visible.remove(ObjectIdentifier($0))
+            self.visible.remove(ObjectIdentifier(controller))
+            self.ended.insert(ObjectIdentifier(controller))
+            completion()
           }))
     }
 
     func appeared(_ index: Int = 0) {
-      visible.insert(ObjectIdentifier(controllers[index]))
+      if !ended.contains(ObjectIdentifier(controllers[index])) {
+        visible.insert(ObjectIdentifier(controllers[index]))
+      }
       completions[index]()
     }
     func completionWithoutAppearance(_ index: Int = 0) { completions[index]() }
@@ -38,6 +43,7 @@
       let controller = controllers[index]
       presenter.previewControllerWillDismiss(controller)
       visible.remove(ObjectIdentifier(controller))
+      ended.insert(ObjectIdentifier(controller))
       presenter.previewControllerDidDismiss(controller)
     }
   }
