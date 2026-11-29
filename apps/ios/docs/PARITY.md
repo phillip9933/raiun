@@ -8,7 +8,7 @@ The run failed its UI gates. System-picker open/cancel/reopen passed on all thre
 
 All 14 isolated accessibility probes passed on iOS 26.5; nine passed and five failed on each iOS 18.5 configuration. The actual Files and large-text Files cases passed on iOS 26.5. Full Settings, Search, sample library/sharing and public-link audits remain unresolved. No finding is waived. Current source improves error-label sizing, Close placement/contrast and decorative file-icon layout, and adds a separate maximum-text Files visibility case. All these changes need native verification.
 
-The next matrix adds an iPhone SE (3rd generation) with Xcode 27.2/iOS 27.2 and an unsigned device-archive inspection. Neither has run yet. The owner reported an iPhone SE on iOS 27, with generation unspecified. Ten synthetic archive-check regressions pass locally; they do not establish a native archive or installable build. Original native results and recordings remain attached to the run above, with hash-verified review copies in the project evidence directory. No live-server, screen-reader, signed-install or physical-device acceptance is claimed. Full parity remains pending.
+The next matrix adds an iPhone SE (3rd generation) with Xcode 27.2/iOS 27.2 and an unsigned device-archive inspection. Neither has run yet. Ten synthetic archive-check regressions pass locally; they do not establish a native archive or installable build. Original native results and recordings remain attached to the run above, with hash-verified review copies in the project evidence directory. No live-server, screen-reader, signed-install or physical-device acceptance is claimed. Full parity remains pending.
 
 | Android feature | Android evidence | iOS implementation and tests |
 | --- | --- | --- |
