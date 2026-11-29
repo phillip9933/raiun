@@ -4,6 +4,37 @@ import XCTest
 /// These journeys do not establish live-server sharing or clipboard delivery.
 final class PublicLinksJourneyTests: XCTestCase {
   @MainActor
+  func testPublicLinkFixtureCannotAuthorizeInternalRecipientSearchOrCreate() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    let entry = app.buttons["sharing.internal-create"]
+    reveal(entry, in: app)
+    entry.tap()
+    let query = app.textFields["internal-share-create.query"]
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["internal-share-create.submit"].isEnabled)
+    reveal(query, in: app)
+    query.tap()
+    query.typeText("Alex\n")
+    waitAbsent(app.keyboards.firstMatch)
+    let notice = app.staticTexts["internal-share-create.notice"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertTrue(notice.label.contains("Sharing needs a connected server"))
+    XCTAssertFalse(app.buttons["internal-share-create.submit"].isEnabled)
+    XCTAssertFalse(app.buttons["internal-share-create.recipient"].exists)
+    capture(app, stage: "internal-recipient-search-sample-refusal")
+    audit(app, stage: "internal-recipient-search-sample-refusal")
+    app.buttons["internal-share-create.cancel"].tap()
+    waitAbsent(app.buttons["internal-share-create.cancel"])
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    try closeSharingAndCheckFiles(app, original: original, stage: "internal-refusal-transfers-empty")
+  }
+
+  @MainActor
   func testDarkSharingAccessibilityPreservesFilesAndTransfers() throws {
     continueAfterFailure = false
     let app = launchFixture(theme: "dark")

@@ -173,6 +173,7 @@ final class InternalSharesClientTests: XCTestCase {
     let empty = InternalShareRecordingTransport([])
     for row in rows {
       let captured = try internalFixture.captured(row)
+      XCTAssertFalse(InternalSharesClient.canRevoke(captured, for: fixture.item()))
       do {
         _ = try await client(empty, empty).revoke(
           captured, for: fixture.item(), in: fixture.space,
@@ -189,6 +190,10 @@ final class InternalSharesClientTests: XCTestCase {
       let item = fixture.item(folder: kind == 1)
       let row = internalFixture.share(item: item, kind: kind, permissions: kind == 1 ? 31 : 19)
       let captured = try internalFixture.captured(row, item: item)
+      XCTAssertTrue(InternalSharesClient.canRevoke(captured, for: item))
+      XCTAssertFalse(
+        InternalSharesClient.canRevoke(
+          captured, for: fixture.item(folder: kind == 1, encrypted: true)))
       let metadata = InternalShareRecordingTransport(internalFixture.inspection(item, rows: [row]))
       let actions = InternalShareRecordingTransport([.response(fixture.ocs([]))])
       let result = try await client(metadata, actions).revoke(
