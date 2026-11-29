@@ -77,11 +77,9 @@ final class SearchJourneyTests: XCTestCase {
     query.typeText("No fixture matches\n")
     waitForSearchSubmission(app, query: query, expected: "No fixture matches")
     XCTAssertTrue(app.staticTexts["No matching ordinary files."].waitForExistence(timeout: 10))
-    if app.frame.width < 600 {
-      // This exact query visibly truncated on the 402-point phone at AX5.
-      XCTAssertGreaterThan(
-        query.frame.height, 90, "The narrow query should wrap rather than truncate.")
-    }
+    // The single-line query scrolls horizontally. Its body font must retain
+    // intrinsic height at AX5 instead of being capped at the default 48 points.
+    XCTAssertGreaterThan(query.frame.height, 48, "The query must grow with Dynamic Type.")
     XCTAssertTrue(app.buttons["search.account.close"].isHittable)
     capture(app, stage: "settled-maximum-empty-before-audit")
 
@@ -133,6 +131,7 @@ final class SearchJourneyTests: XCTestCase {
         XCUIElement.ElementType.textView.rawValue))
     XCTAssertTrue(controls.firstMatch.waitForExistence(timeout: 5))
     XCTAssertEqual(controls.count, 1, "Search must expose one editable query control.")
+    XCTAssertEqual(controls.element.elementType, .textField, "Search must use a single-line field.")
     return controls.element
   }
 

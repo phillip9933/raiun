@@ -29,13 +29,13 @@ struct SearchView: View {
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(RaiunTheme.mutedText)
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+          // A query is one line; a vertical TextField inserts a newline on Return.
           TextField(
             "Search this account", text: $pattern,
-            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText),
-            axis: .vertical
+            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
-          .lineLimit(1...3)
+          .fixedSize(horizontal: false, vertical: true)
           .textFieldStyle(.plain)
           .padding(12)
           .frame(minHeight: 48)
