@@ -13,40 +13,40 @@ extension AppStore {
     guard searchContextIsCurrent(context) else { return }
     _ = await favorites.run(
       context: context, phase: savedFirst ? .loading : .refreshing,
-      current: { self.searchContextIsCurrent(context) }
-    ) { ticket in
-      try self.requireFavorites(context, ticket: ticket)
-      let services = try self.favoritesServices(context: context)
-      let account = self.favoriteAccount(context)
-      if savedFirst {
-        do {
-          let saved = try await services.disk.read(account: account)
-          try self.requireFavorites(context, ticket: ticket)
-          if let saved { self.favorites.publish(saved, provenance: .saved) }
-        } catch is CancellationError { throw CancellationError() } catch {
-          try self.requireFavorites(context, ticket: ticket)
-          // A failed cache read must not prevent an authenticated refresh.
+      current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        try self.requireFavorites(context, ticket: ticket)
+        let services = try self.favoritesServices(context: context)
+        let account = self.favoriteAccount(context)
+        if savedFirst {
+          do {
+            let saved = try await services.disk.read(account: account)
+            try self.requireFavorites(context, ticket: ticket)
+            if let saved { self.favorites.publish(saved, provenance: .saved) }
+          } catch is CancellationError { throw CancellationError() } catch {
+            try self.requireFavorites(context, ticket: ticket)
+            // A failed cache read must not prevent an authenticated refresh.
+          }
         }
-      }
-      try await self.refreshFavorites(context: context, ticket: ticket, services: services)
-      return true
-    }
+        try await self.refreshFavorites(context: context, ticket: ticket, services: services)
+        return true
+      })
   }
 
   func showFavorite(_ locator: FavoriteLocator, context: AccountSearchContext) async -> Bool {
     guard searchContextIsCurrent(context), favorites.contains(locator) else { return false }
     return await favorites.run(
       context: context, phase: .locating,
-      current: { self.searchContextIsCurrent(context) }
-    ) { ticket in
-      let services = try self.favoritesServices(context: context)
-      let authorization = try await services.authorization()
-      try self.requireFavorites(context, ticket: ticket)
-      let location = try await services.resolve(locator, authorization)
-      try self.requireFavorites(context, ticket: ticket)
-      try self.installSearchLocation(location, context: context, preservingFavoritesWork: true)
-      return true
-    }
+      current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        let services = try self.favoritesServices(context: context)
+        let authorization = try await services.authorization()
+        try self.requireFavorites(context, ticket: ticket)
+        let location = try await services.resolve(locator, authorization)
+        try self.requireFavorites(context, ticket: ticket)
+        try self.installSearchLocation(location, context: context, preservingFavoritesWork: true)
+        return true
+      })
   }
 
   func removeFavorite(_ locator: FavoriteLocator, context: AccountSearchContext) async {
@@ -55,25 +55,25 @@ extension AppStore {
     else { return }
     _ = await favorites.run(
       context: context, phase: .changing,
-      current: { self.searchContextIsCurrent(context) }
-    ) { ticket in
-      let services = try self.favoritesServices(context: context)
-      let authorization = try await services.authorization()
-      try self.requireFavorites(context, ticket: ticket)
-      let location = try await services.resolve(locator, authorization)
-      try self.requireFavorites(context, ticket: ticket)
-      guard location.accountID.utf8.elementsEqual(context.account.id.utf8) else {
-        throw CloudError.invalidResponse
-      }
-      guard !location.item.isFolder else { throw FavoritesError.unsupportedItem }
-      guard !location.item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
-      self.favorites.markSaved()
-      try await services.action(false, location.item, location.space, authorization)
-      try self.requireFavorites(context, ticket: ticket)
-      try await self.refreshAfterFavoriteChange(
-        context: context, ticket: ticket, services: services)
-      return true
-    }
+      current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        let services = try self.favoritesServices(context: context)
+        let authorization = try await services.authorization()
+        try self.requireFavorites(context, ticket: ticket)
+        let location = try await services.resolve(locator, authorization)
+        try self.requireFavorites(context, ticket: ticket)
+        guard location.accountID.utf8.elementsEqual(context.account.id.utf8) else {
+          throw CloudError.invalidResponse
+        }
+        guard !location.item.isFolder else { throw FavoritesError.unsupportedItem }
+        guard !location.item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
+        self.favorites.markSaved()
+        try await services.action(false, location.item, location.space, authorization)
+        try self.requireFavorites(context, ticket: ticket)
+        try await self.refreshAfterFavoriteChange(
+          context: context, ticket: ticket, services: services)
+        return true
+      })
   }
 
   func setFavorite(_ desired: Bool, item: CloudItem, context: AccountSearchContext) async {
@@ -82,21 +82,21 @@ extension AppStore {
     else { return }
     let succeeded = await favorites.run(
       context: context, phase: .changing,
-      current: { self.searchContextIsCurrent(context) }
-    ) { ticket in
-      let services = try self.favoritesServices(context: context)
-      let authorization = try await services.authorization()
-      try self.requireFavorites(context, ticket: ticket)
-      guard self.selectedSpace == space, self.items.contains(item) else {
-        throw AccountFavoritesError.unavailable
-      }
-      self.favorites.markSaved()
-      try await services.action(desired, item, space, authorization)
-      try self.requireFavorites(context, ticket: ticket)
-      try await self.refreshAfterFavoriteChange(
-        context: context, ticket: ticket, services: services)
-      return true
-    }
+      current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        let services = try self.favoritesServices(context: context)
+        let authorization = try await services.authorization()
+        try self.requireFavorites(context, ticket: ticket)
+        guard self.selectedSpace == space, self.items.contains(item) else {
+          throw AccountFavoritesError.unavailable
+        }
+        self.favorites.markSaved()
+        try await services.action(desired, item, space, authorization)
+        try self.requireFavorites(context, ticket: ticket)
+        try await self.refreshAfterFavoriteChange(
+          context: context, ticket: ticket, services: services)
+        return true
+      })
     if searchContextIsCurrent(context) {
       if let failure = favorites.failure {
         message = failure
