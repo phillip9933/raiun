@@ -123,6 +123,7 @@ private struct FavoritesContent: View {
             .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(.bordered)
+        .tint(.primary)
         .accessibilityIdentifier("favorites.close")
         .padding()
         .background(.bar)

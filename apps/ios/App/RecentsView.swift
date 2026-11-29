@@ -104,6 +104,7 @@ private struct RecentsContent: View {
             .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(.bordered)
+        .tint(.primary)
         .accessibilityIdentifier("recents.close")
         .padding()
         .background(.bar)

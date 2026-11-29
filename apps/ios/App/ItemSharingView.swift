@@ -99,6 +99,7 @@ struct ItemSharingView: View {
             .frame(maxWidth: .infinity, minHeight: 48)
         }
         .buttonStyle(.bordered)
+        .tint(.primary)
         .accessibilityIdentifier("sharing.close")
         .padding()
         .background(.bar)
