@@ -19,11 +19,17 @@
     required init?(coder: NSCoder) { return nil }
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
-      if !announced { announced = true; appeared.fulfill() }
+      if !announced {
+        announced = true
+        appeared.fulfill()
+      }
     }
     override func viewDidLayoutSubviews() {
       super.viewDidLayoutSubviews()
-      if let layout, view.window != nil { self.layout = nil; layout.fulfill() }
+      if let layout, view.window != nil {
+        self.layout = nil
+        layout.fulfill()
+      }
     }
     func awaitLayout(_ expectation: XCTestExpectation) {
       layout = expectation
@@ -38,22 +44,28 @@
   final class LibraryRenderingTests: XCTestCase {
     func testFavoritesPositiveNativeRendersInLightAndDark() async throws {
       for (name, style) in themes {
-        let h = try FavoritesHarness(test: self), data = h.data
+        let h = try FavoritesHarness(test: self)
+        let data = h.data
         h.install(snapshot: { try await data.snapshot() })
         let context = try h.context()
         let ready = expectation(description: "Favorites loaded for \(name)")
-        var started = false, announced = false
+        var started = false
+        var announced = false
         let observer = h.store.favorites.$phase.sink { phase in
           if phase != .idle { started = true }
           if started && phase == .idle && !announced && h.store.favorites.provenance == .checked
             && h.store.favorites.listing?.rows.map(\.locator.resourceID) == [data.item.id]
             && h.store.favorites.failure == nil
-          { announced = true; ready.fulfill() }
+          {
+            announced = true
+            ready.fulfill()
+          }
         }
         defer { observer.cancel() }
         let view = FavoritesView(context: context, onLocated: {}).environmentObject(h.store)
           .tint(RaiunTheme.accent)
-        try await capture(AnyView(view), name: "positive-native-favorites-\(name)", style: style, ready: ready)
+        try await capture(
+          AnyView(view), name: "positive-native-favorites-\(name)", style: style, ready: ready)
         XCTAssertEqual(h.store.favorites.listing?.rows.count, 1)
         XCTAssertNil(h.store.favorites.failure)
       }
@@ -68,18 +80,23 @@
         h.driver.dismissed(h.presenter)
         let context = try XCTUnwrap(h.store.recentContext())
         let ready = expectation(description: "Recents loaded for \(name)")
-        var started = false, announced = false
+        var started = false
+        var announced = false
         let observer = h.store.recents.$busy.sink { busy in
           if busy { started = true }
           if started && !busy && !announced && h.store.recents.loaded
             && h.store.recents.entries.map(\.resourceID) == [h.data.item.id]
             && h.store.recents.failure == nil
-          { announced = true; ready.fulfill() }
+          {
+            announced = true
+            ready.fulfill()
+          }
         }
         defer { observer.cancel() }
         let view = RecentsView(context: context, onLocated: {}).environmentObject(h.store)
           .tint(RaiunTheme.accent)
-        try await capture(AnyView(view), name: "positive-native-recents-\(name)", style: style, ready: ready)
+        try await capture(
+          AnyView(view), name: "positive-native-recents-\(name)", style: style, ready: ready)
         XCTAssertTrue(h.store.recents.loaded)
         XCTAssertEqual(h.store.recents.entries.count, 1)
         XCTAssertNil(h.store.recents.failure)
@@ -88,8 +105,11 @@
 
     private var themes: [(String, UIUserInterfaceStyle)] { [("light", .light), ("dark", .dark)] }
 
-    private func capture(_ root: AnyView, name: String, style: UIUserInterfaceStyle, ready: XCTestExpectation) async throws {
-      let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    private func capture(
+      _ root: AnyView, name: String, style: UIUserInterfaceStyle, ready: XCTestExpectation
+    ) async throws {
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
       let appeared = expectation(description: "\(name) viewDidAppear")
       let host = LibraryRenderingHost(root: root, appeared: appeared)
@@ -100,7 +120,11 @@
       host.view.backgroundColor = .systemBackground
       window.rootViewController = host
       window.makeKeyAndVisible()
-      defer { window.isHidden = true; window.rootViewController = nil; previousKey?.makeKey() }
+      defer {
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKey?.makeKey()
+      }
       let mounted = await XCTWaiter().fulfillment(of: [appeared, ready], timeout: 5)
       XCTAssertEqual(mounted, .completed)
       let layout = expectation(description: "\(name) populated layout")
@@ -126,7 +150,10 @@
       attachment.name = name
       attachment.lifetime = .keepAlways
       add(attachment)
-      let scope = XCTAttachment(string: "Synthetic positive native UIKit/SwiftUI render with isolated test data. Not an .all accessibility audit, VoiceOver test or live-server acceptance.")
+      let scope = XCTAttachment(
+        string:
+          "Synthetic positive native UIKit/SwiftUI render with isolated test data. Not an .all accessibility audit, VoiceOver test or live-server acceptance."
+      )
       scope.name = "\(name)-scope"
       scope.lifetime = .keepAlways
       add(scope)
@@ -137,7 +164,8 @@
       // The sampled pointer is borrowed from this CFData copy, not the image.
       return withExtendedLifetime(data) {
         guard let bytes = CFDataGetBytePtr(data) else { return false }
-        let strideBytes = max(image.bitsPerPixel / 8, 1), count = CFDataGetLength(data)
+        let strideBytes = max(image.bitsPerPixel / 8, 1)
+        let count = CFDataGetLength(data)
         guard count >= strideBytes else { return false }
         let first = Array(UnsafeBufferPointer(start: bytes, count: strideBytes))
         for y in stride(from: 0, to: image.height, by: max(image.height / 32, 1)) {

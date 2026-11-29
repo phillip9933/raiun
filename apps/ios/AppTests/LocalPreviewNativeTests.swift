@@ -14,14 +14,20 @@
 
     init(presenter: LocalPreviewPresenter, appeared: XCTestExpectation) {
       self.appeared = appeared
-      super.init(rootView: AnyView(
-        Text("Synthetic local preview")
-          .background(LocalPreviewAnchor(presenter: presenter).frame(width: 0, height: 0).allowsHitTesting(false))))
+      super.init(
+        rootView: AnyView(
+          Text("Synthetic local preview")
+            .background(
+              LocalPreviewAnchor(presenter: presenter).frame(width: 0, height: 0).allowsHitTesting(
+                false))))
     }
     required init?(coder: NSCoder) { return nil }
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
-      if !announced { announced = true; appeared.fulfill() }
+      if !announced {
+        announced = true
+        appeared.fulfill()
+      }
     }
   }
 
@@ -29,9 +35,10 @@
   final class LocalPreviewNativeTests: XCTestCase {
     func testRealZeroSizeSwiftUIAnchorPresentsQuickLookAndRecordsPresentation() async throws {
       let h = try LocalPreviewHarness(test: self)
-      let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
-      let presenter = LocalPreviewPresenter() // Actual UIKit and QL.canPreview; no test driver.
+      let presenter = LocalPreviewPresenter()  // Actual UIKit and QL.canPreview; no test driver.
       let mounted = expectation(description: "SwiftUI anchor mounted")
       let host = PreviewWindowController(presenter: presenter, appeared: mounted)
       let window = UIWindow(windowScene: scene)
@@ -48,8 +55,11 @@
       let presented = expectation(description: "Quick Look presented after viewDidAppear")
       var receiptCount = 0
       let admission = h.store.recents.admissionTicket
-      try presenter.present(record: h.record, account: h.data.account, admission: admission,
-        current: { h.store.selectedAccount == h.data.account && h.store.recents.admissionTicket == admission },
+      try presenter.present(
+        record: h.record, account: h.data.account, admission: admission,
+        current: {
+          h.store.selectedAccount == h.data.account && h.store.recents.admissionTicket == admission
+        },
         fileURL: { try h.catalog.fileURL(for: h.record) },
         onPresented: { receipt in
           receiptCount += 1

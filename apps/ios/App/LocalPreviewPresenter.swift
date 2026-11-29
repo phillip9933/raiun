@@ -6,7 +6,9 @@ import UIKit
 /// Records only that UIKit presented Quick Look, never that its renderer succeeded.
 /// UIKit invokes present's completion after the presented controller.viewDidAppear.
 @MainActor
-final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate,
+  UIAdaptivePresentationControllerDelegate
+{
   @MainActor private final class Session {
     let request: LocalPreviewRequest
     let controller = QLPreviewController()
@@ -17,15 +19,18 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
     let onPresented: @MainActor (LocalPreviewReceipt) -> Void
     var notified = false
 
-    init(request: LocalPreviewRequest, admission: UUID, current: @escaping @MainActor () -> Bool,
+    init(
+      request: LocalPreviewRequest, admission: UUID, current: @escaping @MainActor () -> Bool,
       fileURL: @escaping @MainActor () throws -> URL,
-      onPresented: @escaping @MainActor (LocalPreviewReceipt) -> Void) {
+      onPresented: @escaping @MainActor (LocalPreviewReceipt) -> Void
+    ) {
       self.request = request
       self.current = current
       self.fileURL = fileURL
       self.admission = admission
       self.onPresented = onPresented
-      dataSource = LocalPreviewDataSource(item: LocalPreviewItem(url: request.url, title: request.record.item.name))
+      dataSource = LocalPreviewDataSource(
+        item: LocalPreviewItem(url: request.url, title: request.record.item.name))
       controller.dataSource = dataSource
     }
   }
@@ -36,7 +41,10 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
   #if DEBUG
     // DEV-LIMIT(IOS-011): No lifecycle override initializer or storage in Release.
     private let testDriver: LocalPreviewTestDriver?
-    init(testDriver: LocalPreviewTestDriver) { self.testDriver = testDriver; super.init() }
+    init(testDriver: LocalPreviewTestDriver) {
+      self.testDriver = testDriver
+      super.init()
+    }
   #endif
 
   override init() {
@@ -47,7 +55,10 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
   }
 
   func attach(_ host: UIViewController) {
-    if self.host !== host { invalidate(); self.host = host }
+    if self.host !== host {
+      invalidate()
+      self.host = host
+    }
   }
 
   func detach(_ host: UIViewController) {
@@ -57,17 +68,21 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
   }
 
   func present(
-    record: OfflineRecord, account: SavedAccount, admission: UUID, current: @escaping @MainActor () -> Bool,
+    record: OfflineRecord, account: SavedAccount, admission: UUID,
+    current: @escaping @MainActor () -> Bool,
     fileURL: @escaping @MainActor () throws -> URL,
     onPresented: @escaping @MainActor (LocalPreviewReceipt) -> Void
   ) throws {
     invalidate()
     guard current(), protectedDataAvailable else { throw LocalPreviewError.unavailable }
     try RecentFilesStore.validatePresentationMetadata(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName), record: record)
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName), record: record)
     let request = LocalPreviewRequest(account: account, record: record, url: try fileURL())
     try request.admit()
-    let session = Session(request: request, admission: admission, current: current, fileURL: fileURL, onPresented: onPresented)
+    let session = Session(
+      request: request, admission: admission, current: current, fileURL: fileURL,
+      onPresented: onPresented)
     guard supports(session.dataSource.item) else { throw LocalPreviewError.unsupported }
     guard current(), ready else { throw LocalPreviewError.unavailable }
     active = session
@@ -77,7 +92,10 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
       self.completed(request.id, controller: controller)
     }
     #if DEBUG
-      if let testDriver { testDriver.present(session.controller, completion); return }
+      if let testDriver {
+        testDriver.present(session.controller, completion)
+        return
+      }
     #endif
     host?.present(session.controller, animated: true, completion: completion)
     session.controller.presentationController?.delegate = self
@@ -93,14 +111,20 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
   }
 
   private func completed(_ ticket: UUID, controller: QLPreviewController) {
-    guard let session = active, session.request.id == ticket, session.controller === controller else {
+    guard let session = active, session.request.id == ticket, session.controller === controller
+    else {
       dismiss(controller, ticket: ticket)
       return
     }
-    do { try validate(ticket) } catch { invalidate(); return }
+    do { try validate(ticket) } catch {
+      invalidate()
+      return
+    }
     guard !session.notified else { return }
     session.notified = true
-    session.onPresented(LocalPreviewReceipt(request: session.request, presentedAt: Date(), admission: session.admission))
+    session.onPresented(
+      LocalPreviewReceipt(
+        request: session.request, presentedAt: Date(), admission: session.admission))
   }
 
   /// Revoke future completion callbacks before asking UIKit to dismiss.
@@ -119,10 +143,14 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
   }
   func previewControllerDidDismiss(_ controller: QLPreviewController) { dismissed(controller) }
   func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
-    if active?.controller === presentationController.presentedViewController { invalidate(dismiss: false) }
+    if active?.controller === presentationController.presentedViewController {
+      invalidate(dismiss: false)
+    }
   }
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    if let controller = presentationController.presentedViewController as? QLPreviewController { dismissed(controller) }
+    if let controller = presentationController.presentedViewController as? QLPreviewController {
+      dismissed(controller)
+    }
   }
 
   private func dismissed(_ controller: QLPreviewController) {
@@ -140,7 +168,8 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
     #if DEBUG
       if testDriver != nil { return true }
     #endif
-    return host?.viewIfLoaded?.window != nil && host?.presentedViewController == nil && host?.isBeingDismissed == false
+    return host?.viewIfLoaded?.window != nil && host?.presentedViewController == nil
+      && host?.isBeingDismissed == false
   }
   private func supports(_ item: LocalPreviewItem) -> Bool {
     #if DEBUG
@@ -152,13 +181,21 @@ final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate, UIAdap
     #if DEBUG
       if let testDriver { return testDriver.visible(controller) }
     #endif
-    return controller.presentingViewController != nil && controller.viewIfLoaded?.window != nil && !controller.isBeingDismissed
+    return controller.presentingViewController != nil && controller.viewIfLoaded?.window != nil
+      && !controller.isBeingDismissed
   }
   private func dismiss(_ controller: QLPreviewController, ticket: UUID) {
     #if DEBUG
-      if let testDriver { testDriver.dismiss(controller); retiring[ticket] = nil; return }
+      if let testDriver {
+        testDriver.dismiss(controller)
+        retiring[ticket] = nil
+        return
+      }
     #endif
-    guard controller.presentingViewController != nil else { retiring[ticket] = nil; return }
+    guard controller.presentingViewController != nil else {
+      retiring[ticket] = nil
+      return
+    }
     controller.dismiss(animated: false) { [weak self] in self?.retiring[ticket] = nil }
   }
 }

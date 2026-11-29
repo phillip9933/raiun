@@ -54,7 +54,8 @@ final class RaiunUITests: XCTestCase {
       NSPredicate(
         format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
         "search.account.query", XCUIElement.ElementType.textField.rawValue,
-        XCUIElement.ElementType.textView.rawValue)).firstMatch
+        XCUIElement.ElementType.textView.rawValue)
+    ).firstMatch
     XCTAssertTrue(query.waitForExistence(timeout: 5))
     query.tap()
     query.typeText("Project plan\n")

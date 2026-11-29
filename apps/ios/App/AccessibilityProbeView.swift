@@ -37,14 +37,16 @@
     init(mode: Mode) {
       self.mode = mode
       _trace = State(initialValue: AccessibilityProbeTrace(mode: mode))
-      _settingsGeometry = State(initialValue: mode.isSettingsSection
-        ? SettingsProbeGeometryTrace(mode: mode.rawValue) : nil)
+      _settingsGeometry = State(
+        initialValue: mode.isSettingsSection
+          ? SettingsProbeGeometryTrace(mode: mode.rawValue) : nil)
     }
 
     var body: some View {
       reference
         .environment(\.settingsProbeGeometryEnabled, mode.isSettingsSection)
-        .onPreferenceChange(SettingsProbeFrames.self) { [settingsGeometry, dynamicTypeSize] frames in
+        .onPreferenceChange(SettingsProbeFrames.self) {
+          [settingsGeometry, dynamicTypeSize] frames in
           Task { @MainActor in settingsGeometry?.update(frames, dynamicTypeSize: dynamicTypeSize) }
         }
         .task {
@@ -65,7 +67,8 @@
           NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
         ) { _ in
           trace.record(reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
-          settingsGeometry?.record(reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
+          settingsGeometry?.record(
+            reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
         }
         .onReceive(
           NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)

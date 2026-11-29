@@ -48,14 +48,18 @@ struct ItemSharingView: View {
           } header: {
             Text("Reported shares")
           } footer: {
-            Text("These shares describe server records. Access can also depend on Space membership and other server rules.")
+            Text(
+              "These shares describe server records. Access can also depend on Space membership and other server rules."
+            )
           }
         }
       }
       .navigationTitle("Sharing")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button { dismiss() } label: {
+          Button {
+            dismiss()
+          } label: {
             Text("Close").font(.body).fixedSize()
           }.accessibilityIdentifier("sharing.close")
         }
@@ -71,7 +75,10 @@ struct ItemSharingView: View {
     requestID = ticket
     inspection = nil
     failure = nil
-    guard available else { loading = false; return }
+    guard available else {
+      loading = false
+      return
+    }
     loading = true
     defer { if requestID == ticket { loading = false } }
     do {
@@ -82,12 +89,19 @@ struct ItemSharingView: View {
     } catch is CancellationError {
     } catch {
       guard !Task.isCancelled, available, requestID == ticket else { return }
-      if let known = error as? AccountSharingError { failure = known.localizedDescription }
-      else if let known = error as? ItemSharingError { failure = known.localizedDescription }
-      else if let known = error as? CloudError { failure = known.localizedDescription }
-      else if let known = error as? OAuthSessionError { failure = known.localizedDescription }
-      else if error is SearchHydrationError { failure = "This item changed. Refresh its folder and try again." }
-      else { failure = "Sharing could not be checked. Check your connection and sign-in, then try again." }
+      if let known = error as? AccountSharingError {
+        failure = known.localizedDescription
+      } else if let known = error as? ItemSharingError {
+        failure = known.localizedDescription
+      } else if let known = error as? CloudError {
+        failure = known.localizedDescription
+      } else if let known = error as? OAuthSessionError {
+        failure = known.localizedDescription
+      } else if error is SearchHydrationError {
+        failure = "This item changed. Refresh its folder and try again."
+      } else {
+        failure = "Sharing could not be checked. Check your connection and sign-in, then try again."
+      }
     }
   }
 }
@@ -123,8 +137,11 @@ private struct ShareMetadataView: View {
   private var permissionDescription: String {
     switch row.permissions {
     case .recognizedBits(let bits):
-      let labels = [(1, "Can view"), (2, "Can edit"), (4, "Can add files"), (8, "Can delete"), (16, "Can share")]
-        .filter { bits & $0.0 != 0 }.map(\.1)
+      let labels = [
+        (1, "Can view"), (2, "Can edit"), (4, "Can add files"), (8, "Can delete"),
+        (16, "Can share"),
+      ]
+      .filter { bits & $0.0 != 0 }.map(\.1)
       return labels.isEmpty ? "No permissions reported." : labels.joined(separator: ", ")
     case .unsupportedBits: return "Permissions could not be interpreted."
     case .unspecified: return "Permissions not provided."

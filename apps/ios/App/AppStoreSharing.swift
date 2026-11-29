@@ -36,8 +36,9 @@ extension AppStore {
     guard sharingContextIsCurrent(context) else { throw AccountSharingError.unavailable }
     guard !isUITest else { throw AccountSharingError.sampleAccount }
     let account = context.session.account
-    let client = ItemSharingClient(account: CloudAccount(
-      id: account.id, server: account.server, displayName: account.displayName))
+    let client = ItemSharingClient(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let authorization = try await credential(account)
     try Task.checkCancellation()
     guard sharingContextIsCurrent(context) else { throw AccountSharingError.unavailable }

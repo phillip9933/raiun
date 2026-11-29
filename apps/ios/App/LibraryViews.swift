@@ -39,7 +39,10 @@ struct OfflineView: View {
       }
     }
     .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
-    .background(LocalPreviewAnchor(presenter: store.localPreview).frame(width: 0, height: 0).allowsHitTesting(false))
+    .background(
+      LocalPreviewAnchor(presenter: store.localPreview).frame(width: 0, height: 0).allowsHitTesting(
+        false)
+    )
     .onChange(of: store.selectedAccount) { _, _ in
       pendingRemoval = nil
     }

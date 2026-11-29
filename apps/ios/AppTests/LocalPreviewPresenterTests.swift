@@ -9,7 +9,9 @@
   final class LocalPreviewPresenterTests: XCTestCase {
     func testRealQuickLookAdmissionAcceptsValidatedLocalText() throws {
       let h = try LocalPreviewHarness(test: self)
-      XCTAssertTrue(QLPreviewController.canPreview(LocalPreviewItem(url: try h.catalog.fileURL(for: h.record), title: h.record.item.name)))
+      XCTAssertTrue(
+        QLPreviewController.canPreview(
+          LocalPreviewItem(url: try h.catalog.fileURL(for: h.record), title: h.record.item.name)))
       XCTAssertTrue(h.receipts.isEmpty)
     }
 
@@ -21,7 +23,7 @@
       h.driver.appeared()
       h.driver.appeared()
       XCTAssertEqual(h.receipts.count, 1)
-      XCTAssertTrue(h.store.recents.busy) // The receipt job is synchronously registered.
+      XCTAssertTrue(h.store.recents.busy)  // The receipt job is synchronously registered.
       try h.catalog.remove(h.record)
       h.driver.dismissed(h.presenter)
       try await h.load()
@@ -31,13 +33,17 @@
     }
 
     func testAcceptedReceiptSurvivesDismissalWhileAnOlderJobBlocksTheQueue() async throws {
-      let h = try LocalPreviewHarness(test: self), gate = FavoritesGate<Bool>()
+      let h = try LocalPreviewHarness(test: self)
+      let gate = FavoritesGate<Bool>()
       defer { Task { await gate.release(true) } }
-      let blocker = try XCTUnwrap(h.store.recents.enqueue(account: h.data.account, current: { true }, operation: { _ in
-        _ = await gate.value()
-        try Task.checkCancellation()
-        return true
-      }))
+      let blocker = try XCTUnwrap(
+        h.store.recents.enqueue(
+          account: h.data.account, current: { true },
+          operation: { _ in
+            _ = await gate.value()
+            try Task.checkCancellation()
+            return true
+          }))
       try await gate.entered()
       try h.begin()
       h.driver.appeared()
@@ -59,17 +65,23 @@
       XCTAssertThrowsError(try h.begin())
       XCTAssertTrue(h.driver.controllers.isEmpty)
       XCTAssertTrue(h.receipts.isEmpty)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: h.root.appendingPathComponent("Recents").path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: h.root.appendingPathComponent("Recents").path))
     }
 
     func testForeignAccountMetadataIsRejectedBeforeCatalogOrQuickLook() throws {
       let h = try LocalPreviewHarness(test: self)
-      let foreign = OfflineRecord(accountID: UUID().uuidString, item: h.data.item, spaceID: h.data.space.id)
+      let foreign = OfflineRecord(
+        accountID: UUID().uuidString, item: h.data.item, spaceID: h.data.space.id)
       XCTAssertThrowsError(try h.begin(record: foreign))
-      let remote = CloudItem(id: h.data.item.id, name: h.data.item.name,
+      let remote = CloudItem(
+        id: h.data.item.id, name: h.data.item.name,
         url: URL(string: "https://foreign.example.invalid/dav/spaces/personal/Plan.txt")!,
         isFolder: false, size: 12, modifiedAt: nil, etag: "\"v1\"")
-      XCTAssertThrowsError(try h.begin(record: OfflineRecord(accountID: h.data.accountID, item: remote, spaceID: h.data.space.id)))
+      XCTAssertThrowsError(
+        try h.begin(
+          record: OfflineRecord(accountID: h.data.accountID, item: remote, spaceID: h.data.space.id)
+        ))
       XCTAssertEqual(h.resolutions, 0)
       XCTAssertTrue(h.driver.controllers.isEmpty)
       XCTAssertTrue(h.receipts.isEmpty)
@@ -79,8 +91,7 @@
       for lostFile in [false, true] {
         let h = try LocalPreviewHarness(test: self)
         try h.begin()
-        if lostFile { try h.catalog.remove(h.record) }
-        else { h.driver.protected = false }
+        if lostFile { try h.catalog.remove(h.record) } else { h.driver.protected = false }
         h.driver.appeared()
         XCTAssertTrue(h.receipts.isEmpty)
         XCTAssertGreaterThan(h.driver.dismissals, 0)
@@ -119,11 +130,14 @@
     }
 
     func testNormalPresenterWithoutMountedAnchorCannotCreateReceipt() throws {
-      let h = try LocalPreviewHarness(test: self), presenter = LocalPreviewPresenter()
+      let h = try LocalPreviewHarness(test: self)
+      let presenter = LocalPreviewPresenter()
       var receipts = 0
-      XCTAssertThrowsError(try presenter.present(record: h.record, account: h.data.account,
-        admission: UUID(), current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
-        onPresented: { _ in receipts += 1 }))
+      XCTAssertThrowsError(
+        try presenter.present(
+          record: h.record, account: h.data.account,
+          admission: UUID(), current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
+          onPresented: { _ in receipts += 1 }))
       XCTAssertEqual(receipts, 0)
     }
 
@@ -164,13 +178,16 @@
 
     func testNormalSampleModeDeniesPreviewAndHistoryBeforeDisk() async throws {
       let h = try LocalPreviewHarness(test: self)
-      h.store.adoptUITest(account: h.data.account, space: h.data.space, items: [h.data.item], sampleMode: true)
+      h.store.adoptUITest(
+        account: h.data.account, space: h.data.space, items: [h.data.item], sampleMode: true)
       XCTAssertThrowsError(try h.store.presentLocalPreview(h.record))
       try await h.load()
       XCTAssertFalse(h.store.recents.loaded)
       XCTAssertTrue(h.store.recents.entries.isEmpty)
-      XCTAssertEqual(h.store.recents.failure, AccountRecentsError.sampleAccount.localizedDescription)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: h.root.appendingPathComponent("Recents").path))
+      XCTAssertEqual(
+        h.store.recents.failure, AccountRecentsError.sampleAccount.localizedDescription)
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: h.root.appendingPathComponent("Recents").path))
     }
   }
 #endif

@@ -250,7 +250,9 @@ struct BrowserView: View {
     Button("Sharing", systemImage: "person.2") {
       itemSharing = store.sharingContext(for: item)
     }
-    .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress || item.isEncryptedBoundary)
+    .disabled(
+      store.loading || store.recoveryRequired || store.recoveryInProgress
+        || item.isEncryptedBoundary)
     FavoritesFileActions(item: item, model: store.favorites)
     Button {
       detail = item

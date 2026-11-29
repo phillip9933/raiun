@@ -31,7 +31,8 @@ public struct ItemSharingClient: Sendable {
       !item.id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     else { throw CloudError.invalidEndpoint }
     guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
-    try EndpointPolicy(server: account.server).resource(item.url, in: space.davRoot, allowRoot: false)
+    try EndpointPolicy(server: account.server).resource(
+      item.url, in: space.davRoot, allowRoot: false)
     let capability = try await capabilities(credential: credential)
     try Task.checkCancellation()
     guard capability.sharingEnabled else { throw ItemSharingError.unsupported }
@@ -57,13 +58,15 @@ public struct ItemSharingClient: Sendable {
     -> URLRequest
   {
     let policy = try EndpointPolicy(server: account.server)
-    guard var parts = URLComponents(
-      url: account.server.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent(path), resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
     parts.queryItems = [URLQueryItem(name: "format", value: "json")] + query
     // OCS uses form-style query decoding; a literal plus in an opaque ID must
     // survive that decoding rather than become a space.
-    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
     var request = URLRequest(url: url)

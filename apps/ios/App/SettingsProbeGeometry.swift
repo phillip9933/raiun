@@ -90,13 +90,15 @@ extension View {
       let event = Event(
         sequence: events.count, reason: reason,
         swiftUIDynamicType: String(describing: dynamicTypeSize),
-        sceneContentSizeCategory: scene?.traitCollection.preferredContentSizeCategory.rawValue ?? "unavailable",
+        sceneContentSizeCategory: scene?.traitCollection.preferredContentSizeCategory.rawValue
+          ?? "unavailable",
         viewport: Self.coordinates(scene?.coordinateSpace.bounds ?? .zero),
         frames: frames.mapValues(Self.coordinates))
       events.append(event)
       do {
-        let data = try JSONEncoder().encode(Snapshot(
-          mode: mode, atEventLimit: events.count == 256, events: events))
+        let data = try JSONEncoder().encode(
+          Snapshot(
+            mode: mode, atEventLimit: events.count == 256, events: events))
         guard data.count <= 256 * 1_024,
           let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         else { return }

@@ -75,7 +75,9 @@ public struct RecentFilesStore: Sendable {
         try disk.discardPayloads(in: descriptor)
         return []
       }
-      return try load(account: account, descriptor: descriptor).map { locator($0, account: account) }
+      return try load(account: account, descriptor: descriptor).map {
+        locator($0, account: account)
+      }
     }
   }
 
@@ -91,7 +93,8 @@ public struct RecentFilesStore: Sendable {
       var entries = try load(account: account, descriptor: descriptor)
       entries.removeAll { sameResource($0, entry) }
       entries.insert(entry, at: 0)
-      try save(Array(entries.prefix(Self.maximumEntries)), account: account, in: descriptor, url: url)
+      try save(
+        Array(entries.prefix(Self.maximumEntries)), account: account, in: descriptor, url: url)
     }
   }
 
@@ -116,7 +119,8 @@ public struct RecentFilesStore: Sendable {
     let entry = Entry(
       spaceID: record.spaceID, resourceID: record.item.id, url: record.item.url,
       name: record.item.name, openedAt: presentedAt)
-    try Self.validate(Self.archive([entry], account: account), account: account, failure: .invalidRecord)
+    try Self.validate(
+      Self.archive([entry], account: account), account: account, failure: .invalidRecord)
     return entry
   }
 
@@ -129,11 +133,13 @@ public struct RecentFilesStore: Sendable {
     let entry = Entry(
       spaceID: locator.spaceID, resourceID: locator.resourceID, url: locator.url,
       name: locator.name, openedAt: locator.openedAt)
-    try Self.validate(Self.archive([entry], account: account), account: account, failure: .invalidRecord)
+    try Self.validate(
+      Self.archive([entry], account: account), account: account, failure: .invalidRecord)
     try disk.withAccount(account.id) { descriptor, url in
       guard try !disk.isRemoved(in: descriptor) else { throw RecentFilesStoreError.accountRemoved }
       let entries = try load(account: account, descriptor: descriptor)
-      try save(entries.filter { !sameResource($0, entry) }, account: account, in: descriptor, url: url)
+      try save(
+        entries.filter { !sameResource($0, entry) }, account: account, in: descriptor, url: url)
     }
   }
 
@@ -171,7 +177,9 @@ public struct RecentFilesStore: Sendable {
     return decoded.entries
   }
 
-  private func save(_ entries: [Entry], account: CloudAccount, in descriptor: Int32, url: URL) throws {
+  private func save(_ entries: [Entry], account: CloudAccount, in descriptor: Int32, url: URL)
+    throws
+  {
     let value = Self.archive(entries, account: account)
     try Self.validate(value, account: account, failure: .invalidRecord)
     let encoder = JSONEncoder()

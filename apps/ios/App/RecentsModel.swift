@@ -37,7 +37,8 @@ final class RecentsModel: ObservableObject {
 
   func isCurrent(_ ticket: UUID, account: SavedAccount) -> Bool {
     epoch == ticket && self.account == account
-      && self.account?.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8) == true
+      && self.account?.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+        == true
   }
 
   func publish(_ entries: [RecentFileLocator]) {
@@ -72,10 +73,14 @@ final class RecentsModel: ObservableObject {
     operation: @escaping @MainActor (UUID) async throws -> Bool
   ) async -> Bool {
     guard !Task.isCancelled, current() else { return false }
-    guard let task = enqueue(account: account, current: current, operation: operation) else { return false }
+    guard let task = enqueue(account: account, current: current, operation: operation) else {
+      return false
+    }
     return await withTaskCancellationHandler {
       await task.value
-    } onCancel: { task.cancel() }
+    } onCancel: {
+      task.cancel()
+    }
   }
 
   /// Accepted UIKit receipts register synchronously, before dismissal or an
@@ -86,24 +91,34 @@ final class RecentsModel: ObservableObject {
   ) -> Task<Bool, Never>? {
     guard drains == 0, current() else { return nil }
     if let existing = self.account,
-      existing != account || !existing.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
-    { invalidate() }
+      existing != account
+        || !existing.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    {
+      invalidate()
+    }
     self.account = account
-    let ticket = epoch, id = UUID(), previous = tail
+    let ticket = epoch
+    let id = UUID()
+    let previous = tail
     busy = true
     failure = nil
     let task = Task { @MainActor in
       defer {
         self.tasks.removeValue(forKey: id)
-        if self.tailID == id { self.tail = nil; self.tailID = nil }
+        if self.tailID == id {
+          self.tail = nil
+          self.tailID = nil
+        }
         self.busy = self.account != nil && !self.tasks.isEmpty
       }
       _ = await previous?.value
-      guard !Task.isCancelled, self.isCurrent(ticket, account: account), current() else { return false }
-      do { return try await operation(ticket) }
-      catch is CancellationError { return false }
-      catch {
-        guard !Task.isCancelled, self.isCurrent(ticket, account: account), current() else { return false }
+      guard !Task.isCancelled, self.isCurrent(ticket, account: account), current() else {
+        return false
+      }
+      do { return try await operation(ticket) } catch is CancellationError { return false } catch {
+        guard !Task.isCancelled, self.isCurrent(ticket, account: account), current() else {
+          return false
+        }
         self.loaded = false
         self.failure = Self.message(error)
         return false
@@ -119,7 +134,9 @@ final class RecentsModel: ObservableObject {
     if let error = error as? AccountRecentsError { return error.localizedDescription }
     if let error = error as? RecentFilesStoreError { return error.localizedDescription }
     if let error = error as? CloudError { return error.localizedDescription }
-    if error is SearchHydrationError { return "This file’s location changed. Browse to it from its Space." }
+    if error is SearchHydrationError {
+      return "This file’s location changed. Browse to it from its Space."
+    }
     if error is LocalStorageError { return "Unlock your device to open Recents." }
     if let error = error as? OAuthSessionError { return error.localizedDescription }
     return "Recents could not be opened or updated. Unlock your device and try again."

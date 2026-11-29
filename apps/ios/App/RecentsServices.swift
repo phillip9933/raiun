@@ -16,12 +16,14 @@ extension AppStore {
       if let services = recents.testServices { return services }
     #endif
     let disk: RecentsDisk
-    if let existing = recents.disk { disk = existing }
-    else {
+    if let existing = recents.disk {
+      disk = existing
+    } else {
       disk = try RecentsDisk(root: FileLibraryDisk.root())
       recents.disk = disk
     }
-    let cloud = CloudAccount(id: account.id, server: account.server, displayName: account.displayName)
+    let cloud = CloudAccount(
+      id: account.id, server: account.server, displayName: account.displayName)
     return RecentsServices(
       disk: disk, authorization: { try await self.credential(account) },
       resolve: { try await SearchHydrator(account: cloud).resolve($0, credential: $1) })

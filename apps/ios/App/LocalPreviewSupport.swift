@@ -9,7 +9,9 @@ struct LocalPreviewRequest: Identifiable, Sendable {
   let record: OfflineRecord
   let url: URL
 
-  var cloud: CloudAccount { CloudAccount(id: account.id, server: account.server, displayName: account.displayName) }
+  var cloud: CloudAccount {
+    CloudAccount(id: account.id, server: account.server, displayName: account.displayName)
+  }
 
   func admit() throws {
     try RecentFilesStore.validatePresentationMetadata(account: cloud, record: record)
@@ -39,14 +41,19 @@ enum LocalPreviewError: LocalizedError {
 final class LocalPreviewItem: NSObject, QLPreviewItem {
   let previewItemURL: URL?
   let previewItemTitle: String?
-  init(url: URL, title: String) { previewItemURL = url; previewItemTitle = title }
+  init(url: URL, title: String) {
+    previewItemURL = url
+    previewItemTitle = title
+  }
 }
 
 final class LocalPreviewDataSource: NSObject, QLPreviewControllerDataSource {
   let item: LocalPreviewItem
   init(item: LocalPreviewItem) { self.item = item }
   func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { item }
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
+    -> any QLPreviewItem
+  { item }
 }
 
 struct LocalPreviewAnchor: UIViewControllerRepresentable {
@@ -59,8 +66,12 @@ struct LocalPreviewAnchor: UIViewControllerRepresentable {
     presenter.attach(controller)
     return controller
   }
-  func updateUIViewController(_ controller: UIViewController, context: Context) { presenter.attach(controller) }
-  static func dismantleUIViewController(_ controller: UIViewController, coordinator: LocalPreviewPresenter) {
+  func updateUIViewController(_ controller: UIViewController, context: Context) {
+    presenter.attach(controller)
+  }
+  static func dismantleUIViewController(
+    _ controller: UIViewController, coordinator: LocalPreviewPresenter
+  ) {
     coordinator.detach(controller)
   }
 }

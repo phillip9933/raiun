@@ -53,7 +53,8 @@ final class RecentFilesStoreTests: XCTestCase {
     let spellings = ["caf\u{00e9}", "cafe\u{0301}"]
     for space in spellings {
       for id in spellings {
-        try store.record(account: account, record: record(id: id, space: space), presentedAt: presentedAt)
+        try store.record(
+          account: account, record: record(id: id, space: space), presentedAt: presentedAt)
       }
     }
     let restored = try RecentFilesStore(root: root).read(account: account)
@@ -71,12 +72,18 @@ final class RecentFilesStoreTests: XCTestCase {
     let original = try Data(contentsOf: index(root))
     for altered in [
       CloudAccount(id: accountID.lowercased(), server: server, displayName: "Alias"),
-      CloudAccount(id: accountID, server: URL(string: "https://CLOUD.example.test/base")!, displayName: "Alias"),
-      CloudAccount(id: accountID, server: URL(string: "https://cloud.example.test/other")!, displayName: "Other"),
+      CloudAccount(
+        id: accountID, server: URL(string: "https://CLOUD.example.test/base")!, displayName: "Alias"
+      ),
+      CloudAccount(
+        id: accountID, server: URL(string: "https://cloud.example.test/other")!,
+        displayName: "Other"),
     ] {
       XCTAssertThrowsError(try store.read(account: altered))
-      XCTAssertThrowsError(try store.record(account: altered, record: valid, presentedAt: presentedAt))
-      XCTAssertThrowsError(try store.forget(try XCTUnwrap(store.read(account: account).first), account: altered))
+      XCTAssertThrowsError(
+        try store.record(account: altered, record: valid, presentedAt: presentedAt))
+      XCTAssertThrowsError(
+        try store.forget(try XCTUnwrap(store.read(account: account).first), account: altered))
     }
     XCTAssertEqual(try Data(contentsOf: index(root)), original)
     let other = CloudAccount(
@@ -92,28 +99,41 @@ final class RecentFilesStoreTests: XCTestCase {
     for bad in [
       record(id: "folder", folder: true), record(id: "vault", encrypted: true),
       record(id: "negative", size: -1), record(id: "unknown", size: nil),
-      record(id: ""), record(id: "newline\n"), record(id: "long", name: String(repeating: "a", count: 4_097)),
+      record(id: ""), record(id: "newline\n"),
+      record(id: "long", name: String(repeating: "a", count: 4_097)),
       record(id: "bad-name", name: "../secret"), record(id: "bad-space", space: ""),
       record(id: String(repeating: "x", count: 4_097)),
       record(id: "long-space", space: String(repeating: "x", count: 4_097)),
-      record(id: "userinfo", absoluteURL: "https://user:private@cloud.example.test/base/dav/spaces/storage/file"),
+      record(
+        id: "userinfo",
+        absoluteURL: "https://user:private@cloud.example.test/base/dav/spaces/storage/file"),
       record(id: "http", absoluteURL: "http://cloud.example.test/base/dav/spaces/storage/file"),
-      record(id: "port", absoluteURL: "https://cloud.example.test:444/base/dav/spaces/storage/file"),
-      record(id: "traversal", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/%252e%252e/file"),
+      record(
+        id: "port", absoluteURL: "https://cloud.example.test:444/base/dav/spaces/storage/file"),
+      record(
+        id: "traversal",
+        absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/%252e%252e/file"),
       record(id: "foreign", absoluteURL: "https://other.example.test/base/dav/spaces/storage/file"),
-      record(id: "query", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/file?token=private"),
-      record(id: "alias", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/a%252fb"),
+      record(
+        id: "query",
+        absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/file?token=private"),
+      record(
+        id: "alias", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/a%252fb"),
       record(id: "vault-path", path: "nested.vault/file"),
       record(id: "root", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage"),
-      record(id: "directory", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/file/"),
+      record(
+        id: "directory", absoluteURL: "https://cloud.example.test/base/dav/spaces/storage/file/"),
       record(id: "wrong-base", absoluteURL: "https://cloud.example.test/dav/spaces/storage/file"),
     ] {
-      XCTAssertThrowsError(try RecentFilesStore.validatePresentationMetadata(account: account, record: bad))
-      XCTAssertThrowsError(try store.record(account: account, record: bad, presentedAt: presentedAt))
+      XCTAssertThrowsError(
+        try RecentFilesStore.validatePresentationMetadata(account: account, record: bad))
+      XCTAssertThrowsError(
+        try store.record(account: account, record: bad, presentedAt: presentedAt))
       XCTAssertEqual(try Data(contentsOf: index(root)), original)
     }
     for date in [Date(timeIntervalSince1970: -1), Date(timeIntervalSince1970: .infinity)] {
-      XCTAssertThrowsError(try store.record(account: account, record: record(id: "date"), presentedAt: date))
+      XCTAssertThrowsError(
+        try store.record(account: account, record: record(id: "date"), presentedAt: date))
     }
     XCTAssertEqual(try Data(contentsOf: index(root)), original)
   }
@@ -125,7 +145,8 @@ final class RecentFilesStoreTests: XCTestCase {
     let wrongPath = record(
       id: "wrong", absoluteURL: "https://cloud.example.test/cafe%CC%81/dav/spaces/storage/file")
     XCTAssertThrowsError(
-      try RecentFilesStore(root: root).record(account: owner, record: wrongPath, presentedAt: presentedAt))
+      try RecentFilesStore(root: root).record(
+        account: owner, record: wrongPath, presentedAt: presentedAt))
   }
 
   func testForgetPersistsOnlyHistoryAndCannotDeleteAnyOfflineFile() throws {
@@ -138,7 +159,8 @@ final class RecentFilesStoreTests: XCTestCase {
     let first = try XCTUnwrap(store.read(account: account).last)
     try store.forget(first, account: account)
     try store.forget(first, account: account)
-    XCTAssertEqual(try RecentFilesStore(root: root).read(account: account).map(\.resourceID), ["second"])
+    XCTAssertEqual(
+      try RecentFilesStore(root: root).read(account: account).map(\.resourceID), ["second"])
     XCTAssertEqual(try Data(contentsOf: source), Data("synthetic document".utf8))
   }
 
@@ -163,7 +185,8 @@ final class RecentFilesStoreTests: XCTestCase {
       try overwrite(corrupted, root: root)
       XCTAssertThrowsError(try store.read(account: account))
       let before = try Data(contentsOf: index(root))
-      XCTAssertThrowsError(try store.record(account: account, record: record(id: "new"), presentedAt: presentedAt))
+      XCTAssertThrowsError(
+        try store.record(account: account, record: record(id: "new"), presentedAt: presentedAt))
       XCTAssertEqual(try Data(contentsOf: index(root)), before)
     }
     try Data("{broken".utf8).write(to: index(root))
@@ -189,15 +212,25 @@ final class RecentFilesStoreTests: XCTestCase {
     let store = try RecentFilesStore(root: root)
     try store.record(account: account, record: record(id: "committed"), presentedAt: presentedAt)
     let pending = directory(root).appendingPathComponent("recents.json.pending")
-    XCTAssertTrue(FileManager.default.createFile(atPath: pending.path, contents: Data("interrupted".utf8), attributes: [.posixPermissions: 0o600]))
-    XCTAssertEqual(try RecentFilesStore(root: root).read(account: account).map(\.resourceID), ["committed"])
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: pending.path, contents: Data("interrupted".utf8),
+        attributes: [.posixPermissions: 0o600]))
+    XCTAssertEqual(
+      try RecentFilesStore(root: root).read(account: account).map(\.resourceID), ["committed"])
     XCTAssertFalse(FileManager.default.fileExists(atPath: pending.path))
     XCTAssertEqual(
-      (try FileManager.default.attributesOfItem(atPath: index(root).path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+      (try FileManager.default.attributesOfItem(atPath: index(root).path)[.posixPermissions]
+        as? NSNumber)?.intValue, 0o600)
     XCTAssertEqual(
-      (try FileManager.default.attributesOfItem(atPath: directory(root).path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
-    XCTAssertEqual(try directory(root).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-    XCTAssertEqual(try root.appendingPathComponent("Recents").resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+      (try FileManager.default.attributesOfItem(atPath: directory(root).path)[.posixPermissions]
+        as? NSNumber)?.intValue, 0o700)
+    XCTAssertEqual(
+      try directory(root).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup,
+      true)
+    XCTAssertEqual(
+      try root.appendingPathComponent("Recents").resourceValues(forKeys: [.isExcludedFromBackupKey])
+        .isExcludedFromBackup, true)
   }
 
   func testUnsafePayloadLeavesNeverFollowOrDeleteExternalFiles() throws {
@@ -206,7 +239,9 @@ final class RecentFilesStoreTests: XCTestCase {
     _ = try store.read(account: account)
     let external = root.appendingPathComponent("untouched")
     let bytes = Data("not a cache".utf8)
-    XCTAssertTrue(FileManager.default.createFile(atPath: external.path, contents: bytes, attributes: [.posixPermissions: 0o600]))
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: external.path, contents: bytes, attributes: [.posixPermissions: 0o600]))
     for kind in 0..<3 {
       if kind == 0 { XCTAssertEqual(Darwin.symlink(external.path, index(root).path), 0) }
       if kind == 1 { XCTAssertEqual(Darwin.link(external.path, index(root).path), 0) }
@@ -229,7 +264,8 @@ final class RecentFilesStoreTests: XCTestCase {
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: false)
     let pending = directory(root).appendingPathComponent("recents.json.pending")
     XCTAssertEqual(Darwin.symlink(outside.path, pending.path), 0)
-    XCTAssertThrowsError(try store.record(account: account, record: record(id: "new"), presentedAt: presentedAt))
+    XCTAssertThrowsError(
+      try store.record(account: account, record: record(id: "new"), presentedAt: presentedAt))
     XCTAssertEqual(try Data(contentsOf: index(root)), original)
     try FileManager.default.removeItem(at: pending)
     let moved = root.appendingPathComponent("saved-account")
@@ -251,7 +287,8 @@ final class RecentFilesStoreTests: XCTestCase {
     XCTAssertThrowsError(try aliasedStore.removeAccount(accountID: accountID))
     XCTAssertEqual(Darwin.symlink(outside.path, root.appendingPathComponent("Recents").path), 0)
     let store = try RecentFilesStore(root: root)
-    XCTAssertThrowsError(try store.record(account: account, record: record(id: "file"), presentedAt: presentedAt))
+    XCTAssertThrowsError(
+      try store.record(account: account, record: record(id: "file"), presentedAt: presentedAt))
     XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
@@ -265,14 +302,17 @@ final class RecentFilesStoreTests: XCTestCase {
     try RecentFilesStore(root: root).removeAccount(accountID: accountID)
     XCTAssertTrue(try store.read(account: account).isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: index(root).path))
-    XCTAssertThrowsError(try store.record(account: account, record: record(id: "late"), presentedAt: presentedAt)) {
+    XCTAssertThrowsError(
+      try store.record(account: account, record: record(id: "late"), presentedAt: presentedAt)
+    ) {
       XCTAssertEqual($0 as? RecentFilesStoreError, .accountRemoved)
     }
     XCTAssertThrowsError(try store.forget(old, account: account)) {
       XCTAssertEqual($0 as? RecentFilesStoreError, .accountRemoved)
     }
     let fresh = CloudAccount(id: UUID().uuidString, server: server, displayName: "Fresh sign-in")
-    let freshRecord = OfflineRecord(accountID: fresh.id, item: record(id: "new").item, spaceID: "drive")
+    let freshRecord = OfflineRecord(
+      accountID: fresh.id, item: record(id: "new").item, spaceID: "drive")
     try store.record(account: fresh, record: freshRecord, presentedAt: presentedAt)
     XCTAssertEqual(try store.read(account: fresh).count, 1)
   }
@@ -285,11 +325,16 @@ final class RecentFilesStoreTests: XCTestCase {
     XCTAssertThrowsError(try store.removeAccount(accountID: accountID))
     let marker = directory(root).appendingPathComponent("removed")
     XCTAssertEqual(try Data(contentsOf: marker).count, 0)
-    XCTAssertThrowsError(try store.record(account: account, record: record(id: "late"), presentedAt: presentedAt)) {
+    XCTAssertThrowsError(
+      try store.record(account: account, record: record(id: "late"), presentedAt: presentedAt)
+    ) {
       XCTAssertEqual($0 as? RecentFilesStoreError, .accountRemoved)
     }
     try FileManager.default.removeItem(at: index(root))
-    XCTAssertTrue(FileManager.default.createFile(atPath: index(root).path, contents: Data("corrupt".utf8), attributes: [.posixPermissions: 0o600]))
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: index(root).path, contents: Data("corrupt".utf8),
+        attributes: [.posixPermissions: 0o600]))
     try RecentFilesStore(root: root).removeAccount(accountID: accountID)
     XCTAssertTrue(try store.read(account: account).isEmpty)
     XCTAssertFalse(FileManager.default.fileExists(atPath: index(root).path))
@@ -298,15 +343,19 @@ final class RecentFilesStoreTests: XCTestCase {
   func testMetadataPreflightNeedsNoLocalFileAndRejectsMalformedAccountIdentity() throws {
     let owner = account
     let metadata = record(id: "no-local-file")
-    XCTAssertNoThrow(try RecentFilesStore.validatePresentationMetadata(account: owner, record: metadata))
-    let invalidOwner = CloudAccount(id: "not-an-account-UUID", server: server, displayName: "Invalid")
+    XCTAssertNoThrow(
+      try RecentFilesStore.validatePresentationMetadata(account: owner, record: metadata))
+    let invalidOwner = CloudAccount(
+      id: "not-an-account-UUID", server: server, displayName: "Invalid")
     let invalidAccountRecord = OfflineRecord(
       accountID: invalidOwner.id, item: metadata.item, spaceID: metadata.spaceID)
     XCTAssertThrowsError(
-      try RecentFilesStore.validatePresentationMetadata(account: invalidOwner, record: invalidAccountRecord))
+      try RecentFilesStore.validatePresentationMetadata(
+        account: invalidOwner, record: invalidAccountRecord))
     let mismatched = OfflineRecord(
       accountID: UUID().uuidString, item: metadata.item, spaceID: metadata.spaceID)
-    XCTAssertThrowsError(try RecentFilesStore.validatePresentationMetadata(account: owner, record: mismatched))
+    XCTAssertThrowsError(
+      try RecentFilesStore.validatePresentationMetadata(account: owner, record: mismatched))
   }
 
   func testAlreadyCancelledPresentationCannotReplacePriorHistory() async throws {
@@ -333,16 +382,20 @@ final class RecentFilesStoreTests: XCTestCase {
     id: String, space: String = "graph-drive", name: String = "document.txt", path: String? = nil,
     absoluteURL: String? = nil, folder: Bool = false, encrypted: Bool = false, size: Int64? = 10
   ) -> OfflineRecord {
-    let url = absoluteURL.flatMap(URL.init(string:))
+    let url =
+      absoluteURL.flatMap(URL.init(string:))
       ?? server.appendingPathComponent("dav/spaces/storage").appendingPathComponent(path ?? id)
     return OfflineRecord(
       accountID: accountID,
-      item: CloudItem(id: id, name: name, url: url, isFolder: folder, size: size, modifiedAt: nil,
+      item: CloudItem(
+        id: id, name: name, url: url, isFolder: folder, size: size, modifiedAt: nil,
         etag: nil, isEncryptedBoundary: encrypted), spaceID: space)
   }
 
   private func workspace() throws -> URL {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "recents-\(UUID().uuidString)", isDirectory: true
+    ).resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     addTeardownBlock { try FileManager.default.removeItem(at: root) }
     return root
@@ -352,7 +405,8 @@ final class RecentFilesStoreTests: XCTestCase {
   }
   private func index(_ root: URL) -> URL { directory(root).appendingPathComponent("recents.json") }
   private func object(_ root: URL) throws -> [String: Any] {
-    try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: index(root))) as? [String: Any])
+    try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: index(root))) as? [String: Any])
   }
   private func overwrite(_ value: [String: Any], root: URL) throws {
     try JSONSerialization.data(withJSONObject: value).write(to: index(root))

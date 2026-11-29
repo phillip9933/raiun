@@ -15,7 +15,9 @@ actor RecentsDisk {
     return result
   }
 
-  func record(account: CloudAccount, record: OfflineRecord, presentedAt: Date) throws -> [RecentFileLocator] {
+  func record(account: CloudAccount, record: OfflineRecord, presentedAt: Date) throws
+    -> [RecentFileLocator]
+  {
     try Task.checkCancellation()
     try store.record(account: account, record: record, presentedAt: presentedAt)
     try Task.checkCancellation()

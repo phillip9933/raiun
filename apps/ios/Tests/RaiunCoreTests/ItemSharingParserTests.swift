@@ -9,11 +9,15 @@ final class ItemSharingParserTests: XCTestCase {
   func testExactCapabilitiesAndLinkPolicyDoNotUseProductVersion() throws {
     let response = fixture.ocs([
       "version": ["string": "0.1.0"],
-      "capabilities": ["files_sharing": [
-        "api_enabled": true, "guest_links": ["enabled": true],
-        "public": ["enabled": true, "password": ["enforced": true],
-          "expire_date": ["enabled": true, "enforced": true, "days": 14]],
-      ]],
+      "capabilities": [
+        "files_sharing": [
+          "api_enabled": true, "guest_links": ["enabled": true],
+          "public": [
+            "enabled": true, "password": ["enforced": true],
+            "expire_date": ["enabled": true, "enforced": true, "days": 14],
+          ],
+        ]
+      ],
     ])
     let result = try ItemSharingParser.capabilities(response)
     XCTAssertTrue(result.sharingEnabled)
@@ -50,30 +54,40 @@ final class ItemSharingParserTests: XCTestCase {
 
   func testLegacyBooleanObjectFallbackAndExplicitFalsePrecedence() throws {
     for api in [true, ["enabled": true], ["api_enabled": true]] as [Any] {
-      XCTAssertTrue(try ItemSharingParser.capabilities(fixture.capability(["api": api])).sharingEnabled)
+      XCTAssertTrue(
+        try ItemSharingParser.capabilities(fixture.capability(["api": api])).sharingEnabled)
     }
-    let result = try ItemSharingParser.capabilities(fixture.capability([
-      "api_enabled": false, "api": ["enabled": true],
-      "public": ["enabled": true], "guest_links": ["enabled": true],
-    ]))
+    let result = try ItemSharingParser.capabilities(
+      fixture.capability([
+        "api_enabled": false, "api": ["enabled": true],
+        "public": ["enabled": true], "guest_links": ["enabled": true],
+      ]))
     XCTAssertFalse(result.sharingEnabled)
     XCTAssertFalse(result.publicLinksEnabled)
     XCTAssertFalse(result.guestInvitationsEnabled)
     for days in [-1, "14", true, 1.5, 2_147_483_648] as [Any] {
-      XCTAssertThrowsError(try ItemSharingParser.capabilities(fixture.capability([
-        "api_enabled": true, "public": ["expire_date": ["days": days]],
-      ])))
+      XCTAssertThrowsError(
+        try ItemSharingParser.capabilities(
+          fixture.capability([
+            "api_enabled": true, "public": ["expire_date": ["days": days]],
+          ])))
     }
-    XCTAssertNil(try ItemSharingParser.capabilities(fixture.capability([
-      "api_enabled": true, "public": ["expire_date": ["days": 0]],
-    ])).publicLinkExpirationDays)
+    XCTAssertNil(
+      try ItemSharingParser.capabilities(
+        fixture.capability([
+          "api_enabled": true, "public": ["expire_date": ["days": 0]],
+        ])
+      ).publicLinkExpirationDays)
   }
 
   func testMalformedGuestAdvertisementDisablesOnlyGuestSupport() throws {
-    for guest in [true, 1, "true", NSNull(), ["enabled": 1], ["enabled": "true"], ["enabled": NSNull()]] as [Any] {
-      let result = try ItemSharingParser.capabilities(fixture.capability([
-        "api_enabled": true, "public": ["enabled": true], "guest_links": guest,
-      ]))
+    for guest in [
+      true, 1, "true", NSNull(), ["enabled": 1], ["enabled": "true"], ["enabled": NSNull()],
+    ] as [Any] {
+      let result = try ItemSharingParser.capabilities(
+        fixture.capability([
+          "api_enabled": true, "public": ["enabled": true], "guest_links": guest,
+        ]))
       XCTAssertTrue(result.sharingEnabled)
       XCTAssertTrue(result.publicLinksEnabled)
       XCTAssertFalse(result.guestInvitationsEnabled)
@@ -120,7 +134,8 @@ final class ItemSharingParserTests: XCTestCase {
     numeric["id"] = 42
     numeric["share_type"] = "3"
     numeric["permissions"] = "5"
-    let parsed = try XCTUnwrap(ItemSharingParser.rows(fixture.ocs([numeric]), resourceID: "target").first)
+    let parsed = try XCTUnwrap(
+      ItemSharingParser.rows(fixture.ocs([numeric]), resourceID: "target").first)
     XCTAssertEqual(parsed.id, "42")
     XCTAssertEqual(parsed.kind, .publicLink)
     XCTAssertEqual(parsed.permissions, .recognizedBits(5))
@@ -151,7 +166,8 @@ final class ItemSharingParserTests: XCTestCase {
   func testHTTPAndOCSStatusAreRequiredAndErrorsContainNoResponseSecrets() throws {
     for status in [403, "404", 997] as [Any] {
       do {
-        _ = try ItemSharingParser.rows(fixture.ocs([], status: status, message: "private-response-secret"), resourceID: "target")
+        _ = try ItemSharingParser.rows(
+          fixture.ocs([], status: status, message: "private-response-secret"), resourceID: "target")
         XCTFail("An OCS error cannot become an empty permission list.")
       } catch {
         XCTAssertTrue(error is ItemSharingError)
@@ -160,13 +176,16 @@ final class ItemSharingParserTests: XCTestCase {
       }
     }
     for status in [true, NSNull(), "unknown", -1] as [Any] {
-      XCTAssertThrowsError(try ItemSharingParser.rows(fixture.ocs([], status: status), resourceID: "target")) {
+      XCTAssertThrowsError(
+        try ItemSharingParser.rows(fixture.ocs([], status: status), resourceID: "target")
+      ) {
         XCTAssertEqual($0 as? CloudError, .invalidResponse)
       }
     }
     let missing = HTTPResponse(status: 200, body: Data(#"{"ocs":{"data":[]}}"#.utf8))
     XCTAssertThrowsError(try ItemSharingParser.rows(missing, resourceID: "target"))
-    XCTAssertTrue(try ItemSharingParser.rows(fixture.ocs([], status: "200"), resourceID: "target").isEmpty)
+    XCTAssertTrue(
+      try ItemSharingParser.rows(fixture.ocs([], status: "200"), resourceID: "target").isEmpty)
     let invalid = HTTPResponse(status: 200, body: Data([0xFF, 0xFE]))
     XCTAssertThrowsError(try ItemSharingParser.rows(invalid, resourceID: "target"))
     let http = HTTPResponse(status: 302, body: Data("private-response-secret".utf8))
@@ -176,23 +195,45 @@ final class ItemSharingParserTests: XCTestCase {
   }
 
   func testExplicitContinuationAndMismatchedTotalsNeverBecomeCompleteLists() throws {
-    for meta in [["next": "private-next-token"], ["nextLink": "private-next-token"], ["totalitems": 1]] as [[String: Any]] {
-      XCTAssertThrowsError(try ItemSharingParser.rows(fixture.ocs([], extraMeta: meta), resourceID: "target"))
+    for meta in [
+      ["next": "private-next-token"], ["nextLink": "private-next-token"], ["totalitems": 1],
+    ] as [[String: Any]] {
+      XCTAssertThrowsError(
+        try ItemSharingParser.rows(fixture.ocs([], extraMeta: meta), resourceID: "target"))
     }
-    XCTAssertTrue(try ItemSharingParser.rows(fixture.ocs([], extraMeta: ["totalitems": 0]), resourceID: "target").isEmpty)
-    XCTAssertEqual(try ItemSharingParser.rows(fixture.ocs([fixture.share()], extraMeta: ["totalitems": "", "next": NSNull(), "nextLink": ""]), resourceID: "target").count, 1)
-    XCTAssertEqual(try ItemSharingParser.rows(fixture.ocs([fixture.share()], extraMeta: ["totalitems": "1"]), resourceID: "target").count, 1)
+    XCTAssertTrue(
+      try ItemSharingParser.rows(
+        fixture.ocs([], extraMeta: ["totalitems": 0]), resourceID: "target"
+      ).isEmpty)
+    XCTAssertEqual(
+      try ItemSharingParser.rows(
+        fixture.ocs(
+          [fixture.share()], extraMeta: ["totalitems": "", "next": NSNull(), "nextLink": ""]),
+        resourceID: "target"
+      ).count, 1)
+    XCTAssertEqual(
+      try ItemSharingParser.rows(
+        fixture.ocs([fixture.share()], extraMeta: ["totalitems": "1"]), resourceID: "target"
+      ).count, 1)
   }
 
   func testRowCountAndBodyBoundsAreIndependentOfTheTransport() throws {
-    let rows = (0..<ItemSharingParser.maximumRows).map { ["id": "share\($0)", "share_type": 0] as [String: Any] }
-    XCTAssertEqual(try ItemSharingParser.rows(fixture.ocs(rows), resourceID: "target").count, ItemSharingParser.maximumRows)
-    XCTAssertThrowsError(try ItemSharingParser.rows(fixture.ocs(rows + [["id": "overflow", "share_type": 0]]), resourceID: "target"))
-    let oversizedRows = HTTPResponse(status: 200, body: Data(repeating: 32, count: ItemSharingClient.maximumShareBytes + 1))
+    let rows = (0..<ItemSharingParser.maximumRows).map {
+      ["id": "share\($0)", "share_type": 0] as [String: Any]
+    }
+    XCTAssertEqual(
+      try ItemSharingParser.rows(fixture.ocs(rows), resourceID: "target").count,
+      ItemSharingParser.maximumRows)
+    XCTAssertThrowsError(
+      try ItemSharingParser.rows(
+        fixture.ocs(rows + [["id": "overflow", "share_type": 0]]), resourceID: "target"))
+    let oversizedRows = HTTPResponse(
+      status: 200, body: Data(repeating: 32, count: ItemSharingClient.maximumShareBytes + 1))
     XCTAssertThrowsError(try ItemSharingParser.rows(oversizedRows, resourceID: "target")) {
       XCTAssertEqual($0 as? CloudError, .responseTooLarge)
     }
-    let oversizedCapabilities = HTTPResponse(status: 200, body: Data(repeating: 32, count: ItemSharingClient.maximumCapabilityBytes + 1))
+    let oversizedCapabilities = HTTPResponse(
+      status: 200, body: Data(repeating: 32, count: ItemSharingClient.maximumCapabilityBytes + 1))
     XCTAssertThrowsError(try ItemSharingParser.capabilities(oversizedCapabilities)) {
       XCTAssertEqual($0 as? CloudError, .responseTooLarge)
     }

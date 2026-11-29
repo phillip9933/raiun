@@ -15,11 +15,18 @@
     private(set) var dismissals = 0
 
     func presenter() -> LocalPreviewPresenter {
-      LocalPreviewPresenter(testDriver: LocalPreviewTestDriver(
-        protectedDataAvailable: { self.protected }, canPreview: { _ in self.supported },
-        present: { controller, completion in self.controllers.append(controller); self.completions.append(completion) },
-        visible: { self.visible.contains(ObjectIdentifier($0)) },
-        dismiss: { self.dismissals += 1; self.visible.remove(ObjectIdentifier($0)) }))
+      LocalPreviewPresenter(
+        testDriver: LocalPreviewTestDriver(
+          protectedDataAvailable: { self.protected }, canPreview: { _ in self.supported },
+          present: { controller, completion in
+            self.controllers.append(controller)
+            self.completions.append(completion)
+          },
+          visible: { self.visible.contains(ObjectIdentifier($0)) },
+          dismiss: {
+            self.dismissals += 1
+            self.visible.remove(ObjectIdentifier($0))
+          }))
     }
 
     func appeared(_ index: Int = 0) {
@@ -50,7 +57,8 @@
     private(set) var resolutions = 0
 
     init(test: XCTestCase) throws {
-      root = FileManager.default.temporaryDirectory.appendingPathComponent("preview-hosted-\(UUID().uuidString)", isDirectory: true)
+      root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "preview-hosted-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       catalog = OfflineCatalog(root: root.appendingPathComponent("Offline", isDirectory: true))
       record = OfflineRecord(accountID: data.accountID, item: data.item, spaceID: data.space.id)
@@ -59,11 +67,15 @@
       url = try catalog.commit(record, downloadedFile: pending)
       disk = try RecentsDisk(root: root)
       presenter = driver.presenter()
-      store.adoptUITest(account: data.account, space: data.space, items: [data.item], sampleMode: false)
-      store.recents.installTestServices(RecentsServices(
-        disk: disk, authorization: { throw CloudError.invalidCredential },
-        resolve: { _, _ in throw CloudError.network }))
-      let store = store, root = root, presenter = presenter
+      store.adoptUITest(
+        account: data.account, space: data.space, items: [data.item], sampleMode: false)
+      store.recents.installTestServices(
+        RecentsServices(
+          disk: disk, authorization: { throw CloudError.invalidCredential },
+          resolve: { _, _ in throw CloudError.network }))
+      let store = store
+      let root = root
+      let presenter = presenter
       test.addTeardownBlock {
         await presenter.invalidate()
         await store.drainRecents()
@@ -72,13 +84,21 @@
     }
 
     func begin(record target: OfflineRecord? = nil) throws {
-      let account = data.account, admission = store.recents.admissionTicket
-      try presenter.present(record: target ?? record, account: account, admission: admission,
+      let account = data.account
+      let admission = store.recents.admissionTicket
+      try presenter.present(
+        record: target ?? record, account: account, admission: admission,
         current: {
           self.store.selectedAccount == account && self.store.recents.admissionTicket == admission
         },
-        fileURL: { self.resolutions += 1; return try self.catalog.fileURL(for: self.record) },
-        onPresented: { self.receipts.append($0); self.store.recordPreview($0) })
+        fileURL: {
+          self.resolutions += 1
+          return try self.catalog.fileURL(for: self.record)
+        },
+        onPresented: {
+          self.receipts.append($0)
+          self.store.recordPreview($0)
+        })
     }
 
     func load() async throws {

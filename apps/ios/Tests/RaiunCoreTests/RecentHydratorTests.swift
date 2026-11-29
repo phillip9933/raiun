@@ -233,7 +233,9 @@ final class RecentHydratorTests: XCTestCase {
     }
     let vault = HTTPResponse(
       status: 200,
-      body: Data(#"{"value":[{"id":"drive","name":"Encrypted","@libre.graph.contentType":"application/vnd.opencloud.vault"}]}"#.utf8))
+      body: Data(
+        #"{"value":[{"id":"drive","name":"Encrypted","@libre.graph.contentType":"application/vnd.opencloud.vault"}]}"#
+          .utf8))
     let transport = RecentHydrationTransport([vault])
     do {
       _ = try await SearchHydrator(account: account, transport: transport).resolve(
@@ -263,10 +265,12 @@ final class RecentHydratorTests: XCTestCase {
     let folder = space.davRoot.appendingPathComponent("Folder", isDirectory: true)
     let target = locator(url: folder.appendingPathComponent("Plan.txt"))
     for cancelAt in 0...3 {
-      let transport = RecentHydrationTransport([
-        discovery(), listing([rootRow(), row(folder, id: "folder", folder: true)]),
-        listing([row(folder, id: "folder", folder: true), row(target.url, id: target.resourceID)]),
-      ], cancelAt: cancelAt)
+      let transport = RecentHydrationTransport(
+        [
+          discovery(), listing([rootRow(), row(folder, id: "folder", folder: true)]),
+          listing([row(folder, id: "folder", folder: true), row(target.url, id: target.resourceID)]
+          ),
+        ], cancelAt: cancelAt)
       let hydrator = SearchHydrator(account: account, transport: transport)
       let authorization = credential
       let task = Task {
@@ -296,8 +300,10 @@ final class RecentHydratorTests: XCTestCase {
 
   private func discovery(_ spaces: [CloudSpace]? = nil) -> HTTPResponse {
     let rows: [[String: Any]] = (spaces ?? [space]).map {
-      ["id": $0.id, "name": $0.name,
-        "root": ["id": $0.rootItemID, "webDavUrl": $0.davRoot.absoluteString]]
+      [
+        "id": $0.id, "name": $0.name,
+        "root": ["id": $0.rootItemID, "webDavUrl": $0.davRoot.absoluteString],
+      ]
     }
     return HTTPResponse(
       status: 200, body: try! JSONSerialization.data(withJSONObject: ["value": rows]))
@@ -308,7 +314,9 @@ final class RecentHydratorTests: XCTestCase {
   private func listing(_ rows: [String]) -> HTTPResponse {
     HTTPResponse(
       status: 207,
-      body: Data("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows.joined())</d:multistatus>".utf8))
+      body: Data(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows.joined())</d:multistatus>"
+          .utf8))
   }
 
   private func row(

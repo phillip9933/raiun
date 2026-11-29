@@ -74,7 +74,8 @@ enum ItemSharingParser {
       let source = try text(row["item_source"]) ?? text(row["file_source"])
       let association: ItemShareAssociation
       if let source {
-        association = source.utf8.elementsEqual(resourceID.utf8) ? .inspectedResource : .otherResource
+        association =
+          source.utf8.elementsEqual(resourceID.utf8) ? .inspectedResource : .otherResource
       } else {
         association = .unspecified
       }
@@ -98,7 +99,8 @@ enum ItemSharingParser {
     return result
   }
 
-  private static func envelope(_ response: HTTPResponse, maximumBytes: Int) throws -> [String: Any] {
+  private static func envelope(_ response: HTTPResponse, maximumBytes: Int) throws -> [String: Any]
+  {
     try Task.checkCancellation()
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard response.status == 200 else { throw CloudError.http(response.status) }
@@ -170,7 +172,8 @@ enum ItemSharingParser {
     } else {
       throw CloudError.invalidResponse
     }
-    guard !source.isEmpty, source.utf8.count <= 20, source.utf8.allSatisfy({ (48...57).contains($0) }),
+    guard !source.isEmpty, source.utf8.count <= 20,
+      source.utf8.allSatisfy({ (48...57).contains($0) }),
       let result = Int(source), result <= maximum
     else { throw CloudError.invalidResponse }
     return result

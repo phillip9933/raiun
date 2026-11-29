@@ -13,7 +13,8 @@
       h.driver.appeared()
       try await h.load()
       XCTAssertEqual(h.store.recents.entries.count, 1)
-      let file = h.root.appendingPathComponent("Recents/\(h.data.accountID.lowercased())/recents.json")
+      let file = h.root.appendingPathComponent(
+        "Recents/\(h.data.accountID.lowercased())/recents.json")
       try Data("malformed".utf8).write(to: file, options: [.atomic, .completeFileProtection])
       try await h.load()
       XCTAssertFalse(h.store.recents.loaded)
@@ -26,7 +27,8 @@
       try h.begin()
       h.driver.appeared()
       try await h.load()
-      let locator = try XCTUnwrap(h.store.recents.entries.first), context = try XCTUnwrap(h.store.recentContext())
+      let locator = try XCTUnwrap(h.store.recents.entries.first)
+      let context = try XCTUnwrap(h.store.recentContext())
       await h.store.forgetRecent(locator, context: context)
       XCTAssertTrue(h.store.recents.entries.isEmpty)
       XCTAssertTrue(h.store.recents.loaded)
@@ -36,23 +38,34 @@
     }
 
     func testCancelledNewestJobDoesNotLoseOlderTaskFromRemovalDrain() async throws {
-      let h = try LocalPreviewHarness(test: self), gate = FavoritesGate<Bool>()
+      let h = try LocalPreviewHarness(test: self)
+      let gate = FavoritesGate<Bool>()
       defer { Task { await gate.release(true) } }
-      let older = try XCTUnwrap(h.store.recents.enqueue(account: h.data.account, current: { true }, operation: { _ in
-        _ = await gate.value()
-        try Task.checkCancellation()
-        return true
-      }))
+      let older = try XCTUnwrap(
+        h.store.recents.enqueue(
+          account: h.data.account, current: { true },
+          operation: { _ in
+            _ = await gate.value()
+            try Task.checkCancellation()
+            return true
+          }))
       try await gate.entered()
       var newerEntered = false
-      let newer = try XCTUnwrap(h.store.recents.enqueue(account: h.data.account, current: { true }, operation: { _ in
-        newerEntered = true
-        return true
-      }))
+      let newer = try XCTUnwrap(
+        h.store.recents.enqueue(
+          account: h.data.account, current: { true },
+          operation: { _ in
+            newerEntered = true
+            return true
+          }))
       newer.cancel()
       let entered = expectation(description: "Drain entered")
       let drained = expectation(description: "Drain finished")
-      let removal = Task { entered.fulfill(); await h.store.drainRecents(); drained.fulfill() }
+      let removal = Task {
+        entered.fulfill()
+        await h.store.drainRecents()
+        drained.fulfill()
+      }
       let started = await XCTWaiter().fulfillment(of: [entered], timeout: 5)
       XCTAssertEqual(started, .completed)
       XCTAssertFalse(newerEntered)
@@ -60,7 +73,8 @@
       await removal.value
       let finished = await XCTWaiter().fulfillment(of: [drained], timeout: 5)
       XCTAssertEqual(finished, .completed)
-      let oldResult = await older.value, newResult = await newer.value
+      let oldResult = await older.value
+      let newResult = await newer.value
       XCTAssertFalse(oldResult)
       XCTAssertFalse(newResult)
       XCTAssertFalse(newerEntered)
@@ -68,16 +82,21 @@
       XCTAssertFalse(h.store.recents.loaded)
       // Draining alone must not permanently remove an account before journal intent.
       let request = LocalPreviewRequest(account: h.data.account, record: h.record, url: h.url)
-      _ = try await h.disk.record(account: request.cloud, record: request.record, presentedAt: Date())
+      _ = try await h.disk.record(
+        account: request.cloud, record: request.record, presentedAt: Date())
     }
 
     func testCancelledSheetLoadDoesNotCancelAnAcceptedPreviewReceipt() async throws {
-      let h = try LocalPreviewHarness(test: self), gate = FavoritesGate<Bool>()
+      let h = try LocalPreviewHarness(test: self)
+      let gate = FavoritesGate<Bool>()
       defer { Task { await gate.release(true) } }
-      let blocker = try XCTUnwrap(h.store.recents.enqueue(account: h.data.account, current: { true }, operation: { _ in
-        _ = await gate.value()
-        return true
-      }))
+      let blocker = try XCTUnwrap(
+        h.store.recents.enqueue(
+          account: h.data.account, current: { true },
+          operation: { _ in
+            _ = await gate.value()
+            return true
+          }))
       try await gate.entered()
       try h.begin()
       h.driver.appeared()
@@ -105,9 +124,12 @@
       let location = try await h.data.location(try XCTUnwrap(snapshot.locators.first))
       let gate = FavoritesGate<SearchLocation>()
       defer { Task { await gate.release(location) } }
-      h.store.recents.installTestServices(RecentsServices(
-        disk: h.disk, authorization: { .bearer("fixture-only") }, resolve: { _, _ in await gate.value() }))
-      let locator = try XCTUnwrap(h.store.recents.entries.first), context = try XCTUnwrap(h.store.recentContext())
+      h.store.recents.installTestServices(
+        RecentsServices(
+          disk: h.disk, authorization: { .bearer("fixture-only") },
+          resolve: { _, _ in await gate.value() }))
+      let locator = try XCTUnwrap(h.store.recents.entries.first)
+      let context = try XCTUnwrap(h.store.recentContext())
       let show = Task { await h.store.showRecent(locator, context: context) }
       try await gate.entered()
       await h.store.goBack()

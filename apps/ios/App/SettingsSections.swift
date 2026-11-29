@@ -61,7 +61,8 @@ struct SettingsAboutSection: View {
     Section {
       VStack(alignment: .leading, spacing: 12) {
         LabeledContent("App") {
-          Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("App value")
+          Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry(
+            "App value")
         }.settingsProbeGeometry("App row")
         Text("An independent OpenCloud client.")
           .font(.body).foregroundStyle(RaiunTheme.mutedText)

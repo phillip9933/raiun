@@ -64,7 +64,8 @@ final class AccessibilityProbeTests: XCTestCase {
   @MainActor
   func testActualSettingsAccountsSectionAccessibility() throws {
     try auditReference(
-      mode: "settingsAccounts", anchors: ["Accounts", "Alex Morgan", "Server: cloud.example.invalid"],
+      mode: "settingsAccounts",
+      anchors: ["Accounts", "Alex Morgan", "Server: cloud.example.invalid"],
       buttons: ["Add account", "Remove Alex Morgan"])
   }
 

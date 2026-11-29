@@ -26,60 +26,74 @@ extension AppStore {
 
   func loadRecents(context: AccountSearchContext) async {
     guard searchContextIsCurrent(context) else { return }
-    _ = await recents.run(account: context.account, current: { self.searchContextIsCurrent(context) }, operation: { ticket in
-      try self.requireRecents(context, ticket: ticket)
-      let services = try self.recentsServices(account: context.account)
-      let entries = try await services.disk.read(account: self.recentAccount(context.account))
-      try self.requireRecents(context, ticket: ticket)
-      self.recents.publish(entries)
-      return true
-    })
+    _ = await recents.run(
+      account: context.account, current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        try self.requireRecents(context, ticket: ticket)
+        let services = try self.recentsServices(account: context.account)
+        let entries = try await services.disk.read(account: self.recentAccount(context.account))
+        try self.requireRecents(context, ticket: ticket)
+        self.recents.publish(entries)
+        return true
+      })
   }
 
   func forgetRecent(_ locator: RecentFileLocator, context: AccountSearchContext) async {
     guard searchContextIsCurrent(context), recents.contains(locator) else { return }
-    _ = await recents.run(account: context.account, current: { self.searchContextIsCurrent(context) }, operation: { ticket in
-      try self.requireRecents(context, ticket: ticket)
-      let services = try self.recentsServices(account: context.account)
-      let entries = try await services.disk.forget(locator, account: self.recentAccount(context.account))
-      try self.requireRecents(context, ticket: ticket)
-      self.recents.publish(entries)
-      return true
-    })
+    _ = await recents.run(
+      account: context.account, current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        try self.requireRecents(context, ticket: ticket)
+        let services = try self.recentsServices(account: context.account)
+        let entries = try await services.disk.forget(
+          locator, account: self.recentAccount(context.account))
+        try self.requireRecents(context, ticket: ticket)
+        self.recents.publish(entries)
+        return true
+      })
   }
 
   func showRecent(_ locator: RecentFileLocator, context: AccountSearchContext) async -> Bool {
     guard searchContextIsCurrent(context), recents.contains(locator) else { return false }
-    return await recents.run(account: context.account, current: { self.searchContextIsCurrent(context) }, operation: { ticket in
-      try self.requireRecents(context, ticket: ticket)
-      let services = try self.recentsServices(account: context.account)
-      let authorization = try await services.authorization()
-      try self.requireRecents(context, ticket: ticket)
-      let location = try await self.checkedSearchResult(context: context) {
-        try await services.resolve(locator, authorization)
-      }
-      try self.requireRecents(context, ticket: ticket)
-      try self.installSearchLocation(location, context: context)
-      return true
-    })
+    return await recents.run(
+      account: context.account, current: { self.searchContextIsCurrent(context) },
+      operation: { ticket in
+        try self.requireRecents(context, ticket: ticket)
+        let services = try self.recentsServices(account: context.account)
+        let authorization = try await services.authorization()
+        try self.requireRecents(context, ticket: ticket)
+        let location = try await self.checkedSearchResult(context: context) {
+          try await services.resolve(locator, authorization)
+        }
+        try self.requireRecents(context, ticket: ticket)
+        try self.installSearchLocation(location, context: context)
+        return true
+      })
   }
 
   func recordPreview(_ receipt: LocalPreviewReceipt) {
     let request = receipt.request
-    guard !isUITest, receipt.admission == recents.admissionTicket, recentsAccountIsCurrent(request.account) else { return }
-    _ = recents.enqueue(account: request.account, current: {
-      receipt.admission == self.recents.admissionTicket && self.recentsAccountIsCurrent(request.account)
-    }, operation: { ticket in
-      try self.requireRecentsAccount(request.account, ticket: ticket)
-      try request.admit()
-      let services = try self.recentsServices(account: request.account)
-      try self.requireRecentsAccount(request.account, ticket: ticket)
-      let entries = try await services.disk.record(
-        account: self.recentAccount(request.account), record: request.record, presentedAt: receipt.presentedAt)
-      try self.requireRecentsAccount(request.account, ticket: ticket)
-      self.recents.publish(entries)
-      return true
-    })
+    guard !isUITest, receipt.admission == recents.admissionTicket,
+      recentsAccountIsCurrent(request.account)
+    else { return }
+    _ = recents.enqueue(
+      account: request.account,
+      current: {
+        receipt.admission == self.recents.admissionTicket
+          && self.recentsAccountIsCurrent(request.account)
+      },
+      operation: { ticket in
+        try self.requireRecentsAccount(request.account, ticket: ticket)
+        try request.admit()
+        let services = try self.recentsServices(account: request.account)
+        try self.requireRecentsAccount(request.account, ticket: ticket)
+        let entries = try await services.disk.record(
+          account: self.recentAccount(request.account), record: request.record,
+          presentedAt: receipt.presentedAt)
+        try self.requireRecentsAccount(request.account, ticket: ticket)
+        self.recents.publish(entries)
+        return true
+      })
   }
 
   func presentLocalPreview(_ record: OfflineRecord) throws {
@@ -87,8 +101,11 @@ extension AppStore {
     guard let account = selectedAccount else { throw LocalPreviewError.unavailable }
     try requireRecentsAccount(account)
     let admission = recents.admissionTicket
-    try localPreview.present(record: record, account: account, admission: admission,
-      current: { admission == self.recents.admissionTicket && self.recentsAccountIsCurrent(account) },
+    try localPreview.present(
+      record: record, account: account, admission: admission,
+      current: {
+        admission == self.recents.admissionTicket && self.recentsAccountIsCurrent(account)
+      },
       fileURL: {
         try self.requireRecentsAccount(account)
         guard admission == self.recents.admissionTicket else { throw LocalPreviewError.unavailable }
@@ -98,7 +115,10 @@ extension AppStore {
   }
 
   private func recentsAccountIsCurrent(_ account: SavedAccount) -> Bool {
-    do { try requireRecentsAccount(account); return true } catch { return false }
+    do {
+      try requireRecentsAccount(account)
+      return true
+    } catch { return false }
   }
 
   func invalidateRecentsAdmission() {
@@ -111,5 +131,8 @@ extension AppStore {
   }
 
   /// No disk tombstone until AccountRemovalStore has saved its durable intent.
-  func drainRecents() async { localPreview.invalidate(); await recents.drain() }
+  func drainRecents() async {
+    localPreview.invalidate()
+    await recents.drain()
+  }
 }

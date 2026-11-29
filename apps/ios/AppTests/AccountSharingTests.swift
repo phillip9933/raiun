@@ -11,7 +11,8 @@
       XCTAssertNil(AppStore().sharingContext(for: target))
     }
 
-    func testSampleInspectionDeniesBeforeCredentialOrRequestEffectsAndPreservesFiles() async throws {
+    func testSampleInspectionDeniesBeforeCredentialOrRequestEffectsAndPreservesFiles() async throws
+    {
       let store = fixture()
       let context = try XCTUnwrap(store.sharingContext(for: target))
       let originalItems = store.items
@@ -44,9 +45,11 @@
       let context = try XCTUnwrap(store.sharingContext(for: target))
       let other = SavedAccount(
         id: "22222222-2222-4222-8222-222222222222",
-        server: URL(string: "https://other.example.invalid")!, username: "other", displayName: "Other")
+        server: URL(string: "https://other.example.invalid")!, username: "other",
+        displayName: "Other")
       let otherSpace = CloudSpace(
-        id: "other", name: "Other", davRoot: other.server.appendingPathComponent("dav/spaces/other"),
+        id: "other", name: "Other",
+        davRoot: other.server.appendingPathComponent("dav/spaces/other"),
         rootItemID: "other-root")
       store.adoptUITest(account: other, space: otherSpace, items: [], sampleMode: true)
       XCTAssertFalse(store.sharingContextIsCurrent(context))
@@ -70,20 +73,28 @@
     func testUnknownAndEncryptedTargetsCannotOfferOrInspectSharing() async throws {
       let store = fixture()
       let unknown = CloudItem(
-        id: "not-in-this-folder", name: "Unknown.txt", url: UITestFiles.root.appendingPathComponent("Unknown.txt"),
+        id: "not-in-this-folder", name: "Unknown.txt",
+        url: UITestFiles.root.appendingPathComponent("Unknown.txt"),
         isFolder: false, size: 10, modifiedAt: nil, etag: "\"synthetic\"")
       XCTAssertNil(store.sharingContext(for: unknown))
       let session = try XCTUnwrap(store.searchContext())
-      await assertUnavailable(store, context: ItemSharingContext(session: session, item: unknown, space: UITestFiles.space))
+      await assertUnavailable(
+        store,
+        context: ItemSharingContext(session: session, item: unknown, space: UITestFiles.space))
 
       let encrypted = CloudItem(
         id: "encrypted", name: "Private", url: UITestFiles.root.appendingPathComponent("Private"),
-        isFolder: true, size: nil, modifiedAt: nil, etag: "\"synthetic\"", isEncryptedBoundary: true)
-      store.adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: [encrypted], sampleMode: true)
+        isFolder: true, size: nil, modifiedAt: nil, etag: "\"synthetic\"", isEncryptedBoundary: true
+      )
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: [encrypted], sampleMode: true
+      )
       XCTAssertNil(store.sharingContext(for: encrypted))
       let encryptedSession = try XCTUnwrap(store.searchContext())
-      await assertUnavailable(store, context: ItemSharingContext(
-        session: encryptedSession, item: encrypted, space: UITestFiles.space))
+      await assertUnavailable(
+        store,
+        context: ItemSharingContext(
+          session: encryptedSession, item: encrypted, space: UITestFiles.space))
       XCTAssertEqual(store.items, [encrypted])
       XCTAssertTrue(store.library.transfers.isEmpty)
     }
@@ -94,11 +105,16 @@
       let replacement = CloudItem(
         id: "replacement", name: target.name, url: target.url, isFolder: false,
         size: target.size, modifiedAt: nil, etag: "\"replacement\"")
-      store.adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: [replacement], sampleMode: true)
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: [replacement],
+        sampleMode: true)
       await assertUnavailable(store, context: context)
       let otherSpace = CloudSpace(
-        id: "other", name: "Other", davRoot: UITestFiles.server.appendingPathComponent("dav/spaces/other"), rootItemID: "other-root")
-      store.adoptUITest(account: UITestFiles.account, space: otherSpace, items: [target], sampleMode: true)
+        id: "other", name: "Other",
+        davRoot: UITestFiles.server.appendingPathComponent("dav/spaces/other"),
+        rootItemID: "other-root")
+      store.adoptUITest(
+        account: UITestFiles.account, space: otherSpace, items: [target], sampleMode: true)
       await assertUnavailable(store, context: context)
       XCTAssertEqual(store.selectedSpace, otherSpace)
     }
@@ -123,7 +139,9 @@
 
     private func fixture() -> AppStore {
       let store = AppStore()
-      store.adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items, sampleMode: true)
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items,
+        sampleMode: true)
       return store
     }
 
