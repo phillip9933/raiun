@@ -85,8 +85,20 @@ final class SearchJourneyTests: XCTestCase {
 
     // Capture both states before the audit changes Dynamic Type categories.
     // The separate empty-state journey retains its own strict all-category audit.
-    try replaceQuery(query, with: "Project plan", in: app)
-    waitForSearchSubmission(app, query: query, expected: "Project plan")
+    // A long press can move the caret without opening an editing menu at AX5.
+    // Use a fresh Search session to inspect the second verified query's layout.
+    app.buttons["search.account.close"].tap()
+    let emptyDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: query)
+    XCTAssertEqual(XCTWaiter.wait(for: [emptyDismissed], timeout: 5), .completed)
+    let matchingQuery = openSearch(app)
+    let freshValue = matchingQuery.value as? String
+    XCTAssertTrue(
+      freshValue == "" || freshValue == "Search this account",
+      "Reopened Search must have empty input before the matching query is entered.")
+    matchingQuery.tap()
+    matchingQuery.typeText("Project plan\n")
+    waitForSearchSubmission(app, query: matchingQuery, expected: "Project plan")
     let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
       .containing(.staticText, identifier: "Show in folder").firstMatch
     XCTAssertTrue(result.waitForExistence(timeout: 10))
@@ -102,7 +114,7 @@ final class SearchJourneyTests: XCTestCase {
     audit(app, stage: "settled-maximum-positive")
     app.buttons["search.account.close"].tap()
     let dismissed = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == false"), object: query)
+      predicate: NSPredicate(format: "exists == false"), object: matchingQuery)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     try selectTransfers(app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
@@ -141,38 +153,6 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
-  }
-
-  @MainActor
-  private func replaceQuery(_ query: XCUIElement, with value: String, in app: XCUIApplication)
-    throws
-  {
-    enum EditingError: Error { case unavailableOrAmbiguous }
-    // A tap can position the caret in the middle of a long single-line query.
-    // Replace the native selection instead of deleting a guessed prefix length.
-    query.tap()
-    query.press(forDuration: 1)
-    let actions = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "label == %@ AND (elementType == %d OR elementType == %d)",
-        "Select All", XCUIElement.ElementType.button.rawValue,
-        XCUIElement.ElementType.menuItem.rawValue))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        actions.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let state = XCTWaiter.wait(for: [ready], timeout: 5)
-    let controls = actions.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      capture(app, stage: "maximum-query-selection-unavailable")
-      XCTFail("The native Select All action must be available for query replacement.")
-      throw EditingError.unavailableOrAmbiguous
-    }
-    selected.tap()
-    capture(app, stage: "maximum-query-selected-all")
-    query.typeText(value + "\n")
   }
 
   @MainActor
