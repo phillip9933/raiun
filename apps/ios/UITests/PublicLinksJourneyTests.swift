@@ -4,6 +4,39 @@ import XCTest
 /// These journeys do not establish live-server sharing or clipboard delivery.
 final class PublicLinksJourneyTests: XCTestCase {
   @MainActor
+  func testDarkSharingAccessibilityPreservesFilesAndTransfers() throws {
+    continueAfterFailure = false
+    let app = launchFixture(theme: "dark")
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    capture(app, stage: "initial-sharing")
+    audit(app, stage: "initial-sharing")
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    try closeSharingAndCheckFiles(app, original: original, stage: "initial-sharing-transfers-empty")
+  }
+
+  @MainActor
+  func testDarkProtectedFormAccessibilityAndCancelPreserveShares() throws {
+    continueAfterFailure = false
+    let app = launchFixture(theme: "dark")
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    openCreate(app)
+    XCTAssertFalse(app.buttons["public-link-create.submit"].isEnabled)
+    capture(app, stage: "empty-create-form")
+    audit(app, stage: "empty-create-form")
+    app.buttons["public-link-create.cancel"].tap()
+    waitAbsent(app.buttons["public-link-create.cancel"])
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.staticTexts["Review copy"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    try closeSharingAndCheckFiles(app, original: original, stage: "form-cancel-transfers-empty")
+  }
+
+  @MainActor
   func testInitialSharingAccessibilityPreservesFilesAndTransfers() throws {
     continueAfterFailure = false
     let app = launchFixture()
@@ -153,9 +186,10 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launchFixture() -> XCUIApplication {
+  private func launchFixture(theme: String = "light") -> XCUIApplication {
+    precondition(theme == "light" || theme == "dark")
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", theme, "--ui-public-links"]
     app.launch()
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
     return app
@@ -264,9 +298,11 @@ final class PublicLinksJourneyTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
+    let theme = app.launchArguments.contains("dark") ? "dark" : "light"
+    XCTAssertEqual(app.launchArguments, ["--ui-testing", "--ui-theme", theme, "--ui-public-links"])
     let provenance = XCTAttachment(
       string: """
-        IOS-012; paired flags=--ui-testing --ui-public-links; stage=\(stage)
+        IOS-012; paired flags=--ui-testing --ui-public-links; theme=\(theme); stage=\(stage)
         fixed in-memory actor; real ItemSharingClient/PublicLinksClient and protocol parsers
         native SwiftUI/UIKit presentation; synthetic password and transient URL only
         no live account, sockets, Keychain, persisted shares or server acceptance
@@ -276,11 +312,11 @@ final class PublicLinksJourneyTests: XCTestCase {
     provenance.lifetime = .keepAlways
     add(provenance)
     let screenshot = XCTAttachment(screenshot: app.screenshot())
-    screenshot.name = "light-public-links-\(stage)-in-memory-synthetic"
+    screenshot.name = "\(theme)-public-links-\(stage)-in-memory-synthetic"
     screenshot.lifetime = .keepAlways
     add(screenshot)
     let hierarchy = XCTAttachment(string: app.debugDescription)
-    hierarchy.name = "light-public-links-\(stage)-hierarchy-in-memory-synthetic"
+    hierarchy.name = "\(theme)-public-links-\(stage)-hierarchy-in-memory-synthetic"
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
   }
