@@ -34,6 +34,19 @@ extension AppStore {
   func inspectSharing(context: ItemSharingContext) async throws -> ItemSharingInspection {
     try Task.checkCancellation()
     guard sharingContextIsCurrent(context) else { throw AccountSharingError.unavailable }
+    #if DEBUG
+      // DEV-LIMIT(IOS-012): Real parsing over fixed synthetic in-memory responses.
+      if isUITest && PublicLinksUITestFixture.enabled {
+        let account = context.session.account
+        let item = context.item
+        let space = context.space
+        let result = try await checkedSearchResult(context: context.session) {
+          try await PublicLinksUITestFixture.inspect(account: account, item: item, space: space)
+        }
+        guard sharingContextIsCurrent(context) else { throw AccountSharingError.unavailable }
+        return result
+      }
+    #endif
     guard !isUITest else { throw AccountSharingError.sampleAccount }
     let account = context.session.account
     let client = ItemSharingClient(

@@ -11,6 +11,9 @@ struct ItemSharingView: View {
   @State private var failure: String?
   @State private var retryCount = 0
   @State private var requestID = UUID()
+  @StateObject private var links = PublicLinksController()
+  @State private var creatingLink = false
+  @State private var revokingLink: ItemShareRow?
 
   private var available: Bool { store.sharingContextIsCurrent(context) }
 
@@ -28,15 +31,17 @@ struct ItemSharingView: View {
         }
         if !available {
           Text(AccountSharingError.unavailable.localizedDescription)
-        } else if loading {
-          ProgressView("Checking sharing…")
-        } else if let failure {
-          Section {
-            Label(failure, systemImage: "exclamationmark.triangle")
-              .accessibilityIdentifier("sharing.error")
-            Button("Try again") { retryCount += 1 }
+        } else {
+          if loading { ProgressView("Checking sharing…") }
+          if let failure {
+            Section {
+              Label(failure, systemImage: "exclamationmark.triangle")
+                .accessibilityIdentifier("sharing.error")
+              Button("Try again") { retryCount += 1 }.disabled(loading || links.busy)
+            }
           }
-        } else if let inspection {
+          if let inspection {
+            publicLinkStatus(inspection)
           Section {
             if inspection.rows.isEmpty {
               Text("No shares reported for this item.")
@@ -44,6 +49,14 @@ struct ItemSharingView: View {
             }
             ForEach(inspection.rows, id: \.key) { row in
               ShareMetadataView(row: row)
+              if PublicLinksController.canManage(row, item: inspection.item) {
+                Button("Copy link", systemImage: "doc.on.doc") {
+                  links.copy(row.id, using: linkServices)
+                }.disabled(actionsUnavailable)
+                Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
+                  revokingLink = row
+                }.disabled(actionsUnavailable)
+              }
             }
           } header: {
             Text("Reported shares")
@@ -52,43 +65,114 @@ struct ItemSharingView: View {
               "These shares describe server records. Access can also depend on Space membership and other server rules."
             )
           }
+          }
         }
       }
       .navigationTitle("Sharing")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {
+            links.cancel()
             dismiss()
           } label: {
             Text("Close").font(.body).fixedSize()
           }.accessibilityIdentifier("sharing.close")
         }
       }
-      .task(id: "\(retryCount):\(available)") { await load() }
-      .refreshable { if available && !loading { await load() } }
+      .task(id: "\(retryCount):\(available)") { _ = await load() }
+      .refreshable { if available && !loading && !links.busy { _ = await load() } }
+      .sheet(isPresented: $creatingLink) {
+        if let inspection {
+          PublicLinkCreateView(
+            context: context, capabilities: inspection.capabilities, busy: links.busy,
+            onCreate: { draft in
+              creatingLink = false
+              links.create(draft, using: linkServices)
+            }, onCancel: { creatingLink = false })
+        }
+      }
+      .confirmationDialog(
+        "Revoke this public link?",
+        isPresented: Binding(get: { revokingLink != nil }, set: { if !$0 { revokingLink = nil } })
+      ) {
+        Button("Revoke link", role: .destructive) {
+          if let row = revokingLink {
+            revokingLink = nil
+            links.revoke(row.id, using: linkServices)
+          }
+        }
+      } message: {
+        Text("This ends access through the selected link to “\(context.item.name)”. Other shares and Space membership are unchanged.")
+      }
+      .onChange(of: available) { _, current in
+        if !current {
+          creatingLink = false
+          revokingLink = nil
+          links.invalidate()
+        }
+      }
+      .onDisappear {
+        // A child form can cover this sheet on compact layouts. It has no active
+        // operation until Create; account invalidation still closes both views.
+        if !creatingLink { links.invalidate() }
+      }
     }
   }
 
-  private func load() async {
-    guard !Task.isCancelled else { return }
+  private var actionsUnavailable: Bool {
+    !available || loading || links.busy || links.needsRefresh || failure != nil
+  }
+
+  private var linkServices: PublicLinkServices {
+    store.publicLinkServices(context: context, refresh: { await load() })
+  }
+
+  @ViewBuilder
+  private func publicLinkStatus(_ inspection: ItemSharingInspection) -> some View {
+    Section {
+      if let notice = links.notice {
+        Text(notice).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("sharing.link-status")
+      }
+      if links.busy {
+        ProgressView("Checking the public link…")
+        Button("Cancel operation", role: .cancel) { links.cancel() }
+      }
+      if links.needsRefresh {
+        Button("Refresh sharing") { retryCount += 1 }.disabled(loading || links.busy)
+      }
+      if inspection.capabilities.sharingEnabled && inspection.capabilities.publicLinksEnabled
+        && inspection.capabilities.publicLinkPasswordSupported {
+        Button("Create protected link", systemImage: "link.badge.plus") { creatingLink = true }
+          .disabled(actionsUnavailable)
+      }
+    } footer: {
+      Text("New links allow viewing and downloading and require a password. A copied link stays on this device’s clipboard for five minutes.")
+    }
+  }
+
+  private func load() async -> ItemSharingInspection? {
+    guard !Task.isCancelled else { return nil }
     let ticket = UUID()
     requestID = ticket
-    inspection = nil
     failure = nil
     guard available else {
+      inspection = nil
       loading = false
-      return
+      return nil
     }
     loading = true
     defer { if requestID == ticket { loading = false } }
     do {
       let result = try await store.inspectSharing(context: context)
       try Task.checkCancellation()
-      guard available, requestID == ticket else { return }
+      guard available, requestID == ticket else { return nil }
       inspection = result
+      links.observedRefresh(result)
+      return result
     } catch is CancellationError {
     } catch {
-      guard !Task.isCancelled, available, requestID == ticket else { return }
+      guard !Task.isCancelled, available, requestID == ticket else { return nil }
       if let known = error as? AccountSharingError {
         failure = known.localizedDescription
       } else if let known = error as? ItemSharingError {
@@ -103,6 +187,7 @@ struct ItemSharingView: View {
         failure = "Sharing could not be checked. Check your connection and sign-in, then try again."
       }
     }
+    return nil
   }
 }
 

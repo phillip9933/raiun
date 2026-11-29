@@ -94,9 +94,15 @@ Recents navigation is separate from preview recording. Show in folder requires t
 
 `ItemSharingClient` reads authenticated capabilities, checks the ordinary item and its ancestors, then requests its OCS share records using the opaque resource ID in the `space` query field. The field is not the drive/Space ID. The response is bounded and validated before publication. Unknown share types, permission bits and association remain explicit. A reported share does not grant the app permission to change access or establish the effective permissions of the current user.
 
-The native Sharing sheet captures account, navigation, Space and item context. It checks admission before credentials, after credentials and after the network result. Cancellation and a changed context prevent late publication. It keeps response metadata in memory only. Public URLs, passwords and tokens are not part of the inspection model. Opening the sheet does not send an invitation or mutate any share. Creating, updating and revoking shares, recipient search, and sender-only Graph guest management remain pending.
+The native Sharing sheet captures account, navigation, Space and item context. It checks admission before credentials, after credentials and after the network result. Cancellation and a changed context prevent late publication. It keeps response metadata in memory only. Public URLs, passwords and tokens are not part of the inspection model. Opening the sheet does not send an invitation or mutate any share. Public-link lifecycle source is described below. Permission updates, recipient search and sender-only Graph guest management remain pending.
 
 The QuickLook delegate uses a narrow `@preconcurrency` conformance for Objective-C dismissal requirements that do not declare actor isolation. This preserves synchronous MainActor lifecycle handling and adds the Swift runtime isolation assertion; it does not change the Swift language mode or suppress checks for other protocols. See the [Swift migration guidance](https://www.swift.org/migration/documentation/swift-6-concurrency-migration-guide/commonproblems/). Actual UIKit dismissal tests remain required on each supported SDK.
+
+## Public-link lifecycle
+
+The source adds protected view-link creation, fresh URL retrieval for explicit Copy, and revocation. Each action checks current account/item admission and performs a fresh ordinary-item inspection. A separate OCS action transport admits only the collection POST and canonical single-share DELETE routes; generic DAV endpoint policy stays unchanged. Share records with unknown kind, role, item type or association remain read-only.
+
+Acknowledgement and refreshed list state are separate. Failed or inconsistent refresh preserves the prior visible metadata and blocks further actions until a successful check. Cancellation after sending can leave server state changed; there is no automatic mutation retry. A URL is transient and goes to the local-only clipboard only after a final synchronous account check. [UIKit clipboard options](https://developer.apple.com/documentation/uikit/uipasteboard/optionskey) provide the local-only and expiration controls. The new lifecycle, transport, form and native journey tests require execution before acceptance. Permission updates, internal recipients and guest management remain pending.
 
 ## Temporary online-preview core
 

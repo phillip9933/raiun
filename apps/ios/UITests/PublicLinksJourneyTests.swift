@@ -1,0 +1,309 @@
+import XCTest
+
+/// Real native presentation and clients/parsers over the IOS-012 memory actor.
+/// These journeys do not establish live-server sharing or clipboard delivery.
+final class PublicLinksJourneyTests: XCTestCase {
+  @MainActor
+  func testInitialSharingAccessibilityPreservesFilesAndTransfers() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    capture(app, stage: "initial-sharing")
+    audit(app, stage: "initial-sharing")
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    try closeSharingAndCheckFiles(app, original: original, stage: "initial-sharing-transfers-empty")
+  }
+
+  @MainActor
+  func testCreateFormEditsCancelWithoutCreatingLinkOrChangingFiles() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    openCreate(app)
+    XCTAssertFalse(app.buttons["public-link-create.submit"].isEnabled)
+    capture(app, stage: "empty-create-form")
+    audit(app, stage: "empty-create-form")
+    fillForm(app, label: "Discarded draft", password: "Do not create")
+    XCTAssertTrue(app.buttons["public-link-create.submit"].isEnabled)
+    capture(app, stage: "edited-create-form-before-cancel")
+    app.buttons["public-link-create.cancel"].tap()
+    waitAbsent(app.buttons["public-link-create.cancel"])
+    XCTAssertTrue(app.navigationBars["Sharing"].exists)
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.staticTexts["Discarded draft"].exists)
+    XCTAssertFalse(app.staticTexts["Review copy"].exists)
+    XCTAssertFalse(app.buttons["Refresh sharing"].exists)
+    openCreate(app)
+    let name = app.textFields["public-link-create.label"]
+    reveal(name, in: app)
+    XCTAssertEqual(name.label, "Link name, optional")
+    XCTAssertEqual(name.value as? String, "Optional")
+    XCTAssertTrue(app.staticTexts["Link name"].exists)
+    XCTAssertTrue(app.staticTexts["Password"].exists)
+    XCTAssertFalse(app.buttons["public-link-create.submit"].isEnabled)
+    capture(app, stage: "reopened-empty-form")
+    app.buttons["public-link-create.cancel"].tap()
+    waitAbsent(app.buttons["public-link-create.cancel"])
+    app.buttons["sharing.close"].tap()
+    waitAbsent(app.buttons["sharing.close"])
+    XCTAssertEqual(fileLabels(app), original)
+    // Re-inspection uses the same process actor, rather than resetting state
+    // when Sharing closes. A mistakenly accepted create remains observable.
+    openSharing(app)
+    XCTAssertFalse(app.staticTexts["Review copy"].exists)
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertEqual(app.buttons.matching(identifier: "Copy link").count, 0)
+    capture(app, stage: "sharing-unchanged-after-cancel")
+    app.buttons["sharing.close"].tap()
+    waitAbsent(app.buttons["sharing.close"])
+    try selectTransfers(app)
+    XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
+    capture(app, stage: "cancel-transfers-empty")
+  }
+
+  @MainActor
+  func testProtectedCreateAndCopyPreserveUnrelatedShare() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    createLink(app)
+    capture(app, stage: "created-and-refreshed")
+    audit(app, stage: "created-and-refreshed")
+
+    let copy = app.buttons["Copy link"]
+    reveal(copy, in: app)
+    XCTAssertEqual(app.buttons.matching(identifier: "Copy link").count, 1)
+    copy.tap()
+    waitForStatus(app, prefix: "Link copied on this device.")
+    XCTAssertTrue(app.staticTexts["Review copy"].exists)
+    capture(app, stage: "explicit-copy-acknowledged")
+    try closeSharingAndCheckFiles(app, original: original, stage: "create-copy-transfers-empty")
+  }
+
+  @MainActor
+  func testConfirmedRevokePreservesUnrelatedShare() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    createLink(app)
+    let revoke = app.buttons["Revoke link"]
+    reveal(revoke, in: app)
+    revoke.tap()
+    let cancel = app.buttons["Cancel"]
+    XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+    capture(app, stage: "revoke-confirmation-before-cancel")
+    cancel.tap()
+    waitAbsent(cancel)
+    XCTAssertTrue(app.staticTexts["Review copy"].exists)
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    reveal(revoke, in: app)
+    revoke.tap()
+    XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+    let confirmations = app.buttons.matching(identifier: "Revoke link")
+      .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    let confirm = try XCTUnwrap(confirmations.last)
+    capture(app, stage: "revoke-confirmation-before-confirm")
+    confirm.tap()
+    waitForStatus(app, prefix: "Link revoked.")
+    XCTAssertFalse(app.staticTexts["Review copy"].exists)
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.buttons["Copy link"].exists)
+    XCTAssertFalse(app.buttons["Revoke link"].exists)
+    capture(app, stage: "revoked-unrelated-share-preserved")
+    audit(app, stage: "revoked-unrelated-share-preserved")
+    try closeSharingAndCheckFiles(app, original: original, stage: "revoke-transfers-empty")
+  }
+
+  @MainActor
+  private func closeSharingAndCheckFiles(
+    _ app: XCUIApplication, original: [String], stage: String
+  ) throws {
+    app.buttons["sharing.close"].tap()
+    waitAbsent(app.buttons["sharing.close"])
+    XCTAssertEqual(fileLabels(app), original)
+    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    try selectTransfers(app)
+    XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
+    capture(app, stage: stage)
+  }
+
+  @MainActor
+  private func createLink(_ app: XCUIApplication) {
+    openCreate(app)
+    fillForm(app, label: "Review copy", password: "Native fixture password!")
+    capture(app, stage: "protected-create-ready")
+    let submit = app.buttons["public-link-create.submit"]
+    XCTAssertTrue(submit.isEnabled)
+    XCTAssertTrue(submit.isHittable)
+    submit.tap()
+    waitAbsent(submit)
+    waitForStatus(app, prefix: "Link created.")
+    XCTAssertTrue(app.staticTexts["Review copy"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Existing team link"].exists)
+    XCTAssertFalse(app.buttons["Refresh sharing"].exists)
+  }
+
+  @MainActor
+  private func launchFixture() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
+    app.launch()
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
+    return app
+  }
+
+  @MainActor
+  private func fileLabels(_ app: XCUIApplication) -> [String] {
+    ["documents", "photos", "project-plan", "travel-photo", "notes"].map {
+      let item = app.buttons["files.item.\($0)"]
+      XCTAssertTrue(item.waitForExistence(timeout: 5))
+      return item.label
+    }
+  }
+
+  @MainActor
+  private func openSharing(_ app: XCUIApplication) {
+    let item = app.buttons["files.item.project-plan"]
+    reveal(item, in: app)
+    item.press(forDuration: 1)
+    let entry = app.buttons["Sharing"]
+    XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    entry.tap()
+    XCTAssertTrue(app.navigationBars["Sharing"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Existing team link"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.descendants(matching: .any)["sharing.error"].exists)
+  }
+
+  @MainActor
+  private func openCreate(_ app: XCUIApplication) {
+    let create = app.buttons["Create protected link"]
+    reveal(create, in: app)
+    XCTAssertTrue(create.isEnabled)
+    create.tap()
+    XCTAssertTrue(app.navigationBars["Create public link"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["public-link-create.cancel"].isHittable)
+    XCTAssertTrue(app.buttons["public-link-create.submit"].isHittable)
+  }
+
+  @MainActor
+  private func fillForm(_ app: XCUIApplication, label: String, password: String) {
+    let name = app.textFields["public-link-create.label"]
+    reveal(name, in: app)
+    name.tap()
+    name.typeText(label + "\n")
+    let secret = app.secureTextFields["public-link-create.password"]
+    XCTAssertTrue(secret.waitForExistence(timeout: 5))
+    reveal(secret, in: app)
+    secret.tap()
+    secret.typeText(password + "\n")
+    waitAbsent(app.keyboards.firstMatch)
+  }
+
+  @MainActor
+  private func waitForStatus(_ app: XCUIApplication, prefix: String) {
+    let status = app.staticTexts["sharing.link-status"]
+    let expected = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", prefix), object: status)
+    XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 10), .completed)
+  }
+
+  @MainActor
+  private func waitAbsent(_ element: XCUIElement) {
+    let absent = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: element)
+    XCTAssertEqual(XCTWaiter.wait(for: [absent], timeout: 5), .completed)
+  }
+
+  @MainActor
+  private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+    // Native lists may recycle rows and the strict audit may leave a different
+    // scroll position. Navigate in both directions; never repeat an action.
+    for _ in 0..<6 {
+      if element.exists && element.isHittable { return }
+      app.swipeDown()
+    }
+    for _ in 0..<8 {
+      if element.exists && element.isHittable { return }
+      app.swipeUp()
+    }
+    XCTAssertTrue(element.exists && element.isHittable, "Expected a visible native control.")
+  }
+
+  @MainActor
+  private func selectTransfers(_ app: XCUIApplication) throws {
+    enum NavigationError: Error { case unavailableOrAmbiguous }
+    let query = app.descendants(matching: .any).matching(NSPredicate(
+      format: "identifier == %@ OR (elementType == %d AND label == %@)",
+      "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+    }, object: nil)
+    let state = XCTWaiter.wait(for: [ready], timeout: 5)
+    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard state == .completed, let selected = controls.last,
+      controls.allSatisfy({ $0.frame == selected.frame }) else {
+      capture(app, stage: "transfers-navigation-unavailable")
+      XCTFail("No unique hittable Transfers destination.")
+      throw NavigationError.unavailableOrAmbiguous
+    }
+    selected.tap()
+  }
+
+  @MainActor
+  private func capture(_ app: XCUIApplication, stage: String) {
+    let provenance = XCTAttachment(string: """
+      IOS-012; paired flags=--ui-testing --ui-public-links; stage=\(stage)
+      fixed in-memory actor; real ItemSharingClient/PublicLinksClient and protocol parsers
+      native SwiftUI/UIKit presentation; synthetic password and transient URL only
+      no live account, sockets, Keychain, persisted shares or server acceptance
+      Copy tests explicit native action/acknowledgement, not cross-app clipboard delivery
+      """)
+    provenance.name = "public-links-\(stage)-synthetic-provenance"
+    provenance.lifetime = .keepAlways
+    add(provenance)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "light-public-links-\(stage)-in-memory-synthetic"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "light-public-links-\(stage)-hierarchy-in-memory-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+  }
+
+  @MainActor
+  private func audit(_ app: XCUIApplication, stage: String) {
+    let previous = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previous }
+    do {
+      try app.performAccessibilityAudit(for: .all) { issue in
+        let details = XCTAttachment(string: """
+          Synthetic public links: \(stage)
+          Type: \(issue.auditType)
+          Summary: \(issue.compactDescription)
+          Details: \(issue.detailedDescription)
+          Element: \(issue.element?.identifier ?? "none")
+          Label: \(issue.element?.label ?? "none")
+          Frame: \(String(describing: issue.element?.frame))
+          """)
+        details.name = "public-links-\(stage)-accessibility-issue-synthetic"
+        details.lifetime = .keepAlways
+        self.add(details)
+        self.capture(app, stage: "\(stage)-accessibility-issue")
+        return false
+      }
+    } catch {
+      XCTFail("The strict synthetic public-link accessibility audit failed at \(stage).")
+    }
+  }
+}
