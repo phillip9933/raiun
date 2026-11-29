@@ -166,6 +166,11 @@ def source_snapshot():
     return result
 
 
+def inspect_dependency_sources(checkout):
+    if ci.output("git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("The resolved dependency checkout contains source changes")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", required=True, type=Path)
@@ -197,8 +202,7 @@ def main():
         if metadata["source_changes_before"]:
             raise ValueError("Archive preflight requires unchanged committed app source")
         metadata["packages_before"] = ci.inspect_packages(packages, original_lock)
-        if ci.output("git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=no"):
-            raise ValueError("The resolved dependency checkout contains source changes")
+        inspect_dependency_sources(checkout)
         reference = artifacts / "DerivedData/Build/Products/Release-iphoneos/Raiun.app"
         inspect_identity(reference)
         command = archive_command(artifacts, output)
@@ -213,8 +217,7 @@ def main():
     finally:
         try:
             metadata["packages_after"] = ci.inspect_packages(packages, original_lock)
-            if ci.output("git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=no"):
-                raise ValueError("The resolved dependency checkout changed")
+            inspect_dependency_sources(checkout)
             if ci.output("git", "status", "--porcelain", "--", "."):
                 raise ValueError("App source status changed during archive preflight")
             if source_snapshot() != original_sources or ci.output(

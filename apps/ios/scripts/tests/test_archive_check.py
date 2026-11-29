@@ -5,6 +5,7 @@ import datetime
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -172,6 +173,14 @@ class ArchiveCheckTests(unittest.TestCase):
         for prohibited in ["clean", "build", "-resolvePackageDependencies", "-allowProvisioningUpdates",
                            "-exportArchive", "-exportPath", "-authenticationKeyPath"]:
             self.assertNotIn(prohibited, command)
+
+    def test_new_untracked_dependency_source_is_rejected(self):
+        checkout = self.root / "isolated-checkout"
+        subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
+        check.inspect_dependency_sources(checkout)
+        self.write(checkout / "Sources/AppAuth/AddedSource.swift", b"// Synthetic source\n")
+        with self.assertRaises(ValueError):
+            check.inspect_dependency_sources(checkout)
 
     def test_execution_requires_github_hosted_mac_environment(self):
         with mock.patch.object(check.sys, "platform", "linux"), mock.patch.dict(check.os.environ, {}, clear=True):
