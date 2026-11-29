@@ -6,7 +6,11 @@ import UIKit
 /// Records only that UIKit presented Quick Look, never that its renderer succeeded.
 /// UIKit invokes present's completion after the presented controller.viewDidAppear.
 @MainActor
-final class LocalPreviewPresenter: NSObject, QLPreviewControllerDelegate,
+// Xcode 16's Objective-C dismissal requirements lack actor annotations. This
+// conformance keeps synchronous UIKit dismissal handling on MainActor and adds
+// a runtime isolation assertion at the legacy protocol boundary.
+// https://www.swift.org/migration/documentation/swift-6-concurrency-migration-guide/commonproblems/
+final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewControllerDelegate,
   UIAdaptivePresentationControllerDelegate
 {
   @MainActor private final class Session {
