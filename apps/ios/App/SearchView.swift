@@ -24,7 +24,9 @@ struct SearchView: View {
       VStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 8) {
           Text(context.account.displayName).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
           Text(context.account.server.host ?? "").font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(RaiunTheme.mutedText)
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
           TextField(
@@ -32,8 +34,11 @@ struct SearchView: View {
             prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
-          .textFieldStyle(.roundedBorder)
+          .textFieldStyle(.plain)
+          .padding(12)
           .frame(minHeight: 48)
+          .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .submitLabel(.search).focused($focused)
           .onSubmit { focused = false }
@@ -66,11 +71,14 @@ struct SearchView: View {
               } label: {
                 Label {
                   VStack(alignment: .leading, spacing: 4) {
-                    Text(locator.name).foregroundStyle(.primary)
+                    Text(locator.name).font(.body).foregroundStyle(.primary)
+                      .fixedSize(horizontal: false, vertical: true)
                     Text(locator.space.name).font(.caption)
                       .foregroundStyle(RaiunTheme.mutedText)
+                      .fixedSize(horizontal: false, vertical: true)
                     Text("Show in folder").font(.caption)
                       .foregroundStyle(RaiunTheme.mutedText)
+                      .fixedSize(horizontal: false, vertical: true)
                   }
                 } icon: {
                   Image(systemName: locator.isFolder ? "folder" : "doc")
@@ -90,9 +98,11 @@ struct SearchView: View {
       .navigationTitle("Search account")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close") {
+          Button {
             selectionTask?.cancel()
             dismiss()
+          } label: {
+            Text("Close").font(.body).fixedSize()
           }.accessibilityIdentifier("search.account.close")
         }
       }

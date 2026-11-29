@@ -29,6 +29,20 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testFiveFileRowsWithoutIdentifiersAccessibility() throws {
+    try auditReference(mode: "rowsFivePlain", anchors: fiveRowAnchors)
+  }
+
+  @MainActor
+  func testFiveFileRowsWithIdentifiersAccessibility() throws {
+    try auditReference(mode: "rowsFiveIdentified", anchors: fiveRowAnchors)
+  }
+
+  private var fiveRowAnchors: [String] {
+    ["Documents", "Photos", "Autumn in Kyoto.jpg", "Meeting notes – November.txt", "Project plan.pdf", "5.1 MB"]
+  }
+
+  @MainActor
   func testSearchAndToolbarAccessibility() throws {
     try auditReference(mode: "search")
   }
@@ -55,8 +69,8 @@ final class AccessibilityProbeTests: XCTestCase {
     ]
     app.launch()
     defer { app.terminate() }
-    guard app.staticTexts[anchors[0]].waitForExistence(timeout: 10),
-      app.staticTexts[anchors[1]].exists
+    guard let first = anchors.first, app.staticTexts[first].waitForExistence(timeout: 10),
+      anchors.dropFirst().allSatisfy({ app.staticTexts[$0].exists })
     else {
       XCTFail("The synthetic accessibility reference screen did not open.")
       return

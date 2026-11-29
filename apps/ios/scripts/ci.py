@@ -229,7 +229,9 @@ def main():
                    "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
                    "-maximum-test-execution-time-allowance", "120"]
         large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
+        settings_large_text_test = "RaiunUITests/SettingsJourneyTests/testScrolledAboutAtAccessibilityTextSize"
         phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
+              f"-skip-testing:{settings_large_text_test}",
               "-resultBundlePath", str(results[0])])
         phase("post-ui-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         def collect_probes():
@@ -237,8 +239,8 @@ def main():
             directory = container / "Library/Caches/AccessibilityProbes"
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
-            if names != ["browserShell.json", "browserStandalone.json", "list.json", "navigation.json", "plain.json", "rows.json", "search.json", "tabs.json"]:
-                raise ValueError("All eight synthetic accessibility traces are required")
+            if names != ["browserShell.json", "browserStandalone.json", "list.json", "navigation.json", "plain.json", "rows.json", "rowsFiveIdentified.json", "rowsFivePlain.json", "search.json", "tabs.json"]:
+                raise ValueError("All ten synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
         products = artifacts / "DerivedData/Build/Products"
@@ -253,6 +255,7 @@ def main():
                                                 "content_size", "accessibility-extra-large"])
         require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
+              f"-only-testing:{settings_large_text_test}",
               "-resultBundlePath", str(results[1])])
         phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])

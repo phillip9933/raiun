@@ -13,6 +13,7 @@ struct SettingsView: View {
             VStack(alignment: .leading) {
               Text(account.displayName)
               Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Server: \(account.server.host ?? "")")
             }
             Spacer()

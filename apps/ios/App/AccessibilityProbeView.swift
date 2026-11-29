@@ -9,6 +9,7 @@
   struct AccessibilityProbeView: View {
     enum Mode: String {
       case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
+      case rowsFivePlain, rowsFiveIdentified
 
       static var requested: Mode? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -102,6 +103,10 @@
         }
       case .search:
         NavigationStack { searchContent.navigationTitle("Reference") }
+      case .rowsFivePlain:
+        fiveRowsReference(identified: false)
+      case .rowsFiveIdentified:
+        fiveRowsReference(identified: true)
       case .browserStandalone:
         NavigationStack { BrowserView() }
       case .browserShell:
@@ -115,6 +120,44 @@
           Text("Settings reference").font(.body)
         }
       }
+    }
+
+    /// This pair changes identifiers only. Keep data, sorting, row layout,
+    /// navigation and the two inert context-menu actions identical in both modes.
+    private func fiveRowsReference(identified: Bool) -> some View {
+      NavigationStack {
+        if identified {
+          fiveRowList(identified: true)
+            .accessibilityIdentifier("files.list")
+            .navigationTitle("Reference")
+        } else {
+          fiveRowList(identified: false)
+            .navigationTitle("Reference")
+        }
+      }
+    }
+
+    private func fiveRowList(identified: Bool) -> some View {
+      let items = UITestFiles.items.sorted { lhs, rhs in
+        lhs.isFolder != rhs.isFolder
+          ? lhs.isFolder : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+      }
+      return List(items) { item in
+        if identified {
+          Button {} label: { FileRow(item: item) }
+            .accessibilityIdentifier("files.item.\(item.id)")
+            .contextMenu { referenceRowActions }
+        } else {
+          Button {} label: { FileRow(item: item) }
+            .contextMenu { referenceRowActions }
+        }
+      }
+      .listStyle(.plain)
+    }
+
+    @ViewBuilder private var referenceRowActions: some View {
+      Button("Details", systemImage: "info.circle") {}
+      Button("Rename", systemImage: "pencil") {}
     }
 
     private var referenceFolder: CloudItem {
