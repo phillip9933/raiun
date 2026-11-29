@@ -36,13 +36,13 @@ extension AppStore {
     else { return nil }
     return RelocationTarget(
       account: account, space: space, folder: folder, item: item, operation: operation,
-      generation: relocationGeneration)
+      generation: contextGeneration)
   }
 
   func relocationContextIsCurrent(_ target: RelocationTarget) -> Bool {
-    !recoveryRequired && !recoveryInProgress && relocationGeneration == target.generation &&
-      selectedAccount == target.account && accounts.contains(target.account) &&
-      selectedSpace == target.space && spaces.contains(target.space) && folder == target.folder
+    !recoveryRequired && !recoveryInProgress && contextGeneration == target.generation
+      && selectedAccount == target.account && accounts.contains(target.account)
+      && selectedSpace == target.space && spaces.contains(target.space) && folder == target.folder
   }
 
   func relocationSpaces(for target: RelocationTarget) throws -> [CloudSpace] {
@@ -79,7 +79,8 @@ extension AppStore {
     #if DEBUG
       if isUITest {
         // DEV-LIMIT(IOS-001): Existing fixture metadata only; never ask for credentials or network.
-        result = space == target.space && folder.pathComponents == target.folder?.pathComponents
+        result =
+          space == target.space && folder.pathComponents == target.folder?.pathComponents
           ? items : []
         return relocationFolders(result, excluding: target)
       }
@@ -99,7 +100,8 @@ extension AppStore {
   ) async throws {
     try requireRelocation(target)
     guard !isUITest else { throw RelocationError.unavailable }
-    let destination = try relocationDestination(for: target, space: space, folder: folder, name: name)
+    let destination = try relocationDestination(
+      for: target, space: space, folder: folder, name: name)
     try beginRelocation(generation: target.generation)
     defer { endRelocation(generation: target.generation) }
     let client = makeClient(target.account)
@@ -128,7 +130,8 @@ extension AppStore {
     guard relocationContextIsCurrent(target) else { throw CancellationError() }
     do {
       let result = try await network {
-        try await client.children(in: target.space, folder: target.folder, credential: authorization)
+        try await client.children(
+          in: target.space, folder: target.folder, credential: authorization)
       }
       try Task.checkCancellation()
       guard relocationContextIsCurrent(target) else { throw CancellationError() }
@@ -149,14 +152,18 @@ extension AppStore {
 
   private func requireRelocation(_ target: RelocationTarget) throws {
     try Task.checkCancellation()
-    guard relocationContextIsCurrent(target), items.contains(target.item), !target.item.isEncryptedBoundary
+    guard relocationContextIsCurrent(target), items.contains(target.item),
+      !target.item.isEncryptedBoundary
     else { throw RelocationError.unavailable }
   }
 
-  private func relocationFolders(_ result: [CloudItem], excluding target: RelocationTarget) -> [CloudItem] {
+  private func relocationFolders(_ result: [CloudItem], excluding target: RelocationTarget)
+    -> [CloudItem]
+  {
     result.filter {
-      $0.isFolder && !$0.isEncryptedBoundary &&
-        !(target.item.isFolder && $0.url.pathComponents.starts(with: target.item.url.pathComponents))
+      $0.isFolder && !$0.isEncryptedBoundary
+        && !(target.item.isFolder
+          && $0.url.pathComponents.starts(with: target.item.url.pathComponents))
     }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
 }

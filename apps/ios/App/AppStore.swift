@@ -441,7 +441,23 @@ final class AppStore: ObservableObject {
     }
   }
 
-  var relocationGeneration: UUID { generation }
+  var contextGeneration: UUID { generation }
+
+  func installSearchLocation(_ location: SearchLocation, context: AccountSearchContext) throws {
+    try Task.checkCancellation()
+    guard searchContextIsCurrent(context), location.accountID == context.account.id,
+      location.parentItems.contains(location.item)
+    else { throw AccountSearchError.unavailable }
+    cancelRequests()
+    generation = UUID()
+    loading = false
+    spaces.removeAll { $0.id == location.space.id }
+    spaces.append(location.space)
+    selectedSpace = location.space
+    folder = location.parentFolder
+    breadcrumbs = location.breadcrumbs.map { ($0.name, $0.url) }
+    items = location.parentItems
+  }
 
   func beginRelocation(generation expected: UUID) throws {
     try Task.checkCancellation()

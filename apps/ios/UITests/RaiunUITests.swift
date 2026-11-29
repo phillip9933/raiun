@@ -46,6 +46,22 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testAccountSearchExplainsSampleBoundaryAndCloses() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    app.buttons["files.search-account"].tap()
+    let query = app.textFields["search.account.query"]
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    query.tap()
+    query.typeText("Project plan\n")
+    XCTAssertTrue(app.staticTexts["These are sample files. Account-wide search needs a connected server."]
+      .waitForExistence(timeout: 5))
+    capture(app, name: "light-account-search-sample-boundary")
+    app.buttons["search.account.close"].tap()
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testRenameFormEditsAndCancelsWithoutChangingSyntheticItem() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")

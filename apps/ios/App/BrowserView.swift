@@ -10,6 +10,7 @@ struct BrowserView: View {
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
   @State private var relocation: RelocationTarget?
+  @State private var accountSearch: AccountSearchContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -81,6 +82,13 @@ struct BrowserView: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
+        Button {
+          accountSearch = store.searchContext()
+        } label: {
+          Label("Search account", systemImage: "magnifyingglass")
+        }
+        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+        .accessibilityIdentifier("files.search-account")
         if store.selectedSpace != nil {
           Button {
             grid.toggle()
@@ -122,6 +130,9 @@ struct BrowserView: View {
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
+    .sheet(item: $accountSearch) { context in
+      SearchView(context: context) { search = "" }
+    }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
       Button("Cancel", role: .cancel) { folderName = "" }

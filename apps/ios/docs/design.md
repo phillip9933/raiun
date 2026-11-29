@@ -128,3 +128,13 @@ Item context menus now open separate native Copy and Move sheets. The sheet keep
 The iOS 18.5 tablet recording at `15684ec` shows compact tab labels that remain at the same size during the Dynamic Type audit. Regular-width iPad layouts now use a native NavigationSplitView sidebar with body-sized Files, Offline, Transfers and Settings links. Phone and compact layouts retain their native tabs. The reference audit uses the same navigation shell as the app. Native compilation, selection, large-text captures and accessibility audits for this change remain pending.
 
 The next system-picker check waits up to 30 seconds for the same native Cancel control. The retained iOS 18 recording shows first-presentation content arriving near the previous 10-second deadline. This is a controlled readiness check, not a confirmed picker fix; it retains both cancel/reopen cycles and does not retry taps. Product accessibility audits now collect all findings without waiving any category or issue.
+
+## Account-wide search
+
+The Files toolbar separates **Search account** from the existing **Search this folder** field. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native result captures, large-text/VoiceOver checks and live search acceptance remain pending.
+
+## Accessibility follow-up at e7287fb
+
+The tablet sidebar reference no longer reports Dynamic Type failures, but it reports contrast against a title frame that includes its icon. Native captures show black title glyphs on a pale background. The follow-up separates decorative icons from title text in the sidebar and preserves native selection colors; this is a geometry investigation, not a verified contrast fix.
+
+The full Settings audit identifies a clipped Theme value and About text during its size sweep. The follow-up uses inline native theme choices and one intrinsically sized About row with separate accessible text/link children. Server text gains a meaningful “Server” accessibility prefix. These changes await native verification. The full Files audit still reports unidentified Dynamic Type and clipping findings. Tablet video shows five visible, scaling, wrapping rows; that observation does not clear the audit failures. No category or issue is waived.

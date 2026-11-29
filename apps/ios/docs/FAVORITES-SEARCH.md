@@ -2,7 +2,7 @@
 
 ## Status
 
-This is an implementation map from Android source in the same checkout, reviewed 29 November 2026. These iOS features are not implemented. No server requests or acceptance tests were performed for this review. Keep the four primary iOS tabs; expose Favorites, Recents and account-wide Search as destinations within Files.
+This is an implementation map from Android source in the same checkout, reviewed 29 November 2026. Account-wide search is now in source and awaits native CI and live-server acceptance. Favorites and Recents remain unimplemented. Keep the four primary iOS destinations; expose these features within Files.
 
 ## Server contracts
 
@@ -30,3 +30,11 @@ Android Recents stores up to 100 per-account MRU `(spaceId,resourceId)` referenc
 - `core/sync/.../FavoriteHydratorTest.kt`: parent discovery, stale identity/path, renamed targets, bounded work, cancellation and exclusions.
 
 These references guide the iOS contract; Android results do not validate Swift code or native UI.
+
+## Current search implementation
+
+`SearchClient` checks authenticated search capability and discovers the account's ordinary Spaces before each REPORT. It requests 51 matches and returns at most 50 locators. A separate parser checks origin, Space ownership, response status, duplicate paths/identities, encrypted markers and XML limits. It preserves literal plus signs and normalizes only the documented DAV alias. A capped result cannot establish inventory completeness. The current bounds are 4,096 UTF-8 query bytes, 2 MiB REPORT data, 8,192 XML nodes and 16 XML levels. Invalid or partial metadata fails visibly instead of becoming an empty result.
+
+Files has a separate Search account action. The sheet identifies the account/server, waits 350 milliseconds after input changes, cancels superseded queries and shows loading, empty, capped, unsupported and retry states. Its result action is **Show in folder**. `SearchHydrator` rediscovers the Space and checks each ordinary ancestor plus the final resource ID, path and type, with at most 32 folder requests. Only a complete checked location can replace the normal browser context. A changed account or navigation generation rejects late results. No search locator directly authorizes a download, preview or mutation.
+
+Debug sample accounts show an explicit connected-server requirement and send no search requests. The native UI check covers this boundary and closing the sheet; it does not establish real search results or hydration. Protocol fixtures and account/cancellation checks are pending execution on GitHub. No live search acceptance has occurred.
