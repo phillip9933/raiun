@@ -67,13 +67,14 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
-    let provenance = XCTAttachment(string: """
-      mode=ordinary Debug synthetic sample account; IOS-001
-      launch arguments=\(app.launchArguments.joined(separator: " "))
-      stage=\(stage)
-      sample preview admission/error layout only
-      no credential, download, temporary-file, Quick Look or live-server acceptance
-      """)
+    let provenance = XCTAttachment(
+      string: """
+        mode=ordinary Debug synthetic sample account; IOS-001
+        launch arguments=\(app.launchArguments.joined(separator: " "))
+        stage=\(stage)
+        sample preview admission/error layout only
+        no credential, download, temporary-file, Quick Look or live-server acceptance
+        """)
     provenance.name = "preview-boundary-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
@@ -94,15 +95,16 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     defer { continueAfterFailure = previous }
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
-        let attachment = XCTAttachment(string: """
-          Synthetic sample preview boundary
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          Identifier: \(issue.element?.identifier ?? "none")
-          Label: \(issue.element?.label ?? "none")
-          Frame: \(String(describing: issue.element?.frame))
-          """)
+        let attachment = XCTAttachment(
+          string: """
+            Synthetic sample preview boundary
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Identifier: \(issue.element?.identifier ?? "none")
+            Label: \(issue.element?.label ?? "none")
+            Frame: \(String(describing: issue.element?.frame))
+            """)
         attachment.name = "preview-boundary-accessibility-issue-synthetic"
         attachment.lifetime = .keepAlways
         self.add(attachment)

@@ -12,10 +12,13 @@ enum InternalShareActionPolicy {
     credential: AccessCredential
   ) throws -> URLRequest {
     _ = try EndpointPolicy(server: server)
-    guard var parts = URLComponents(
-      url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: server.appendingPathComponent(route), resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
-    if let shareID { parts.percentEncodedPath += "/" + (try InternalSharePolicy.encodedID(shareID)) }
+    if let shareID {
+      parts.percentEncodedPath += "/" + (try InternalSharePolicy.encodedID(shareID))
+    }
     parts.percentEncodedQuery = "format=json"
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     var request = URLRequest(url: url)
@@ -53,12 +56,16 @@ enum InternalShareActionPolicy {
       authorization.utf8.allSatisfy({ $0 >= 32 && $0 < 127 }),
       authorization.split(separator: " ", omittingEmptySubsequences: false).count == 2,
       authorization.split(separator: " ").count == 2,
-      let base = URLComponents(url: server.appendingPathComponent(route),
+      let base = URLComponents(
+        url: server.appendingPathComponent(route),
         resolvingAgainstBaseURL: false)?.percentEncodedPath
     else { throw CloudError.invalidEndpoint }
-    let headers: Set<String> = ["authorization", "ocs-apirequest", "accept", "cache-control",
-      "x-requested-with", "x-request-id", "content-type"]
-    guard request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
+    let headers: Set<String> = [
+      "authorization", "ocs-apirequest", "accept", "cache-control",
+      "x-requested-with", "x-request-id", "content-type",
+    ]
+    guard
+      request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
     else { throw CloudError.invalidEndpoint }
     if request.httpMethod == "POST" {
       guard parts.percentEncodedPath.utf8.elementsEqual(base.utf8),
@@ -77,7 +84,9 @@ enum InternalShareActionPolicy {
         let canonical = try? InternalSharePolicy.encodedID(decoded),
         canonical.utf8.elementsEqual(encoded.utf8)
       else { throw CloudError.invalidEndpoint }
-    } else { throw CloudError.invalidEndpoint }
+    } else {
+      throw CloudError.invalidEndpoint
+    }
   }
 
   private static func admitForm(_ source: String, body: Data) throws {
@@ -94,15 +103,17 @@ enum InternalShareActionPolicy {
       ["0", "1"].contains(fields["shareType"] ?? ""),
       let resource = fields["space"], InternalSharePolicy.text(resource),
       let recipient = fields["shareWith"], InternalSharePolicy.text(recipient),
-      let permission = fields["permissions"], let bits = Int(permission), String(bits) == permission,
+      let permission = fields["permissions"], let bits = Int(permission),
+      String(bits) == permission,
       InternalSharePolicy.permissions(bits, folder: true)
     else { throw CloudError.invalidEndpoint }
   }
 
   static func form(_ fields: [String: String]) -> Data {
-    Data(fields.keys.sorted().map {
-      $0.addingPercentEncoding(withAllowedCharacters: characters)! + "="
-        + fields[$0]!.addingPercentEncoding(withAllowedCharacters: characters)!
-    }.joined(separator: "&").utf8)
+    Data(
+      fields.keys.sorted().map {
+        $0.addingPercentEncoding(withAllowedCharacters: characters)! + "="
+          + fields[$0]!.addingPercentEncoding(withAllowedCharacters: characters)!
+      }.joined(separator: "&").utf8)
   }
 }

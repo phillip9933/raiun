@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import RaiunCore
 
 @MainActor
@@ -13,19 +14,26 @@ final class InternalSharesClientTests: XCTestCase {
       let context = internalFixture.context(item)
       let recipient = internalFixture.recipient(context, id: "cafe\u{301}+&/%2F", kind: kind)
       let metadata = InternalShareRecordingTransport(internalFixture.inspection(item))
-      let actions = InternalShareRecordingTransport([.response(fixture.ocs(internalFixture.share(
-        item: item, recipient: recipient.id, kind: kind.rawValue, permissions: 19)))])
-      let result = try await client(metadata, actions).create(recipient, permissions: 19,
+      let actions = InternalShareRecordingTransport([
+        .response(
+          fixture.ocs(
+            internalFixture.share(
+              item: item, recipient: recipient.id, kind: kind.rawValue, permissions: 19)))
+      ])
+      let result = try await client(metadata, actions).create(
+        recipient, permissions: 19,
         context: context, for: item, in: fixture.space, credential: fixture.credential)
       XCTAssertEqual(result.shareID, "share/id")
       let reads = await metadata.recorded()
       XCTAssertEqual(reads.map(\.httpMethod), ["GET", "GET", "PROPFIND", "GET"])
       let writes = await actions.recorded()
       XCTAssertEqual(writes.count, 1)
-      XCTAssertEqual(writes.first?.httpBody, InternalShareActionPolicy.form([
-        "space": item.id, "shareType": String(kind.rawValue), "shareWith": recipient.id,
-        "permissions": "19",
-      ]))
+      XCTAssertEqual(
+        writes.first?.httpBody,
+        InternalShareActionPolicy.form([
+          "space": item.id, "shareType": String(kind.rawValue), "shareWith": recipient.id,
+          "permissions": "19",
+        ]))
       let bounds = await actions.limits()
       XCTAssertEqual(bounds, [64 * 1_024])
       XCTAssertFalse(String(reflecting: result).contains("private-public-token"))
@@ -38,12 +46,17 @@ final class InternalSharesClientTests: XCTestCase {
       let context = internalFixture.context(item)
       let recipient = internalFixture.recipient(context)
       for bits in [-1, 0] + Array(1...33) {
-        let allowed = folder ? bits > 0 && bits < 32 && bits % 2 == 1 : [1, 3, 17, 19].contains(bits)
+        let allowed =
+          folder ? bits > 0 && bits < 32 && bits % 2 == 1 : [1, 3, 17, 19].contains(bits)
         let metadata = InternalShareRecordingTransport(internalFixture.inspection(item))
-        let actions = InternalShareRecordingTransport([.response(fixture.ocs(
-          internalFixture.share(item: item, permissions: bits)))])
+        let actions = InternalShareRecordingTransport([
+          .response(
+            fixture.ocs(
+              internalFixture.share(item: item, permissions: bits)))
+        ])
         do {
-          _ = try await client(metadata, actions).create(recipient, permissions: bits,
+          _ = try await client(metadata, actions).create(
+            recipient, permissions: bits,
             context: context, for: item, in: fixture.space, credential: fixture.credential)
           XCTAssertTrue(allowed)
         } catch {
@@ -62,30 +75,38 @@ final class InternalSharesClientTests: XCTestCase {
     let item = fixture.item()
     let context = internalFixture.context(item)
     let foreign = CloudAccount(id: "ACCOUNT", server: fixture.server, displayName: "Foreign")
-    let otherServer = CloudAccount(id: fixture.account.id,
+    let otherServer = CloudAccount(
+      id: fixture.account.id,
       server: URL(string: "https://other.example.test")!, displayName: "Other")
-    let space = CloudSpace(id: "other", name: fixture.space.name,
+    let space = CloudSpace(
+      id: "other", name: fixture.space.name,
       davRoot: fixture.space.davRoot, rootItemID: fixture.space.rootItemID)
-    let changedRoot = CloudSpace(id: fixture.space.id, name: fixture.space.name,
+    let changedRoot = CloudSpace(
+      id: fixture.space.id, name: fixture.space.name,
       davRoot: fixture.space.davRoot, rootItemID: "other-root")
-    let changedURL = CloudSpace(id: fixture.space.id, name: fixture.space.name,
+    let changedURL = CloudSpace(
+      id: fixture.space.id, name: fixture.space.name,
       davRoot: fixture.space.davRoot.appendingPathComponent("other"),
       rootItemID: fixture.space.rootItemID)
     let otherItem = fixture.item(id: "other")
-    let contexts = [internalFixture.context(item),
+    let contexts = [
+      internalFixture.context(item),
       internalFixture.context(item, id: context.id, query: "new query"),
       internalFixture.context(item, account: foreign, id: context.id),
       internalFixture.context(item, account: otherServer, id: context.id),
       internalFixture.context(item, space: space, id: context.id),
       internalFixture.context(item, space: changedRoot, id: context.id),
       internalFixture.context(item, space: changedURL, id: context.id),
-      internalFixture.context(fixture.item(url: item.url.appendingPathExtension("other")), id: context.id),
+      internalFixture.context(
+        fixture.item(url: item.url.appendingPathExtension("other")), id: context.id),
       internalFixture.context(fixture.item(url: item.url, folder: true), id: context.id),
-      internalFixture.context(otherItem, id: context.id)]
+      internalFixture.context(otherItem, id: context.id),
+    ]
     let empty = InternalShareRecordingTransport([])
     for selected in contexts {
       do {
-        _ = try await client(empty, empty).create(internalFixture.recipient(selected), permissions: 1,
+        _ = try await client(empty, empty).create(
+          internalFixture.recipient(selected), permissions: 1,
           context: context, for: item, in: fixture.space, credential: fixture.credential)
         XCTFail("Mismatched recipient context was admitted")
       } catch { XCTAssertEqual(error as? InternalShareError, .invalidRecipient) }
@@ -100,7 +121,8 @@ final class InternalSharesClientTests: XCTestCase {
     let context = internalFixture.context(item, account: foreign)
     let empty = InternalShareRecordingTransport([])
     do {
-      _ = try await client(empty, empty).create(internalFixture.recipient(context), permissions: 1,
+      _ = try await client(empty, empty).create(
+        internalFixture.recipient(context), permissions: 1,
         context: context, for: item, in: fixture.space, credential: fixture.credential)
       XCTFail("Foreign recipient context reached network")
     } catch { XCTAssertEqual(error as? InternalShareError, .invalidRecipient) }
@@ -121,10 +143,12 @@ final class InternalSharesClientTests: XCTestCase {
       changes.append([row])
     }
     for rows in changes {
-      let metadata = InternalShareRecordingTransport(internalFixture.inspection(fixture.item(), rows: rows))
+      let metadata = InternalShareRecordingTransport(
+        internalFixture.inspection(fixture.item(), rows: rows))
       let actions = InternalShareRecordingTransport([])
       do {
-        _ = try await client(metadata, actions).revoke(captured, for: fixture.item(), in: fixture.space,
+        _ = try await client(metadata, actions).revoke(
+          captured, for: fixture.item(), in: fixture.space,
           credential: fixture.credential)
         XCTFail("Changed grant was revoked")
       } catch { XCTAssertEqual(error as? InternalShareError, .unverifiedShare) }
@@ -150,7 +174,8 @@ final class InternalSharesClientTests: XCTestCase {
     for row in rows {
       let captured = try internalFixture.captured(row)
       do {
-        _ = try await client(empty, empty).revoke(captured, for: fixture.item(), in: fixture.space,
+        _ = try await client(empty, empty).revoke(
+          captured, for: fixture.item(), in: fixture.space,
           credential: fixture.credential)
         XCTFail("Unverified grant reached network")
       } catch { XCTAssertEqual(error as? InternalShareError, .unverifiedShare) }
@@ -166,21 +191,27 @@ final class InternalSharesClientTests: XCTestCase {
       let captured = try internalFixture.captured(row, item: item)
       let metadata = InternalShareRecordingTransport(internalFixture.inspection(item, rows: [row]))
       let actions = InternalShareRecordingTransport([.response(fixture.ocs([]))])
-      let result = try await client(metadata, actions).revoke(captured, for: item,
+      let result = try await client(metadata, actions).revoke(
+        captured, for: item,
         in: fixture.space, credential: fixture.credential)
       XCTAssertEqual(result.shareID, "share/id")
       let requests = await actions.recorded()
       XCTAssertEqual(requests.count, 1)
       XCTAssertEqual(requests.first?.httpMethod, "DELETE")
       XCTAssertNil(requests.first?.httpBody)
-      XCTAssertEqual(requests.first?.url?.absoluteString,
-        "https://cloud.example.test/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json")
+      XCTAssertEqual(
+        requests.first?.url?.absoluteString,
+        "https://cloud.example.test/ocs/v2.php/apps/files_sharing/api/v1/shares/share%2Fid?format=json"
+      )
       let reads = await metadata.recorded()
       XCTAssertEqual(reads.count, 4)
     }
   }
 
-  private func client(_ metadata: any HTTPTransport, _ actions: any HTTPTransport) -> InternalSharesClient {
-    InternalSharesClient(account: fixture.account, metadataTransport: metadata, actionTransport: actions)
+  private func client(_ metadata: any HTTPTransport, _ actions: any HTTPTransport)
+    -> InternalSharesClient
+  {
+    InternalSharesClient(
+      account: fixture.account, metadataTransport: metadata, actionTransport: actions)
   }
 }

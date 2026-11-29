@@ -14,8 +14,10 @@ final class RecipientSearchParserTests: XCTestCase {
         "groups": [fixture.row("team", type: 1)],
         "remotes": [fixture.row("remote")],
       ],
-      "users": [fixture.row("café", label: "Duplicate"), fixture.row("cafe\u{301}"),
-        fixture.row("team")],
+      "users": [
+        fixture.row("café", label: "Duplicate"), fixture.row("cafe\u{301}"),
+        fixture.row("team"),
+      ],
       "groups": [fixture.row("team", type: 1), fixture.row("other", type: 1)],
       "remotes": ["not an internal recipient"],
       "@odata.nextLink": "https://untrusted.example.test/next",
@@ -24,7 +26,8 @@ final class RecipientSearchParserTests: XCTestCase {
     XCTAssertEqual(page.status, .firstPageRefineSearch)
     XCTAssertEqual(page.context.id, context.id)
     XCTAssertEqual(page.recipients.map(\.kind), [.user, .group, .user, .user, .group])
-    XCTAssertEqual(page.recipients.map { Data($0.id.utf8) },
+    XCTAssertEqual(
+      page.recipients.map { Data($0.id.utf8) },
       ["café", "team", "cafe\u{301}", "team", "other"].map { Data($0.utf8) })
     XCTAssertEqual(Set(page.recipients.map(\.key)).count, 5)
     XCTAssertEqual(page.recipients.map(\.exact), [true, true, false, false, false])
@@ -79,7 +82,8 @@ final class RecipientSearchParserTests: XCTestCase {
       ItemSharingFixtures.ocs([]),
       .init(status: 200, body: Data("{\"ocs\":{\"data\":{\"users\":[]}}}".utf8)),
       .init(status: 206, body: Data()),
-      .init(status: 200, body: ItemSharingFixtures.ocs(["users": []]).body,
+      .init(
+        status: 200, body: ItemSharingFixtures.ocs(["users": []]).body,
         contentRange: "bytes 0-1/10"),
     ]
     for response in malformed {
@@ -88,27 +92,34 @@ final class RecipientSearchParserTests: XCTestCase {
         XCTAssertFalse($0.localizedDescription.contains("private-server-text"))
       }
     }
-    XCTAssertThrowsError(try RecipientSearchParser.parse(
-      ItemSharingFixtures.ocs(["users": []], status: 403, message: "private-denial"),
-      context: fixture.context())) {
+    XCTAssertThrowsError(
+      try RecipientSearchParser.parse(
+        ItemSharingFixtures.ocs(["users": []], status: 403, message: "private-denial"),
+        context: fixture.context())
+    ) {
       XCTAssertEqual($0 as? ItemSharingError, .ocs(403))
       XCTAssertFalse($0.localizedDescription.contains("private-denial"))
     }
-    let oversized = HTTPResponse(status: 200,
+    let oversized = HTTPResponse(
+      status: 200,
       body: Data(repeating: 32, count: RecipientSearchParser.maximumBytes + 1))
     XCTAssertThrowsError(try RecipientSearchParser.parse(oversized, context: fixture.context())) {
       XCTAssertEqual($0 as? CloudError, .responseTooLarge)
     }
-    XCTAssertThrowsError(try fixture.parse([
-      "users": Array(repeating: fixture.row("duplicate"), count: 201)
-    ])) { XCTAssertEqual($0 as? CloudError, .responseTooLarge) }
+    XCTAssertThrowsError(
+      try fixture.parse([
+        "users": Array(repeating: fixture.row("duplicate"), count: 201)
+      ])
+    ) { XCTAssertEqual($0 as? CloudError, .responseTooLarge) }
   }
 
   func testOptionalMetadataFallbackAndNumericTypeAreExplicit() throws {
-    let page = try fixture.parse(["users": [
-      ["label": NSNull(), "value": ["shareWith": " A+B/%2F ", "shareType": "0"]],
-      ["label": " ", "value": ["shareWith": "second"]],
-    ]])
+    let page = try fixture.parse([
+      "users": [
+        ["label": NSNull(), "value": ["shareWith": " A+B/%2F ", "shareType": "0"]],
+        ["label": " ", "value": ["shareWith": "second"]],
+      ]
+    ])
     XCTAssertEqual(page.recipients.first?.id, " A+B/%2F ")
     XCTAssertEqual(page.recipients.first?.label, " A+B/%2F ")
     XCTAssertEqual(page.recipients.last?.label, "second")
@@ -119,14 +130,17 @@ final class RecipientSearchParserTests: XCTestCase {
       withUnsafeCurrentTask { $0?.cancel() }
       return try RecipientSearchFixtures.parse(["users": []])
     }
-    do { _ = try await task.value; XCTFail("Cancelled parser published recipients") }
-    catch { XCTAssertTrue(error is CancellationError) }
+    do {
+      _ = try await task.value
+      XCTFail("Cancelled parser published recipients")
+    } catch { XCTAssertTrue(error is CancellationError) }
   }
 }
 
 enum RecipientSearchFixtures {
   static func context() -> RecipientSearchContext {
-    RecipientSearchContext(id: UUID(), accountID: ItemSharingFixtures.account.id,
+    RecipientSearchContext(
+      id: UUID(), accountID: ItemSharingFixtures.account.id,
       server: ItemSharingFixtures.server, query: "person", space: ItemSharingFixtures.space,
       resourceID: "target", itemURL: ItemSharingFixtures.item().url, isFolder: false)
   }

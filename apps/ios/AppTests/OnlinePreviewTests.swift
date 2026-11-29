@@ -16,13 +16,17 @@
       validate: @Sendable (FileDownloadMetadata) async throws -> Void,
       consume: @Sendable (Data) async throws -> Void
     ) async throws {
-      try await validate(FileDownloadMetadata(
-        url: request.url!, status: 200, headers: ["ETag": "\"v1\"", "Content-Length": "12"]))
+      try await validate(
+        FileDownloadMetadata(
+          url: request.url!, status: 200, headers: ["ETag": "\"v1\"", "Content-Length": "12"]))
       started = true
       if held { await withCheckedContinuation { continuation = $0 } }
       try await consume(Data("hello world\n".utf8))
     }
-    func release() { continuation?.resume(); continuation = nil }
+    func release() {
+      continuation?.resume()
+      continuation = nil
+    }
   }
 
   @MainActor
@@ -33,7 +37,10 @@
       entered = true
       return await withCheckedContinuation { continuation = $0 }
     }
-    func release() { continuation?.resume(returning: .bearer("synthetic")); continuation = nil }
+    func release() {
+      continuation?.resume(returning: .bearer("synthetic"))
+      continuation = nil
+    }
   }
 
   @MainActor
@@ -46,20 +53,29 @@
     private var visible = false
     private(set) var dismissalRequested = false
     func presenter() -> LocalPreviewPresenter {
-      LocalPreviewPresenter(testDriver: LocalPreviewTestDriver(
-        protectedDataAvailable: { true }, canPreview: { _ in self.supported },
-        present: { controller, completion in
-          self.controller = controller
-          self.completion = completion
-          self.url = controller.dataSource?.previewController(controller, previewItemAt: 0).previewItemURL
-        }, visible: { _ in self.visible },
-        dismiss: { _, completion in
-          self.dismissalRequested = true
-          self.dismissal = completion
-        }))
+      LocalPreviewPresenter(
+        testDriver: LocalPreviewTestDriver(
+          protectedDataAvailable: { true }, canPreview: { _ in self.supported },
+          present: { controller, completion in
+            self.controller = controller
+            self.completion = completion
+            self.url =
+              controller.dataSource?.previewController(controller, previewItemAt: 0).previewItemURL
+          }, visible: { _ in self.visible },
+          dismiss: { _, completion in
+            self.dismissalRequested = true
+            self.dismissal = completion
+          }))
     }
-    func appear() { visible = true; completion?() }
-    func finishDismissal() { visible = false; dismissal?(); dismissal = nil }
+    func appear() {
+      visible = true
+      completion?()
+    }
+    func finishDismissal() {
+      visible = false
+      dismissal?()
+      dismissal = nil
+    }
   }
 
   @MainActor
@@ -81,7 +97,8 @@
 
     init(test: XCTestCase, held: Bool = false) throws {
       root = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "online-preview-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+        "online-preview-\(UUID().uuidString)", isDirectory: true
+      ).resolvingSymlinksInPath()
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       files = try PreviewFiles(root: root)
       library = FileLibrary(storageRoot: root)
@@ -110,11 +127,13 @@
     }
     var services: OnlinePreviewServices {
       OnlinePreviewServices(
-        files: files, authorization: {
+        files: files,
+        authorization: {
           self.authorizationCalls += 1
           if let gate = self.gate { return await gate.token() }
           return .bearer("synthetic")
-        }, checkedRequest: { item, space, credential in
+        },
+        checkedRequest: { item, space, credential in
           self.requestCalls += 1
           return try OpenCloudClient(account: self.data.cloud).downloadRequest(
             for: item, in: space, credential: credential)
@@ -129,8 +148,10 @@
     func noDurableSave() throws {
       XCTAssertTrue(library.transfers.isEmpty)
       XCTAssertTrue(library.offline.isEmpty)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("transfers.json").path))
-      XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Offline").path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("transfers.json").path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("Offline").path))
     }
   }
 
@@ -156,7 +177,10 @@
       XCTAssertEqual(h.authorizationCalls, 0)
       try await wait { gate.entered }
       var removed = false
-      let removal = Task { await h.library.cancelAll(accountID: h.data.accountID); removed = true }
+      let removal = Task {
+        await h.library.cancelAll(accountID: h.data.accountID)
+        removed = true
+      }
       try await wait { !h.library.isAccountAdmitted(h.data.accountID) }
       XCTAssertFalse(removed)
       gate.release()
@@ -173,7 +197,10 @@
       try h.start()
       try await wait { await h.backend.started }
       var removed = false
-      let removal = Task { await h.library.cancelAll(accountID: h.data.accountID); removed = true }
+      let removal = Task {
+        await h.library.cancelAll(accountID: h.data.accountID)
+        removed = true
+      }
       try await wait { !h.library.isAccountAdmitted(h.data.accountID) }
       XCTAssertFalse(removed)
       await h.backend.release()
@@ -217,7 +244,10 @@
       let url = try XCTUnwrap(h.driver.url)
       var removed = false
       h.accountCurrent = false
-      let removal = Task { await h.library.cancelAll(accountID: h.data.accountID); removed = true }
+      let removal = Task {
+        await h.library.cancelAll(accountID: h.data.accountID)
+        removed = true
+      }
       try await wait { h.driver.dismissalRequested }
       XCTAssertFalse(removed)
       XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
@@ -283,21 +313,25 @@
     func testSampleAndInvalidMetadataStopBeforeServicesOrHistory() async throws {
       let store = AppStore()
       let data = FavoritesHostData()
-      store.adoptUITest(account: data.account, space: data.space, items: [data.item], sampleMode: true)
+      store.adoptUITest(
+        account: data.account, space: data.space, items: [data.item], sampleMode: true)
       store.preview(data.item)
-      XCTAssertEqual(store.onlinePreview.failure, OnlinePreviewError.sampleAccount.localizedDescription)
+      XCTAssertEqual(
+        store.onlinePreview.failure, OnlinePreviewError.sampleAccount.localizedDescription)
       XCTAssertFalse(store.onlinePreview.busy)
       XCTAssertTrue(store.library.transfers.isEmpty)
       XCTAssertTrue(store.library.offline.isEmpty)
       let sizes: [Int64?] = [nil, -1, PreviewFiles.maximumBytes + 1]
       for size in sizes {
-        let item = CloudItem(id: data.item.id, name: data.item.name, url: data.item.url,
+        let item = CloudItem(
+          id: data.item.id, name: data.item.name, url: data.item.url,
           isFolder: false, size: size, modifiedAt: nil, etag: "\"v1\"")
         XCTAssertThrowsError(try OnlinePreviewModel.validate(item))
       }
       let tags: [String?] = [nil, "", "W/\"v1\""]
       for etag in tags {
-        let item = CloudItem(id: data.item.id, name: data.item.name, url: data.item.url,
+        let item = CloudItem(
+          id: data.item.id, name: data.item.name, url: data.item.url,
           isFolder: false, size: 12, modifiedAt: nil, etag: etag)
         XCTAssertThrowsError(try OnlinePreviewModel.validate(item))
       }
@@ -305,8 +339,10 @@
 
     func testTemporaryPreviewCleanupPreservesAnExistingOfflineCopy() async throws {
       let h = try OnlineHarness(test: self)
-      let catalog = OfflineCatalog(root: h.root.appendingPathComponent("Offline", isDirectory: true))
-      let record = OfflineRecord(accountID: h.data.accountID, item: h.data.item, spaceID: h.data.space.id)
+      let catalog = OfflineCatalog(
+        root: h.root.appendingPathComponent("Offline", isDirectory: true))
+      let record = OfflineRecord(
+        accountID: h.data.accountID, item: h.data.item, spaceID: h.data.space.id)
       let pending = try catalog.stagingURL(for: record)
       try Data("hello world\n".utf8).write(to: pending, options: .completeFileProtection)
       let original = try catalog.commit(record, downloadedFile: pending)
@@ -323,12 +359,15 @@
 
     func testStartupOrphanCleanupDoesNotTombstoneAndJournalRemovalDoes() throws {
       let h = try OnlineHarness(test: self)
-      _ = try h.files.reserve(accountID: h.data.accountID, name: "interrupted.txt", expectedLength: 0)
+      _ = try h.files.reserve(
+        accountID: h.data.accountID, name: "interrupted.txt", expectedLength: 0)
       try FileLibraryDisk.cleanupPreviews(accountID: h.data.accountID, root: h.root)
-      let next = try h.files.reserve(accountID: h.data.accountID, name: "new.txt", expectedLength: 0)
+      let next = try h.files.reserve(
+        accountID: h.data.accountID, name: "new.txt", expectedLength: 0)
       try h.files.discard(next)
       try FileLibraryDisk.cleanupPreviews(accountID: h.data.accountID, root: h.root, removing: true)
-      XCTAssertThrowsError(try h.files.reserve(accountID: h.data.accountID, name: "late.txt", expectedLength: 0))
+      XCTAssertThrowsError(
+        try h.files.reserve(accountID: h.data.accountID, name: "late.txt", expectedLength: 0))
     }
 
     private func wait(_ condition: @escaping @MainActor () async -> Bool) async throws {

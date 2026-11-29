@@ -1,7 +1,8 @@
 import Foundation
 
 public enum RecipientKind: Int, Sendable {
-  case user = 0, group = 1
+  case user = 0
+  case group = 1
 }
 
 /// One search and its freshly inspected ordinary target. This is not permission

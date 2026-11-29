@@ -31,8 +31,10 @@ public struct InternalSharesClient: Sendable {
     let inspection = try await inspect(item, in: space, credential: credential)
     try InternalSharePolicy.recipient(
       recipient, context: context, account: account, item: inspection.item, space: inspection.space)
-    let fields = ["space": inspection.item.id, "shareType": String(recipient.kind.rawValue),
-      "shareWith": recipient.id, "permissions": String(permissions)]
+    let fields = [
+      "space": inspection.item.id, "shareType": String(recipient.kind.rawValue),
+      "shareWith": recipient.id, "permissions": String(permissions),
+    ]
     let request = try InternalShareActionPolicy.request(
       server: account.server, fields: fields, credential: credential)
     return try await action(request) {
@@ -93,7 +95,9 @@ public struct InternalSharesClient: Sendable {
     } catch let error as ItemSharingError {
       if case .ocs(let status) = error,
         InternalShareResponseParser.rejectionStatuses.contains(status)
-      { throw InternalShareError.serverRejected(status) }
+      {
+        throw InternalShareError.serverRejected(status)
+      }
       throw InternalShareError.outcomeUncertain
     } catch { throw InternalShareError.outcomeUncertain }
   }

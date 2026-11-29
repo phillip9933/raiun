@@ -159,7 +159,10 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
   private func completed(_ ticket: UUID, controller: QLPreviewController) {
     guard let session = session(for: controller), session.request.id == ticket else { return }
     session.presentationPending = false
-    guard active === session else { requestDismissal(session); return }
+    guard active === session else {
+      requestDismissal(session)
+      return
+    }
     do { try validate(ticket) } catch {
       invalidate()
       return

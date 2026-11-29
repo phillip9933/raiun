@@ -25,7 +25,8 @@ enum OnlinePreviewError: Equatable, Sendable, LocalizedError {
 struct OnlinePreviewServices {
   let files: PreviewFiles
   let authorization: @MainActor () async throws -> AccessCredential
-  let checkedRequest: @MainActor (CloudItem, CloudSpace, AccessCredential) async throws -> URLRequest
+  let checkedRequest:
+    @MainActor (CloudItem, CloudSpace, AccessCredential) async throws -> URLRequest
   let downloader: FileDownloader
   let presenter: LocalPreviewPresenter
 }
@@ -107,11 +108,15 @@ final class OnlinePreviewModel: ObservableObject {
     busy = true
     preparing = true
     // MainActor cannot execute the task body before this synchronous registration.
-    guard let id = library.enqueueAccountTask(accountID: target.session.account.id, operation: {
-      await self.run(
-        target: target, admission: admission, current: current, accountCurrent: accountCurrent,
-        services: services, onPresented: onPresented)
-    }) else {
+    guard
+      let id = library.enqueueAccountTask(
+        accountID: target.session.account.id,
+        operation: {
+          await self.run(
+            target: target, admission: admission, current: current, accountCurrent: accountCurrent,
+            services: services, onPresented: onPresented)
+        })
+    else {
       busy = false
       preparing = false
       ticket = nil
@@ -243,7 +248,8 @@ final class OnlinePreviewModel: ObservableObject {
       do { try owned.discard(using: services.files) } catch {
         failedCleanup = (services.files, owned)
         cleanupRequired = true
-        failure = "The temporary preview could not be removed. Unlock your device and retry cleanup."
+        failure =
+          "The temporary preview could not be removed. Unlock your device and retry cleanup."
       }
     }
   }

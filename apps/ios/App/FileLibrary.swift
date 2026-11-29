@@ -386,10 +386,12 @@ final class FileLibrary: ObservableObject {
   ) -> String? {
     guard admittedAccounts.contains(accountID), !Task.isCancelled else { return nil }
     let id = UUID().uuidString
-    tasks[id] = ActiveTransfer(accountID: accountID, task: Task { @MainActor in
-      defer { self.tasks[id] = nil }
-      await operation()
-    })
+    tasks[id] = ActiveTransfer(
+      accountID: accountID,
+      task: Task { @MainActor in
+        defer { self.tasks[id] = nil }
+        await operation()
+      })
     return id
   }
 

@@ -21,7 +21,8 @@ private actor RecipientSearchTransport: HTTPTransport {
     bounds.append(maximumResponseBytes)
     if requests.count == cancelAt { withUnsafeCurrentTask { $0?.cancel() } }
     if requests.count == failAt {
-      throw NSError(domain: "Synthetic", code: 1,
+      throw NSError(
+        domain: "Synthetic", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "private-query-and-credential"])
     }
     guard !replies.isEmpty else { throw CloudError.network }
@@ -57,19 +58,23 @@ final class RecipientSearchClientTests: XCTestCase {
     try EndpointPolicy.validate(url, allowQuery: true)
     let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
     XCTAssertEqual(parts.path, "/ocs/v2.php/apps/files_sharing/api/v1/sharees")
-    XCTAssertEqual(parts.queryItems, [
-      .init(name: "format", value: "json"), .init(name: "itemType", value: "file"),
-      .init(name: "search", value: page.context.query), .init(name: "page", value: "1"),
-      .init(name: "perPage", value: "50"),
-    ])
+    XCTAssertEqual(
+      parts.queryItems,
+      [
+        .init(name: "format", value: "json"), .init(name: "itemType", value: "file"),
+        .init(name: "search", value: page.context.query), .init(name: "page", value: "1"),
+        .init(name: "perPage", value: "50"),
+      ])
     XCTAssertTrue(parts.percentEncodedQuery?.contains("%2B") == true)
     XCTAssertTrue(parts.percentEncodedQuery?.contains("%252F") == true)
     XCTAssertFalse(parts.percentEncodedQuery?.contains("+") == true)
     XCTAssertNil(request.httpBody)
     XCTAssertFalse(request.httpShouldHandleCookies)
-    for (header, value) in ["Authorization": "Bearer synthetic-token", "OCS-APIRequest": "true",
+    for (header, value) in [
+      "Authorization": "Bearer synthetic-token", "OCS-APIRequest": "true",
       "Accept": "application/json", "Cache-Control": "no-store",
-      "X-Requested-With": "XMLHttpRequest"] {
+      "X-Requested-With": "XMLHttpRequest",
+    ] {
       XCTAssertEqual(request.value(forHTTPHeaderField: header), value)
     }
     XCTAssertNotNil(UUID(uuidString: request.value(forHTTPHeaderField: "X-Request-ID") ?? ""))
@@ -98,42 +103,59 @@ final class RecipientSearchClientTests: XCTestCase {
   func testServerBasePathIsRetainedWithoutRelaxingEndpointPolicy() async throws {
     let server = URL(string: "https://cloud.example.test/prefix")!
     let account = CloudAccount(id: "Owner", server: server, displayName: "Synthetic")
-    let space = CloudSpace(id: "drive", name: "Personal",
+    let space = CloudSpace(
+      id: "drive", name: "Personal",
       davRoot: server.appendingPathComponent("dav/spaces/storage"), rootItemID: "root")
     let item = fixture.item(url: space.davRoot.appendingPathComponent("Plan.txt"))
-    let discovery = HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: [
-      "value": [["id": space.id, "name": space.name,
-        "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString]]]
-    ]))
+    let discovery = HTTPResponse(
+      status: 200,
+      body: try JSONSerialization.data(withJSONObject: [
+        "value": [
+          [
+            "id": space.id, "name": space.name,
+            "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+          ]
+        ]
+      ]))
     let transport = RecipientSearchTransport([
       fixture.capability(), discovery,
-      fixture.listing([fixture.row(space.davRoot, id: "root", folder: true),
-        fixture.row(item.url, id: item.id)]), fixture.ocs([]), response(),
+      fixture.listing([
+        fixture.row(space.davRoot, id: "root", folder: true),
+        fixture.row(item.url, id: item.id),
+      ]), fixture.ocs([]), response(),
     ])
     let page = try await RecipientSearchClient(account: account, transport: transport).search(
       query: "person", for: item, in: space, credential: fixture.credential)
     XCTAssertEqual(page.context.accountID, "Owner")
     XCTAssertEqual(page.context.server.absoluteString, server.absoluteString)
     let requests = await transport.recorded()
-    XCTAssertEqual(requests.last?.url?.path,
+    XCTAssertEqual(
+      requests.last?.url?.path,
       "/prefix/ocs/v2.php/apps/files_sharing/api/v1/sharees")
-    try EndpointPolicy(server: server).sameOrigin(try XCTUnwrap(requests.last?.url), allowQuery: true)
+    try EndpointPolicy(server: server).sameOrigin(
+      try XCTUnwrap(requests.last?.url), allowQuery: true)
   }
 
   func testInvalidQueriesAndUnadmittedTargetsStopBeforeTransport() async {
     let transport = RecipientSearchTransport([])
-    for query in ["", " ", "a", "é", "ab\n", "ab\u{2028}cd", "ab\u{2029}cd",
-      String(repeating: "x", count: 4_097)] {
+    for query in [
+      "", " ", "a", "é", "ab\n", "ab\u{2028}cd", "ab\u{2029}cd",
+      String(repeating: "x", count: 4_097),
+    ] {
       do {
-        _ = try await client(transport).search(query: query, for: fixture.item(),
+        _ = try await client(transport).search(
+          query: query, for: fixture.item(),
           in: fixture.space, credential: fixture.credential)
         XCTFail("Invalid query searched recipients")
       } catch { XCTAssertEqual(error as? RecipientSearchError, .invalidQuery) }
     }
-    for item in [fixture.item(encrypted: true), fixture.item(url: fixture.space.davRoot),
-      fixture.item(url: URL(string: "https://foreign.example.test/Plan.txt")!)] {
+    for item in [
+      fixture.item(encrypted: true), fixture.item(url: fixture.space.davRoot),
+      fixture.item(url: URL(string: "https://foreign.example.test/Plan.txt")!),
+    ] {
       do {
-        _ = try await client(transport).search(query: "person", for: item,
+        _ = try await client(transport).search(
+          query: "person", for: item,
           in: fixture.space, credential: fixture.credential)
         XCTFail("Unadmitted item searched recipients")
       } catch { XCTAssertTrue(error is CloudError) }
@@ -145,7 +167,8 @@ final class RecipientSearchClientTests: XCTestCase {
   func testUnsupportedCapabilityAndReplacedIdentityNeverSearchRecipients() async {
     let unsupported = RecipientSearchTransport([fixture.capability(["api_enabled": false])])
     do {
-      _ = try await client(unsupported).search(query: "person", for: fixture.item(),
+      _ = try await client(unsupported).search(
+        query: "person", for: fixture.item(),
         in: fixture.space, credential: fixture.credential)
       XCTFail("Unsupported server searched recipients")
     } catch { XCTAssertEqual(error as? ItemSharingError, .unsupported) }
@@ -156,7 +179,8 @@ final class RecipientSearchClientTests: XCTestCase {
       fixture.listing([fixture.rootRow(), fixture.row(fixture.item().url, id: "replacement")]),
     ])
     do {
-      _ = try await client(replaced).search(query: "person", for: fixture.item(),
+      _ = try await client(replaced).search(
+        query: "person", for: fixture.item(),
         in: fixture.space, credential: fixture.credential)
       XCTFail("Replaced target searched recipients")
     } catch { XCTAssertEqual(error as? SearchHydrationError, .staleResource) }
@@ -166,15 +190,19 @@ final class RecipientSearchClientTests: XCTestCase {
 
   func testCancellationBeforeInspectionAndAfterEitherResultPreventsPublication() async {
     for cancelAt in [0, 4, 5] {
-      let transport = RecipientSearchTransport(inspection(fixture.item()) + [response()],
+      let transport = RecipientSearchTransport(
+        inspection(fixture.item()) + [response()],
         cancelAt: cancelAt)
       let task = Task {
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await self.client(transport).search(query: "person", for: self.fixture.item(),
+        return try await self.client(transport).search(
+          query: "person", for: self.fixture.item(),
           in: self.fixture.space, credential: self.fixture.credential)
       }
-      do { _ = try await task.value; XCTFail("Cancelled search published recipients") }
-      catch { XCTAssertTrue(error is CancellationError) }
+      do {
+        _ = try await task.value
+        XCTFail("Cancelled search published recipients")
+      } catch { XCTAssertTrue(error is CancellationError) }
       let requests = await transport.recorded()
       XCTAssertEqual(requests.count, cancelAt)
     }
@@ -183,18 +211,21 @@ final class RecipientSearchClientTests: XCTestCase {
   func testSearchTransportFailureAndOCSFailureAreRedactedWithoutRetry() async {
     let failure = RecipientSearchTransport(inspection(fixture.item()), failAt: 5)
     do {
-      _ = try await client(failure).search(query: "person", for: fixture.item(),
+      _ = try await client(failure).search(
+        query: "person", for: fixture.item(),
         in: fixture.space, credential: fixture.credential)
       XCTFail("Failed transport published recipients")
     } catch {
       XCTAssertEqual(error as? CloudError, .network)
       XCTAssertFalse(error.localizedDescription.contains("private-query-and-credential"))
     }
-    let denied = RecipientSearchTransport(inspection(fixture.item()) + [
-      fixture.ocs(["users": []], status: 403, message: "private-denial")
-    ])
+    let denied = RecipientSearchTransport(
+      inspection(fixture.item()) + [
+        fixture.ocs(["users": []], status: 403, message: "private-denial")
+      ])
     do {
-      _ = try await client(denied).search(query: "person", for: fixture.item(),
+      _ = try await client(denied).search(
+        query: "person", for: fixture.item(),
         in: fixture.space, credential: fixture.credential)
       XCTFail("OCS denial published recipients")
     } catch {
@@ -212,13 +243,19 @@ final class RecipientSearchClientTests: XCTestCase {
   }
 
   private func inspection(_ item: CloudItem) -> [HTTPResponse] {
-    [fixture.capability(), fixture.discovery(),
-      fixture.listing([fixture.rootRow(), fixture.row(item.url, id: item.id, folder: item.isFolder)]),
-      fixture.ocs([])]
+    [
+      fixture.capability(), fixture.discovery(),
+      fixture.listing([
+        fixture.rootRow(), fixture.row(item.url, id: item.id, folder: item.isFolder),
+      ]),
+      fixture.ocs([]),
+    ]
   }
 
   private func response() -> HTTPResponse {
-    fixture.ocs(["users": [RecipientSearchFixtures.row("person")], "groups": [],
-      "next": "https://untrusted.example.test/never-follow"])
+    fixture.ocs([
+      "users": [RecipientSearchFixtures.row("person")], "groups": [],
+      "next": "https://untrusted.example.test/never-follow",
+    ])
   }
 }

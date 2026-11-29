@@ -35,16 +35,18 @@ public struct RecipientSearchClient: Sendable {
       id: UUID(), accountID: account.id, server: account.server, query: normalized,
       space: inspection.space, resourceID: inspection.item.id,
       itemURL: inspection.item.url, isFolder: inspection.item.isFolder)
-    guard var parts = URLComponents(
-      url: account.server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/sharees"),
-      resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/sharees"),
+        resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
     parts.queryItems = [
       URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "itemType", value: "file"),
       URLQueryItem(name: "search", value: normalized), URLQueryItem(name: "page", value: "1"),
       URLQueryItem(name: "perPage", value: "50"),
     ]
-    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
     var request = URLRequest(url: url)
@@ -61,10 +63,11 @@ public struct RecipientSearchClient: Sendable {
     do {
       response = try await transport.send(
         request, maximumResponseBytes: RecipientSearchParser.maximumBytes)
-    } catch is CancellationError { throw CancellationError() }
-    catch let error as URLError where error.code == .cancelled { throw CancellationError() }
-    catch let error as CloudError { throw error }
-    catch { throw CloudError.network }
+    } catch is CancellationError { throw CancellationError() } catch let error as URLError
+      where error.code == .cancelled
+    { throw CancellationError() } catch let error as CloudError { throw error } catch {
+      throw CloudError.network
+    }
     try Task.checkCancellation()
     return try RecipientSearchParser.parse(response, context: context)
   }

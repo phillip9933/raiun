@@ -33,7 +33,8 @@
 
   @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
-    func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws {
+    func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws
+    {
       let h = try LocalPreviewHarness(test: self)
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -54,7 +55,8 @@
       XCTAssertEqual(mountResult, .completed)
       let finished = expectation(description: "Pending presentation actually dismissed")
       var controller: QLPreviewController?
-      var receipts = 0, finishes = 0
+      var receipts = 0
+      var finishes = 0
       let lifetime = try presenter.present(
         record: h.record, account: h.data.account, admission: h.store.recents.admissionTicket,
         current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
@@ -114,7 +116,8 @@
       let appeared = expectation(description: "Actual Quick Look presentation completed")
       let finished = expectation(description: "Actual Quick Look dismissal completed")
       var controller: QLPreviewController?
-      var receipts = 0, finishes = 0
+      var receipts = 0
+      var finishes = 0
       let admission = h.store.recents.admissionTicket
       let lifetime = try presenter.present(
         record: h.record, account: h.data.account, admission: admission,

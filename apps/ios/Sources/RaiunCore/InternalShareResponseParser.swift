@@ -15,7 +15,8 @@ enum InternalShareResponseParser {
     var converted = root
     converted["ocs"] = ocs
     let rows = try ItemSharingParser.rows(
-      HTTPResponse(status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
       resourceID: item.id)
     guard rows.count == 1, let row = rows.first else { throw CloudError.invalidResponse }
     try InternalSharePolicy.managed(row, item: item)
@@ -47,7 +48,8 @@ enum InternalShareResponseParser {
     var converted = root
     converted["ocs"] = ocs
     _ = try ItemSharingParser.rows(
-      HTTPResponse(status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
       resourceID: "")
   }
 

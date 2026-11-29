@@ -20,7 +20,8 @@ enum InternalSharePolicy {
       equal(context.accountID, account.id),
       equal(context.server.absoluteString, account.server.absoluteString),
       sameSpace(context.space, space), equal(context.resourceID, item.id),
-      equal(context.itemURL.absoluteString, item.url.absoluteString), context.isFolder == item.isFolder
+      equal(context.itemURL.absoluteString, item.url.absoluteString),
+      context.isFolder == item.isFolder
     else { throw InternalShareError.invalidRecipient }
   }
 

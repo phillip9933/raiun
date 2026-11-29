@@ -17,20 +17,27 @@
     private var ended = Set<Int>()
 
     func presenter() -> LocalPreviewPresenter {
-      LocalPreviewPresenter(testDriver: LocalPreviewTestDriver(
-        protectedDataAvailable: { true }, canPreview: { _ in true },
-        present: { controller, completion in
-          self.controllers.append(controller)
-          self.completions.append(completion)
-        }, visible: { controller in
-          guard let index = self.controllers.firstIndex(where: { $0 === controller }) else { return false }
-          return self.visible.contains(index)
-        }, dismiss: { controller, completion in
-          guard let index = self.controllers.firstIndex(where: { $0 === controller }) else { return }
-          self.requested.append(index)
-          self.dismissals[index, default: []].append(completion)
-          self.onDismissalRequest?(index)
-        }))
+      LocalPreviewPresenter(
+        testDriver: LocalPreviewTestDriver(
+          protectedDataAvailable: { true }, canPreview: { _ in true },
+          present: { controller, completion in
+            self.controllers.append(controller)
+            self.completions.append(completion)
+          },
+          visible: { controller in
+            guard let index = self.controllers.firstIndex(where: { $0 === controller }) else {
+              return false
+            }
+            return self.visible.contains(index)
+          },
+          dismiss: { controller, completion in
+            guard let index = self.controllers.firstIndex(where: { $0 === controller }) else {
+              return
+            }
+            self.requested.append(index)
+            self.dismissals[index, default: []].append(completion)
+            self.onDismissalRequest?(index)
+          }))
     }
 
     func appeared(_ index: Int = 0) {
@@ -91,17 +98,27 @@
       XCTAssertEqual(finished, 1)
     }
 
-    func testInteractiveWillDismissKeepsBackingUntilDidDismissAndSettlesMultipleWaiters() async throws {
+    func testInteractiveWillDismissKeepsBackingUntilDidDismissAndSettlesMultipleWaiters()
+      async throws
+    {
       let h = try LocalPreviewHarness(test: self)
       let driver = DeferredPreviewDriver()
       let presenter = driver.presenter()
-      var receipts = 0, finished = 0
-      let lifetime = try begin(h, presenter: presenter, presented: { _ in receipts += 1 }, finished: { finished += 1 })
+      var receipts = 0
+      var finished = 0
+      let lifetime = try begin(
+        h, presenter: presenter, presented: { _ in receipts += 1 }, finished: { finished += 1 })
       driver.appeared()
       let waiting = expectation(description: "Both lifetime waiters started")
       waiting.expectedFulfillmentCount = 2
-      let first = Task { waiting.fulfill(); await lifetime.waitUntilFinished() }
-      let second = Task { waiting.fulfill(); await lifetime.waitUntilFinished() }
+      let first = Task {
+        waiting.fulfill()
+        await lifetime.waitUntilFinished()
+      }
+      let second = Task {
+        waiting.fulfill()
+        await lifetime.waitUntilFinished()
+      }
       let waitResult = await XCTWaiter().fulfillment(of: [waiting], timeout: 3)
       XCTAssertEqual(waitResult, .completed)
       presenter.previewControllerWillDismiss(driver.controllers[0])
@@ -123,8 +140,10 @@
       let h = try LocalPreviewHarness(test: self)
       let driver = DeferredPreviewDriver()
       let presenter = driver.presenter()
-      var receipts = 0, finished = 0
-      let lifetime = try begin(h, presenter: presenter, presented: { _ in receipts += 1 }, finished: { finished += 1 })
+      var receipts = 0
+      var finished = 0
+      let lifetime = try begin(
+        h, presenter: presenter, presented: { _ in receipts += 1 }, finished: { finished += 1 })
       presenter.dismiss(lifetime)
       driver.appeared()
       XCTAssertEqual(receipts, 0)
@@ -164,7 +183,9 @@
       XCTAssertTrue(returned)
     }
 
-    func testGlobalDrainAwaitsRetiringAndActiveControllersAndRejectsAdmissionDuringDrain() async throws {
+    func testGlobalDrainAwaitsRetiringAndActiveControllersAndRejectsAdmissionDuringDrain()
+      async throws
+    {
       let h = try LocalPreviewHarness(test: self)
       let driver = DeferredPreviewDriver()
       let presenter = driver.presenter()
@@ -176,7 +197,10 @@
       var returned = false
       let requested = expectation(description: "Drain requested active controller dismissal")
       driver.onDismissalRequest = { index in if index == 1 { requested.fulfill() } }
-      let drain = Task { await presenter.invalidateAndWait(); returned = true }
+      let drain = Task {
+        await presenter.invalidateAndWait()
+        returned = true
+      }
       let requestResult = await XCTWaiter().fulfillment(of: [requested], timeout: 3)
       XCTAssertEqual(requestResult, .completed)
       XCTAssertFalse(returned)

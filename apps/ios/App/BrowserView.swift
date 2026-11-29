@@ -258,8 +258,10 @@ struct BrowserView: View {
         || item.isEncryptedBoundary)
     if !item.isFolder {
       Button("Preview", systemImage: "eye") { store.preview(item) }
-        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress
-          || item.isEncryptedBoundary)
+        .disabled(
+          store.loading || store.recoveryRequired || store.recoveryInProgress
+            || item.isEncryptedBoundary
+        )
         .accessibilityIdentifier("files.preview")
     }
     FavoritesFileActions(item: item, model: store.favorites)

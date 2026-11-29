@@ -26,8 +26,11 @@ enum FileLibraryDisk {
     let files = try PreviewFiles(root: root)
     for _ in 0..<128 {
       let result: PreviewCleanupResult
-      if removing { result = try files.removeAccount(accountID: accountID) }
-      else { result = try files.cleanupOrphans(accountID: accountID) }
+      if removing {
+        result = try files.removeAccount(accountID: accountID)
+      } else {
+        result = try files.cleanupOrphans(accountID: accountID)
+      }
       if !result.more { return }
     }
     throw LocalStorageError.unavailable

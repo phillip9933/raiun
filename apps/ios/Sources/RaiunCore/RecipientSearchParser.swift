@@ -82,10 +82,13 @@ enum RecipientSearchParser {
 
   private static func integer(_ raw: Any) throws -> Int {
     let source: String
-    if let value = raw as? String { source = value }
-    else if let value = raw as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() {
+    if let value = raw as? String {
+      source = value
+    } else if let value = raw as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() {
       source = value.stringValue
-    } else { throw CloudError.invalidResponse }
+    } else {
+      throw CloudError.invalidResponse
+    }
     guard !source.isEmpty, source.utf8.count <= 4,
       source.utf8.allSatisfy({ (48...57).contains($0) }), let result = Int(source)
     else { throw CloudError.invalidResponse }
