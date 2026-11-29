@@ -90,7 +90,7 @@ jobs:
           xcrun simctl list runtimes
       - name: Test package, native app and Release compilation
         run: python3 -u apps/ios/scripts/ci.py
-      - name: Upload native evidence
+      - name: Upload native review evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -102,6 +102,16 @@ jobs:
             ${{ env.IOS_CI_ARTIFACTS }}/accessibility-probes/**
             ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry/**
             ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**
-            ${{ env.IOS_CI_ARTIFACTS }}/*.xcresult/**
+            !${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
           if-no-files-found: error
+          retention-days: 14
+      - name: Preserve original native results and recordings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-raw-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_CI_ARTIFACTS }}/*.xcresult/**
+            ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+          if-no-files-found: warn
           retention-days: 14
