@@ -1,6 +1,9 @@
 import Foundation
 import RaiunCore
 
+private typealias PublicLinkOperation<Value: Sendable> =
+  @Sendable (PublicLinksClient, CloudItem, CloudSpace, AccessCredential) async throws -> Value
+
 extension AppStore {
   func createPublicLink(_ draft: PublicLinkDraft, context: ItemSharingContext) async throws
     -> PublicLinkAcknowledgement
@@ -28,9 +31,7 @@ extension AppStore {
 
   private func publicLinkOperation<Value: Sendable>(
     context: ItemSharingContext,
-    operation: @escaping @Sendable (
-      PublicLinksClient, CloudItem, CloudSpace, AccessCredential
-    ) async throws -> Value
+    operation: @escaping PublicLinkOperation<Value>
   ) async throws -> Value {
     try Task.checkCancellation()
     guard sharingContextIsCurrent(context) else { throw AccountSharingError.unavailable }
