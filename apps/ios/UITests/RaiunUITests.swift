@@ -279,6 +279,7 @@ final class RaiunUITests: XCTestCase {
     let previousFailureBehavior = continueAfterFailure
     continueAfterFailure = true
     defer { continueAfterFailure = previousFailureBehavior }
+    var capturedIssue = false
     try app.performAccessibilityAudit(for: .all) { issue in
       let element = issue.element
       let details = """
@@ -294,7 +295,10 @@ final class RaiunUITests: XCTestCase {
       attachment.name = "synthetic-accessibility-issue"
       attachment.lifetime = .keepAlways
       self.add(attachment)
-      self.captureSyntheticState(app, name: "accessibility-issue")
+      if !capturedIssue {
+        capturedIssue = true
+        self.captureSyntheticState(app, name: "accessibility-issue")
+      }
       // False leaves every detected issue as a test failure.
       return false
     }

@@ -111,6 +111,7 @@ final class AccessibilityProbeTests: XCTestCase {
     capture(app, mode: mode, stage: "before", anchors: anchors, buttons: buttons)
     defer { capture(app, mode: mode, stage: "after", anchors: anchors, buttons: buttons) }
 
+    var capturedIssue = false
     try app.performAccessibilityAudit(for: .all) { issue in
       let element = issue.element
       let details = """
@@ -123,7 +124,10 @@ final class AccessibilityProbeTests: XCTestCase {
         Element frame: \(String(describing: element?.frame))
         """
       self.attach(details, name: "probe-\(mode)-audit-issue-synthetic")
-      self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons)
+      if !capturedIssue {
+        capturedIssue = true
+        self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons)
+      }
       return false
     }
   }

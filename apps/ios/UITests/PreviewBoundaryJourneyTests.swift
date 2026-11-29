@@ -120,6 +120,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     let previous = continueAfterFailure
     continueAfterFailure = true
     defer { continueAfterFailure = previous }
+    var capturedIssue = false
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let attachment = XCTAttachment(
@@ -135,7 +136,10 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
         attachment.name = "preview-boundary-accessibility-issue-synthetic"
         attachment.lifetime = .keepAlways
         self.add(attachment)
-        self.capture(app, stage: "accessibility-issue")
+        if !capturedIssue {
+          capturedIssue = true
+          self.capture(app, stage: "accessibility-issue")
+        }
         return false
       }
     } catch {

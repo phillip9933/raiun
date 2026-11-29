@@ -110,6 +110,7 @@ final class RecentsJourneyTests: XCTestCase {
     let previousFailureBehavior = continueAfterFailure
     continueAfterFailure = true
     defer { continueAfterFailure = previousFailureBehavior }
+    var capturedIssue = false
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let element = issue.element
@@ -126,7 +127,10 @@ final class RecentsJourneyTests: XCTestCase {
         attachment.name = "recents-\(stage)-accessibility-issue-synthetic"
         attachment.lifetime = .keepAlways
         self.add(attachment)
-        self.capture(app, stage: "\(stage)-accessibility-issue")
+        if !capturedIssue {
+          capturedIssue = true
+          self.capture(app, stage: "\(stage)-accessibility-issue")
+        }
         return false
       }
     } catch {
