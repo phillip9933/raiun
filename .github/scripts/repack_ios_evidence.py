@@ -22,6 +22,12 @@ MAX_PART_BYTES = 400 * 1024 * 1024
 MAX_PARTS = 4
 MAX_ENTRIES = 100_000
 MAX_METADATA_BYTES = 1024 * 1024
+MAX_VIDEO_MANIFEST_BYTES = 2 * 1024 * 1024
+VIDEO_TESTS = frozenset({
+    "AccessibilityProbeTests/testFiveFileRowsWithoutIdentifiersAccessibility()",
+    "AccessibilityProbeTests/testDynamicSingleFolderRowAccessibility()",
+    "RaiunUITests/testAccessibilityTextRemainsNavigable()",
+})
 # Includes the global index and ZIP/manifest overhead, independently checked below.
 PART_RESERVE_BYTES = 1024 * 1024
 
@@ -77,11 +83,59 @@ def safe_name(relative):
     return value
 
 
+def select_diagnostic_videos(files):
+    """Use only exact attachment basenames in each admitted capture manifest."""
+    known = {relative for _, relative, _ in files}
+    selected = {}
+    manifests = []
+    for path, relative, info in files:
+        parts = Path(relative).parts
+        if len(parts) != 3 or parts[0] != "screenshots" or parts[2] != "manifest.json":
+            continue
+        if info.st_size > MAX_VIDEO_MANIFEST_BYTES:
+            raise ValueError("Screenshot attachment manifest exceeds its bound")
+        content = io.BytesIO()
+        digest = read_file(path, info, content)
+        records = json.loads(content.getvalue().decode("utf-8"), object_pairs_hook=unique_object)
+        if not isinstance(records, list) or len(records) > 10_000:
+            raise ValueError("Unexpected screenshot attachment manifest")
+        manifests.append({"path": relative, "sha256": digest})
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError("Unexpected screenshot test record")
+            test = record.get("testIdentifier")
+            if not isinstance(test, str):
+                raise ValueError("Unexpected screenshot test identifier")
+            if test not in VIDEO_TESTS:
+                continue
+            attachments = record.get("attachments")
+            if not isinstance(attachments, list) or len(attachments) > 10_000:
+                raise ValueError("Unexpected diagnostic attachment list")
+            for attachment in attachments:
+                if not isinstance(attachment, dict):
+                    raise ValueError("Unexpected diagnostic attachment")
+                name = attachment.get("exportedFileName")
+                if not isinstance(name, str):
+                    raise ValueError("Missing diagnostic attachment filename")
+                if not name.lower().endswith(".mp4"):
+                    continue
+                # No global filename search, subdirectory, URL or relative path
+                # may substitute a different test's recording.
+                if Path(name).name != name or "/" in name or "\\" in name:
+                    raise ValueError("Diagnostic video must be an attachment basename")
+                video = safe_name(Path(relative).parent / name)
+                if video not in known:
+                    raise ValueError("The exact selected diagnostic video is missing")
+                selected.setdefault(video, set()).add(test)
+    return selected, manifests
+
+
 def inventory(source):
     retained = []
     excluded = []
     count = 0
     retained_bytes = 0
+    files = []
     for directory, names, filenames in os.walk(source, followlinks=False):
         names.sort()
         filenames.sort()
@@ -103,19 +157,25 @@ def inventory(source):
             count += 1
             if count > MAX_ENTRIES:
                 raise ValueError("Artifact exceeds the bounded entry count")
-            suffix = path.suffix.lower()
-            if suffix in REVIEW_SUFFIXES:
-                retained_bytes += info.st_size
-                if info.st_size > MAX_PART_BYTES or retained_bytes > MAX_PARTS * MAX_PART_BYTES:
-                    raise ValueError("Review bytes exceed the bounded part capacity")
-                retained.append({"path": relative, "size": info.st_size,
-                                 "sha256": read_file(path, info), "identity": info})
-            else:
-                excluded.append({"path": relative, "size": info.st_size,
-                                 "reason": "original-video" if suffix == ".mp4" else "not-review-file"})
+            files.append((path, relative, info))
+    videos, manifests = select_diagnostic_videos(files)
+    for path, relative, info in files:
+        suffix = path.suffix.lower()
+        if suffix in REVIEW_SUFFIXES or relative in videos:
+            retained_bytes += info.st_size
+            if info.st_size > MAX_PART_BYTES or retained_bytes > MAX_PARTS * MAX_PART_BYTES:
+                raise ValueError("Review bytes exceed the bounded part capacity")
+            retained.append({"path": relative, "size": info.st_size,
+                             "sha256": read_file(path, info), "identity": info})
+        else:
+            excluded.append({"path": relative, "size": info.st_size,
+                             "reason": "unselected-original-video" if suffix == ".mp4" else "not-review-file"})
     # Put verified source metadata in the first part. No file is deduplicated or omitted silently.
     retained.sort(key=lambda entry: (entry["path"] != "metadata.json", entry["path"]))
-    return retained, excluded
+    selection = {"allowed_tests": sorted(VIDEO_TESTS), "manifests": manifests,
+                 "retained_videos": [{"path": path, "tests": sorted(tests)}
+                                     for path, tests in sorted(videos.items())]}
+    return retained, excluded, selection
 
 
 def verify_metadata(source, lane):
@@ -174,7 +234,7 @@ def repack(source, output, lane):
     if output == source or source in output.parents or output in source.parents or output.exists():
         raise ValueError("Output must be a new directory separate from the source")
     metadata_hash = verify_metadata(source, lane)
-    entries, excluded = inventory(source)
+    entries, excluded, video_selection = inventory(source)
     if not any(entry["path"] == "metadata.json" and entry["sha256"] == metadata_hash for entry in entries):
         raise ValueError("Verified source metadata is missing or changed")
     if not any(Path(entry["path"]).suffix.lower() == ".log" for entry in entries):
@@ -186,7 +246,8 @@ def repack(source, output, lane):
         "repack_run_id": os.environ.get("GITHUB_RUN_ID"),
         "repack_commit": os.environ.get("GITHUB_SHA"),
         "repository": os.environ.get("GITHUB_REPOSITORY"),
-        "policy": "Retain all exported LOG/PNG/TXT/JSON/PATCH files; omit original xcresult trees and MP4 videos. Originals remain in the source GitHub run. No artifact content is executed.",
+        "policy": "Retain all exported LOG/PNG/TXT/JSON/PATCH files and only MP4 basenames associated with the three exact diagnostic tests in screenshot manifests. Omit original xcresult trees and all other videos. Originals remain in the source GitHub run. No artifact content is executed.",
+        "diagnostic_video_selection": video_selection,
     }
     groups = partition(entries)
     output.mkdir(parents=True)

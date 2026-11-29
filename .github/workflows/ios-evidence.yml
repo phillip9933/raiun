@@ -43,7 +43,7 @@ jobs:
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/ios-evidence-source
-      - name: Verify source metadata and prepare bounded review parts
+      - name: Verify source metadata and retain bounded review files and selected diagnostic videos
         id: repack
         env:
           EVIDENCE_LANE: ${{ matrix.lane }}
