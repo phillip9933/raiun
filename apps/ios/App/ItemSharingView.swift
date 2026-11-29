@@ -12,15 +12,8 @@ struct ItemSharingView: View {
   @State private var retryCount = 0
   @State private var requestID = UUID()
   @StateObject private var links = PublicLinksController()
-  @StateObject private var internalSharing: InternalSharingController
   @State private var creatingLink = false
-  @State private var creatingInternalShare = false
-  @State private var revokingShare: ItemShareRow?
-
-  init(context: ItemSharingContext) {
-    self.context = context
-    _internalSharing = StateObject(wrappedValue: InternalSharingController(context: context))
-  }
+  @State private var revokingLink: ItemShareRow?
 
   private var available: Bool { store.sharingContextIsCurrent(context) }
 
@@ -51,12 +44,11 @@ struct ItemSharingView: View {
                 retryCount += 1
               } label: {
                 Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
-              }.disabled(loading || links.busy || internalSharing.busy)
+              }.disabled(loading || links.busy)
             }
           }
           if let inspection {
             publicLinkStatus(inspection)
-            internalSharingStatus(inspection)
             Section {
               if inspection.rows.isEmpty {
                 Text("No shares reported for this item.")
@@ -69,11 +61,7 @@ struct ItemSharingView: View {
                     links.copy(row.id, using: linkServices)
                   }.disabled(actionsUnavailable)
                   Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
-                    revokingShare = row
-                  }.disabled(actionsUnavailable)
-                } else if InternalSharingController.canRevoke(row, item: inspection.item) {
-                  Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {
-                    revokingShare = row
+                    revokingLink = row
                   }.disabled(actionsUnavailable)
                 }
               }
@@ -91,7 +79,6 @@ struct ItemSharingView: View {
       .safeAreaInset(edge: .bottom) {
         Button {
           links.cancel()
-          internalSharing.cancel()
           dismiss()
         } label: {
           Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
@@ -104,9 +91,7 @@ struct ItemSharingView: View {
         .background(.bar)
       }
       .task(id: "\(retryCount):\(available)") { _ = await load() }
-      .refreshable {
-        if available && !loading && !links.busy && !internalSharing.busy { _ = await load() }
-      }
+      .refreshable { if available && !loading && !links.busy { _ = await load() } }
       .sheet(isPresented: $creatingLink) {
         if let inspection {
           PublicLinkCreateView(
@@ -117,112 +102,42 @@ struct ItemSharingView: View {
             }, onCancel: { creatingLink = false })
         }
       }
-      .sheet(isPresented: Binding(
-        get: { creatingInternalShare },
-        set: { presented in
-          if creatingInternalShare && !presented { internalSharing.cancel() }
-          creatingInternalShare = presented
-        })
-      ) {
-        InternalShareCreateView(
-          context: context, controller: internalSharing, services: internalServices,
-          onCreate: {
-            creatingInternalShare = false
-            internalSharing.create(using: internalServices)
-          }, onCancel: { creatingInternalShare = false })
-      }
       .confirmationDialog(
-        revokingShare?.kind == .publicLink ? "Revoke this public link?" : "Revoke this share?",
-        isPresented: Binding(get: { revokingShare != nil }, set: { if !$0 { revokingShare = nil } })
+        "Revoke this public link?",
+        isPresented: Binding(get: { revokingLink != nil }, set: { if !$0 { revokingLink = nil } })
       ) {
-        Button(revokingShare?.kind == .publicLink ? "Revoke link" : "Revoke share", role: .destructive) {
-          if let row = revokingShare {
-            revokingShare = nil
-            if row.kind == .publicLink {
-              links.revoke(row.id, using: linkServices)
-            } else {
-              internalSharing.revoke(row, using: internalServices)
-            }
+        Button("Revoke link", role: .destructive) {
+          if let row = revokingLink {
+            revokingLink = nil
+            links.revoke(row.id, using: linkServices)
           }
         }
       } message: {
         Text(
-          "This removes the selected share for “\(context.item.name)”. Other shares and Space membership are unchanged."
+          "This ends access through the selected link to “\(context.item.name)”. Other shares and Space membership are unchanged."
         )
       }
       .onChange(of: available) { _, current in
         if !current {
           creatingLink = false
-          creatingInternalShare = false
-          revokingShare = nil
+          revokingLink = nil
           links.invalidate()
-          internalSharing.invalidate()
         }
       }
       .onDisappear {
         // A child form can cover this sheet on compact layouts. It has no active
         // operation until Create; account invalidation still closes both views.
-        if !creatingLink && !creatingInternalShare {
-          links.invalidate()
-          internalSharing.invalidate()
-        }
+        if !creatingLink { links.invalidate() }
       }
     }
   }
 
   private var actionsUnavailable: Bool {
-    !available || loading || links.busy || links.needsRefresh
-      || internalSharing.busy || internalSharing.needsRefresh || failure != nil
+    !available || loading || links.busy || links.needsRefresh || failure != nil
   }
 
   private var linkServices: PublicLinkServices {
-    let services = store.publicLinkServices(context: context, refresh: { await load() })
-    return PublicLinkServices(
-      current: { services.current() && !internalSharing.busy && !internalSharing.needsRefresh },
-      create: services.create, retrieve: services.retrieve, revoke: services.revoke,
-      refresh: services.refresh, copy: services.copy)
-  }
-
-  private var internalServices: InternalSharingServices {
-    InternalSharingServices(
-      current: { store.sharingContextIsCurrent(context) },
-      canBegin: { !loading && failure == nil && !links.busy && !links.needsRefresh },
-      search: { try await store.searchShareRecipients(query: $0, context: context) },
-      create: { recipient, selectionContext in
-        try await store.createInternalShare(
-          recipient, permissions: 1, recipientContext: selectionContext, context: context)
-      },
-      revoke: { try await store.revokeInternalShare($0, context: context) },
-      refresh: { await load() })
-  }
-
-  @ViewBuilder
-  private func internalSharingStatus(_ inspection: ItemSharingInspection) -> some View {
-    Section {
-      if let notice = internalSharing.notice {
-        Text(notice).font(.body).fixedSize(horizontal: false, vertical: true)
-          .accessibilityIdentifier("sharing.internal-status")
-      }
-      if internalSharing.busy {
-        ProgressView("Checking sharing…")
-        Button("Cancel operation", role: .cancel) { internalSharing.cancel() }
-      }
-      if internalSharing.needsRefresh {
-        Button("Refresh sharing") { retryCount += 1 }
-          .disabled(loading || links.busy || internalSharing.busy)
-      }
-      if inspection.capabilities.sharingEnabled {
-        Button {
-          creatingInternalShare = true
-        } label: {
-          Text("Share with people").font(.body).fixedSize(horizontal: false, vertical: true)
-        }
-        .disabled(actionsUnavailable)
-        .accessibilityIdentifier("sharing.internal-create")
-      }
-    } header: {
-      sharingCaption("People and groups")
-    }
+    store.publicLinkServices(context: context, refresh: { await load() })
   }
 
   @ViewBuilder
@@ -237,8 +152,7 @@ struct ItemSharingView: View {
         Button("Cancel operation", role: .cancel) { links.cancel() }
       }
       if links.needsRefresh {
-        Button("Refresh sharing") { retryCount += 1 }
-          .disabled(loading || links.busy || internalSharing.busy)
+        Button("Refresh sharing") { retryCount += 1 }.disabled(loading || links.busy)
       }
       if inspection.capabilities.sharingEnabled && inspection.capabilities.publicLinksEnabled
         && inspection.capabilities.publicLinkPasswordSupported
@@ -284,7 +198,6 @@ struct ItemSharingView: View {
       guard available, requestID == ticket else { return nil }
       inspection = result
       links.observedRefresh(result)
-      internalSharing.observedRefresh(result)
       return result
     } catch is CancellationError {
     } catch {
