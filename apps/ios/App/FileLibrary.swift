@@ -131,7 +131,9 @@ final class FileLibrary: ObservableObject {
       }
       tasks[entry.id] = ActiveTransfer(
         accountID: account.id,
-        task: Task {
+        // The transfer owns its library until persistence and cleanup finish.
+        // The nested progress callback does not extend that ownership.
+        task: Task { [self] in
           defer { tasks[entry.id] = nil }
           do {
             _ = try await FileDownloader().download(
