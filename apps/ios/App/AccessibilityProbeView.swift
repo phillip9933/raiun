@@ -144,12 +144,18 @@
       }
       return List(items) { item in
         if identified {
-          Button {} label: { FileRow(item: item) }
-            .accessibilityIdentifier("files.item.\(item.id)")
-            .contextMenu { referenceRowActions }
+          Button {
+          } label: {
+            FileRow(item: item)
+          }
+          .accessibilityIdentifier("files.item.\(item.id)")
+          .contextMenu { referenceRowActions }
         } else {
-          Button {} label: { FileRow(item: item) }
-            .contextMenu { referenceRowActions }
+          Button {
+          } label: {
+            FileRow(item: item)
+          }
+          .contextMenu { referenceRowActions }
         }
       }
       .listStyle(.plain)

@@ -9,8 +9,10 @@
   final class FavoritesMutationTests: XCTestCase {
     func testMutationWaitsForOldRefreshAndItsLateSnapshotCannotOverwriteNewResult() async throws {
       let h = try FavoritesHarness(test: self)
-      let snapshot = try await h.data.snapshot(), empty = try await h.data.snapshot(empty: true)
-      let gate = FavoritesGate<FavoriteSnapshot>(), effects = h.effects
+      let snapshot = try await h.data.snapshot()
+      let empty = try await h.data.snapshot(empty: true)
+      let gate = FavoritesGate<FavoriteSnapshot>()
+      let effects = h.effects
       defer { Task { await gate.release(snapshot) } }
       h.install(snapshot: {
         if await effects.snapshots == 1 { return await gate.value() }
@@ -30,7 +32,8 @@
       await gate.release(snapshot)
       await refresh.value
       await mutation.value
-      let actions = await h.effects.actions, fetched = await h.effects.snapshots
+      let actions = await h.effects.actions
+      let fetched = await h.effects.snapshots
       XCTAssertEqual(actions, [true])
       XCTAssertEqual(fetched, 2)
       XCTAssertEqual(h.store.favorites.provenance, .checked)
@@ -39,8 +42,10 @@
       XCTAssertEqual(saved?.rows.count, 0)
     }
 
-    func testAcknowledgedChangeWithFailedRefreshRetainsSavedListAndDoesNotRetryAction() async throws {
-      let h = try FavoritesHarness(test: self), snapshot = try await h.data.snapshot()
+    func testAcknowledgedChangeWithFailedRefreshRetainsSavedListAndDoesNotRetryAction() async throws
+    {
+      let h = try FavoritesHarness(test: self)
+      let snapshot = try await h.data.snapshot()
       h.install(snapshot: { snapshot })
       let context = try h.context()
       await h.store.loadFavorites(context: context)
@@ -50,13 +55,15 @@
       XCTAssertEqual(actions, [false])
       XCTAssertEqual(h.store.favorites.provenance, .saved)
       XCTAssertEqual(h.store.favorites.listing?.rows.count, 1)
-      XCTAssertEqual(h.store.favorites.failure, AccountFavoritesError.refreshAfterChange.localizedDescription)
+      XCTAssertEqual(
+        h.store.favorites.failure, AccountFavoritesError.refreshAfterChange.localizedDescription)
       let saved = try await h.disk.read(account: h.data.cloud)
       XCTAssertEqual(saved?.rows.count, 1)
     }
 
     func testCancelledCredentialReturnCannotStartMutation() async throws {
-      let h = try FavoritesHarness(test: self), data = h.data
+      let h = try FavoritesHarness(test: self)
+      let data = h.data
       let gate = FavoritesGate<AccessCredential>()
       defer { Task { await gate.release(.bearer("fixture-only")) } }
       h.install(snapshot: { try await data.snapshot() }, authorization: { await gate.value() })
@@ -66,14 +73,16 @@
       await h.store.goBack()
       await gate.release(.bearer("fixture-only"))
       await task.value
-      let actions = await h.effects.actions, snapshots = await h.effects.snapshots
+      let actions = await h.effects.actions
+      let snapshots = await h.effects.snapshots
       XCTAssertTrue(actions.isEmpty)
       XCTAssertEqual(snapshots, 0)
       XCTAssertNil(h.store.favorites.listing)
     }
 
     func testFolderFavoriteCanBeLocatedButCannotSendRemoveAction() async throws {
-      let data = FavoritesHostData(folder: true), h = try FavoritesHarness(test: self, data: data)
+      let data = FavoritesHostData(folder: true)
+      let h = try FavoritesHarness(test: self, data: data)
       h.install(snapshot: { try await data.snapshot() })
       let context = try h.context()
       await h.store.loadFavorites(context: context)
@@ -88,7 +97,8 @@
     }
 
     func testRemovalDrainsLateRefreshWithoutTombstoningBeforeDurableJournalIntent() async throws {
-      let h = try FavoritesHarness(test: self), snapshot = try await h.data.snapshot()
+      let h = try FavoritesHarness(test: self)
+      let snapshot = try await h.data.snapshot()
       let gate = FavoritesGate<FavoriteSnapshot>()
       defer { Task { await gate.release(snapshot) } }
       h.install(snapshot: { await gate.value() })
@@ -98,10 +108,14 @@
       let other = FavoritesHostData()
       h.store.adoptUITest(account: other.account, space: other.space, items: [])
       let entered = expectation(description: "Removal started")
-      let removal = Task { entered.fulfill(); await h.store.drainFavorites() }
+      let removal = Task {
+        entered.fulfill()
+        await h.store.drainFavorites()
+      }
       let began = await XCTWaiter().fulfillment(of: [entered], timeout: 5)
       XCTAssertEqual(began, .completed)
-      let marker = h.root.appendingPathComponent("Favorites/\(h.data.accountID.lowercased())/removed")
+      let marker = h.root.appendingPathComponent(
+        "Favorites/\(h.data.accountID.lowercased())/removed")
       XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
       await gate.release(snapshot)
       await refresh.value

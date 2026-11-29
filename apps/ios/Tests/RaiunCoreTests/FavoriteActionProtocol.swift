@@ -38,12 +38,19 @@
       fixture.started()
       switch fixture.reply {
       case .body(let status, let headers, let data, let finish):
-        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { return }
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+        else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
         if finish { client?.urlProtocolDidFinishLoading(self) }
       case .redirect(let destination):
-        guard let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": destination.absoluteString, "Content-Length": "0"]) else { return }
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+            headerFields: ["Location": destination.absoluteString, "Content-Length": "0"])
+        else { return }
         var redirected = request
         redirected.url = destination
         client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)

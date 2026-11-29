@@ -29,7 +29,8 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
     try SearchReportParser.validateSpaces(spaces, policy: policy)
     self.policy = policy
     rootDepth = account.server.appendingPathComponent("dav/spaces").cloudPathSegments.count + 1
-    owners = Dictionary(uniqueKeysWithValues: spaces.map { (Self.pathKey($0.davRoot.cloudPathSegments), $0) })
+    owners = Dictionary(
+      uniqueKeysWithValues: spaces.map { (Self.pathKey($0.davRoot.cloudPathSegments), $0) })
     super.init()
   }
 
@@ -57,7 +58,8 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
       delegate.locators.count == delegate.rowCount
     else { throw CloudError.invalidResponse }
     try validateCount(response.contentRange, count: delegate.rowCount)
-    return FavoriteSnapshot(accountID: account.id, server: account.server, spaces: spaces, locators: delegate.locators)
+    return FavoriteSnapshot(
+      accountID: account.id, server: account.server, spaces: spaces, locators: delegate.locators)
   }
 
   private static func validateCount(_ header: String?, count: Int) throws {
@@ -66,13 +68,15 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
       return
     }
     let parts = header.split(separator: "/", omittingEmptySubsequences: false)
-    guard parts.count == 2, digits(parts[1]), let total = Int(parts[1]), total <= maximumItems else {
+    guard parts.count == 2, digits(parts[1]), let total = Int(parts[1]), total <= maximumItems
+    else {
       throw FavoriteInventoryError.incompleteResponse
     }
     var range = parts[0]
     if let space = range.firstIndex(of: " ") {
       let unit = range[..<space]
-      guard !unit.isEmpty, unit.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) })
+      guard !unit.isEmpty,
+        unit.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) })
       else { throw FavoriteInventoryError.incompleteResponse }
       range = range[range.index(after: space)...]
     }
@@ -180,7 +184,8 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
   private func admit(_ row: SearchXMLNode) throws {
     try Task.checkCancellation()
     try row.requireWhitespace()
-    guard row.children.allSatisfy({ $0.namespace == "DAV:" && ["href", "propstat"].contains($0.name) })
+    guard
+      row.children.allSatisfy({ $0.namespace == "DAV:" && ["href", "propstat"].contains($0.name) })
     else { throw CloudError.invalidResponse }
     let href = try row.only("href")
     guard href.children.isEmpty else { throw CloudError.invalidResponse }
@@ -223,14 +228,19 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
       try prop.requireWhitespace()
       guard !prop.children.isEmpty else { throw CloudError.invalidResponse }
       for value in prop.children {
-        guard seen.insert(value.namespace + "|" + value.name).inserted else { throw CloudError.invalidResponse }
+        guard seen.insert(value.namespace + "|" + value.name).inserted else {
+          throw CloudError.invalidResponse
+        }
         if fields[1] == "404" {
-          guard value.children.isEmpty, value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          guard value.children.isEmpty,
+            value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           else { throw CloudError.invalidResponse }
         } else if value.namespace == Self.ownCloud && value.name == "fileid" {
           let candidate = value.text.trimmingCharacters(in: .whitespacesAndNewlines)
           guard value.children.isEmpty, !candidate.isEmpty, candidate.utf8.count <= 4_096,
-            !candidate.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+            !candidate.unicodeScalars.contains(where: {
+              CharacterSet.controlCharacters.contains($0)
+            })
           else { throw CloudError.invalidResponse }
           id = candidate
         }
@@ -240,7 +250,9 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
     return id
   }
 
-  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
+  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?)
+    -> Data?
+  {
     reject(parser)
     return nil
   }

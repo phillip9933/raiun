@@ -21,15 +21,25 @@
       let state = await XCTWaiter().fulfillment(of: [started], timeout: 5)
       guard state == .completed else { throw FavoritesGateFailure.timeout }
     }
-    func release(_ value: Value) { released = value; result?.resume(returning: value); result = nil }
+    func release(_ value: Value) {
+      released = value
+      result?.resume(returning: value)
+      result = nil
+    }
   }
 
   actor FavoritesEffects {
     private(set) var authorizations = 0
     private(set) var snapshots = 0
     private(set) var actions: [Bool] = []
-    func authorize() -> AccessCredential { authorizations += 1; return .bearer("fixture-only") }
-    func fetched() -> Int { snapshots += 1; return snapshots }
+    func authorize() -> AccessCredential {
+      authorizations += 1
+      return .bearer("fixture-only")
+    }
+    func fetched() -> Int {
+      snapshots += 1
+      return snapshots
+    }
     func changed(_ desired: Bool) { actions.append(desired) }
   }
 
@@ -48,28 +58,67 @@
     let server = URL(string: "https://favorites.example.invalid")!
     let folder: Bool
     init(folder: Bool = false) { self.folder = folder }
-    var account: SavedAccount { SavedAccount(id: accountID, server: server, username: "fixture", displayName: "Sample") }
+    var account: SavedAccount {
+      SavedAccount(id: accountID, server: server, username: "fixture", displayName: "Sample")
+    }
     var cloud: CloudAccount { CloudAccount(id: accountID, server: server, displayName: "Sample") }
-    var space: CloudSpace { CloudSpace(id: "personal", name: "Personal", davRoot: server.appendingPathComponent("dav/spaces/personal", isDirectory: true), rootItemID: "root") }
-    var item: CloudItem { CloudItem(id: "storage$id!/name", name: "Plan.txt", url: space.davRoot.appendingPathComponent("Plan.txt"), isFolder: folder, size: 12, modifiedAt: nil, etag: "\"v1\"") }
+    var space: CloudSpace {
+      CloudSpace(
+        id: "personal", name: "Personal",
+        davRoot: server.appendingPathComponent("dav/spaces/personal", isDirectory: true),
+        rootItemID: "root")
+    }
+    var item: CloudItem {
+      CloudItem(
+        id: "storage$id!/name", name: "Plan.txt",
+        url: space.davRoot.appendingPathComponent("Plan.txt"), isFolder: folder, size: 12,
+        modifiedAt: nil, etag: "\"v1\"")
+    }
 
     func snapshot(empty: Bool = false) async throws -> FavoriteSnapshot {
-      let capability = HTTPResponse(status: 200, body: Data("{\"ocs\":{\"data\":{\"capabilities\":{\"dav\":{\"reports\":[\"search-files\"]}}}}}".utf8))
-      let rows = empty ? "" : "<d:response><d:href>\(item.url.absoluteString)</d:href><d:propstat><d:prop><oc:fileid>\(item.id)</oc:fileid></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
-      let report = HTTPResponse(status: 207, body: envelope(rows), contentRange: empty ? "*/0" : "items 0-0/1")
-      return try await FavoriteInventoryClient(account: cloud, transport: FavoritesHostTransport([capability, discovery(), report])).snapshot(credential: .bearer("fixture-only"))
+      let capability = HTTPResponse(
+        status: 200,
+        body: Data(
+          "{\"ocs\":{\"data\":{\"capabilities\":{\"dav\":{\"reports\":[\"search-files\"]}}}}}".utf8)
+      )
+      let rows =
+        empty
+        ? ""
+        : "<d:response><d:href>\(item.url.absoluteString)</d:href><d:propstat><d:prop><oc:fileid>\(item.id)</oc:fileid></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+      let report = HTTPResponse(
+        status: 207, body: envelope(rows), contentRange: empty ? "*/0" : "items 0-0/1")
+      return try await FavoriteInventoryClient(
+        account: cloud, transport: FavoritesHostTransport([capability, discovery(), report])
+      ).snapshot(credential: .bearer("fixture-only"))
     }
 
     func location(_ locator: FavoriteLocator) async throws -> SearchLocation {
-      let rows = row(space.davRoot, id: "root", folder: true) + row(item.url, id: item.id, folder: folder)
-      return try await SearchHydrator(account: cloud, transport: FavoritesHostTransport([discovery(), HTTPResponse(status: 207, body: envelope(rows))])).resolve(locator, credential: .bearer("fixture-only"))
+      let rows =
+        row(space.davRoot, id: "root", folder: true) + row(item.url, id: item.id, folder: folder)
+      return try await SearchHydrator(
+        account: cloud,
+        transport: FavoritesHostTransport([
+          discovery(), HTTPResponse(status: 207, body: envelope(rows)),
+        ])
+      ).resolve(locator, credential: .bearer("fixture-only"))
     }
 
     private func discovery() -> HTTPResponse {
-      HTTPResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: ["value": [["id": space.id, "name": space.name, "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString]]]]))
+      HTTPResponse(
+        status: 200,
+        body: try! JSONSerialization.data(withJSONObject: [
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
+        ]))
     }
     private func envelope(_ rows: String) -> Data {
-      Data("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows)</d:multistatus>".utf8)
+      Data(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows)</d:multistatus>"
+          .utf8)
     }
     private func row(_ url: URL, id: String, folder: Bool) -> String {
       "<d:response><d:href>\(url.absoluteString)</d:href><d:propstat><d:prop><oc:fileid>\(id)</oc:fileid><d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype><d:getcontentlength>12</d:getcontentlength><d:getetag>&quot;v1&quot;</d:getetag><d:getcontenttype>text/plain</d:getcontenttype><v:integrity-id/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
@@ -86,11 +135,14 @@
 
     init(test: XCTestCase, data: FavoritesHostData = FavoritesHostData()) throws {
       self.data = data
-      root = FileManager.default.temporaryDirectory.appendingPathComponent("favorites-hosted-\(UUID().uuidString)", isDirectory: true)
+      root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "favorites-hosted-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       disk = try FavoritesDisk(root: root)
-      store.adoptUITest(account: data.account, space: data.space, items: [data.item], sampleMode: false)
-      let store = store, root = root
+      store.adoptUITest(
+        account: data.account, space: data.space, items: [data.item], sampleMode: false)
+      let store = store
+      let root = root
       test.addTeardownBlock {
         await store.favorites.drain()
         try? FileManager.default.removeItem(at: root)
@@ -103,22 +155,27 @@
       resolve: (@Sendable (FavoriteLocator) async throws -> SearchLocation)? = nil,
       action: (@Sendable (Bool) async throws -> Void)? = nil
     ) {
-      let effects = effects, data = data
-      store.favorites.installTestServices(FavoritesServices(
-        disk: disk,
-        authorization: {
-          if let authorization { return try await authorization() }
-          return await effects.authorize()
-        },
-        snapshot: { _ in _ = await effects.fetched(); return try await snapshot() },
-        resolve: { locator, _ in
-          if let resolve { return try await resolve(locator) }
-          return try await data.location(locator)
-        },
-        action: { desired, _, _, _ in
-          await effects.changed(desired)
-          try await action?(desired)
-        }))
+      let effects = effects
+      let data = data
+      store.favorites.installTestServices(
+        FavoritesServices(
+          disk: disk,
+          authorization: {
+            if let authorization { return try await authorization() }
+            return await effects.authorize()
+          },
+          snapshot: { _ in
+            _ = await effects.fetched()
+            return try await snapshot()
+          },
+          resolve: { locator, _ in
+            if let resolve { return try await resolve(locator) }
+            return try await data.location(locator)
+          },
+          action: { desired, _, _, _ in
+            await effects.changed(desired)
+            try await action?(desired)
+          }))
     }
 
     func context() throws -> AccountSearchContext { try XCTUnwrap(store.searchContext()) }

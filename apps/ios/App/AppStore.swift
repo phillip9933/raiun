@@ -28,7 +28,9 @@ final class AppStore: ObservableObject {
   private(set) var isUITest = false
 
   #if DEBUG
-    func adoptUITest(account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil) {
+    func adoptUITest(
+      account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
+    ) {
       favorites.cancel(clear: true)
       if let sampleMode { isUITest = sampleMode }
       accounts = [account]

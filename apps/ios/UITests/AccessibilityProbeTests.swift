@@ -39,7 +39,10 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   private var fiveRowAnchors: [String] {
-    ["Documents", "Photos", "Autumn in Kyoto.jpg", "Meeting notes – November.txt", "Project plan.pdf", "5.1 MB"]
+    [
+      "Documents", "Photos", "Autumn in Kyoto.jpg", "Meeting notes – November.txt",
+      "Project plan.pdf", "5.1 MB",
+    ]
   }
 
   @MainActor

@@ -13,9 +13,12 @@ final class EndpointUnicodeTests: XCTestCase {
     XCTAssertEqual(composed.path, decomposed.path)
     XCTAssertFalse(composed.path.utf8.elementsEqual(decomposed.path.utf8))
     XCTAssertNoThrow(try policy.resource(composed.appendingPathComponent("Plan.txt"), in: composed))
-    XCTAssertNoThrow(try policy.resource(decomposed.appendingPathComponent("Plan.txt"), in: decomposed))
-    XCTAssertThrowsError(try policy.resource(decomposed.appendingPathComponent("Plan.txt"), in: composed))
-    XCTAssertThrowsError(try policy.resource(composed.appendingPathComponent("Plan.txt"), in: decomposed))
+    XCTAssertNoThrow(
+      try policy.resource(decomposed.appendingPathComponent("Plan.txt"), in: decomposed))
+    XCTAssertThrowsError(
+      try policy.resource(decomposed.appendingPathComponent("Plan.txt"), in: composed))
+    XCTAssertThrowsError(
+      try policy.resource(composed.appendingPathComponent("Plan.txt"), in: decomposed))
   }
 
   func testAccountBasePathAndGraphPaginationUseExactUnicodeBytes() throws {

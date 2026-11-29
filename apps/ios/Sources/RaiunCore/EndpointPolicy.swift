@@ -90,9 +90,10 @@ struct EndpointPolicy: Sendable {
   /// Server path components are opaque. Swift's linguistic equality must not
   /// merge distinct Unicode spellings when checking an account or Space path.
   private static func exactSegments(_ left: [String], _ right: [String]) -> Bool {
-    left.count == right.count && zip(left, right).allSatisfy { pair in
-      pair.0.utf8.elementsEqual(pair.1.utf8)
-    }
+    left.count == right.count
+      && zip(left, right).allSatisfy { pair in
+        pair.0.utf8.elementsEqual(pair.1.utf8)
+      }
   }
 
   private static func containsEncodedSeparatorOrTraversal(_ value: String) -> Bool {

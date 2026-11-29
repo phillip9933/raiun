@@ -11,7 +11,8 @@ enum AccountFavoritesError: LocalizedError {
     switch self {
     case .unavailable: "This account or folder changed. Close Favorites and open it again."
     case .sampleAccount: "These are sample files. Favorites needs a connected server."
-    case .refreshAfterChange: "The server accepted the change, but Favorites could not be refreshed. Refresh to check the saved list."
+    case .refreshAfterChange:
+      "The server accepted the change, but Favorites could not be refreshed. Refresh to check the saved list."
     }
   }
 }
@@ -80,7 +81,10 @@ final class FavoritesModel: ObservableObject {
     let ticket = revision
     let previous = work
     _ = await previous?.value
-    if revision == ticket { work = nil; workID = nil }
+    if revision == ticket {
+      work = nil
+      workID = nil
+    }
   }
 
   /// Own credential, network and disk work together. Replacement work first waits
@@ -105,10 +109,10 @@ final class FavoritesModel: ObservableObject {
       guard !Task.isCancelled, self.isCurrent(ticket, context: context), current() else {
         return false
       }
-      do { return try await operation(ticket) }
-      catch is CancellationError { return false }
-      catch {
-        guard !Task.isCancelled, self.isCurrent(ticket, context: context), current() else { return false }
+      do { return try await operation(ticket) } catch is CancellationError { return false } catch {
+        guard !Task.isCancelled, self.isCurrent(ticket, context: context), current() else {
+          return false
+        }
         self.markSaved()
         self.failure = Self.message(error)
         return false
@@ -118,8 +122,13 @@ final class FavoritesModel: ObservableObject {
     workID = ticket
     let result = await withTaskCancellationHandler {
       await task.value
-    } onCancel: { task.cancel() }
-    if workID == ticket { work = nil; workID = nil }
+    } onCancel: {
+      task.cancel()
+    }
+    if workID == ticket {
+      work = nil
+      workID = nil
+    }
     return result
   }
 
@@ -127,15 +136,19 @@ final class FavoritesModel: ObservableObject {
     if let error = error as? AccountFavoritesError { return error.localizedDescription }
     if let error = error as? FavoriteInventoryError {
       switch error {
-      case .incompleteResponse: return "The server did not return a complete Favorites list. Refresh to try again."
-      case .unsupportedLocation: return "One or more Favorites locations cannot be checked. Browse to them from their Space."
+      case .incompleteResponse:
+        return "The server did not return a complete Favorites list. Refresh to try again."
+      case .unsupportedLocation:
+        return "One or more Favorites locations cannot be checked. Browse to them from their Space."
       }
     }
     if let error = error as? FavoriteInventoryStoreError { return error.localizedDescription }
     if let error = error as? FavoritesError { return error.localizedDescription }
     if let error = error as? CloudError { return error.localizedDescription }
     if error is SearchError { return "This server does not support loading Favorites." }
-    if error is SearchHydrationError { return "This location changed. Refresh Favorites or browse to it from its Space." }
+    if error is SearchHydrationError {
+      return "This location changed. Refresh Favorites or browse to it from its Space."
+    }
     if error is LocalStorageError { return "Unlock your device to access this account." }
     if let error = error as? OAuthSessionError { return error.localizedDescription }
     return "Favorites could not finish. Check your connection and sign-in, then try again."

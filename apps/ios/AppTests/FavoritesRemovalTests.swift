@@ -18,7 +18,8 @@
     init(root: URL, account: SavedAccount) throws {
       self.root = root
       self.account = account
-      try JSONEncoder().encode([account]).write(to: file, options: [.atomic, .completeFileProtection])
+      try JSONEncoder().encode([account]).write(
+        to: file, options: [.atomic, .completeFileProtection])
     }
 
     var store: AccountRemovalStore<SavedAccount> {
@@ -29,9 +30,12 @@
           try $0.write(to: self.file, options: [.atomic, .completeFileProtection])
         },
         deleteCredential: { id in
-          let persisted = try JSONSerialization.jsonObject(with: Data(contentsOf: self.file)) as? [String: Any]
+          let persisted =
+            try JSONSerialization.jsonObject(with: Data(contentsOf: self.file)) as? [String: Any]
           guard (persisted?["pendingRemovalIDs"] as? [String])?.contains(id) == true,
-            (persisted?["accounts"] as? [[String: Any]])?.contains(where: { $0["id"] as? String == id }) == false
+            (persisted?["accounts"] as? [[String: Any]])?.contains(where: {
+              $0["id"] as? String == id
+            }) == false
           else { throw FavoritesJournalFailure.ordering }
           self.checkedIntent = true
           // Same first cleanup as FileLibraryDisk.removeAccount, in an isolated root.
@@ -44,7 +48,8 @@
   @MainActor
   final class FavoritesRemovalTests: XCTestCase {
     func testFailedDurableIntentLeavesStillAdmittedAccountsFavoritesWritable() async throws {
-      let h = try FavoritesHarness(test: self), snapshot = try await h.data.snapshot()
+      let h = try FavoritesHarness(test: self)
+      let snapshot = try await h.data.snapshot()
       _ = try await h.disk.write(snapshot, account: h.data.cloud)
       let journal = try FavoritesRemovalJournal(root: h.root, account: h.data.account)
       await h.store.drainFavorites()
@@ -60,7 +65,8 @@
     }
 
     func testCleanupFailureRetainsDurableIntentAndReplaysPermanentCacheTombstone() async throws {
-      let h = try FavoritesHarness(test: self), snapshot = try await h.data.snapshot()
+      let h = try FavoritesHarness(test: self)
+      let snapshot = try await h.data.snapshot()
       _ = try await h.disk.write(snapshot, account: h.data.cloud)
       let journal = try FavoritesRemovalJournal(root: h.root, account: h.data.account)
       await h.store.drainFavorites()

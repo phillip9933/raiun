@@ -36,7 +36,8 @@ public struct FavoritesClient: Sendable {
     guard !account.id.isEmpty else { throw CloudError.invalidEndpoint }
     guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
     guard !item.isFolder else { throw FavoritesError.unsupportedItem }
-    try EndpointPolicy(server: account.server).resource(item.url, in: space.davRoot, allowRoot: false)
+    try EndpointPolicy(server: account.server).resource(
+      item.url, in: space.davRoot, allowRoot: false)
     let expectedETag = try OpenCloudClient.strongETag(item.etag)
     let locator = SearchLocator(
       accountID: account.id, space: space, resourceID: item.id,

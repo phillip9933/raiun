@@ -37,7 +37,9 @@ struct SearchView: View {
           .textFieldStyle(.plain)
           .padding(12)
           .frame(minHeight: 48)
-          .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+          .background(
+            Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
+          )
           .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .submitLabel(.search).focused($focused)

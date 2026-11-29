@@ -52,9 +52,12 @@ enum FavoriteActionPolicy {
       authorization.split(separator: " ").count == 2
     else { throw CloudError.invalidEndpoint }
     let allowed: Set<String> = [
-      "authorization", "accept", "initiator-id", "x-requested-with", "x-request-id", "cache-control",
+      "authorization", "accept", "initiator-id", "x-requested-with", "x-request-id",
+      "cache-control",
     ]
-    guard request.allHTTPHeaderFields?.keys.allSatisfy({ allowed.contains($0.lowercased()) }) == true else {
+    guard
+      request.allHTTPHeaderFields?.keys.allSatisfy({ allowed.contains($0.lowercased()) }) == true
+    else {
       throw CloudError.invalidEndpoint
     }
     let adding = request.httpMethod == "POST"
@@ -63,7 +66,8 @@ enum FavoriteActionPolicy {
     else { throw CloudError.invalidEndpoint }
     let path = server.appendingPathComponent(
       adding ? "graph/v1.0/me/drive/items" : "graph/v1.0/me/drive/following")
-    guard let prefix = URLComponents(url: path, resolvingAgainstBaseURL: false)?.percentEncodedPath else {
+    guard let prefix = URLComponents(url: path, resolvingAgainstBaseURL: false)?.percentEncodedPath
+    else {
       throw CloudError.invalidEndpoint
     }
     let expectedPrefix = prefix + "/"
@@ -71,7 +75,8 @@ enum FavoriteActionPolicy {
     guard parts.percentEncodedPath.hasPrefix(expectedPrefix),
       suffix.isEmpty || parts.percentEncodedPath.hasSuffix(suffix)
     else { throw CloudError.invalidEndpoint }
-    let encoded = String(parts.percentEncodedPath.dropFirst(expectedPrefix.count).dropLast(suffix.count))
+    let encoded = String(
+      parts.percentEncodedPath.dropFirst(expectedPrefix.count).dropLast(suffix.count))
     guard !encoded.contains("/"), let decoded = encoded.removingPercentEncoding,
       try encodedID(decoded) == encoded
     else { throw CloudError.invalidEndpoint }
@@ -135,7 +140,8 @@ public struct FavoriteActionTransport: HTTPTransport {
     #if DEBUG
       if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
     #endif
-    let session = URLSession(configuration: configuration, delegate: RefuseFavoriteRedirects(), delegateQueue: nil)
+    let session = URLSession(
+      configuration: configuration, delegate: RefuseFavoriteRedirects(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     do {
       let (bytes, response) = try await session.bytes(for: request)

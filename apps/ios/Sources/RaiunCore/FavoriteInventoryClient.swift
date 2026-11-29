@@ -19,8 +19,10 @@ public struct FavoriteLocator: Hashable, Sendable {
   // String equality folds canonically equivalent Unicode. Opaque server IDs
   // and admitted paths retain their original UTF-8 identity instead.
   private var identity: [Data] {
-    [accountID, space.id, space.rootItemID, space.name, space.davRoot.absoluteString,
-      resourceID, url.absoluteString].map { Data($0.utf8) }
+    [
+      accountID, space.id, space.rootItemID, space.name, space.davRoot.absoluteString,
+      resourceID, url.absoluteString,
+    ].map { Data($0.utf8) }
   }
 }
 
@@ -58,7 +60,9 @@ public struct FavoriteInventoryClient: Sendable {
   public func snapshot(credential: AccessCredential) async throws -> FavoriteSnapshot {
     try Task.checkCancellation()
     guard !account.id.isEmpty else { throw CloudError.invalidEndpoint }
-    guard try await SearchClient(account: account, transport: transport).capability(credential: credential)
+    guard
+      try await SearchClient(account: account, transport: transport).capability(
+        credential: credential)
     else { throw SearchError.unsupported }
     try Task.checkCancellation()
     let spaces = try await OpenCloudClient(account: account, transport: transport)
@@ -80,7 +84,8 @@ public struct FavoriteInventoryClient: Sendable {
     let response: HTTPResponse
     do {
       try Task.checkCancellation()
-      response = try await transport.send(request, maximumResponseBytes: FavoriteInventoryParser.maximumBytes)
+      response = try await transport.send(
+        request, maximumResponseBytes: FavoriteInventoryParser.maximumBytes)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as URLError where error.code == .cancelled {
@@ -92,7 +97,8 @@ public struct FavoriteInventoryClient: Sendable {
     }
     try Task.checkCancellation()
     guard response.status == 207 else { throw CloudError.http(response.status) }
-    return try FavoriteInventoryParser.parse(response, account: account, spaces: spaces, endpoint: endpoint)
+    return try FavoriteInventoryParser.parse(
+      response, account: account, spaces: spaces, endpoint: endpoint)
   }
 
   private static let report = """

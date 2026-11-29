@@ -52,8 +52,11 @@ private struct FavoritesContent: View {
           if let listing = model.listing {
             Section {
               if listing.rows.isEmpty {
-                Text(model.provenance == .checked ? "No Favorites when last checked." : "The saved list has no Favorites.")
-                  .accessibilityIdentifier("favorites.empty")
+                Text(
+                  model.provenance == .checked
+                    ? "No Favorites when last checked." : "The saved list has no Favorites."
+                )
+                .accessibilityIdentifier("favorites.empty")
               }
               ForEach(listing.rows.prefix(visibleCount)) { row in
                 Button {
@@ -68,7 +71,8 @@ private struct FavoritesContent: View {
                     Image(systemName: "star").accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                       Text(row.title).font(.body).foregroundStyle(.primary)
-                      Text(row.locator.space.name).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                      Text(row.locator.space.name).font(.caption).foregroundStyle(
+                        RaiunTheme.mutedText)
                       Text("Show in folder").font(.caption).foregroundStyle(RaiunTheme.mutedText)
                     }.fixedSize(horizontal: false, vertical: true)
                   }.frame(minHeight: 48)
@@ -86,7 +90,9 @@ private struct FavoritesContent: View {
                 }
               }
             } footer: {
-              Text("Adding and removing Favorites currently supports files. Folders can be shown in their location.")
+              Text(
+                "Adding and removing Favorites currently supports files. Folders can be shown in their location."
+              )
             }
           }
         }
@@ -94,10 +100,13 @@ private struct FavoritesContent: View {
       .navigationTitle("Favorites")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button { model.cancel(); dismiss() } label: {
+          Button {
+            model.cancel()
+            dismiss()
+          } label: {
             Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
           }
-            .accessibilityIdentifier("favorites.close")
+          .accessibilityIdentifier("favorites.close")
         }
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
@@ -106,7 +115,9 @@ private struct FavoritesContent: View {
         }
       }
       .refreshable {
-        if available && !model.busy { await store.loadFavorites(context: context, savedFirst: false) }
+        if available && !model.busy {
+          await store.loadFavorites(context: context, savedFirst: false)
+        }
       }
       .task(id: context.id) { await store.loadFavorites(context: context) }
       .onChange(of: available) { _, current in if !current { model.cancel() } }
@@ -119,7 +130,9 @@ private struct FavoritesContent: View {
     case .unknown: Text("Favorites has not been checked yet.")
     case .saved:
       if let listing = model.listing {
-        Text("Saved \(listing.fetchedAt.formatted(date: .abbreviated, time: .shortened)). May be out of date.")
+        Text(
+          "Saved \(listing.fetchedAt.formatted(date: .abbreviated, time: .shortened)). May be out of date."
+        )
       }
     case .checked:
       if let listing = model.listing {

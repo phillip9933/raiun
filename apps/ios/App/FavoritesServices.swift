@@ -19,18 +19,23 @@ extension AppStore {
       if let services = favorites.testServices { return services }
     #endif
     let disk: FavoritesDisk
-    if let existing = favorites.disk { disk = existing }
-    else {
+    if let existing = favorites.disk {
+      disk = existing
+    } else {
       disk = try FavoritesDisk(root: FileLibraryDisk.root())
       favorites.disk = disk
     }
-    let account = CloudAccount(id: context.account.id, server: context.account.server, displayName: context.account.displayName)
+    let account = CloudAccount(
+      id: context.account.id, server: context.account.server,
+      displayName: context.account.displayName)
     let savedAccount = context.account
     return FavoritesServices(
       disk: disk,
       authorization: { try await self.credential(savedAccount) },
       snapshot: { try await FavoriteInventoryClient(account: account).snapshot(credential: $0) },
       resolve: { try await SearchHydrator(account: account).resolve($0, credential: $1) },
-      action: { try await FavoritesClient(account: account).setFavorite($0, for: $1, in: $2, credential: $3) })
+      action: {
+        try await FavoritesClient(account: account).setFavorite($0, for: $1, in: $2, credential: $3)
+      })
   }
 }

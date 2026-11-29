@@ -73,15 +73,17 @@ public struct FavoriteInventoryStore: Sendable {
       try discardPending(in: descriptor)
       guard let bytes = try readLeaf(Self.inventory, in: descriptor) else { return nil }
       let archive: Archive
-      do { archive = try JSONDecoder().decode(Archive.self, from: bytes) }
-      catch { throw FavoriteInventoryStoreError.invalidCache }
+      do { archive = try JSONDecoder().decode(Archive.self, from: bytes) } catch {
+        throw FavoriteInventoryStoreError.invalidCache
+      }
       guard archive.version == 1 else { throw FavoriteInventoryStoreError.invalidCache }
       let spaces = try validate(archive, account: account, failure: .invalidCache)
       let locators = try archive.locators.map { entry in
         guard let space = spaces[Data(entry.spaceID.utf8)] else {
           throw FavoriteInventoryStoreError.invalidCache
         }
-        return FavoriteLocator(accountID: account.id, space: space, resourceID: entry.resourceID, url: entry.url)
+        return FavoriteLocator(
+          accountID: account.id, space: space, resourceID: entry.resourceID, url: entry.url)
       }
       return CachedFavoriteInventory(
         accountID: account.id, server: account.server, fetchedAt: archive.fetchedAt,
@@ -104,7 +106,8 @@ public struct FavoriteInventoryStore: Sendable {
       else { throw FavoriteInventoryStoreError.invalidSnapshot }
       let archive = Archive(
         version: 1, accountID: snapshot.accountID, server: snapshot.server, fetchedAt: fetchedAt,
-        spaces: snapshot.spaces, locators: snapshot.locators.map {
+        spaces: snapshot.spaces,
+        locators: snapshot.locators.map {
           Entry(spaceID: $0.space.id, resourceID: $0.resourceID, url: $0.url)
         })
       let spaces = try validate(archive, account: account, failure: .invalidSnapshot)
@@ -113,15 +116,17 @@ public struct FavoriteInventoryStore: Sendable {
         guard locator.accountID.utf8.elementsEqual(account.id.utf8),
           let space = spaces[Data(locator.space.id.utf8)],
           locator.space.rootItemID.utf8.elementsEqual(space.rootItemID.utf8),
-          locator.space.davRoot.absoluteString.utf8.elementsEqual(space.davRoot.absoluteString.utf8),
+          locator.space.davRoot.absoluteString.utf8.elementsEqual(
+            space.davRoot.absoluteString.utf8),
           locator.space.name.utf8.elementsEqual(space.name.utf8)
         else { throw FavoriteInventoryStoreError.invalidSnapshot }
       }
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.withoutEscapingSlashes]
       let data: Data
-      do { data = try encoder.encode(archive) }
-      catch { throw FavoriteInventoryStoreError.invalidSnapshot }
+      do { data = try encoder.encode(archive) } catch {
+        throw FavoriteInventoryStoreError.invalidSnapshot
+      }
       guard data.count <= Self.maximumBytes else { throw FavoriteInventoryStoreError.sizeLimit }
       try Task.checkCancellation()
       try replace(data, in: descriptor, accountURL: url)
@@ -151,12 +156,14 @@ public struct FavoriteInventoryStore: Sendable {
     let policy = try EndpointPolicy(server: account.server)
     guard archive.accountID.utf8.elementsEqual(account.id.utf8),
       archive.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
-      archive.fetchedAt.timeIntervalSince1970.isFinite, archive.fetchedAt.timeIntervalSince1970 >= 0,
+      archive.fetchedAt.timeIntervalSince1970.isFinite,
+      archive.fetchedAt.timeIntervalSince1970 >= 0,
       archive.spaces.count <= Self.maximumItems, archive.locators.count <= Self.maximumItems
     else { throw failure }
     var budget = 0
     func bounded(_ text: String, maximum: Int = 4_096) throws {
-      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= maximum,
+      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        text.utf8.count <= maximum,
         !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
       else { throw failure }
       budget += text.utf8.count
@@ -186,7 +193,8 @@ public struct FavoriteInventoryStore: Sendable {
       try bounded(entry.url.absoluteString, maximum: 16_384)
       guard let owner = spaces[Data(entry.spaceID.utf8)] else { throw failure }
       try policy.resource(entry.url, in: owner.davRoot, allowRoot: false)
-      let root = Self.pathKey(owner.davRoot), path = Self.pathKey(entry.url)
+      let root = Self.pathKey(owner.davRoot)
+      let path = Self.pathKey(entry.url)
       guard Array(path.prefix(root.count)) == root,
         identities.insert([Data(entry.spaceID.utf8), Data(entry.resourceID.utf8)]).inserted,
         paths.insert(path).inserted
@@ -197,7 +205,9 @@ public struct FavoriteInventoryStore: Sendable {
 
   private static func pathKey(_ url: URL) -> [Data] { url.cloudPathSegments.map { Data($0.utf8) } }
 
-  private func withAccount<Value>(_ id: String, _ operation: (Int32, URL) throws -> Value) throws -> Value {
+  private func withAccount<Value>(_ id: String, _ operation: (Int32, URL) throws -> Value) throws
+    -> Value
+  {
     guard let uuid = UUID(uuidString: id) else { throw FavoriteInventoryStoreError.invalidPath }
     let parent = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard parent >= 0 else { throw FavoriteInventoryStoreError.invalidPath }
@@ -206,7 +216,8 @@ public struct FavoriteInventoryStore: Sendable {
     let favorites = try directory("Favorites", in: parent, url: favoritesURL)
     defer { Darwin.close(favorites) }
     guard Darwin.fsync(parent) == 0 else { throw FavoriteInventoryStoreError.storage }
-    let accountURL = favoritesURL.appendingPathComponent(uuid.uuidString.lowercased(), isDirectory: true)
+    let accountURL = favoritesURL.appendingPathComponent(
+      uuid.uuidString.lowercased(), isDirectory: true)
     let account = try directory(uuid.uuidString.lowercased(), in: favorites, url: accountURL)
     defer { Darwin.close(account) }
     guard Darwin.fsync(favorites) == 0 else { throw FavoriteInventoryStoreError.storage }
@@ -236,8 +247,10 @@ public struct FavoriteInventoryStore: Sendable {
   private static func protect(_ url: URL, descriptor: Int32, mode: mode_t) throws {
     guard Darwin.fchmod(descriptor, mode) == 0 else { throw FavoriteInventoryStoreError.storage }
     #if os(iOS)
-      do { try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path) }
-      catch { throw FavoriteInventoryStoreError.storage }
+      do {
+        try FileManager.default.setAttributes(
+          [.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+      } catch { throw FavoriteInventoryStoreError.storage }
     #endif
   }
 
@@ -279,11 +292,14 @@ public struct FavoriteInventoryStore: Sendable {
         throw FavoriteInventoryStoreError.storage
       }
       if count == 0 { break }
-      guard result.count <= Self.maximumBytes - count else { throw FavoriteInventoryStoreError.sizeLimit }
+      guard result.count <= Self.maximumBytes - count else {
+        throw FavoriteInventoryStoreError.sizeLimit
+      }
       result.append(contentsOf: buffer.prefix(count))
     }
     guard let named = try information(name, in: directory),
-      Darwin.fstat(file, &opened) == 0, Self.sameFile(original, opened), Self.sameFile(original, named),
+      Darwin.fstat(file, &opened) == 0, Self.sameFile(original, opened),
+      Self.sameFile(original, named),
       Int64(result.count) == original.st_size
     else { throw FavoriteInventoryStoreError.invalidPath }
     return result
@@ -292,14 +308,17 @@ public struct FavoriteInventoryStore: Sendable {
   private static func sameFile(_ lhs: stat, _ rhs: stat) -> Bool {
     lhs.st_dev == rhs.st_dev && lhs.st_ino == rhs.st_ino && lhs.st_size == rhs.st_size
       && rhs.st_mode & S_IFMT == S_IFREG && rhs.st_nlink == 1
-      && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
-      && lhs.st_ctimespec.tv_sec == rhs.st_ctimespec.tv_sec && lhs.st_ctimespec.tv_nsec == rhs.st_ctimespec.tv_nsec
+      && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
+      && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
+      && lhs.st_ctimespec.tv_sec == rhs.st_ctimespec.tv_sec
+      && lhs.st_ctimespec.tv_nsec == rhs.st_ctimespec.tv_nsec
   }
 
   private func replace(_ data: Data, in directory: Int32, accountURL: URL) throws {
     _ = try information(Self.inventory, in: directory)
     try discardPending(in: directory)
-    let file = Darwin.openat(directory, Self.pending, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+    let file = Darwin.openat(
+      directory, Self.pending, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
     guard file >= 0 else { throw FavoriteInventoryStoreError.storage }
     var published = false
     defer {
@@ -311,7 +330,8 @@ public struct FavoriteInventoryStore: Sendable {
       var offset = 0
       while offset < bytes.count {
         try Task.checkCancellation()
-        let count = Darwin.write(file, bytes.baseAddress!.advanced(by: offset), min(65_536, bytes.count - offset))
+        let count = Darwin.write(
+          file, bytes.baseAddress!.advanced(by: offset), min(65_536, bytes.count - offset))
         if count < 0 {
           if errno == EINTR { continue }
           throw FavoriteInventoryStoreError.storage
@@ -333,14 +353,17 @@ public struct FavoriteInventoryStore: Sendable {
   private func discardPending(in directory: Int32) throws {
     if try information(Self.pending, in: directory) != nil {
       guard Darwin.unlinkat(directory, Self.pending, 0) == 0,
-        Darwin.fsync(directory) == 0 else { throw FavoriteInventoryStoreError.storage }
+        Darwin.fsync(directory) == 0
+      else { throw FavoriteInventoryStoreError.storage }
     }
   }
 
   private func discardPayloads(in directory: Int32) throws {
     for name in [Self.inventory, Self.pending] {
       if try information(name, in: directory) != nil {
-        guard Darwin.unlinkat(directory, name, 0) == 0 else { throw FavoriteInventoryStoreError.storage }
+        guard Darwin.unlinkat(directory, name, 0) == 0 else {
+          throw FavoriteInventoryStoreError.storage
+        }
       }
     }
     guard Darwin.fsync(directory) == 0 else { throw FavoriteInventoryStoreError.storage }

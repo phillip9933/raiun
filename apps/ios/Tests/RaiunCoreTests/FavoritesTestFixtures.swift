@@ -1,4 +1,5 @@
 import Foundation
+
 @testable import RaiunCore
 
 actor FavoritesFixtureTransport: HTTPTransport {
@@ -26,9 +27,13 @@ actor FavoritesFixtureTransport: HTTPTransport {
 
 struct FavoritesFixture: Sendable {
   let server = URL(string: "https://cloud.example.test")!
-  var account: CloudAccount { CloudAccount(id: "account", server: server, displayName: "Synthetic") }
+  var account: CloudAccount {
+    CloudAccount(id: "account", server: server, displayName: "Synthetic")
+  }
   var space: CloudSpace {
-    CloudSpace(id: "drive", name: "Personal", davRoot: server.appendingPathComponent("dav/spaces/storage"), rootItemID: "root")
+    CloudSpace(
+      id: "drive", name: "Personal", davRoot: server.appendingPathComponent("dav/spaces/storage"),
+      rootItemID: "root")
   }
   var credential: AccessCredential { .bearer("synthetic-token") }
 
@@ -36,29 +41,48 @@ struct FavoritesFixture: Sendable {
     id: String = "storage$id!/folder name", url: URL? = nil, folder: Bool = false,
     encrypted: Bool = false, etag: String? = "\"v1\""
   ) -> CloudItem {
-    CloudItem(id: id, name: "Plan.txt", url: url ?? space.davRoot.appendingPathComponent("Plan.txt"),
+    CloudItem(
+      id: id, name: "Plan.txt", url: url ?? space.davRoot.appendingPathComponent("Plan.txt"),
       isFolder: folder, size: 12, modifiedAt: nil, etag: etag, isEncryptedBoundary: encrypted)
   }
 
   func metadata(for item: CloudItem? = nil, rootID: String = "root") -> [HTTPResponse] {
     let target = item ?? self.item()
-    return [discovery(rootID: rootID), listing([row(space.davRoot, id: "root", folder: true), row(
-      target.url, id: target.id, folder: target.isFolder, encrypted: target.isEncryptedBoundary,
-      etag: target.etag ?? "")])]
+    return [
+      discovery(rootID: rootID),
+      listing([
+        row(space.davRoot, id: "root", folder: true),
+        row(
+          target.url, id: target.id, folder: target.isFolder, encrypted: target.isEncryptedBoundary,
+          etag: target.etag ?? ""),
+      ]),
+    ]
   }
 
   func discovery(rootID: String = "root") -> HTTPResponse {
-    HTTPResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: ["value": [[
-      "id": space.id, "name": space.name,
-      "root": ["id": rootID, "webDavUrl": space.davRoot.absoluteString],
-    ]]]))
+    HTTPResponse(
+      status: 200,
+      body: try! JSONSerialization.data(withJSONObject: [
+        "value": [
+          [
+            "id": space.id, "name": space.name,
+            "root": ["id": rootID, "webDavUrl": space.davRoot.absoluteString],
+          ]
+        ]
+      ]))
   }
 
   func listing(_ rows: [String]) -> HTTPResponse {
-    HTTPResponse(status: 207, body: Data("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows.joined())</d:multistatus>".utf8))
+    HTTPResponse(
+      status: 207,
+      body: Data(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows.joined())</d:multistatus>"
+          .utf8))
   }
 
-  func row(_ url: URL, id: String, folder: Bool = false, encrypted: Bool = false, etag: String = "\"v1\"") -> String {
+  func row(
+    _ url: URL, id: String, folder: Bool = false, encrypted: Bool = false, etag: String = "\"v1\""
+  ) -> String {
     """
     <d:response><d:href>\(escaped(url.absoluteString))</d:href><d:propstat><d:prop>
     <oc:fileid>\(escaped(id))</oc:fileid><oc:name>Plan.txt</oc:name>

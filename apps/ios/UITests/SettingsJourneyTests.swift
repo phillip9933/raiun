@@ -27,8 +27,10 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(form.waitForExistence(timeout: 10))
     let anchors = [
       app.staticTexts["About"],
-      app.staticTexts.matching(NSPredicate(
-        format: "label == %@ OR label == %@", "App, Raiun for iOS", "Raiun for iOS")).firstMatch,
+      app.staticTexts.matching(
+        NSPredicate(
+          format: "label == %@ OR label == %@", "App, Raiun for iOS", "Raiun for iOS")
+      ).firstMatch,
       app.staticTexts["An independent OpenCloud client."],
       app.buttons["Source and support"],
       app.staticTexts["Licensed under AGPL-3.0-only."],
@@ -56,20 +58,22 @@ final class SettingsJourneyTests: XCTestCase {
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let element = issue.element
-        let attachment = XCTAttachment(string: """
-          Synthetic scrolled Settings; expected external system category=\(expectedSize)
-          Position: \(stage)
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          Element identifier: \(element?.identifier ?? "none")
-          Element label: \(element?.label ?? "none")
-          Element frame: \(String(describing: element?.frame))
-          """)
+        let attachment = XCTAttachment(
+          string: """
+            Synthetic scrolled Settings; expected external system category=\(expectedSize)
+            Position: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Element identifier: \(element?.identifier ?? "none")
+            Element label: \(element?.label ?? "none")
+            Element frame: \(String(describing: element?.frame))
+            """)
         attachment.name = "settings-scrolled-\(expectedSize)-\(stage)-audit-issue-synthetic"
         attachment.lifetime = .keepAlways
         self.add(attachment)
-        self.capture(app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-audit-issue")
+        self.capture(
+          app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-audit-issue")
         return false
       }
     } catch {
@@ -102,12 +106,15 @@ final class SettingsJourneyTests: XCTestCase {
       } else {
         movement = -visible.height * 0.35
       }
-      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
-        dx: visible.midX - app.frame.minX, dy: visible.midY - app.frame.minY))
+      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(
+          dx: visible.midX - app.frame.minX, dy: visible.midY - app.frame.minY))
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: movement)))
     }
     capture(app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-visibility-failed")
-    XCTFail("The required About content group did not become visible above navigation and bottom overlays within eight measured drags.")
+    XCTFail(
+      "The required About content group did not become visible above navigation and bottom overlays within eight measured drags."
+    )
     // Keep the visibility failure, but still run the strict audit and retain its
     // diagnostics at the reached position rather than hiding an unaudited area.
   }
@@ -117,14 +124,15 @@ final class SettingsJourneyTests: XCTestCase {
     let screen = app.frame.intersection(form.frame)
     let top = max(screen.minY, app.navigationBars["Settings"].frame.maxY)
     var bottom = screen.maxY
-    for bar in app.tabBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(screen) {
+    for bar in app.tabBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(screen)
+    {
       bottom = min(bottom, bar.frame.minY)
     }
     // The native26 recording identifies this visual dimming region above the
     // floating tab bar. Use its observed frame when present, not a guessed inset.
-    for overlay in app.images.matching(identifier: "AdditionalDimmingOverlay").allElementsBoundByIndex
-      where overlay.exists && overlay.frame.intersects(screen) && overlay.frame.minY > top
-    {
+    for overlay in app.images.matching(identifier: "AdditionalDimmingOverlay")
+      .allElementsBoundByIndex
+    where overlay.exists && overlay.frame.intersects(screen) && overlay.frame.minY > top {
       bottom = min(bottom, overlay.frame.minY)
     }
     return CGRect(x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
@@ -139,17 +147,22 @@ final class SettingsJourneyTests: XCTestCase {
   @MainActor
   private func selectSettings(_ app: XCUIApplication) throws {
     enum NavigationError: Error { case unavailable }
-    let query = app.descendants(matching: .any).matching(NSPredicate(
-      format: "identifier == %@ OR (elementType == %d AND label == %@)",
-      "navigation.settings", XCUIElement.ElementType.button.rawValue, "Settings"))
-    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-    }, object: nil)
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR (elementType == %d AND label == %@)",
+        "navigation.settings", XCUIElement.ElementType.button.rawValue, "Settings"))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
     let state = XCTWaiter.wait(for: [ready], timeout: 10)
     let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
     guard state == .completed, let selected = controls.last,
       controls.allSatisfy({ $0.frame == selected.frame })
-    else { XCTFail("No unique hittable Settings destination."); throw NavigationError.unavailable }
+    else {
+      XCTFail("No unique hittable Settings destination.")
+      throw NavigationError.unavailable
+    }
     selected.tap()
   }
 
@@ -166,14 +179,15 @@ final class SettingsJourneyTests: XCTestCase {
     let geometry = anchors.map {
       "label=\($0.exists ? $0.label : "missing") frame=\($0.exists ? String(describing: $0.frame) : "missing") hittable=\($0.exists && $0.isHittable)"
     }.joined(separator: "\n")
-    let details = XCTAttachment(string: """
-      Explicit synthetic --ui-testing light mode
-      Expected external CI system category=\(expectedSize); see CI observed-category evidence
-      Stage=\(stage)
-      Usable frame=\(usableFrame(app, form: app.collectionViews["screen.settings"]))
-      \(geometry)
-      \(app.debugDescription)
-      """)
+    let details = XCTAttachment(
+      string: """
+        Explicit synthetic --ui-testing light mode
+        Expected external CI system category=\(expectedSize); see CI observed-category evidence
+        Stage=\(stage)
+        Usable frame=\(usableFrame(app, form: app.collectionViews["screen.settings"]))
+        \(geometry)
+        \(app.debugDescription)
+        """)
     details.name = name + "-geometry-hierarchy"
     details.lifetime = .keepAlways
     add(details)

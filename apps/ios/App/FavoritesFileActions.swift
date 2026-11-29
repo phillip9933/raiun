@@ -29,10 +29,15 @@ struct FavoritesFileActions: View {
   }
 
   private func action(_ desired: Bool) -> some View {
-    Button(desired ? "Add to Favorites" : "Remove from Favorites", systemImage: desired ? "star" : "star.slash") {
+    Button(
+      desired ? "Add to Favorites" : "Remove from Favorites",
+      systemImage: desired ? "star" : "star.slash"
+    ) {
       guard let context = store.searchContext() else { return }
       Task { await store.setFavorite(desired, item: item, context: context) }
     }
-    .disabled(model.busy || store.isUITest || store.loading || store.recoveryRequired || store.recoveryInProgress)
+    .disabled(
+      model.busy || store.isUITest || store.loading || store.recoveryRequired
+        || store.recoveryInProgress)
   }
 }

@@ -120,9 +120,12 @@
 
     func testRealAdapterExposesOnlyCaseInsensitiveBoundedContentRange() async throws {
       let url = fixtureURL()
-      install(url, reply: .body(
-        status: 207, headers: ["cOnTeNt-RaNgE": "items 0-0/1", "Set-Cookie": "synthetic=value; Secure"],
-        data: Data("inventory".utf8), finish: true))
+      install(
+        url,
+        reply: .body(
+          status: 207,
+          headers: ["cOnTeNt-RaNgE": "items 0-0/1", "Set-Cookie": "synthetic=value; Secure"],
+          data: Data("inventory".utf8), finish: true))
       let response = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self).send(
         URLRequest(url: url), maximumResponseBytes: 32)
       XCTAssertEqual(response.contentRange, "items 0-0/1")
@@ -132,9 +135,11 @@
 
     func testRealAdapterRejectsOversizedContentRangeInsteadOfDroppingIt() async throws {
       let url = fixtureURL()
-      install(url, reply: .body(
-        status: 207, headers: ["Content-Range": String(repeating: "a", count: 257)],
-        data: Data(), finish: true))
+      install(
+        url,
+        reply: .body(
+          status: 207, headers: ["Content-Range": String(repeating: "a", count: 257)],
+          data: Data(), finish: true))
       do {
         _ = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self).send(
           URLRequest(url: url), maximumResponseBytes: 32)
