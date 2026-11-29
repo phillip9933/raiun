@@ -25,10 +25,10 @@ This is a foreground flow only. It does not implement uploads, background transf
 ## DEV-LIMIT(IOS-003): Debug URLProtocol adapter
 
 - **Type:** Test transport injection seam.
-- **Location:** `Sources/RaiunCore/HTTPTransport.swift`, `URLSessionTransport.init(testProtocolClass:)`; `Sources/RaiunCore/FavoriteActionTransport.swift`, `FavoriteActionTransport.init(server:testProtocolClass:)`; `Sources/RaiunCore/PublicLinkActionTransport.swift`, `PublicLinkActionTransport.init(server:testProtocolClass:)`.
+- **Location:** `Sources/RaiunCore/HTTPTransport.swift`, `URLSessionTransport.init(testProtocolClass:)`; `Sources/RaiunCore/FavoriteActionTransport.swift`, `FavoriteActionTransport.init(server:testProtocolClass:)`; `Sources/RaiunCore/PublicLinkActionTransport.swift`, `PublicLinkActionTransport.init(server:testProtocolClass:)`; `Sources/RaiunCore/InternalShareActionTransport.swift`, `InternalShareActionTransport.init(server:testProtocolClass:)`.
 - **Control:** The stored protocol-class list, initializer, and URLSession configuration injection are all inside `#if DEBUG`. Release has no initializer or injection branch.
 - **Purpose:** Allow deterministic transport tests through Foundation `URLProtocol` fixtures.
-- **Verification:** At `39748773`, all 64 core tests passed in the first completed Xcode 16.4 job, including real Foundation redirect refusal, the positive redirect control, overflow and cancellation. Native AppAuth compilation failed separately. At `6e46000`, all 219 core cases passed on each macOS runner, including the Favorites adapter. The new public-link adapter cases and current native Release boundary verification remain pending.
+- **Verification:** At `39748773`, all 64 core tests passed in the first completed Xcode 16.4 job, including real Foundation redirect refusal, the positive redirect control, overflow and cancellation. Native AppAuth compilation failed separately. At `6e46000`, all 219 core cases passed on each macOS runner, including the Favorites adapter. The new public-link/internal-share adapter cases and current native Release boundary verification remain pending.
 - **Status:** Open until current Debug/Release builds and artifact inspection confirm the boundary.
 
 ## DEV-LIMIT(IOS-004): Debug OAuth refresh executor
