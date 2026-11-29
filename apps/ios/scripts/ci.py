@@ -246,10 +246,10 @@ def main():
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
             expected = ["browserShell", "browserStandalone", "list", "navigation", "plain", "rows",
-                        "rowsFiveIdentified", "rowsFivePlain", "search", "settingsAbout",
+                        "rowsFiveIdentified", "rowsFivePlain", "rowsOneDynamic", "search", "settingsAbout",
                         "settingsAccounts", "settingsAppearance", "tabs"]
             if names != sorted(name + ".json" for name in expected):
-                raise ValueError("All thirteen synthetic accessibility traces are required")
+                raise ValueError("All fourteen synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
         def collect_settings_geometry():

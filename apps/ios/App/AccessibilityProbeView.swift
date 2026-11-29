@@ -9,7 +9,7 @@
   struct AccessibilityProbeView: View {
     enum Mode: String {
       case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
-      case rowsFivePlain, rowsFiveIdentified
+      case rowsOneDynamic, rowsFivePlain, rowsFiveIdentified
       case settingsAccounts, settingsAppearance, settingsAbout
 
       var isSettingsSection: Bool {
@@ -111,6 +111,21 @@
             Button {
             } label: {
               FileRow(item: referenceFolder)
+            }
+            .contextMenu {
+              Button("Details", systemImage: "info.circle") {}
+              Button("Rename", systemImage: "pencil") {}
+            }
+          }
+          .listStyle(.plain)
+          .navigationTitle("Reference")
+        }
+      case .rowsOneDynamic:
+        NavigationStack {
+          List([referenceFolder]) { item in
+            Button {
+            } label: {
+              FileRow(item: item)
             }
             .contextMenu {
               Button("Details", systemImage: "info.circle") {}

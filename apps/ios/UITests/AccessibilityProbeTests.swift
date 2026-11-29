@@ -29,6 +29,11 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testDynamicSingleFolderRowAccessibility() throws {
+    try auditReference(mode: "rowsOneDynamic", anchors: ["Synthetic folder", "Folder"])
+  }
+
+  @MainActor
   func testFiveFileRowsWithoutIdentifiersAccessibility() throws {
     try auditReference(mode: "rowsFivePlain", anchors: fiveRowAnchors)
   }
