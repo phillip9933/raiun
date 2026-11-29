@@ -20,6 +20,7 @@ final class SearchJourneyTests: XCTestCase {
     let query = openSearch(app)
     query.tap()
     query.typeText("Project plan\n")
+    waitForSearchSubmission(app, query: query, expected: "Project plan")
     let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
       .containing(.staticText, identifier: "Show in folder").firstMatch
     XCTAssertTrue(result.waitForExistence(timeout: 10))
@@ -52,6 +53,7 @@ final class SearchJourneyTests: XCTestCase {
     let query = openSearch(app)
     query.tap()
     query.typeText("No fixture matches\n")
+    waitForSearchSubmission(app, query: query, expected: "No fixture matches")
     XCTAssertTrue(app.staticTexts["No matching ordinary files."].waitForExistence(timeout: 10))
     XCTAssertFalse(app.staticTexts["Show in folder"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["search.account.error"].exists)
@@ -61,6 +63,54 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["files.item.travel-photo"].exists)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
+  }
+
+  /// CI runs this case separately with the simulator already at AX5 and records
+  /// the observed setting. No app font override or audit-category filter is used.
+  @MainActor
+  func testSearchResultsAtSettledMaximumTextSize() throws {
+    continueAfterFailure = false
+    let app = launchSearchFixture()
+    defer { app.terminate() }
+    let query = openSearch(app)
+    query.tap()
+    query.typeText("No fixture matches\n")
+    waitForSearchSubmission(app, query: query, expected: "No fixture matches")
+    XCTAssertTrue(app.staticTexts["No matching ordinary files."].waitForExistence(timeout: 10))
+    if app.frame.width < 600 {
+      // This exact query visibly truncated on the 402-point phone at AX5.
+      XCTAssertGreaterThan(
+        query.frame.height, 90, "The narrow query should wrap rather than truncate.")
+    }
+    XCTAssertTrue(app.buttons["search.account.close"].isHittable)
+    capture(app, stage: "settled-maximum-empty-before-audit")
+
+    // Capture both states before the audit changes Dynamic Type categories.
+    // The separate empty-state journey retains its own strict all-category audit.
+    query.tap()
+    query.typeText(
+      String(repeating: XCUIKeyboardKey.delete.rawValue, count: "No fixture matches".count))
+    query.typeText("Project plan\n")
+    waitForSearchSubmission(app, query: query, expected: "Project plan")
+    let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
+      .containing(.staticText, identifier: "Show in folder").firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 10))
+    XCTAssertTrue(result.isHittable)
+    let title = result.staticTexts["Project plan.pdf"]
+    // The observed default-size title was 20.3 points high. This also rejects
+    // accidentally running the dedicated maximum-size case at the default size.
+    XCTAssertGreaterThan(title.frame.height, 30)
+    for text in ["Project plan.pdf", "Personal", "Show in folder"] {
+      XCTAssertTrue(result.staticTexts[text].exists)
+    }
+    capture(app, stage: "settled-maximum-positive-before-audit")
+    audit(app, stage: "settled-maximum-positive")
+    app.buttons["search.account.close"].tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: query)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    try selectTransfers(app)
+    XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
   }
 
   @MainActor
@@ -76,9 +126,25 @@ final class SearchJourneyTests: XCTestCase {
     let action = app.buttons["files.search-account"]
     XCTAssertTrue(action.waitForExistence(timeout: 10))
     action.tap()
-    let query = app.textFields["search.account.query"]
-    XCTAssertTrue(query.waitForExistence(timeout: 5))
-    return query
+    let controls = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
+        "search.account.query", XCUIElement.ElementType.textField.rawValue,
+        XCUIElement.ElementType.textView.rawValue))
+    XCTAssertTrue(controls.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(controls.count, 1, "Search must expose one editable query control.")
+    return controls.element
+  }
+
+  @MainActor
+  private func waitForSearchSubmission(
+    _ app: XCUIApplication, query: XCUIElement, expected: String
+  ) {
+    let keyboardDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
+    XCTAssertEqual(
+      query.value as? String, expected, "Return must submit rather than insert a newline.")
   }
 
   @MainActor

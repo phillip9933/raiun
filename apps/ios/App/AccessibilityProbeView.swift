@@ -10,6 +10,11 @@
     enum Mode: String {
       case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
       case rowsFivePlain, rowsFiveIdentified
+      case settingsAccounts, settingsAppearance, settingsAbout
+
+      var isSettingsSection: Bool {
+        self == .settingsAccounts || self == .settingsAppearance || self == .settingsAbout
+      }
 
       static var requested: Mode? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -25,16 +30,23 @@
     @EnvironmentObject private var store: AppStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var trace: AccessibilityProbeTrace
+    @State private var settingsGeometry: SettingsProbeGeometryTrace?
     @State private var search = ""
     @FocusState private var searchFocused: Bool
 
     init(mode: Mode) {
       self.mode = mode
       _trace = State(initialValue: AccessibilityProbeTrace(mode: mode))
+      _settingsGeometry = State(initialValue: mode.isSettingsSection
+        ? SettingsProbeGeometryTrace(mode: mode.rawValue) : nil)
     }
 
     var body: some View {
       reference
+        .environment(\.settingsProbeGeometryEnabled, mode.isSettingsSection)
+        .onPreferenceChange(SettingsProbeFrames.self) { [settingsGeometry, dynamicTypeSize] frames in
+          Task { @MainActor in settingsGeometry?.update(frames, dynamicTypeSize: dynamicTypeSize) }
+        }
         .task {
           if mode == .browserStandalone || mode == .browserShell {
             // This view is Debug-only; the paired probe flags admit only the
@@ -43,19 +55,23 @@
             await store.restore()
           }
           trace.record(reason: "appeared", dynamicTypeSize: dynamicTypeSize)
+          settingsGeometry?.record(reason: "appeared", dynamicTypeSize: dynamicTypeSize)
         }
         .onChange(of: dynamicTypeSize) { _, value in
           trace.record(reason: "swiftui-category-changed", dynamicTypeSize: value)
+          settingsGeometry?.record(reason: "swiftui-category-changed", dynamicTypeSize: value)
         }
         .onReceive(
           NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
         ) { _ in
           trace.record(reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
+          settingsGeometry?.record(reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize)
         }
         .onReceive(
           NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
         ) { _ in
           trace.record(reason: "became-active", dynamicTypeSize: dynamicTypeSize)
+          settingsGeometry?.record(reason: "became-active", dynamicTypeSize: dynamicTypeSize)
         }
     }
 
@@ -119,6 +135,8 @@
         } settings: {
           Text("Settings reference").font(.body)
         }
+      case .settingsAccounts, .settingsAppearance, .settingsAbout:
+        SettingsSectionProbe(mode: mode)
       }
     }
 

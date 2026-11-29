@@ -62,8 +62,31 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testActualSettingsAccountsSectionAccessibility() throws {
+    try auditReference(
+      mode: "settingsAccounts", anchors: ["Accounts", "Alex Morgan", "Server: cloud.example.invalid"],
+      buttons: ["Add account", "Remove Alex Morgan"])
+  }
+
+  @MainActor
+  func testActualSettingsAppearanceSectionAccessibility() throws {
+    try auditReference(
+      mode: "settingsAppearance", anchors: ["Appearance", "Theme"],
+      buttons: ["System", "Light", "Dark"])
+  }
+
+  @MainActor
+  func testActualSettingsAboutSectionAccessibility() throws {
+    try auditReference(
+      mode: "settingsAbout",
+      anchors: ["About", "An independent OpenCloud client.", "Licensed under AGPL-3.0-only."],
+      buttons: ["Source and support"])
+  }
+
+  @MainActor
   private func auditReference(
-    mode: String, anchors: [String] = ["accessibility.probe.body", "accessibility.probe.caption"]
+    mode: String, anchors: [String] = ["accessibility.probe.body", "accessibility.probe.caption"],
+    buttons: [String] = []
   ) throws {
     continueAfterFailure = true
     let app = XCUIApplication()
@@ -72,14 +95,15 @@ final class AccessibilityProbeTests: XCTestCase {
     ]
     app.launch()
     defer { app.terminate() }
-    guard let first = anchors.first, app.staticTexts[first].waitForExistence(timeout: 10),
-      anchors.dropFirst().allSatisfy({ app.staticTexts[$0].exists })
+    guard let first = anchors.first, referenceText(first, in: app).waitForExistence(timeout: 10),
+      anchors.dropFirst().allSatisfy({ referenceText($0, in: app).exists })
+        && buttons.allSatisfy({ app.buttons[$0].exists })
     else {
       XCTFail("The synthetic accessibility reference screen did not open.")
       return
     }
-    capture(app, mode: mode, stage: "before", anchors: anchors)
-    defer { capture(app, mode: mode, stage: "after", anchors: anchors) }
+    capture(app, mode: mode, stage: "before", anchors: anchors, buttons: buttons)
+    defer { capture(app, mode: mode, stage: "after", anchors: anchors, buttons: buttons) }
 
     try app.performAccessibilityAudit(for: .all) { issue in
       let element = issue.element
@@ -93,24 +117,43 @@ final class AccessibilityProbeTests: XCTestCase {
         Element frame: \(String(describing: element?.frame))
         """
       self.attach(details, name: "probe-\(mode)-audit-issue-synthetic")
-      self.capture(app, mode: mode, stage: "issue", anchors: anchors)
+      self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons)
       return false
     }
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, mode: String, stage: String, anchors: [String]) {
+  private func capture(
+    _ app: XCUIApplication, mode: String, stage: String, anchors: [String], buttons: [String]
+  ) {
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "probe-\(mode)-\(stage)-synthetic"
     screenshot.lifetime = .keepAlways
     add(screenshot)
     attach(app.debugDescription, name: "probe-\(mode)-\(stage)-hierarchy-synthetic")
     for identifier in anchors {
-      let element = app.staticTexts[identifier]
+      let element = referenceText(identifier, in: app)
       attach(
         "identifier=\(identifier) frame=\(element.frame)",
         name: "probe-\(mode)-\(stage)-\(identifier)-frame-synthetic")
     }
+    for label in buttons {
+      let element = app.buttons[label]
+      attach(
+        "label=\(label) frame=\(element.frame) enabled=\(element.isEnabled) hittable=\(element.isHittable)",
+        name: "probe-\(mode)-\(stage)-\(label)-button-frame-synthetic")
+    }
+  }
+
+  @MainActor
+  private func referenceText(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+    if ["Accounts", "Appearance", "About"].contains(identifier) {
+      // The real Form header is uppercase on iOS 18 and title case on iOS 26.
+      return app.staticTexts.matching(
+        NSPredicate(format: "label == %@ OR label == %@", identifier, identifier.uppercased())
+      ).firstMatch
+    }
+    return app.staticTexts[identifier]
   }
 
   @MainActor

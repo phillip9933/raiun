@@ -50,13 +50,21 @@ final class RaiunUITests: XCTestCase {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
     app.buttons["files.search-account"].tap()
-    let query = app.textFields["search.account.query"]
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
+        "search.account.query", XCUIElement.ElementType.textField.rawValue,
+        XCUIElement.ElementType.textView.rawValue)).firstMatch
     XCTAssertTrue(query.waitForExistence(timeout: 5))
     query.tap()
     query.typeText("Project plan\n")
     XCTAssertTrue(
       app.staticTexts["These are sample files. Account-wide search needs a connected server."]
         .waitForExistence(timeout: 5))
+    XCTAssertEqual(query.value as? String, "Project plan")
+    let keyboardDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     capture(app, name: "light-account-search-sample-boundary")
     app.buttons["search.account.close"].tap()
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))

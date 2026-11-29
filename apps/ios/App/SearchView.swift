@@ -31,9 +31,11 @@ struct SearchView: View {
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
           TextField(
             "Search this account", text: $pattern,
-            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
+            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText),
+            axis: .vertical
           )
           .font(.body)
+          .lineLimit(1...3)
           .textFieldStyle(.plain)
           .padding(12)
           .frame(minHeight: 48)
@@ -98,15 +100,20 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.interactively)
       }
       .navigationTitle("Search account")
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            selectionTask?.cancel()
-            dismiss()
-          } label: {
-            Text("Close").font(.body).fixedSize()
-          }.accessibilityIdentifier("search.account.close")
+      .safeAreaInset(edge: .bottom) {
+        Button {
+          selectionTask?.cancel()
+          focused = false
+          dismiss()
+        } label: {
+          Text("Close").font(.body)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 48)
         }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("search.account.close")
+        .padding()
+        .background(.bar)
       }
       .task(id: "\(retryCount):\(query)") { await runSearch() }
       .onChange(of: available) { _, current in

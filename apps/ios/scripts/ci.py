@@ -70,7 +70,7 @@ def inspect_bundle(bundle, checkout):
         binaries.append(companion)
     code = [path.read_bytes() for path in binaries]
     markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
-               b"RaiunSearchUITestTransport-v1")
+               b"RaiunSearchUITestTransport-v1", b"RaiunSettingsProbe: geometry-write-failed")
     for marker in markers:
         if any(marker in content for content in code) != debug:
             raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")
@@ -114,11 +114,13 @@ def main():
         "requested_model": model,
         "application": {"bundle_id": "app.raiun.ios", "version": "0.1.0", "build": "1"},
         "data_mode": "DEBUG-only synthetic fixtures (--ui-testing); default-launch capture has no account",
-        "capture_variants": ["light", "dark", "light with system accessibility-extra-large text"],
-        "system_content_sizes": {"normal": "large", "accessibility": "accessibility-extra-large"},
+        "capture_variants": ["light", "dark", "light with system accessibility-extra-large text",
+                             "Search with system accessibility-extra-extra-extra-large text"],
+        "system_content_sizes": {"normal": "large", "accessibility": "accessibility-extra-large",
+                                 "maximum_search": "accessibility-extra-extra-extra-large"},
         "per_test_timeout_seconds": 120,
         "capture_names": "Attachment names identify theme, screen, text size and synthetic/default mode.",
-        "capture_origin": "XCTAttachment from XCUIApplication.screenshot(); native iOS Simulator",
+        "capture_origin": "Native iOS Simulator: XCUIApplication screenshots and named UIKit-hosted library renders",
         "signing": "disabled; simulator execution and unsigned device compilation only",
         "phases": [],
         "failures": [],
@@ -197,7 +199,8 @@ def main():
               "-derivedDataPath", str(artifacts / "DerivedData"),
               "-clonedSourcePackagesDirPath", str(packages), "-disableAutomaticPackageResolution",
               "CODE_SIGNING_ALLOWED=NO"]
-    results = [artifacts / "RaiunUITests.xcresult", artifacts / "RaiunLargeText.xcresult"]
+    results = [artifacts / "RaiunUITests.xcresult", artifacts / "RaiunLargeText.xcresult",
+               artifacts / "RaiunSearchMaximumText.xcresult"]
     try:
         # Build/test evidence is collected before formatting, even when lint will fail.
         phase("core-tests", ["swift", "test", "--parallel"])
@@ -230,8 +233,10 @@ def main():
                    "-maximum-test-execution-time-allowance", "120"]
         large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
         settings_large_text_test = "RaiunUITests/SettingsJourneyTests/testScrolledAboutAtAccessibilityTextSize"
+        search_maximum_text_test = "RaiunUITests/SearchJourneyTests/testSearchResultsAtSettledMaximumTextSize"
         phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
               f"-skip-testing:{settings_large_text_test}",
+              f"-skip-testing:{search_maximum_text_test}",
               "-resultBundlePath", str(results[0])])
         phase("post-ui-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         def collect_probes():
@@ -239,10 +244,22 @@ def main():
             directory = container / "Library/Caches/AccessibilityProbes"
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
-            if names != ["browserShell.json", "browserStandalone.json", "list.json", "navigation.json", "plain.json", "rows.json", "rowsFiveIdentified.json", "rowsFivePlain.json", "search.json", "tabs.json"]:
-                raise ValueError("All ten synthetic accessibility traces are required")
+            expected = ["browserShell", "browserStandalone", "list", "navigation", "plain", "rows",
+                        "rowsFiveIdentified", "rowsFivePlain", "search", "settingsAbout",
+                        "settingsAccounts", "settingsAppearance", "tabs"]
+            if names != sorted(name + ".json" for name in expected):
+                raise ValueError("All thirteen synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
+        def collect_settings_geometry():
+            container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
+            directory = container / "Library/Caches/SettingsSectionGeometry"
+            shutil.copytree(directory, artifacts / "settings-section-geometry")
+            names = sorted(path.name for path in directory.glob("*.json"))
+            if names != ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json"]:
+                raise ValueError("All three Settings section geometry traces are required")
+            return {"files": names, "mode": "DEBUG-only actual Settings sections with synthetic account"}
+        inspection("settings-section-geometry", collect_settings_geometry)
         products = artifacts / "DerivedData/Build/Products"
         inspection("debug-bundle", lambda: inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", checkout))
         phase("release-compile", common + ["build", "-configuration", "Release", "-destination",
@@ -258,6 +275,12 @@ def main():
               f"-only-testing:{settings_large_text_test}",
               "-resultBundlePath", str(results[1])])
         phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        require_phase("maximum-text-size", ["xcrun", "simctl", "ui", device_id,
+                                           "content_size", "accessibility-extra-extra-extra-large"])
+        require_phase("maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        phase("native-search-maximum-text-tests", common + testing + [f"-only-testing:{search_maximum_text_test}",
+              "-resultBundlePath", str(results[2])])
+        phase("post-maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
         inspection("final-resolved-packages", lambda: inspect_packages(packages, original_lock))
 

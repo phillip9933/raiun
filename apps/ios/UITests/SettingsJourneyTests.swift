@@ -26,7 +26,11 @@ final class SettingsJourneyTests: XCTestCase {
     let form = app.collectionViews["screen.settings"]
     XCTAssertTrue(form.waitForExistence(timeout: 10))
     let anchors = [
-      app.staticTexts["About"],
+      // iOS 18 renders Form section headers in uppercase; iOS 26 uses title
+      // case. Both identify the same actual header, with identical visibility checks.
+      app.staticTexts.matching(
+        NSPredicate(format: "label == %@ OR label == %@", "About", "ABOUT")
+      ).firstMatch,
       app.staticTexts.matching(
         NSPredicate(
           format: "label == %@ OR label == %@", "App, Raiun for iOS", "Raiun for iOS")
