@@ -6,6 +6,36 @@ import XCTest
 final class ItemSharingParserTests: XCTestCase {
   private let fixture = ItemSharingFixtures.self
 
+  func testRangedShareListsCannotConfirmAnEmptyOrCompleteInventory() throws {
+    for values in [[], [fixture.share()]] as [[[String: Any]]] {
+      let complete = fixture.ocs(values)
+      XCTAssertEqual(
+        try ItemSharingParser.rows(complete, resourceID: "target").count, values.count)
+      for range in ["items 0-0/2", "bytes 0-255/512", "items */0", ""] {
+        let ranged = HTTPResponse(status: 200, body: complete.body, contentRange: range)
+        XCTAssertThrowsError(try ItemSharingParser.rows(ranged, resourceID: "target")) {
+          XCTAssertEqual($0 as? CloudError, .invalidResponse)
+        }
+      }
+    }
+  }
+
+  func testRangedCapabilitiesCannotEnableSharingOrChangePublicLinkRequirements() throws {
+    let complete = fixture.capability([
+      "api_enabled": true,
+      "public": ["enabled": true, "password": ["enforced": true]],
+    ])
+    let accepted = try ItemSharingParser.capabilities(complete)
+    XCTAssertTrue(accepted.sharingEnabled)
+    XCTAssertTrue(accepted.publicLinkPasswordEnforced)
+    for range in ["items 0-0/2", "bytes 0-255/512", ""] {
+      let ranged = HTTPResponse(status: 200, body: complete.body, contentRange: range)
+      XCTAssertThrowsError(try ItemSharingParser.capabilities(ranged)) {
+        XCTAssertEqual($0 as? CloudError, .invalidResponse)
+      }
+    }
+  }
+
   func testExactCapabilitiesAndLinkPolicyDoNotUseProductVersion() throws {
     let response = fixture.ocs([
       "version": ["string": "0.1.0"],

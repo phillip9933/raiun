@@ -104,6 +104,9 @@ enum ItemSharingParser {
     try Task.checkCancellation()
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard response.status == 200 else { throw CloudError.http(response.status) }
+    // Inspection and capability decisions require a complete response. A ranged
+    // subset must not confirm grant absence or silently change feature policy.
+    guard response.contentRange == nil else { throw CloudError.invalidResponse }
     let root: [String: Any]
     do {
       guard let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
