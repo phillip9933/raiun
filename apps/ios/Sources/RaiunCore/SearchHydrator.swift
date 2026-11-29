@@ -61,9 +61,34 @@ public struct SearchHydrator: Sendable {
       url: locator.url, expectedFolder: nil, credential: credential)
   }
 
+  /// Recents retains a last-known path, without an authoritative Space snapshot.
+  /// Discover its exact Space once; moved or replaced files are never substituted.
+  public func resolve(_ locator: RecentFileLocator, credential: AccessCredential) async throws
+    -> SearchLocation
+  {
+    try Task.checkCancellation()
+    guard !account.id.isEmpty, locator.accountID.utf8.elementsEqual(account.id.utf8),
+      locator.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
+      !locator.spaceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      !locator.resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { throw SearchHydrationError.invalidLocator }
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.sameOrigin(locator.url)
+    try policy.refuseVault(locator.url)
+    let discovered = try await client.listSpaces(credential: credential)
+    try Task.checkCancellation()
+    let matching = discovered.filter { $0.id.utf8.elementsEqual(locator.spaceID.utf8) }
+    guard matching.count == 1, let space = matching.first else {
+      throw SearchHydrationError.invalidLocator
+    }
+    return try await resolve(
+      ownerID: locator.accountID, admittedSpace: space, resourceID: locator.resourceID,
+      url: locator.url, expectedFolder: false, discoveredSpaces: discovered, credential: credential)
+  }
+
   private func resolve(
     ownerID: String, admittedSpace: CloudSpace, resourceID: String, url: URL,
-    expectedFolder: Bool?, credential: AccessCredential
+    expectedFolder: Bool?, discoveredSpaces: [CloudSpace]? = nil, credential: AccessCredential
   ) async throws -> SearchLocation {
     try Task.checkCancellation()
     guard ownerID.utf8.elementsEqual(account.id.utf8),
@@ -78,7 +103,12 @@ public struct SearchHydrator: Sendable {
     // Graph discovery has its own separate pagination and response-size bounds.
     guard relative.count <= Self.maximumListings else { throw SearchHydrationError.requestLimit }
 
-    let discovered = try await client.listSpaces(credential: credential)
+    let discovered: [CloudSpace]
+    if let discoveredSpaces {
+      discovered = discoveredSpaces
+    } else {
+      discovered = try await client.listSpaces(credential: credential)
+    }
     try Task.checkCancellation()
     let matching = discovered.filter { $0.id.utf8.elementsEqual(admittedSpace.id.utf8) }
     guard matching.count == 1, let space = matching.first,

@@ -1,0 +1,78 @@
+#if DEBUG
+  import Foundation
+  import QuickLook
+  import RaiunCore
+  import SwiftUI
+  import UIKit
+  import XCTest
+  @testable import Raiun
+
+  @MainActor
+  private final class PreviewWindowController: UIHostingController<AnyView> {
+    private let appeared: XCTestExpectation
+    private var announced = false
+
+    init(presenter: LocalPreviewPresenter, appeared: XCTestExpectation) {
+      self.appeared = appeared
+      super.init(rootView: AnyView(
+        Text("Synthetic local preview")
+          .background(LocalPreviewAnchor(presenter: presenter).frame(width: 0, height: 0).allowsHitTesting(false))))
+    }
+    required init?(coder: NSCoder) { return nil }
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      if !announced { announced = true; appeared.fulfill() }
+    }
+  }
+
+  @MainActor
+  final class LocalPreviewNativeTests: XCTestCase {
+    func testRealZeroSizeSwiftUIAnchorPresentsQuickLookAndRecordsPresentation() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let previousKey = scene.windows.first { $0.isKeyWindow }
+      let presenter = LocalPreviewPresenter() // Actual UIKit and QL.canPreview; no test driver.
+      let mounted = expectation(description: "SwiftUI anchor mounted")
+      let host = PreviewWindowController(presenter: presenter, appeared: mounted)
+      let window = UIWindow(windowScene: scene)
+      window.rootViewController = host
+      window.makeKeyAndVisible()
+      defer {
+        presenter.invalidate()
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKey?.makeKey()
+      }
+      let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      XCTAssertEqual(mountResult, .completed)
+      let presented = expectation(description: "Quick Look presented after viewDidAppear")
+      var receiptCount = 0
+      let admission = h.store.recents.admissionTicket
+      try presenter.present(record: h.record, account: h.data.account, admission: admission,
+        current: { h.store.selectedAccount == h.data.account && h.store.recents.admissionTicket == admission },
+        fileURL: { try h.catalog.fileURL(for: h.record) },
+        onPresented: { receipt in
+          receiptCount += 1
+          h.store.recordPreview(receipt)
+          presented.fulfill()
+        })
+      let presentationResult = await XCTWaiter().fulfillment(of: [presented], timeout: 10)
+      XCTAssertEqual(presentationResult, .completed)
+      XCTAssertEqual(receiptCount, 1)
+      let quickLook = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
+      XCTAssertNotNil(quickLook.viewIfLoaded?.window)
+      try await h.load()
+      XCTAssertEqual(h.store.recents.entries.map(\.resourceID), [h.data.item.id])
+      let dismissed = expectation(description: "Quick Look dismissed")
+      // Same invalidation-first order as the native dismissal delegate.
+      presenter.invalidate(dismiss: false)
+      quickLook.dismiss(animated: false) {
+        presenter.previewControllerDidDismiss(quickLook)
+        dismissed.fulfill()
+      }
+      let dismissalResult = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
+      XCTAssertEqual(dismissalResult, .completed)
+      XCTAssertNil(quickLook.presentingViewController)
+    }
+  }
+#endif

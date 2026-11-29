@@ -12,6 +12,7 @@ struct BrowserView: View {
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
+  @State private var accountRecents: AccountSearchContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -83,6 +84,13 @@ struct BrowserView: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
+        Button {
+          accountRecents = store.recentContext()
+        } label: {
+          Label("Recents", systemImage: "clock")
+        }
+        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+        .accessibilityIdentifier("files.recents")
         FavoritesToolbarButton(model: store.favorites) {
           accountFavorites = store.searchContext()
         }
@@ -139,6 +147,9 @@ struct BrowserView: View {
     }
     .sheet(item: $accountFavorites) { context in
       FavoritesView(context: context) { search = "" }
+    }
+    .sheet(item: $accountRecents) { context in
+      RecentsView(context: context) { search = "" }
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)

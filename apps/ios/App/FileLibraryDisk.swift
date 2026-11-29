@@ -24,9 +24,10 @@ enum FileLibraryDisk {
 
   static func removeAccount(_ accountID: String) throws {
     let root = try root()
-    // Live Favorites work has drained; startup recovery has no admitted tasks.
+    // Live Favorites/Recents work has drained; startup recovery has no admitted tasks.
     // Repeat the durable tombstone before any other cleanup can fail.
     try FavoriteInventoryStore(root: root).removeAccount(accountID: accountID)
+    try RecentFilesStore(root: root).removeAccount(accountID: accountID)
     try OfflineCatalog(root: root.appendingPathComponent("Offline", isDirectory: true))
       .removeAccount(id: accountID)
     try cleanupUploads(accountID: accountID, root: root)

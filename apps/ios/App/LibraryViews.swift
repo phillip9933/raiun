@@ -1,11 +1,9 @@
-import QuickLook
 import RaiunCore
 import SwiftUI
 
 struct OfflineView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
-  @State private var preview: LocalPreview?
   @State private var pendingRemoval: OfflineRecord?
 
   var body: some View {
@@ -20,7 +18,11 @@ struct OfflineView: View {
         List(library.offline) { record in
           Button {
             do {
-              preview = LocalPreview(url: try library.previewURL(record), title: record.item.name)
+              try store.presentLocalPreview(record)
+            } catch let error as LocalPreviewError {
+              library.message = error.localizedDescription
+            } catch let error as AccountRecentsError {
+              library.message = error.localizedDescription
             } catch {
               library.message =
                 "This saved file could not be opened. Unlock your device and try again."
@@ -37,9 +39,8 @@ struct OfflineView: View {
       }
     }
     .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
-    .sheet(item: $preview) { LocalPreviewView(file: $0) }
-    .onChange(of: store.selectedAccount?.id) { _, _ in
-      preview = nil
+    .background(LocalPreviewAnchor(presenter: store.localPreview).frame(width: 0, height: 0).allowsHitTesting(false))
+    .onChange(of: store.selectedAccount) { _, _ in
       pendingRemoval = nil
     }
     .confirmationDialog(
@@ -149,40 +150,6 @@ struct TransfersView: View {
     case .failed: return "Download failed — refresh the file and try again"
     case .cancelled: return "Cancelled"
     case .interrupted: return "Interrupted — refresh the file and try again"
-    }
-  }
-}
-
-private struct LocalPreview: Identifiable {
-  let id = UUID()
-  let url: URL
-  let title: String
-}
-
-private struct LocalPreviewView: UIViewControllerRepresentable {
-  let file: LocalPreview
-  func makeCoordinator() -> Coordinator { Coordinator(file: file) }
-  func makeUIViewController(context: Context) -> QLPreviewController {
-    let controller = QLPreviewController()
-    controller.dataSource = context.coordinator
-    return controller
-  }
-  func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
-
-  final class Coordinator: NSObject, QLPreviewControllerDataSource {
-    let item: Item
-    init(file: LocalPreview) { item = Item(file: file) }
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int)
-      -> any QLPreviewItem
-    { item }
-  }
-  final class Item: NSObject, QLPreviewItem {
-    let previewItemURL: URL?
-    let previewItemTitle: String?
-    init(file: LocalPreview) {
-      previewItemURL = file.url
-      previewItemTitle = file.title
     }
   }
 }

@@ -18,6 +18,8 @@ final class AppStore: ObservableObject {
   @Published private(set) var recoveryInProgress = false
   let library = FileLibrary()
   let favorites = FavoritesModel()
+  let recents = RecentsModel()
+  let localPreview = LocalPreviewPresenter()
   private let storage = AccountStorage()
   private var generation = UUID()
   private var didRestore = false
@@ -31,6 +33,7 @@ final class AppStore: ObservableObject {
     func adoptUITest(
       account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
     ) {
+      invalidateRecentsAdmission()
       favorites.cancel(clear: true)
       if let sampleMode { isUITest = sampleMode }
       accounts = [account]
@@ -46,6 +49,7 @@ final class AppStore: ObservableObject {
   func restore() async {
     guard !didRestore else { return }
     didRestore = true
+    await drainRecents()
     #if DEBUG
       // DEV-LIMIT(IOS-001): Synthetic accounts exist only in explicit Debug UI tests.
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
@@ -63,6 +67,7 @@ final class AppStore: ObservableObject {
       try library.restore(accounts: accounts)
       if let first = accounts.first { await selectAccount(first) }
     } catch {
+      invalidateRecentsAdmission()
       recoveryRequired = true
       message = "Saved accounts could not be opened. Unlock your device and try again."
     }
@@ -109,6 +114,7 @@ final class AppStore: ObservableObject {
       }
       accounts.append(account)
       library.admit(account.id)
+      invalidateRecentsAdmission()
       library.selectAccount(account.id)
       selectedAccount = account
       spaces = discovered
@@ -125,6 +131,7 @@ final class AppStore: ObservableObject {
 
   func selectAccount(_ account: SavedAccount) async {
     guard !recoveryRequired, accounts.contains(account) else { return }
+    if !recentsAccountMatchesSelected(account) { invalidateRecentsAdmission() }
     favorites.cancel(clear: true)
     cancelRequests()
     oauthCoordinator.cancel()
@@ -307,6 +314,7 @@ final class AppStore: ObservableObject {
 
   func removeAccount(_ account: SavedAccount) async {
     guard !isUITest, !recoveryInProgress, accounts.contains(account) else { return }
+    invalidateRecentsAdmission()
     recoveryInProgress = true
     defer { recoveryInProgress = false }
     cancelRequests()
@@ -326,6 +334,7 @@ final class AppStore: ObservableObject {
     await library.cancelAll(accountID: account.id)
     do {
       await drainFavorites()
+      await drainRecents()
       accounts = try storage.remove(accountID: account.id)
       library.forgetRemovedAccount(account.id)
       recoveryRequired = false
@@ -440,6 +449,7 @@ final class AppStore: ObservableObject {
       }
       accounts.append(account)
       library.admit(account.id)
+      invalidateRecentsAdmission()
       library.selectAccount(account.id)
       selectedAccount = account
       spaces = discovered

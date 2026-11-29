@@ -2,7 +2,7 @@
 
 Raiun for iOS is an independent native OpenCloud client in early development. It is not an official OpenCloud product. There is no public iOS release or TestFlight route yet.
 
-The current source has native browser/app-password sign-in, saved accounts, Space discovery, WebDAV browsing, account search, rename, copy/move, foreground uploads/downloads, an Offline catalog with QuickLook, transfer history/cancellation and journaled account removal. GitHub runs native compilation, protocol and app tests, accessibility audits, and unsigned Simulator/device bundle checks. Validation is incomplete; see [feature parity](docs/PARITY.md) for exact tested revisions and failures. No live-server or physical-device acceptance is claimed. Background transfers, encrypted vaults, sharing, backup and Files integration remain incomplete. See [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md) for the implementation boundaries.
+The current source has native browser/app-password sign-in, saved accounts, Space discovery, WebDAV browsing, account search, Favorites, Recents, rename, copy/move, foreground uploads/downloads, an Offline catalog with QuickLook, transfer history/cancellation and journaled account removal. GitHub runs native compilation, protocol and app tests, accessibility audits, and unsigned Simulator/device bundle checks. Validation is incomplete; see [feature parity](docs/PARITY.md) for exact tested revisions and failures. No live-server or physical-device acceptance is claimed. Background transfers, encrypted vaults, sharing, backup and Files integration remain incomplete. See [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md) for the implementation boundaries.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ The current lane uses `macos-26`, `/Applications/Xcode_26.6.app` and iOS 26.5. T
 ## Source map
 
 - `App/` contains the SwiftUI app, account storage, screens and Debug UI fixtures.
-- `Sources/RaiunCore/` contains platform-independent OpenCloud models, endpoint policy, transport and protocol code.
+- `Sources/RaiunCore/` contains OpenCloud models, endpoint policy, protocol code and protected local metadata stores for the supported Apple platforms.
 - `Tests/` contains Swift package tests. `UITests/` contains native app tests.
 - `Raiun.xcodeproj/` and `Config/` contain native build settings.
 - `scripts/ci.py` and `../../.github/workflows/ios.yml` define isolated macOS validation.

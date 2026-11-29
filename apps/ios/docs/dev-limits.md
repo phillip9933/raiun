@@ -98,6 +98,16 @@ This is a foreground flow only. It does not implement uploads, background transf
 - **Verification:** Source review only; native execution and Release inspection remain pending.
 - **Status:** Open. A hosted fixture is not live-server or physical-device acceptance.
 
+## DEV-LIMIT(IOS-011): Debug Recents and preview lifecycle services
+
+- **Type:** Hosted-test storage, hydration and presentation drivers.
+- **Location:** `App/RecentsModel.swift`, `App/RecentsServices.swift`, `App/LocalPreviewPresenter.swift`, `App/LocalPreviewSupport.swift` and their hosted tests.
+- **Control:** Override storage, installers, driver types and selection branches exist only inside `#if DEBUG`. Normal sample-account admission fails before cache, credentials or private preview access. Release uses the real catalog, protected metadata store, hydration client and UIKit presenter.
+- **Purpose:** Check one accepted history entry per completed presentation, late-callback refusal, account changes, FIFO writes, cancellation and journaled cleanup with isolated synthetic files and services.
+- **Evidence scope:** Injected completion and visibility checks test lifecycle policy; they do not establish real QuickLook presentation or rendering. Native UIKit tests must be reported separately. Neither proves physical file protection or live-server access.
+- **Verification:** Implementation and tests are in progress; native compilation, execution and Release inspection are pending.
+- **Status:** Open. No fixture permits a production authentication, TLS or account-admission bypass.
+
 ## Incomplete features
 
 Live OIDC acceptance, native/physical upload picker and copy/move acceptance, online file preview/editing, sharing and guest invitation management, encrypted vaults, backup, background work and Files integration remain pending. Copy/move source now includes bounded ordinary-folder validation and destination UI; current native verification is pending. The foreground upload primitive passed core tests; picker/queue integration and its recovery tests are implemented in source and await native validation. These are product gaps, not approved mocks or release-ready substitutes. Keep unavailable actions clear. Do not describe navigation entries or request builders as completed behavior.
