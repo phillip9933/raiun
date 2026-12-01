@@ -239,11 +239,46 @@ final class SearchJourneyTests: XCTestCase {
   private func waitForSearchSubmission(
     _ app: XCUIApplication, query: XCUIElement, expected: String
   ) {
+    let stage = expected == "Project plan" ? "matching" : "empty"
+    captureSubmissionState(app, query: query, stage: stage + "-after-type")
     let keyboardDismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
+    let result = XCTWaiter.wait(for: [keyboardDismissed], timeout: 5)
+    if result != .completed {
+      captureSubmissionState(
+        app, query: query, stage: stage + "-keyboard-wait-failed", waitResult: result)
+    }
+    XCTAssertEqual(result, .completed)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
+  }
+
+  @MainActor
+  private func captureSubmissionState(
+    _ app: XCUIApplication, query: XCUIElement, stage: String,
+    waitResult: XCTWaiter.Result? = nil
+  ) {
+    XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    XCTAssertTrue(app.launchArguments.contains("--ui-search-results"))
+    let started = ProcessInfo.processInfo.systemUptime
+    let value = query.value as? String
+    let queryFrame = query.frame
+    let keyboardFrames = app.keyboards.allElementsBoundByIndex.map { $0.frame }
+    let stateObserved = ProcessInfo.processInfo.systemUptime
+    capture(app, stage: stage)
+    let finished = ProcessInfo.processInfo.systemUptime
+    let state = XCTAttachment(
+      string: """
+        mode=paired synthetic Search fixture; sequential observations, not an atomic snapshot
+        stage=\(stage) waitResult=\(String(describing: waitResult))
+        stateObservationUptime=\(started)...\(stateObserved)
+        screenshotAndAXUptime=\(stateObserved)...\(finished)
+        queryValue=\(String(describing: value)) queryFrame=\(queryFrame)
+        keyboardCount=\(keyboardFrames.count) keyboardFrames=\(keyboardFrames)
+        """)
+    state.name = "account-search-\(stage)-input-state-synthetic"
+    state.lifetime = .keepAlways
+    add(state)
   }
 
   @MainActor
