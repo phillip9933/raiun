@@ -40,7 +40,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     let empty = app.staticTexts["file-versions.empty"]
     try reveal(empty, in: app.collectionViews["file-versions.list"], app: app)
     XCTAssertTrue(empty.waitForExistence(timeout: 10))
-    XCTAssertEqual(empty.label, "No accessible version records were reported when this file was checked.")
+    XCTAssertEqual(
+      empty.label, "No accessible version records were reported when this file was checked.")
     XCTAssertFalse(app.staticTexts["file-versions.error"].exists)
     XCTAssertFalse(app.staticTexts["Version record 1"].exists)
     try close(app, original: original)
@@ -172,10 +173,14 @@ final class FileVersionsJourneyTests: XCTestCase {
   private func checkPopulated(_ app: XCUIApplication) throws {
     let list = app.collectionViews["file-versions.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 5))
-    for label in ["Project plan.pdf", "Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"] {
+    for label in [
+      "Project plan.pdf", "Alex Morgan", "Server: cloud.example.invalid", "Space: Personal",
+    ] {
       XCTAssertTrue(list.staticTexts[label].exists)
     }
-    for label in ["Version record 1", "Version record 2", "0 bytes", "Date unknown", "Size unknown"] {
+    for label in [
+      "Version record 1", "Version record 2", "0 bytes", "Date unknown", "Size unknown",
+    ] {
       let text = list.staticTexts[label].firstMatch
       try reveal(text, in: list, app: app)
       XCTAssertTrue(text.exists)
@@ -233,7 +238,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     for attempt in 0...6 {
       let top = max(list.frame.minY, app.navigationBars["Version history"].frame.maxY) + 8
       let bottom = min(list.frame.maxY, app.buttons["file-versions.close"].frame.minY) - 8
-      let usable = CGRect(x: list.frame.minX, y: top, width: list.frame.width, height: max(0, bottom - top))
+      let usable = CGRect(
+        x: list.frame.minX, y: top, width: list.frame.width, height: max(0, bottom - top))
       if !text.exists {
         guard attempt < 6, usable.height > 40 else { break }
         list.swipeUp()
@@ -256,12 +262,16 @@ final class FileVersionsJourneyTests: XCTestCase {
       }
       if text.exists && horizontal && visible && text.isHittable { return }
       guard attempt < 6, usable.height > 40, text.exists else { break }
-      let down = edge == .top ? frame.minY < usable.minY
+      let down =
+        edge == .top
+        ? frame.minY < usable.minY
         : edge == .bottom ? frame.maxY < usable.maxY : frame.midY < usable.midY
       let origin = app.coordinate(withNormalizedOffset: .zero)
       let distance = usable.height * 0.4
-      let start = origin.withOffset(CGVector(dx: usable.midX, dy: usable.midY + (down ? -distance / 2 : distance / 2)))
-      let end = origin.withOffset(CGVector(dx: usable.midX, dy: usable.midY + (down ? distance / 2 : -distance / 2)))
+      let start = origin.withOffset(
+        CGVector(dx: usable.midX, dy: usable.midY + (down ? -distance / 2 : distance / 2)))
+      let end = origin.withOffset(
+        CGVector(dx: usable.midX, dy: usable.midY + (down ? distance / 2 : -distance / 2)))
       start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     capture(app, stage: "metadata-unavailable")
@@ -274,12 +284,13 @@ final class FileVersionsJourneyTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
-    let provenance = XCTAttachment(string: """
-      Version history synthetic stage: \(stage)
-      Arguments: \(app.launchArguments.joined(separator: " "))
-      Real metadata client/parser over fixed Graph/DAV responses; no sockets, stored credentials or revision content.
-      Source/runtime/theme/text category require runner provenance and native capture review.
-      """)
+    let provenance = XCTAttachment(
+      string: """
+        Version history synthetic stage: \(stage)
+        Arguments: \(app.launchArguments.joined(separator: " "))
+        Real metadata client/parser over fixed Graph/DAV responses; no sockets, stored credentials or revision content.
+        Source/runtime/theme/text category require runner provenance and native capture review.
+        """)
     provenance.name = "file-versions-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
@@ -305,16 +316,18 @@ final class FileVersionsJourneyTests: XCTestCase {
         if let target = issue.element {
           do {
             let snapshot = try target.snapshot()
-            element = "Identifier: \(snapshot.identifier)\nLabel: \(snapshot.label)\nFrame: \(snapshot.frame)"
+            element =
+              "Identifier: \(snapshot.identifier)\nLabel: \(snapshot.label)\nFrame: \(snapshot.frame)"
           } catch { element = "Snapshot failed (\(String(reflecting: type(of: error))))" }
         }
-        let attachment = XCTAttachment(string: """
-          Synthetic version history: \(stage)
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          \(element)
-          """)
+        let attachment = XCTAttachment(
+          string: """
+            Synthetic version history: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            \(element)
+            """)
         attachment.name = "file-versions-\(stage)-strict-accessibility-issue"
         attachment.lifetime = .keepAlways
         self.add(attachment)

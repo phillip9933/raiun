@@ -71,7 +71,8 @@
       try Task.checkCancellation()
       requests += 1
       guard let mode, requests <= 64, maximumResponseBytes > 0,
-        request.value(forHTTPHeaderField: "Authorization") == "Bearer RaiunFileVersionsUITestTransport-v1",
+        request.value(forHTTPHeaderField: "Authorization")
+          == "Bearer RaiunFileVersionsUITestTransport-v1",
         request.value(forHTTPHeaderField: "Cache-Control") == "no-store",
         ["Destination", "Overwrite", "If-Match", "If-None-Match", "Range"].allSatisfy({
           request.value(forHTTPHeaderField: $0) == nil
@@ -95,10 +96,15 @@
       } else if FileVersionsContext.sameURL(url, root), request.httpMethod == "PROPFIND",
         request.value(forHTTPHeaderField: "Depth") == "1"
       {
-        let parent = row(root.absoluteString, properties:
-          "<oc:fileid>root</oc:fileid><d:resourcetype><d:collection/></d:resourcetype>")
-        let file = row(source.url.absoluteString, properties:
-          "<oc:fileid>project-plan</oc:fileid><d:resourcetype/><d:getcontentlength>2400000</d:getcontentlength><d:getetag>&quot;fixture-1&quot;</d:getetag>")
+        let parent = row(
+          root.absoluteString,
+          properties:
+            "<oc:fileid>root</oc:fileid><d:resourcetype><d:collection/></d:resourcetype>")
+        let file = row(
+          source.url.absoluteString,
+          properties:
+            "<oc:fileid>project-plan</oc:fileid><d:resourcetype/><d:getcontentlength>2400000</d:getcontentlength><d:getetag>&quot;fixture-1&quot;</d:getetag>"
+        )
         response = report([parent, file])
       } else if FileVersionsContext.sameURL(url, collection), request.httpMethod == "PROPFIND",
         request.value(forHTTPHeaderField: "Depth") == "1", request.httpBody != nil
@@ -115,14 +121,21 @@
             response = report([])
           } else {
             response = report([
-              row(collection.appendingPathComponent("caf\u{e9}").absoluteString, properties:
-                "<d:resourcetype/><d:getlastmodified>Tue, 01 Dec 2026 12:00:00 GMT</d:getlastmodified><d:getcontentlength>0</d:getcontentlength>"),
-              row(collection.appendingPathComponent("cafe\u{301}").absoluteString, properties:
-                "<d:resourcetype/>"),
+              row(
+                collection.appendingPathComponent("caf\u{e9}").absoluteString,
+                properties:
+                  "<d:resourcetype/><d:getlastmodified>Tue, 01 Dec 2026 12:00:00 GMT</d:getlastmodified><d:getcontentlength>0</d:getcontentlength>"
+              ),
+              row(
+                collection.appendingPathComponent("cafe\u{301}").absoluteString,
+                properties:
+                  "<d:resourcetype/>"),
             ])
           }
         }
-      } else { throw CloudError.invalidEndpoint }
+      } else {
+        throw CloudError.invalidEndpoint
+      }
       guard response.body.count <= maximumResponseBytes else { throw CloudError.responseTooLarge }
       try Task.checkCancellation()
       return response
@@ -133,8 +146,11 @@
     }
 
     private func report(_ rows: [String]) -> HTTPResponse {
-      HTTPResponse(status: 207, body: Data(
-        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\(rows.joined())</d:multistatus>".utf8))
+      HTTPResponse(
+        status: 207,
+        body: Data(
+          "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\(rows.joined())</d:multistatus>"
+            .utf8))
     }
 
     private func escape(_ value: String) -> String {

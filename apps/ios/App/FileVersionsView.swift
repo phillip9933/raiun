@@ -36,7 +36,7 @@ struct FileVersionsView: View {
             Text(
               "Server-reported version metadata when last checked. Restore and download are not available here."
             )
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           if controller.phase == .loading {
             Section {
@@ -140,7 +140,8 @@ struct FileVersionsView: View {
         invalidateAndDismiss()
         return
       }
-      openingFailure = (error as? AccountFileVersionsError)?.localizedDescription
+      openingFailure =
+        (error as? AccountFileVersionsError)?.localizedDescription
         ?? "Version history could not be checked. Close it and try again."
     }
   }
