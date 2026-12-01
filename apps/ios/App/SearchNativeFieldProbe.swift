@@ -28,7 +28,8 @@ extension View {
       .onReceive(
         NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)
       ) { _ in trace.checkpoint(.contentSizeNotification) }
-      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) {
+      .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification))
+      {
         _ in trace.checkpoint(.keyboardHidden)
       }
       .onDisappear { trace.checkpoint(.disappeared) }
@@ -115,8 +116,11 @@ extension View {
     private let destination: URL?
 
     init(destination: URL? = nil) {
-      self.destination = destination ?? FileManager.default.urls(
-        for: .cachesDirectory, in: .userDomainMask).first?
+      self.destination =
+        destination
+        ?? FileManager.default.urls(
+          for: .cachesDirectory, in: .userDomainMask
+        ).first?
         .appendingPathComponent("SearchNativeFieldGeometry", isDirectory: true)
         .appendingPathComponent("searchNativeField.json")
     }
