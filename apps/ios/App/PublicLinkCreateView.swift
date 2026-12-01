@@ -183,7 +183,8 @@ struct PublicLinkCreateView: View {
         .onChange(of: focused) { _, field in
           #if DEBUG
             if passwordProbeEnabled {
-              PasswordLayoutTrace.shared.focusChanged(field == .label ? 1 : (field == .password ? 2 : 0))
+              PasswordLayoutTrace.shared.focusChanged(
+                field == .label ? 1 : (field == .password ? 2 : 0))
             }
           #endif
           guard !busy, let field else { return }

@@ -9,8 +9,10 @@ extension View {
           GeometryReader { proxy in
             Color.clear.preference(
               key: PasswordProbeFrames.self,
-              value: [name: PasswordProbeMeasurement(
-                frame: proxy.frame(in: .global), safeArea: proxy.safeAreaInsets)])
+              value: [
+                name: PasswordProbeMeasurement(
+                  frame: proxy.frame(in: .global), safeArea: proxy.safeAreaInsets)
+              ])
           }.accessibilityHidden(true).allowsHitTesting(false)
         }
       } else {
@@ -38,7 +40,7 @@ extension View {
   import UIKit
 
   // DEV-LIMIT(IOS-012): Passive measurements on the explicit paired synthetic route only.
-  fileprivate struct PasswordProbeMeasurement: Equatable, Sendable {
+  private struct PasswordProbeMeasurement: Equatable, Sendable {
     let frame: CGRect
     let safeArea: EdgeInsets
   }
@@ -152,7 +154,9 @@ extension View {
       for (name, measurement) in measurements where Self.parts.contains(name) {
         if let frame = Self.coordinates(measurement.frame) { nextFrames[name] = frame }
         let inset = measurement.safeArea
-        let values = [Double(inset.top), Double(inset.leading), Double(inset.bottom), Double(inset.trailing)]
+        let values = [
+          Double(inset.top), Double(inset.leading), Double(inset.bottom), Double(inset.trailing),
+        ]
         if values.allSatisfy(\.isFinite) { nextInsets[name] = values }
       }
       guard nextFrames != frames || nextInsets != safeAreas else { return }
@@ -183,7 +187,8 @@ extension View {
       let converted = end.flatMap { frame in
         scene.map { $0.coordinateSpace.convert(frame, from: $0.screen.coordinateSpace) }
       }
-      let duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue
+      let duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?
+        .doubleValue
       lastKeyboard = Keyboard(
         beginScreen: begin.flatMap(Self.coordinates), endScreen: end.flatMap(Self.coordinates),
         endScene: converted.flatMap(Self.coordinates),
@@ -220,7 +225,8 @@ extension View {
         guard data.count <= 256 * 1_024,
           let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         else { return }
-        try data.write(to: cache.appendingPathComponent("PasswordLayoutProbe.json"), options: .atomic)
+        try data.write(
+          to: cache.appendingPathComponent("PasswordLayoutProbe.json"), options: .atomic)
       } catch { print("RaiunPasswordLayoutProbe: write-failed") }
     }
 
@@ -238,7 +244,9 @@ extension View {
     }
 
     private static func coordinates(_ frame: CGRect) -> [Double]? {
-      let values = [Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)]
+      let values = [
+        Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height),
+      ]
       return values.allSatisfy(\.isFinite) ? values : nil
     }
   }
