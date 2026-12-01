@@ -1,0 +1,73 @@
+name: Recover fixed iPhone SE review evidence
+
+on:
+  push:
+    branches: [work/ios-se-evidence-20261201]
+    paths: ['.github/workflows/ios-se-evidence.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  export:
+    name: Export preserved SE screenshots
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Download the fixed synthetic native result artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: raiun-ios-raw-xcode-27.2-ios-27.2-phone-b53e38bbae7784c82cbed5f485cd99cd37e3c398
+          run-id: 46609575213
+          repository: phillip9933/raiun
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/se-source
+      - name: Export completed result bundles without running the app
+        shell: bash
+        run: |
+          test -d "$DEVELOPER_DIR"
+          mkdir -p "$RUNNER_TEMP/se-review"
+          xcodebuild -version > "$RUNNER_TEMP/se-review/toolchain.txt"
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          source, output = root / "se-source", root / "se-review"
+          receipt = {
+              "source_run": 46609575213,
+              "source_commit": "b53e38bbae7784c82cbed5f485cd99cd37e3c398",
+              "source_artifact_id": 15472892447,
+              "source_artifact_expected_sha256": "6df5aa02ef00b725c6d9d1291419f4561ccb65d05d31e87033e69b1838f447c9",
+              "export_workflow_commit": os.environ["GITHUB_SHA"],
+              "mode": "Existing synthetic Simulator results; no app launch, tests, signing or server access",
+              "excluded": "Incomplete RaiunMaximumText result and unsigned archive are not exported",
+              "exports": []
+          }
+          for name in ["RaiunUITests", "RaiunLargeText"]:
+              result = source / (name + ".xcresult")
+              destination = output / name
+              if not result.is_dir() or result.is_symlink():
+                  raise SystemExit("Missing expected native result: " + name)
+              with (output / (name + "-export.log")).open("w") as log:
+                  status = subprocess.run(
+                      ["xcrun", "xcresulttool", "export", "attachments", "--path",
+                       str(result), "--output-path", str(destination)],
+                      stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+              screenshots = sorted(str(p.relative_to(output)) for p in destination.rglob("*.png"))
+              receipt["exports"].append({"result": name, "exit_code": status, "screenshots": screenshots})
+              (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          if any(item["exit_code"] or not item["screenshots"] for item in receipt["exports"]):
+              raise SystemExit("Native evidence export failed or had no screenshots; inspect retained logs")
+          PY
+      - name: Retain recovered review evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-se-recovered-46609575213
+          path: |
+            ${{ runner.temp }}/se-review/**
+            !${{ runner.temp }}/se-review/**/*.mp4
+          if-no-files-found: error
+          retention-days: 14
