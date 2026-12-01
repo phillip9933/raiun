@@ -52,13 +52,16 @@ public struct TrashClient: Sendable {
     let spaces = try await OpenCloudClient(account: account, transport: transport)
       .listSpaces(credential: credential)
     try Task.checkCancellation()
-    guard spaces.filter({
-      TrashEndpoint.exactPath($0.davRoot) == TrashEndpoint.exactPath(space.davRoot)
-    }).count == 1, let current = spaces.first(where: {
-      $0.id.utf8.elementsEqual(space.id.utf8)
-        && $0.rootItemID.utf8.elementsEqual(space.rootItemID.utf8)
-        && TrashEndpoint.exactPath($0.davRoot) == TrashEndpoint.exactPath(space.davRoot)
-    }) else { throw TrashInventoryError.unavailableSpace }
+    guard
+      spaces.filter({
+        TrashEndpoint.exactPath($0.davRoot) == TrashEndpoint.exactPath(space.davRoot)
+      }).count == 1,
+      let current = spaces.first(where: {
+        $0.id.utf8.elementsEqual(space.id.utf8)
+          && $0.rootItemID.utf8.elementsEqual(space.rootItemID.utf8)
+          && TrashEndpoint.exactPath($0.davRoot) == TrashEndpoint.exactPath(space.davRoot)
+      })
+    else { throw TrashInventoryError.unavailableSpace }
     guard !current.name.isEmpty, current.name.utf8.count <= 4_096,
       !current.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     else { throw CloudError.invalidResponse }

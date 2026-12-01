@@ -38,9 +38,11 @@ enum TrashMultistatus {
     for response in document.children {
       try Task.checkCancellation()
       try response.requireWhitespace()
-      guard response.children.allSatisfy({
-        $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
-      }) else { throw CloudError.invalidResponse }
+      guard
+        response.children.allSatisfy({
+          $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
+        })
+      else { throw CloudError.invalidResponse }
       let href = try response.only("href")
       guard href.children.isEmpty else { throw CloudError.invalidResponse }
       let url = try endpoint.responseURL(href.text)
@@ -51,22 +53,28 @@ enum TrashMultistatus {
       if TrashEndpoint.exactPath(url) == TrashEndpoint.exactPath(endpoint.url) { continue }
       let type = try properties.required("resourcetype")
       try type.requireWhitespace()
-      guard type.children.count <= 1, type.children.allSatisfy({
-        $0.name == "collection" && $0.namespace == "DAV:" && $0.children.isEmpty
-          && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      }) else { throw CloudError.invalidResponse }
+      guard type.children.count <= 1,
+        type.children.allSatisfy({
+          $0.name == "collection" && $0.namespace == "DAV:" && $0.children.isEmpty
+            && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        })
+      else { throw CloudError.invalidResponse }
       let id = url.lastPathComponent
       try safeComponent(id)
       guard identities.insert(Data(id.utf8)).inserted else { throw CloudError.invalidResponse }
-      let name = try properties.text(
-        "trashbin-original-filename", namespace: ownCloud, preservingWhitespace: true) ?? id
+      let name =
+        try properties.text(
+          "trashbin-original-filename", namespace: ownCloud, preservingWhitespace: true) ?? id
       try safeComponent(name)
       let path = try originalPath(
-        properties.text("trashbin-original-location", namespace: ownCloud, preservingWhitespace: true))
+        properties.text(
+          "trashbin-original-location", namespace: ownCloud, preservingWhitespace: true))
       let mime = try properties.text("getcontenttype")
       let marker = try properties.text("integrity-id", namespace: "ocrclone")
-      let encrypted = name.lowercased().hasSuffix(".vault")
-        || path?.split(separator: "/").contains(where: { $0.lowercased().hasSuffix(".vault") }) == true
+      let encrypted =
+        name.lowercased().hasSuffix(".vault")
+        || path?.split(separator: "/").contains(where: { $0.lowercased().hasSuffix(".vault") })
+          == true
         || mime?.caseInsensitiveCompare("application/vnd.opencloud.vault") == .orderedSame
         || marker?.isEmpty == false
       let folder = !type.children.isEmpty
@@ -148,7 +156,9 @@ private struct TrashProperties {
           guard node.children.isEmpty,
             node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           else { throw CloudError.invalidResponse }
-        } else { values[key] = node }
+        } else {
+          values[key] = node
+        }
       }
     }
   }

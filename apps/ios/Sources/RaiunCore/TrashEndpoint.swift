@@ -8,10 +8,12 @@ struct TrashEndpoint {
   private let policy: EndpointPolicy
 
   init(account: CloudAccount, space: CloudSpace) throws {
-    guard [account.id, space.id, space.rootItemID].allSatisfy({
-      !$0.isEmpty && $0.utf8.count <= 4_096
-        && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-    }) else { throw CloudError.invalidEndpoint }
+    guard
+      [account.id, space.id, space.rootItemID].allSatisfy({
+        !$0.isEmpty && $0.utf8.count <= 4_096
+          && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+      })
+    else { throw CloudError.invalidEndpoint }
     let policy = try EndpointPolicy(server: account.server)
     try policy.davRoot(space.davRoot)
     guard let storage = space.davRoot.cloudPathSegments.last else {

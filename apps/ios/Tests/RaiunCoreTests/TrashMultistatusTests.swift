@@ -7,7 +7,10 @@ final class TrashMultistatusTests: XCTestCase {
   func testAndroidOriginalMetadataFixtureAndHrefOnlySelf() throws {
     let rows = try TrashFixtures.parse([
       TrashFixtures.selfRow,
-      TrashFixtures.row(metadata: "<oc:trashbin-delete-datetime>2026-09-08T10:15:30Z</oc:trashbin-delete-datetime><d:getcontentlength>42</d:getcontentlength>", path: "Documents/report.pdf"),
+      TrashFixtures.row(
+        metadata:
+          "<oc:trashbin-delete-datetime>2026-09-08T10:15:30Z</oc:trashbin-delete-datetime><d:getcontentlength>42</d:getcontentlength>",
+        path: "Documents/report.pdf"),
     ])
     let entry = try XCTUnwrap(rows.first)
     XCTAssertEqual(rows.count, 1)
@@ -27,12 +30,23 @@ final class TrashMultistatusTests: XCTestCase {
 
   func testFileAndFolderSizePrecedenceAndUnknownMetadata() throws {
     let rows = try TrashFixtures.parse([
-      TrashFixtures.row(TrashFixtures.bin + "/file", metadata: "<d:getcontentlength>7</d:getcontentlength><oc:size>90</oc:size>"),
-      TrashFixtures.row(TrashFixtures.bin + "/folder", folder: true, metadata: "<d:getcontentlength>0</d:getcontentlength><oc:size>90</oc:size>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/file",
+        metadata: "<d:getcontentlength>7</d:getcontentlength><oc:size>90</oc:size>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/folder", folder: true,
+        metadata: "<d:getcontentlength>0</d:getcontentlength><oc:size>90</oc:size>"),
       TrashFixtures.row(TrashFixtures.bin + "/fallback", metadata: "<oc:size>8</oc:size>"),
-      TrashFixtures.row(TrashFixtures.bin + "/unknown", folder: true, metadata: "<d:getcontentlength>0</d:getcontentlength><oc:trashbin-delete-datetime>bad-date</oc:trashbin-delete-datetime>", name: nil, path: nil),
-      TrashFixtures.row(TrashFixtures.bin + "/negative", metadata: "<d:getcontentlength>-1</d:getcontentlength>"),
-      TrashFixtures.row(TrashFixtures.bin + "/overflow", metadata: "<d:getcontentlength>9223372036854775808</d:getcontentlength>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/unknown", folder: true,
+        metadata:
+          "<d:getcontentlength>0</d:getcontentlength><oc:trashbin-delete-datetime>bad-date</oc:trashbin-delete-datetime>",
+        name: nil, path: nil),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/negative", metadata: "<d:getcontentlength>-1</d:getcontentlength>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/overflow",
+        metadata: "<d:getcontentlength>9223372036854775808</d:getcontentlength>"),
     ])
     XCTAssertEqual(rows.map(\.size), [7, 90, 8, nil, nil, nil])
     XCTAssertEqual(rows[3].name, "unknown")
@@ -45,14 +59,20 @@ final class TrashMultistatusTests: XCTestCase {
   func testInvalidFileLengthFallsBackToIndependentlyParsedAggregateSize() throws {
     for invalid in ["bad-size", "-1", "9223372036854775808"] {
       let rows = try TrashFixtures.parse([
-        TrashFixtures.row(TrashFixtures.bin + "/fallback", metadata: "<d:getcontentlength>\(invalid)</d:getcontentlength><oc:size>42</oc:size>"),
-        TrashFixtures.row(TrashFixtures.bin + "/unknown", metadata: "<d:getcontentlength>\(invalid)</d:getcontentlength><oc:size>bad-size</oc:size>"),
+        TrashFixtures.row(
+          TrashFixtures.bin + "/fallback",
+          metadata: "<d:getcontentlength>\(invalid)</d:getcontentlength><oc:size>42</oc:size>"),
+        TrashFixtures.row(
+          TrashFixtures.bin + "/unknown",
+          metadata: "<d:getcontentlength>\(invalid)</d:getcontentlength><oc:size>bad-size</oc:size>"
+        ),
       ])
       XCTAssertEqual(rows[0].size, 42, invalid)
       XCTAssertNil(rows[1].size, invalid)
     }
     let folder = try TrashFixtures.parse([
-      TrashFixtures.row(folder: true, metadata: "<d:getcontentlength>7</d:getcontentlength><oc:size>-1</oc:size>")
+      TrashFixtures.row(
+        folder: true, metadata: "<d:getcontentlength>7</d:getcontentlength><oc:size>-1</oc:size>")
     ])
     XCTAssertNil(folder.first?.size)
   }
@@ -61,30 +81,37 @@ final class TrashMultistatusTests: XCTestCase {
     let rows = try TrashFixtures.parse([
       TrashFixtures.row(TrashFixtures.bin + "/name", name: "Secret.VAULT"),
       TrashFixtures.row(TrashFixtures.bin + "/path", path: "/Secret.vault/file"),
-      TrashFixtures.row(TrashFixtures.bin + "/mime", metadata: "<d:getcontenttype>APPLICATION/VND.OPENCLOUD.VAULT</d:getcontenttype>"),
-      TrashFixtures.row(TrashFixtures.bin + "/marker", metadata: "<v:integrity-id>opaque</v:integrity-id>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/mime",
+        metadata: "<d:getcontenttype>APPLICATION/VND.OPENCLOUD.VAULT</d:getcontenttype>"),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/marker", metadata: "<v:integrity-id>opaque</v:integrity-id>"),
       TrashFixtures.row(TrashFixtures.bin + "/absent", metadata: "<v:integrity-id/>"),
     ])
-    XCTAssertEqual(rows.map(\.encryption), [.encrypted, .encrypted, .encrypted, .encrypted, .unknown])
+    XCTAssertEqual(
+      rows.map(\.encryption), [.encrypted, .encrypted, .encrypted, .encrypted, .unknown])
   }
 
   func testUnicodeByteDistinctIDsAndDisplayWhitespaceArePreserved() throws {
     let rows = try TrashFixtures.parse([
-      TrashFixtures.row(TrashFixtures.bin + "/caf%C3%A9", name: " café .txt ", path: "/ 日本語 / café .txt "),
+      TrashFixtures.row(
+        TrashFixtures.bin + "/caf%C3%A9", name: " café .txt ", path: "/ 日本語 / café .txt "),
       TrashFixtures.row(TrashFixtures.bin + "/cafe%CC%81", name: "cafe\u{301}.txt"),
     ])
     XCTAssertEqual(rows.count, 2)
     XCTAssertNotEqual(Data(rows[0].id.utf8), Data(rows[1].id.utf8))
     XCTAssertEqual(rows[0].name, " café .txt ")
     XCTAssertEqual(rows[0].originalPath, "/ 日本語 / café .txt ")
-    XCTAssertEqual(try TrashFixtures.parse([TrashFixtures.row("relative-id")]).first?.id, "relative-id")
+    XCTAssertEqual(
+      try TrashFixtures.parse([TrashFixtures.row("relative-id")]).first?.id, "relative-id")
   }
 
   func testLegalXMLTextAndNamespaceAliasesRetainUnicodeMetadata() throws {
     let endpoint = try TrashEndpoint(account: TrashFixtures.account, space: TrashFixtures.space)
-    let xml = String(data: TrashFixtures.document([
-      TrashFixtures.row(name: "日本語 &amp; draft.txt", path: "/日本語 &amp; draft.txt")
-    ]), encoding: .utf8)!
+    let xml = String(
+      data: TrashFixtures.document([
+        TrashFixtures.row(name: "日本語 &amp; draft.txt", path: "/日本語 &amp; draft.txt")
+      ]), encoding: .utf8)!
       .replacingOccurrences(of: "<d:", with: "<dav:")
       .replacingOccurrences(of: "</d:", with: "</dav:")
       .replacingOccurrences(of: "xmlns:d=", with: "xmlns:dav=")
@@ -104,15 +131,18 @@ final class TrashMultistatusTests: XCTestCase {
       bin + "/%2fid", bin + "/%252fid", bin + "/%255cid", bin + "/%252e%252e",
       bin + "/id?download=1", bin + "/id#fragment", bin + "/id?", bin + "/id#",
     ] { XCTAssertThrowsError(try TrashFixtures.parse([TrashFixtures.row(href)]), href) }
-    XCTAssertThrowsError(try TrashFixtures.parse([
-      TrashFixtures.row(bin + "/id"), TrashFixtures.row(bin + "/%69d"),
-    ]))
+    XCTAssertThrowsError(
+      try TrashFixtures.parse([
+        TrashFixtures.row(bin + "/id"), TrashFixtures.row(bin + "/%69d"),
+      ]))
   }
 
   func testFailedDuplicateMissingAndMalformedPropertiesRejectWholeInventory() throws {
     let valid = TrashFixtures.row()
-    let failed = "<d:propstat><d:prop><oc:size/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
-    let optionalAbsent = valid.replacingOccurrences(of: "</d:response>", with: failed + "</d:response>")
+    let failed =
+      "<d:propstat><d:prop><oc:size/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>"
+    let optionalAbsent = valid.replacingOccurrences(
+      of: "</d:response>", with: failed + "</d:response>")
     XCTAssertEqual(try TrashFixtures.parse([optionalAbsent]).count, 1)
     for malformed in [
       valid.replacingOccurrences(of: "200 OK", with: "403 Forbidden"),
@@ -122,16 +152,26 @@ final class TrashMultistatusTests: XCTestCase {
       valid.replacingOccurrences(of: "200 OK", with: "２００ OK"),
       valid.replacingOccurrences(of: "<d:status>HTTP/1.1 200 OK</d:status>", with: ""),
       valid.replacingOccurrences(of: "<d:resourcetype></d:resourcetype>", with: ""),
-      valid.replacingOccurrences(of: "<d:resourcetype></d:resourcetype>", with: "<d:resourcetype><d:collection/><d:collection/></d:resourcetype>"),
-      valid.replacingOccurrences(of: "</d:prop>", with: "<oc:trashbin-original-filename>other</oc:trashbin-original-filename></d:prop>"),
-      valid.replacingOccurrences(of: "report.pdf</oc:trashbin-original-filename>", with: "<oc:nested/></oc:trashbin-original-filename>"),
+      valid.replacingOccurrences(
+        of: "<d:resourcetype></d:resourcetype>",
+        with: "<d:resourcetype><d:collection/><d:collection/></d:resourcetype>"),
+      valid.replacingOccurrences(
+        of: "</d:prop>",
+        with: "<oc:trashbin-original-filename>other</oc:trashbin-original-filename></d:prop>"),
+      valid.replacingOccurrences(
+        of: "report.pdf</oc:trashbin-original-filename>",
+        with: "<oc:nested/></oc:trashbin-original-filename>"),
       optionalAbsent.replacingOccurrences(of: "<oc:size/>", with: "<oc:size>40</oc:size>"),
       optionalAbsent.replacingOccurrences(of: "</d:response>", with: failed + "</d:response>"),
-      valid.replacingOccurrences(of: "</d:response>", with: "<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"),
+      valid.replacingOccurrences(
+        of: "</d:response>", with: "<d:status>HTTP/1.1 404 Not Found</d:status></d:response>"),
     ] { XCTAssertThrowsError(try TrashFixtures.parse([malformed])) }
-    XCTAssertThrowsError(try TrashFixtures.parse([
-      valid, TrashFixtures.row(TrashFixtures.bin + "/second").replacingOccurrences(of: "200 OK", with: "500 Failed"),
-    ]))
+    XCTAssertThrowsError(
+      try TrashFixtures.parse([
+        valid,
+        TrashFixtures.row(TrashFixtures.bin + "/second").replacingOccurrences(
+          of: "200 OK", with: "500 Failed"),
+      ]))
   }
 
   func testUntrustedNamesPathsAndScalarLimitsAreRejected() throws {
@@ -156,13 +196,18 @@ final class TrashMultistatusTests: XCTestCase {
       "<d:multistatus xmlns:d=\"DAV:\">" + String(repeating: "<d:x>", count: 17)
         + String(repeating: "</d:x>", count: 17) + "</d:multistatus>",
       valid.replacingOccurrences(of: "report.pdf", with: String(repeating: "x", count: 16_385)),
-      "<d:multistatus xmlns:d=\"DAV:\">" + String(repeating: "<d:x/>", count: 8_192) + "</d:multistatus>",
+      "<d:multistatus xmlns:d=\"DAV:\">" + String(repeating: "<d:x/>", count: 8_192)
+        + "</d:multistatus>",
     ]
     for xml in malformed {
       XCTAssertThrowsError(try TrashMultistatus.parse(Data(xml.utf8), endpoint: endpoint))
     }
-    XCTAssertThrowsError(try TrashMultistatus.parse(Data(valid.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }), endpoint: endpoint))
-    XCTAssertThrowsError(try TrashMultistatus.parse(Data(repeating: 0x20, count: TrashMultistatus.maximumBytes + 1), endpoint: endpoint))
+    XCTAssertThrowsError(
+      try TrashMultistatus.parse(
+        Data(valid.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] }), endpoint: endpoint))
+    XCTAssertThrowsError(
+      try TrashMultistatus.parse(
+        Data(repeating: 0x20, count: TrashMultistatus.maximumBytes + 1), endpoint: endpoint))
     let rows = (0...TrashMultistatus.maximumEntries).map {
       TrashFixtures.row(TrashFixtures.bin + "/id-\($0)", name: nil, path: nil)
     }

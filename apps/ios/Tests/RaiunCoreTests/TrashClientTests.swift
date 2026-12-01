@@ -21,7 +21,8 @@ final class TrashClientTests: XCTestCase {
     XCTAssertEqual(requests[1].url?.path, TrashFixtures.bin)
     XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Depth"), "1")
     for request in requests {
-      XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-trash-token")
+      XCTAssertEqual(
+        request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-trash-token")
       XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
       XCTAssertNil(request.value(forHTTPHeaderField: "Destination"))
       XCTAssertNil(request.value(forHTTPHeaderField: "Overwrite"))
@@ -33,7 +34,8 @@ final class TrashClientTests: XCTestCase {
     XCTAssertEqual(bounds.last, 2_097_152)
   }
 
-  func testInvalidCallerScopeSendsNothingAndStaleOrAmbiguousDiscoverySendsNoPropfind() async throws {
+  func testInvalidCallerScopeSendsNothingAndStaleOrAmbiguousDiscoverySendsNoPropfind() async throws
+  {
     let foreign = CloudSpace(
       id: TrashFixtures.space.id, name: "Foreign",
       davRoot: URL(string: "https://foreign.example.test/install/dav/spaces/storage-id")!,
@@ -102,9 +104,11 @@ final class TrashClientTests: XCTestCase {
 
   func testCancellationBeforeOrAfterEachRequestNeverPublishesLateInventory() async throws {
     for cancelAt in 0...2 {
-      let transport = SearchFixtureTransport([
-        SearchFixtures.spaces([TrashFixtures.space]), TrashFixtures.response([TrashFixtures.row()]),
-      ], cancelAtRequest: cancelAt)
+      let transport = SearchFixtureTransport(
+        [
+          SearchFixtures.spaces([TrashFixtures.space]),
+          TrashFixtures.response([TrashFixtures.row()]),
+        ], cancelAtRequest: cancelAt)
       let task = Task {
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
         return try await TrashClient(account: TrashFixtures.account, transport: transport)
@@ -122,7 +126,8 @@ final class TrashClientTests: XCTestCase {
   func testOversizedTransportBodyIsRejectedEvenIfTransportIgnoresBound() async throws {
     let transport = SearchFixtureTransport([
       SearchFixtures.spaces([TrashFixtures.space]),
-      HTTPResponse(status: 207, body: Data(repeating: 0x20, count: TrashMultistatus.maximumBytes + 1)),
+      HTTPResponse(
+        status: 207, body: Data(repeating: 0x20, count: TrashMultistatus.maximumBytes + 1)),
     ])
     do {
       _ = try await TrashClient(account: TrashFixtures.account, transport: transport)
