@@ -55,6 +55,31 @@ QuickLook can preview saved Offline files and bounded temporary online copies. T
 
 Account-wide search parses server results as non-actionable locators, then hydrates ordinary items and breadcrumbs from a fresh root traversal before exposing actions. Search input/history are not persisted. Favorites inventory uses a complete validated server listing and protected per-account cache; add/remove actions are explicit and refreshed after mutation. The server action is not atomic with the client's local view, so a failed refresh preserves stale state and blocks further actions. Public-link inspection/create/copy/revoke is connected in source with fresh item checks and route-specific transports. A copied URL is transient and written to the local-only clipboard only after a final account check. Internal recipient search, explicit view/download grants and checked direct-share revocation are connected in source. The controller keeps query/selection epochs in memory, holds busy state until cancelled work settles and requires complete refreshed records after acknowledgements or uncertain outcomes. Public-link and internal-share operations share admission checks. Its 19 hosted account/controller cases passed per completed configuration at 98009d5; live acceptance remains pending. Permission changes, additional grant roles and guest invitation management remain gaps in iOS. The Android baseline supports sender-only guest invitations; recipients use the server web client.
 
+## Read-only version metadata candidate
+
+`FileVersionsClient` first uses `SearchHydrator` to check a fresh exact Space,
+ordinary ancestors and source file. It compares the captured strong ETag, size
+and literal name before one Depth-one PROPFIND to the installation DAV prefix's
+`meta/{opaque-file-id}/v/` collection. This freshness check does not make history
+an atomic ETag snapshot. Returned revision IDs, dates and sizes are metadata;
+no historical URL, content request or write authority is exposed.
+
+The feature-local XML delegate retains Android's 2,000,000-byte and 10,001-response
+ceilings without changing SearchXML limits. It also caps nodes at 100,000, depth
+at 16, text per node at 16 KiB and opaque segments at 4 KiB. It requires UTF-8,
+rejects DTD/entities and unsafe or out-of-collection hrefs, and refuses overflow
+instead of truncating. Only successful property values contribute metadata;
+missing/invalid dates and sizes remain unknown. Keys and path identities use exact
+UTF-8 bytes. A metadata-parent collection is not a revision. No capability version
+number is inferred; 404/405/501 mean unavailable for this file, without claiming
+why it is unavailable.
+
+This isolated core and its synthetic protocol/parser tests await package/native
+validation. Separate account/controller preparation is not established by those
+core tests. UI, restore, version content, live backend/retention compatibility and
+physical acceptance remain outside this core scope. No dependency or persistent
+store is added.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.

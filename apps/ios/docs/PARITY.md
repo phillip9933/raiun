@@ -44,3 +44,15 @@ Pending source `a8f6f36` adds bounded, measured foreground upload progress, sepa
 - Mark platform equivalents as **adapted** only when the user journey and security outcome remain clear. Explain native differences in `design.md`.
 - Do not claim visual parity from shared tokens or Android screenshots. Review real iOS captures from the candidate build.
 - Record unimplemented features, unsupported server paths and unavailable device acceptance as gaps, not passes.
+
+
+## Isolated read-only version-history core candidate
+
+An unintegrated `FileVersionsClient` candidate reads server-retained version IDs,
+dates and sizes after fresh Graph/ordinary source validation and strong-ETag
+freshness checks. It has bounded strict metadata parsing and no content, restore,
+COPY, delete or other mutation operation. Its 16 new core protocol/parser cases
+are prepared but unexecuted. Account/controller preparation is separate; no
+version-history screen, integrated acceptance, atomic history snapshot or current
+live-server compatibility is claimed. Existing matrix results above remain
+historical evidence for their exact source.
