@@ -134,7 +134,8 @@ final class AccessibilityProbeTests: XCTestCase {
       self.attach(details, name: "probe-\(mode)-audit-issue-synthetic")
       if !capturedIssue {
         capturedIssue = true
-        self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons, links: links)
+        self.capture(
+          app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons, links: links)
       }
       return false
     }
