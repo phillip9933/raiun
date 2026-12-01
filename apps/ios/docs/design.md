@@ -227,12 +227,27 @@ The unique named switch must have a known state and be verified off, with native
 before/after captures. Setup/evidence/budget failure prevents original execution.
 This tests a changed environment; it does not change production AutoFill, input,
 validation or accessibility rules, and does not prove default-environment acceptance.
-Native execution is pending. The setup retains the existing 600-second command
-ceiling. Its admission floors do not guarantee time for the original journey:
+Run `46719908694` at `b101fc4` verifies the native child switch from on to off.
+Both hosted probe cases pass. The original case's password-submitted comparison
+matches, but its unchanged keyboard-absence wait fails before Create. This result
+does not establish a production fix or the earlier substitution cause.
+The setup retains the existing 600-second command ceiling. Its admission floors do not guarantee time for the original journey:
 the measured baseline command took 461.95 seconds for a 54.728-second UI case.
 Setup may leave too little budget and require refusal of the original case.
 See IOS-012 in [development limits](dev-limits.md)
 for exact gates, budgets and Apple's public control documentation.
+
+The isolated workflow now selects `populated-options` by push and manual default.
+It leaves Settings untouched and does not measure the AutoFill switch state.
+The separate observation enters the fixed synthetic name/password, captures the
+populated field, taps the uniquely identified enabled/hittable secure field once,
+then captures the resulting native controls and stops. It does not submit the
+password, select a menu or create/copy a link. The pre-tap PNG and hierarchy must
+establish whether a yellow cover is present; this is not an assumed test outcome.
+The Boolean-only trace may show either matching or mismatching password input.
+Missing controls/captures remain failures. Native execution is pending. The
+original create/copy test, strict audits and explicitly selectable AutoFill-off
+comparison are preserved; no input or production-layout correction is claimed.
 
 The recovered SE hierarchy at `b53e38b` places the internal-recipient query
 partly under the persistent Create action. The field was reported hittable,

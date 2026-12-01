@@ -1,6 +1,6 @@
 import XCTest
 
-/// Observes native password UI only. No text entry, create request or live account.
+/// Observes native password UI with synthetic fixtures only; no submitted draft or live account.
 final class PasswordFieldProbeTests: XCTestCase {
   @MainActor
   func testProtectedPasswordNativeTapAndLongPress() throws {
@@ -121,28 +121,87 @@ final class PasswordFieldProbeTests: XCTestCase {
     XCTAssertFalse(app.buttons["Copy link"].exists)
   }
 
+  @MainActor
+  func testPopulatedPasswordNativeOptionsWithoutSubmission() throws {
+    continueAfterFailure = false
+    guard ProcessInfo.processInfo.environment["IOS_PUBLIC_LINK_DRAFT_PROBE"] == "1" else {
+      XCTFail("The populated observation requires the explicit fixed-Boolean draft probe.")
+      throw ObservationError.unavailable
+    }
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-public-links", "--ui-public-link-draft-probe",
+    ]
+    app.launch()
+    defer { app.terminate() }
+    let item = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(item.waitForExistence(timeout: 10))
+    try requireVisible(item, in: app, stage: "populated-file-unavailable", populated: true)
+    item.press(forDuration: 1)
+    let sharing = app.buttons["Sharing"]
+    XCTAssertTrue(sharing.waitForExistence(timeout: 5))
+    try requireVisible(sharing, in: app, stage: "populated-sharing-unavailable", populated: true)
+    sharing.tap()
+    XCTAssertTrue(app.navigationBars["Sharing"].waitForExistence(timeout: 5))
+    let create = app.buttons["Create protected link"]
+    XCTAssertTrue(create.waitForExistence(timeout: 10))
+    try requireVisible(create, in: app, stage: "populated-form-unavailable", populated: true)
+    create.tap()
+    XCTAssertTrue(app.navigationBars["Create public link"].waitForExistence(timeout: 5))
+    let name = app.textFields["public-link-create.label"]
+    try requireVisible(name, in: app, stage: "populated-name-unavailable", populated: true)
+    name.tap()
+    name.typeText("Review copy\n")
+    let fields = app.secureTextFields.matching(identifier: "public-link-create.password")
+    guard fields.count == 1 else {
+      capture(app, stage: "populated-field-ambiguous", populated: true)
+      XCTFail("The observed secure field must be unique; no substitute input was attempted.")
+      throw ObservationError.unavailable
+    }
+    let password = fields.element
+    try requireVisible(password, in: app, stage: "populated-input-unavailable", populated: true)
+    // Name's Return selects the native secure field, as in the original journey.
+    // Do not submit Return: retain the populated field's own native options state.
+    capture(app, stage: "populated-focused-before-typing", populated: true)
+    XCTAssertTrue(password.isEnabled)
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    password.typeText("Native fixture password!")
+    capture(app, stage: "populated-before-field-tap", populated: true)
+    guard fields.count == 1 && password.isEnabled else {
+      XCTFail("The populated native secure field is no longer unique and enabled.")
+      throw ObservationError.unavailable
+    }
+    try requireVisible(password, in: app, stage: "populated-tap-unavailable", populated: true)
+    password.tap()
+    capture(app, stage: "populated-after-field-tap", populated: true)
+    // Stop here. No menu selection, Return, Create, Copy or Settings action.
+  }
+
   private enum ObservationError: Error { case unavailable }
 
   @MainActor
   private func requireVisible(
-    _ element: XCUIElement, in app: XCUIApplication, stage: String
+    _ element: XCUIElement, in app: XCUIApplication, stage: String, populated: Bool = false
   ) throws {
     guard element.exists && element.isHittable else {
-      capture(app, stage: stage)
+      capture(app, stage: stage, populated: populated)
       XCTFail("The observed native target is unavailable; no substitute action was attempted.")
       throw ObservationError.unavailable
     }
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, stage: String) {
+  private func capture(_ app: XCUIApplication, stage: String, populated: Bool = false) {
+    let flag = populated ? "--ui-public-link-draft-probe" : "--ui-password-layout-probe"
+    let input = populated ? "Fixed synthetic input; no password Return" : "No text entry"
     let provenance = XCTAttachment(
       string: """
         Native iOS 18.5 password-field observation; synthetic public-link fixture IOS-012.
-        Flags: --ui-testing --ui-theme light --ui-public-links --ui-password-layout-probe.
-        Stage: \(stage). No text entry, draft submission, sockets or live account.
+        Flags: --ui-testing --ui-theme light --ui-public-links \(flag).
+        Stage: \(stage). \(input), draft submission, sockets or live account.
         Native AutoFill settings and production SecureField are unchanged.
         Missing menu or keyboard controls are observations, not password-entry acceptance.
+        A strong-password cover or manual-password choice is not assumed.
         """)
     provenance.name = "password-field-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways

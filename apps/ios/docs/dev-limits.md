@@ -214,8 +214,7 @@ recovery. Boolean samples already report a password mismatch at password Return,
 Create and draft preparation. The native strong-password cover is visible before
 Return. These observations do not establish the cause or when initial input diverged.
 
-The isolated workflow now explicitly selects `autofill-comparison` on push and
-by manual default. This is a test-only environment comparison, not a product fix
+The isolated workflow retains the explicitly selected `autofill-comparison` mode. This is a test-only environment comparison, not a product fix
 or default-environment acceptance. One separate setup test opens Settings on the
 new workflow-created iOS18.5 Simulator. It follows General, AutoFill & Passwords,
 and the exact named AutoFill Passwords and Passkeys switch with observed identifier
@@ -243,15 +242,48 @@ limited by the global deadline and reserves. At `ba72c4f`, the original native
 command took 461.95 seconds although its UI case took 54.728 seconds. Setup may
 consume enough of the remaining budget that original execution must be refused.
 The 20-minute job, 18-minute script, 120-second cases and 600-second phase ceilings are unchanged. Actual
-native child-target action remains unvalidated; no successful comparison is claimed.
+native child-target action was unvalidated before run `46719908694`, described below.
 At `f027d5d`, run `46712074938` passed formatting and Debug build, but only the
 Settings case started and terminally failed in 30.940 seconds, without allowance or
 recovery. Both hosted cases and the original create/copy case were not started.
 Before/failure native PNG and AX show the top switch still on. Its aggregate outer
 Switch received a synthesized tap at `(201,157.5)`, outside the observed native
 child at `(313,142,51,31)`. The child-target correction above preserves this failed
-result; its real native action and verified off-state evidence remain pending. Ordinary input, field/AutoFill behavior, validation and strict audits
+result; its later native action and verified off-state result are described below. Ordinary input, field/AutoFill behavior, validation and strict audits
 are unchanged. A failed/default environment remains failed even if this control passes.
+
+The manual `populated-options` mode is a separate observation of the ordinary
+Simulator environment. It does not run Settings setup or measure the AutoFill
+switch state. The new native case enters the unchanged fixed synthetic name and
+password through the native fields. Name Return selects the secure field. It
+captures the populated state, requires that exact secure-field identifier to be
+unique, enabled and hittable, taps it once, then captures the resulting native
+controls and terminates. Only the retained pre-tap PNG and hierarchy can establish
+whether the yellow cover is present. Its presence is not a test precondition or
+a claimed outcome; an absent cover cannot support a cover-specific diagnosis. It selects no menu item and does not press password
+Return, Create or Copy. No manual-password option label is assumed.
+
+This mode enables only the existing Boolean draft probe, not the layout probe.
+It requires both hosted probe tests and the new UI case, a fresh bounded Boolean
+trace and both before/after PNG and hierarchy pairs. A matching or mismatching
+password bit is an observation; neither is a password-entry acceptance result.
+Password submission or create/prepared trace stages fail this mode. The fixture
+trace must contain only `sessionStarted`. No credential lookup, socket or network
+fallback is added. The ordinary original tests, comparison mode, strict audits
+and 20/18-minute, 600/120-second limits remain unchanged. Push and manual defaults
+now select `populated-options` for this isolated experiment; `autofill-comparison`
+remains explicitly selectable. The helper's unset `options` baseline is unchanged.
+Native compilation, visible-field availability, menu controls and timing are
+unverified. Missing controls or captures remain failures, with no alternate tap.
+
+At `b101fc4`, run `46719908694` passed both hosted probe cases and the Settings
+setup (29.675 seconds), which measured both native switch states from 1 to 0. The
+original UI case failed in 59.426 seconds at the unchanged keyboard-absence wait,
+before Create. The password-submitted Boolean matched the fixed expected input;
+no create/copy result was reached. No allowance or recovery occurred. Video shows
+a keyboard dismissal transition, but no failure-time hierarchy is retained. This
+changed-environment result does not prove the earlier substitution cause or a
+production fix. Earlier failures remain failed.
 
 Apple documents the public Settings switch in the [iPhone guide](https://support.apple.com/en-gb/guide/iphone/iphf9219d8c9/ios).
 Its [Personal Safety guide](https://help.apple.com/pdf/personal-safety/en_GB/personal-safety-user-guide-en_GB.pdf)

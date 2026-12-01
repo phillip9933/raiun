@@ -20,11 +20,13 @@ TESTS = {
     "observe": "RaiunUITests/PasswordFieldProbeTests/testProtectedPasswordNativeTapAndLongPress",
     "create": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
     "options": "RaiunUITests/PasswordFieldProbeTests/testEmptyPasswordAutoFillMenuOptionsWithoutEntry",
+    "populated-options": "RaiunUITests/PasswordFieldProbeTests/testPopulatedPasswordNativeOptionsWithoutSubmission",
     "create-observe": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
     "autofill-comparison": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
 }
 RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions",
-                "create-observe": "ProtectedCreateObserved", "autofill-comparison": "ProtectedCreateAutoFillOff"}
+                "create-observe": "ProtectedCreateObserved", "autofill-comparison": "ProtectedCreateAutoFillOff",
+                "populated-options": "PopulatedPasswordOptions"}
 CREATE_MODES = {"create", "create-observe", "autofill-comparison"}
 AUTOFILL_SETUP = "RaiunUITests/PasswordAutoFillSetupTests/testDisableAutoFillOnOwnedDisposableSimulator"
 
@@ -78,6 +80,17 @@ def validate_draft_trace(payload):
                 or previous.get(event["stage"]) == comparison):
             raise ValueError("Unexpected or undeduplicated draft comparison")
         previous[event["stage"]] = comparison
+    return payload
+
+
+def validate_populated_draft_trace(payload):
+    payload = validate_draft_trace(payload)
+    if any(event["stage"] in {"passwordSubmitted", "createRequested", "draftPrepared"}
+           for event in payload["events"]):
+        raise ValueError("Populated observation unexpectedly submitted the password or draft")
+    if not any(event["stage"] == "nameSubmitted" and event["comparison"]["nameMatchesExpected"]
+               for event in payload["events"]):
+        raise ValueError("Populated observation did not submit the fixed synthetic name")
     return payload
 
 
@@ -183,6 +196,10 @@ def native_capture_inventory(artifacts, mode, *, setup=False):
                                                 "create-copy-transfers-empty")
                     for prefix, suffix in [("light-public-links-" + stage + "-in-memory-synthetic", ".png"),
                                            ("light-public-links-" + stage + "-hierarchy-in-memory-synthetic", ".txt")]}
+    elif mode == "populated-options":
+        required = {"password-field-" + stage + suffix: extension
+                    for stage in ("populated-before-field-tap", "populated-after-field-tap")
+                    for suffix, extension in (("-native-synthetic", ".png"), ("-hierarchy-synthetic", ".txt"))}
     elif mode == "options":
         required.update({prefix: suffix for stage in ("before-autofill-selection", "after-autofill-selection")
                          for prefix, suffix in [("password-field-" + stage + "-native-synthetic", ".png"),
@@ -223,16 +240,18 @@ def main():
         raise SystemExit("Use the isolated diagnostic branch's disposable macOS runner.")
     mode = os.environ.get("IOS_PASSWORD_MODE", "options")
     if mode not in TESTS:
-        raise SystemExit("Select explicit options, observe, create, create-observe or autofill-comparison validation.")
+        raise SystemExit("Select explicit options, populated-options, observe, create, create-observe or autofill-comparison validation.")
     selected_test = TESTS[mode]
     passive = mode not in CREATE_MODES
+    layout_observation = mode in {"observe", "options"}
     comparison = mode == "autofill-comparison"
-    draft_observation = mode in {"create-observe", "autofill-comparison"}
+    draft_observation = mode in {"create-observe", "autofill-comparison", "populated-options"}
     artifacts = Path(os.environ["IOS_PASSWORD_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode,
                 "experiment": {"observe": "native SecureField tap/long-press; no submitted draft",
                                "options": "one observed AutoFill MenuItem selection; no input or submitted draft",
+                               "populated-options": "fixed synthetic input then one populated native secure-field tap; no submission",
                                "create": "original protected create/copy journey; in-memory fixture only",
                                "create-observe": "original protected create/copy with fixed synthetic draft-comparison bits",
                                "autofill-comparison": "disposable Simulator AutoFill-off environment comparison; original input unchanged"}[mode],
@@ -246,15 +265,19 @@ def main():
                 "signing": "disabled; Debug Simulator only",
                 "script_budget_seconds": 1080, "phase_maximum_seconds": 600,
                 "cleanup_reserve_seconds": 90,
-                "data_mode": ("paired Debug public-link fixture; no typing or submit" if passive
+                "data_mode": ("paired Debug public-link fixture; fixed synthetic input, no submit" if mode == "populated-options"
+                              else "paired Debug public-link fixture; no typing or submit" if passive
                               else "original paired Debug public-link fixture; synthetic protected create and copy acknowledgement"),
                 "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
-                                    + (["--ui-password-layout-probe"] if passive else [])
+                                    + (["--ui-password-layout-probe"] if layout_observation else [])
                                     + (["--ui-public-link-draft-probe"] if draft_observation else []),
                 "test_runner_environment": {"IOS_PUBLIC_LINK_DRAFT_PROBE": "1" if draft_observation else "0"},
                 "scratch_cleanup": "owned Simulator deleted; formatting copy removed; build caches remain only on disposable runner and are not uploaded",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "phases": [], "failures": [], "screenshots": []}
+    if mode == "populated-options":
+        metadata["acceptance_limit"] = "native populated-field observation only; cover presence and resulting choices require PNG/AX review"
+        metadata["autofill_environment"] = "ordinary fresh Simulator; Settings untouched and switch state unmeasured"
     if comparison:
         metadata["acceptance_limit"] = "AutoFill-off environment comparison only; no product fix or default-environment acceptance"
         metadata["settings_setup"] = {"required": True, "original_case_started": False,
@@ -400,7 +423,8 @@ def main():
         require({"observe": "build-password-field", "create": "build-protected-create",
                  "create-observe": "build-protected-create-input",
                  "autofill-comparison": "build-autofill-comparison",
-                 "options": "build-password-options"}[mode], build_arguments)
+                 "options": "build-password-options",
+                 "populated-options": "build-populated-password-options"}[mode], build_arguments)
         if comparison:
             if not comparison_capacity(deadline - time.monotonic(), before_setup=True):
                 raise RuntimeError("Comparison setup refused: insufficient setup/create/evidence/cleanup budget")
@@ -441,7 +465,8 @@ def main():
         native_phase = {"observe": "native-password-field", "create": "native-protected-create",
                         "create-observe": "native-protected-create-input",
                         "autofill-comparison": "native-autofill-comparison-create",
-                        "options": "native-password-options"}[mode]
+                        "options": "native-password-options",
+                        "populated-options": "native-populated-password-options"}[mode]
         draft_started_ns = time.time_ns()
         environment = dict(os.environ, TEST_RUNNER_IOS_PUBLIC_LINK_DRAFT_PROBE="1" if draft_observation else "0")
         if comparison:
@@ -473,7 +498,7 @@ def main():
         save()
         container = Path(ci.output("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"))
         layout = container / "Library/Caches/PasswordLayoutProbe.json"
-        if passive:
+        if layout_observation:
             if layout.is_symlink() or not layout.is_file() or layout.stat().st_size > 256 * 1024:
                 raise ValueError("Missing or oversized passive password layout trace")
             layout_payload = validate_layout_trace(json.loads(layout.read_text()))
@@ -485,10 +510,10 @@ def main():
                                         "trailing_layout_may_be_missing": True,
                                         "mode": "passive numeric geometry; no text or input lengths"}
         else:
-            metadata["layout_trace"] = {"expected": "absent; original test has no layout-probe flag",
+            metadata["layout_trace"] = {"expected": "absent; selected test has no layout-probe flag",
                                         "observed": layout.exists() or layout.is_symlink()}
             if metadata["layout_trace"]["observed"]:
-                raise ValueError("Original create test unexpectedly enabled passive password tracing")
+                raise ValueError("Selected test unexpectedly enabled passive password tracing")
         save()
         draft_trace = container / "Library/Caches/PublicLinkDraftProbe.json"
         if draft_observation:
@@ -496,6 +521,8 @@ def main():
                     or draft_trace.stat().st_mtime_ns < draft_started_ns):
                 raise ValueError("Missing, stale or oversized fixed-Boolean draft trace")
             draft_payload = validate_draft_trace(json.loads(draft_trace.read_text()))
+            if mode == "populated-options":
+                validate_populated_draft_trace(draft_payload)
             shutil.copyfile(draft_trace, artifacts / "public-link-draft-trace.json")
             metadata["draft_trace"] = {"events": len(draft_payload["events"]),
                                        "at_event_limit": draft_payload["atEventLimit"],
