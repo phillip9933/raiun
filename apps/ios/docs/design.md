@@ -461,3 +461,32 @@ neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
 The new style needs native light/dark captures and unchanged strict audits.
 It is not an accessibility acceptance claim.
+
+
+The explicit Actions dialog candidate follows the inconclusive hit-owner retry
+`46755296724` at `eb437c5`: both selected UI cases passed, but both probe records
+reached their 16-link ancestry cap and Grid sampled before its normal reveal.
+No hit owner or original Menu cause was established. The candidate replaces the
+shared List/Grid Menu entry with the same 44-point identified native Button and
+anchored confirmationDialog. Context long presses retain their existing actions.
+A small adapter emits actual text Buttons for the dialog while preserving icon
+labels, roles, dispatch and disabled checks for context actions and Favorites.
+
+Each dialog captures one immutable account/generation/Space/folder/item snapshot
+and nonce. Any browser-store publication conservatively dismisses it before data
+assignment; inactive scenes and disappearance also clear it. A selection consumes
+only that nonce and rechecks the full byte-bound context after State mutation,
+before invoking existing service guards. Old dismissal/selection callbacks cannot
+clear a successor or act on a newly selected account. The dialog snapshot is not
+an authentication or service admission. Delete still opens its existing separate
+confirmation; opening Actions never performs a server operation.
+
+The focused actions-menu selection now requires seven presentation-guard hosted
+cases and five native cases in separate result phases after one combined build.
+Both original List strict `.all` journeys and List/Grid context references remain;
+a Grid Actions Cancel/reopen/history/Close journey is added. Original assertions,
+full geometry/hittability, metadata and file integrity checks remain, with no
+alternate target, coordinate input, retry, audit filter or allowance increase.
+Actual native action/Cancel identifier propagation remains unverified; pre-action
+PNG/AX captures preserve any refusal. Source/native/Release acceptance is pending.
+No further probe query or cap increase is part of this product candidate.

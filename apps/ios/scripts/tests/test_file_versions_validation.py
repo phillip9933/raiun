@@ -25,7 +25,7 @@ class FileVersionsValidationTests(unittest.TestCase):
     def test_hosted_mode_requires_no_UI_file_and_screen_discovers_every_method(self):
         hosted = validation.selected_cases(self.root, "hosted")
         self.assertEqual(list(hosted), ["hosted-tests"])
-        self.assertEqual(len(hosted["hosted-tests"]["expected"]), 4)
+        self.assertEqual(len(hosted["hosted-tests"]["expected"]), 6)
         methods = ["testFunctional", "testStrictAccessibility", "testLaterAddedBoundary"]
         self.source("UITests", validation.SCREEN_SUITE, methods)
         selected = validation.selected_cases(self.root, "screen")
@@ -68,14 +68,21 @@ class FileVersionsValidationTests(unittest.TestCase):
         return ("Test Case '-[" + name + "]' started.\n"
                 + "Test Case '-[" + name + "]' " + result + " (0.100 seconds).\n")
 
-    def test_actions_menu_requires_both_strict_screens_and_both_existing_context_cases(self):
+    def test_actions_menu_requires_focused_hosted_and_all_five_UI_cases(self):
         methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility",
-                   "testListRefreshAndClosePreserveFiles", "testGridContextMenuOpensSameReadOnlyHistory"]
+                   "testListRefreshAndClosePreserveFiles", "testGridContextMenuOpensSameReadOnlyHistory",
+                   "testGridActionsCancelThenHistoryPreservesFiles"]
         for suite in validation.SUITES:
-            (self.root / "AppTests" / (suite + ".swift")).unlink()
+            if suite != validation.ACTION_SUITE:
+                (self.root / "AppTests" / (suite + ".swift")).unlink()
         self.source("UITests", validation.SCREEN_SUITE, methods + ["testUnselectedBoundary"])
         selected = validation.selected_cases(self.root, "actions-menu")
-        self.assertEqual(list(selected), ["screen-tests"])
+        self.assertEqual(list(selected), ["hosted-tests", "screen-tests"])
+        guards = ["RaiunAppTests." + validation.ACTION_SUITE + " " + method
+                  for method in ("testFirst", "testSecond")]
+        self.assertEqual(selected["hosted-tests"]["expected"], guards)
+        self.assertTrue(validation.summarize_records("".join(self.event(case) for case in guards), guards)["accepted"])
+        self.assertFalse(validation.summarize_records(self.event(guards[0]), guards)["accepted"])
         cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods]
         self.assertEqual(selected["screen-tests"]["expected"], cases)
         complete = "".join(self.event(case) for case in cases)
@@ -86,6 +93,10 @@ class FileVersionsValidationTests(unittest.TestCase):
             self.source("UITests", validation.SCREEN_SUITE, [method for index, method in enumerate(methods) if index != omitted])
             with self.assertRaises(ValueError):
                 validation.selected_cases(self.root, "actions-menu")
+        self.source("UITests", validation.SCREEN_SUITE, methods)
+        (self.root / "AppTests" / (validation.ACTION_SUITE + ".swift")).unlink()
+        with self.assertRaises(FileNotFoundError):
+            validation.selected_cases(self.root, "actions-menu")
 
     def test_missing_skipped_failed_duplicate_or_unexpected_cases_cannot_pass(self):
         cases = ["RaiunUITests.FileVersionsJourneyTests testFirst",

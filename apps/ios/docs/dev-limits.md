@@ -194,3 +194,17 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 ## Incomplete features
 
 Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move and sharing actions, online-preview renderer/lifecycle acceptance, text editing, permission updates, guest invitation management, encrypted vaults, backup, background work and Files-provider integration remain pending. The internal-sharing account/controller integration passed hosted tests at `98009d5`; native UI and live-server acceptance remain incomplete. See [PARITY.md](PARITY.md) for current build and test results. These are partial capabilities, not release-ready substitutes. Keep unavailable actions clear and do not describe request builders as completed end-to-end behavior.
+
+
+The native Actions dialog candidate is production UI, with no fixture-specific
+presentation or service bypass. Its target/one-shot selection guards are covered
+by seven new hosted source regressions, pending execution. The isolated
+`actions-menu` selection requires those hosted guards plus both unchanged strict
+`.all` List journeys, both existing context references and one new Grid Actions
+Cancel/reopen/history journey (five native cases). It builds the union once and
+reconciles each phase independently; no skip, allowance/recovery or missing
+required case is accepted. Normal hosted/screen selections retain the 16 existing
+version-history hosted cases and add the new guards. Current 120/600-second and
+23/25-minute budgets remain. Hit-owner diagnostics and failed evidence remain
+manual/inconclusive, with no extra query/cap. Native dialog labels/identifiers,
+all production-only actions, iPad anchoring and Release acceptance remain pending.

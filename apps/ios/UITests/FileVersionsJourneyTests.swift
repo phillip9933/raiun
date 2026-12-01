@@ -35,6 +35,38 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testGridActionsCancelThenHistoryPreservesFiles() throws {
+    let app = try launch("empty")
+    defer { app.terminate() }
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    let grid = app.buttons["Grid view"]
+    XCTAssertTrue(grid.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(identifier: "files.view-toggle").count, 1)
+    XCTAssertTrue(grid.isEnabled)
+    XCTAssertTrue(grid.isHittable)
+    grid.tap()
+    try requireGridMenuDismissed(app, stage: "grid-actions")
+    let original = try openActionsDialog(app, grid: true)
+    let cancel = app.buttons["files.actions.cancel"]
+    XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(identifier: "files.actions.cancel").count, 1)
+    XCTAssertTrue(cancel.isEnabled)
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
+    XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.navigationBars["Version history"].exists)
+    let item = app.buttons["files.item.project-plan"]
+    try revealFile(item, app: app, grid: true)
+    XCTAssertEqual(item.label, original)
+    capture(app, stage: "grid-actions-cancelled-files-unchanged")
+    let reopened = try openUsingActions(app, grid: true)
+    XCTAssertEqual(reopened, original)
+    XCTAssertTrue(app.staticTexts["file-versions.empty"].waitForExistence(timeout: 10))
+    capture(app, stage: "grid-actions-empty-functional")
+    try close(app, original: original, grid: true)
+  }
+
+  @MainActor
   func testEmptyInventoryIsNotAnError() throws {
     let app = try launch("empty")
     defer { app.terminate() }
@@ -207,13 +239,14 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func openUsingActions(_ app: XCUIApplication) throws -> String {
+  private func openActionsDialog(_ app: XCUIApplication, grid: Bool = false) throws -> String {
     let item = app.buttons["files.item.project-plan"]
-    try revealFile(item, app: app, grid: false)
+    try revealFile(item, app: app, grid: grid)
     let original = item.label
     let menu = app.buttons["files.actions.project-plan"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertEqual(menu.label, "Actions for Project plan.pdf")
+    if grid { try revealFile(menu, app: app, grid: true, geometryOnly: true) }
     let nativeButtons = menu.descendants(matching: .button)
     let nativeCount = nativeButtons.count
     let nativeButton = nativeButtons.firstMatch
@@ -242,7 +275,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     targetState.name = "file-versions-visible-actions-before-hittability-target-state-synthetic"
     targetState.lifetime = .keepAlways
     add(targetState)
-    // Interact with the identified Menu; anonymous descendants are diagnostic only.
+    // Interact with the identified Actions button; descendants are diagnostic only.
     XCTAssertEqual(app.buttons.matching(identifier: "files.actions.project-plan").count, 1)
     XCTAssertEqual(menu.identifier, "files.actions.project-plan")
     XCTAssertGreaterThanOrEqual(menuFrame.width, 44)
@@ -252,10 +285,17 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertLessThanOrEqual(menuFrame.maxY, (tabFrame.isNull ? app.frame.maxY : tabFrame.minY) - 8)
     XCTAssertTrue(menu.isEnabled)
     guard menu.isHittable else {
-      XCTFail("The identified Actions Menu must be hittable before input.")
+      XCTFail("The identified Actions button must be hittable before input.")
       throw JourneyError.unavailable
     }
     menu.tap()
+    capture(app, stage: "visible-actions-dialog-before-action-guard")
+    return original
+  }
+
+  @MainActor
+  private func openUsingActions(_ app: XCUIApplication, grid: Bool = false) throws -> String {
+    let original = try openActionsDialog(app, grid: grid)
     let action = app.buttons["files.version-history"]
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     XCTAssertTrue(action.isEnabled)
@@ -309,7 +349,9 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func revealFile(_ item: XCUIElement, app: XCUIApplication, grid: Bool) throws {
+  private func revealFile(
+    _ item: XCUIElement, app: XCUIApplication, grid: Bool, geometryOnly: Bool = false
+  ) throws {
     let surface = grid ? app.scrollViews["files.grid"] : app.collectionViews["files.list"]
     XCTAssertTrue(surface.waitForExistence(timeout: 5))
     for attempt in 0...6 {
@@ -318,7 +360,7 @@ final class FileVersionsJourneyTests: XCTestCase {
       let tabs = app.tabBars.firstMatch
       let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
       let usable = CGRect(x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
-      if item.exists && item.isHittable && usable.contains(item.frame) { return }
+      if item.exists && (geometryOnly || item.isHittable) && usable.contains(item.frame) { return }
       guard attempt < 6, surface.exists else { break }
       if item.exists && item.frame.midY < usable.midY {
         surface.swipeDown()

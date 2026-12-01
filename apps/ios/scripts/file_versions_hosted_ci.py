@@ -18,7 +18,8 @@ import time
 import ci
 
 WORKFLOW = "../../.github/workflows/ios-version-history-hosted.yml"
-SUITES = ("AccountFileVersionsTests", "FileVersionsControllerTests")
+ACTION_SUITE = "FileActionsPresentationTests"
+SUITES = ("AccountFileVersionsTests", "FileVersionsControllerTests", ACTION_SUITE)
 SCREEN_SUITE = "FileVersionsJourneyTests"
 FOLLOWUP_METHODS = (
     "testEmptyStrictAccessibility",
@@ -31,6 +32,7 @@ ACTIONS_MENU_METHODS = (
     "testPopulatedStrictAccessibility",
     "testListRefreshAndClosePreserveFiles",
     "testGridContextMenuOpensSameReadOnlyHistory",
+    "testGridActionsCancelThenHistoryPreservesFiles",
 )
 OBSERVATION_METHOD = "testObserveActionsInListAndGridWithoutOpeningMenu"
 ACTIONS_LAYOUT_METHODS = (OBSERVATION_METHOD, "testGridContextMenuOpensSameReadOnlyHistory")
@@ -51,7 +53,8 @@ def selected_cases(app_root, mode):
         raise ValueError("Unknown version-history validation mode.")
     phases = {}
     focused_methods = FOCUSED_METHODS.get(mode)
-    suites = [("AppTests", "RaiunAppTests", name) for name in SUITES] if focused_methods is None else []
+    hosted = SUITES if focused_methods is None else (ACTION_SUITE,) if mode == "actions-menu" else ()
+    suites = [("AppTests", "RaiunAppTests", name) for name in hosted]
     if mode != "hosted":
         suites.append(("UITests", "RaiunUITests", SCREEN_SUITE))
     for directory, module, suite in suites:
@@ -59,7 +62,7 @@ def selected_cases(app_root, mode):
         methods = re.findall(r"^\s+func (test\w+)\(", text, re.M)
         if not methods or len(methods) != len(set(methods)):
             raise ValueError("Missing or duplicate methods: " + suite)
-        if focused_methods is not None:
+        if focused_methods is not None and directory == "UITests":
             if not set(focused_methods).issubset(methods):
                 raise ValueError("Missing required follow-up methods: " + suite)
             methods = focused_methods
@@ -252,7 +255,7 @@ def main():
     scope = {"hosted": "version-history hosted suites only",
              "screen": "version-history hosted suites and native screen journeys",
              "screen-followup": "four version-history native screen follow-up journeys only",
-             "actions-menu": "two visible-Actions strict screen audits and two existing list/grid context journeys only",
+             "actions-menu": "focused Actions presentation hosted guards and five native strict/context/Cancel journeys",
              "actions-layout-observe": "one list/grid Actions observation and existing grid context reference only"}
     metadata = {"schema": 2, "mode": mode, "scope": scope[mode],
                 "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other version-history UI cases"] if mode in FOCUSED_METHODS else []),
@@ -363,7 +366,7 @@ def main():
         save()
 
     results = {}
-    if mode not in FOCUSED_METHODS:
+    if mode not in FOCUSED_METHODS or mode == "actions-menu":
         results["hosted-tests"] = artifacts / "FileVersionsHosted.xcresult"
     if mode != "hosted":
         results["screen-tests"] = artifacts / "FileVersionsScreen.xcresult"
@@ -398,6 +401,8 @@ def main():
         selection = selected_cases(ci.APP_ROOT, mode)
         metadata["selection"] = selection
         metadata["expected_cases"] = selection.get("hosted-tests", selection.get("screen-tests"))["expected"]
+        if mode == "actions-menu":
+            metadata["expected_cases"] = [case for entry in selection.values() for case in entry["expected"]]
         metadata["selectors"] = [selector for entry in selection.values() for selector in entry["selectors"]]
         save()
         if not formatting():
