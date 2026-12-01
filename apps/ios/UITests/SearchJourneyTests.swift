@@ -221,7 +221,8 @@ final class SearchJourneyTests: XCTestCase {
       geometryMode == "observe" || geometryMode == "uninstrumented"
         || geometryMode == "native-field" || geometryMode == "fixed-size-comparison"
         || geometryMode == "short-prompt-comparison",
-      "Search mode must be observe, uninstrumented, native-field, fixed-size-comparison or short-prompt-comparison.")
+      "Search mode must be observe, uninstrumented, native-field, fixed-size-comparison or short-prompt-comparison."
+    )
     if geometryMode == "observe" { app.launchArguments.append("--ui-search-geometry-probe") }
     if geometryMode == "native-field" || geometryMode == "fixed-size-comparison"
       || geometryMode == "short-prompt-comparison"
