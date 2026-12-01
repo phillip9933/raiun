@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      IOS_MENU_ARTIFACTS: ${{ runner.temp }}/raiun-ios-menu-diagnostic
+      IOS_MENU_ARTIFACTS: ${{ github.workspace }}/ios-menu-diagnostic
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
