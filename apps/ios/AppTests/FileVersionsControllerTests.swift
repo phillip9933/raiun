@@ -158,18 +158,24 @@
       let changes = PassthroughSubject<Void, Never>()
       let model = FileVersionsController()
       let gate = FileVersionsTestGate<FileVersionListing>()
-      var current = true
+      let admission = FileVersionsTestAdmission()
       let work = model.load(
         using: FileVersionsServices(
-          context: context, current: { current }, invalidations: changes.eraseToAnyPublisher(),
+          context: context, current: { admission.current },
+          invalidations: changes.eraseToAnyPublisher(),
           list: { await gate.value() }))
       try await fileVersionsWait { await gate.hasEntered() }
-      current = false
+      admission.current = false
       await gate.release(h.listing())
       await work?.value
       XCTAssertEqual(model.phase, .unavailable)
       XCTAssertNil(model.listing)
       XCTAssertNil(model.failure)
     }
+  }
+
+  @MainActor
+  private final class FileVersionsTestAdmission {
+    var current = true
   }
 #endif
