@@ -57,7 +57,7 @@ jobs:
     if: github.event_name == 'push' || inputs.scope == 'screen' || inputs.scope == 'screen-boundaries'
     name: Trash ${{ inputs.scope || 'screen-boundaries' }} / ${{ matrix.lane }}
     runs-on: ${{ matrix.runner }}
-    # Full screen mode selects seven executions; boundaries mode selects four.
+    # Full screen mode selects ten executions; boundaries mode selects seven.
     # reserve separate build, Release inspection, setup and evidence time.
     timeout-minutes: 30
     strategy:

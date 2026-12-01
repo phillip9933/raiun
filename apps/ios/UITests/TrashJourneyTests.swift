@@ -8,7 +8,7 @@ final class TrashJourneyTests: XCTestCase {
     "/Documents/Team research/日本語/Quarterly planning records/" + longName
   }
   @MainActor
-  func testDeletedFilesMetadataDetailsRefreshAndCloseAreReadOnly() throws {
+  func testDeletedFilesListRefreshAndCloseAreReadOnly() throws {
     continueAfterFailure = false
     let app = try launch("populated")
     defer { app.terminate() }
@@ -31,12 +31,27 @@ final class TrashJourneyTests: XCTestCase {
     try reveal(report, in: list, app: app, towardsTop: true)
     let row = list.buttons.containing(.staticText, identifier: longName).firstMatch
     XCTAssertTrue(row.isHittable)
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFileLiteralDetailsAndCloseAreReadOnly() throws {
+    continueAfterFailure = false
+    let app = try launch("populated")
+    defer { app.terminate() }
+    open(app)
+    let list = app.collectionViews["trash.list"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    let report = list.staticTexts[longName].firstMatch
+    try reveal(report, in: list, app: app)
+    let row = list.buttons.containing(.staticText, identifier: longName).firstMatch
+    XCTAssertTrue(row.isHittable)
     row.tap()
     XCTAssertTrue(app.navigationBars["Deleted item"].waitForExistence(timeout: 5))
     let details = app.scrollViews["trash.details"]
     XCTAssertTrue(details.waitForExistence(timeout: 5))
     for value in [
-      "Alex Morgan", "cloud.example.invalid", "Personal", longName, longPath,
+      "Alex Morgan", "Server: cloud.example.invalid", "Personal", longName, longPath,
       "Size unknown", "Deletion time unknown", "Encryption status unknown",
     ] {
       let text = details.staticTexts[value].firstMatch

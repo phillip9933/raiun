@@ -336,3 +336,32 @@ precedes that guard, so identifier association remains unproven. The next
 comparison scopes list/detail identifiers before the footer inset and captures
 the opened sheet before the unchanged Close assertion. It changes no layout,
 selector, audit or timeout. Native validation remains pending.
+
+At `0d5cd6e`, run `46681831411` remains failed on both selected lanes. SE has
+four started cases, no terminal results, four allowance violations and three
+runner recoveries. Its dark captures identify Close separately from the list
+and show populated inventory, Refresh, detail navigation and Close dismissal.
+Strict audits still report named contrast, Dynamic Type and label findings.
+The light menu path exceeds the allowance before sheet entry. Phone18 has one
+terminal failure and three incomplete cases, with no passes. Its Close guards
+succeed; audits and detail traversal still fail or exceed the allowance. The
+full evidence is retained with that run.
+
+The populated journey is now split into independent list/Refresh/Close and
+literal-details/Close cases. Both use the real Files menu, the native sheet and
+the same synthetic parser transport. Each keeps Close dismissal and Files
+integrity checks. All original literal-value checks, bounded scroll gestures,
+captures and strict audits remain. The focused helper selects both parts and
+requires each part's principal PNG/hierarchy pair. Individual tests retain
+120 seconds, with the same script and job budgets. This separates accumulated
+list and detail work; it does not fix the menu idle waits or establish native
+acceptance. Native validation of the split remains pending.
+
+A separate semantic correction gives the detail server value an explicit
+`Server: <host>` accessibility label, matching account Search. Its visible
+Server title and literal host stay unchanged. The detail journey checks the
+complete prefixed label, including the full host, and retains every other
+literal-value check and strict audit. This addresses the named bare-domain
+human-readable-label finding in the dark SE detail audit. It changes no
+contrast, typography, scroll or lifecycle behavior. Native verification of
+this label correction remains pending.

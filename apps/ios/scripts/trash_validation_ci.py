@@ -16,7 +16,8 @@ import ci
 
 SOURCE_PATHS = (".", "../../.github/workflows/ios-trash-ui-validation.yml")
 SCREEN_METHODS = (
-    "testDeletedFilesMetadataDetailsRefreshAndCloseAreReadOnly",
+    "testDeletedFilesListRefreshAndCloseAreReadOnly",
+    "testDeletedFileLiteralDetailsAndCloseAreReadOnly",
     "testDeletedFilesEmptyIsSuccessfulInventoryAndKeepsCloseAvailable",
     "testDeletedFilesUnsupportedIsNotAnEmptySuccess",
     "testDeletedFilesLoadingCancelCloseAndReopenDiscardState",
@@ -45,9 +46,9 @@ def main():
     if mode not in {"controller", "screen", "screen-boundaries"}:
         raise SystemExit("Select explicit controller, screen or screen-boundaries validation.")
     screen = mode != "controller"
-    light_methods = SCREEN_METHODS[:2] if mode == "screen-boundaries" else SCREEN_METHODS
-    settings = [("light", "large", light_methods), ("dark", "large", SCREEN_METHODS[:1]),
-                ("light", "accessibility-extra-extra-extra-large", SCREEN_METHODS[:1])]
+    light_methods = SCREEN_METHODS[:3] if mode == "screen-boundaries" else SCREEN_METHODS
+    settings = [("light", "large", light_methods), ("dark", "large", SCREEN_METHODS[:2]),
+                ("light", "accessibility-extra-extra-extra-large", SCREEN_METHODS[:2])]
     lane = os.environ.get("IOS_TRASH_SCREEN_LANE") if screen else "controller"
     if lane not in LANES or (screen and lane == "controller"):
         raise SystemExit("Screen validation requires its fixed phone18 or se27 lane.")
@@ -56,9 +57,9 @@ def main():
     artifacts = Path(os.environ["IOS_TRASH_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode, "lane": lane,
-                "scope": ("affected cases only: populated and empty light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
+                "scope": ("affected cases only: separate populated list/detail and empty light/default; list/detail dark/default and light/AX5; Debug/Release bundle inspection"
                           if mode == "screen-boundaries" else
-                          "five read-only Trash UI journeys light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
+                          "six read-only Trash UI journeys light/default; separate list/detail dark/default and light/AX5; Debug/Release bundle inspection"
                           if screen else "complete core package and RaiunAppTests; no UI or live-server acceptance"),
                 "not_selected": ["core package", "RaiunAppTests"] if screen else ["UI journeys"],
                 "acceptance_limit": "synthetic native validation only; no live-server or physical-device acceptance",
@@ -222,6 +223,17 @@ def main():
                        and (manifest.parent / item["exportedFileName"]).is_file()
                        for group in groups for item in group.get("attachments", [])):
                 raise ValueError("No native Trash AX hierarchy exported")
+            for method, stage in zip(SCREEN_METHODS[:2], ("populated", "literal-details")):
+                attachments = [item for group in groups
+                               if group.get("testIdentifier") == "TrashJourneyTests/" + method + "()"
+                               for item in group.get("attachments", [])]
+                for kind, suffix in (("native", ".png"), ("hierarchy", ".txt")):
+                    prefix = "trash-" + stage + "-" + kind + "-synthetic_"
+                    if not any(item.get("suggestedHumanReadableName", "").startswith(prefix)
+                               and Path(item["exportedFileName"]).suffix == suffix
+                               and (manifest.parent / item["exportedFileName"]).is_file()
+                               for item in attachments):
+                        raise ValueError("Missing split-journey native capture: " + stage + "-" + kind)
         except Exception as error:
             metadata["failures"].append(native_result.stem + "-missing-AX-evidence")
             metadata[native_result.stem + "_AX_error"] = type(error).__name__

@@ -201,7 +201,9 @@ private struct TrashDetailsView: View {
       VStack(alignment: .leading, spacing: 16) {
         if let entry {
           value("Account", context.session.account.displayName)
-          value("Server", context.session.account.server.host ?? "")
+          value(
+            "Server", context.session.account.server.host ?? "",
+            spokenLabel: "Server: \(context.session.account.server.host ?? "")")
           value("Space", controller.listing?.space.name ?? context.space.name)
           value("Name", entry.name)
           value("Kind", entry.isFolder ? "Folder" : "File")
@@ -237,10 +239,11 @@ private struct TrashDetailsView: View {
     .navigationTitle("Deleted item")
   }
 
-  private func value(_ title: String, _ value: String) -> some View {
+  private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(verbatim: title).font(.caption).foregroundStyle(RaiunTheme.mutedText)
       Text(verbatim: value).font(.body).fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
     }
   }
 }
