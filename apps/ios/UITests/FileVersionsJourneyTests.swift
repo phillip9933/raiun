@@ -392,8 +392,9 @@ final class FileVersionsJourneyTests: XCTestCase {
       viewport = CGRect(
         x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
       let frame = menu.frame
-      guard [viewport, frame].flatMap({ [$0.minX, $0.minY, $0.width, $0.height] })
-        .allSatisfy(\.isFinite), !viewport.isEmpty, !frame.isEmpty
+      guard
+        [viewport, frame].flatMap({ [$0.minX, $0.minY, $0.width, $0.height] })
+          .allSatisfy(\.isFinite), !viewport.isEmpty, !frame.isEmpty
       else { break }
       if viewport.contains(frame) { break }
       guard attempt < 6 else { break }
