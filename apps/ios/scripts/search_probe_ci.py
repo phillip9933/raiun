@@ -46,10 +46,10 @@ def main():
 
     deadline = time.monotonic() + 18 * 60
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600):
         start = time.monotonic()
         timeout = (30 if name in {"simulator-shutdown", "simulator-delete"}
-                   else min(600, max(1, deadline - start - 90)))
+                   else min(maximum_seconds, max(1, deadline - start - 90)))
         try:
             with (artifacts / (name + ".log")).open("w") as log:
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
@@ -70,7 +70,8 @@ def main():
         except OSError as error:
             print(f"{name}: {type(error).__name__}", flush=True)
             code = 1
-        metadata["phases"].append({"name": name, "seconds": round(time.monotonic() - start, 2), "exit_code": code})
+        metadata["phases"].append({"name": name, "seconds": round(time.monotonic() - start, 2),
+                                   "timeout_seconds": round(timeout, 2), "exit_code": code})
         if code:
             metadata["failures"].append(name)
         save()
@@ -134,7 +135,15 @@ def main():
                   "CODE_SIGNING_ALLOWED=NO"]
         require("resolve-packages", common + ["-resolvePackageDependencies"])
         metadata["packages"] = ci.inspect_packages(packages, lock)
-        runtime = ci.select_runtime(json.loads(observed("xcrun", "simctl", "list", "runtimes", "--json"))["runtimes"], "18.5")
+        inventory = ["xcrun", "simctl", "list", "runtimes", "--json"]
+        metadata["runtime_inventory_command"] = inventory
+        save()
+        # Bound the first Simulator inventory separately from short observations;
+        # preserve its actual output/timing without retrying a slow setup request.
+        if not phase("simulator-runtime-inventory", inventory, maximum_seconds=120):
+            raise RuntimeError("Required Simulator runtime inventory failed.")
+        runtimes = json.loads((artifacts / "simulator-runtime-inventory.log").read_text())["runtimes"]
+        runtime = ci.select_runtime(runtimes, "18.5")
         types = json.loads(observed("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
         model = next((item for item in types if item["name"] == MODELS[family]), None)
         if model is None:
