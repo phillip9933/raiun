@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Uninstrumented, full SwiftUI geometry or native field metrics
+        description: Search geometry or phone-only fixedSize comparison
         type: choice
         required: true
-        default: native-field
-        options: [uninstrumented, observe, native-field]
+        default: fixed-size-comparison
+        options: [uninstrumented, observe, native-field, fixed-size-comparison]
 
 permissions:
   contents: read
@@ -24,17 +24,17 @@ concurrency:
 
 jobs:
   maximum-search:
-    name: Isolated iOS 18.5 Search / ${{ matrix.device }} / ${{ inputs.mode || 'native-field' }}
+    name: Isolated iOS 18.5 Search / ${{ matrix.device }} / ${{ inputs.mode || 'fixed-size-comparison' }}
     runs-on: macos-15
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, tablet]
+        device: ${{ fromJSON((inputs.mode || 'fixed-size-comparison') == 'fixed-size-comparison' && '["phone"]' || '["phone", "tablet"]') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_SEARCH_DEVICE: ${{ matrix.device }}
-      IOS_SEARCH_MODE: ${{ inputs.mode || 'native-field' }}
+      IOS_SEARCH_MODE: ${{ inputs.mode || 'fixed-size-comparison' }}
       IOS_SEARCH_ARTIFACTS: ${{ github.workspace }}/ios-search-diagnostic-${{ matrix.device }}
     steps:
       - name: Check out source without stored credentials
@@ -47,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-search-diagnostic-${{ matrix.device }}-${{ inputs.mode || 'native-field' }}-${{ github.sha }}
+          name: raiun-ios-search-diagnostic-${{ matrix.device }}-${{ inputs.mode || 'fixed-size-comparison' }}-${{ github.sha }}
           path: |
             ${{ env.IOS_SEARCH_ARTIFACTS }}/metadata.json
             ${{ env.IOS_SEARCH_ARTIFACTS }}/*.log

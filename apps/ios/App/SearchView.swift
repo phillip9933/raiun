@@ -1,6 +1,10 @@
 import RaiunCore
 import SwiftUI
 
+#if DEBUG
+  import UIKit
+#endif
+
 struct SearchView: View {
   let context: AccountSearchContext
   let onLocated: () -> Void
@@ -37,7 +41,7 @@ struct SearchView: View {
           )
           .font(.body)
           .settingsProbeGeometry("Search query raw")
-          .fixedSize(horizontal: false, vertical: true)
+          .fixedSize(horizontal: false, vertical: !comparesSyntheticQueryFixedSize)
           .textFieldStyle(.plain)
           .settingsProbeGeometry("Search query fixed")
           .frame(minHeight: queryLineMinimum)
@@ -164,6 +168,16 @@ struct SearchView: View {
       store.isUITest && SearchUITestFixture.enabled
         && ProcessInfo.processInfo.arguments.contains("--ui-search-native-field-probe")
         && store.accounts == [UITestFiles.account] && context.account == UITestFiles.account
+    #else
+      false
+    #endif
+  }
+
+  private var comparesSyntheticQueryFixedSize: Bool {
+    #if DEBUG
+      // DEV-LIMIT(IOS-005): One sizing variable on the admitted phone fixture only.
+      recordsSyntheticNativeField && UIDevice.current.userInterfaceIdiom == .phone
+        && ProcessInfo.processInfo.arguments.contains("--ui-search-query-fixed-size-comparison")
     #else
       false
     #endif

@@ -19,6 +19,21 @@ MODELS = {"phone": "iPhone 16 Pro", "tablet": "iPad Pro 11-inch (M4)"}
 SOURCE_PATHS = (".", "../../.github/workflows/ios-search-diagnostic.yml")
 
 
+def diagnostic_launch_arguments(mode, family):
+    if mode not in {"observe", "uninstrumented", "native-field", "fixed-size-comparison"} or family not in MODELS:
+        raise ValueError("Select a known Search diagnostic mode and device family")
+    if mode == "fixed-size-comparison" and family != "phone":
+        raise ValueError("The fixedSize comparison is admitted only on the phone lane")
+    arguments = ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+    if mode == "observe":
+        arguments.append("--ui-search-geometry-probe")
+    if mode in {"native-field", "fixed-size-comparison"}:
+        arguments.append("--ui-search-native-field-probe")
+    if mode == "fixed-size-comparison":
+        arguments.append("--ui-search-query-fixed-size-comparison")
+    return arguments
+
+
 def collect_native_field_geometry(directory, destination, started_ns):
     source = directory / "searchNativeField.json"
     if (directory.is_symlink() or {path.name for path in directory.iterdir()} != {source.name}
@@ -90,11 +105,12 @@ def main():
     if family not in MODELS:
         raise SystemExit("The diagnostic requires its fixed phone or tablet lane.")
     mode = os.environ.get("IOS_SEARCH_MODE", "uninstrumented")
-    if mode not in {"observe", "uninstrumented", "native-field"}:
-        raise SystemExit("Select explicit observe, uninstrumented or native-field Search geometry mode.")
+    launch_arguments = diagnostic_launch_arguments(mode, family)
     artifacts = Path(os.environ["IOS_SEARCH_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
-    metadata = {"schema": 1, "mode": mode, "experiment": "maximum Search observer isolation; no product acceptance",
+    metadata = {"schema": 1, "mode": mode, "experiment": ("phone query fixedSize comparison; no product acceptance"
+                               if mode == "fixed-size-comparison" else
+                               "maximum Search observer isolation; no product acceptance"),
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", *SOURCE_PATHS),
                 "runner": os.environ.get("ImageVersion", "unknown"),
@@ -102,9 +118,8 @@ def main():
                 "test": TEST, "individual_test_allowance_seconds": 120,
                 "script_budget_seconds": 1080, "phase_maximum_seconds": 600, "cleanup_reserve_seconds": 90,
                 "signing": "disabled; Debug Simulator only",
-                "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
-                                    + (["--ui-search-geometry-probe"] if mode == "observe" else [])
-                                    + (["--ui-search-native-field-probe"] if mode == "native-field" else []),
+                "launch_arguments": launch_arguments,
+                "requested_query_fixed_size_vertical": mode != "fixed-size-comparison",
                 "test_runner_environment": {"IOS_SEARCH_GEOMETRY_MODE": mode},
                 "data_mode": "existing paired in-memory Search fixture; strict all-category audit unchanged",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
@@ -236,7 +251,7 @@ def main():
                     "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120",
                     "-only-testing:" + TEST, "-resultBundlePath", str(result)]
         expected_cases = {"RaiunUITests.SearchJourneyTests testSearchResultsAtSettledMaximumTextSize"}
-        if mode == "native-field":
+        if mode in {"native-field", "fixed-size-comparison"}:
             arguments += ["-only-testing:RaiunAppTests/SearchNativeFieldProbeTests"]
             expected_cases.update({
                 "RaiunAppTests.SearchNativeFieldProbeTests testIdentifierAssociationRejectsMissingAmbiguousAndOversizedBoundaries",
@@ -281,7 +296,7 @@ def main():
             if metadata["geometry"]["observed"]:
                 raise ValueError("Uninstrumented Search unexpectedly produced a full geometry trace")
         native_directory = container / "Library/Caches/SearchNativeFieldGeometry"
-        if mode == "native-field":
+        if mode in {"native-field", "fixed-size-comparison"}:
             metadata["native_field_geometry"] = collect_native_field_geometry(
                 native_directory, artifacts / "search-native-field-maximum-text", geometry_started_ns)
             if not metadata["native_field_geometry"]["matched_samples"] or not metadata["native_field_geometry"]["font_samples"]:

@@ -307,3 +307,32 @@ no arbitrary height change or audit acceptance follows from this source work.
 The isolated diagnostic workflow selects native-field measurements and the two
 hosted observer boundary cases. Ordinary app tests keep measurements disabled
 unless their explicit diagnostic mode is selected.
+
+
+### Isolated phone query sizing comparison
+
+Run `46682808480` at `8b478755` retains a failed phone control: two hosted
+observer tests pass, but maximum Search reports one named query clipping issue.
+Both input waits, bounded centering and query restoration pass. Native font size
+grows from 14 to 53 points; settled AX5 native height is 65 points, equal to
+intrinsic height. The pre-audit and OS element captures show the complete query.
+Category transitions briefly retain the prior bounds before layout settles.
+The trace does not show that the audit sampled those intermediate bounds.
+The same source on tablet reports three nil-element text findings without query
+clipping. Neither result establishes a font clamp or a production correction.
+
+The next isolated comparison changes only the query's vertical `fixedSize` to
+false. An explicit Debug flag requires the existing paired synthetic Search,
+exact account/context and native-field probe gates, plus phone device idiom.
+Default launches and Release retain vertical `fixedSize`. The focused workflow
+selects phone only for this mode. It retains the two hosted observer tests and
+original maximum Search journey, native numeric trace and strict `.all` audit.
+Fonts, placeholder, minimum heights, padding, keyboard waits and navigation are
+unchanged. Native compilation, formatting and captures for this comparison are
+pending. A changed audit outcome alone does not establish its cause.
+
+The control's native intrinsic width is 443 points in a 346-point field. The
+longer placeholder could affect that measurement, but this is unverified; no
+text drawing rectangle was measured. If the sizing comparison is inconclusive,
+width fitting can be assessed separately. This comparison does not change the
+placeholder or collect field text in the native metric trace.
