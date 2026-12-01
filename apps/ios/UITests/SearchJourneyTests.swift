@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Native search rendering and navigation over in-memory protocol responses.
@@ -92,9 +93,21 @@ final class SearchJourneyTests: XCTestCase {
       predicate: NSPredicate(format: "exists == false"), object: query)
     XCTAssertEqual(XCTWaiter.wait(for: [emptyDismissed], timeout: 5), .completed)
     let matchingQuery = openSearch(app)
+    captureSubmissionState(app, query: matchingQuery, stage: "reopened-before-matching-input-assert")
+    let shortPrompt =
+      UIDevice.current.userInterfaceIdiom == .phone
+      && app.launchArguments.contains("--ui-testing")
+      && app.launchArguments.contains("--ui-search-results")
+      && app.launchArguments.contains("--ui-search-native-field-probe")
+      && app.launchArguments.contains("--ui-search-query-short-prompt-comparison")
+      && !app.launchArguments.contains("--ui-search-query-fixed-size-comparison")
+    let configuredPrompt = shortPrompt ? "Search" : "Search this account"
+    XCTAssertEqual(
+      matchingQuery.placeholderValue, configuredPrompt,
+      "Reopened Search must expose the exact configured prompt.")
     let freshValue = matchingQuery.value as? String
     XCTAssertTrue(
-      freshValue == "" || freshValue == "Search this account",
+      freshValue == "" || freshValue == configuredPrompt,
       "Reopened Search must have empty input before the matching query is entered.")
     matchingQuery.tap()
     matchingQuery.typeText("Project plan\n")
