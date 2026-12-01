@@ -73,6 +73,25 @@ Their combined native build/tests remain pending. No primary menu or screen is
 connected yet. Restore, permanent deletion and historical-content retrieval are
 not implemented. The existing transfer, credential and removal paths are unchanged.
 
+## App-lock policy foundation
+
+`RaiunCore/AppLockPolicy.swift` is an unconnected Foundation-only session policy.
+It represents validated enabled/delay settings, opaque operation permits and
+single-use authentication attempts. The caller supplies aggregate lifecycle
+input and monotonic elapsed seconds. Enabled background transitions revoke old
+operation permits even when a nonzero background delay permits a later return.
+The configured choices are 0, 1, 5 or 30 minutes, with immediate relock by default.
+Explicit lock and protected-data loss revoke grants; reauthentication or a new
+policy never restores old permits. Temporary inactivity pauses enabled access
+without cancelling its own pending prompt. Disabled policy preserves ordinary
+background callbacks; a new enabled policy rejects disabled-session permits.
+
+Initialization must follow validated settings. Its default-off initializer is
+not a fallback for unavailable or malformed storage. No policy/storage adapter,
+LocalAuthentication, scene aggregation, file/credential/service gate or UI enable
+control is connected yet. Portable test source covers policy boundaries; execution
+is pending. This source does not implement app lock or establish device security.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.

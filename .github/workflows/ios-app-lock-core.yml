@@ -1,0 +1,75 @@
+name: iOS app-lock policy validation
+
+on:
+  push:
+    branches: [work/ios-app-lock-20261201]
+    paths:
+      - 'apps/ios/Sources/**'
+      - 'apps/ios/Tests/**'
+      - 'apps/ios/Package.swift'
+      - 'apps/ios/Package.resolved'
+      - 'apps/ios/Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - 'apps/ios/.swift-format'
+      - '.swift-format'
+      - '.github/workflows/ios-app-lock-core.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-app-lock-core-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core:
+    name: App-lock policy and complete core package
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting without accepting corrections
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          test -d "$DEVELOPER_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/ios-app-lock-core"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/ios-app-lock-core/source.txt"
+          xcodebuild -version > "$GITHUB_WORKSPACE/ios-app-lock-core/toolchain.txt"
+          swift --version >> "$GITHUB_WORKSPACE/ios-app-lock-core/toolchain.txt"
+          set +e
+          swift format lint --strict --recursive Sources Tests > "$GITHUB_WORKSPACE/ios-app-lock-core/lint.log" 2>&1
+          format_status=$?
+          set -e
+          swift format format --in-place --recursive Sources Tests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$GITHUB_WORKSPACE/ios-app-lock-core/format.patch"
+          if [ -s "$GITHUB_WORKSPACE/ios-app-lock-core/format.patch" ]; then
+            exit 1
+          fi
+          exit "$format_status"
+      - name: Run all package tests without a Simulator or signing
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          set +e
+          swift test > "$GITHUB_WORKSPACE/ios-app-lock-core/tests.log" 2>&1
+          test_status=$?
+          set -e
+          printf '%s\n' "$test_status" > "$GITHUB_WORKSPACE/ios-app-lock-core/test-exit-code.txt"
+          git status --porcelain -- . ../../.github/workflows/ios-app-lock-core.yml > "$GITHUB_WORKSPACE/ios-app-lock-core/source-changes.txt"
+          test ! -s "$GITHUB_WORKSPACE/ios-app-lock-core/source-changes.txt"
+          exit "$test_status"
+      - name: Preserve exact source and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-app-lock-core-${{ github.sha }}
+          path: ios-app-lock-core/
+          if-no-files-found: error
+          retention-days: 14
