@@ -58,7 +58,8 @@
         }
       }
       let readmission = Task {
-        await h.access.becameActive(at: ProcessInfo.processInfo.systemUptime + 10)
+        h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+        await h.activate(at: ProcessInfo.processInfo.systemUptime + 10)
       }
       let draining = await XCTWaiter().fulfillment(of: [waiting], timeout: 3)
       XCTAssertEqual(draining, .completed)
@@ -159,7 +160,8 @@
           id: UITestFiles.account.id, server: UITestFiles.server, username: "fixture",
           displayName: "Freshly restored account")
         h.content.accounts = [changed]
-        await h.access.becameActive(at: ProcessInfo.processInfo.systemUptime + 10)
+        h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+        await h.activate(at: ProcessInfo.processInfo.systemUptime + 10)
         XCTAssertTrue(h.store.contentIsReady)
         XCTAssertEqual(h.store.accounts, [changed])
         XCTAssertNil(h.store.selectedAccount)

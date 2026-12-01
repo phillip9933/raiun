@@ -75,7 +75,8 @@ not implemented. The existing transfer, credential and removal paths are unchang
 
 ## App-lock policy foundation
 
-`RaiunCore/AppLockPolicy.swift` is an unconnected Foundation-only session policy.
+`RaiunCore/AppLockPolicy.swift` supplies the Foundation-only session policy used by
+AppLockController.
 It represents validated enabled/delay settings, opaque operation permits and
 single-use authentication attempts. The caller supplies aggregate lifecycle
 input and monotonic elapsed seconds. Enabled background transitions revoke old
@@ -90,8 +91,10 @@ Initialization must follow validated settings. Its default-off initializer is
 not a fallback for unavailable or malformed storage. At Stage 1 source `4ae1d02`,
 the policy had no connected service gate. The prepared Stage 3 integration below
 adds service admission; scene aggregation, enable UI and native privacy remain
-pending. Policy test execution remains unverified. No completed app-lock or device
-security acceptance is established.
+pending. Run `46706876045`, attempt 2, at `4ae1d02` passed all 343 package
+cases, including the seven policy cases. Its first attempt did not execute on a
+runner. These package results do not establish completed app-lock or device
+security acceptance.
 
 ### Settings and authentication adapters
 
@@ -123,8 +126,10 @@ cases, with no skips, allowance exceedance or recovery. Formatting, Debug build
 and positive Debug markers passed. Debug-only root/protection/context drivers are
 registered under IOS-014. Release compilation reached its remaining 409.08-second
 budget and timed out after 409.34 seconds; no compiler failure was identified in
-that report, and Release inspection did not run. Release exclusion remains
-unverified. These results do not compile or validate the new Stage 3 integration.
+that report, and Release inspection did not run. Later run `46730233650` at
+`ca82d479` passed unsigned Release Simulator compilation and all three Debug-driver
+exclusion checks. Its hosted tests also passed as detailed below. The earlier
+overall failed run remains a separate result.
 The existing Simulator protection-attribute assertion can return
 without observing a class; physical complete-protection denial and real device
 authentication remain unverified. Controller/service enforcement must precede
@@ -189,8 +194,9 @@ inside the registered task's terminal lifetime. Normal preview file/viewer clean
 still completes before this callback. Private references clear first; preparing
 clears while busy remains true, then busy clears last. Drains therefore join the
 callback as well as the operation, including pre-entry cancellation/sealing.
-The unchanged failing assertion and two additional callback/lock-before-entry
-regressions await native validation. This is not a passing result for that run.
+Run `46730233650` at `ca82d479` passed the unchanged failing assertion and both
+additional callback/lock-before-entry regressions. This does not change the failed
+result of the earlier run.
 
 Grace can retain authentication but never skip drainage, recovery or fresh local
 preparation. Temporary inactivity preserves the controller's current native prompt;
@@ -199,20 +205,50 @@ permits do not revive old work. Unexpected settings changes/failures remain seal
 Settings mutation is not exposed. A later settings transaction must account for
 replacement-before-error and cannot assume that failed writes preserved old bytes.
 
-Fourteen new controller/store hosted methods and eight library methods passed
-in run `46724398762`. They cover sealed startup, synchronous observers,
-cancelled/retiring work, current native-result identity, grace, default-off
-lifecycle, stale picker epochs and verified removal receipts. All eleven adapter
-methods also passed. The complete hosted suite failed as described above; the
-terminal-cleanup correction and its additional regressions await formatting,
-compilation and native tests, including a new Release check for this candidate.
-Actual physical behavior remains unverified; this source does not establish
-completed app lock or device security.
+Run `46730233650` at `ca82d479` completed all 230 hosted cases: 228 passed and
+2 physical-protection cases skipped explicitly. There were no failed or incomplete
+cases, individual allowance errors or runner recoveries. Coverage includes sealed
+startup, synchronous observers, cancelled/retiring work, current native-result
+identity, grace, default-off lifecycle, stale picker epochs and verified removal
+receipts. All eleven adapter cases and the preview cleanup regressions passed.
+Formatting, Debug compilation and driver inspection passed. Source and dependency
+pins remained unchanged.
+
+The services job still failed: its 30-second Simulator shutdown phase timed out
+with 41.15 seconds elapsed, including termination handling. Deletion of that exact
+owned Simulator then succeeded in 3.19 seconds. No timeout or failure was waived.
+The independent unsigned Release Simulator job passed compilation, bundle checks
+and exclusion of all three Debug-only markers. Neither job tested a native lock
+screen, enabled scene integration or physical authentication. Later lifecycle
+changes require their own native validation.
 Prepared native validation separates complete services-hosted regressions and
 Release inspection into independent mandatory jobs. Both retain the 25-minute
 outer limit, 23-minute script budget, 600-second phase ceiling and 120-second case
-cap. Seven helper regressions passed; they do not compile or execute this new app
-source, establish Release exclusion or prove that either native job fits its budget.
+cap. Seven helper regressions passed. They are separate from the app results above;
+the failed shutdown phase remains an unresolved CI cleanup result.
+
+
+### Scene lifecycle preparation
+
+The current unvalidated lifecycle candidate adds synchronous scene registration,
+state changes and removal. `App/AppLockSceneState.swift` stores only opaque scene
+identities and activation states. AppLockController keeps policy, authentication
+and access authority. Aggregate eligibility changes invalidate queued preparation;
+unrelated scene changes with the same aggregate state preserve it. A preparation
+identity remains current through snapshot publication. A superseding lifecycle
+event revokes provisional admissions before a successor can publish.
+
+Unlock requests require an active registered origin. Temporary origin inactivity
+buffers the current result even when another window remains active. Origin
+backgrounding or removal cancels that request. Late results cannot apply to a
+newer request. Positively validated disabled settings permit local recovery after
+protected data returns without requesting device authentication.
+
+These changes have not been compiled or tested natively. The verified `ca82d479`
+results above are their baseline, not their acceptance. Native scene observers,
+privacy covers, root attachment, enabled Settings controls and authorized settings
+changes remain separate work. No real multiwindow, snapshot, screen-reader or
+physical authentication behavior is established by controller tests.
 
 ## Removal and recovery
 

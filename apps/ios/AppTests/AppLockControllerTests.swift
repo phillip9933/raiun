@@ -32,12 +32,16 @@
     final class AuthenticationContext {
       var reply: DeviceAuthenticationCompletion?
       var invalidations = 0
+      var onInvalidate: (@MainActor () -> Void)?
 
       func driver() -> DeviceAuthenticationTestDriver {
         DeviceAuthenticationTestDriver(
           canEvaluate: { _ in nil },
           evaluate: { _, _, reply in self.reply = reply },
-          invalidate: { self.invalidations += 1 })
+          invalidate: {
+            self.invalidations += 1
+            self.onInvalidate?()
+          })
       }
     }
 
@@ -61,6 +65,7 @@
     let root: URL
     let settings: AppLockPreferencesStore
     let access: AppLockController
+    let scene: AppLockSceneState.ID
     let library: FileLibrary
     let store: AppStore
     let content: Content
@@ -68,7 +73,8 @@
 
     init(
       _ test: XCTestCase, enabled: Bool = false,
-      delay: AppLockPolicy.BackgroundDelay = .immediate, accounts: [SavedAccount] = []
+      delay: AppLockPolicy.BackgroundDelay = .immediate, accounts: [SavedAccount] = [],
+      protectedDataAvailable: Bool = true
     ) throws {
       root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "raiun-lock-controller-\(UUID().uuidString)", isDirectory: true)
@@ -80,7 +86,9 @@
       let authentication = authentication
       access = AppLockController(
         testSettings: settings,
-        authentication: DeviceAuthentication(testDriver: { authentication.next() }))
+        authentication: DeviceAuthentication(testDriver: { authentication.next() }),
+        protectedDataAvailable: protectedDataAvailable)
+      scene = access.registerScene(state: .active, at: ProcessInfo.processInfo.systemUptime)
       let files = root.appendingPathComponent("files", isDirectory: true)
       try FileManager.default.createDirectory(at: files, withIntermediateDirectories: false)
       library = FileLibrary(access: access, storageRoot: files)
@@ -92,6 +100,11 @@
           content.reads += 1
           return content.accounts
         })
+    }
+
+    func activate(at time: TimeInterval) async {
+      access.sceneChanged(scene, to: .active, at: time)
+      await access.waitForReadmission()
     }
 
     func succeed() throws {
@@ -110,7 +123,7 @@
       XCTAssertEqual(h.access.phase, .locked)
       XCTAssertEqual(h.content.reads, 0)
       XCTAssertTrue(h.store.accounts.isEmpty)
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       XCTAssertEqual(h.access.phase, .authenticating)
       XCTAssertEqual(h.content.reads, 0)
       try h.succeed()
@@ -167,7 +180,7 @@
     func testAuthenticationGrantCannotBypassRetiringWorkBeforeContentReady() async throws {
       let h = try AppLockHostedHarness(self, enabled: true, accounts: [UITestFiles.account])
       await h.store.restore()
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       try h.succeed()
       await h.access.waitForReadmission()
       let old = try h.access.captureAdmission()
@@ -187,7 +200,7 @@
           waiting.fulfill()
         }
       }
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       try h.succeed()
       let draining = await XCTWaiter().fulfillment(of: [waiting], timeout: 3)
       XCTAssertEqual(draining, .completed)
@@ -206,14 +219,14 @@
     func testGraceReentryPreparesAgainWithoutRevivingPermitsOrReauthenticating() async throws {
       let h = try AppLockHostedHarness(self, enabled: true, delay: .oneMinute)
       await h.store.restore()
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       try h.succeed()
       await h.access.waitForReadmission()
       let old = try h.access.captureAdmission()
       let time = ProcessInfo.processInfo.systemUptime + 10
-      h.access.enteredBackground(at: time)
+      h.access.sceneChanged(h.scene, to: .background, at: time)
       XCTAssertFalse(h.access.contentIsReady)
-      await h.access.becameActive(at: time + 59)
+      await h.activate(at: time + 59)
       XCTAssertTrue(h.access.contentIsReady)
       XCTAssertEqual(h.authentication.contexts.count, 1)
       XCTAssertEqual(h.content.reads, 2)
@@ -224,14 +237,14 @@
       for background in [false, true] {
         let h = try AppLockHostedHarness(self, enabled: true)
         await h.store.restore()
-        h.access.requestUnlock()
-        h.access.becameInactive()
+        h.access.requestUnlock(from: h.scene)
+        h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
         try h.succeed()
         XCTAssertEqual(h.content.reads, 0)
         XCTAssertFalse(h.access.contentIsReady)
         let time = ProcessInfo.processInfo.systemUptime + 10
-        if background { h.access.enteredBackground(at: time) }
-        await h.access.becameActive(at: time + 1)
+        if background { h.access.sceneChanged(h.scene, to: .background, at: time) }
+        await h.activate(at: time + 1)
         await h.access.waitForReadmission()
         XCTAssertEqual(h.access.contentIsReady, !background)
         XCTAssertEqual(h.content.reads, background ? 0 : 1)
@@ -242,12 +255,12 @@
       let h = try AppLockHostedHarness(self)
       await h.store.restore()
       let admission = try h.access.captureAdmission()
-      h.access.becameInactive()
+      h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
       XCTAssertTrue(h.access.accepts(admission))
       let time = ProcessInfo.processInfo.systemUptime + 10
-      h.access.enteredBackground(at: time)
+      h.access.sceneChanged(h.scene, to: .background, at: time)
       XCTAssertTrue(h.access.accepts(admission))
-      await h.access.becameActive(at: time + 1)
+      await h.activate(at: time + 1)
       XCTAssertTrue(h.access.accepts(admission))
       XCTAssertEqual(h.content.reads, 1)
       XCTAssertTrue(h.authentication.contexts.isEmpty)
@@ -261,16 +274,21 @@
         let observer = h.access.objectWillChange.sink {
           if h.access.phase == .authenticating && !intercepted {
             intercepted = true
-            if lock { h.access.lock() } else { h.access.becameInactive() }
+            if lock {
+              h.access.lock()
+            } else {
+              h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+            }
           }
         }
-        h.access.requestUnlock()
+        h.access.requestUnlock(from: h.scene)
         XCTAssertEqual(h.access.phase, .locked)
         XCTAssertTrue(h.authentication.contexts.isEmpty)
         XCTAssertEqual(h.content.reads, 0)
-        await h.access.becameActive(at: ProcessInfo.processInfo.systemUptime + 10)
+        h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+        await h.activate(at: ProcessInfo.processInfo.systemUptime + 10)
         XCTAssertTrue(h.authentication.contexts.isEmpty)
-        h.access.requestUnlock()
+        h.access.requestUnlock(from: h.scene)
         XCTAssertEqual(h.authentication.contexts.count, 1)
         h.access.lock()
         withExtendedLifetime(observer) {}
@@ -280,14 +298,14 @@
     func testQueuedSuccessCannotChangeThePhaseAfterANewerExplicitLock() async throws {
       let h = try AppLockHostedHarness(self, enabled: true)
       await h.store.restore()
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       try h.succeed()
       h.access.lock()
       await h.access.waitForReadmission()
       XCTAssertEqual(h.access.phase, .locked)
       XCTAssertFalse(h.access.contentIsReady)
       XCTAssertEqual(h.content.reads, 0)
-      h.access.requestUnlock()
+      h.access.requestUnlock(from: h.scene)
       XCTAssertEqual(h.authentication.contexts.count, 2)
     }
   }

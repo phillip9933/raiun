@@ -28,20 +28,33 @@ final class AppLockController: ObservableObject {
   }
 
   private struct Unlock {
+    let id = UUID()
     let epoch: UUID
+    let origin: AppLockSceneState.ID
     let attempt: AppLockPolicy.AuthenticationAttempt
     var result: Result<Void, DeviceAuthenticationError>?
   }
 
+  private struct ContentPreparation: Equatable {
+    let id = UUID()
+    let epoch: UUID
+    let eligibility: UUID
+  }
+
   private(set) var phase = Phase.bootstrapping
+  private(set) var authenticationError: DeviceAuthenticationError?
   private var policy: AppLockPolicy?
   private var preferences: AppLockPreferences?
   private var epoch = UUID()
-  private var active = false
+  private var scenes = AppLockSceneState()
+  private var eligibility = UUID()
+  private var contentPreparation: ContentPreparation?
+  private var active: Bool { scenes.aggregate == .active }
   private var protectedDataAvailable = false
+  private var receivedProtectedDataEvent = false
   private var unlock: Unlock?
   private var retiring: Task<Void, Never>?
-  private var readmission: Task<Void, Never>?
+  private var readmission: (id: UUID, task: Task<Void, Never>)?
   private weak var owner: AppStore?
   private let settings: AppLockPreferencesStore
   private let authentication: DeviceAuthentication
@@ -49,15 +62,15 @@ final class AppLockController: ObservableObject {
     // DEV-LIMIT(IOS-015): Hosted fixture configuration has no Release entry point.
     static let testMarker = "RaiunAppLockControllerHostedFixture-v1"
     private var hostedFixture = false
-    private let testInitialState: (active: Bool, protectedData: Bool)?
+    private let testProtectedDataAvailable: Bool?
 
     init(
       testSettings: AppLockPreferencesStore, authentication: DeviceAuthentication,
-      active: Bool = true, protectedDataAvailable: Bool = true
+      protectedDataAvailable: Bool = true
     ) {
       settings = testSettings
       self.authentication = authentication
-      testInitialState = (active, protectedDataAvailable)
+      testProtectedDataAvailable = protectedDataAvailable
     }
 
     static func hostedReadyDisabled() -> AppLockController {
@@ -73,7 +86,6 @@ final class AppLockController: ObservableObject {
       hostedFixture = true
       preferences = AppLockPreferences()
       policy = AppLockPolicy()
-      active = true
       protectedDataAvailable = true
       policy?.setProtectedDataAvailable(true)
       policy?.becameActive(at: 0)
@@ -93,14 +105,19 @@ final class AppLockController: ObservableObject {
       return try captureAdmission()
     }
 
-    func waitForReadmission() async { await readmission?.value }
+    func waitForReadmission() async {
+      while let pending = readmission {
+        await pending.task.value
+        if readmission?.id == pending.id { return }
+      }
+    }
   #endif
 
   init() {
     settings = AppLockPreferencesStore()
     authentication = DeviceAuthentication()
     #if DEBUG
-      testInitialState = nil
+      testProtectedDataAvailable = nil
     #endif
   }
 
@@ -140,60 +157,108 @@ final class AppLockController: ObservableObject {
       let saved = try settings.read()
       preferences = saved
       policy = AppLockPolicy(enabled: saved.enabled, backgroundDelay: saved.backgroundDelay)
-      active = UIApplication.shared.applicationState == .active
-      protectedDataAvailable = UIApplication.shared.isProtectedDataAvailable
-      #if DEBUG
-        if let testInitialState {
-          active = testInitialState.active
-          protectedDataAvailable = testInitialState.protectedData
-        }
-      #endif
+      if !receivedProtectedDataEvent {
+        protectedDataAvailable = UIApplication.shared.isProtectedDataAvailable
+        #if DEBUG
+          if let testProtectedDataAvailable {
+            protectedDataAvailable = testProtectedDataAvailable
+          }
+        #endif
+      }
       policy?.setProtectedDataAvailable(protectedDataAvailable)
       if active { policy?.becameActive(at: ProcessInfo.processInfo.systemUptime) }
       guard !saved.enabled else {
         setPhase(.locked)
         return
       }
-      await prepareContent()
+      guard !Task.isCancelled else {
+        block()
+        return
+      }
+      guard protectedDataAvailable else {
+        setPhase(.locked)
+        return
+      }
+      await schedulePreparation()?.value
     } catch {
       block()
     }
   }
 
-  /// No lifecycle observer is installed here; per-scene production activation is separate.
-  func becameInactive() {
-    active = false
-    policy?.becameInactive()
-    notification.toggle()
+  /// Synchronous inputs only; attaching native scene observers is a separate integration.
+  func registerScene(
+    state: AppLockSceneState.Activation, at time: TimeInterval
+  ) -> AppLockSceneState.ID {
+    let previous = scenes.aggregate
+    let id = scenes.register(state)
+    applySceneChange(from: previous, at: time)
+    return id
   }
 
-  func becameActive(at time: TimeInterval) async {
-    let target = epoch
-    active = true
-    policy?.becameActive(at: time)
-    if policy?.enabled == true, policy?.canAccess == false, phase == .ready { seal() }
-    if unlock?.result != nil {
-      completeUnlock()
-      await readmission?.value
-      return
+  func sceneChanged(
+    _ id: AppLockSceneState.ID, to state: AppLockSceneState.Activation, at time: TimeInterval
+  ) {
+    let previous = scenes.aggregate
+    guard scenes.update(id, to: state) else { return }
+    applySceneChange(from: previous, at: time)
+  }
+
+  func unregisterScene(_ id: AppLockSceneState.ID, at time: TimeInterval) {
+    let previous = scenes.aggregate
+    guard scenes.remove(id) else { return }
+    applySceneChange(from: previous, at: time)
+  }
+
+  private func applySceneChange(
+    from previous: AppLockSceneState.Activation, at time: TimeInterval
+  ) {
+    let event = scenes.revision
+    let aggregate = scenes.aggregate
+    var target = epoch
+    if aggregate != previous {
+      eligibility = UUID()
+      switch aggregate {
+      case .active: policy?.becameActive(at: time)
+      case .inactive: policy?.becameInactive()
+      case .background: policy?.enteredBackground(at: time)
+      }
+      // Revoke provisional ready permits; ordinary committed inactivity retains policy grace.
+      if contentPreparation != nil || (aggregate == .background && policy?.enabled == true)
+        || (phase == .ready && policy?.enabled == true && policy?.canAccess == false
+          && aggregate == .active)
+      {
+        target = seal()
+      }
     }
-    await readmission?.value
-    guard epoch == target, active else { return }
-    if policy?.canAccess == true, phase == .locked { await prepareContent() }
+    guard epoch == target, scenes.revision == event else { return }
+    if let pending = unlock,
+      scenes.state(of: pending.origin) == nil || scenes.state(of: pending.origin) == .background
+    {
+      cancelUnlock()
+    }
+    guard epoch == target, scenes.revision == event else { return }
+    completeUnlock()
+    guard epoch == target, scenes.revision == event else { return }
+    if active, phase == .locked { schedulePreparation() }
     notification.toggle()
-  }
-
-  func enteredBackground(at time: TimeInterval) {
-    active = false
-    policy?.enteredBackground(at: time)
-    guard policy?.enabled == true else { return }
-    seal()
   }
 
   func protectedDataChanged(_ available: Bool) {
+    receivedProtectedDataEvent = true
+    guard available != protectedDataAvailable else { return }
     protectedDataAvailable = available
+    eligibility = UUID()
     policy?.setProtectedDataAvailable(available)
-    if !available { lock() }
+    guard policy != nil else {
+      notification.toggle()
+      return
+    }
+    if !available {
+      seal()
+    } else {
+      if active, preferences?.enabled == false, phase == .locked { schedulePreparation() }
+      notification.toggle()
+    }
   }
 
   func lock() {
@@ -205,25 +270,39 @@ final class AppLockController: ObservableObject {
     seal()
   }
 
-  func requestUnlock() {
-    guard phase == .locked, let attempt = policy?.beginAuthentication() else { return }
+  func requestUnlock(from origin: AppLockSceneState.ID) {
+    guard scenes.state(of: origin) == .active, phase == .locked,
+      let attempt = policy?.beginAuthentication()
+    else { return }
     let expected = epoch
-    unlock = Unlock(epoch: expected, attempt: attempt)
+    let expectedEligibility = eligibility
+    let pending = Unlock(epoch: expected, origin: origin, attempt: attempt)
+    authenticationError = nil
+    unlock = pending
     setPhase(.authenticating)
-    guard epoch == expected, unlock?.epoch == expected, phase == .authenticating else {
+    guard epoch == expected, unlock?.id == pending.id, phase == .authenticating else {
       return
     }
-    guard active else {
-      unlock = nil
-      policy?.cancelAuthentication()
-      setPhase(.locked)
+    guard eligibility == expectedEligibility, scenes.state(of: origin) == .active else {
+      cancelUnlock()
       return
     }
     authentication.authenticate { [weak self] result in
-      guard let self, self.unlock?.epoch == expected, self.epoch == expected else { return }
+      guard let self, self.unlock?.id == pending.id, self.epoch == expected else { return }
       self.unlock?.result = result
-      if self.active { self.completeUnlock() }
+      self.completeUnlock()
     }
+  }
+
+  private func cancelUnlock() {
+    guard unlock != nil else { return }
+    unlock = nil
+    policy?.cancelAuthentication()
+    authenticationError = nil
+    phase = .locked
+    let target = epoch
+    authentication.cancel()
+    if epoch == target { notification.toggle() }
   }
 
   func retryPreparation() async {
@@ -234,68 +313,101 @@ final class AppLockController: ObservableObject {
       return
     }
     guard policy?.canAccess == true else { return }
-    await prepareContent()
+    await schedulePreparation()?.value
   }
 
   private func completeUnlock() {
     guard let pending = unlock, pending.epoch == epoch, active,
+      scenes.state(of: pending.origin) == .active,
       let result = pending.result
     else { return }
     unlock = nil
     let succeeded: Bool
     if case .success = result { succeeded = true } else { succeeded = false }
     guard policy?.finishAuthentication(pending.attempt, succeeded: succeeded) == true else {
+      if case .failure(let error) = result { authenticationError = error }
       setPhase(.locked)
       return
     }
+    let expectedEligibility = eligibility
     setPhase(.locked)
-    let expected = pending.epoch
-    readmission = Task { @MainActor [weak self] in
-      guard let self, self.epoch == expected, self.active,
-        self.phase == .locked, self.policy?.canAccess == true
-      else { return }
-      await self.prepareContent()
-    }
+    guard epoch == pending.epoch, eligibility == expectedEligibility,
+      scenes.state(of: pending.origin) == .active, phase == .locked
+    else { return }
+    schedulePreparation()
   }
 
-  private func seal() {
+  @discardableResult
+  private func seal(blocked: Bool = false) -> UUID {
     // Close before any synchronous observer, native cancellation callback or owner publication.
-    phase = .locked
-    epoch = UUID()
+    phase = blocked ? .blocked : .locked
+    let target = UUID()
+    epoch = target
+    eligibility = UUID()
+    contentPreparation = nil
     unlock = nil
+    policy?.cancelAuthentication()
+    authenticationError = nil
     authentication.cancel()
     let previous = retiring
     let next = owner?.sealForAppLock()
+    // An owner publication can synchronously seal again. Retain its join as well.
+    let reentrant = retiring
     retiring = Task { @MainActor in
       await previous?.value
+      await reentrant?.value
       await next?.value
     }
-    notification.toggle()
+    if epoch == target { notification.toggle() }
+    return target
   }
 
-  private func prepareContent() async {
-    guard let owner, let preferences, policy?.canAccess == true, protectedDataAvailable else {
-      setPhase(.blocked)
-      return
+  @discardableResult
+  private func schedulePreparation() -> Task<Void, Never>? {
+    guard policy?.canAccess == true, protectedDataAvailable, !Task.isCancelled,
+      phase != .ready, phase != .authenticating
+    else { return nil }
+    if contentPreparation != nil { return readmission?.task }
+    let target = ContentPreparation(epoch: epoch, eligibility: eligibility)
+    contentPreparation = target
+    let task = Task { @MainActor [weak self] in
+      guard let self, self.preparationIsCurrent(target) else { return }
+      await self.prepareContent(target)
     }
-    let target = epoch
+    readmission = (target.id, task)
+    return task
+  }
+
+  private func preparationIsCurrent(_ target: ContentPreparation) -> Bool {
+    contentPreparation == target && epoch == target.epoch && eligibility == target.eligibility
+      && policy?.canAccess == true && protectedDataAvailable && !Task.isCancelled
+  }
+
+  private func prepareContent(_ target: ContentPreparation) async {
+    guard preparationIsCurrent(target), let owner, let preferences else { return }
+    defer {
+      if contentPreparation == target { contentPreparation = nil }
+    }
     setPhase(.draining)
     do {
       await retiring?.value
-      guard epoch == target, policy?.canAccess == true, protectedDataAvailable else {
-        throw AppLockAccessError.unavailable
-      }
+      guard preparationIsCurrent(target) else { return }
       guard try settings.read() == preferences else { throw AppLockAccessError.recoveryRequired }
       setPhase(.preparing)
-      let preparation = Preparation(epoch: target)
+      guard preparationIsCurrent(target) else { return }
+      let preparation = Preparation(epoch: target.epoch)
       try owner.prepareForAppLock(preparation: preparation)
       try requirePreparation(preparation)
+      guard preparationIsCurrent(target) else { return }
       setPhase(.ready)
+      guard preparationIsCurrent(target) else { return }
       let admission = try captureAdmission()
       try owner.publishForAppLock(admission: admission)
+      guard preparationIsCurrent(target) else { return }
+      contentPreparation = nil
       await owner.browseAfterAppLock(admission: admission)
     } catch {
-      if epoch == target { block() }
+      if preparationIsCurrent(target) { block() }
     }
   }
 
@@ -305,8 +417,7 @@ final class AppLockController: ObservableObject {
   }
 
   private func block() {
-    seal()
-    setPhase(.blocked)
-    owner?.reportAppLockPreparationFailure()
+    let target = seal(blocked: true)
+    if epoch == target, phase == .blocked { owner?.reportAppLockPreparationFailure() }
   }
 }
