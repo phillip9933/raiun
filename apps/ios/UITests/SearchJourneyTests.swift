@@ -93,7 +93,8 @@ final class SearchJourneyTests: XCTestCase {
       predicate: NSPredicate(format: "exists == false"), object: query)
     XCTAssertEqual(XCTWaiter.wait(for: [emptyDismissed], timeout: 5), .completed)
     let matchingQuery = openSearch(app)
-    captureSubmissionState(app, query: matchingQuery, stage: "reopened-before-matching-input-assert")
+    captureSubmissionState(
+      app, query: matchingQuery, stage: "reopened-before-matching-input-assert")
     let shortPrompt =
       UIDevice.current.userInterfaceIdiom == .phone
       && app.launchArguments.contains("--ui-testing")
