@@ -24,9 +24,11 @@ enum FileVersionsMultistatus {
     for response in document.children {
       try Task.checkCancellation()
       try response.requireWhitespace()
-      guard response.children.allSatisfy({
-        $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
-      }) else { throw CloudError.invalidResponse }
+      guard
+        response.children.allSatisfy({
+          $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
+        })
+      else { throw CloudError.invalidResponse }
       let href = try response.only("href")
       guard href.children.isEmpty else { throw CloudError.invalidResponse }
       let url = try endpoint.responseURL(href.text)
@@ -65,7 +67,9 @@ enum FileVersionsMultistatus {
     return sorted
   }
 
-  private static func successfulProperties(_ response: SearchXMLNode) throws -> [String: SearchXMLNode] {
+  private static func successfulProperties(_ response: SearchXMLNode) throws -> [String:
+    SearchXMLNode]
+  {
     let statuses = response.direct("status")
     guard statuses.count <= 1 else { throw CloudError.invalidResponse }
     let responseCode = try statuses.first.map(code)
@@ -90,10 +94,12 @@ enum FileVersionsMultistatus {
 
   private static func isCollection(_ node: SearchXMLNode) throws -> Bool {
     try node.requireWhitespace()
-    guard node.children.count <= 1, node.children.allSatisfy({
-      $0.name == "collection" && $0.namespace == "DAV:" && $0.children.isEmpty
-        && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }) else { throw CloudError.invalidResponse }
+    guard node.children.count <= 1,
+      node.children.allSatisfy({
+        $0.name == "collection" && $0.namespace == "DAV:" && $0.children.isEmpty
+          && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      })
+    else { throw CloudError.invalidResponse }
     return !node.children.isEmpty
   }
 
@@ -174,9 +180,11 @@ private final class FileVersionsXML: NSObject, XMLParserDelegate {
       return
     }
     let node = SearchXMLNode(elementName, namespace: namespaceURI ?? "")
-    if let parent = stack.last { parent.children.append(node) }
-    else if root == nil { root = node }
-    else {
+    if let parent = stack.last {
+      parent.children.append(node)
+    } else if root == nil {
+      root = node
+    } else {
       reject(parser)
       return
     }
@@ -191,9 +199,12 @@ private final class FileVersionsXML: NSObject, XMLParserDelegate {
     }
     // Formatting whitespace must not lower the response ceiling for pretty XML.
     if node.namespace == "DAV:",
-      ["multistatus", "response", "propstat", "prop", "resourcetype", "collection"].contains(node.name),
+      ["multistatus", "response", "propstat", "prop", "resourcetype", "collection"].contains(
+        node.name),
       string.allSatisfy({ $0.isWhitespace })
-    { return }
+    {
+      return
+    }
     guard node.text.utf8.count + string.utf8.count <= Self.maximumTextBytes else {
       reject(parser)
       return
@@ -220,7 +231,9 @@ private final class FileVersionsXML: NSObject, XMLParserDelegate {
     stack.removeLast()
   }
 
-  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
+  func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?)
+    -> Data?
+  {
     reject(parser)
     return nil
   }

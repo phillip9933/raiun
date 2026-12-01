@@ -28,11 +28,13 @@ enum FileVersionsFixtures {
   static func sourceRow(_ item: CloudItem) -> String {
     SearchFixtures.row(
       item.url.absoluteString, id: escape(item.id), folder: item.isFolder,
-      extra: "<d:getcontentlength>\(item.size ?? 0)</d:getcontentlength><d:getetag>\(escape(item.etag ?? ""))</d:getetag>",
+      extra:
+        "<d:getcontentlength>\(item.size ?? 0)</d:getcontentlength><d:getetag>\(escape(item.etag ?? ""))</d:getetag>",
       integrity: item.isEncryptedBoundary ? "encrypted" : "")
   }
 
-  static func metadata(current: CloudItem? = nil, discovered: [CloudSpace]? = nil) -> [HTTPResponse] {
+  static func metadata(current: CloudItem? = nil, discovered: [CloudSpace]? = nil) -> [HTTPResponse]
+  {
     let root = CloudItem(
       id: space.rootItemID, name: "storage-id", url: space.davRoot, isFolder: true,
       size: nil, modifiedAt: nil, etag: nil)
@@ -56,7 +58,8 @@ enum FileVersionsFixtures {
   static func response(_ rows: [String]) -> HTTPResponse { SearchFixtures.report(rows) }
   static func parse(_ rows: [String]) throws -> [RemoteFileVersion] {
     try FileVersionsMultistatus.parse(
-      SearchFixtures.document(rows), endpoint: FileVersionsEndpoint(account: account, item: item(), space: space))
+      SearchFixtures.document(rows),
+      endpoint: FileVersionsEndpoint(account: account, item: item(), space: space))
   }
   static func escape(_ text: String) -> String {
     text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
