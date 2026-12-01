@@ -9,7 +9,7 @@
   final class FileActionsPresentationTests: XCTestCase {
     func testFoldersAndEncryptedMetadataRemainGeneralActionsTargets() throws {
       let h = FileVersionsTestHarness()
-      for item in [h.item, h.file(folder: true), h.file(encrypted: true, etag: nil, size: nil)] {
+      for item in [h.item, h.file(folder: true), h.file(etag: nil, size: nil, encrypted: true)] {
         h.store.adoptUITest(account: h.account, space: h.space, items: [item], sampleMode: true)
         var presentation = FileActionsPresentation()
         XCTAssertTrue(presentation.open(item, in: h.store, active: true))
