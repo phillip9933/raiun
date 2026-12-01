@@ -33,7 +33,7 @@ struct SearchView: View {
           // A query is one line; a vertical TextField inserts a newline on Return.
           TextField(
             "Search this account", text: $pattern,
-            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
+            prompt: Text("Search").foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
           .settingsProbeGeometry("Search query raw")

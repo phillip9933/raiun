@@ -92,9 +92,10 @@ final class SearchJourneyTests: XCTestCase {
       predicate: NSPredicate(format: "exists == false"), object: query)
     XCTAssertEqual(XCTWaiter.wait(for: [emptyDismissed], timeout: 5), .completed)
     let matchingQuery = openSearch(app)
+    XCTAssertEqual(matchingQuery.placeholderValue, "Search")
     let freshValue = matchingQuery.value as? String
     XCTAssertTrue(
-      freshValue == "" || freshValue == "Search this account",
+      freshValue == "" || freshValue == "Search",
       "Reopened Search must have empty input before the matching query is entered.")
     matchingQuery.tap()
     matchingQuery.typeText("Project plan\n")
@@ -189,7 +190,9 @@ final class SearchJourneyTests: XCTestCase {
       var distance = min(CGFloat(96), viewport.height / 5)
       if frames.count == elements.count, bounds.height > 0 {
         guard bounds.height <= viewport.height else { break }
-        let cushion = min(CGFloat(16), (viewport.height - bounds.height) / 2)
+        // Center the complete result within the spare viewport height;
+        // the existing drag cap still bounds each gesture.
+        let cushion = (viewport.height - bounds.height) / 2
         if bounds.minY < viewport.minY {
           reverse = true
           distance = min(distance, viewport.minY - bounds.minY + cushion)

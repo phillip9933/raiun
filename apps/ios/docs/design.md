@@ -303,6 +303,31 @@ The tablet, iOS 26.5 phone and SE reach and fail the strict maximum Search
 audit. The query audit cause remains unresolved. Separate centering/input
 experiments are not validation of this primary source.
 
+The query now uses the shorter visible prompt Search, while its TextField title
+remains Search this account. The account name and server still identify its
+scope. In the isolated iOS 18.5 phone comparison at `86daad7`, run `46722066094`,
+the two focused hosted tests and the maximum-text Search journey passed,
+including the unchanged strict all-category audit. The native field's intrinsic
+width changed from 443 to 263.667 points within its unchanged 346-point width.
+Its font, line height, bounds and category samples stayed the same. Earlier
+removal of vertical fixed-size changed neither the measurements nor the named
+clipping finding. This candidate keeps vertical fixed-size, native typography,
+minimums and padding. The comparison supports this small prompt change;
+primary native validation remains pending. It does not establish a framework
+audit cause or acceptance on other runtimes, widths or themes.
+
+The maximum-text journey also has a separate bounded navigation correction.
+At `8c29eda`, the phone made eight 38.7-point drags but left the result action
+below the usable viewport, failing full containment before its audit. The
+helper now uses half the spare viewport height as its centering cushion,
+retaining the 96-point drag cap, eight-drag limit and exact containment checks.
+The earlier long-prompt controls at `8b47875` and `fdefee1` used this correction
+and exposed the full result with one drag, then failed only the query audit.
+The short-prompt comparison also used one drag. This test correction does not
+change product layout or weaken the audit. No diagnostic keyboard-wait,
+observer or launch-flag changes are imported. The combined primary candidate
+still requires native validation.
+
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.

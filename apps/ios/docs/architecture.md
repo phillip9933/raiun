@@ -6,7 +6,14 @@ Current implementation and feature scope are summarized in [feature parity](PARI
 
 [PARITY.md](PARITY.md) is the source for current native results, failed checks and pending candidates. It separates core and hosted tests from native UI, live-server and physical-device acceptance. UI and accessibility findings remain open. Full feature parity, signing and TestFlight remain incomplete. Historical feature-specific results below retain their source identifiers.
 
-**Documentation review gap:** A complete ASD-STE100 Issue 9 review is unavailable; this document makes no conformance claim.
+Combined validation at PR head `8c29eda` / tested PR merge `46669ece`,
+[run 46702761945, attempt 2](https://github.com/phillip9933/raiun/actions/runs/46702761945/attempts/2),
+passed 336 core and 193 hosted tests with two physical-protection skips per
+configuration. All four unsigned Simulator/device Release builds and bundle checks
+passed; the SE unsigned archive check also passed. UI acceptance failed on every
+configuration. These results validate combined protocol/controller source, not new
+screens, signing, live services or physical protection. See PARITY.md for the failed
+UI matrix and four incomplete SE journeys.
 
 ## Components
 
@@ -46,7 +53,7 @@ Counters remain in memory and are removed at completion or
 account removal; they do not change the transfer-history schema or persist
 credentials. Sent bytes do not acknowledge a server write. The existing source,
 response, cancellation and cleanup checks remain the completion boundary.
-At tested PR merge `a32ed02` / iOS head `13261e7`, all four native configurations
+Historically, at tested PR merge `a32ed02` / iOS head `13261e7`, all four native configurations
 compiled this path and passed its three core progress/dispatch cases plus two
 hosted queue/lifetime cases. Real-network delegate callback delivery and live
 upload success remain unverified; these results do not establish physical
@@ -68,10 +75,15 @@ controller invalidation clears metadata and rejects late completion by epoch.
 Version metadata additionally requires a current ordinary file with a strong ETag.
 The history request is not an atomic snapshot tied to that ETag.
 
-These files are imported byte for byte from separately validated components.
-Their combined native build/tests remain pending. No primary menu or screen is
-connected yet. Restore, permanent deletion and historical-content retrieval are
-not implemented. The existing transfer, credential and removal paths are unchanged.
+Combined source `8c29eda`, tested as `46669ece`, passes all 32 new core and 31 new
+hosted cases on iOS 18.5 phone/tablet, iOS 26.5 phone and SE/iOS 27.2. The core
+cases comprise 16 deleted-file and 16 version-history tests; the hosted cases
+comprise 15 deleted-file and 16 version-history admission/controller tests.
+Earlier isolated checks remain historical results for their exact sources.
+No primary menu or screen is connected. Restore, permanent deletion and
+historical-content retrieval are not implemented. The existing transfer,
+credential and removal paths are unchanged. Synthetic tests do not establish
+live protocol compatibility or physical-device acceptance.
 
 ## Removal and recovery
 
@@ -79,7 +91,7 @@ Account removal first blocks new work, cancels and awaits account tasks, then st
 
 ## Acceptance stages
 
-1. Validate the exact current candidate after the simulator selection, UI contrast/layout and test-navigation corrections. Resolve the recorded UI and accessibility failures. The current SE unsigned archive passed inspection; signed phone preparation and physical provider acceptance remain separate gates.
+1. Resolve the recorded UI and accessibility failures in the exact current candidate. Combined core/controller passes do not complete UI acceptance. The current SE unsigned archive passed inspection; signed phone preparation and physical provider acceptance remain separate gates.
 2. Test WebFinger/AppAuth callback, issuer separation, refresh, cancellation and Keychain recovery against a controlled identity provider and OpenCloud server. Exercise browse, search, favorites, preview/recents, public links, upload, download, copy/move and account removal with dedicated synthetic data.
 3. Complete physical iPhone/iPad checks for protected-data locking, picker access, transfer cancellation/relaunch, QuickLook dismissal/cleanup, accessibility and real server behavior. Record device, OS, build identity and result. No physical or live acceptance is implied by simulator/hosted tests.
 4. Evaluate background transfers, Files integration, backup and vaults as separate product stages with explicit lifecycle and threat boundaries. Current transfers are foreground-only; do not promise a persistent iOS worker or automatic resume.
