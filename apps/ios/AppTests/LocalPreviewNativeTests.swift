@@ -63,13 +63,30 @@
 
   @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
+    private func observedPresenter() -> (LocalPreviewPresenter, LocalPreviewPresenter.NativeProbe) {
+      let probe = LocalPreviewPresenter.NativeProbe()
+      addTeardownBlock { [self, probe] in
+        await MainActor.run {
+          guard let data = probe.finish() else {
+            XCTFail("The bounded synthetic native preview observation could not be encoded.")
+            return
+          }
+          let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+          attachment.name = "native-preview-observations-synthetic"
+          attachment.lifetime = .keepAlways
+          self.add(attachment)
+        }
+      }
+      return (LocalPreviewPresenter(nativeProbe: probe), probe)
+    }
+
     func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws
     {
       let h = try LocalPreviewHarness(test: self)
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
-      let presenter = LocalPreviewPresenter()  // Actual production transition gate.
+      let (presenter, probe) = observedPresenter()  // Actual production transition gate.
       let mounted = expectation(description: "Native host mounted for immediate dismissal")
       let host = PendingPreviewWindowController(appeared: mounted)
       let window = UIWindow(windowScene: scene)
@@ -86,6 +103,7 @@
         }
       }
       let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      probe.stage(.mounted, window: window, host: host, waitCompleted: mountResult == .completed)
       XCTAssertEqual(mountResult, .completed)
       presenter.attach(host)
       let finished = expectation(description: "Pending presentation actually dismissed")
@@ -115,6 +133,9 @@
       controller = try XCTUnwrap(host.requestedPreview)
       XCTAssertNotNil(controller?.dataSource)
       let dismissalResult = await XCTWaiter().fulfillment(of: [finished], timeout: 10)
+      probe.stage(
+        .dismissalWaitEnded, window: window, host: host,
+        waitCompleted: dismissalResult == .completed)
       XCTAssertEqual(dismissalResult, .completed)
       guard dismissalResult == .completed else { return }
       await lifetime.waitUntilFinished()
@@ -134,7 +155,7 @@
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
-      let presenter = LocalPreviewPresenter()  // Actual UIKit, no lifecycle driver.
+      let (presenter, probe) = observedPresenter()  // Actual UIKit, no lifecycle driver.
       let mounted = expectation(description: "SwiftUI anchor mounted for lifetime test")
       let host = PreviewWindowController(presenter: presenter, appeared: mounted)
       let window = UIWindow(windowScene: scene)
@@ -147,6 +168,7 @@
         previousKey?.makeKey()
       }
       let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      probe.stage(.mounted, window: window, host: host, waitCompleted: mountResult == .completed)
       XCTAssertEqual(mountResult, .completed)
       let appeared = expectation(description: "Actual Quick Look presentation completed")
       let finished = expectation(description: "Actual Quick Look dismissal completed")
@@ -175,12 +197,18 @@
           finished.fulfill()
         })
       let appearanceResult = await XCTWaiter().fulfillment(of: [appeared], timeout: 10)
+      probe.stage(
+        .appearanceWaitEnded, window: window, host: host,
+        waitCompleted: appearanceResult == .completed)
       XCTAssertEqual(appearanceResult, .completed)
       controller = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
       XCTAssertFalse(lifetime.isFinished)
       XCTAssertTrue(FileManager.default.fileExists(atPath: h.url.path))
       presenter.dismiss(lifetime)
       let dismissalResult = await XCTWaiter().fulfillment(of: [finished], timeout: 10)
+      probe.stage(
+        .dismissalWaitEnded, window: window, host: host,
+        waitCompleted: dismissalResult == .completed)
       XCTAssertEqual(dismissalResult, .completed)
       guard dismissalResult == .completed else { return }
       await lifetime.waitUntilFinished()
@@ -203,7 +231,7 @@
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
-      let presenter = LocalPreviewPresenter()  // Actual UIKit and QL.canPreview; no test driver.
+      let (presenter, probe) = observedPresenter()  // Real UIKit and QL.canPreview; no driver.
       let mounted = expectation(description: "SwiftUI anchor mounted")
       let host = PreviewWindowController(presenter: presenter, appeared: mounted)
       let window = UIWindow(windowScene: scene)
@@ -216,6 +244,7 @@
         previousKey?.makeKey()
       }
       let mountResult = await XCTWaiter().fulfillment(of: [mounted], timeout: 5)
+      probe.stage(.mounted, window: window, host: host, waitCompleted: mountResult == .completed)
       XCTAssertEqual(mountResult, .completed)
       let presented = expectation(description: "Quick Look presented after viewDidAppear")
       var receiptCount = 0
@@ -232,6 +261,9 @@
           presented.fulfill()
         })
       let presentationResult = await XCTWaiter().fulfillment(of: [presented], timeout: 10)
+      probe.stage(
+        .appearanceWaitEnded, window: window, host: host,
+        waitCompleted: presentationResult == .completed)
       XCTAssertEqual(presentationResult, .completed)
       XCTAssertEqual(receiptCount, 1)
       let quickLook = try XCTUnwrap(host.presentedViewController as? QLPreviewController)
@@ -246,6 +278,9 @@
         dismissed.fulfill()
       }
       let dismissalResult = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
+      probe.stage(
+        .dismissalWaitEnded, window: window, host: host,
+        waitCompleted: dismissalResult == .completed)
       XCTAssertEqual(dismissalResult, .completed)
       XCTAssertNil(quickLook.presentingViewController)
     }

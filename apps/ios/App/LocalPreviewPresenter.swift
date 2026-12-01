@@ -82,8 +82,18 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
   #if DEBUG
     // DEV-LIMIT(IOS-011): No lifecycle override initializer or storage in Release.
     private let testDriver: LocalPreviewTestDriver?
+    private let nativeProbe: NativeProbe?
+
+    /// Passive synthetic-hosted evidence. This never selects the replacing lifecycle driver.
+    init(nativeProbe: NativeProbe) {
+      testDriver = nil
+      self.nativeProbe = nativeProbe
+      super.init()
+    }
+
     init(testDriver: LocalPreviewTestDriver) {
       self.testDriver = testDriver
+      nativeProbe = nil
       super.init()
     }
   #endif
@@ -91,18 +101,28 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
   override init() {
     #if DEBUG
       testDriver = nil
+      nativeProbe = nil
     #endif
     super.init()
   }
 
   func attach(_ host: UIViewController) {
+    #if DEBUG
+      observe(.attach)
+    #endif
     if self.host !== host {
       invalidate()
       self.host = host
+      #if DEBUG
+        observe(.hostAttached)
+      #endif
     }
   }
 
   func detach(_ host: UIViewController) {
+    #if DEBUG
+      observe(.detach)
+    #endif
     guard self.host === host else { return }
     invalidate()
     self.host = nil
@@ -134,6 +154,9 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
     let completion: @MainActor @Sendable () -> Void = {
       [weak self, weak controller = session.controller] in
       guard let self, let controller else { return }
+      #if DEBUG
+        self.observe(.completionEntered, controller: controller)
+      #endif
       self.completed(request.id, controller: controller)
     }
     #if DEBUG
@@ -141,6 +164,9 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
         testDriver.present(session.controller, completion)
         return session.lifetime
       }
+    #endif
+    #if DEBUG
+      observe(.presentRequested, session: session)
     #endif
     host?.present(session.controller, animated: true, completion: completion)
     session.controller.presentationController?.delegate = self
@@ -164,9 +190,15 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
       return
     }
     do { try validate(ticket) } catch {
+      #if DEBUG
+        observe(.validationRejected, session: session)
+      #endif
       invalidate()
       return
     }
+    #if DEBUG
+      observe(.validationAccepted, session: session)
+    #endif
     guard !session.notified else { return }
     session.notified = true
     session.onPresented(
@@ -176,6 +208,9 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
 
   /// Revoke future completion callbacks before asking UIKit to dismiss.
   func invalidate(dismiss shouldDismiss: Bool = true) {
+    #if DEBUG
+      observe(.invalidate)
+    #endif
     if let session = active {
       active = nil
       retiring[session.request.id] = session
@@ -187,6 +222,9 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
 
   /// Cancels only this exact presentation; a replaced preview remains independent.
   func dismiss(_ lifetime: LocalPreviewLifetime) {
+    #if DEBUG
+      observe(.dismissRequested)
+    #endif
     if let session = active, session.lifetime === lifetime {
       active = nil
       retiring[session.request.id] = session
@@ -240,7 +278,169 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
     session.controller.delegate = nil
     session.controller.presentationController?.delegate = nil
     session.lifetime.finish()
+    #if DEBUG
+      observe(.finished, session: session)
+    #endif
   }
+
+  #if DEBUG
+    private func observe(
+      _ reason: NativeProbe.Reason, session supplied: Session? = nil,
+      controller suppliedController: QLPreviewController? = nil
+    ) {
+      nativeProbe?.record(reason) {
+        let session: Session?
+        if let suppliedController {
+          session = supplied ?? self.session(for: suppliedController)
+        } else {
+          session = supplied ?? active
+        }
+        return NativeProbe.Facts(
+          host: host, controller: suppliedController ?? session?.controller,
+          knownSession: session != nil, active: session != nil && active === session,
+          retiring: session.map { retiring[$0.request.id] === $0 } ?? false,
+          pending: session?.presentationPending ?? false,
+          dismissing: session?.dismissalInFlight ?? false,
+          finished: session?.lifetime.isFinished ?? false)
+      }
+    }
+
+    // DEV-LIMIT(IOS-011): Fixed numeric/boolean evidence on the real UIKit path only.
+    @MainActor
+    final class NativeProbe {
+      static let marker = "RaiunPreviewNativeObservation-v1"
+      static let maximumEvents = 64
+      static let maximumBytes = 32 * 1_024
+
+      enum Reason: String, Codable {
+        case attach, hostAttached, detach, presentRequested, completionEntered
+        case validationAccepted, validationRejected, invalidate, dismissRequested, finished
+        case mounted, appearanceWaitEnded, dismissalWaitEnded
+      }
+
+      struct Facts: Encodable {
+        let app: Int
+        let scene: Int
+        let key: Bool
+        let hidden: Bool
+        let hostWindow: Bool
+        let controllerWindow: Bool
+        let presenting: Bool
+        let beingPresented: Bool
+        let beingDismissed: Bool
+        let dataSource: Bool
+        let protectedData: Bool
+        let knownSession: Bool
+        let active: Bool
+        let retiring: Bool
+        let pending: Bool
+        let dismissing: Bool
+        let finished: Bool
+        let waitKnown: Bool
+        let waitCompleted: Bool
+
+        @MainActor
+        init(
+          host: UIViewController?, controller: QLPreviewController?,
+          window supplied: UIWindow? = nil, knownSession: Bool = false,
+          active: Bool = false, retiring: Bool = false,
+          pending: Bool = false, dismissing: Bool = false, finished: Bool = false,
+          waitCompleted: Bool? = nil
+        ) {
+          let window = supplied ?? host?.viewIfLoaded?.window ?? controller?.viewIfLoaded?.window
+          app = UIApplication.shared.applicationState.rawValue
+          scene = window?.windowScene?.activationState.rawValue ?? -2
+          key = window?.isKeyWindow ?? false
+          hidden = window?.isHidden ?? true
+          hostWindow = host?.viewIfLoaded?.window != nil
+          controllerWindow = controller?.viewIfLoaded?.window != nil
+          presenting = controller?.presentingViewController != nil
+          beingPresented = controller?.isBeingPresented ?? false
+          beingDismissed = controller?.isBeingDismissed ?? false
+          dataSource = controller?.dataSource != nil
+          protectedData = UIApplication.shared.isProtectedDataAvailable
+          self.knownSession = knownSession
+          self.active = active
+          self.retiring = retiring
+          self.pending = pending
+          self.dismissing = dismissing
+          self.finished = finished
+          waitKnown = waitCompleted != nil
+          self.waitCompleted = waitCompleted ?? false
+        }
+      }
+
+      private struct Event: Encodable {
+        let sequence: Int
+        let uptime: TimeInterval
+        let reason: Reason
+        let facts: Facts
+      }
+      private struct Trace: Encodable {
+        let schema: Int
+        let marker: String
+        let maximumEvents: Int
+        let maximumBytes: Int
+        let laterEventsMayBeMissing: Bool
+        let finalized: Bool
+        let atEventLimit: Bool
+        let atByteLimit: Bool
+        let encodingFailed: Bool
+        let events: [Event]
+      }
+      private var events: [Event] = []
+      private var finalized = false
+      private var atEventLimit = false
+      private var atByteLimit = false
+      private var encodingFailed = false
+
+      func record(_ reason: Reason, facts: @MainActor () -> Facts) {
+        // Do not deduplicate: repeated callbacks and their order are diagnostic evidence.
+        guard !finalized, !atEventLimit, !atByteLimit, !encodingFailed else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        guard uptime.isFinite else {
+          encodingFailed = true
+          return
+        }
+        events.append(Event(sequence: events.count, uptime: uptime, reason: reason, facts: facts()))
+        guard let data = encoded() else {
+          encodingFailed = true
+          return
+        }
+        if data.count > Self.maximumBytes {
+          events.removeLast()
+          atByteLimit = true
+        }
+        atEventLimit = events.count == Self.maximumEvents
+      }
+
+      func stage(
+        _ reason: Reason, window: UIWindow, host: UIViewController,
+        waitCompleted: Bool
+      ) {
+        record(reason) {
+          Facts(
+            host: host, controller: host.presentedViewController as? QLPreviewController,
+            window: window, waitCompleted: waitCompleted)
+        }
+      }
+
+      func finish() -> Data? {
+        finalized = true
+        guard let data = encoded(), data.count <= Self.maximumBytes else { return nil }
+        return data
+      }
+
+      private func encoded() -> Data? {
+        try? JSONEncoder().encode(
+          Trace(
+            schema: 1, marker: Self.marker, maximumEvents: Self.maximumEvents,
+            maximumBytes: Self.maximumBytes, laterEventsMayBeMissing: true,
+            finalized: finalized, atEventLimit: atEventLimit, atByteLimit: atByteLimit,
+            encodingFailed: encodingFailed, events: events))
+      }
+    }
+  #endif
 
   private var protectedDataAvailable: Bool {
     #if DEBUG
