@@ -63,7 +63,7 @@ as existing create forms do. Full file/account/server/Space scope, native fonts,
 scrolling and persistent Close remain. This is one density change, not a proven
 accessibility fix. New native appearance and audit results are pending.
 
-The explicit `screen-followup` mode selects the two unchanged strict audits,
+The explicit `screen-followup` mode selects the two strict audits,
 scene-inactivity and unavailable-history journeys. The other five UI passes and
 16 hosted passes remain prior-source evidence. Full nine-UI-plus-hosted and
 hosted-only modes remain available. The follow-up keeps all assertions, required
@@ -73,6 +73,40 @@ smaller selection does not guarantee success within the remaining budget.
 Coverage is light/default phone only with short `Project plan.pdf` fixture text.
 Long literal filenames, dark, AX5, iPad, Release and physical/live acceptance
 remain unverified.
+
+### Visible item Actions
+
+Files now has a visible ellipsis Actions menu beside each list item's opening
+button and in a separate footer below each grid tile's opening button. Its full
+accessible label is **Actions for <filename>**, with a minimum 44-point touch
+area. The controls are siblings; opening Actions must not also open a file.
+The existing primary tap and long-press context menu remain. Both menus reuse
+the same action builder and admission checks. FileRow text, font scaling,
+filtering and Space/loading/empty branches retain their existing behavior.
+
+This provides a discoverable route to item commands, as Android's visible item
+Actions control does. It also follows Apple's [context-menu guidance](https://developer.apple.com/design/human-interface-guidelines/context-menus)
+to provide main-interface access to those commands. The native Menu uses its
+normal tap action to present commands; it has no custom primary action.
+The reduced list text width and taller grid tiles need native default/AX5,
+long-name, phone/iPad, light/dark, VoiceOver and keyboard/focus validation.
+
+Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
+and unavailable-history passed; both strict cases failed at context-menu entry
+before either audit. There were no test-allowance errors or runner recoveries.
+Retained captures show a readable inline title. This does not clear the old
+audit failures or establish the context recognizer's cause.
+
+The two screen-audit methods now explicitly open the visible production Actions
+menu, with no fallback after a failed long press. Their content assertions and
+strict `.all` audits remain. Functional/lifetime cases retain the context route.
+The isolated `actions-menu` mode selects these two audits plus the existing list
+refresh/close and grid context-menu journeys. All four results and per-case
+PNG/AX evidence are required. Previous follow-up, all-screen-plus-hosted and
+hosted-only modes remain available. Limits remain 120 seconds per test,
+600 seconds per phase, 23 minutes per script and 25 minutes per job. This is a
+product discoverability change with pending layout/audit validation, not a
+verified fix for failed native presses or menu animation waits.
 
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
@@ -256,7 +290,8 @@ roughly 100 points at large accessibility sizes. That reduced the width for
 file names and split even Documents across lines on the phone. File-row icons
 now use a fixed 26-point symbol in a 34-point column. They remain decorative
 and hidden from assistive technology; title and metadata text retain their
-full Dynamic Type range. The entire row remains the touch target.
+full Dynamic Type range. The primary file area remains a touch target; the
+separate visible Actions control has its own target.
 
 A separate maximum-system-text journey scrolls through the actual Files list
 and checks that every title and caption becomes fully visible. It also checks

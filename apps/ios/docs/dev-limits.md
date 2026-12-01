@@ -12,7 +12,17 @@ See [PARITY.md](PARITY.md) for current native results and pending candidates. Hi
 - **Data boundary:** One process-local actor serves only fixed Graph GET and source/version metadata PROPFIND routes, with a fixed synthetic bearer value, no sockets or credential lookup. It refuses unexpected requests and caps the process at 64 requests; each response respects the requested byte bound. No parsed listing is injected and no historical-content or mutation route exists.
 - **Behavior:** Populated includes two byte-distinct Unicode revision IDs, known zero size and unknown size/date; the next metadata request returns empty. Loading suspends cancellable synthetic work for at most one hour and has no background scheduler. The test must cancel or dismiss it within the ordinary 120-second case allowance. The native List exposes all admitted records without another display cap.
 - **Release:** Fixture implementation is absent. Bundle inspection requires `--ui-file-versions` and `RaiunFileVersionsUITestTransport-v1` present in Debug and absent in Release.
-- **Verification:** Nine native source cases added (seven functional/lifetime, two strict `.all` audits); compilation, hosted/UI execution, Swift formatting and Release inspection remain pending. No signing, CI run or publication occurred during preparation. The isolated core's 320 passing cases do not validate this fixture or screen. Retire the fixture with its markers after equivalent real-server/device coverage is established; never replace failing audits with fixture assumptions.
+- **Verification:** Run `46696226944` at `98dc2ea` passed strict formatting, Debug compilation and 16 hosted cases; UI results were five passes, two failures, one incomplete and one unstarted. The populated `.all` audit reported two nil-element Dynamic Type issues and title clipping. Run `46706642061` at `cc27622` passed formatting/build and completed four UI follow-ups: two passed, while both strict cases failed at context-menu entry before audit. It reported no test-allowance errors or runner recoveries. Original failed evidence remains retained. Release, full screen matrix, physical/live and current layout acceptance remain pending. The isolated core's 320 passing cases do not validate this fixture or screen. Retire the fixture with its markers after equivalent real-server/device coverage is established; never replace failing audits with fixture assumptions.
+
+The visible item Actions control is product behavior, not a fixture-only route.
+Both strict screen cases explicitly use it; the seven functional/lifetime cases
+keep their original context-menu entry. No failed-entry fallback is allowed.
+The isolated `actions-menu` selection requires both strict cases and the existing
+list refresh/close and grid context cases, all four terminal passes and PNG/AX
+evidence. `screen-followup`, complete `screen` and `hosted` selections remain.
+The current Actions layout and audit results are unverified; prior context
+failures remain failures. No fixture gate, request cap, test allowance, audit
+category or live-account boundary changes.
 
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 

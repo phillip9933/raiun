@@ -227,19 +227,23 @@ struct BrowserView: View {
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
           ForEach(visibleItems) { item in
-            Button {
-              activate(item)
-            } label: {
-              VStack(spacing: 10) {
-                Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-                  .font(.system(size: 40)).foregroundStyle(
-                    item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
-                Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
-              }.frame(maxWidth: .infinity, minHeight: 140)
-                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            VStack(spacing: 0) {
+              Button {
+                activate(item)
+              } label: {
+                VStack(spacing: 10) {
+                  Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+                    .font(.system(size: 40)).foregroundStyle(
+                      item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+                  Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
+                }.frame(maxWidth: .infinity, minHeight: 140)
+                  .background(.background, in: RoundedRectangle(cornerRadius: 14))
+              }
+              .buttonStyle(.plain)
+              .accessibilityIdentifier("files.item.\(item.id)")
+              .contextMenu { itemActions(item) }
+              itemActionsMenu(item)
             }
-            .accessibilityIdentifier("files.item.\(item.id)")
-            .contextMenu { itemActions(item) }
           }
         }.padding()
       }.background(Color(.systemGroupedBackground))
@@ -257,17 +261,37 @@ struct BrowserView: View {
           .listRowSeparator(.hidden)
         }
         ForEach(visibleItems) { item in
-          Button {
-            activate(item)
-          } label: {
-            FileRow(item: item)
+          HStack(spacing: 8) {
+            Button {
+              activate(item)
+            } label: {
+              FileRow(item: item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("files.item.\(item.id)")
+            .contextMenu { itemActions(item) }
+            itemActionsMenu(item)
           }
-          .accessibilityIdentifier("files.item.\(item.id)")
-          .contextMenu { itemActions(item) }
         }
       }.listStyle(.plain)
         .accessibilityIdentifier("files.list")
     }
+  }
+
+  private func itemActionsMenu(_ item: CloudItem) -> some View {
+    Menu {
+      itemActions(item)
+    } label: {
+      Label("Actions", systemImage: "ellipsis.circle")
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel(Text("Actions for \(item.name)"))
+    .accessibilityIdentifier("files.actions.\(item.id)")
   }
 
   @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {

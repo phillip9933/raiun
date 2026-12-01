@@ -118,7 +118,7 @@ final class FileVersionsJourneyTests: XCTestCase {
   func testPopulatedStrictAccessibility() throws {
     let app = try launch("populated")
     defer { app.terminate() }
-    _ = try open(app)
+    _ = try openUsingActions(app)
     try checkPopulated(app)
     capture(app, stage: "populated-audit")
     audit(app, stage: "populated")
@@ -128,7 +128,7 @@ final class FileVersionsJourneyTests: XCTestCase {
   func testEmptyStrictAccessibility() throws {
     let app = try launch("empty")
     defer { app.terminate() }
-    _ = try open(app)
+    _ = try openUsingActions(app)
     let empty = app.staticTexts["file-versions.empty"]
     try reveal(empty, in: app.collectionViews["file-versions.list"], app: app)
     XCTAssertTrue(empty.exists)
@@ -162,6 +162,31 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     XCTAssertTrue(action.isEnabled)
     XCTAssertTrue(action.isHittable)
+    action.tap()
+    XCTAssertTrue(app.navigationBars["Version history"].waitForExistence(timeout: 5))
+    capture(app, stage: "opened-before-close-guard")
+    XCTAssertTrue(app.buttons["file-versions.close"].isHittable)
+    return original
+  }
+
+  @MainActor
+  private func openUsingActions(_ app: XCUIApplication) throws -> String {
+    let item = app.buttons["files.item.project-plan"]
+    try revealFile(item, app: app, grid: false)
+    let original = item.label
+    let menu = app.buttons["files.actions.project-plan"]
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    XCTAssertEqual(menu.label, "Actions for Project plan.pdf")
+    XCTAssertTrue(menu.isHittable)
+    XCTAssertGreaterThanOrEqual(menu.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(menu.frame.height, 44)
+    menu.tap()
+    let action = app.buttons["files.version-history"]
+    XCTAssertTrue(action.waitForExistence(timeout: 5))
+    XCTAssertTrue(action.isEnabled)
+    XCTAssertTrue(action.isHittable)
+    XCTAssertFalse(app.staticTexts["preview.error"].exists)
+    capture(app, stage: "visible-actions-menu")
     action.tap()
     XCTAssertTrue(app.navigationBars["Version history"].waitForExistence(timeout: 5))
     capture(app, stage: "opened-before-close-guard")

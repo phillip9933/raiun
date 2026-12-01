@@ -68,6 +68,25 @@ class FileVersionsValidationTests(unittest.TestCase):
         return ("Test Case '-[" + name + "]' started.\n"
                 + "Test Case '-[" + name + "]' " + result + " (0.100 seconds).\n")
 
+    def test_actions_menu_requires_both_strict_screens_and_both_existing_context_cases(self):
+        methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility",
+                   "testListRefreshAndClosePreserveFiles", "testGridContextMenuOpensSameReadOnlyHistory"]
+        for suite in validation.SUITES:
+            (self.root / "AppTests" / (suite + ".swift")).unlink()
+        self.source("UITests", validation.SCREEN_SUITE, methods + ["testUnselectedBoundary"])
+        selected = validation.selected_cases(self.root, "actions-menu")
+        self.assertEqual(list(selected), ["screen-tests"])
+        cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods]
+        self.assertEqual(selected["screen-tests"]["expected"], cases)
+        complete = "".join(self.event(case) for case in cases)
+        self.assertTrue(validation.summarize_records(complete, cases)["accepted"])
+        for omitted in range(len(methods)):
+            partial = "".join(self.event(case) for index, case in enumerate(cases) if index != omitted)
+            self.assertFalse(validation.summarize_records(partial, cases)["accepted"])
+            self.source("UITests", validation.SCREEN_SUITE, [method for index, method in enumerate(methods) if index != omitted])
+            with self.assertRaises(ValueError):
+                validation.selected_cases(self.root, "actions-menu")
+
     def test_missing_skipped_failed_duplicate_or_unexpected_cases_cannot_pass(self):
         cases = ["RaiunUITests.FileVersionsJourneyTests testFirst",
                  "RaiunUITests.FileVersionsJourneyTests testSecond"]

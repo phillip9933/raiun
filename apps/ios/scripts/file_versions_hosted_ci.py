@@ -25,6 +25,12 @@ FOLLOWUP_METHODS = (
     "testSceneInactivityClearsAndDismissesHistory",
     "testUnavailableHistoryIsNotEmptySuccess",
 )
+ACTIONS_MENU_METHODS = (
+    "testEmptyStrictAccessibility",
+    "testPopulatedStrictAccessibility",
+    "testListRefreshAndClosePreserveFiles",
+    "testGridContextMenuOpensSameReadOnlyHistory",
+)
 
 
 def phase_budget(name, remaining, maximum=600):
@@ -36,10 +42,11 @@ def phase_budget(name, remaining, maximum=600):
 
 
 def selected_cases(app_root, mode):
-    if mode not in {"hosted", "screen", "screen-followup"}:
-        raise ValueError("Mode must be hosted, screen or screen-followup.")
+    if mode not in {"hosted", "screen", "screen-followup", "actions-menu"}:
+        raise ValueError("Mode must be hosted, screen, screen-followup or actions-menu.")
     phases = {}
-    suites = [("AppTests", "RaiunAppTests", name) for name in SUITES] if mode != "screen-followup" else []
+    focused_methods = {"screen-followup": FOLLOWUP_METHODS, "actions-menu": ACTIONS_MENU_METHODS}.get(mode)
+    suites = [("AppTests", "RaiunAppTests", name) for name in SUITES] if focused_methods is None else []
     if mode != "hosted":
         suites.append(("UITests", "RaiunUITests", SCREEN_SUITE))
     for directory, module, suite in suites:
@@ -47,10 +54,10 @@ def selected_cases(app_root, mode):
         methods = re.findall(r"^\s+func (test\w+)\(", text, re.M)
         if not methods or len(methods) != len(set(methods)):
             raise ValueError("Missing or duplicate methods: " + suite)
-        if mode == "screen-followup":
-            if not set(FOLLOWUP_METHODS).issubset(methods):
+        if focused_methods is not None:
+            if not set(focused_methods).issubset(methods):
                 raise ValueError("Missing required follow-up methods: " + suite)
-            methods = FOLLOWUP_METHODS
+            methods = focused_methods
         name = "screen-tests" if directory == "UITests" else "hosted-tests"
         entry = phases.setdefault(name, {"selectors": [], "expected": []})
         entry["selectors"].extend(module + "/" + suite + "/" + method for method in methods)
@@ -104,7 +111,7 @@ def screen_evidence(directory, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("hosted", "screen", "screen-followup"), default="hosted")
+    parser.add_argument("--mode", choices=("hosted", "screen", "screen-followup", "actions-menu"), default="hosted")
     mode = parser.parse_args().mode
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-version-history-core-20261201"):
@@ -114,9 +121,11 @@ def main():
     deadline = time.monotonic() + 23 * 60
     scope = {"hosted": "version-history hosted suites only",
              "screen": "version-history hosted suites and native screen journeys",
-             "screen-followup": "four version-history native screen follow-up journeys only"}
+             "screen-followup": "four version-history native screen follow-up journeys only",
+             "actions-menu": "two visible-Actions strict screen audits and two existing list/grid context journeys only"}
     metadata = {"schema": 2, "mode": mode, "scope": scope[mode],
-                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other five version-history UI cases"] if mode == "screen-followup" else []),
+                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other five version-history UI cases"] if mode in {"screen-followup", "actions-menu"} else []),
+                "screen_entry_policy": "strict audits use visible Actions; functional and lifetime journeys use existing context menus",
                 "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1380,
                 "work_reserve_seconds": 90, "export_cleanup_reserve_seconds": 60,
@@ -219,7 +228,7 @@ def main():
         save()
 
     results = {}
-    if mode != "screen-followup":
+    if mode not in {"screen-followup", "actions-menu"}:
         results["hosted-tests"] = artifacts / "FileVersionsHosted.xcresult"
     if mode != "hosted":
         results["screen-tests"] = artifacts / "FileVersionsScreen.xcresult"
