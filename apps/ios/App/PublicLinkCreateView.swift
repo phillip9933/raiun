@@ -156,7 +156,8 @@ struct PublicLinkCreateView: View {
               } else {
                 caption(
                   capabilities.publicLinkExpirationEnforced
-                    ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
+                    ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC."
+                )
               }
             }
             .disabled(busy)
