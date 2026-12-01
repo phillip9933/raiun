@@ -27,7 +27,11 @@ struct FileActionButton: View {
     if textOnly {
       Button(title, role: role) { select() }
     } else {
-      Button(role: role) { select() } label: { Label(title, systemImage: systemImage) }
+      Button(role: role) {
+        select()
+      } label: {
+        Label(title, systemImage: systemImage)
+      }
     }
   }
 

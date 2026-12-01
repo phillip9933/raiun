@@ -357,11 +357,11 @@ struct BrowserView: View {
         title: "Preview", systemImage: "eye", textOnly: textOnly,
         beforeAction: beforeAction
       ) { store.preview(item) }
-        .disabled(
-          store.loading || store.recoveryRequired || store.recoveryInProgress
-            || item.isEncryptedBoundary
-        )
-        .accessibilityIdentifier("files.preview")
+      .disabled(
+        store.loading || store.recoveryRequired || store.recoveryInProgress
+          || item.isEncryptedBoundary
+      )
+      .accessibilityIdentifier("files.preview")
     }
     FavoritesFileActions(
       item: item, model: store.favorites, textOnly: textOnly, beforeAction: beforeAction)
