@@ -39,6 +39,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
     XCTAssertFalse(app.buttons["app.retry-preview-cleanup"].exists)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
+    try restoreFirstFile(app, stage: "after-context-preview")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
     XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
     capture(app, stage: "server-requirement-files-unchanged")
@@ -58,6 +59,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
       predicate: NSPredicate(format: "exists == false"), object: detailsBar)
     XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
+    try restoreFirstFile(app, stage: "after-details")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
     XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
     capture(app, stage: "details-closed-files-unchanged")
@@ -67,6 +69,32 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     try select("Transfers", identifier: "navigation.transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
+  }
+
+  @MainActor
+  private func restoreFirstFile(_ app: XCUIApplication, stage: String) throws {
+    enum NavigationError: Error { case firstRowUnavailable }
+    let first = app.buttons["files.item.documents"]
+    guard !first.exists else { return }
+    capture(app, stage: stage + "-before-viewport-restore")
+    let list = app.collectionViews["files.list"]
+    if list.exists {
+      // Native context presentation can scroll Project into view and evict the
+      // first lazy row. Restore the viewport before comparing every label.
+      for _ in 0..<4 {
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        let end = start.withOffset(CGVector(dx: 0, dy: min(96, list.frame.height / 4)))
+        start.press(
+          forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        if first.exists {
+          capture(app, stage: stage + "-after-viewport-restore")
+          return
+        }
+      }
+    }
+    capture(app, stage: stage + "-viewport-restore-failed")
+    XCTFail("Documents did not return to the file list within four bounded scrolls.")
+    throw NavigationError.firstRowUnavailable
   }
 
   @MainActor
