@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One options, observe or original protected-create case; synthetic native evidence only."""
 import difflib
+from collections import Counter
 import json
 import math
 import os
@@ -20,10 +21,39 @@ TESTS = {
     "create": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
     "options": "RaiunUITests/PasswordFieldProbeTests/testEmptyPasswordAutoFillMenuOptionsWithoutEntry",
     "create-observe": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
+    "autofill-comparison": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
 }
 RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions",
-                "create-observe": "ProtectedCreateObserved"}
-CREATE_MODES = {"create", "create-observe"}
+                "create-observe": "ProtectedCreateObserved", "autofill-comparison": "ProtectedCreateAutoFillOff"}
+CREATE_MODES = {"create", "create-observe", "autofill-comparison"}
+AUTOFILL_SETUP = "RaiunUITests/PasswordAutoFillSetupTests/testDisableAutoFillOnOwnedDisposableSimulator"
+
+
+def comparison_capacity(remaining, *, before_setup=False):
+    # Per command:120s case +60s finalization floor +20s termination +30s evidence.
+    return remaining >= 90 + (2 if before_setup else 1) * 230
+
+
+def strict_test_records(text, expected):
+    starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", text)
+    terminal = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", text)
+    begun, ended = Counter(starts), Counter(case for case, _ in terminal)
+    exceeded = "exceeded execution time allowance" in text
+    recoveries = text.count("Restarting after unexpected exit, crash, or test timeout")
+    return {"starts": starts, "terminal": terminal, "incomplete": sum((begun - ended).values()),
+            "missing_selected": list((Counter(expected) - begun).elements()),
+            "allowance_exceeded": exceeded, "runner_recoveries": recoveries,
+            "accepted": bool(expected) and sorted(starts) == sorted(expected)
+                        and sorted(case for case, _ in terminal) == sorted(expected)
+                        and all(outcome == "passed" for _, outcome in terminal)
+                        and not exceeded and not recoveries}
+
+
+def comparison_ready(remaining, phase_passed, records, captures):
+    states = captures.get("states", {})
+    return (phase_passed and records.get("accepted") is True and captures.get("missing") == []
+            and states.get("before") in {"0", "1"} and states.get("after") == "0"
+            and comparison_capacity(remaining))
 
 
 def validate_draft_trace(payload):
@@ -134,8 +164,8 @@ def validate_layout_trace(payload):
     return payload
 
 
-def native_capture_inventory(artifacts, mode):
-    directory = artifacts / "screenshots" / RESULT_STEMS[mode]
+def native_capture_inventory(artifacts, mode, *, setup=False):
+    directory = artifacts / "screenshots" / ("AutoFillSettingsSetup" if setup else RESULT_STEMS[mode])
     manifest = directory / "manifest.json"
     required = {
         "password-field-before-password-tap-native-synthetic": ".png",
@@ -143,7 +173,12 @@ def native_capture_inventory(artifacts, mode):
         "password-field-after-password-tap-native-synthetic": ".png",
         "password-field-after-password-tap-hierarchy-synthetic": ".txt",
     }
-    if mode in CREATE_MODES:
+    if setup:
+        required = {"autofill-settings-" + stage + suffix: extension
+                    for stage in ("before", "after")
+                    for suffix, extension in (("-native-synthetic", ".png"),
+                                              ("-hierarchy-synthetic", ".txt"), ("-provenance", ".txt"))}
+    elif mode in CREATE_MODES:
         required = {prefix: suffix for stage in ("created-and-refreshed", "explicit-copy-acknowledged",
                                                 "create-copy-transfers-empty")
                     for prefix, suffix in [("light-public-links-" + stage + "-in-memory-synthetic", ".png"),
@@ -153,9 +188,10 @@ def native_capture_inventory(artifacts, mode):
                          for prefix, suffix in [("password-field-" + stage + "-native-synthetic", ".png"),
                                                 ("password-field-" + stage + "-hierarchy-synthetic", ".txt")]})
     observed = set()
+    states = {}
     if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 256 * 1024:
         for test in json.loads(manifest.read_text()):
-            if test.get("testIdentifier") != TESTS[mode].split("/", 1)[1] + "()":
+            if test.get("testIdentifier") != (AUTOFILL_SETUP if setup else TESTS[mode]).split("/", 1)[1] + "()":
                 continue
             for attachment in test.get("attachments", []):
                 name = attachment.get("suggestedHumanReadableName", "")
@@ -167,9 +203,18 @@ def native_capture_inventory(artifacts, mode):
                     continue
                 for prefix, suffix in required.items():
                     if name.startswith(prefix + "_") and path.suffix == suffix:
+                        if setup and prefix.endswith("-provenance"):
+                            if prefix in observed or path.stat().st_size > 4096:
+                                raise ValueError("Ambiguous Settings state provenance")
+                            match = re.search(
+                                r"Exact named AutoFill Passwords and Passkeys switch; stage=(before|after); state=([01])\.",
+                                path.read_text())
+                            if not match or prefix != "autofill-settings-" + match[1] + "-provenance":
+                                raise ValueError("Unknown Settings switch state")
+                            states[match[1]] = match[2]
                         observed.add(prefix)
     return {"required": sorted(required), "observed": sorted(observed),
-            "missing": sorted(set(required) - observed)}
+            "missing": sorted(set(required) - observed), **({"states": states} if setup else {})}
 
 
 def main():
@@ -178,17 +223,19 @@ def main():
         raise SystemExit("Use the isolated diagnostic branch's disposable macOS runner.")
     mode = os.environ.get("IOS_PASSWORD_MODE", "options")
     if mode not in TESTS:
-        raise SystemExit("Select explicit options, observe, create or create-observe validation.")
+        raise SystemExit("Select explicit options, observe, create, create-observe or autofill-comparison validation.")
     selected_test = TESTS[mode]
     passive = mode not in CREATE_MODES
-    draft_observation = mode == "create-observe"
+    comparison = mode == "autofill-comparison"
+    draft_observation = mode in {"create-observe", "autofill-comparison"}
     artifacts = Path(os.environ["IOS_PASSWORD_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode,
                 "experiment": {"observe": "native SecureField tap/long-press; no submitted draft",
                                "options": "one observed AutoFill MenuItem selection; no input or submitted draft",
                                "create": "original protected create/copy journey; in-memory fixture only",
-                               "create-observe": "original protected create/copy with fixed synthetic draft-comparison bits"}[mode],
+                               "create-observe": "original protected create/copy with fixed synthetic draft-comparison bits",
+                               "autofill-comparison": "disposable Simulator AutoFill-off environment comparison; original input unchanged"}[mode],
                 "acceptance_limit": "synthetic native case only; no live-server, cross-app clipboard or full-product acceptance",
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", ".",
@@ -208,18 +255,31 @@ def main():
                 "scratch_cleanup": "owned Simulator deleted; formatting copy removed; build caches remain only on disposable runner and are not uploaded",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "phases": [], "failures": [], "screenshots": []}
+    if comparison:
+        metadata["acceptance_limit"] = "AutoFill-off environment comparison only; no product fix or default-environment acceptance"
+        metadata["settings_setup"] = {"required": True, "original_case_started": False,
+                                      "scope": "new workflow-created iOS18.5 Simulator only; no account/password-store access"}
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
     deadline = time.monotonic() + 18 * 60
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT, environment=None):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, environment=None, maximum_seconds=600):
         start = time.monotonic()
         try:
-            timeout = (30 if name.startswith("simulator-shutdown") or name.startswith("simulator-delete")
-                       else min(600, max(1, deadline - time.monotonic() - 90)))
+            cleanup = name.startswith("simulator-shutdown") or name.startswith("simulator-delete")
+            remaining = deadline - time.monotonic()
+            reserve = 0 if cleanup else 90 if name.startswith("export-") else 120
+            timeout = (min(30 if cleanup else 600, maximum_seconds, remaining - reserve) if comparison
+                       else 30 if cleanup else min(600, max(1, remaining - 90)))
             with (artifacts / (name + ".log")).open("w") as log:
+                if timeout <= 0:
+                    log.write("Comparison phase not started: reserved budget exhausted.\n")
+                    metadata["failures"].append(name + "-not-started-budget")
+                    metadata["phases"].append({"name": name, "seconds": 0, "exit_code": None})
+                    save()
+                    return False
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log,
                                            stderr=subprocess.STDOUT, text=True, start_new_session=True, env=environment)
                 try:
@@ -277,6 +337,7 @@ def main():
         return linted and formatted and not patch
 
     result = artifacts / (RESULT_STEMS[mode] + ".xcresult")
+    setup_result = artifacts / "AutoFillSettingsSetup.xcresult"
     attempted = set()
     device = None
     save()
@@ -296,6 +357,8 @@ def main():
                   "-derivedDataPath", str(artifacts / "DerivedData"),
                   "-clonedSourcePackagesDirPath", str(packages), "-disableAutomaticPackageResolution",
                   "CODE_SIGNING_ALLOWED=NO"]
+        if comparison:
+            common.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) RAIUN_AUTOFILL_ENVIRONMENT_COMPARISON")
         require("resolve-packages", common + ["-resolvePackageDependencies"])
         metadata["packages"] = ci.inspect_packages(packages, lock)
         runtime = ci.select_runtime(json.loads(ci.output("xcrun", "simctl", "list", "runtimes", "--json"))["runtimes"], "18.5")
@@ -324,9 +387,11 @@ def main():
                 "RaiunAppTests.PublicLinkDraftProbeTests testEveryFlagAndExactSyntheticContextAreRequired",
                 "RaiunAppTests.PublicLinkDraftProbeTests testRepeatedComparisonBitsDoNotRecordCharacterCountsAndEventLimitStopsWrites",
             ])
-        metadata["expected_native_cases"] = expected_cases
+        setup_case = AUTOFILL_SETUP.replace("/", ".", 1).replace("/", " ", 1)
+        metadata["expected_native_cases"] = expected_cases + ([setup_case] if comparison else [])
         build_result = artifacts / ("PasswordFieldBuild.xcresult" if mode == "observe" else RESULT_STEMS[mode] + "Build.xcresult")
-        build_arguments = common + ["build-for-testing", *selected, "-resultBundlePath", str(build_result)]
+        build_selected = selected + (["-only-testing:" + AUTOFILL_SETUP] if comparison else [])
+        build_arguments = common + ["build-for-testing", *build_selected, "-resultBundlePath", str(build_result)]
         metadata["native_build_arguments"] = build_arguments
         metadata["native_build_source"] = ci.output("git", "rev-parse", "HEAD")
         if metadata["native_build_source"] != metadata["source_commit"]:
@@ -334,7 +399,37 @@ def main():
         save()
         require({"observe": "build-password-field", "create": "build-protected-create",
                  "create-observe": "build-protected-create-input",
+                 "autofill-comparison": "build-autofill-comparison",
                  "options": "build-password-options"}[mode], build_arguments)
+        if comparison:
+            if not comparison_capacity(deadline - time.monotonic(), before_setup=True):
+                raise RuntimeError("Comparison setup refused: insufficient setup/create/evidence/cleanup budget")
+            setup_arguments = common + ["test-without-building", "-configuration", "Debug",
+                "-destination", "platform=iOS Simulator,id=" + device, "-only-testing:" + AUTOFILL_SETUP,
+                "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
+                "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120",
+                "-resultBundlePath", str(setup_result)]
+            metadata["settings_setup_arguments"] = setup_arguments
+            setup_environment = dict(os.environ, TEST_RUNNER_IOS_PASSWORD_AUTOFILL_SETUP="1",
+                                     TEST_RUNNER_IOS_PASSWORD_OWNED_SIMULATOR_UDID=device)
+            setup_passed = phase("native-autofill-settings-setup", setup_arguments,
+                                 environment=setup_environment)
+            setup_log = (artifacts / "native-autofill-settings-setup.log").read_text()
+            setup_records = strict_test_records(setup_log, [setup_case])
+            metadata["settings_setup_records"] = setup_records
+            failures_before_export = len(metadata["failures"])
+            ci.export_result_attachments(
+                setup_result, artifacts, metadata, attempted,
+                lambda name, args: phase(name, args, maximum_seconds=30), save)
+            setup_passed = setup_passed and len(metadata["failures"]) == failures_before_export
+            setup_captures = native_capture_inventory(artifacts, mode, setup=True)
+            metadata["settings_setup_captures"] = setup_captures
+            metadata["all_test_records"] = strict_test_records(setup_log, metadata["expected_native_cases"])
+            save()
+            if not setup_result.exists() or not comparison_ready(
+                    deadline - time.monotonic(), setup_passed, setup_records, setup_captures):
+                metadata["failures"].append("settings-setup-or-budget-not-verified")
+                raise RuntimeError("Settings setup/evidence/budget failed; original case not started")
         arguments = common + ["test-without-building", *selected,
                     "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
                     "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120",
@@ -345,9 +440,15 @@ def main():
             raise ValueError("Source changed before native test")
         native_phase = {"observe": "native-password-field", "create": "native-protected-create",
                         "create-observe": "native-protected-create-input",
+                        "autofill-comparison": "native-autofill-comparison-create",
                         "options": "native-password-options"}[mode]
         draft_started_ns = time.time_ns()
         environment = dict(os.environ, TEST_RUNNER_IOS_PUBLIC_LINK_DRAFT_PROBE="1" if draft_observation else "0")
+        if comparison:
+            if not comparison_ready(deadline - time.monotonic(), setup_passed, setup_records, setup_captures):
+                raise RuntimeError("Original case refused: comparison setup or remaining budget changed")
+            metadata["settings_setup"]["original_case_started"] = True
+            save()
         passed = phase(native_phase, arguments, environment=environment)
         native_log = (artifacts / (native_phase + ".log")).read_text()
         starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", native_log)
@@ -359,6 +460,10 @@ def main():
                                                for state in ("passed", "failed", "skipped")},
                                     "incomplete": len(starts) - len(terminals),
                                     "allowance_exceeded": allowance_exceeded, "runner_recoveries": recoveries}
+        if comparison:
+            metadata["all_test_records"] = strict_test_records(setup_log + "\n" + native_log, metadata["expected_native_cases"])
+            if not metadata["all_test_records"]["accepted"]:
+                metadata["failures"].append("expected-four-comparison-case-results")
         if allowance_exceeded or recoveries:
             metadata["failures"].append("test-timeout-or-runner-recovery")
         if (sorted(starts) != sorted(expected_cases) or sorted(starts) != sorted(case for case, _ in terminals)
@@ -447,6 +552,10 @@ def main():
             metadata["failures"].append("diagnostic-setup-or-evidence")
     finally:
         try:
+            if comparison:
+                ci.export_result_attachments(
+                    setup_result, artifacts, metadata, attempted,
+                    lambda name, args: phase(name, args, maximum_seconds=30), save)
             ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         finally:
             if device:

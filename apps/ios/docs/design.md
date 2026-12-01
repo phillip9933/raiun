@@ -209,11 +209,30 @@ The original create/copy test and form behavior remain active. At `24ea2ba`,
 run `46691428251` attempt 2 passed both hosted observer tests. The original UI
 case failed in 36.888 seconds at the capture helper's exact launch-argument assertion,
 before password typing. Only the name comparison/submission was observed; the
-password Return/create comparison was not exercised. The next test-only
+password Return/create comparison was not exercised. The published test-only
 correction expects the added probe flag only when the same existing runner
-switch is exactly `1`; the ordinary exact array is unchanged. Native execution of
-that correction remains pending. It does not change the field, keyboard,
+switch is exactly `1`; the ordinary exact array is unchanged. Its subsequent input result is described
+below. It does not change the field, keyboard,
 layout, input or expected password, and it does not resolve the earlier rejection.
+
+Run `46699191616` at `ba72c4f` reaches password Return and Create. The fixed
+Boolean comparison is already false for the password at Return and remains false
+before draft clearing; the name matches. Its native typed/ready captures show the
+strong-password cover. The original case fails in 54.728 seconds at acknowledgement. Initial
+delivery versus a change before Return remains unresolved.
+
+The isolated `autofill-comparison` mode prepares a public Settings control on a
+fresh disposable iOS18.5 Simulator, before running that unchanged original case.
+The unique named switch must have a known state and be verified off, with native
+before/after captures. Setup/evidence/budget failure prevents original execution.
+This tests a changed environment; it does not change production AutoFill, input,
+validation or accessibility rules, and does not prove default-environment acceptance.
+Native execution is pending. The setup retains the existing 600-second command
+ceiling. Its admission floors do not guarantee time for the original journey:
+the measured baseline command took 461.95 seconds for a 54.728-second UI case.
+Setup may leave too little budget and require refusal of the original case.
+See IOS-012 in [development limits](dev-limits.md)
+for exact gates, budgets and Apple's public control documentation.
 
 The recovered SE hierarchy at `b53e38b` places the internal-recipient query
 partly under the persistent Create action. The field was reported hittable,

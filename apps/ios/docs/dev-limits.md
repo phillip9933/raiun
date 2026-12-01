@@ -187,8 +187,8 @@ an explicit event-limit flag. Release and disabled modifiers return the original
 view; real account contexts do not evaluate the comparisons. Submit validation,
 focus changes, draft construction and fixture rejection rules are unchanged.
 
-The isolated workflow push/default is `create-observe`, selecting the exact
-existing original protected-create/copy method with only this draft opt-in.
+Manual `create-observe` selects the exact existing protected-create/copy method
+with only this draft opt-in.
 It also selects the two hosted gate and event-bound tests. All three expected
 cases must complete without skips, recovery or allowance failures.
 Manual `create` remains uninstrumented; `options` and `observe` retain their prior
@@ -205,9 +205,51 @@ The trace contains only appear, name comparison and name submission events;
 password Return/create comparisons were not exercised. The test-only correction
 adds the probe flag to the expected exact array only when the same existing
 `IOS_PUBLIC_LINK_DRAFT_PROBE` switch is exactly `1`. Ordinary expected arguments,
-input and fixture admission remain unchanged. Corrected native execution and
-Release inspection remain pending. The earlier `createRejectedPassword` result
+input and fixture admission remain unchanged. The provenance correction is published. Release inspection remains pending. The earlier `createRejectedPassword` result
 is unresolved; no password-entry or create/copy fix is claimed.
+
+At `ba72c4f`, run `46699191616` passed both hosted observer cases. The original
+UI case failed in 54.728 seconds at the creation-status wait without an allowance or
+recovery. Boolean samples already report a password mismatch at password Return,
+Create and draft preparation. The native strong-password cover is visible before
+Return. These observations do not establish the cause or when initial input diverged.
+
+The isolated workflow now explicitly selects `autofill-comparison` on push and
+by manual default. This is a test-only environment comparison, not a product fix
+or default-environment acceptance. One separate setup test opens Settings on the
+new workflow-created iOS18.5 Simulator. It follows General, AutoFill & Passwords,
+and the exact named AutoFill Passwords and Passkeys switch. It requires a unique,
+hittable switch with a known `0` or `1` state, captures before/after, taps once only if on,
+and verifies off. It does not open password records, sign in, change an account,
+use private URLs or access preference keys. The Simulator is deleted after the run.
+
+The setup class is compiled only with `RAIUN_AUTOFILL_ENVIRONMENT_COMPARISON`
+and DEBUG. The helper adds that condition with `$(inherited)`; it does not replace
+normal Debug conditions. Runtime guards require the explicit setup flag, iOS18.5
+and the workflow-created Simulator UUID. Without the comparison build condition,
+ordinary/main CI cannot discover this Settings test. The helper's unset mode and
+manual observe/options/create/create-observe routes are unchanged.
+
+The comparison selects 4 required cases: 2 hosted observer cases, 1 Settings setup,
+and the unchanged original create/copy case with the same Boolean probe and fixed
+fixture input. Setup must terminally pass without skip, allowance or recovery,
+export both native PNG/AX pairs and numeric-state provenance, and verify off before
+original execution is admitted. Any setup/evidence/budget failure stops the original
+cases and remains a failure. At least 550 seconds must remain before setup and 320 seconds before
+original execution. These are minimum admission floors, not sufficient or
+guaranteed execution time. The setup uses the existing 600-second command ceiling,
+limited by the global deadline and reserves. At `ba72c4f`, the original native
+command took 461.95 seconds although its UI case took 54.728 seconds. Setup may
+consume enough of the remaining budget that original execution must be refused.
+The 20-minute job, 18-minute script, 120-second cases and 600-second phase ceilings are unchanged. Actual
+native Settings controls and timing remain unvalidated; no successful comparison
+is claimed. Ordinary input, field/AutoFill behavior, validation and strict audits
+are unchanged. A failed/default environment remains failed even if this control passes.
+
+Apple documents the public Settings switch in the [iPhone guide](https://support.apple.com/en-gb/guide/iphone/iphf9219d8c9/ios).
+Its [Personal Safety guide](https://help.apple.com/pdf/personal-safety/en_GB/personal-safety-user-guide-en_GB.pdf)
+includes the iOS18 General/AutoFill route. [XCTest typeText](https://developer.apple.com/documentation/xcuiautomation/xcuielement/typetext(_:))
+requires keyboard focus; that requirement alone does not explain the observed mismatch.
 
 The Debug trace is bounded to 256 events and 256 KiB at
 `Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before
