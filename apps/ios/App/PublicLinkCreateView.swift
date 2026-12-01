@@ -112,7 +112,12 @@ struct PublicLinkCreateView: View {
               )
               .textInputAutocapitalization(.sentences).autocorrectionDisabled()
               .focused($focused, equals: .label).submitLabel(.next)
-              .onSubmit { focused = .password }
+              .onSubmit {
+                #if DEBUG
+                  recordDraftProbe(.nameSubmitted)
+                #endif
+                focused = .password
+              }
               .accessibilityIdentifier("public-link-create.label")
               .accessibilityLabel("Link name, optional")
             }
@@ -126,7 +131,12 @@ struct PublicLinkCreateView: View {
               )
               .textInputAutocapitalization(.never).autocorrectionDisabled()
               .focused($focused, equals: .password).submitLabel(.done)
-              .onSubmit { focused = nil }
+              .onSubmit {
+                #if DEBUG
+                  recordDraftProbe(.passwordSubmitted)
+                #endif
+                focused = nil
+              }
               .privacySensitive()
               .accessibilityIdentifier("public-link-create.password")
               .accessibilityLabel("Password, required")
@@ -254,6 +264,7 @@ struct PublicLinkCreateView: View {
       }
       .passwordProbeFrame("reader", enabled: passwordProbeEnabled)
       .passwordLayoutProbe(enabled: passwordProbeEnabled)
+      .publicLinkDraftProbe(matches: syntheticDraftMatches)
     }
   }
 
@@ -267,6 +278,31 @@ struct PublicLinkCreateView: View {
       false
     #endif
   }
+
+  private var syntheticDraftMatches: (name: Bool, password: Bool)? {
+    #if DEBUG
+      guard
+        PublicLinksUITestFixture.allowsDraftProbe(
+          account: context.session.account, space: context.space, item: context.item)
+      else { return nil }
+      return (
+        label == PublicLinksUITestFixture.expectedCreatedName,
+        password == PublicLinksUITestFixture.expectedCreatedPassword
+      )
+    #else
+      nil
+    #endif
+  }
+
+  #if DEBUG
+    private func recordDraftProbe(_ stage: PublicLinkDraftTrace.Stage) {
+      guard let matches = syntheticDraftMatches else { return }
+      PublicLinkDraftTrace.shared.record(
+        stage,
+        comparison: PublicLinkDraftComparison(
+          nameMatchesExpected: matches.name, passwordMatchesExpected: matches.password))
+    }
+  #endif
 
   @ViewBuilder private var expirationPicker: some View {
     let minimum = Self.tomorrow
@@ -305,6 +341,9 @@ struct PublicLinkCreateView: View {
   }
 
   private func submit() {
+    #if DEBUG
+      recordDraftProbe(.createRequested)
+    #endif
     showValidation = true
     guard !busy, validationMessage == nil else { return }
     let formatter = DateFormatter()
@@ -315,6 +354,9 @@ struct PublicLinkCreateView: View {
     let draft = PublicLinkDraft(
       label: label, password: password,
       expiryString: usesExpiration ? formatter.string(from: expirationDate) : nil)
+    #if DEBUG
+      recordDraftProbe(.draftPrepared)
+    #endif
     password = ""
     focused = nil
     onCreate(draft)

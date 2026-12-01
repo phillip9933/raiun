@@ -11,7 +11,19 @@
     }
 
     static let credential = AccessCredential.bearer("raiun-public-links-ui-fixture-only")
+    static let expectedCreatedName = "Review copy"
+    static let expectedCreatedPassword = "Native fixture password!"
     private static let transport = PublicLinksUITestTransport()
+
+    static func allowsDraftProbe(
+      arguments: [String] = ProcessInfo.processInfo.arguments,
+      account: SavedAccount, space: CloudSpace, item: CloudItem
+    ) -> Bool {
+      arguments.contains("--ui-testing") && arguments.contains("--ui-public-links")
+        && arguments.contains("--ui-public-link-draft-probe")
+        && account == UITestFiles.account && space == UITestFiles.space
+        && item == UITestFiles.items[2]
+    }
 
     static func client(account: SavedAccount) throws -> PublicLinksClient {
       PublicLinksClient(
@@ -174,12 +186,13 @@
         }
         guard Set(submitted.keys) == ["space", "shareType", "permissions", "name", "password"],
           submitted["space"] == "project-plan", submitted["shareType"] == "3",
-          submitted["permissions"] == "1", submitted["name"] == "Review copy"
+          submitted["permissions"] == "1",
+          submitted["name"] == PublicLinksUITestFixture.expectedCreatedName
         else {
           diagnostic(.createRejectedFields)
           throw CloudError.invalidResponse
         }
-        guard submitted["password"] == "Native fixture password!" else {
+        guard submitted["password"] == PublicLinksUITestFixture.expectedCreatedPassword else {
           diagnostic(.createRejectedPassword)
           throw CloudError.invalidResponse
         }

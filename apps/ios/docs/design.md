@@ -194,6 +194,20 @@ covered. A gated numeric-only UIKit probe now compares native scroll geometry
 and the keyboard layout guide with those SwiftUI measurements. Its execution
 is pending; the scrolling correction is not verified.
 
+Run `46681671446` at `31b4d534` passes the empty-field AutoFill observation in
+49.520 seconds. The actual field moves upward by 72 points after the native
+bottom inset grows to 335 points, and it remains above Done. AutoFill opens a
+Passwords submenu; the test selects no submenu action and cancels once. The
+earlier failed visibility run remains failed. The native window keyboard-guide
+frame is zero in every measured sample, so it supplies no occlusion boundary.
+No password is entered and no create/copy or audit acceptance follows.
+
+A separate opt-in Debug diagnostic now records only whether the draft name and
+password equal the existing fixed synthetic expectations. It observes comparison
+bit changes, Return and create boundaries without recording text or input length.
+The original create/copy test and form behavior remain active. This diagnostic
+requires native execution; it does not change the field, keyboard or layout.
+
 The recovered SE hierarchy at `b53e38b` places the internal-recipient query
 partly under the persistent Create action. The field was reported hittable,
 but the single tap did not give it keyboard focus. The test now uses measured

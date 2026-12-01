@@ -271,6 +271,9 @@ final class PublicLinksJourneyTests: XCTestCase {
     precondition(theme == "light" || theme == "dark")
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme, "--ui-public-links"]
+    let draftProbe = ProcessInfo.processInfo.environment["IOS_PUBLIC_LINK_DRAFT_PROBE"] ?? "0"
+    XCTAssertTrue(draftProbe == "0" || draftProbe == "1")
+    if draftProbe == "1" { app.launchArguments.append("--ui-public-link-draft-probe") }
     app.launch()
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
     return app

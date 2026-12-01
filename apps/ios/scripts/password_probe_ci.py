@@ -19,8 +19,36 @@ TESTS = {
     "observe": "RaiunUITests/PasswordFieldProbeTests/testProtectedPasswordNativeTapAndLongPress",
     "create": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
     "options": "RaiunUITests/PasswordFieldProbeTests/testEmptyPasswordAutoFillMenuOptionsWithoutEntry",
+    "create-observe": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
 }
-RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions"}
+RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions",
+                "create-observe": "ProtectedCreateObserved"}
+CREATE_MODES = {"create", "create-observe"}
+
+
+def validate_draft_trace(payload):
+    stages = {"appeared", "bindingComparisonChanged", "nameSubmitted", "passwordSubmitted",
+              "createRequested", "draftPrepared"}
+    if (type(payload) is not dict
+            or set(payload) != {"schema", "marker", "synthetic", "maximumEvents", "atEventLimit", "events"}
+            or type(payload["schema"]) is not int or payload["schema"] != 1
+            or payload["marker"] != "RaiunPublicLinkDraftProbe-v1" or payload["synthetic"] is not True
+            or type(payload["maximumEvents"]) is not int or payload["maximumEvents"] != 32
+            or type(payload["events"]) is not list or not 1 <= len(payload["events"]) <= 32
+            or type(payload["atEventLimit"]) is not bool
+            or payload["atEventLimit"] != (len(payload["events"]) == 32)):
+        raise ValueError("Unexpected fixed-Boolean draft probe schema")
+    previous = {}
+    for event in payload["events"]:
+        if type(event) is not dict or set(event) != {"stage", "comparison"} or event["stage"] not in stages:
+            raise ValueError("Unexpected draft probe stage")
+        comparison = event["comparison"]
+        if (type(comparison) is not dict or set(comparison) != {"nameMatchesExpected", "passwordMatchesExpected"}
+                or any(type(value) is not bool for value in comparison.values())
+                or previous.get(event["stage"]) == comparison):
+            raise ValueError("Unexpected or undeduplicated draft comparison")
+        previous[event["stage"]] = comparison
+    return payload
 
 
 def validate_native_scroll(sample):
@@ -115,7 +143,7 @@ def native_capture_inventory(artifacts, mode):
         "password-field-after-password-tap-native-synthetic": ".png",
         "password-field-after-password-tap-hierarchy-synthetic": ".txt",
     }
-    if mode == "create":
+    if mode in CREATE_MODES:
         required = {prefix: suffix for stage in ("created-and-refreshed", "explicit-copy-acknowledged",
                                                 "create-copy-transfers-empty")
                     for prefix, suffix in [("light-public-links-" + stage + "-in-memory-synthetic", ".png"),
@@ -150,15 +178,17 @@ def main():
         raise SystemExit("Use the isolated diagnostic branch's disposable macOS runner.")
     mode = os.environ.get("IOS_PASSWORD_MODE", "options")
     if mode not in TESTS:
-        raise SystemExit("Select explicit options, observe or create validation.")
+        raise SystemExit("Select explicit options, observe, create or create-observe validation.")
     selected_test = TESTS[mode]
-    passive = mode != "create"
+    passive = mode not in CREATE_MODES
+    draft_observation = mode == "create-observe"
     artifacts = Path(os.environ["IOS_PASSWORD_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode,
                 "experiment": {"observe": "native SecureField tap/long-press; no submitted draft",
                                "options": "one observed AutoFill MenuItem selection; no input or submitted draft",
-                               "create": "original protected create/copy journey; in-memory fixture only"}[mode],
+                               "create": "original protected create/copy journey; in-memory fixture only",
+                               "create-observe": "original protected create/copy with fixed synthetic draft-comparison bits"}[mode],
                 "acceptance_limit": "synthetic native case only; no live-server, cross-app clipboard or full-product acceptance",
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", ".",
@@ -172,7 +202,9 @@ def main():
                 "data_mode": ("paired Debug public-link fixture; no typing or submit" if passive
                               else "original paired Debug public-link fixture; synthetic protected create and copy acknowledgement"),
                 "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
-                                    + (["--ui-password-layout-probe"] if passive else []),
+                                    + (["--ui-password-layout-probe"] if passive else [])
+                                    + (["--ui-public-link-draft-probe"] if draft_observation else []),
+                "test_runner_environment": {"IOS_PUBLIC_LINK_DRAFT_PROBE": "1" if draft_observation else "0"},
                 "scratch_cleanup": "owned Simulator deleted; formatting copy removed; build caches remain only on disposable runner and are not uploaded",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "phases": [], "failures": [], "screenshots": []}
@@ -182,14 +214,14 @@ def main():
 
     deadline = time.monotonic() + 18 * 60
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, environment=None):
         start = time.monotonic()
         try:
             timeout = (30 if name.startswith("simulator-shutdown") or name.startswith("simulator-delete")
                        else min(600, max(1, deadline - time.monotonic() - 90)))
             with (artifacts / (name + ".log")).open("w") as log:
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log,
-                                           stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                                           stderr=subprocess.STDOUT, text=True, start_new_session=True, env=environment)
                 try:
                     code = process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
@@ -284,6 +316,15 @@ def main():
             raise ValueError("The Simulator did not enter the requested large text category.")
         selected = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
                     "-only-testing:" + selected_test]
+        target, suite, method = selected_test.split("/")
+        expected_cases = [target + "." + suite + " " + method]
+        if draft_observation:
+            selected.append("-only-testing:RaiunAppTests/PublicLinkDraftProbeTests")
+            expected_cases.extend([
+                "RaiunAppTests.PublicLinkDraftProbeTests testEveryFlagAndExactSyntheticContextAreRequired",
+                "RaiunAppTests.PublicLinkDraftProbeTests testRepeatedComparisonBitsDoNotRecordCharacterCountsAndEventLimitStopsWrites",
+            ])
+        metadata["expected_native_cases"] = expected_cases
         build_result = artifacts / ("PasswordFieldBuild.xcresult" if mode == "observe" else RESULT_STEMS[mode] + "Build.xcresult")
         build_arguments = common + ["build-for-testing", *selected, "-resultBundlePath", str(build_result)]
         metadata["native_build_arguments"] = build_arguments
@@ -292,6 +333,7 @@ def main():
             raise ValueError("Source changed before native build")
         save()
         require({"observe": "build-password-field", "create": "build-protected-create",
+                 "create-observe": "build-protected-create-input",
                  "options": "build-password-options"}[mode], build_arguments)
         arguments = common + ["test-without-building", *selected,
                     "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
@@ -302,13 +344,14 @@ def main():
         if metadata["native_test_source"] != metadata["source_commit"]:
             raise ValueError("Source changed before native test")
         native_phase = {"observe": "native-password-field", "create": "native-protected-create",
+                        "create-observe": "native-protected-create-input",
                         "options": "native-password-options"}[mode]
-        passed = phase(native_phase, arguments)
+        draft_started_ns = time.time_ns()
+        environment = dict(os.environ, TEST_RUNNER_IOS_PUBLIC_LINK_DRAFT_PROBE="1" if draft_observation else "0")
+        passed = phase(native_phase, arguments, environment=environment)
         native_log = (artifacts / (native_phase + ".log")).read_text()
         starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", native_log)
         terminals = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", native_log)
-        target, suite, method = selected_test.split("/")
-        expected = target + "." + suite + " " + method
         allowance_exceeded = "exceeded execution time allowance" in native_log
         recoveries = native_log.count("Restarting after unexpected exit, crash, or test timeout")
         metadata["test_records"] = {"starts": starts, "terminal": terminals,
@@ -318,10 +361,10 @@ def main():
                                     "allowance_exceeded": allowance_exceeded, "runner_recoveries": recoveries}
         if allowance_exceeded or recoveries:
             metadata["failures"].append("test-timeout-or-runner-recovery")
-        if (starts != [expected] or sorted(starts) != sorted(case for case, _ in terminals)
+        if (sorted(starts) != sorted(expected_cases) or sorted(starts) != sorted(case for case, _ in terminals)
                 or any(outcome == "skipped" for _, outcome in terminals)
-                or (passed and terminals != [(expected, "passed")])):
-            metadata["failures"].append("expected-single-test-result")
+                or (passed and any(outcome != "passed" for _, outcome in terminals))):
+            metadata["failures"].append("expected-selected-test-results")
         save()
         container = Path(ci.output("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"))
         layout = container / "Library/Caches/PasswordLayoutProbe.json"
@@ -341,6 +384,24 @@ def main():
                                         "observed": layout.exists() or layout.is_symlink()}
             if metadata["layout_trace"]["observed"]:
                 raise ValueError("Original create test unexpectedly enabled passive password tracing")
+        save()
+        draft_trace = container / "Library/Caches/PublicLinkDraftProbe.json"
+        if draft_observation:
+            if (draft_trace.is_symlink() or not draft_trace.is_file() or draft_trace.stat().st_size > 16_384
+                    or draft_trace.stat().st_mtime_ns < draft_started_ns):
+                raise ValueError("Missing, stale or oversized fixed-Boolean draft trace")
+            draft_payload = validate_draft_trace(json.loads(draft_trace.read_text()))
+            shutil.copyfile(draft_trace, artifacts / "public-link-draft-trace.json")
+            metadata["draft_trace"] = {"events": len(draft_payload["events"]),
+                                       "at_event_limit": draft_payload["atEventLimit"],
+                                       "observed_mtime_ns": draft_trace.stat().st_mtime_ns,
+                                       "required_after_ns": draft_started_ns,
+                                       "mode": "fixed expected synthetic name/password equality booleans only"}
+        else:
+            metadata["draft_trace"] = {"expected": "absent unless create observation is explicitly requested",
+                                       "observed": draft_trace.exists() or draft_trace.is_symlink()}
+            if metadata["draft_trace"]["observed"]:
+                raise ValueError("Unrequested draft observation trace")
         save()
         trace = container / "Library/Caches/PublicLinksUITestTrace.json"
         if trace.is_symlink() or not trace.is_file() or trace.stat().st_size > 16_384:
@@ -364,12 +425,12 @@ def main():
         }
         if passive and payload["events"] != ["sessionStarted"]:
             raise ValueError("The observation must not submit a create or revoke request.")
-        if mode == "create" and payload["events"] != ["sessionStarted", "createReceived", "createAccepted"]:
+        if mode in CREATE_MODES and payload["events"] != ["sessionStarted", "createReceived", "createAccepted"]:
             metadata["failures"].append("unexpected-protected-create-stage-outcome")
         # Keep numeric/request evidence even if native result finalization/export fails.
         ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         metadata["native_captures"] = native_capture_inventory(artifacts, mode)
-        if mode == "create":
+        if mode in CREATE_MODES:
             metadata["public_link_outcome"]["copy_acknowledgement_captured"] = all(
                 "explicit-copy-acknowledged" not in name for name in metadata["native_captures"]["missing"])
         if metadata["native_captures"]["missing"]:

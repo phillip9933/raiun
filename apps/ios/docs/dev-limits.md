@@ -162,7 +162,45 @@ Duplicate layout offers are rejected before Task creation. Native values are
 read at event recording time; a queued SwiftUI observation can be earlier.
 The collector requires complete finite numeric samples for status 0 and no
 measurement fields for statuses 1–3. It retains strict historical schema 1
-validation. This diagnostic and its validator regressions await execution.
+validation. Four validator regressions passed in an isolated read-only environment.
+Run `46681671446` at `31b4d534` passes the one options observation in 49.520 seconds:
+59 events, 53 measured native samples, six unavailable samples and no limit reached.
+Native bottom insets grow from 34 to 335 points after the recorded requests;
+the offset then moves from -56 to 16 and the field moves up 72 points above Done.
+The window keyboard-guide frame is zero in all measured samples and is not an
+occlusion boundary. Captures show AutoFill opening Passwords, then one app Cancel;
+no submenu selection, typing, create/copy or audit result is established. The
+earlier failed run has no native inset/offset measurements, so neither its cause
+nor a causal instrumentation effect is established.
+
+The separate `--ui-public-link-draft-probe` opt-in requires both public-link
+fixture flags and the exact synthetic account, Space and item before comparing
+the current draft with the fixture's unchanged expected name/password constants.
+`App/PublicLinkDraftProbe.swift` receives only two booleans, never draft strings.
+Fixed appear, comparison-bit-change, name/password submit and create/prepared
+stages retain those bits. The observer watches comparison changes rather than
+each character; identical bit pairs at each stage are deduplicated before append
+or persistence. It records no text, lengths, prefixes, hashes, timestamps,
+clipboard, account details or per-character counts. No Task is created. At most
+32 events and 16 KiB are saved to `Library/Caches/PublicLinkDraftProbe.json`, with
+an explicit event-limit flag. Release and disabled modifiers return the original
+view; real account contexts do not evaluate the comparisons. Submit validation,
+focus changes, draft construction and fixture rejection rules are unchanged.
+
+The isolated workflow push/default is `create-observe`, selecting the exact
+existing original protected-create/copy method with only this draft opt-in.
+It also selects the two hosted gate and event-bound tests. All three expected
+cases must complete without skips, recovery or allowance failures.
+Manual `create` remains uninstrumented; `options` and `observe` retain their prior
+layout/native-scroll probe and no draft probe. The launch helper adds the draft
+flag only for `TEST_RUNNER_IOS_PUBLIC_LINK_DRAFT_PROBE=1`. Original inputs, waits,
+120-second individual limits and strict audits are unchanged. The helper requires
+the fresh fixed draft file only when requested and otherwise requires absence;
+its strict schema permits fixed stages and actual booleans only. The shared bundle
+inspector includes the flag as a Debug-positive/Release-negative marker. Gating,
+deduplication/cap and validator regressions are added; native execution and Release
+inspection of this new diagnostic remain pending. The original createRejectedPassword
+result is not a password-entry or create/copy fix.
 
 The Debug trace is bounded to 256 events and 256 KiB at
 `Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before
