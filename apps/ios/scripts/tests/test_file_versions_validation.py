@@ -190,5 +190,118 @@ class FileVersionsValidationTests(unittest.TestCase):
             validation.screen_evidence(self.root, cases)
 
 
+    def hit_fixture(self):
+        root = Path(tempfile.mkdtemp(prefix="hit-owner-", dir=self.root))
+        records, screenshots = root / "records", root / "screenshots"
+        records.mkdir()
+        screenshots.mkdir()
+        entries = []
+        for index, layout in enumerate(("list", "grid")):
+            frame = [338, 531.6666666666667, 44, 44] if layout == "list" else [82.66666666666667, 731, 44, 44]
+            facts = {key: False for key in ("key", "hidden", "hitPresent", "hitHidden", "hitInteraction",
+                                           "controlKnown", "controlEnabled", "sharedAncestor", "sameCellKnown", "sameCell")}
+            facts.update(key=True, hitPresent=True, hitInteraction=True, controlKnown=True, controlEnabled=True,
+                         sharedAncestor=True, sameCellKnown=True, sameCell=True, app=0, scene=0, hitRole="control",
+                         hitFrame=frame, hitAlpha=1, hitAncestors=4, anchorAncestors=7,
+                         hiddenAncestors=0, disabledAncestors=0, sharedHitDepth=1)
+            record = {"schema": 1, "marker": validation.HIT_MARKER, "layout": layout,
+                      "uptime": 100 + index, "status": "observed", "queryPerformed": True,
+                      "frame": frame, "screenFrame": frame, "windowFrame": [0, 0, 402, 874],
+                      "scale": 3, "facts": facts}
+            (records / (layout + ".json")).write_text(json.dumps(record))
+            state = {"synthetic": True, "layout": layout, "outerCount": 1,
+                     "outerIdentifier": "files.actions.project-plan", "outerFrame": frame,
+                     "viewport": [0, 160, 402, 623]}
+            filename = layout + "-state.txt"
+            (screenshots / filename).write_text(json.dumps(state))
+            entries.append({"exportedFileName": filename,
+                            "suggestedHumanReadableName": "file-versions-actions-layout-" + layout + "-target-state-synthetic_0"})
+        identity = "FileVersionsJourneyTests/" + validation.OBSERVATION_METHOD
+        (screenshots / "manifest.json").write_text(json.dumps([{
+            "testIdentifier": identity + "()",
+            "testIdentifierURL": "test://com.apple.xcode/Raiun/RaiunUITests/" + identity,
+            "attachments": entries}]))
+        return records, screenshots
+
+    def test_hit_owner_associates_two_fixed_records_and_can_truthfully_report_no_hit(self):
+        records, screenshots = self.hit_fixture()
+        observed = validation.hit_owner_evidence(records, screenshots, 0)
+        self.assertEqual(set(observed), {"list", "grid"})
+        self.assertTrue(all(item["frame_associated"] for item in observed.values()))
+        path = records / "list.json"
+        data = json.loads(path.read_text())
+        data["facts"].update(hitPresent=False, hitRole="none", hitFrame=[], controlKnown=False,
+                             controlEnabled=False, sharedAncestor=False, sharedHitDepth=-1, hitAncestors=0,
+                             hitInteraction=False, hitHidden=False, hitAlpha=0, hiddenAncestors=0,
+                             disabledAncestors=0, sameCell=False)
+        path.write_text(json.dumps(data))
+        self.assertFalse(validation.hit_owner_evidence(records, screenshots, 0)["list"]["hit_present"])
+
+    def test_hit_owner_refuses_missing_capped_untyped_nonfinite_or_content_fields(self):
+        changes = [lambda d: d.update(status="ancestor-limit"), lambda d: d.update(queryPerformed=False),
+                   lambda d: d.update(schema=True), lambda d: d.update(uptime=float("nan")),
+                   lambda d: d.update(scale=0), lambda d: d.update(filename="unrequested content"),
+                   lambda d: d["facts"].update(hitRole="PrivateImplementationClass"),
+                   lambda d: d["facts"].update(hitInteraction=1),
+                   lambda d: d["facts"].update(hitAncestors=17)]
+        for change in changes:
+            records, screenshots = self.hit_fixture()
+            path = records / "list.json"
+            data = json.loads(path.read_text())
+            change(data)
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                validation.hit_owner_evidence(records, screenshots, 0)
+        records, screenshots = self.hit_fixture()
+        path = records / "list.json"
+        path.write_text(path.read_text().replace('"schema": 1', '"schema": 1, "schema": 1'))
+        with self.assertRaises(ValueError):
+            validation.hit_owner_evidence(records, screenshots, 0)
+
+    def test_hit_owner_refuses_wrong_case_frame_layout_duplicate_or_unsafe_association(self):
+        for change in ("case", "target", "duplicate", "path", "frame", "layout"):
+            records, screenshots = self.hit_fixture()
+            manifest = screenshots / "manifest.json"
+            groups = json.loads(manifest.read_text())
+            if change == "case":
+                groups[0]["testIdentifier"] = "FileVersionsJourneyTests/testOther()"
+            elif change == "target":
+                groups[0]["testIdentifierURL"] = groups[0]["testIdentifierURL"].replace("RaiunUITests", "ForeignTests")
+            elif change == "duplicate":
+                groups[0]["attachments"].append(groups[0]["attachments"][0])
+            elif change == "path":
+                groups[0]["attachments"][0]["exportedFileName"] = "../list-state.txt"
+            else:
+                path = records / "list.json"
+                data = json.loads(path.read_text())
+                if change == "frame":
+                    data["screenFrame"][0] += 1
+                else:
+                    data["layout"] = "grid"
+                path.write_text(json.dumps(data))
+            manifest.write_text(json.dumps(groups))
+            with self.assertRaises(ValueError):
+                validation.hit_owner_evidence(records, screenshots, 0)
+
+    def test_hit_owner_refuses_stale_missing_symlink_unexpected_and_combined_oversized_files(self):
+        for change in ("stale", "missing", "symlink", "unexpected", "oversized"):
+            records, screenshots = self.hit_fixture()
+            floor = 0
+            if change == "stale":
+                floor = max(path.stat().st_mtime_ns for path in records.iterdir()) + 1
+            elif change == "missing":
+                (records / "grid.json").unlink()
+            elif change == "symlink":
+                (records / "list.json").unlink()
+                (records / "list.json").symlink_to(records / "grid.json")
+            elif change == "unexpected":
+                (records / "extra.json").write_text("{}")
+            else:
+                for path in records.iterdir():
+                    path.write_text(" " * (validation.HIT_MAXIMUM_BYTES // 2 + 1))
+            with self.assertRaises(ValueError):
+                validation.hit_owner_evidence(records, screenshots, floor)
+
+
 if __name__ == "__main__":
     unittest.main()

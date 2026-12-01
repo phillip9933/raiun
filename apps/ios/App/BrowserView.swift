@@ -292,6 +292,16 @@ struct BrowserView: View {
     .buttonStyle(.borderless)
     .accessibilityLabel(Text("Actions for \(item.name)"))
     .accessibilityIdentifier("files.actions.\(item.id)")
+    #if DEBUG
+      .background {
+        if FileVersionsHitOwnerProbe.admitted(store: store, item: item) {
+          FileVersionsHitOwnerProbe(layout: grid ? .grid : .list) {
+            FileVersionsHitOwnerProbe.admitted(store: store, item: item)
+          }
+          .accessibilityHidden(true).allowsHitTesting(false)
+        }
+      }
+    #endif
   }
 
   @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {

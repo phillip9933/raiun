@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 import difflib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -129,6 +130,115 @@ def screen_evidence(directory, expected):
     return captured
 
 
+HIT_MARKER = "RaiunFileVersionsHitOwnerProbe-v1"
+HIT_MAXIMUM_BYTES = 16 * 1024
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate diagnostic field")
+        result[key] = value
+    return result
+
+
+def hit_owner_evidence(directory, screenshots, minimum_mtime_ns):
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Missing or unsafe hit-owner directory")
+    files = sorted(directory.iterdir())
+    if [path.name for path in files] != ["grid.json", "list.json"]:
+        raise ValueError("Require exactly two fixed hit-owner records")
+    if (any(path.is_symlink() or not path.is_file() for path in files)
+            or sum(path.stat().st_size for path in files) > HIT_MAXIMUM_BYTES
+            or any(not 0 < path.stat().st_size <= HIT_MAXIMUM_BYTES
+                   or not minimum_mtime_ns <= path.stat().st_mtime_ns <= time.time_ns() for path in files)):
+        raise ValueError("Missing, stale, oversized or unsafe hit-owner record")
+    manifest = screenshots / "manifest.json"
+    if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 1024 * 1024:
+        raise ValueError("Missing or unsafe screen manifest")
+    groups = json.loads(manifest.read_text(), object_pairs_hook=unique_fields)
+    identity = "FileVersionsJourneyTests/" + OBSERVATION_METHOD
+    matched = [group for group in groups if group.get("testIdentifier") == identity + "()"]
+    if (len(matched) != 1 or matched[0].get("testIdentifierURL")
+            != "test://com.apple.xcode/Raiun/RaiunUITests/" + identity):
+        raise ValueError("Missing or ambiguous observation case association")
+    result = {}
+    previous = -1
+    bools = {"key", "hidden", "hitPresent", "hitHidden", "hitInteraction", "controlKnown",
+             "controlEnabled", "sharedAncestor", "sameCellKnown", "sameCell"}
+    counts = {"hitAncestors", "anchorAncestors", "hiddenAncestors", "disabledAncestors"}
+    facts_keys = bools | counts | {"app", "scene", "hitRole", "hitFrame", "hitAlpha", "sharedHitDepth"}
+
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    def rectangle(value):
+        return isinstance(value, list) and len(value) == 4 and all(finite(v) for v in value)
+
+    for layout in ("list", "grid"):
+        path = directory / (layout + ".json")
+        data = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+        if (not isinstance(data, dict) or set(data) != {"schema", "marker", "layout", "uptime", "status",
+                                                           "queryPerformed", "frame", "screenFrame", "windowFrame", "scale", "facts"}
+                or type(data["schema"]) is not int or data["schema"] != 1 or data["marker"] != HIT_MARKER
+                or data["layout"] != layout or data["status"] != "observed" or data["queryPerformed"] is not True
+                or not finite(data["uptime"]) or data["uptime"] < 0 or data["uptime"] < previous
+                or not finite(data["scale"]) or not 0 < data["scale"] <= 4
+                or not all(rectangle(data[key]) for key in ("frame", "screenFrame", "windowFrame"))):
+            raise ValueError("Unavailable, capped or invalid hit-owner observation: " + layout)
+        facts = data["facts"]
+        if (not isinstance(facts, dict) or set(facts) != facts_keys
+                or any(type(facts[key]) is not bool for key in bools)
+                or any(type(facts[key]) is not int or not 0 <= facts[key] <= 16 for key in counts)
+                or type(facts["app"]) is not int or facts["app"] != 0
+                or type(facts["scene"]) is not int or facts["scene"] != 0
+                or not facts["key"] or facts["hidden"]
+                or type(facts["hitRole"]) is not str
+                or facts["hitRole"] not in {"none", "window", "control", "scroll", "cell", "view"}
+                or not finite(facts["hitAlpha"]) or not 0 <= facts["hitAlpha"] <= 1
+                or type(facts["sharedHitDepth"]) is not int or not -1 <= facts["sharedHitDepth"] < 16
+                or (facts["hitPresent"] and not rectangle(facts["hitFrame"]))
+                or (not facts["hitPresent"] and (facts["hitFrame"] != [] or facts["hitRole"] != "none"))):
+            raise ValueError("Invalid fixed numeric/boolean hit-owner facts")
+        if (facts["sharedAncestor"] != (facts["sharedHitDepth"] >= 0)
+                or (facts["controlEnabled"] and not facts["controlKnown"])
+                or (facts["sameCell"] and not facts["sameCellKnown"])
+                or (facts["hitPresent"] and facts["hitRole"] == "none")
+                or (not facts["hitPresent"] and (facts["hitHidden"] or facts["hitInteraction"]
+                    or facts["controlKnown"] or facts["hitAncestors"] or facts["sharedAncestor"]
+                    or facts["hitAlpha"] or facts["hiddenAncestors"] or facts["disabledAncestors"] or facts["sameCell"]))):
+            raise ValueError("Contradictory hit-owner facts")
+        prefix = "file-versions-actions-layout-" + layout + "-target-state-synthetic_"
+        entries = [entry for entry in matched[0]["attachments"]
+                   if entry.get("suggestedHumanReadableName", "").startswith(prefix)]
+        if len(entries) != 1:
+            raise ValueError("Missing or ambiguous AX frame association")
+        filename = entries[0]["exportedFileName"]
+        target = screenshots / filename
+        if (Path(filename).name != filename or target.is_symlink() or not target.is_file()
+                or not 0 < target.stat().st_size <= HIT_MAXIMUM_BYTES):
+            raise ValueError("Unsafe AX target-state attachment")
+        state = json.loads(target.read_bytes(), object_pairs_hook=unique_fields)
+        frame = state.get("outerFrame")
+        viewport = state.get("viewport")
+        if (state.get("synthetic") is not True or state.get("layout") != layout
+                or type(state.get("outerCount")) is not int or state["outerCount"] != 1
+                or state.get("outerIdentifier") != "files.actions.project-plan"
+                or not rectangle(frame) or not rectangle(viewport)
+                or frame[2] < 44 or frame[3] < 44
+                or frame[0] < viewport[0] or frame[1] < viewport[1]
+                or frame[0] + frame[2] > viewport[0] + viewport[2]
+                or frame[1] + frame[3] > viewport[1] + viewport[3]
+                or any(abs(a - b) > 1 / data["scale"] for a, b in zip(frame, data["screenFrame"]))):
+            raise ValueError("Native hit query and independent AX frame do not associate: " + layout)
+        previous = data["uptime"]
+        result[layout] = {"file": path.name, "status": data["status"], "frame_associated": True,
+                          "hit_role": facts["hitRole"], "hit_present": facts["hitPresent"],
+                          "sequential_observation_only": True}
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("hosted", "screen", *FOCUSED_METHODS), default="hosted")
@@ -159,7 +269,7 @@ def main():
     if mode == "actions-layout-observe":
         metadata["acceptance_limit"] = "evidence collection only; neither Menu interaction nor strict screen audits accepted"
         metadata["not_selected"].append("strict screen audits and all other unchanged required journeys except grid context")
-        metadata["observation_policy"] = "record outer plus leaf/unique-child/ambiguous representation; absent child fields null; no Actions tap, fallback or UIKit observer"
+        metadata["observation_policy"] = "record outer plus leaf/unique-child/ambiguous representation; absent child fields null; no Actions tap/fallback; paired fixed-data UIKit hit-owner observation has residual observer effects"
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -336,6 +446,8 @@ def main():
             metadata[name + "_arguments"] = arguments
             if name == "hosted-tests":
                 metadata["test_arguments"] = arguments
+            if name == "screen-tests" and mode == "actions-layout-observe":
+                metadata["hit_owner_minimum_mtime_ns"] = time.time_ns()
             save()
             phase(name, arguments)
             records(name, entry["expected"])
@@ -357,6 +469,27 @@ def main():
                 if not result.exists():
                     metadata["failures"].append("missing-screen-result")
                 else:
+                    if mode == "actions-layout-observe":
+                        container = Path(observed("xcrun", "simctl", "get_app_container", device,
+                                                  "app.raiun.ios", "data", evidence=True))
+                        source = container / "Library/Caches/FileVersionsHitOwner"
+                        if source.is_symlink() or not source.is_dir():
+                            raise ValueError("Missing fixed synthetic hit-owner directory")
+                        destination = artifacts / "hit-owner"
+                        destination.mkdir(exist_ok=False)
+                        # Preserve bounded records before association validation, including refusals.
+                        entries = sorted(source.iterdir())
+                        fixed = [path for path in entries if path.name in {"grid.json", "list.json"}]
+                        if (any(path.is_symlink() or not path.is_file() for path in fixed)
+                                or sum(path.stat().st_size for path in fixed) > HIT_MAXIMUM_BYTES):
+                            raise ValueError("Unsafe or oversized hit-owner evidence")
+                        for path in fixed:
+                            shutil.copy2(path, destination / path.name)
+                        if [path.name for path in entries] != ["grid.json", "list.json"]:
+                            raise ValueError("Unexpected hit-owner record inventory")
+                        metadata["hit_owner_evidence"] = hit_owner_evidence(
+                            destination, artifacts / "screenshots" / result.stem,
+                            metadata["hit_owner_minimum_mtime_ns"])
                     metadata["screen_evidence_cases"] = screen_evidence(
                         artifacts / "screenshots" / result.stem,
                         metadata["selection"]["screen-tests"]["expected"])

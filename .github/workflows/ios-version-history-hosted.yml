@@ -12,7 +12,7 @@ on:
         description: List/grid Actions observation, required journeys, all screens plus hosted, or hosted only
         type: choice
         options: [actions-layout-observe, actions-menu, screen-followup, screen, hosted]
-        default: actions-menu
+        default: actions-layout-observe
         required: true
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_FILE_VERSIONS_HOSTED_ARTIFACTS: ${{ github.workspace }}/ios-file-versions-hosted
-      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'actions-menu' }}
+      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'actions-layout-observe' }}
       TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME: light
     steps:
       - name: Check out source without stored credentials
@@ -50,6 +50,7 @@ jobs:
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/format.patch
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/attachments/**
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/hit-owner/**
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/*.xcresult/**
           if-no-files-found: error
           retention-days: 14

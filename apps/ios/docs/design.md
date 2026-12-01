@@ -147,6 +147,27 @@ selection, including real Actions/audits and mandatory list/grid context referen
 The read-only observation remains manually selectable. No case, wait or budget is
 added by this experiment; the earlier readiness checks remain.
 
+Run `46746411093` at `d7fb894` completed all four cases: List and Grid context
+references passed; both strict cases failed the outer Actions hittability guard
+before tap or audit. Their actual PNG/AX show the enabled 44-point Menu fully
+visible without a foreground obstruction. The row relocation did not establish a
+fix or the physical input owner. No allowance or runner recovery occurred.
+
+The next paired DEBUG observation keeps that source composition and adds an
+identical noninteractive background anchor to the fixed sample Menu in each
+layout. One queued post-layout query per layout uses its actual window frame and
+public UIKit hitTest with a nil event, retaining bounded numeric/Boolean facts
+and coarse public roles only. It never dispatches input, forces layout, changes
+an existing control or retries a result. Two fixed cache checkpoints (at most
+16 KiB combined) must associate with the separate native PNG/AX/frame captures;
+missing, stale, capped or mismatched records fail the diagnostic honestly. An
+early Grid sample may precede normal reveal scrolling and remain inconclusive.
+Hit-test overrides, added hierarchy and checkpoint I/O can affect timing; this
+cannot prove an overlay, real tapping defect or renderer behavior by itself.
+The isolated default returns to existing `actions-layout-observe`; manual
+`actions-menu` and unchanged required strict `.all` routes remain available.
+No selected method, allowance, wait, gesture, audit or phase budget is added.
+
 Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
 and unavailable-history passed; both strict cases failed at context-menu entry
 before either audit. There were no test-allowance errors or runner recoveries.

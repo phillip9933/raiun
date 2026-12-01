@@ -140,7 +140,7 @@ final class FileVersionsJourneyTests: XCTestCase {
 
   @MainActor
   func testObserveActionsInListAndGridWithoutOpeningMenu() throws {
-    let app = try launch("populated")
+    let app = try launch("populated", hitOwner: true)
     defer { app.terminate() }
     let item = app.buttons["files.item.project-plan"]
     try revealFile(item, app: app, grid: false)
@@ -158,7 +158,7 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launch(_ mode: String?) throws -> XCUIApplication {
+  private func launch(_ mode: String?, hitOwner: Bool = false) throws -> XCUIApplication {
     continueAfterFailure = false
     let theme = ProcessInfo.processInfo.environment["IOS_FILE_VERSIONS_TEST_THEME"] ?? "light"
     guard ["light", "dark"].contains(theme) else {
@@ -168,6 +168,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme]
     if let mode { app.launchArguments += ["--ui-file-versions", mode] }
+    if hitOwner { app.launchArguments += ["--ui-file-versions-hit-owner"] }
     app.launch()
     XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
     return app
