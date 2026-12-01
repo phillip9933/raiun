@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unsigned core and hosted tests for the isolated trash-controller branch; no UI journey."""
+"""Explicit controller or read-only screen validation on the isolated trash branch."""
 import difflib
 import json
 import os
@@ -15,38 +15,65 @@ import time
 import ci
 
 SOURCE_PATHS = (".", "../../.github/workflows/ios-trash-ui-validation.yml")
+SCREEN_METHODS = (
+    "testDeletedFilesMetadataDetailsRefreshAndCloseAreReadOnly",
+    "testDeletedFilesEmptyIsSuccessfulInventoryAndKeepsCloseAvailable",
+    "testDeletedFilesUnsupportedIsNotAnEmptySuccess",
+    "testDeletedFilesLoadingCancelCloseAndReopenDiscardState",
+    "testDeletedFilesByteDistinctUnicodeRowsAreBothPresented",
+)
+LANES = {"controller": ("16.4", "18.5", "iPhone 16 Pro", "x86_64"),
+         "phone18": ("16.4", "18.5", "iPhone 16 Pro", "x86_64"),
+         "se27": ("27.2", "27.2", "iPhone SE (3rd generation)", "arm64")}
 
 
 def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-trash-ui-20261201"):
-        raise SystemExit("Use the isolated trash branch's disposable Intel macOS runner.")
+        raise SystemExit("Use the isolated trash branch's disposable macOS runner.")
+    mode = os.environ.get("IOS_TRASH_VALIDATION_MODE", "controller")
+    if mode not in {"controller", "screen"}:
+        raise SystemExit("Select explicit controller or screen validation.")
+    screen = mode == "screen"
+    lane = os.environ.get("IOS_TRASH_SCREEN_LANE") if screen else "controller"
+    if lane not in LANES or (screen and lane == "controller"):
+        raise SystemExit("Screen validation requires its fixed phone18 or se27 lane.")
+    xcode, runtime_version, model_name, architecture = LANES[lane]
+    budget = 28 * 60 if screen else 23 * 60
     artifacts = Path(os.environ["IOS_TRASH_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
-    metadata = {"schema": 1, "scope": "complete core package and RaiunAppTests; no UI or live-server acceptance",
+    metadata = {"schema": 1, "mode": mode, "lane": lane,
+                "scope": ("five read-only Trash UI journeys light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
+                          if screen else "complete core package and RaiunAppTests; no UI or live-server acceptance"),
+                "not_selected": ["core package", "RaiunAppTests"] if screen else ["UI journeys"],
+                "acceptance_limit": "synthetic native validation only; no live-server or physical-device acceptance",
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", *SOURCE_PATHS),
                 "runner": os.environ.get("ImageVersion", "unknown"), "architecture": platform.machine(),
-                "requested_model": "iPhone 16 Pro", "requested_runtime": "18.5",
-                "hosted_target": "RaiunAppTests", "individual_test_allowance_seconds": 120,
-                "script_budget_seconds": 1380, "phase_maximum_seconds": 900, "cleanup_reserve_seconds": 90,
-                "signing": "disabled; Debug Simulator only", "phases": [], "failures": [],
+                "requested_model": model_name, "requested_runtime": runtime_version,
+                "selected_target": "RaiunUITests/TrashJourneyTests" if screen else "RaiunAppTests",
+                "individual_test_allowance_seconds": 120,
+                "script_budget_seconds": budget, "phase_maximum_seconds": 900, "cleanup_reserve_seconds": 90,
+                "signing": "disabled; Debug and Release Simulator" if screen else "disabled; Debug Simulator only",
+                "phases": [], "failures": [],
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary build/format directories removed"}
+    if not screen:
+        metadata["hosted_target"] = "RaiunAppTests"
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
-    deadline = time.monotonic() + 23 * 60
+    deadline = time.monotonic() + budget
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=900):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=900, environment=None):
         start = time.monotonic()
         timeout = (30 if name in {"simulator-shutdown", "simulator-delete"}
                    else min(maximum_seconds, max(1, deadline - start - 90)))
         try:
             with (artifacts / (name + ".log")).open("w") as log:
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                           text=True, start_new_session=True)
+                                           text=True, start_new_session=True, env=environment)
                 try:
                     code = process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
@@ -105,9 +132,9 @@ def main():
             metadata["failures"].append("format-correction-required")
         return linted and formatted and not patch
 
-    def records(name, *, hosted):
+    def records(name, *, hosted, expected=None):
         text = (artifacts / (name + ".log")).read_text()
-        identity = r"-\[([^\]]+)\]" if hosted else r"([^'\n]+)"
+        identity = r"-\[([^\]]+)\]" if hosted or expected is not None else r"([^'\n]+)"
         starts = re.findall(r"Test Case '" + identity + r"' started\.", text)
         terminals = re.findall(r"Test Case '" + identity + r"' (passed|failed|skipped) \([\d.]+ seconds\)", text)
         counts = {state: sum(result == state for _, result in terminals) for state in ("passed", "failed", "skipped")}
@@ -118,6 +145,7 @@ def main():
                                       "allowance_exceeded": exceeded, "runner_recoveries": recoveries}
         if (not starts or sorted(starts) != sorted(case for case, _ in terminals)
                 or exceeded or recoveries or counts["failed"]
+                or (expected is not None and (sorted(starts) != sorted(expected) or counts["skipped"]))
                 or (hosted and (any(not case.startswith("RaiunAppTests.") for case in starts)
                     or not all(any(case.startswith("RaiunAppTests." + suite + " ") for case in starts)
                                for suite in ("AccountTrashTests", "TrashControllerTests"))))):
@@ -125,6 +153,25 @@ def main():
         save()
 
     result = artifacts / "HostedTests.xcresult"
+    screen_results = [artifacts / (name + ".xcresult") for name in ("TrashLight", "TrashDark", "TrashMaximum")]
+    attempted = set()
+
+    def export_screen(native_result):
+        if native_result in attempted or not native_result.exists():
+            return
+        ci.export_result_attachments(native_result, artifacts, metadata, attempted, phase, save)
+        manifest = artifacts / "screenshots" / native_result.stem / "manifest.json"
+        try:
+            groups = json.loads(manifest.read_text())
+            if not any("hierarchy-synthetic" in item.get("suggestedHumanReadableName", "")
+                       and (manifest.parent / item["exportedFileName"]).is_file()
+                       for group in groups for item in group.get("attachments", [])):
+                raise ValueError("No native Trash AX hierarchy exported")
+        except Exception as error:
+            metadata["failures"].append(native_result.stem + "-missing-AX-evidence")
+            metadata[native_result.stem + "_AX_error"] = type(error).__name__
+        save()
+
     device = None
     build = tempfile.TemporaryDirectory(prefix="raiun-trash-build-")
     packages = Path(build.name) / "SourcePackages"
@@ -133,15 +180,16 @@ def main():
     try:
         metadata["xcode"] = observed("xcodebuild", "-version")
         metadata["swift"] = observed("swift", "--version")
-        if metadata["architecture"] != "x86_64" or metadata["xcode"].splitlines()[0] != "Xcode 16.4":
-            raise ValueError("Validation requires Intel and Xcode 16.4 exactly.")
+        if metadata["architecture"] != architecture or metadata["xcode"].splitlines()[0] != "Xcode " + xcode:
+            raise ValueError("Validation requires the exact selected architecture and Xcode.")
         if metadata["source_changes"] or metadata["source_commit"] != os.environ["GITHUB_SHA"]:
             raise ValueError("Validation requires the exact unchanged committed checkout.")
         save()
         if not formatting():
             raise RuntimeError("Strict formatting failed; checkout source was not changed.")
-        phase("core-tests", ["swift", "test", "--scratch-path", str(Path(build.name) / "CoreBuild")])
-        records("core-tests", hosted=False)
+        if not screen:
+            phase("core-tests", ["swift", "test", "--scratch-path", str(Path(build.name) / "CoreBuild")])
+            records("core-tests", hosted=False)
         common = ["xcodebuild", "-project", "Raiun.xcodeproj", "-scheme", "Raiun",
                   "-derivedDataPath", str(Path(build.name) / "DerivedData"),
                   "-clonedSourcePackagesDirPath", str(packages), "-disableAutomaticPackageResolution",
@@ -156,31 +204,70 @@ def main():
         if not phase("simulator-runtime-inventory", inventory, maximum_seconds=120):
             raise RuntimeError("Required Simulator runtime inventory failed.")
         runtimes = json.loads((artifacts / "simulator-runtime-inventory.log").read_text())["runtimes"]
-        runtime = ci.select_runtime(runtimes, "18.5")
+        runtime = ci.select_runtime(runtimes, runtime_version)
         types = json.loads(observed("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
-        model = next((item for item in types if item["name"] == "iPhone 16 Pro"), None)
+        model = next((item for item in types if item["name"] == model_name), None)
         if model is None:
-            raise ValueError("The exact iPhone 16 Pro model is unavailable.")
+            raise ValueError("The exact selected Simulator model is unavailable.")
         device = observed("xcrun", "simctl", "create", "Raiun-Trash-Validation-" + str(os.getpid()),
                           model["identifier"], runtime["identifier"])
         metadata["simulator"] = {"udid": device, "model": model, "runtime": runtime}
         save()
         require("simulator-boot", ["xcrun", "simctl", "bootstatus", device, "-b"])
         testing = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
-                   "-parallel-testing-enabled", "NO", "-only-testing:RaiunAppTests"]
-        metadata["build_arguments"] = common + ["build-for-testing"] + testing + ["-resultBundlePath", str(artifacts / "HostedBuild.xcresult")]
-        require("hosted-build-for-testing", metadata["build_arguments"])
-        metadata["test_arguments"] = common + ["test-without-building"] + testing + [
+                   "-parallel-testing-enabled", "NO", "-only-testing:" + metadata["selected_target"]]
+        metadata["build_arguments"] = common + ["build-for-testing"] + testing + [
+            "-resultBundlePath", str(artifacts / ("ScreenBuild.xcresult" if screen else "HostedBuild.xcresult"))]
+        require("screen-build-for-testing" if screen else "hosted-build-for-testing", metadata["build_arguments"])
+        allowances = [
             "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
-            "-maximum-test-execution-time-allowance", "120", "-resultBundlePath", str(result)]
-        save()
-        phase("hosted-tests", metadata["test_arguments"])
-        records("hosted-tests", hosted=True)
+            "-maximum-test-execution-time-allowance", "120"]
+        if not screen:
+            metadata["test_arguments"] = common + ["test-without-building"] + testing + allowances + ["-resultBundlePath", str(result)]
+            save()
+            phase("hosted-tests", metadata["test_arguments"])
+            records("hosted-tests", hosted=True)
+        else:
+            metadata["screenshots"] = []
+            products = Path(build.name) / "DerivedData/Build/Products"
+            metadata["debug_bundle"] = ci.inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", packages / "checkouts/AppAuth-iOS")
+            metadata["screen_phases"] = []
+            settings = [("light", "large", SCREEN_METHODS), ("dark", "large", SCREEN_METHODS[:1]),
+                        ("light", "accessibility-extra-extra-extra-large", SCREEN_METHODS[:1])]
+            for native_result, (theme, category, methods) in zip(screen_results, settings):
+                name = native_result.stem
+                require(name + "-appearance", ["xcrun", "simctl", "ui", device, "appearance", theme])
+                require(name + "-text-size", ["xcrun", "simctl", "ui", device, "content_size", category])
+                observed_size = observed("xcrun", "simctl", "ui", device, "content_size")
+                if observed_size != category:
+                    raise ValueError("Simulator did not enter the selected screen text category")
+                selectors = ["RaiunUITests/TrashJourneyTests/" + method for method in methods]
+                arguments = common + ["test-without-building"] + testing[:-1] + allowances + [
+                    "-only-testing:" + selector for selector in selectors] + ["-resultBundlePath", str(native_result)]
+                # Apple documents TEST_RUNNER_ prefix stripping for xcodebuild test actions.
+                environment = dict(os.environ, TEST_RUNNER_IOS_TRASH_TEST_THEME=theme)
+                evidence = {"name": name, "theme": theme, "system_text_category": observed_size,
+                            "test_runner_environment": {"IOS_TRASH_TEST_THEME": theme},
+                            "selectors": selectors, "arguments": arguments}
+                metadata["screen_phases"].append(evidence)
+                save()
+                phase(name, arguments, environment=environment)
+                records(name, hosted=False, expected=["RaiunUITests.TrashJourneyTests " + method for method in methods])
+                export_screen(native_result)
+                evidence["system_text_category_after"] = observed("xcrun", "simctl", "ui", device, "content_size")
+                save()
+            require("release-simulator-build", common + ["build", "-configuration", "Release", "-sdk", "iphonesimulator",
+                    "-destination", "generic/platform=iOS Simulator", "-resultBundlePath", str(artifacts / "ReleaseBuild.xcresult")])
+            metadata["release_bundle"] = ci.inspect_bundle(products / "Release-iphonesimulator/Raiun.app", packages / "checkouts/AppAuth-iOS")
+            save()
     except Exception as error:
         metadata["interrupted_stage"] = {"type": type(error).__name__, "description": str(error)}
         metadata["failures"].append("validation-setup-or-evidence")
     finally:
         try:
+            if screen:
+                for native_result in screen_results:
+                    export_screen(native_result)
             # Hosted suites need no PNG; retain any failure attachments plus the raw bundle.
             if result.exists():
                 phase("export-hosted-attachments", ["xcrun", "xcresulttool", "export", "attachments",

@@ -1,4 +1,4 @@
-name: iOS trash controller focused validation
+name: iOS trash focused validation
 
 on:
   push:
@@ -6,6 +6,14 @@ on:
     paths:
       - 'apps/ios/**'
       - '.github/workflows/ios-trash-ui-validation.yml'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Focused validation scope
+        type: choice
+        required: true
+        default: screen
+        options: [screen, controller]
 
 permissions:
   contents: read
@@ -16,11 +24,13 @@ concurrency:
 
 jobs:
   core-and-hosted:
+    if: github.event_name == 'workflow_dispatch' && inputs.scope == 'controller'
     name: Xcode 16.4 / iOS 18.5 / Intel core and hosted tests
     runs-on: macos-15-intel
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_TRASH_VALIDATION_MODE: controller
       IOS_TRASH_ARTIFACTS: ${{ github.workspace }}/ios-trash-validation
     steps:
       - name: Check out source without stored credentials
@@ -41,5 +51,43 @@ jobs:
             ${{ env.IOS_TRASH_ARTIFACTS }}/attachments/**
             ${{ env.IOS_TRASH_ARTIFACTS }}/HostedBuild.xcresult/**
             ${{ env.IOS_TRASH_ARTIFACTS }}/HostedTests.xcresult/**
+          if-no-files-found: error
+          retention-days: 14
+  screen:
+    if: github.event_name == 'push' || inputs.scope == 'screen'
+    name: Read-only Trash screen / ${{ matrix.lane }}
+    runs-on: ${{ matrix.runner }}
+    # Seven selected executions can consume 14 minutes at individual limits;
+    # reserve separate build, Release inspection, setup and evidence time.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {lane: phone18, runner: macos-15-intel, xcode: '16.4'}
+          - {lane: se27, runner: xcode-27, xcode: '27.2'}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      IOS_TRASH_VALIDATION_MODE: screen
+      IOS_TRASH_SCREEN_LANE: ${{ matrix.lane }}
+      IOS_TRASH_ARTIFACTS: ${{ github.workspace }}/ios-trash-screen-${{ matrix.lane }}
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate only read-only Trash screen and fixture boundaries
+        run: python3 -u apps/ios/scripts/trash_validation_ci.py
+      - name: Preserve screen evidence and original native results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-trash-screen-${{ matrix.lane }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_TRASH_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_TRASH_ARTIFACTS }}/*.log
+            ${{ env.IOS_TRASH_ARTIFACTS }}/format.patch
+            ${{ env.IOS_TRASH_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_TRASH_ARTIFACTS }}/*.xcresult/**
           if-no-files-found: error
           retention-days: 14

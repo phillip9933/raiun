@@ -55,6 +55,32 @@ QuickLook can preview saved Offline files and bounded temporary online copies. T
 
 Account-wide search parses server results as non-actionable locators, then hydrates ordinary items and breadcrumbs from a fresh root traversal before exposing actions. Search input/history are not persisted. Favorites inventory uses a complete validated server listing and protected per-account cache; add/remove actions are explicit and refreshed after mutation. The server action is not atomic with the client's local view, so a failed refresh preserves stale state and blocks further actions. Public-link inspection/create/copy/revoke is connected in source with fresh item checks and route-specific transports. A copied URL is transient and written to the local-only clipboard only after a final account check. Internal recipient search, explicit view/download grants and checked direct-share revocation are connected in source. The controller keeps query/selection epochs in memory, holds busy state until cancelled work settles and requires complete refreshed records after acknowledgements or uncertain outcomes. Public-link and internal-share operations share admission checks. Its 19 hosted account/controller cases passed per completed configuration at 98009d5; live acceptance remains pending. Permission changes, additional grant roles and guest invitation management remain gaps in iOS. The Android baseline supports sender-only guest invitations; recipients use the server web client.
 
+
+## Deleted-file metadata
+
+`TrashClient` reads one captured Space after fresh Graph discovery. It validates
+the account origin, installation prefix, exact Space/root binding and bounded
+trash-bin response. `AppStoreTrash` rechecks the captured account, generation,
+loading/recovery state and Space around credential and network awaits. It uses
+the existing credential accessor and request cancellation registry.
+
+`TrashController` keeps one bounded inventory in memory for a presented sheet.
+An epoch prevents late cancelled work from publishing or completing a newer
+load. AppStore publication invalidates the controller before new account data
+is published. `TrashView` gates its account header and entries on current
+admission; its detail screen resolves an opaque byte-preserving `Data` identity
+from the current listing instead of keeping an entry copy. Closing or scene
+inactivity invalidates the list. No inventory, original path, credential or
+request is added to FileLibrary, Offline, transfer history, Favorites or Recents.
+
+The UI treats names and original paths as literal untrusted display metadata.
+Unknown encryption stays unknown. There is no conversion to an actionable
+`CloudItem`, content download, restore or permanent-delete operation. Fresh
+Space discovery is not atomic with later membership changes. Separate controller source `c6b21cf` passed all 15 new hosted admission and
+lifetime checks in run `46660599062`. The later read-only UI remains unvalidated
+as an integrated feature. Debug-only fixture admission and Release inspection markers are listed
+in [development limits](dev-limits.md).
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.

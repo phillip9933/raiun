@@ -137,6 +137,46 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 - **Verification:** Online-preview service cases are included in the 136 hosted cases passed on each completed iOS 18.5 phone/tablet lane at `62a0aa2`. The UIKit pending-presentation/dismissal regression passed on both devices; physical renderer, cleanup and accessibility acceptance remain open. Report UIKit lifecycle results separately from injected-driver tests.
 - **Status:** Open. No live download, physical protection or complete preview acceptance is claimed.
 
+
+## DEV-LIMIT(IOS-014): Debug deleted-file inventory journeys
+
+- **Type:** Native read-only UI over fixed in-memory Graph and DAV responses.
+- **Location:** `App/TrashUITestFixture.swift`, the Debug service selection in
+  `App/TrashView.swift`, and `UITests/TrashJourneyTests.swift`.
+- **Control:** Both `--ui-testing` and `--ui-trash-inventory <mode>` are required,
+  along with sample mode and the exact fixed fixture account and Space. Modes
+  are `populated`, `empty`, `unsupported`, `loading` and `unicode`. Fixture code
+  and service selection are inside `#if DEBUG`. Ordinary sample launches still
+  refuse production services before credentials. Release has no fixture branch.
+- **Purpose:** Run the real `TrashClient` fresh Graph discovery and bounded
+  PROPFIND parser through the native list, details, Refresh, Cancel and Close.
+  Unicode entries have canonically equivalent but byte-distinct IDs; the UI uses
+  their UTF-8 `Data` identities without normalizing them.
+- **Effects:** The fixture accepts only one fixed discovery request and one
+  fixed Depth-one PROPFIND per load. It has no socket, Keychain, saved credential
+  or fallback transport. It rejects mutation headers and all other routes. The
+  loading mode waits for cancellation without a timer. The synthetic bearer
+  marker is process-local and is never a real credential.
+- **Lifetime:** The fixture uses the existing request registry and the same
+  current-context and invalidation publisher boundaries as production services.
+  It rechecks admission after the await. It creates no inventory cache or
+  transfer, and exposes no restore or delete API.
+- **Verification:** Native source includes five journeys with strict `.all`
+  audits and retained synthetic screenshots and accessibility trees. The populated
+  case uses a longer Unicode name and path with literal bracket, parenthesis and
+  ampersand characters. Detail assertions check the full strings within the
+  actual detail scroll view; account scope checks use the native inventory list.
+  `IOS_TRASH_TEST_THEME` accepts only `light` or `dark`, defaulting to `light`.
+  Xcode receives the value as `TEST_RUNNER_IOS_TRASH_TEST_THEME`. Capture provenance
+  labels the requested theme; actual appearance requires screenshot review.
+  Simulator text category is recorded by the helper rather than inferred from
+  the separate XCTest runner process. The bundle inspector requires `--ui-trash-inventory` and `RaiunTrashUITestTransport-v1`
+  in Debug and rejects them in Release. Compilation, marker inspection and
+  native execution of these additions remain pending; no UI acceptance is
+  claimed from core-only tests.
+- **Status:** Open; synthetic read-only evidence only. Scene inactivity,
+  physical-device behavior and live-server compatibility remain unverified.
+
 ## Incomplete features
 
 Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move and sharing actions, online-preview renderer/lifecycle acceptance, text editing, permission updates, guest invitation management, encrypted vaults, backup, background work and Files-provider integration remain pending. The internal-sharing account/controller integration passed hosted tests at `98009d5`; native UI and live-server acceptance remain incomplete. See [PARITY.md](PARITY.md) for current build and test results. These are partial capabilities, not release-ready substitutes. Keep unavailable actions clear and do not describe request builders as completed end-to-end behavior.

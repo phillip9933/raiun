@@ -10,7 +10,7 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
+The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, a read-only Deleted files list, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
 
 Planned screen groups from Android source:
 
@@ -293,3 +293,29 @@ neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
 The new style needs native light/dark captures and unchanged strict audits.
 It is not an accessibility acceptance claim.
+
+
+## Read-only Deleted files
+
+Files exposes **Deleted files** in the existing **View and history** menu when a
+Space is selected. A native sheet lists server-reported deleted items for that
+account and Space. The account, server and Space stay visible while admission
+is valid. Loading, cancellation, empty, unsupported and failed states are
+separate. Refresh performs a fresh Space check and clears the previous list.
+Close stays available during loading and on the metadata detail screen.
+
+Names and original locations are literal text. Two-line list summaries open a
+read-only detail screen with fully wrapping text in one scroll view. Size and
+deletion time remain unknown when the server does not supply valid values.
+Encryption is either reported as encrypted or explicitly unknown; absence of a
+marker does not establish ordinary content. Original locations are display
+metadata, not restore destinations. No restore, permanent deletion, preview,
+download or share action is available from this screen.
+
+The sheet holds no saved inventory. Account, Space, recovery, loading or other
+AppStore changes invalidate it and remove its header, entries and detail. Scene
+inactivity also clears the list and dismisses the sheet. An invalidated sheet
+must be closed and reopened; it does not switch accounts or reload silently.
+Strict native audit journeys and synthetic parser fixtures are added in source.
+Compilation, native appearance, accessibility, scene lifecycle and live-server
+acceptance for this UI remain unverified.

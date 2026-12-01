@@ -13,6 +13,7 @@ struct BrowserView: View {
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
+  @State private var spaceTrash: TrashContext?
   @State private var itemSharing: ItemSharingContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
@@ -66,6 +67,11 @@ struct BrowserView: View {
             accountFavorites = store.searchContext()
           }
           if store.selectedSpace != nil {
+            Button("Deleted files", systemImage: "trash") {
+              spaceTrash = store.trashContext()
+            }
+            .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+            .accessibilityIdentifier("files.deleted-files")
             Button(
               grid ? "List view" : "Grid view",
               systemImage: grid ? "list.bullet" : "square.grid.2x2"
@@ -121,6 +127,9 @@ struct BrowserView: View {
     }
     .sheet(item: $accountRecents) { context in
       RecentsView(context: context) { search = "" }
+    }
+    .sheet(item: $spaceTrash) { context in
+      TrashView(context: context)
     }
     .sheet(item: $itemSharing) { context in
       ItemSharingView(context: context)
