@@ -65,16 +65,18 @@
   final class LocalPreviewNativeTests: XCTestCase {
     private func observedPresenter() -> (LocalPreviewPresenter, LocalPreviewPresenter.NativeProbe) {
       let probe = LocalPreviewPresenter.NativeProbe()
-      addTeardownBlock { [self, probe] in
+      addTeardownBlock { [probe] in
         await MainActor.run {
-          guard let data = probe.finish() else {
-            XCTFail("The bounded synthetic native preview observation could not be encoded.")
-            return
+          XCTContext.runActivity(named: "Final synthetic native preview observation") { activity in
+            guard let data = probe.finish() else {
+              XCTFail("The bounded synthetic native preview observation could not be encoded.")
+              return
+            }
+            let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+            attachment.name = "native-preview-observations-synthetic"
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
           }
-          let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
-          attachment.name = "native-preview-observations-synthetic"
-          attachment.lifetime = .keepAlways
-          self.add(attachment)
         }
       }
       return (LocalPreviewPresenter(nativeProbe: probe), probe)
