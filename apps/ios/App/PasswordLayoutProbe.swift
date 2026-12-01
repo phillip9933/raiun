@@ -103,6 +103,7 @@ extension View {
     static let shared = PasswordLayoutTrace()
     enum Reason: String {
       case appeared, disappeared, layoutChanged, focusChanged, scrollRequested, scrollReturned
+      case viewportScrollRequested
       case keyboardWillChange, keyboardDidChange, keyboardWillHide, keyboardDidHide
     }
     private struct Keyboard: Encodable {

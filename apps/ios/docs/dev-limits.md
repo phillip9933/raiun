@@ -138,6 +138,10 @@ values or lengths, credentials, URLs or account/resource identifiers. Transparen
 backgrounds add no accessibility node or hit target. They do not change focus,
 layout, input or the native keyboard. Focus scrolling remains the unverified
 isolated candidate; recording a scroll return does not prove layout completion.
+The viewport-size correction records `viewportScrollRequested` before revealing
+the focused row again after the Form viewport changes. The existing
+`scrollReturned` event records only return from that call. Native event order
+and final field visibility remain unverified for this correction.
 
 The Debug trace is bounded to 256 events and 256 KiB at
 `Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before

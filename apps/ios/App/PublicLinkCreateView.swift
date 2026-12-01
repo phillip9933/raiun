@@ -13,6 +13,7 @@ struct PublicLinkCreateView: View {
   @State private var expirationEnabled = false
   @State private var expirationDate: Date
   @State private var showValidation = false
+  @State private var formIsVisible = false
   @FocusState private var focused: Field?
 
   private enum Field: Hashable { case label, password }
@@ -177,6 +178,22 @@ struct PublicLinkCreateView: View {
           if busy { ProgressView("Creating public link…") }
         }
         .passwordProbeFrame("form", enabled: passwordProbeEnabled)
+        .onGeometryChange(for: CGSize.self) { geometry in
+          geometry.size
+        } action: { size in
+          // Keyboard presentation can shrink the viewport after focus scrolling.
+          // Observe its size, not row positions changed by the scroll itself.
+          guard formIsVisible, !busy, size.width > 0, size.height > 0,
+            let field = focused
+          else { return }
+          #if DEBUG
+            if passwordProbeEnabled { PasswordLayoutTrace.shared.record(.viewportScrollRequested) }
+          #endif
+          proxy.scrollTo(field, anchor: .center)
+          #if DEBUG
+            if passwordProbeEnabled { PasswordLayoutTrace.shared.record(.scrollReturned) }
+          #endif
+        }
         .navigationTitle("Create public link")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
@@ -228,7 +245,9 @@ struct PublicLinkCreateView: View {
           password = ""
           focused = nil
         }
+        .onAppear { formIsVisible = true }
         .onDisappear {
+          formIsVisible = false
           password = ""
           focused = nil
         }

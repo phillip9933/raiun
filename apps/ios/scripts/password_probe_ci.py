@@ -26,6 +26,7 @@ RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "o
 def validate_layout_trace(payload):
     parts = {"form", "reader", "labelRow", "passwordRow", "passwordField", "keyboardDone"}
     reasons = {"appeared", "disappeared", "layoutChanged", "focusChanged", "scrollRequested",
+               "viewportScrollRequested",
                "scrollReturned", "keyboardWillChange", "keyboardDidChange", "keyboardWillHide",
                "keyboardDidHide"}
     def number(value):
