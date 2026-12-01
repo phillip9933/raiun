@@ -257,7 +257,7 @@ corrections before compilation or tests; that failure remains separate.
 Native scene observers, privacy covers, root attachment and enabled Settings controls
 remain separate work. No real multiwindow,
 snapshot, screen-reader or physical authentication behavior is established by
-controller tests. Later settings transaction source needs its own validation.
+controller tests. Settings transaction validation is recorded below.
 
 ### Authenticated settings changes
 
@@ -288,9 +288,48 @@ The controller remains the single policy and authentication owner. Its size
 reflects the shared ordering of lifecycle, authentication and access revocation;
 the separate transaction type contains only canonical file operations. Fourteen
 new hosted test methods cover changes, uncertain writes, cancellation, stale
-results and publication boundaries. These additions have source review only;
-their native tests and unsigned Release build remain pending. No Settings UI,
-physical authentication or production scene integration is established here.
+results and publication boundaries.
+
+Run `46750975392` at `7d86fb32` passed the complete hosted suite on Xcode 16.4 /
+iOS 18.5 iPhone 16 Pro Simulator: 259 passes and two explicit physical-protection
+skips, with 261 unique starts and terminals. All fourteen settings methods passed,
+including post-write uncertainty, read-only reconciliation and authorizing-origin
+loss during actual owner publication. There were no failed/incomplete cases,
+allowance errors or runner recoveries. Formatting, Debug build, attachment export,
+owned Simulator cleanup and unchanged source/dependency checks passed. The
+independent unsigned Release Simulator job passed compilation, bundle/Face ID
+purpose inspection and absence of all three Debug-driver markers.
+
+These are controller/service and concrete private-store results with controlled
+authentication. No Settings UI or per-scene production observer was connected at
+that source. Scene/privacy/root integration is separate unvalidated A3 work;
+Settings activation, physical authentication, snapshot privacy and screen-reader
+acceptance remain pending.
+
+### Native scene host and privacy surface
+
+The next source slice connects the complete root to an app-owned UIKit scene
+host. Each exact scene gets one retained coordinator and an opaque, non-key
+privacy window. Native deactivation covers the ordinary window synchronously
+before updating the access controller. Safe Unlock, Retry and reconciliation
+controls belong to a separately acknowledged sanitized host, so service drainage
+does not prevent the user from requesting unlock.
+
+A new content host needs current controller and Store admission, the same scene,
+window and epoch, full native attachment and an appearance acknowledgement.
+An already-admitted full-screen modal has a separate current ownership and
+transition check. A stale callback cannot grant access. True seals retain the
+old graph until service drainage and actual native detachment complete; the host
+does not complete preview lifetimes or delete backing files. Unexpected native
+reparenting is rejected without transferring an unlocked session. AppStore owns
+one shared startup task; window replacement cannot restart restoration.
+
+Seventeen new hosted methods are prepared, bringing static discovery to 278.
+These are source counts, not executed results. Compilation, native host tests,
+the paired UI fixture and touch/accessibility journeys remain pending. The
+Settings switch is still disconnected. Physical authentication, system-window
+layering, app-switcher snapshots and actual multiple-scene acceptance remain
+separate; this source is not a completed app-lock feature.
 
 ## Removal and recovery
 

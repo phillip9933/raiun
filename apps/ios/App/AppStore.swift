@@ -79,6 +79,7 @@ final class AppStore: ObservableObject {
     let wait: @Sendable () async -> Void
   }
   private var requestCancellations: [UUID: RequestLifetime] = [:]
+  private var restoration: Task<Void, Never>?
   private var preparedAccounts: [SavedAccount]?
   private var oauthSessions: [String: OAuthSession] = [:]
   let oauthCoordinator = OAuthCoordinator()
@@ -128,6 +129,15 @@ final class AppStore: ObservableObject {
       objectWillChange.send()
     }
   #endif
+
+  /// Scene lifetimes may end without cancelling this one process-owned bootstrap.
+  @discardableResult
+  func startRestorationIfNeeded() -> Task<Void, Never> {
+    if let restoration { return restoration }
+    let task = Task { @MainActor [self] in await restore() }
+    restoration = task
+    return task
+  }
 
   func restore() async {
     #if DEBUG

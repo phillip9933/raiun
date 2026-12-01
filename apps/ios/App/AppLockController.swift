@@ -166,6 +166,10 @@ final class AppLockController: ObservableObject {
     self.owner = owner
   }
 
+  /// Presentation invalidation only; this identity is never an access permit.
+  var presentationIdentity: UUID { epoch }
+  var isWaitingForProtectedData: Bool { preferences != nil && !protectedDataAvailable }
+
   var contentIsReady: Bool {
     unresolvedSettings == nil && phase == .ready && policy?.canAccess == true
       && settingsPublicationIsCurrent(contentPreparation?.settingsPublication)

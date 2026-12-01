@@ -1,0 +1,512 @@
+import Combine
+import Foundation
+import SwiftUI
+import UIKit
+
+/// UIKit presentation ownership only. AppLockController remains the sole authority.
+@MainActor
+enum AppLockSceneHost {
+  @MainActor
+  final class Owner {
+    private var scenes: [ObjectIdentifier: Coordinator] = [:]
+
+    func makeContainer(store: AppStore, preferredScheme: ColorScheme?) -> Container {
+      Container(store: store, owner: self, preferredScheme: preferredScheme)
+    }
+
+    func attach(_ container: Container) {
+      guard let window = container.viewIfLoaded?.window, let scene = window.windowScene,
+        window.rootViewController != nil, scene.activationState != .unattached
+      else {
+        container.coordinator?.reconcileDisposal()
+        return
+      }
+      if container.rejectedAttachment {
+        container.rejectAttachment(in: window)
+        return
+      }
+      let key = ObjectIdentifier(scene)
+      if let previous = container.coordinator,
+        previous.window !== window || previous.scene !== scene
+      {
+        container.rejectAttachment(in: window)
+        previous.dispose()
+        previous.reconcileDisposal()
+        return
+      }
+      if let existing = scenes[key] {
+        if existing.container === container && existing.window === window {
+          existing.reconcile()
+          return
+        }
+        container.rejectAttachment(in: window)
+        existing.dispose()
+        existing.reconcileDisposal()
+        return
+      }
+      let coordinator = Coordinator(container: container, window: window, scene: scene, owner: self)
+      scenes[key] = coordinator
+      container.coordinator = coordinator
+      coordinator.start()
+    }
+
+    fileprivate func release(_ coordinator: Coordinator) {
+      let key = ObjectIdentifier(coordinator.scene)
+      if scenes[key] === coordinator { scenes[key] = nil }
+    }
+  }
+
+  @MainActor
+  final class Coordinator {
+    let container: Container
+    let scene: UIWindowScene
+    let window: UIWindow
+    let privacy: PrivacyWindow
+    private(set) var safe: HostingRoot
+    private weak var owner: Owner?
+    private weak var windowRoot: UIViewController?
+    private var sceneID: AppLockSceneState.ID?
+    private var epoch: UUID
+    private var localState: AppLockSceneState.Activation
+    private var content: HostingRoot?
+    private var admitted: HostingRoot?
+    private var modalTransition: ModalTransition?
+    private var retirement: Retirement?
+    private var disposed = false
+    private var disconnected = false
+    private var reconciling = false
+    private var again = false
+    private var observers: [NSObjectProtocol] = []
+    private var subscriptions: Set<AnyCancellable> = []
+    private var safeState: SafeState?
+    private let originalInteraction: Bool
+    private let originalAccessibility: Bool
+
+    private struct SafeState: Equatable {
+      let phase: AppLockController.Phase
+      let error: DeviceAuthenticationError?
+      let action: AppLockView.Action?
+      let waiting: Bool
+    }
+
+    @MainActor
+    private final class Retirement {
+      let host: HostingRoot
+      var presentations: [UIViewController] = []
+      var dismissing = false
+      init(_ host: HostingRoot) { self.host = host }
+    }
+
+    @MainActor
+    private final class ModalTransition {
+      let host: HostingRoot
+      let epoch: UUID
+      let completion: AppLockModalVisibility.Completion
+      var completed = false
+      init(host: HostingRoot, epoch: UUID, completion: AppLockModalVisibility.Completion) {
+        self.host = host
+        self.epoch = epoch
+        self.completion = completion
+      }
+    }
+
+    fileprivate init(container: Container, window: UIWindow, scene: UIWindowScene, owner: Owner) {
+      self.container = container
+      self.window = window
+      self.scene = scene
+      self.owner = owner
+      windowRoot = window.rootViewController
+      epoch = container.store.appLock.presentationIdentity
+      localState = Self.state(of: scene)
+      originalInteraction = window.isUserInteractionEnabled
+      originalAccessibility = window.accessibilityElementsHidden
+      safe = HostingRoot(rootView: AnyView(Color(uiColor: .systemBackground).ignoresSafeArea()))
+      privacy = PrivacyWindow(windowScene: scene)
+      privacy.windowLevel = .normal + 1
+      privacy.backgroundColor = .systemBackground
+      privacy.isOpaque = true
+      privacy.rootViewController = safe
+      privacy.overrideUserInterfaceStyle =
+        container.preferredScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
+    }
+
+    fileprivate func start() {
+      cover()
+      safe.changed = { [weak self] in self?.reconcile() }
+      observe(UIScene.willDeactivateNotification, object: scene) { $0.sceneEvent(.inactive) }
+      observe(UIScene.didEnterBackgroundNotification, object: scene) { $0.sceneEvent(.background) }
+      observe(UIScene.didActivateNotification, object: scene) { $0.sceneEvent(.active) }
+      observe(UIScene.didDisconnectNotification, object: scene) { $0.disconnect() }
+      observe(UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil) {
+        $0.cover()
+        $0.container.store.appLock.protectedDataChanged(false)
+        $0.reconcile()
+      }
+      observe(UIApplication.protectedDataDidBecomeAvailableNotification, object: nil) {
+        $0.container.store.appLock.protectedDataChanged(true)
+        $0.reconcile()
+      }
+      let access = container.store.appLock
+      sceneID = access.registerScene(state: activation, at: ProcessInfo.processInfo.systemUptime)
+      access.objectWillChange.sink { [weak self] _ in self?.reconcile() }.store(in: &subscriptions)
+      container.store.objectWillChange.sink { [weak self] _ in self?.reconcile() }
+        .store(in: &subscriptions)
+      reconcile()
+      container.store.startRestorationIfNeeded()
+    }
+
+    private func observe(
+      _ name: Notification.Name, object: AnyObject?, action: @escaping @MainActor (Coordinator) -> Void
+    ) {
+      observers.append(
+        NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) {
+          [weak self] _ in
+          // UIKit lifecycle notifications are delivered on the main thread. No queued hop.
+          precondition(Thread.isMainThread)
+          MainActor.assumeIsolated { if let self { action(self) } }
+        })
+    }
+
+    private var activation: AppLockSceneState.Activation { localState }
+
+    private static func state(of scene: UIWindowScene) -> AppLockSceneState.Activation {
+      switch scene.activationState {
+      case .foregroundActive: .active
+      case .foregroundInactive: .inactive
+      default: .background
+      }
+    }
+
+    private func sceneEvent(_ state: AppLockSceneState.Activation) {
+      guard !disconnected else { return }
+      localState = state
+      if state != .active { cover() }
+      if let sceneID {
+        container.store.appLock.sceneChanged(
+          sceneID, to: state, at: ProcessInfo.processInfo.systemUptime)
+      }
+      // A same-host return need not generate another appearance/layout callback.
+      reconcile()
+    }
+
+    private func cover() {
+      if privacy.frame != scene.coordinateSpace.bounds {
+        privacy.frame = scene.coordinateSpace.bounds
+      }
+      privacy.isUserInteractionEnabled = false
+      privacy.isHidden = false
+      window.isUserInteractionEnabled = false
+      window.accessibilityElementsHidden = true
+    }
+
+    func reconcile() {
+      guard !disconnected else { return }
+      if reconciling {
+        again = true
+        return
+      }
+      reconciling = true
+      repeat {
+        again = false
+        reconcileOnce()
+      } while again && !disconnected
+      reconciling = false
+    }
+
+    private func reconcileOnce() {
+      if disposed {
+        cover()
+        releaseDisposedIfDetached()
+        return
+      }
+      guard window.windowScene === scene, window.rootViewController === windowRoot else {
+        cover()
+        return
+      }
+      let store = container.store
+      let access = store.appLock
+      if epoch != access.presentationIdentity {
+        cover()
+        epoch = access.presentationIdentity
+        window.endEditing(true)
+        if let content {
+          // Physical retirement belongs to this host, independently of a later seal epoch.
+          retirement = Retirement(content)
+          self.content = nil
+          admitted = nil
+          modalTransition = nil
+        }
+      }
+      updateSafeRoot()
+      guard activation == .active, sceneID != nil else {
+        cover()
+        return
+      }
+      guard access.contentIsReady, store.contentIsReady else {
+        cover()
+        enableSafeIfAttached()
+        return
+      }
+      if let retirement {
+        cover()
+        enableSafeIfAttached()
+        retire(retirement)
+        return
+      }
+      if content == nil { installContent() }
+      guard let content, presentationIsCurrent(content) else { cover(); return }
+      let acknowledged = admitted === content
+        ? visibleRetainedGraph(content) : attached(content, to: window, covering: window.bounds)
+      if acknowledged, presentationIsCurrent(content) {
+        admitted = content
+        window.isUserInteractionEnabled = originalInteraction
+        window.accessibilityElementsHidden = originalAccessibility
+        privacy.isUserInteractionEnabled = false
+        privacy.isHidden = true
+      } else {
+        cover()
+      }
+    }
+
+    private func presentationIsCurrent(_ host: HostingRoot) -> Bool {
+      let access = container.store.appLock
+      return !disposed && !disconnected && sceneID != nil && retirement == nil
+        && content === host && host.parent === container && windowRoot != nil
+        && window.windowScene === scene && window.rootViewController === windowRoot
+        && epoch == access.presentationIdentity && access.contentIsReady
+        && container.store.contentIsReady && activation == .active
+        && scene.activationState == .foregroundActive && !window.isHidden
+        && !container.view.bounds.isEmpty && host.view.bounds.size == container.view.bounds.size
+    }
+
+    private func visibleRetainedGraph(_ host: HostingRoot) -> Bool {
+      guard let root = windowRoot else { return false }
+      let current = modalTransition
+      let completion = current?.completed == true ? current?.completion : nil
+      switch AppLockModalVisibility.assess(
+        in: root, containing: host, window: window, completed: completion)
+      {
+      case .visible:
+        return current == nil || current?.completed == true
+      case .noModal:
+        return (current == nil || current?.completed == true)
+          && attached(host, to: window, covering: window.bounds)
+      case .unavailable:
+        return false
+      case .transitioning(let transition, let subjects):
+        if let current, !current.completed { return false }
+        let record = ModalTransition(
+          host: host, epoch: epoch,
+          completion: AppLockModalVisibility.Completion(coordinator: transition, subjects: subjects))
+        modalTransition = record
+        // The real completion may run even if registration returns false. Never retry it.
+        transition.animate(alongsideTransition: nil) { [weak self, weak record] _ in
+          guard let self, let record, self.modalTransition === record,
+            self.epoch == record.epoch, self.admitted === record.host, !self.disposed
+          else { return }
+          record.completed = true
+          self.reconcile()
+        }
+        return false
+      }
+    }
+
+    private func updateSafeRoot() {
+      let access = container.store.appLock
+      let action: AppLockView.Action?
+      if disposed || access.isWaitingForProtectedData {
+        action = nil
+      } else if access.phase == .locked, access.confirmedSettings?.enabled == true {
+        action = .unlock
+      } else if access.phase == .blocked {
+        action = access.settingsAreUnresolved ? .reconcile : .retry
+      } else {
+        action = nil
+      }
+      let state = SafeState(
+        phase: access.phase == .ready ? .preparing : access.phase,
+        error: access.authenticationError, action: action, waiting: access.isWaitingForProtectedData)
+      applyAppearance()
+      guard safeState != state else { return }
+      safeState = state
+      let replacement = HostingRoot(rootView: AnyView(Color(uiColor: .systemBackground)))
+      replacement.rootView = AnyView(
+        AppLockView(
+          phase: state.phase, authenticationError: state.error, action: action,
+          waitingForProtectedData: state.waiting
+        ) { [weak self, weak replacement] in
+          guard let replacement, let action else { return }
+          self?.performAction(from: replacement, action: action)
+        }
+        .tint(RaiunTheme.accent))
+      safe = replacement
+      safe.changed = { [weak self, weak replacement] in
+        guard let self, self.safe === replacement else { return }
+        self.reconcile()
+      }
+      privacy.isUserInteractionEnabled = false
+      privacy.rootViewController = safe
+    }
+
+    private func applyAppearance() {
+      let style: UIUserInterfaceStyle =
+        container.preferredScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
+      privacy.overrideUserInterfaceStyle = style
+      content?.overrideUserInterfaceStyle = style
+    }
+
+    private func attached(_ host: HostingRoot, to target: UIWindow, covering bounds: CGRect) -> Bool {
+      guard host.appeared, let view = host.viewIfLoaded, view.window === target,
+        target.windowScene === scene, !target.isHidden, !bounds.isEmpty,
+        activation == .active, scene.activationState == .foregroundActive
+      else { return false }
+      let frame = view.convert(view.bounds, to: target)
+      return [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+        && frame == bounds
+    }
+
+    private func enableSafeIfAttached() {
+      guard privacy.rootViewController === safe, privacy.isOpaque, privacy.alpha == 1,
+        attached(safe, to: privacy, covering: privacy.bounds), !disposed, sceneID != nil
+      else { return }
+      privacy.isUserInteractionEnabled = true
+    }
+
+    func performAction(from host: HostingRoot, action: AppLockView.Action) {
+      guard safe === host, safeState?.action == action,
+        !disposed, activation == .active, let sceneID, !privacy.isHidden,
+        privacy.isUserInteractionEnabled
+      else { return }
+      let access = container.store.appLock
+      switch action {
+      case .unlock: access.requestUnlock(from: sceneID)
+      case .reconcile: _ = access.requestSettingsReconciliation(from: sceneID)
+      case .retry:
+        let expected = epoch
+        Task { @MainActor [weak self] in
+          guard let self, !self.disposed, self.epoch == expected,
+            self.sceneID == sceneID, self.activation == .active, self.safe === host,
+            self.safeState?.action == action
+          else { return }
+          await access.retryPreparation()
+        }
+      }
+    }
+
+    private func installContent() {
+      cover()
+      let store = container.store
+      let host = HostingRoot(
+        rootView: AnyView(
+          RootView().environmentObject(store).environmentObject(store.library)
+            .tint(RaiunTheme.accent)))
+      content = host
+      host.changed = { [weak self] in self?.reconcile() }
+      container.addChild(host)
+      if container.appeared { host.beginAppearanceTransition(true, animated: false) }
+      host.view.frame = container.view.bounds
+      host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.view.addSubview(host.view)
+      host.didMove(toParent: container)
+      if container.appeared { host.endAppearanceTransition() }
+    }
+
+    private func retire(_ record: Retirement) {
+      guard !record.dismissing, let root = windowRoot else { return }
+      record.dismissing = true
+      record.presentations = presentationGraph(root)
+      let finished = { [weak self, record] in
+        guard let self, self.retirement === record else { return }
+        guard record.presentations.allSatisfy({
+          $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
+            && !$0.isBeingPresented && !$0.isBeingDismissed
+        }) else { return }
+        let host = record.host
+        let wasAppeared = host.appeared
+        host.willMove(toParent: nil)
+        if wasAppeared { host.beginAppearanceTransition(false, animated: false) }
+        host.viewIfLoaded?.removeFromSuperview()
+        if wasAppeared { host.endAppearanceTransition() }
+        host.removeFromParent()
+        guard host.viewIfLoaded?.window == nil else { return }
+        self.retirement = nil
+        self.reconcile()
+      }
+      if record.presentations.isEmpty { finished() } else {
+        // Only the captured ordinary Raiun window's graph, after the service drain barrier.
+        root.dismiss(animated: false, completion: finished)
+      }
+    }
+
+    private func presentationGraph(_ root: UIViewController) -> [UIViewController] {
+      var seen: Set<ObjectIdentifier> = []
+      var result: [UIViewController] = []
+      func visit(_ node: UIViewController) {
+        guard seen.insert(ObjectIdentifier(node)).inserted else { return }
+        if let presented = node.presentedViewController {
+          result.append(presented)
+          visit(presented)
+        }
+        for child in node.children { visit(child) }
+      }
+      visit(root)
+      return result
+    }
+
+    func dispose() {
+      guard !disposed, !disconnected else { return }
+      disposed = true
+      cover()
+      container.store.appLock.lock()
+      if let sceneID {
+        self.sceneID = nil
+        container.store.appLock.unregisterScene(sceneID, at: ProcessInfo.processInfo.systemUptime)
+      }
+      reconcile()
+    }
+
+    func reconcileDisposal() {
+      if disposed { reconcile() }
+    }
+
+    private func releaseDisposedIfDetached() {
+      guard window.isHidden, window.rootViewController == nil,
+        container.viewIfLoaded?.window == nil,
+        presentationGraph(windowRoot ?? container).allSatisfy({
+          $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
+            && !$0.isBeingPresented && !$0.isBeingDismissed
+        }),
+        content?.viewIfLoaded?.window == nil, retirement?.host.viewIfLoaded?.window == nil
+      else { return }
+      disconnect()
+    }
+
+    private func disconnect() {
+      guard !disconnected else { return }
+      disconnected = true
+      if let sceneID {
+        self.sceneID = nil
+        container.store.appLock.unregisterScene(sceneID, at: ProcessInfo.processInfo.systemUptime)
+      }
+      for observer in observers { NotificationCenter.default.removeObserver(observer) }
+      observers = []
+      subscriptions.removeAll()
+      for host in [content, retirement?.host].compactMap({ $0 }) {
+        host.changed = nil
+        if host.parent === container {
+          host.willMove(toParent: nil)
+          host.viewIfLoaded?.removeFromSuperview()
+          host.removeFromParent()
+        }
+      }
+      content = nil
+      admitted = nil
+      retirement = nil
+      modalTransition = nil
+      safe.changed = nil
+      privacy.isHidden = true
+      privacy.rootViewController = nil
+      owner?.release(self)
+    }
+  }
+}

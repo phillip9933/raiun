@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct RaiunApp: App {
   @StateObject private var store = AppStore()
+  @State private var sceneHosts = AppLockSceneHost.Owner()
   @AppStorage("appearance") private var appearance = "system"
 
   var body: some Scene {
@@ -12,12 +13,6 @@ struct RaiunApp: App {
         .environmentObject(store.library)
         .tint(RaiunTheme.accent)
         .preferredColorScheme(preferredScheme)
-        .task {
-          #if DEBUG
-            if AccessibilityProbeView.Mode.requested != nil { return }
-          #endif
-          await store.restore()
-        }
         .onOpenURL { store.resumeOAuth(url: $0) }
     }
   }
@@ -27,10 +22,12 @@ struct RaiunApp: App {
       if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {
-        RootView()
+        AppLockRootView(store: store, owner: sceneHosts, preferredScheme: preferredScheme)
+          .ignoresSafeArea()
       }
     #else
-      RootView()
+      AppLockRootView(store: store, owner: sceneHosts, preferredScheme: preferredScheme)
+        .ignoresSafeArea()
     #endif
   }
 

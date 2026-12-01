@@ -8,6 +8,23 @@
 
   @MainActor
   final class AppStoreAppLockTests: XCTestCase {
+    func testSharedRestorationStartsOnceAndCallerCancellationDoesNotCancelBootstrap() async throws {
+      let h = try AppLockHostedHarness(self, accounts: [UITestFiles.account])
+      let request = Task { @MainActor in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return h.store.startRestorationIfNeeded()
+      }
+      let owned = await request.value
+      await owned.value
+      await h.store.startRestorationIfNeeded().value
+      XCTAssertTrue(h.store.contentIsReady)
+      XCTAssertEqual(h.content.reads, 1)
+      h.access.lock()
+      await h.store.startRestorationIfNeeded().value
+      XCTAssertFalse(h.store.contentIsReady)
+      XCTAssertEqual(h.content.reads, 1)
+    }
+
     func testProductionStoreStartsSealedAndDirectEffectsRefuseBeforeCredentialsOrNetwork()
       async throws
     {
