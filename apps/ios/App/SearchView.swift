@@ -22,7 +22,7 @@ struct SearchView: View {
 
   var body: some View {
     NavigationStack {
-      VStack(spacing: 0) {
+      List {
         VStack(alignment: .leading, spacing: 8) {
           Text(context.account.displayName).font(.headline)
             .fixedSize(horizontal: false, vertical: true)
@@ -57,64 +57,64 @@ struct SearchView: View {
           .disabled(!available || locating)
           .accessibilityIdentifier("search.account.query")
         }.padding().settingsProbeGeometry("Search header")
-        List {
-          if !available {
-            Text(AccountSearchError.unavailable.localizedDescription)
-          } else if let failure {
-            Label(failure, systemImage: "exclamationmark.triangle")
-              .accessibilityIdentifier("search.account.error")
-            Button("Retry search") { retryCount += 1 }
-              .disabled(locating)
-          } else if searching {
-            ProgressView("Searching…")
-          } else if let page {
-            if page.isCapped {
-              Text("Showing up to 50 matches. Refine your search to find more.")
-                .foregroundStyle(RaiunTheme.mutedText)
-            }
-            if page.locators.isEmpty {
-              Text(
-                page.isCapped
-                  ? "No ordinary files in these results." : "No matching ordinary files.")
-            }
-            ForEach(page.locators, id: \.self) { locator in
-              Button {
-                locate(locator)
-              } label: {
-                HStack(alignment: .top, spacing: 14) {
-                  // Match the ordinary file row: decorative icons must not take
-                  // width away from filenames as Dynamic Type increases.
-                  Image(systemName: locator.isFolder ? "folder" : "doc")
-                    .font(.system(size: 26)).foregroundStyle(RaiunTheme.accent)
-                    .frame(width: 34).accessibilityHidden(true)
-                    .settingsProbeGeometry("Search result icon")
-                  VStack(alignment: .leading, spacing: 4) {
-                    Text(locator.name).font(.body).foregroundStyle(.primary)
-                      .fixedSize(horizontal: false, vertical: true)
-                      .settingsProbeGeometry("Search result title")
-                    Text(locator.space.name).font(.caption)
-                      .foregroundStyle(RaiunTheme.mutedText)
-                      .fixedSize(horizontal: false, vertical: true)
-                      .settingsProbeGeometry("Search result space")
-                    Text("Show in folder").font(.caption)
-                      .foregroundStyle(RaiunTheme.mutedText)
-                      .fixedSize(horizontal: false, vertical: true)
-                      .settingsProbeGeometry("Search result action")
-                  }.frame(maxWidth: .infinity, alignment: .leading)
-                    .settingsProbeGeometry("Search result column")
-                }
-              }.disabled(locating).settingsProbeGeometry("Search result row")
-            }
-          } else {
-            Text("Search ordinary files and folders across this account’s Spaces.")
+          .listRowInsets(EdgeInsets())
+          .listRowSeparator(.hidden)
+        if !available {
+          Text(AccountSearchError.unavailable.localizedDescription)
+        } else if let failure {
+          Label(failure, systemImage: "exclamationmark.triangle")
+            .accessibilityIdentifier("search.account.error")
+          Button("Retry search") { retryCount += 1 }
+            .disabled(locating)
+        } else if searching {
+          ProgressView("Searching…")
+        } else if let page {
+          if page.isCapped {
+            Text("Showing up to 50 matches. Refine your search to find more.")
               .foregroundStyle(RaiunTheme.mutedText)
           }
-          if locating { ProgressView("Checking the file’s location…") }
+          if page.locators.isEmpty {
+            Text(
+              page.isCapped
+                ? "No ordinary files in these results." : "No matching ordinary files.")
+          }
+          ForEach(page.locators, id: \.self) { locator in
+            Button {
+              locate(locator)
+            } label: {
+              HStack(alignment: .top, spacing: 14) {
+                // Match the ordinary file row: decorative icons must not take
+                // width away from filenames as Dynamic Type increases.
+                Image(systemName: locator.isFolder ? "folder" : "doc")
+                  .font(.system(size: 26)).foregroundStyle(RaiunTheme.accent)
+                  .frame(width: 34).accessibilityHidden(true)
+                  .settingsProbeGeometry("Search result icon")
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(locator.name).font(.body).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsProbeGeometry("Search result title")
+                  Text(locator.space.name).font(.caption)
+                    .foregroundStyle(RaiunTheme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsProbeGeometry("Search result space")
+                  Text("Show in folder").font(.caption)
+                    .foregroundStyle(RaiunTheme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsProbeGeometry("Search result action")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                  .settingsProbeGeometry("Search result column")
+              }
+            }.disabled(locating).settingsProbeGeometry("Search result row")
+          }
+        } else {
+          Text("Search ordinary files and folders across this account’s Spaces.")
+            .foregroundStyle(RaiunTheme.mutedText)
         }
-        .listStyle(.plain)
-        .scrollDismissesKeyboard(.interactively)
-        .settingsProbeGeometry("Search results list")
+        if locating { ProgressView("Checking the file’s location…") }
       }
+      .listStyle(.plain)
+      .scrollDismissesKeyboard(.interactively)
+      .settingsProbeGeometry("Search results list")
       .searchFullProbeGeometry(
         enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
       )

@@ -263,9 +263,20 @@ now includes that scaled line and the existing two 12-point insets, while
 retaining the 48-point minimum at smaller sizes. The native navigation title
 also visibly truncates Search account. It now reads Search; the account name,
 server and account-search field keep the scope visible. Native font scaling,
-query submission and strict audits are unchanged. Both corrections require
-new native captures, layout measurements and strict audit results, including
-result-list scrolling on the narrowest supported phone.
+query submission and strict audits are unchanged. Phone18 run `46630296597`,
+tested merge `48ccdfd`, confirms the background now matches the 91.667-point
+padded field and Search is fully visible. The query clipping finding and five
+Dynamic Type findings remain; these corrections do not establish an audit pass.
+
+The larger field reduces the fixed-header result viewport to 216.333 points,
+while the result text column is 236 points high. The actual capture hides part
+of Show in folder under the persistent Close panel. Search now places the
+existing account/query header and results in one native List. The header keeps
+its 16-point padding, with no added row inset or separator. A bounded
+maximum-text journey must expose the full title, Space and action above Close,
+then return to the unchanged query before the existing strict audit. Close
+remains persistent. Native validation of this scrolling change is pending;
+the query audit cause remains unresolved.
 
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong

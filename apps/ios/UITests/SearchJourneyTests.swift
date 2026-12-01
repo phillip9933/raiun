@@ -110,14 +110,101 @@ final class SearchJourneyTests: XCTestCase {
     for text in ["Project plan.pdf", "Personal", "Show in folder"] {
       XCTAssertTrue(result.staticTexts[text].exists)
     }
+    // Bind the observed native list by its query field before scrolling can
+    // recycle that header. Its index stays independent of offscreen children.
+    let candidates = app.collectionViews.allElementsBoundByIndex.enumerated().filter {
+      $0.element.textFields["search.account.query"].exists
+    }
+    XCTAssertEqual(candidates.count, 1, "Search must expose one native list containing its query.")
+    let listIndex = try XCTUnwrap(candidates.first?.offset)
+    let list = app.collectionViews.element(boundBy: listIndex)
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    try revealSearchContent(
+      [title, result.staticTexts["Personal"], result.staticTexts["Show in folder"]],
+      in: list, app: app, stage: "maximum-result-fully-visible")
+    XCTAssertTrue(result.isHittable)
     capture(app, stage: "settled-maximum-positive-before-audit")
+    // Restore the editable query before the existing audit so scrolling the
+    // result into view cannot conceal its unresolved strict audit finding.
+    try revealSearchContent(
+      [
+        list.staticTexts["Alex Morgan"], list.staticTexts["Server: cloud.example.invalid"],
+        matchingQuery,
+      ],
+      in: list, app: app, towardsTop: true,
+      stage: "maximum-query-restored")
+    XCTAssertTrue(matchingQuery.isHittable)
+    XCTAssertEqual(matchingQuery.value as? String, "Project plan")
+    XCTAssertTrue(app.buttons["search.account.close"].isHittable)
+    capture(app, stage: "settled-maximum-query-restored-before-audit")
     audit(app, stage: "settled-maximum-positive")
-    app.buttons["search.account.close"].tap()
+    let close = app.buttons["search.account.close"]
+    close.tap()
+    let closeDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: close)
+    XCTAssertEqual(XCTWaiter.wait(for: [closeDismissed], timeout: 5), .completed)
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: matchingQuery)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     try selectTransfers(app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  private func revealSearchContent(
+    _ elements: [XCUIElement], in list: XCUIElement, app: XCUIApplication,
+    towardsTop: Bool = false, stage: String
+  ) throws {
+    enum VisibilityError: Error { case unavailable }
+    var navigation: [String] = []
+    defer {
+      let attachment = XCTAttachment(string: navigation.joined(separator: "\n"))
+      attachment.name = "account-search-\(stage)-measured-navigation-synthetic"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    let maximumDrags = 8
+    for attempt in 0...maximumDrags {
+      let screen = app.frame
+      let navigationBar = app.navigationBars["Search"].frame
+      let close = app.buttons["search.account.close"].frame
+      let listFrame = list.frame.intersection(screen)
+      let top = max(listFrame.minY, navigationBar.maxY)
+      // The persistent Close panel has the existing 16-point outer padding.
+      let bottom = min(listFrame.maxY, close.minY - 16)
+      let viewport = CGRect(x: listFrame.minX, y: top, width: listFrame.width, height: bottom - top)
+      guard viewport.width > 0, viewport.height > 0 else { break }
+      let frames = elements.compactMap { $0.exists ? $0.frame : nil }
+      let bounds = frames.reduce(CGRect.null) { $0.union($1) }
+      navigation.append("attempt=\(attempt) viewport=\(viewport) frames=\(frames)")
+      if frames.count == elements.count, frames.allSatisfy({
+        $0.width > 0 && $0.height > 0 && viewport.contains($0)
+      }) {
+        return
+      }
+      guard attempt < maximumDrags else { break }
+      var reverse = towardsTop
+      var distance = min(CGFloat(96), viewport.height / 5)
+      if frames.count == elements.count, bounds.height > 0 {
+        guard bounds.height <= viewport.height else { break }
+        let cushion = min(CGFloat(16), (viewport.height - bounds.height) / 2)
+        if bounds.minY < viewport.minY {
+          reverse = true
+          distance = min(distance, viewport.minY - bounds.minY + cushion)
+        } else if bounds.maxY > viewport.maxY {
+          reverse = false
+          distance = min(distance, bounds.maxY - viewport.maxY + cushion)
+        }
+      }
+      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(dx: viewport.midX - screen.minX, dy: viewport.midY - screen.minY))
+      let end = start.withOffset(CGVector(dx: 0, dy: reverse ? distance : -distance))
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: stage + "-visibility-failed")
+    XCTFail("Search content must be fully visible between navigation and Close: " + stage)
+    throw VisibilityError.unavailable
   }
 
   @MainActor
