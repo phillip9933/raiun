@@ -189,7 +189,9 @@ final class SearchJourneyTests: XCTestCase {
       var distance = min(CGFloat(96), viewport.height / 5)
       if frames.count == elements.count, bounds.height > 0 {
         guard bounds.height <= viewport.height else { break }
-        let cushion = min(CGFloat(16), (viewport.height - bounds.height) / 2)
+        // Center within the spare height so a short overflow correction can
+        // also advance the native large-title transition instead of snapping back.
+        let cushion = (viewport.height - bounds.height) / 2
         if bounds.minY < viewport.minY {
           reverse = true
           distance = min(distance, viewport.minY - bounds.minY + cushion)

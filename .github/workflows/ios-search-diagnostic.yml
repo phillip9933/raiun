@@ -1,0 +1,50 @@
+name: iOS maximum Search navigation diagnostic
+
+on:
+  push:
+    branches: [work/ios-search-diagnostic-20261201]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-search-diagnostic.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-search-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  maximum-search:
+    name: Isolated iOS 18.5 maximum Search / ${{ matrix.device }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [phone, tablet]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_SEARCH_DEVICE: ${{ matrix.device }}
+      IOS_SEARCH_ARTIFACTS: ${{ github.workspace }}/ios-search-diagnostic-${{ matrix.device }}
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting and run only maximum Search
+        run: python3 -u apps/ios/scripts/search_probe_ci.py
+      - name: Preserve diagnostic evidence and original native result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-search-diagnostic-${{ matrix.device }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/*.log
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/format.patch
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/search-geometry-maximum-text/**
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_SEARCH_ARTIFACTS }}/SearchMaximum.xcresult/**
+          if-no-files-found: error
+          retention-days: 14
