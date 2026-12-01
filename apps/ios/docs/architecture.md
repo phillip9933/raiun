@@ -331,6 +331,25 @@ Settings switch is still disconnected. Physical authentication, system-window
 layering, app-switcher snapshots and actual multiple-scene acceptance remain
 separate; this source is not a completed app-lock feature.
 
+### Isolated native root validation
+
+A3 run `46762645058` at `54c0011b` passed unsigned Release Simulator
+compilation and all three app-lock driver exclusions. Its hosted test build
+failed before execution because one test initializer captured itself too early.
+Correction `d6689e75` uses the same container through a local initialized binding;
+all original test assertions and waits remain. Its native results are pending.
+
+The separate UI branch adds an exact paired Debug fixture (IOS-017). It writes
+private canonical enabled/disabled settings and uses controlled authentication,
+then follows the actual root, scene, bootstrap and service publication paths.
+Five native journeys cover initial locking, explicit unlock, cancelled unlock
+with manual retry, backgrounding from Details and disabled background return.
+Thirteen required PNG/hierarchy pairs preserve observed states; every journey
+retains a strict accessibility audit. Seven hosted methods check fixture
+admission, isolation and synchronous revocation. These are prepared source
+counts, not passes. The isolated workflow requires separate hosted, Release and
+SE UI jobs; no phone signing or physical acceptance is implied.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.

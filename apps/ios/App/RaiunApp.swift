@@ -2,7 +2,12 @@ import SwiftUI
 
 @main
 struct RaiunApp: App {
-  @StateObject private var store = AppStore()
+  #if DEBUG
+    // DEV-LIMIT(IOS-017): Only the exact paired mode selects a private lock fixture.
+    @StateObject private var store = AppLockUITestFixture.makeRequestedStore() ?? AppStore()
+  #else
+    @StateObject private var store = AppStore()
+  #endif
   @State private var sceneHosts = AppLockSceneHost.Owner()
   @AppStorage("appearance") private var appearance = "system"
 

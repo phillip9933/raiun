@@ -73,6 +73,8 @@ final class AppStore: ObservableObject {
   private var pickerStartupCleanupCompleted = false
   #if DEBUG
     private var fixturesInstalled = false
+    private var refusesAppLockUITestBootstrap = false
+    private(set) var appLockUITestFixture: AppLockUITestFixture?
   #endif
   private struct RequestLifetime {
     let cancel: @Sendable () -> Void
@@ -97,19 +99,31 @@ final class AppStore: ObservableObject {
     private var testAccounts: (@MainActor () throws -> [SavedAccount])?
 
     init(
-      testLibrary: FileLibrary, testAccounts: (@MainActor () throws -> [SavedAccount])? = nil
+      testLibrary: FileLibrary, testAccounts: (@MainActor () throws -> [SavedAccount])? = nil,
+      appLockUITestFixture: AppLockUITestFixture? = nil
     ) {
       library = testLibrary
       appLock = testLibrary.accessController
       self.testAccounts = testAccounts
+      self.appLockUITestFixture = appLockUITestFixture
       if testAccounts != nil { isUITest = true }
       appLock.attach(self)
+    }
+
+    static func refusingAppLockUITestFixture() -> AppStore {
+      let store = AppStore()
+      store.refusesAppLockUITestBootstrap = true
+      store.isUITest = true
+      return store
     }
 
     func adoptUITest(
       account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
     ) {
-      guard appLock.adoptHostedFixtureIfFresh() else { return }
+      guard !refusesAppLockUITestBootstrap, appLockUITestFixture == nil,
+        !AppLockUITestFixture.hasRequest(in: ProcessInfo.processInfo.arguments),
+        appLock.adoptHostedFixtureIfFresh()
+      else { return }
       guard let admission = try? appLock.captureAdmission() else { return }
       projectionAdmission = nil
       let target = UUID()
@@ -141,6 +155,13 @@ final class AppStore: ObservableObject {
 
   func restore() async {
     #if DEBUG
+      // DEV-LIMIT(IOS-017): Lock UI fixtures must never use ready-disabled sample adoption.
+      guard !refusesAppLockUITestBootstrap else { return }
+      if appLockUITestFixture != nil {
+        await appLock.bootstrap()
+        return
+      }
+      guard !AppLockUITestFixture.hasRequest(in: ProcessInfo.processInfo.arguments) else { return }
       // DEV-LIMIT(IOS-001): Synthetic accounts exist only in explicit Debug UI tests.
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
         guard !fixturesInstalled else { return }
@@ -245,10 +266,37 @@ final class AppStore: ObservableObject {
     messageValue = nil
     recoveryRequired = false
     try appLock.require(admission)
+    #if DEBUG
+      if appLockUITestFixture != nil {
+        try installAppLockUITestScope(preparedAccounts, admission: admission)
+      }
+    #endif
     self.preparedAccounts = nil
     projectionAdmission = admission
     objectWillChange.send()
   }
+
+  #if DEBUG
+    private func installAppLockUITestScope(
+      _ prepared: [SavedAccount], admission: AppLockController.Admission
+    ) throws {
+      try appLock.require(admission)
+      guard !refusesAppLockUITestBootstrap, appLockUITestFixture != nil, isUITest,
+        prepared == [UITestFiles.account],
+        prepared[0].server.absoluteString.utf8.elementsEqual(UITestFiles.server.absoluteString.utf8)
+      else { throw AppLockAccessError.unavailable }
+      let target = generation
+      library.selectAccount(UITestFiles.account.id)
+      selectedAccount = UITestFiles.account
+      spaces = [UITestFiles.space]
+      selectedSpace = UITestFiles.space
+      folder = UITestFiles.root
+      breadcrumbs = [(UITestFiles.space.name, UITestFiles.root)]
+      items = UITestFiles.items
+      try appLock.require(admission)
+      guard generation == target else { throw AppLockAccessError.unavailable }
+    }
+  #endif
 
   func browseAfterAppLock(admission: AppLockController.Admission) async {
     guard appLock.accepts(admission), let first = accounts.first else { return }

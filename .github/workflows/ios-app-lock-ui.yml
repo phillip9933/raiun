@@ -1,0 +1,86 @@
+name: iOS app-lock focused UI validation
+
+on:
+  push:
+    branches: [work/ios-app-lock-ui-20261201]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-app-lock-ui.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Focused UI or separate hosted services and Release
+        type: choice
+        options: [ui, services, adapters]
+        default: ui
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-app-lock-ui-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hosted:
+    if: github.event_name == 'push' || inputs.mode != 'ui'
+    name: App-lock / ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.mode == 'adapters' && '["adapters"]' || '["services","release"]') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_APP_LOCK_ARTIFACTS: ${{ github.workspace }}/ios-app-lock-hosted
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate separate hosted or unsigned Release gate at this source
+        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py --mode "${{ matrix.mode }}"
+      - name: Preserve hosted or Release evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-app-lock-${{ matrix.mode }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.log
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/format.patch
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/attachments/**
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.xcresult/**
+          if-no-files-found: error
+          retention-days: 14
+
+  ui:
+    if: github.event_name == 'push' || inputs.mode == 'ui'
+    name: App-lock / UI SE27
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      IOS_APP_LOCK_ARTIFACTS: ${{ github.workspace }}/ios-app-lock-ui
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate five native app-lock journeys
+        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py --mode ui
+      - name: Preserve original UI results, named PNG and hierarchy evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-app-lock-ui-${{ github.sha }}
+          path: |
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.log
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/format.patch
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.xcresult/**
+          if-no-files-found: error
+          retention-days: 14

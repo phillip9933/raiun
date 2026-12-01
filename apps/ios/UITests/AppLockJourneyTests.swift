@@ -1,0 +1,206 @@
+import XCTest
+
+/// Actual root/scene/touch journeys with private settings and controlled Debug authentication.
+/// These are not real LA prompts, physical protection or app-switcher snapshot acceptance.
+final class AppLockJourneyTests: XCTestCase {
+  @MainActor
+  func testColdEnabledLaunchKeepsSampleContentClosed() throws {
+    let app = launch("enabled-success")
+    defer { app.terminate() }
+    requireLocked(app, stage: "cold-locked")
+    audit(app, stage: "cold-locked")
+    requireNoSampleContent(app)
+  }
+
+  @MainActor
+  func testExplicitUnlockReachesSampleFiles() throws {
+    let app = launch("enabled-success")
+    defer { app.terminate() }
+    requireLocked(app, stage: "unlock-locked")
+    app.buttons["app-lock.unlock"].tap()
+    requireFiles(app, stage: "unlock-ready")
+    audit(app, stage: "unlock-ready")
+  }
+
+  @MainActor
+  func testCancelledUnlockRequiresManualRetry() throws {
+    let app = launch("enabled-cancel-then-success")
+    defer { app.terminate() }
+    requireLocked(app, stage: "cancel-locked")
+    app.buttons["app-lock.unlock"].tap()
+    requireLocked(app, stage: "cancelled-locked")
+    XCTAssertFalse(app.staticTexts["app-lock.authentication-error"].exists)
+    audit(app, stage: "cancelled-locked")
+    // An explicit second touch is the user journey, not an automatic input retry.
+    requireNoSampleContent(app)
+    XCTAssertTrue(app.buttons["app-lock.unlock"].isHittable)
+    app.buttons["app-lock.unlock"].tap()
+    requireFiles(app, stage: "retry-ready")
+  }
+
+  @MainActor
+  func testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal() throws {
+    let app = launch("enabled-success")
+    defer { app.terminate() }
+    requireLocked(app, stage: "details-initial-locked")
+    app.buttons["app-lock.unlock"].tap()
+    requireFiles(app, stage: "details-ready")
+    let file = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(file.isHittable)
+    file.press(forDuration: 1)
+    let details = app.buttons["Details"]
+    XCTAssertTrue(details.waitForExistence(timeout: 5))
+    XCTAssertTrue(details.isHittable)
+    details.tap()
+    let bar = app.navigationBars["Details"]
+    let appeared = bar.waitForExistence(timeout: 5)
+    capture(app, stage: "details-open")
+    XCTAssertTrue(appeared)
+    XCTAssertTrue(bar.buttons["Done"].isHittable)
+    XCTAssertTrue(app.staticTexts["Name"].exists)
+    XCTAssertGreaterThan(app.staticTexts.matching(identifier: "Project plan.pdf").count, 0)
+    backgroundAndReturn(app)
+    requireLocked(app, stage: "details-locked-return")
+    XCTAssertFalse(bar.exists)
+    audit(app, stage: "details-locked-return")
+    app.buttons["app-lock.unlock"].tap()
+    requireFiles(app, stage: "details-ready-return")
+    XCTAssertFalse(app.navigationBars["Details"].exists)
+    XCTAssertFalse(app.buttons["Done"].exists)
+  }
+
+  @MainActor
+  func testDisabledLaunchAndBackgroundPreserveSampleFiles() throws {
+    let app = launch("disabled")
+    defer { app.terminate() }
+    requireFiles(app, stage: "disabled-ready")
+    let original = app.buttons["files.item.project-plan"].label
+    backgroundAndReturn(app)
+    requireFiles(app, stage: "disabled-return")
+    XCTAssertEqual(app.buttons["files.item.project-plan"].label, original)
+    audit(app, stage: "disabled-return")
+  }
+
+  @MainActor
+  private func launch(_ mode: String) -> XCUIApplication {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-app-lock", mode, "--ui-theme", "light"]
+    app.launch()
+    return app
+  }
+
+  @MainActor
+  private func requireLocked(_ app: XCUIApplication, stage: String) {
+    let unlock = app.buttons["app-lock.unlock"]
+    let ready = unlock.waitForExistence(timeout: 10)
+    capture(app, stage: stage)
+    XCTAssertTrue(ready)
+    XCTAssertTrue(unlock.isEnabled)
+    XCTAssertTrue(unlock.isHittable)
+    XCTAssertGreaterThanOrEqual(unlock.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(unlock.frame.height, 44)
+    XCTAssertTrue(app.frame.contains(unlock.frame))
+    XCTAssertEqual(app.staticTexts["app-lock.heading"].label, "Raiun is locked")
+    XCTAssertFalse(app.buttons["app-lock.reconcile"].exists)
+    XCTAssertFalse(app.buttons["app-lock.retry"].exists)
+    requireNoSampleContent(app)
+  }
+
+  @MainActor
+  private func requireNoSampleContent(_ app: XCUIApplication) {
+    for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
+      XCTAssertFalse(app.buttons["files.item.\(id)"].exists)
+    }
+    XCTAssertFalse(app.staticTexts["Alex Morgan"].exists)
+    XCTAssertEqual(app.staticTexts.matching(identifier: "Project plan.pdf").count, 0)
+    XCTAssertFalse(app.navigationBars["Details"].exists)
+    XCTAssertFalse(app.textFields["files.search"].exists)
+  }
+
+  @MainActor
+  private func requireFiles(_ app: XCUIApplication, stage: String) {
+    let file = app.buttons["files.item.project-plan"]
+    let ready = file.waitForExistence(timeout: 10)
+    capture(app, stage: stage)
+    XCTAssertTrue(ready)
+    XCTAssertTrue(file.isHittable)
+    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
+      XCTAssertTrue(app.buttons["files.item.\(id)"].exists)
+    }
+    XCTAssertFalse(app.staticTexts["app-lock.heading"].exists)
+    XCTAssertFalse(app.buttons["app-lock.unlock"].exists)
+    XCTAssertFalse(app.buttons["app-lock.reconcile"].exists)
+  }
+
+  @MainActor
+  private func backgroundAndReturn(_ app: XCUIApplication) {
+    XCUIDevice.shared.press(.home)
+    let before = app.state
+    let background = before == .runningBackground || before == .runningBackgroundSuspended
+      || app.wait(for: .runningBackground, timeout: 5)
+    XCTAssertTrue(background || app.state == .runningBackgroundSuspended)
+    app.activate()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+  }
+
+  @MainActor
+  private func capture(_ app: XCUIApplication, stage: String) {
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "app-lock-\(stage)-synthetic"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "app-lock-\(stage)-hierarchy-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+    let provenance = XCTAttachment(string: """
+      Paired IOS-017 app-lock UI fixture; private canonical settings and actual root/scene.
+      Controlled Debug authentication; no native LA prompt, live server or physical acceptance.
+      Stage: \(stage)
+      """)
+    provenance.name = "app-lock-\(stage)-provenance-synthetic"
+    provenance.lifetime = .keepAlways
+    add(provenance)
+  }
+
+  @MainActor
+  private func audit(_ app: XCUIApplication, stage: String) {
+    let previous = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previous }
+    var captured = false
+    do {
+      try app.performAccessibilityAudit(for: .all) { issue in
+        var element = "none"
+        if let target = issue.element {
+          do {
+            let snapshot = try target.snapshot()
+            element =
+              "identifier=\(snapshot.identifier) label=\(snapshot.label) frame=\(snapshot.frame)"
+          } catch {
+            element = "native snapshot failed (\(String(reflecting: type(of: error))))"
+          }
+        }
+        let details = XCTAttachment(string: """
+          App-lock synthetic stage: \(stage)
+          Type: \(issue.auditType)
+          Summary: \(issue.compactDescription)
+          Details: \(issue.detailedDescription)
+          Element: \(element)
+          """)
+        details.name = "app-lock-\(stage)-accessibility-issue-synthetic"
+        details.lifetime = .keepAlways
+        self.add(details)
+        if !captured {
+          captured = true
+          self.capture(app, stage: "\(stage)-accessibility-issue")
+        }
+        return false
+      }
+    } catch {
+      XCTFail("The strict app-lock accessibility audit failed.")
+    }
+  }
+}
