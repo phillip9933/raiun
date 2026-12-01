@@ -4,17 +4,7 @@
 
 Current implementation and feature scope are summarized in [feature parity](PARITY.md). The source includes native account browsing and authentication, account-wide search, favorites, recents, ordinary file preview, foreground upload/download and public-link actions. These are partial product features, not a feature-complete client. Live identity-provider/server behavior and physical-device acceptance remain pending.
 
-The latest completed native run is [`98009d5`, CI run 46228379719](https://github.com/phillip9933/raiun/actions/runs/46228379719). All four configurations passed 301 core tests. The iOS 18.5 phone/tablet and iOS 26.5 phone each passed 158 hosted tests, with two explicit physical-protection skips. All three compiled the app/test targets and unsigned Release Simulator/device targets and passed bundle inspection. These are synthetic Simulator results, not live-server or physical-device acceptance.
-
-| Native UI phase | iOS 18.5 phone | iOS 18.5 tablet | iOS 26.5 phone |
-| --- | --- | --- | --- |
-| Ordinary UI | 16 passed, 21 failed | 16 passed, 21 failed | 22 passed, 15 failed |
-| Large text | 2 failed | 2 failed | 1 passed, 1 failed |
-| Maximum text | 2 failed | 1 passed, 1 failed | 1 passed, 1 failed |
-
-The iOS 27.2 job stopped before native compilation because CI selected a model-specific runtime for the iPhone SE. The next source correction requires the exact general runtime; native validation is pending. No accessibility finding is waived. Full feature parity, signing, TestFlight and physical-device acceptance remain incomplete.
-
-Public-link creation reached the confirmed status on iOS 26.5, but its UI journeys then failed to find an offscreen share row. The iOS 18.5 fixture rejected the submitted password; tablet captures show a native automatic-password overlay. The precise input failure remains under investigation. Internal-sharing account/controller cases and trace-retention tests passed in the hosted suite; that does not establish live recipient or grant acceptance.
+[PARITY.md](PARITY.md) is the source for current native results, failed checks and pending candidates. It separates core and hosted tests from native UI, live-server and physical-device acceptance. UI and accessibility findings remain open. Full feature parity, signing and TestFlight remain incomplete. Historical feature-specific results below retain their source identifiers.
 
 **Documentation review gap:** A complete ASD-STE100 Issue 9 review is unavailable; this document makes no conformance claim.
 
@@ -26,7 +16,7 @@ Public-link creation reached the confirmed status on iOS 26.5, but its UI journe
 | Account state and credentials | `App/AppStore.swift`, `App/AccountStorage.swift`, `App/OAuthSession.swift` | Account admission, Keychain credentials, OIDC session binding and journaled removal. |
 | File lifecycle | `App/FileLibrary.swift`, `App/UploadPickerCopies.swift`, `App/LocalPreviewPresenter.swift` | Foreground transfers, offline catalog, private picker copies and online/local preview lifetime. |
 | Shared Swift contracts | `Sources/RaiunCore/` | OpenCloud protocols, transport and URL policy; transfer staging; search, favorites, recents, sharing and storage contracts. |
-| Test targets | `Tests/RaiunCoreTests/`, `AppTests/`, `UITests/` | Protocol, persistence, app lifecycle and native interaction checks. CI execution status is recorded above and in parity. |
+| Test targets | `Tests/RaiunCoreTests/`, `AppTests/`, `UITests/` | Protocol, persistence, app lifecycle and native interaction checks. CI execution status is recorded in PARITY.md. |
 
 `RaiunCore` shares Swift contracts within iOS. Android remains an independent Kotlin/Compose app; iOS changes do not require an Android runtime refactor.
 

@@ -2,7 +2,7 @@
 
 ## Validation status
 
-The latest completed native source is `98009d5`, run 46228379719. All four configurations passed 301 core tests. The three completed native configurations (iOS 18.5 phone/tablet and iOS 26.5 phone) each passed 158 hosted tests with two physical-protection skips. Unsigned Debug/test and Release Simulator/device builds and bundle checks passed. UI and accessibility failures remain open; see [the exact phase counts](PARITY.md). iOS 27 stopped before native compilation because the wrong model-specific runtime was selected. Its selector correction and the later UI/navigation corrections require native validation. Historical entry-specific results below retain their source identifiers. No signing, live-server or physical-device acceptance is claimed.
+See [PARITY.md](PARITY.md) for current native results and pending candidates. Historical entry-specific results below retain their source identifiers. A current Release artifact must pass fixture-exclusion inspection before distribution. UI and accessibility failures remain open; no signing, live-server or physical-device acceptance is claimed.
 
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 

@@ -18,6 +18,41 @@ The current iOS download and upload implementations are foreground-only. iOS doe
 
 Before adding background downloads, test durable task identity and callback restoration, protected staging, account removal while a task is active, lost connectivity, redirect behavior, relaunch after system termination, and explicit user force-quit. Keep the current foreground experience available when background execution is unavailable.
 
+### Continued processing on iOS 26 and later
+
+Reviewed 1 December 2026. `BGContinuedProcessingTask` can continue an operation
+that a person starts explicitly in the foreground. It permits CPU and network
+work and supplies system progress and cancellation controls. Apple excludes
+automatically triggered backup, maintenance and photo-sync work from this use.
+This API does not provide a continuous sync worker. See Apple's
+[background-task guidance](https://developer.apple.com/videos/play/wwdc2025/227/).
+
+The app must report measured progress, handle expiration and signal completion.
+Force-closing the app cancels running tasks without a cancellation notification.
+It therefore cannot rely on the expiration handler as its only cleanup path.
+See [long-running tasks](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados).
+
+For Raiun, the proposed first step is an optional continuation wrapper around
+the existing bounded transfer engine, with foreground operation on iOS 18.
+User-requested staging or future encryption preparation could also fit. This
+is a design inference, not implemented behavior. Preserve redirect refusal,
+account checks and existing credential/file protection. Background runtime does
+not authorize storing vault keys or weakening locked-device protection.
+The foreground upload-progress candidate adds measured, bounded sent-byte
+delivery; its native validation remains pending. Validate that delivery before
+wrapping uploads; a spinner or fabricated percentage does not meet this
+requirement. Sent bytes remain distinct from the server's final acknowledgement
+and the client's response verification.
+
+Before implementation, resolve the current Xcode 16.4 compilation lane's access
+to the newer SDK APIs. Then test scheduler refusal, cancellation, lock/unlock,
+token expiry, account removal and termination with durable non-secret operation
+records. Recovery must distinguish interrupted work from an uncertain server
+mutation; it must not retry writes automatically. Keep system-owned background
+URLSession transfers as a separate design decision because their redirect and
+restoration behavior differs from the current engine. No background capability
+or entitlement has been added by this review.
+
 ## Build, signing and acceptance gates
 
 Xcode 16.4 with the iOS 18.5 SDK is the current repository CI baseline. It can support source/debug validation but is **not sufficient for App Store Connect submission** as of this review: since 28 April 2026, Apple requires iOS submissions to use Xcode 26 or later and the iOS 26 SDK. This is an SDK/toolchain requirement, separate from the app's iOS deployment target (currently iOS 18). The current-Xcode lane has executed: Debug/test and unsigned Release Simulator compilation passed at `c3eb012`, while other gates failed. See the exact results in the parity document. Unsigned device-SDK compilation and bundle inspection passed at `15684ec`; this creates no installable signed distribution build. A Simulator build, including a successful Release Simulator build, is not a signed distribution archive or Store validation.

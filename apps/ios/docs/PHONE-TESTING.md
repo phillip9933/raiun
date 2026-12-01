@@ -5,6 +5,22 @@ candidate after its native build checks and the authorized signing setup.
 The planned phone is an iPhone SE running iOS 27; its generation is not yet recorded. CI requests the third-generation SE with iOS 27.2, which does not establish an exact hardware match. Record results against the installed version and build number. See
 [PARITY.md](PARITY.md) for implemented features and verified revisions.
 
+## Signing readiness — 1 December 2026
+
+Read-only account checks found no Raiun entry in the visible App Store Connect
+app list and no repository or environment secrets on GitHub's Actions settings
+page. No credentials were read or created and no account settings changed.
+The provisional identity is `app.raiun.ios`, version `0.1.0`, build `1`.
+The Apple team, app registration and encryption-compliance answers still need
+confirmation. No signed build or TestFlight upload exists.
+
+Use a separate manually triggered distribution workflow for a reviewed commit,
+with protected signing access and an ephemeral macOS runner. Keep PR validation
+unsigned. The current unsigned archive inspector intentionally rejects signing;
+retain it and add separate signed-export checks when distribution is authorized.
+Use an increasing build number for each later uploaded candidate. Select the
+intended internal testers separately from public App Store publication.
+
 ## Prepare the candidate
 
 - Complete the native test matrix and inspect the Release archive. Keep failed
