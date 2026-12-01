@@ -60,8 +60,13 @@ not a retained public URL. `ItemSharingView` places its fixed success message wi
 the matching Copy control and avoids a duplicate global accessible notice.
 Accepted operations, refresh and lifecycle invalidation clear that feedback;
 copy verification failures and create/revoke reconciliation retain their existing
-global status and security boundaries. Focused hosted and native validation of
-this isolated feedback candidate remains pending.
+global status and security boundaries. At `721220`, all 12 focused hosted cases
+passed; the native SE journey exceeded its allowance during the strict audit.
+The next test candidate separates functional create/copy from an independent
+real-created `.all` audit. Both cases remain required and use the unchanged
+native input and fixture admission. All previous assertions and audit checkpoints
+remain. This is an attribution experiment; native timing and acceptance of the
+split remain pending.
 
 ## Removal and recovery
 

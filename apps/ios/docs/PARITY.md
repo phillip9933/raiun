@@ -51,7 +51,18 @@ Pending source `a8f6f36` adds bounded, measured foreground upload progress, sepa
 An isolated candidate based on `13261e7` places copy confirmation beside the
 exact share's Copy link control, after the existing admitted retrieval and
 clipboard callback. It clears on later action/refresh/cancellation/invalidation
-and retains global create/revoke/error behavior. Its hosted regressions and the
-original SE protected create/copy UI journey are prepared for focused validation;
-no pass, live copy, physical acceptance or resolution of earlier audit failures
-is claimed. This source change does not replace the completed matrix above.
+and retains global create/revoke/error behavior. At `721220`, SE run
+`46685393385` passed all 12 hosted cases. The original native journey exceeded
+its unchanged 120-second allowance during the created-state strict audit,
+before Copy. The recording shows inline feedback later; this is not a completed
+native journey or copy acceptance.
+
+The next candidate separates functional create/copy from an independent
+real-create accessibility case. It retains every assertion and all seven strict
+`.all` checkpoints in the public-link class. Both cases use the existing native
+form and fixed fixture, and both results remain required. This is an attribution
+experiment, not a proven speed improvement or acceptance result. Each case keeps
+its 120-second limit. The isolated helper keeps the existing job, script and
+combined native budgets; either case can still fail or remain incomplete.
+Native validation of this split is pending. It does not replace the completed
+matrix above or resolve earlier accessibility, input or menu-idle failures.

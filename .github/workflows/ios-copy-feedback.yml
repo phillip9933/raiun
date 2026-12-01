@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   focused:
-    name: Copy controller and original SE create/copy journey
+    name: Copy controller, SE create/copy and real-created audit
     runs-on: xcode-27
     timeout-minutes: 20
     env:

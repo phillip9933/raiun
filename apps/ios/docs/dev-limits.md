@@ -129,12 +129,19 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 
 The isolated copy-feedback candidate reuses this exact paired fixture and
 expected password without adding a transport, admission bypass or fixture mode.
-Focused validation selects PublicLinksControllerTests and only the original SE
-protected create/copy journey, retaining full audits and the 120-second case
-limit. Inline confirmation has an exact byte share identity and fixed message;
-no URL or password is added to feedback or diagnostics. Native execution and
-visibility of that candidate remain pending. The fixed-stage trace still records
-create/revoke admission only; it does not independently verify clipboard contents.
+Focused validation selects PublicLinksControllerTests and two required SE cases:
+functional protected create/copy, and a separate real-create strict `.all` audit.
+All existing assertions and seven class-wide audit checkpoints remain. Each case
+starts a fresh native form flow with the exact fixture password; no created-share
+seed or new fixture mode is added. Both retain the 120-second case limit. The
+split is an attribution experiment; native timing and completion remain pending.
+It does not waive earlier audit failures or prove a speed improvement.
+
+Inline confirmation has an exact byte share identity and fixed message; no URL
+or password is added to feedback or diagnostics. Run `46685393385` shows late
+inline rendering after the original journey exceeded its allowance, not native
+acceptance. The fixed-stage trace still records create/revoke admission only;
+it does not independently verify clipboard contents.
 
 ## DEV-LIMIT(IOS-013): Debug online-preview service tests
 

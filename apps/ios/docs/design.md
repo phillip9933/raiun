@@ -306,7 +306,13 @@ and final account admission before the local-only, five-minute clipboard write.
 
 A new accepted action, refresh, cancellation, invalidation or refreshed row loss
 clears the confirmation. Closing also clears it. An old operation cannot restore
-feedback after invalidation. Native SE visibility above Close and strict audits
-remain unverified. The previous global-status wait failure does not establish
-whether that historical copy completed. The original accessibility failures are
-not waived by this feedback change.
+feedback after invalidation. SE run `46685393385` shows the inline message above
+Close only after the original journey exceeded its allowance during the strict
+audit. This is late visual evidence, not completed native acceptance. The next
+test candidate separates functional create/copy from an independent real-created
+`.all` audit at the same pre-copy state. It keeps all assertions and seven
+class-wide strict audit checkpoints. Both results remain required. The split is
+an attribution experiment, not a proven speed or accessibility correction;
+native validation remains pending. The previous global-status wait failure does
+not establish whether that historical copy completed. No original accessibility
+finding is waived.

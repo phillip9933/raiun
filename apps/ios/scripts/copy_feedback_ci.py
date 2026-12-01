@@ -17,6 +17,7 @@ import ci
 WORKFLOW = "../../.github/workflows/ios-copy-feedback.yml"
 HOSTED = "RaiunAppTests/PublicLinksControllerTests"
 UI = "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare"
+AUDIT = "RaiunUITests/PublicLinksJourneyTests/testCreatedProtectedLinkAccessibilityPreservesUnrelatedShareFilesAndTransfers"
 
 
 def main():
@@ -26,10 +27,12 @@ def main():
     artifacts = Path(os.environ["IOS_COPY_FEEDBACK_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 18 * 60
-    metadata = {"schema": 1, "scope": "PublicLinksControllerTests and one original SE protected create/copy journey",
+    metadata = {"schema": 2, "scope": "PublicLinksControllerTests, functional SE create/copy and real-created strict audit",
                 "not_selected": ["core package", "other hosted/UI suites", "Release/device/archive", "dark/AX5"],
                 "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1080,
+                "native_command_caps_seconds": {"native-create-copy": 160, "native-created-audit": 160},
+                "native_budget_seconds": 360, "termination_grace_per_phase_seconds": 20,
                 "work_reserve_seconds": 90, "export_cleanup_reserve_seconds": 60,
                 "runner": os.environ.get("ImageVersion", "unknown"), "architecture": platform.machine(),
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled; Debug Simulator only"}
@@ -128,7 +131,10 @@ def main():
         save()
 
     hosted_result = artifacts / "CopyHosted.xcresult"
-    ui_result = artifacts / "CopySE.xcresult"
+    native_results = [
+        ("native-create-copy", UI, artifacts / "CopySE.xcresult"),
+        ("native-created-audit", AUDIT, artifacts / "CreatedAuditSE.xcresult"),
+    ]
     attempted = set()
     device = None
     build = tempfile.TemporaryDirectory(prefix="raiun-copy-build-")
@@ -165,7 +171,7 @@ def main():
         require("simulator-boot", ["xcrun", "simctl", "bootstatus", device, "-b"], maximum_seconds=300)
         testing = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
                    "-parallel-testing-enabled", "NO"]
-        selectors = ["-only-testing:" + HOSTED, "-only-testing:" + UI]
+        selectors = ["-only-testing:" + selector for selector in (HOSTED, UI, AUDIT)]
         metadata["build_arguments"] = common + ["build-for-testing"] + testing + selectors + [
             "-resultBundlePath", str(artifacts / "CopyBuild.xcresult")]
         require("build-for-testing", metadata["build_arguments"])
@@ -175,7 +181,7 @@ def main():
                       "-maximum-test-execution-time-allowance", "120"]
         methods = re.findall(r"^\s+func (test\w+)\(", (ci.APP_ROOT / "AppTests/PublicLinksControllerTests.swift").read_text(), re.M)
         metadata["hosted_selectors"] = [HOSTED + "/" + method for method in methods]
-        metadata["ui_selector"] = UI
+        metadata["ui_selectors"] = [UI, AUDIT]
         arguments = common + ["test-without-building"] + testing + allowances
         metadata["hosted_arguments"] = arguments + ["-only-testing:" + HOSTED, "-resultBundlePath", str(hosted_result)]
         phase("hosted-tests", metadata["hosted_arguments"], maximum_seconds=240)
@@ -185,10 +191,14 @@ def main():
         metadata["observed_text_size"] = observed("xcrun", "simctl", "ui", device, "content_size")
         if metadata["observed_text_size"] != "large":
             raise ValueError("Simulator did not enter default text size.")
-        metadata["ui_arguments"] = arguments + ["-only-testing:" + UI, "-resultBundlePath", str(ui_result)]
-        save()
-        phase("native-create-copy", metadata["ui_arguments"], maximum_seconds=360)
-        records("native-create-copy", ["RaiunUITests.PublicLinksJourneyTests " + UI.rsplit("/", 1)[1]])
+        for name, selector, result in native_results:
+            metadata[name + "_arguments"] = arguments + ["-only-testing:" + selector, "-resultBundlePath", str(result)]
+            save()
+            # Two commands plus their existing 20-second termination bounds fit
+            # the former single 360-second native phase; each test stays at 120.
+            phase(name, metadata[name + "_arguments"], maximum_seconds=160)
+            records(name, ["RaiunUITests.PublicLinksJourneyTests " + selector.rsplit("/", 1)[1]])
+            ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         container = Path(observed("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data", evidence=True))
         trace = container / "Library/Caches/PublicLinksUITestTrace.json"
         if trace.is_symlink() or not trace.is_file() or trace.stat().st_size > 64 * 1024:
@@ -208,16 +218,22 @@ def main():
         metadata["failures"].append("setup-or-evidence")
     finally:
         try:
-            ci.export_result_attachments(ui_result, artifacts, metadata, attempted, phase, save)
+            for _, _, result in native_results:
+                ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
+                if not result.exists():
+                    metadata["failures"].append("missing-native-result-" + result.stem)
+                    continue
+                manifest = artifacts / "screenshots" / result.stem / "manifest.json"
+                try:
+                    groups = json.loads(manifest.read_text())
+                    if not any("hierarchy" in entry.get("suggestedHumanReadableName", "").lower()
+                               for group in groups for entry in group.get("attachments", [])):
+                        raise ValueError("No native AX hierarchy exported.")
+                except Exception as error:
+                    metadata["failures"].append("native-hierarchy-" + result.stem + "-" + type(error).__name__)
             if hosted_result.exists():
                 phase("export-hosted", ["xcrun", "xcresulttool", "export", "attachments", "--path", str(hosted_result),
                       "--output-path", str(artifacts / "hosted-attachments")], maximum_seconds=60)
-            if ui_result.exists():
-                manifest = artifacts / "screenshots/CopySE/manifest.json"
-                groups = json.loads(manifest.read_text())
-                if not any("hierarchy" in entry.get("suggestedHumanReadableName", "").lower()
-                           for group in groups for entry in group.get("attachments", [])):
-                    raise ValueError("No native AX hierarchy exported.")
             metadata["source_changes_after"] = observed("git", "status", "--short", "--", ".", WORKFLOW, evidence=True)
             if metadata["source_changes_after"] or ci.RESOLVED_PACKAGES.read_bytes() != lock:
                 raise ValueError("Source or package lock changed during validation.")

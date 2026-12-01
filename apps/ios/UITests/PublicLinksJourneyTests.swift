@@ -171,7 +171,6 @@ final class PublicLinksJourneyTests: XCTestCase {
     openSharing(app)
     createLink(app)
     capture(app, stage: "created-and-refreshed")
-    audit(app, stage: "created-and-refreshed")
 
     let copy = app.buttons["Copy link"]
     reveal(copy, in: app)
@@ -188,6 +187,19 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Review copy"].exists)
     capture(app, stage: "explicit-copy-acknowledged")
     try closeSharingAndCheckFiles(app, original: original, stage: "create-copy-transfers-empty")
+  }
+
+  @MainActor
+  func testCreatedProtectedLinkAccessibilityPreservesUnrelatedShareFilesAndTransfers() throws {
+    continueAfterFailure = false
+    let app = launchFixture()
+    defer { app.terminate() }
+    let original = fileLabels(app)
+    openSharing(app)
+    createLink(app)
+    capture(app, stage: "created-and-refreshed")
+    audit(app, stage: "created-and-refreshed")
+    try closeSharingAndCheckFiles(app, original: original, stage: "created-audit-transfers-empty")
   }
 
   @MainActor
