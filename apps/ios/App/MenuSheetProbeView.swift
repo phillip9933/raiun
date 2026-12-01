@@ -16,12 +16,17 @@
           .navigationTitle("Personal")
           .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-              Button {} label: { Label("Back", systemImage: "chevron.left") }
+              Button {
+              } label: {
+                Label("Back", systemImage: "chevron.left")
+              }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
               Menu("View and history", systemImage: "ellipsis.circle") {
                 Button("Recents", systemImage: "clock") {}
-                Button { selected = .favorites } label: {
+                Button {
+                  selected = .favorites
+                } label: {
                   Label("Favorites", systemImage: "star")
                 }
                 .accessibilityIdentifier("files.favorites")
@@ -43,7 +48,9 @@
               List { Text("Menu reference sheet").font(.body) }
                 .navigationTitle("Favorites")
                 .safeAreaInset(edge: .bottom) {
-                  Button { selected = nil } label: {
+                  Button {
+                    selected = nil
+                  } label: {
                     Text("Close").font(.body)
                       .foregroundStyle(Color(uiColor: .systemBackground))
                       .frame(maxWidth: .infinity, minHeight: 48)
