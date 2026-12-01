@@ -177,15 +177,25 @@ final class FileVersionsJourneyTests: XCTestCase {
     let menu = app.buttons["files.actions.project-plan"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertEqual(menu.label, "Actions for Project plan.pdf")
+    let nativeButtons = menu.descendants(matching: .button)
+    let nativeCount = nativeButtons.count
+    let nativeButton = nativeButtons.firstMatch
     capture(app, stage: "visible-actions-before-hittability")
     let tabs = app.tabBars.firstMatch
     let tabFrame = tabs.exists ? tabs.frame : .null
+    let menuFrame = menu.frame
+    let nativeFrame = nativeCount == 1 ? nativeButton.frame : .null
     let targetState = XCTAttachment(
       string: """
         Synthetic target: files.actions.project-plan
-        Menu frame: \(menu.frame)
+        Menu matches: \(app.buttons.matching(identifier: "files.actions.project-plan").count)
+        Menu frame: \(menuFrame)
         Menu enabled: \(menu.isEnabled)
         Menu hittable: \(menu.isHittable)
+        Native descendant Buttons: \(nativeCount)
+        Native frame: \(nativeFrame)
+        Native enabled: \(nativeCount == 1 && nativeButton.isEnabled)
+        Native hittable: \(nativeCount == 1 && nativeButton.isHittable)
         Primary frame: \(item.frame)
         Navigation frame: \(app.navigationBars["Personal"].frame)
         Tab frame: \(tabFrame)
@@ -195,10 +205,19 @@ final class FileVersionsJourneyTests: XCTestCase {
     targetState.name = "file-versions-visible-actions-before-hittability-target-state-synthetic"
     targetState.lifetime = .keepAlways
     add(targetState)
-    XCTAssertTrue(menu.isHittable)
-    XCTAssertGreaterThanOrEqual(menu.frame.width, 44)
-    XCTAssertGreaterThanOrEqual(menu.frame.height, 44)
-    menu.tap()
+    // The observed Menu exposes its native control below a semantic Button wrapper.
+    XCTAssertEqual(app.buttons.matching(identifier: "files.actions.project-plan").count, 1)
+    XCTAssertGreaterThanOrEqual(menuFrame.width, 44)
+    XCTAssertGreaterThanOrEqual(menuFrame.height, 44)
+    XCTAssertTrue(app.frame.contains(menuFrame))
+    XCTAssertGreaterThanOrEqual(menuFrame.minY, app.navigationBars["Personal"].frame.maxY + 8)
+    XCTAssertLessThanOrEqual(menuFrame.maxY, (tabFrame.isNull ? app.frame.maxY : tabFrame.minY) - 8)
+    XCTAssertTrue(menu.isEnabled)
+    XCTAssertEqual(nativeCount, 1)
+    XCTAssertEqual(nativeFrame, menuFrame)
+    XCTAssertTrue(nativeButton.isEnabled)
+    XCTAssertTrue(nativeButton.isHittable)
+    nativeButton.tap()
     let action = app.buttons["files.version-history"]
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     XCTAssertTrue(action.isEnabled)

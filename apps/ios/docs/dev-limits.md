@@ -30,6 +30,16 @@ PNG/AX and fixed target-state attachment now preserves that refusal evidence.
 No check, action count or wait changes; capture may affect timing, so a later
 diagnostic pass is not evidence of a product correction.
 
+Run `46721621596` at `26077c6` again passed the two context cases; both strict
+cases failed before tap or audit. PNG/AX and target state show the identified
+Menu element is enabled, visible and 44 points square, with one nested native
+Button at the same frame. The strict entry test now requires one identified
+outer element and one descendant Button, matching frames, visible bounds and
+an enabled, hittable native target. It taps that child once, with no fallback.
+Outer hittability remains in the capture. Native validation is pending; all
+subsequent assertions and `.all` audits remain. No product source, waits,
+timeouts, fixture admission or functional context journeys change.
+
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 
 - **Type:** functional test fixture.

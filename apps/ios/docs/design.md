@@ -91,6 +91,14 @@ normal tap action to present commands; it has no custom primary action.
 The reduced list text width and taller grid tiles need native default/AX5,
 long-name, phone/iPad, light/dark, VoiceOver and keyboard/focus validation.
 
+Run `46721621596` at `26077c6` records an enabled, visible 44-point Actions
+element that XCTest reports as not hittable. Its accessibility tree contains
+one native Button below the identified Menu element, at the same frame.
+The strict entry test now requires that unique child to be enabled and hittable
+before one tap. The outer label, size and visible bounds remain checked.
+Both target states are captured. Child interaction and strict audits remain
+unverified; this test correction does not establish a product or recognizer fix.
+
 Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
 and unavailable-history passed; both strict cases failed at context-menu entry
 before either audit. There were no test-allowance errors or runner recoveries.
