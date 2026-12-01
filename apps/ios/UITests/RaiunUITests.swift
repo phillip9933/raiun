@@ -34,7 +34,8 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.keyboards.firstMatch.exists)
     capture(app, name: "light-search-empty-synthetic")
     // Keep editing without another tap across the last-match/empty transition.
-    search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: unmatchedSuffix.count))
+    search.typeText(
+      String(repeating: XCUIKeyboardKey.delete.rawValue, count: unmatchedSuffix.count))
     XCTAssertEqual(search.value as? String, "Project plan")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
     search.typeText("\n")

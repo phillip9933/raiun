@@ -277,7 +277,8 @@ final class FileLibrary: ObservableObject {
       try persistTransfers()
       submitted = true
       _ = try await uploader.upload(request: request, source: file.url) { [weak self] progress in
-        await self?.recordUploadProgress(id: entry.id, accountID: entry.accountID, progress: progress)
+        await self?.recordUploadProgress(
+          id: entry.id, accountID: entry.accountID, progress: progress)
       }
       // A known server acknowledgement takes precedence over later local cancellation or cleanup.
       status = .completed

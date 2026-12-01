@@ -247,8 +247,9 @@ struct BrowserView: View {
         // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
           ContentUnavailableView(
-            search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder")
-            .listRowSeparator(.hidden)
+            search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder"
+          )
+          .listRowSeparator(.hidden)
         }
         ForEach(visibleItems) { item in
           Button {

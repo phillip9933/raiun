@@ -177,9 +177,11 @@ final class SearchJourneyTests: XCTestCase {
       let frames = elements.compactMap { $0.exists ? $0.frame : nil }
       let bounds = frames.reduce(CGRect.null) { $0.union($1) }
       navigation.append("attempt=\(attempt) viewport=\(viewport) frames=\(frames)")
-      if frames.count == elements.count, frames.allSatisfy({
-        $0.width > 0 && $0.height > 0 && viewport.contains($0)
-      }) {
+      if frames.count == elements.count,
+        frames.allSatisfy({
+          $0.width > 0 && $0.height > 0 && viewport.contains($0)
+        })
+      {
         return
       }
       guard attempt < maximumDrags else { break }

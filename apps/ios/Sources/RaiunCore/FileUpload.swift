@@ -245,8 +245,7 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
   public func upload(
     _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
     progress: @escaping @Sendable (FileUploadProgress) async -> Void
-  ) async throws -> FileUploadResponse
-  {
+  ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
     guard maximumResponseBytes > 0 else { throw FileUploadError.invalidRequest }

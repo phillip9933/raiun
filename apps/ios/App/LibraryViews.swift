@@ -135,7 +135,8 @@ struct TransfersView: View {
       let sent = ByteCountFormatter.string(fromByteCount: progress.sent, countStyle: .file)
       let total = ByteCountFormatter.string(fromByteCount: progress.total, countStyle: .file)
       if progress.total > 0 {
-        let percent = progress.sent == progress.total
+        let percent =
+          progress.sent == progress.total
           ? 100 : min(99, Int(Double(progress.sent) / Double(progress.total) * 100))
         return "\(sent) of \(total) sent (\(percent)%)"
       }
@@ -151,7 +152,9 @@ struct TransfersView: View {
       case .uploading:
         if let progress = library.uploadProgress[entry.id], progress.total > 0,
           progress.sent == progress.total
-        { return "Waiting for server confirmation" }
+        {
+          return "Waiting for server confirmation"
+        }
         return "Uploading"
       case .completed: return "Upload complete"
       case .failed: return "Upload failed — check the destination before trying again"
