@@ -35,8 +35,10 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Deleted item"].waitForExistence(timeout: 5))
     let details = app.scrollViews["trash.details"]
     XCTAssertTrue(details.waitForExistence(timeout: 5))
-    for value in ["Alex Morgan", "cloud.example.invalid", "Personal", longName, longPath,
-                  "Size unknown", "Deletion time unknown", "Encryption status unknown"] {
+    for value in [
+      "Alex Morgan", "cloud.example.invalid", "Personal", longName, longPath,
+      "Size unknown", "Deletion time unknown", "Encryption status unknown",
+    ] {
       let text = details.staticTexts[value].firstMatch
       try revealDetailValue(text, in: details, app: app)
       XCTAssertEqual(text.label, value, "The detail must expose the complete literal metadata.")
@@ -162,7 +164,8 @@ final class TrashJourneyTests: XCTestCase {
     towardsTop: Bool = false
   ) throws {
     for attempt in 0...6 {
-      let navigation = app.navigationBars["Deleted item"].exists
+      let navigation =
+        app.navigationBars["Deleted item"].exists
         ? app.navigationBars["Deleted item"] : app.navigationBars["Deleted files"]
       let top = max(scroll.frame.minY, navigation.frame.maxY) + 8
       let bottom = min(scroll.frame.maxY, app.buttons["trash.close"].frame.minY) - 8
@@ -175,11 +178,13 @@ final class TrashJourneyTests: XCTestCase {
       let distance = usable.height * 0.4
       let origin = app.coordinate(withNormalizedOffset: .zero)
       let start = origin.withOffset(
-        CGVector(dx: usable.midX - app.frame.minX,
-                 dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
       let end = origin.withOffset(
-        CGVector(dx: usable.midX - app.frame.minX,
-                 dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
       start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     capture(app, stage: "metadata-unavailable")
@@ -234,11 +239,13 @@ final class TrashJourneyTests: XCTestCase {
       let down = delta < 0
       let origin = app.coordinate(withNormalizedOffset: .zero)
       let start = origin.withOffset(
-        CGVector(dx: usable.midX - app.frame.minX,
-                 dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
       let end = origin.withOffset(
-        CGVector(dx: usable.midX - app.frame.minX,
-                 dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
       start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     capture(app, stage: "literal-detail-edge-unavailable")
@@ -250,7 +257,8 @@ final class TrashJourneyTests: XCTestCase {
   private func detailViewport(_ scroll: XCUIElement, app: XCUIApplication) -> CGRect {
     let top = max(scroll.frame.minY, app.navigationBars["Deleted item"].frame.maxY) + 8
     let bottom = min(scroll.frame.maxY, app.buttons["trash.close"].frame.minY) - 8
-    return CGRect(x: scroll.frame.minX, y: top, width: scroll.frame.width, height: max(0, bottom - top))
+    return CGRect(
+      x: scroll.frame.minX, y: top, width: scroll.frame.width, height: max(0, bottom - top))
   }
 
   private enum DetailError: Error { case unavailable }
@@ -288,15 +296,16 @@ final class TrashJourneyTests: XCTestCase {
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let element = issue.element
-        let attachment = XCTAttachment(string: """
-          Synthetic deleted-file inventory: \(stage)
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          Element: \(element?.identifier ?? "none")
-          Label: \(element?.label ?? "none")
-          Frame: \(String(describing: element?.frame))
-          """)
+        let attachment = XCTAttachment(
+          string: """
+            Synthetic deleted-file inventory: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Element: \(element?.identifier ?? "none")
+            Label: \(element?.label ?? "none")
+            Frame: \(String(describing: element?.frame))
+            """)
         attachment.name = "trash-\(stage)-strict-accessibility-issue"
         attachment.lifetime = .keepAlways
         self.add(attachment)

@@ -122,7 +122,9 @@ struct TrashView: View {
     do {
       let services: TrashServices
       #if DEBUG
-        if store.isUITest, let fixture = try TrashUITestFixture.services(store: store, context: context) {
+        if store.isUITest,
+          let fixture = try TrashUITestFixture.services(store: store, context: context)
+        {
           services = fixture
         } else {
           services = try store.trashServices(context: context)
@@ -191,7 +193,11 @@ private struct TrashDetailsView: View {
           value("Name", entry.name)
           value("Kind", entry.isFolder ? "Folder" : "File")
           value("Original location", entry.originalPath ?? "Original location unknown")
-          value("Size", entry.size.map { $0 == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Size unknown")
+          value(
+            "Size",
+            entry.size.map {
+              $0 == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+            } ?? "Size unknown")
           VStack(alignment: .leading, spacing: 4) {
             Text("Deleted").font(.caption).foregroundStyle(RaiunTheme.mutedText)
             if let date = entry.deletedAt {
@@ -201,8 +207,10 @@ private struct TrashDetailsView: View {
             }
           }
           value("Encryption", TrashMetadata.encryption(entry))
-          Text("These are server-reported details. The original location is not a restore destination.")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          Text(
+            "These are server-reported details. The original location is not a restore destination."
+          )
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
         } else {
           Text(AccountTrashError.unavailable.localizedDescription)
             .accessibilityIdentifier("trash.detail-unavailable")

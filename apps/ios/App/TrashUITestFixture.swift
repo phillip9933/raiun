@@ -39,7 +39,8 @@
               in: space, credential: .bearer("RaiunTrashUITestTransport-v1"))
           }
           try Task.checkCancellation()
-          guard store.isUITest, store.trashContextIsCurrent(context), context.accepts(listing) else {
+          guard store.isUITest, store.trashContextIsCurrent(context), context.accepts(listing)
+          else {
             throw AccountTrashError.unavailable
           }
           return listing
@@ -56,7 +57,8 @@
 
     func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
       try Task.checkCancellation()
-      guard request.value(forHTTPHeaderField: "Authorization") == "Bearer RaiunTrashUITestTransport-v1",
+      guard
+        request.value(forHTTPHeaderField: "Authorization") == "Bearer RaiunTrashUITestTransport-v1",
         request.value(forHTTPHeaderField: "Cache-Control") == "no-store",
         request.value(forHTTPHeaderField: "Destination") == nil,
         request.value(forHTTPHeaderField: "Overwrite") == nil
@@ -68,14 +70,17 @@
       {
         let space = UITestFiles.space
         let body = try JSONSerialization.data(withJSONObject: [
-          "value": [[
-            "id": space.id, "name": space.name,
-            "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
-          ]]
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
         ])
         response = HTTPResponse(status: 200, body: body)
       } else if requests == 2, request.httpMethod == "PROPFIND",
-        request.url?.absoluteString == "https://cloud.example.invalid/dav/spaces/trash-bin/personal",
+        request.url?.absoluteString
+          == "https://cloud.example.invalid/dav/spaces/trash-bin/personal",
         request.value(forHTTPHeaderField: "Depth") == "1"
       {
         if mode == .loading { return try await waitForCancellation() }
@@ -84,16 +89,20 @@
         switch mode {
         case .empty: rows = ""
         case .unicode:
-          rows = Self.row("caf%C3%A9", name: "Unicode identity.txt")
+          rows =
+            Self.row("caf%C3%A9", name: "Unicode identity.txt")
             + Self.row("cafe%CC%81", name: "Unicode identity.txt")
         default:
-          rows = Self.row(
-            "report", name: TrashUITestFixture.longName, location: TrashUITestFixture.longPath)
+          rows =
+            Self.row(
+              "report", name: TrashUITestFixture.longName, location: TrashUITestFixture.longPath)
             + Self.row("encrypted", name: "Private.vault")
         }
         response = HTTPResponse(
           status: 207,
-          body: Data("<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\(rows)</d:multistatus>".utf8))
+          body: Data(
+            "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\">\(rows)</d:multistatus>"
+              .utf8))
       } else {
         throw CloudError.invalidEndpoint
       }
@@ -121,8 +130,8 @@
       let filename = xml(name)
       let path = xml(location ?? "/Documents/\(name)")
       return """
-      <d:response><d:href>/dav/spaces/trash-bin/personal/\(id)</d:href><d:propstat><d:prop><d:resourcetype/><oc:trashbin-original-filename>\(filename)</oc:trashbin-original-filename><oc:trashbin-original-location>\(path)</oc:trashbin-original-location></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
-      """
+        <d:response><d:href>/dav/spaces/trash-bin/personal/\(id)</d:href><d:propstat><d:prop><d:resourcetype/><oc:trashbin-original-filename>\(filename)</oc:trashbin-original-filename><oc:trashbin-original-location>\(path)</oc:trashbin-original-location></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+        """
     }
 
     private static func xml(_ value: String) -> String {
