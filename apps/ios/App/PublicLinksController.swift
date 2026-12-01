@@ -189,6 +189,7 @@ extension AppStore {
       revoke: { try await self.revokePublicLink(shareID: $0, context: context) },
       refresh: refresh,
       copy: { link in
+        guard self.sharingContextIsCurrent(context) else { return }
         // Explicit user action only. Do not populate Universal Clipboard or keep
         // a secret URL in view state, account metadata or transfer history.
         UIPasteboard.general.setItems(

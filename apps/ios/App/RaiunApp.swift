@@ -18,7 +18,7 @@ struct RaiunApp: App {
           #endif
           await store.restore()
         }
-        .onOpenURL { store.oauthCoordinator.resume(url: $0) }
+        .onOpenURL { store.resumeOAuth(url: $0) }
     }
   }
 

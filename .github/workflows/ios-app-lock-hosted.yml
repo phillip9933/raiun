@@ -1,4 +1,4 @@
-name: iOS app-lock adapter validation
+name: iOS app-lock hosted validation
 
 on:
   push:
@@ -10,6 +10,13 @@ on:
       - 'apps/ios/scripts/app_lock_hosted_ci.py'
       - '.github/workflows/ios-app-lock-hosted.yml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Complete hosted services or original adapter contracts
+        type: choice
+        options: [services, adapters]
+        default: services
+        required: true
 
 permissions:
   contents: read
@@ -20,24 +27,29 @@ concurrency:
 
 jobs:
   hosted:
-    name: Protected settings and native-auth adapter contracts
+    name: App-lock / ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.mode == 'adapters' && '["adapters"]' || '["services","release"]') }}
     runs-on: macos-15-intel
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_APP_LOCK_ARTIFACTS: ${{ github.workspace }}/ios-app-lock-hosted
+      IOS_APP_LOCK_MODE: ${{ matrix.mode }}
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Check formatting, adapter contracts and unsigned Release
-        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py
+      - name: Check formatting, hosted contracts and unsigned Release
+        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py --mode "$IOS_APP_LOCK_MODE"
       - name: Preserve native results and exact correction patch
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-app-lock-hosted-${{ github.sha }}
+          name: raiun-ios-app-lock-${{ matrix.mode }}-${{ github.sha }}
           path: |
             ${{ env.IOS_APP_LOCK_ARTIFACTS }}/metadata.json
             ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.log

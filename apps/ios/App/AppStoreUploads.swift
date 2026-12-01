@@ -6,7 +6,9 @@ extension AppStore {
     source: URL, name: String, destination: UploadDestination,
     sourceFinished: @escaping @MainActor () throws -> Void
   ) throws {
-    guard !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
+    let admission = try appLock.captureAdmission()
+    guard contextGeneration == destination.generation,
+      !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
       accounts.contains(destination.account), selectedAccount == destination.account,
       spaces.contains(destination.space), selectedSpace == destination.space,
       folder == destination.folder
@@ -19,10 +21,15 @@ extension AppStore {
     let identifier = library.upload(
       source: source, name: name, destination: url, space: destination.space, account: account,
       credential: { [weak self] in
-        guard let self, !self.recoveryRequired, !self.recoveryInProgress,
+        guard let self, self.appLock.accepts(admission),
+          self.contextGeneration == destination.generation,
+          !self.recoveryRequired, !self.recoveryInProgress,
           self.accounts.contains(account), self.selectedAccount == account
         else { throw CancellationError() }
-        return try await self.credential(account)
+        let credential = try await self.credential(account)
+        try self.appLock.require(admission)
+        guard self.contextGeneration == destination.generation else { throw CancellationError() }
+        return credential
       },
       sourceFinished: sourceFinished)
     guard identifier != nil else { throw UploadAdmissionError.notQueued }

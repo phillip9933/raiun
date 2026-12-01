@@ -88,7 +88,8 @@ struct BrowserView: View {
                 return
               }
               uploadDestination = UploadDestination(
-                account: account, space: space, folder: store.folder)
+                account: account, space: space, folder: store.folder,
+                generation: store.contextGeneration)
             }
           }
           .disabled(

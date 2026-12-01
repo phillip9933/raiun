@@ -309,3 +309,14 @@ text contrast, but only 1.52:1 between the gray control surface and its panel.
 Current light/dark captures include this style, and strict audits remain
 unchanged. Other named contrast and anonymous audit findings still fail;
 these captures are not an accessibility acceptance claim.
+
+### App-lock service candidate
+
+The isolated controller/service source seals content before asynchronous work and
+requires current authentication plus completed local preparation before readmission.
+Old forms and picker destinations cannot regain authority after the same account
+returns. The current source adds no enable control or lock-screen design and does
+not activate enabled lifecycle handling without per-scene coverage. Native privacy
+covers, authentication presentation, lock/Settings accessibility and physical
+acceptance remain pending. Controlled hosted authentication is not a native prompt
+or a completed user journey.

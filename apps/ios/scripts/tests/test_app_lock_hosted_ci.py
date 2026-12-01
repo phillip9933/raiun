@@ -54,6 +54,7 @@ class AppLockHostedCITests(unittest.TestCase):
             runner.inspect_adapters(bundle, debug=False)
             with self.assertRaises(ValueError):
                 runner.inspect_adapters(bundle, debug=True)
+
             companion = bundle / "Raiun.debug.dylib"
             companion.write_bytes(b"\n".join(runner.ADAPTER_MARKERS))
             runner.inspect_adapters(bundle, debug=True)
@@ -66,6 +67,58 @@ class AppLockHostedCITests(unittest.TestCase):
             (bundle / "Info.plist").write_bytes(plistlib.dumps({}))
             with self.assertRaises(ValueError):
                 runner.inspect_adapters(bundle, debug=True)
+
+    def test_services_selects_all_hosted_suites_and_refuses_missing_or_misnamed_lock_suites(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "AppTests").mkdir()
+            suites = runner.SUITES + runner.SERVICE_SUITES + ("ExistingRegressionTests",)
+            for suite in suites:
+                (root / "AppTests" / (suite + ".swift")).write_text(
+                    "final class " + suite + ": XCTestCase {\n  func testBoundary() throws {}\n}\n")
+            selectors, expected = runner.selected_cases(root, "services")
+            self.assertEqual(set(selectors), {"RaiunAppTests/" + suite + "/testBoundary" for suite in suites})
+            self.assertEqual(len(expected), len(suites))
+            required = root / "AppTests" / (runner.SERVICE_SUITES[0] + ".swift")
+            original = required.read_text()
+            required.write_text(original.replace(runner.SERVICE_SUITES[0], "WrongSuite"))
+            with self.assertRaises(ValueError):
+                runner.selected_cases(root, "services")
+            required.unlink()
+            with self.assertRaises(ValueError):
+                runner.selected_cases(root, "services")
+
+    def test_only_named_physical_protection_skips_can_be_recorded_without_a_pass(self):
+        physical = runner.PHYSICAL_PROTECTION_CASES[0]
+        ordinary = "RaiunAppTests.AppStoreAppLockTests testBoundary"
+        def event(case, state):
+            return "Test Case '-[" + case + "]' started.\nTest Case '-[" + case + "]' " + state + " (0.001 seconds).\n"
+        log = event(physical, "skipped") + event(ordinary, "passed")
+        accepted = runner.summarize_records(log, [physical, ordinary], allowed_skips=runner.PHYSICAL_PROTECTION_CASES)
+        self.assertTrue(accepted["accepted"])
+        self.assertEqual(accepted["counts"]["passed"], 1)
+        self.assertEqual(accepted["counts"]["skipped"], 1)
+        for changed in [log.replace("passed", "skipped"), log.replace("passed", "failed"), event(ordinary, "passed"), log + event(physical, "skipped")]:
+            self.assertFalse(runner.summarize_records(changed, [physical, ordinary], allowed_skips=runner.PHYSICAL_PROTECTION_CASES)["accepted"])
+        self.assertFalse(runner.summarize_records(log, [physical, ordinary])["accepted"])
+
+    def test_services_requires_positive_debug_controller_control_and_release_absence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary)
+            (bundle / "Info.plist").write_bytes(plistlib.dumps({"NSFaceIDUsageDescription": runner.FACE_ID_REASON}))
+            binary = bundle / "Raiun"
+            binary.write_bytes(b"\n".join(runner.ADAPTER_MARKERS))
+            with self.assertRaises(ValueError):
+                runner.inspect_adapters(bundle, debug=True, mode="services")
+            binary.write_bytes(binary.read_bytes() + runner.CONTROLLER_MARKER)
+            runner.inspect_adapters(bundle, debug=True, mode="services")
+            with self.assertRaises(ValueError):
+                runner.inspect_adapters(bundle, debug=False, mode="release")
+            binary.write_bytes(runner.CONTROLLER_MARKER)
+            with self.assertRaises(ValueError):
+                runner.inspect_adapters(bundle, debug=False, mode="release")
+            binary.write_bytes(b"ordinary Release code")
+            runner.inspect_adapters(bundle, debug=False, mode="release")
 
 
 if __name__ == "__main__":

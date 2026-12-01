@@ -1,7 +1,7 @@
 import Foundation
 import RaiunCore
 
-struct AccountSearchContext: Identifiable {
+struct AccountSearchContext: Identifiable, Sendable {
   let id = UUID()
   let account: SavedAccount
   let generation: UUID
@@ -20,14 +20,14 @@ enum AccountSearchError: LocalizedError {
 
 extension AppStore {
   func searchContext() -> AccountSearchContext? {
-    guard !loading, !recoveryRequired, !recoveryInProgress,
+    guard contentIsReady, !loading, !recoveryRequired, !recoveryInProgress,
       let account = selectedAccount, accounts.contains(account)
     else { return nil }
     return AccountSearchContext(account: account, generation: contextGeneration)
   }
 
   func searchContextIsCurrent(_ context: AccountSearchContext) -> Bool {
-    !recoveryRequired && !recoveryInProgress && contextGeneration == context.generation
+    contentIsReady && !recoveryRequired && !recoveryInProgress && contextGeneration == context.generation
       && selectedAccount == context.account && accounts.contains(context.account)
   }
 

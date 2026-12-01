@@ -22,6 +22,11 @@ enum LocalStorageError: Error {
   case credentialUnavailable
 }
 
+struct AccountReadReceipt {
+  let accounts: [SavedAccount]
+  let completedRemovalIDs: [String]
+}
+
 @MainActor
 struct AccountStorage {
   private let service = "app.raiun.ios.accounts"
@@ -30,6 +35,36 @@ struct AccountStorage {
   func read() throws -> [SavedAccount] {
     try journal.read()
   }
+
+  /// Receipts escape only after the complete journal read/replay has committed successfully.
+  func readWithRemovalReceipt() throws -> AccountReadReceipt {
+    try Self.verifiedRead { completed in journal(completedRemoval: completed) }
+  }
+
+  private static func verifiedRead(
+    _ makeJournal: (@escaping (String) -> Void) -> AccountRemovalStore<SavedAccount>
+  ) throws -> AccountReadReceipt {
+    var completed: [String] = []
+    let accounts = try makeJournal { completed.append($0) }.read()
+    return AccountReadReceipt(accounts: accounts, completedRemovalIDs: completed)
+  }
+
+  #if DEBUG
+    // DEV-LIMIT(IOS-015): Synthetic receipt testing never uses platform credentials or files.
+    static func testReadWithRemovalReceipt(
+      load: @escaping () throws -> Data?, save: @escaping (Data) throws -> Void,
+      delete: @escaping (String) throws -> Void
+    ) throws -> AccountReadReceipt {
+      try verifiedRead { completed in
+        AccountRemovalStore(
+          load: load, save: save,
+          deleteCredential: {
+            try delete($0)
+            completed($0)
+          })
+      }
+    }
+  #endif
 
   func write(_ accounts: [SavedAccount]) throws {
     try journal.write(accounts)
@@ -40,6 +75,12 @@ struct AccountStorage {
   }
 
   private var journal: AccountRemovalStore<SavedAccount> {
+    journal(completedRemoval: { _ in })
+  }
+
+  private func journal(completedRemoval: @escaping (String) -> Void)
+    -> AccountRemovalStore<SavedAccount>
+  {
     AccountRemovalStore(
       load: {
         let file = try directory().appendingPathComponent("accounts.json")
@@ -54,6 +95,7 @@ struct AccountStorage {
         try removePassword(accountID: accountID)
         try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)
+        completedRemoval(accountID)
       }
     )
   }

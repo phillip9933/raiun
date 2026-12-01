@@ -87,12 +87,13 @@ without cancelling its own pending prompt. Disabled policy preserves ordinary
 background callbacks; a new enabled policy rejects disabled-session permits.
 
 Initialization must follow validated settings. Its default-off initializer is
-not a fallback for unavailable or malformed storage. No scene aggregation,
-file/credential/service gate or UI enable control is connected yet. Portable test
-source covers policy boundaries; execution is pending. This source does not
-implement app lock or establish device security.
+not a fallback for unavailable or malformed storage. At Stage 1 source `4ae1d02`,
+the policy had no connected service gate. The prepared Stage 3 integration below
+adds service admission; scene aggregation, enable UI and native privacy remain
+pending. Policy test execution remains unverified. No completed app-lock or device
+security acceptance is established.
 
-### Unconnected settings and authentication adapters
+### Settings and authentication adapters
 
 `App/AppLockPreferences.swift` adds a private settings store. It uses the existing
 Application Support/Raiun location but validates owned Raiun/AppLock directories
@@ -115,20 +116,76 @@ cross to MainActor; no raw error, account metadata or authentication state is
 logged or persisted. The owner must cancel before releasing an in-flight adapter.
 The Info.plist Face ID purpose string accompanies the real API source.
 
-These adapters have no runtime caller. They do not authorize settings changes,
-replace the policy, restore content, grant service access or implement a lock UI.
-Eleven prepared hosted tests cover private disk/schema and controlled authentication
-lifetime boundaries. Debug-only root/protection/context drivers are registered
-under IOS-014; Release has neither injection initializer nor override storage.
-Swift formatting/compilation, hosted execution and Release exclusion inspection
-remain pending. The existing Simulator protection-attribute assertion can return
+The Stage 3 controller source now calls these adapters. The adapters alone do not
+authorize settings changes, replace policy, restore content or implement a lock UI.
+Run `46710883429` at Stage 2 source `62897f5` passed all eleven adapter hosted
+cases, with no skips, allowance exceedance or recovery. Formatting, Debug build
+and positive Debug markers passed. Debug-only root/protection/context drivers are
+registered under IOS-014. Release compilation reached its remaining 409.08-second
+budget and timed out after 409.34 seconds; no compiler failure was identified in
+that report, and Release inspection did not run. Release exclusion remains
+unverified. These results do not compile or validate the new Stage 3 integration.
+The existing Simulator protection-attribute assertion can return
 without observing a class; physical complete-protection denial and real device
 authentication remain unverified. Controller/service enforcement must precede
 enable UI.
 The write-denial test sets an owner-controlled immutable flag only on its private
 temporary settings file, then restores the original flags. It requires an actual
 replacement failure with prior enabled bytes intact; no disk-failure mock is used.
-Its Simulator execution is pending, not write-failure acceptance.
+That fixture passed in the Stage 2 Simulator run; it does not prove exhaustive
+disk-failure, crash-durability or physical protection behavior.
+
+### Controller and service admission candidate
+
+`App/AppLockController.swift` privately owns the only session policy. A policy
+grant and completed current content preparation are separate requirements. Opaque
+admissions bind the policy permit to a controller epoch; the local-only Preparation
+cannot authorize credentials, requests or ordinary file work. AppStore constructs
+one controller and gives that same instance to FileLibrary. Production startup
+reads validated lock settings before account, credential or library restoration.
+Enabled cold startup stays sealed. Default-off preparation commits local state
+before ordinary account/Space browsing. No enable UI or per-scene lifecycle
+activation is connected; native presentation/privacy work remains pending.
+
+Seal closes readiness before synchronous callbacks and any await. It rotates the
+epoch/browser generation, invalidates contexts and OAuth state, cancels all owned
+requests/file jobs, and hides public projections. Cancellation entries retain join
+handles until actual terminal return, including earlier navigation cancellation,
+native credential/browser continuations and the full account-removal transaction.
+Readmission joins those tasks and exact retiring preview lifetimes before local
+recovery. It does not await an unavailable AppAuth remote cancellation handle or
+restore an old refresh archive. Removal-journal receipts contain exact removed IDs
+only after platform deletion and the complete journal read succeeded; failed
+replay yields no receipt. Absence from the account list is not removal proof.
+
+FileLibrary retains one private transfer ledger and owned cleanup receipts while
+public metadata is hidden. Verified upload acknowledgement remains completed;
+uncertain submitted outcomes do not restart. Preparation refuses live tasks or
+remaining cleanup debt. It may retry only known owned cleanup with the explicit
+picker-receipt callback. Public projections require the current epoch; synchronous
+publication observers cannot revive old account data after a seal. Picker
+destinations also capture the existing browser generation and reject late
+callbacks after re-entry to the same account.
+
+Grace can retain authentication but never skip drainage, recovery or fresh local
+preparation. Temporary inactivity preserves the controller's current native prompt;
+its result is buffered until active and discarded on true background/lock. New
+permits do not revive old work. Unexpected settings changes/failures remain sealed.
+Settings mutation is not exposed. A later settings transaction must account for
+replacement-before-error and cannot assume that failed writes preserved old bytes.
+
+Fourteen new controller/store hosted methods and eight library methods are prepared,
+not executed. They cover sealed startup, synchronous observers, cancelled/retiring
+work, current native-result identity, grace, default-off lifecycle, stale picker
+epochs and verified removal receipts. Existing assertions remain. The complete
+hosted regression suite is pending. Swift formatting,
+compilation, tests, Release exclusion and actual native/physical behavior remain
+unverified; this source does not establish completed app lock or device security.
+Prepared native validation separates complete services-hosted regressions and
+Release inspection into independent mandatory jobs. Both retain the 25-minute
+outer limit, 23-minute script budget, 600-second phase ceiling and 120-second case
+cap. Seven helper regressions passed; they do not compile or execute this new app
+source, establish Release exclusion or prove that either native job fits its budget.
 
 ## Removal and recovery
 
