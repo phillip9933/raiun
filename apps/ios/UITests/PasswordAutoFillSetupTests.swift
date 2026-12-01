@@ -83,7 +83,8 @@
           CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.7))
         let end = origin.withOffset(
           CGVector(dx: frame.midX, dy: frame.minY + frame.height * 0.3))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        start.press(
+          forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
       }
       try stop(settings, stage: "named-navigation-unavailable")
     }
