@@ -218,9 +218,10 @@ final class SearchJourneyTests: XCTestCase {
     let geometryMode =
       ProcessInfo.processInfo.environment["IOS_SEARCH_GEOMETRY_MODE"] ?? "uninstrumented"
     XCTAssertTrue(
-      geometryMode == "observe" || geometryMode == "uninstrumented",
-      "Search geometry mode must be observe or uninstrumented.")
+      geometryMode == "observe" || geometryMode == "uninstrumented" || geometryMode == "native-field",
+      "Search geometry mode must be observe, uninstrumented or native-field.")
     if geometryMode == "observe" { app.launchArguments.append("--ui-search-geometry-probe") }
+    if geometryMode == "native-field" { app.launchArguments.append("--ui-search-native-field-probe") }
     app.launch()
     return app
   }

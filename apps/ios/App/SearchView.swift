@@ -56,6 +56,7 @@ struct SearchView: View {
           .onSubmit { focused = false }
           .disabled(!available || locating)
           .accessibilityIdentifier("search.account.query")
+          .searchNativeFieldProbe(enabled: recordsSyntheticNativeField)
         }.padding().settingsProbeGeometry("Search header")
           .listRowInsets(EdgeInsets())
           .listRowSeparator(.hidden)
@@ -152,6 +153,16 @@ struct SearchView: View {
     #if DEBUG
       store.isUITest && SearchUITestFixture.enabled
         && ProcessInfo.processInfo.arguments.contains("--ui-search-geometry-probe")
+        && store.accounts == [UITestFiles.account] && context.account == UITestFiles.account
+    #else
+      false
+    #endif
+  }
+
+  private var recordsSyntheticNativeField: Bool {
+    #if DEBUG
+      store.isUITest && SearchUITestFixture.enabled
+        && ProcessInfo.processInfo.arguments.contains("--ui-search-native-field-probe")
         && store.accounts == [UITestFiles.account] && context.account == UITestFiles.account
     #else
       false

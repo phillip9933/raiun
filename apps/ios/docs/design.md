@@ -293,3 +293,17 @@ neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
 The new style needs native light/dark captures and unchanged strict audits.
 It is not an accessibility acceptance claim.
+
+Search phone run `46672190643` at `51cc6e0` completes both native five-second
+keyboard waits and the bounded result/query visibility checks. Its strict audit
+still fails: the same query clipping plus six Dynamic Type findings. The named
+pre-audit geometry matches the prior uninstrumented phone run; it does not show
+the backing native field's font or intrinsic size. A separate opt-in Debug
+diagnostic now records bounded public native-field metrics without changing the
+query, its sizing modifiers, focus, input or audit. It does not read field text
+or call text-rectangle override methods. Checkpoints can precede later layout,
+so saved traces explicitly retain that uncertainty. Native execution is pending;
+no arbitrary height change or audit acceptance follows from this source work.
+The isolated diagnostic workflow selects native-field measurements and the two
+hosted observer boundary cases. Ordinary app tests keep measurements disabled
+unless their explicit diagnostic mode is selected.
