@@ -96,7 +96,9 @@ def main():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(source, target)
                     files.append((relative, source, target))
-            shutil.copy2(ci.APP_ROOT / ".swift-format", scratch / ".swift-format")
+            config = ci.APP_ROOT / ".swift-format"
+            if config.exists():
+                shutil.copy2(config, scratch / config.name)
             formatted = phase("format-suggestion", ["swift", "format", "format", "--in-place", "--recursive",
                                                    *ci.SWIFT_DIRECTORIES], cwd=scratch)
             patch = []
