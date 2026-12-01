@@ -64,7 +64,9 @@ jobs:
     needs: format
     name: Xcode ${{ matrix.xcode }} / iOS ${{ matrix.runtime }} / ${{ matrix.device }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # The SE run reached 57m25s before maximum-text completion and attachment
+    # export. Keep headroom for evidence; individual tests still stop at 120s.
+    timeout-minutes: ${{ matrix.xcode == '27.2' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:

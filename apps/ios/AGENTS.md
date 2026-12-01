@@ -25,3 +25,9 @@ Run the Swift package tests with `swift test` from this directory. Native app
 commands and toolchain versions are maintained in `README.md` as they are
 verified. Use isolated GitHub macOS runners for Xcode work when no local Mac
 is available. Do not expose signing material or personal server accounts to CI.
+
+Native CI records phase durations. The SE/Xcode 27.2 lane has a 90-minute outer
+job limit after run 46609575213 reached 57m25s before maximum-text completion
+and attachment export. Other lanes retain 60 minutes. This is evidence-export
+headroom, not a performance acceptance result. Every test retains its 120-second
+limit; timeout failures and incomplete phases remain failures or unverified.

@@ -55,6 +55,25 @@ def collect_geometry_files(directory, destination, required, fresh_after=None):
             "prior_phase_controls": [name for name in required if fresh_after and name not in fresh_after]}
 
 
+def export_result_attachments(result, artifacts, metadata, attempted, run_export, save_metadata):
+    if result in attempted or not result.exists():
+        return
+    attempted.add(result)
+    try:
+        capture_directory = artifacts / "screenshots" / result.stem
+        if run_export(f"export-{result.stem}", ["xcrun", "xcresulttool", "export", "attachments", "--path",
+                      str(result), "--output-path", str(capture_directory)]):
+            screenshots = sorted(str(p.relative_to(artifacts)) for p in capture_directory.rglob("*.png"))
+            metadata["screenshots"].extend(screenshots)
+            if not screenshots:
+                metadata["failures"].append(f"missing-native-screenshots-{result.stem}")
+    except Exception as error:
+        metadata["failures"].append(f"evidence ({type(error).__name__})")
+        print(str(error), file=sys.stderr)
+    finally:
+        save_metadata()
+
+
 def inspect_packages(packages, original_lock):
     if RESOLVED_PACKAGES.read_bytes() != original_lock:
         raise ValueError("Package.resolved changed during validation")
@@ -156,6 +175,7 @@ def main():
         "capture_names": "Attachment names identify theme, screen, text size and synthetic/default mode.",
         "capture_origin": "Native iOS Simulator: XCUIApplication screenshots and named UIKit-hosted library/preview windows",
         "signing": "disabled; simulator execution and unsigned device compilation only",
+        "screenshots": [],
         "phases": [],
         "failures": [],
     }
@@ -172,6 +192,7 @@ def main():
                 for line in process.stdout:
                     sys.stdout.write(line)
                     log.write(line)
+                    log.flush()
                 code = process.wait()
         except OSError as error:
             code = 1
@@ -235,6 +256,11 @@ def main():
               "CODE_SIGNING_ALLOWED=NO"]
     results = [artifacts / "RaiunUITests.xcresult", artifacts / "RaiunLargeText.xcresult",
                artifacts / "RaiunMaximumText.xcresult"]
+    attempted_exports = set()
+
+    def export_native_result(result):
+        export_result_attachments(result, artifacts, metadata, attempted_exports, phase, save_metadata)
+
     try:
         # Build/test evidence is collected before formatting, even when lint will fail.
         phase("core-tests", ["swift", "test", "--parallel"])
@@ -273,6 +299,7 @@ def main():
               f"-skip-testing:{search_maximum_text_test}",
               f"-skip-testing:{files_maximum_text_test}",
               "-resultBundlePath", str(results[0])])
+        export_native_result(results[0])
         phase("post-ui-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         def collect_probes():
             container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
@@ -329,6 +356,7 @@ def main():
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
               f"-only-testing:{settings_large_text_test}",
               "-resultBundlePath", str(results[1])])
+        export_native_result(results[1])
         phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         inspection("large-text-settings-section-geometry",
                    lambda: collect_geometry("settings-section-geometry-large-text", settings_geometry,
@@ -341,6 +369,7 @@ def main():
         maximum_geometry_started_ns = time.time_ns()
         phase("native-maximum-text-tests", common + testing + [f"-only-testing:{search_maximum_text_test}",
               f"-only-testing:{files_maximum_text_test}", "-resultBundlePath", str(results[2])])
+        export_native_result(results[2])
         phase("post-maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         inspection("maximum-text-search-geometry",
                    lambda: collect_geometry("search-geometry-maximum-text", ["searchFull.json"],
@@ -353,16 +382,8 @@ def main():
         print(str(error), file=sys.stderr)
     finally:
         try:
-            metadata["screenshots"] = []
             for result in results:
-                if result.exists():
-                    capture_directory = artifacts / "screenshots" / result.stem
-                    if phase(f"export-{result.stem}", ["xcrun", "xcresulttool", "export", "attachments", "--path",
-                             str(result), "--output-path", str(capture_directory)]):
-                        screenshots = sorted(str(p.relative_to(artifacts)) for p in capture_directory.rglob("*.png"))
-                        metadata["screenshots"].extend(screenshots)
-                        if not screenshots:
-                            metadata["failures"].append(f"missing-native-screenshots-{result.stem}")
+                export_native_result(result)
             formatting_evidence()
         except Exception as error:
             metadata["failures"].append(f"evidence ({type(error).__name__})")
