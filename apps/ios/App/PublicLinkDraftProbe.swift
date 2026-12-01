@@ -63,8 +63,11 @@ extension View {
     private let destination: URL?
 
     init(destination: URL? = nil) {
-      self.destination = destination ?? FileManager.default.urls(
-        for: .cachesDirectory, in: .userDomainMask).first?
+      self.destination =
+        destination
+        ?? FileManager.default.urls(
+          for: .cachesDirectory, in: .userDomainMask
+        ).first?
         .appendingPathComponent("PublicLinkDraftProbe.json")
     }
 
