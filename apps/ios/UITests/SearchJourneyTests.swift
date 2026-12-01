@@ -183,9 +183,11 @@ final class SearchJourneyTests: XCTestCase {
         viewport.width > 0, viewport.height > 0
       else { break }
       let frames = elements.compactMap { $0.exists ? $0.frame : nil }
-      guard frames.allSatisfy({
-        $0.minX.isFinite && $0.minY.isFinite && $0.width.isFinite && $0.height.isFinite
-      }) else { break }
+      guard
+        frames.allSatisfy({
+          $0.minX.isFinite && $0.minY.isFinite && $0.width.isFinite && $0.height.isFinite
+        })
+      else { break }
       let bounds = frames.reduce(CGRect.null) { $0.union($1) }
       navigation.append("attempt=\(attempt) viewport=\(viewport) frames=\(frames)")
       if frames.count == elements.count,
