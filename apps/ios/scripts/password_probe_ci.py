@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One explicit observe or original protected-create journey; synthetic native evidence only."""
+"""One options, observe or original protected-create case; synthetic native evidence only."""
 import difflib
 import json
 import math
@@ -18,7 +18,9 @@ import ci
 TESTS = {
     "observe": "RaiunUITests/PasswordFieldProbeTests/testProtectedPasswordNativeTapAndLongPress",
     "create": "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnrelatedShare",
+    "options": "RaiunUITests/PasswordFieldProbeTests/testEmptyPasswordAutoFillMenuOptionsWithoutEntry",
 }
+RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions"}
 
 
 def validate_layout_trace(payload):
@@ -77,7 +79,7 @@ def validate_layout_trace(payload):
 
 
 def native_capture_inventory(artifacts, mode):
-    directory = artifacts / "screenshots" / ("PasswordFieldProbe" if mode == "observe" else "ProtectedCreate")
+    directory = artifacts / "screenshots" / RESULT_STEMS[mode]
     manifest = directory / "manifest.json"
     required = {
         "password-field-before-password-tap-native-synthetic": ".png",
@@ -90,6 +92,10 @@ def native_capture_inventory(artifacts, mode):
                                                 "create-copy-transfers-empty")
                     for prefix, suffix in [("light-public-links-" + stage + "-in-memory-synthetic", ".png"),
                                            ("light-public-links-" + stage + "-hierarchy-in-memory-synthetic", ".txt")]}
+    elif mode == "options":
+        required.update({prefix: suffix for stage in ("before-autofill-selection", "after-autofill-selection")
+                         for prefix, suffix in [("password-field-" + stage + "-native-synthetic", ".png"),
+                                                ("password-field-" + stage + "-hierarchy-synthetic", ".txt")]})
     observed = set()
     if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 256 * 1024:
         for test in json.loads(manifest.read_text()):
@@ -114,15 +120,17 @@ def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-password-diagnostic-20261201"):
         raise SystemExit("Use the isolated diagnostic branch's disposable macOS runner.")
-    mode = os.environ.get("IOS_PASSWORD_MODE", "observe")
+    mode = os.environ.get("IOS_PASSWORD_MODE", "options")
     if mode not in TESTS:
-        raise SystemExit("Select explicit observe or create validation.")
+        raise SystemExit("Select explicit options, observe or create validation.")
     selected_test = TESTS[mode]
+    passive = mode != "create"
     artifacts = Path(os.environ["IOS_PASSWORD_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode,
-                "experiment": ("native SecureField tap/long-press; no submitted draft"
-                               if mode == "observe" else "original protected create/copy journey; in-memory fixture only"),
+                "experiment": {"observe": "native SecureField tap/long-press; no submitted draft",
+                               "options": "one observed AutoFill MenuItem selection; no input or submitted draft",
+                               "create": "original protected create/copy journey; in-memory fixture only"}[mode],
                 "acceptance_limit": "synthetic native case only; no live-server, cross-app clipboard or full-product acceptance",
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", ".",
@@ -133,10 +141,10 @@ def main():
                 "signing": "disabled; Debug Simulator only",
                 "script_budget_seconds": 1080, "phase_maximum_seconds": 600,
                 "cleanup_reserve_seconds": 90,
-                "data_mode": ("paired Debug public-link fixture; no typing or submit" if mode == "observe"
+                "data_mode": ("paired Debug public-link fixture; no typing or submit" if passive
                               else "original paired Debug public-link fixture; synthetic protected create and copy acknowledgement"),
                 "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
-                                    + (["--ui-password-layout-probe"] if mode == "observe" else []),
+                                    + (["--ui-password-layout-probe"] if passive else []),
                 "scratch_cleanup": "owned Simulator deleted; formatting copy removed; build caches remain only on disposable runner and are not uploaded",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "phases": [], "failures": [], "screenshots": []}
@@ -208,7 +216,7 @@ def main():
             metadata["failures"].append("format-correction-required")
         return linted and formatted and not patch
 
-    result = artifacts / ("PasswordFieldProbe.xcresult" if mode == "observe" else "ProtectedCreate.xcresult")
+    result = artifacts / (RESULT_STEMS[mode] + ".xcresult")
     attempted = set()
     device = None
     save()
@@ -248,14 +256,15 @@ def main():
             raise ValueError("The Simulator did not enter the requested large text category.")
         selected = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
                     "-only-testing:" + selected_test]
-        build_result = artifacts / ("PasswordFieldBuild.xcresult" if mode == "observe" else "ProtectedCreateBuild.xcresult")
+        build_result = artifacts / ("PasswordFieldBuild.xcresult" if mode == "observe" else RESULT_STEMS[mode] + "Build.xcresult")
         build_arguments = common + ["build-for-testing", *selected, "-resultBundlePath", str(build_result)]
         metadata["native_build_arguments"] = build_arguments
         metadata["native_build_source"] = ci.output("git", "rev-parse", "HEAD")
         if metadata["native_build_source"] != metadata["source_commit"]:
             raise ValueError("Source changed before native build")
         save()
-        require("build-password-field" if mode == "observe" else "build-protected-create", build_arguments)
+        require({"observe": "build-password-field", "create": "build-protected-create",
+                 "options": "build-password-options"}[mode], build_arguments)
         arguments = common + ["test-without-building", *selected,
                     "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
                     "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120",
@@ -264,7 +273,8 @@ def main():
         metadata["native_test_source"] = ci.output("git", "rev-parse", "HEAD")
         if metadata["native_test_source"] != metadata["source_commit"]:
             raise ValueError("Source changed before native test")
-        native_phase = "native-password-field" if mode == "observe" else "native-protected-create"
+        native_phase = {"observe": "native-password-field", "create": "native-protected-create",
+                        "options": "native-password-options"}[mode]
         passed = phase(native_phase, arguments)
         native_log = (artifacts / (native_phase + ".log")).read_text()
         starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", native_log)
@@ -287,7 +297,7 @@ def main():
         save()
         container = Path(ci.output("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"))
         layout = container / "Library/Caches/PasswordLayoutProbe.json"
-        if mode == "observe":
+        if passive:
             if layout.is_symlink() or not layout.is_file() or layout.stat().st_size > 256 * 1024:
                 raise ValueError("Missing or oversized passive password layout trace")
             layout_payload = validate_layout_trace(json.loads(layout.read_text()))
@@ -324,7 +334,7 @@ def main():
             "create_rejections": [event for event in payload["events"] if event.startswith("createRejected")],
             "revoke_stages_observed": any(event.startswith("revoke") for event in payload["events"]),
         }
-        if mode == "observe" and payload["events"] != ["sessionStarted"]:
+        if passive and payload["events"] != ["sessionStarted"]:
             raise ValueError("The observation must not submit a create or revoke request.")
         if mode == "create" and payload["events"] != ["sessionStarted", "createReceived", "createAccepted"]:
             metadata["failures"].append("unexpected-protected-create-stage-outcome")
