@@ -141,6 +141,7 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertTrue(deleted.isEnabled)
     deleted.tap()
     XCTAssertTrue(app.navigationBars["Deleted files"].waitForExistence(timeout: 5))
+    capture(app, stage: "opened-before-close-guard")
     XCTAssertTrue(app.buttons["trash.close"].isHittable)
   }
 

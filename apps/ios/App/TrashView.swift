@@ -75,10 +75,10 @@ struct TrashView: View {
             .accessibilityIdentifier("trash.unavailable")
         }
       }
+      .accessibilityIdentifier("trash.list")
       .safeAreaInset(edge: .bottom) {
         if path.isEmpty { TrashCloseButton(action: close) }
       }
-      .accessibilityIdentifier("trash.list")
       .navigationTitle("Deleted files")
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
@@ -232,8 +232,8 @@ private struct TrashDetailsView: View {
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
-    .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .accessibilityIdentifier("trash.details")
+    .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .navigationTitle("Deleted item")
   }
 

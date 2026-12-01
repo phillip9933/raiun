@@ -328,3 +328,11 @@ readiness before opening. It retains full audits and the existing bounds.
 Native validation of this correction is pending. The empty-body Dynamic Type
 finding, menu animation-idle waits, scene lifecycle and live-server acceptance
 remain unresolved; phone18 results are not inferred from this SE run.
+
+At `43f5f3b`, SE run `46674341618` visibly reaches the new header, inventory and
+Close footer in light-mode recordings, but all three started light/dark cases
+exceed their allowance and fail the initial Close guard. No hierarchy capture
+precedes that guard, so identifier association remains unproven. The next
+comparison scopes list/detail identifiers before the footer inset and captures
+the opened sheet before the unchanged Close assertion. It changes no layout,
+selector, audit or timeout. Native validation remains pending.
