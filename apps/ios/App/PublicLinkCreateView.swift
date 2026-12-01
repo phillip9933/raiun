@@ -89,123 +89,131 @@ struct PublicLinkCreateView: View {
 
   var body: some View {
     NavigationStack {
-      Form {
-        Section {
-          detail("Account", value: context.session.account.displayName)
-          detail(
-            "Server",
-            value: context.session.account.server.host
-              ?? context.session.account.server.absoluteString)
-          detail("Space", value: context.space.name)
-          detail("Item", value: context.item.name)
-        } header: {
-          caption("Item")
-        }
-        Section {
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            TextField(
-              "Optional", text: $label,
-              prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText)
-            )
-            .textInputAutocapitalization(.sentences).autocorrectionDisabled()
-            .focused($focused, equals: .label).submitLabel(.next)
-            .onSubmit { focused = .password }
-            .accessibilityIdentifier("public-link-create.label")
-            .accessibilityLabel("Link name, optional")
-          }
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            SecureField(
-              "Required", text: $password,
-              prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText)
-            )
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .focused($focused, equals: .password).submitLabel(.done)
-            .onSubmit { focused = nil }
-            .privacySensitive()
-            .accessibilityIdentifier("public-link-create.password")
-            .accessibilityLabel("Password, required")
-          }
-        } header: {
-          caption("Public link")
-        } footer: {
-          caption("A password is required to open this link.")
-        }
-        .disabled(busy)
-        if capabilities.publicLinkExpirationSupported {
+      ScrollViewReader { proxy in
+        Form {
           Section {
-            if !capabilities.publicLinkExpirationEnforced {
-              Toggle(isOn: $expirationEnabled) {
-                Text("Set expiration date").font(.body)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-              .accessibilityIdentifier("public-link-create.expiration-enabled")
-            }
-            if usesExpiration { expirationPicker }
+            detail("Account", value: context.session.account.displayName)
+            detail(
+              "Server",
+              value: context.session.account.server.host
+                ?? context.session.account.server.absoluteString)
+            detail("Space", value: context.space.name)
+            detail("Item", value: context.item.name)
           } header: {
-            caption("Expiration")
-          } footer: {
-            if capabilities.publicLinkExpirationEnforced,
-              let days = capabilities.publicLinkExpirationDays, days > 0
-            {
-              caption("An expiration date within \(days) days is required. Dates use UTC.")
-            } else {
-              caption(
-                capabilities.publicLinkExpirationEnforced
-                  ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
+            caption("Item")
+          }
+          Section {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              TextField(
+                "Optional", text: $label,
+                prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText)
+              )
+              .textInputAutocapitalization(.sentences).autocorrectionDisabled()
+              .focused($focused, equals: .label).submitLabel(.next)
+              .onSubmit { focused = .password }
+              .accessibilityIdentifier("public-link-create.label")
+              .accessibilityLabel("Link name, optional")
             }
+            .id(Field.label)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              SecureField(
+                "Required", text: $password,
+                prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText)
+              )
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .focused($focused, equals: .password).submitLabel(.done)
+              .onSubmit { focused = nil }
+              .privacySensitive()
+              .accessibilityIdentifier("public-link-create.password")
+              .accessibilityLabel("Password, required")
+            }
+            .id(Field.password)
+          } header: {
+            caption("Public link")
+          } footer: {
+            caption("A password is required to open this link.")
           }
           .disabled(busy)
-        }
-        Section {
-          Label("Can view", systemImage: "eye")
-        } footer: {
-          caption("The link allows viewing and downloading this item.")
-        }
-        if !busy, let message = validationMessage, showValidation || !password.isEmpty {
-          Section { Label(message, systemImage: "exclamationmark.triangle") }
-            .accessibilityIdentifier("public-link-create.validation")
-        }
-        if busy { ProgressView("Creating public link…") }
-      }
-      .navigationTitle("Create public link")
-      .navigationBarTitleDisplayMode(.inline)
-      .scrollDismissesKeyboard(.interactively)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            password = ""
-            focused = nil
-            onCancel()
-          } label: {
-            Text("Cancel").font(.body).fixedSize()
-          }.accessibilityIdentifier("public-link-create.cancel")
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button {
-            submit()
-          } label: {
-            Text("Create").font(.body).fixedSize()
-              .foregroundStyle(
-                busy || validationMessage != nil ? RaiunTheme.mutedText : RaiunTheme.accent)
+          if capabilities.publicLinkExpirationSupported {
+            Section {
+              if !capabilities.publicLinkExpirationEnforced {
+                Toggle(isOn: $expirationEnabled) {
+                  Text("Set expiration date").font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("public-link-create.expiration-enabled")
+              }
+              if usesExpiration { expirationPicker }
+            } header: {
+              caption("Expiration")
+            } footer: {
+              if capabilities.publicLinkExpirationEnforced,
+                let days = capabilities.publicLinkExpirationDays, days > 0
+              {
+                caption("An expiration date within \(days) days is required. Dates use UTC.")
+              } else {
+                caption(
+                  capabilities.publicLinkExpirationEnforced
+                    ? "An expiration date is required. Dates use UTC." : "Expiration dates use UTC.")
+              }
+            }
+            .disabled(busy)
           }
-          .buttonStyle(.plain)
-          .disabled(busy || validationMessage != nil)
-          .accessibilityIdentifier("public-link-create.submit")
+          Section {
+            Label("Can view", systemImage: "eye")
+          } footer: {
+            caption("The link allows viewing and downloading this item.")
+          }
+          if !busy, let message = validationMessage, showValidation || !password.isEmpty {
+            Section { Label(message, systemImage: "exclamationmark.triangle") }
+              .accessibilityIdentifier("public-link-create.validation")
+          }
+          if busy { ProgressView("Creating public link…") }
         }
-        ToolbarItemGroup(placement: .keyboard) {
-          Spacer()
-          Button("Done") { focused = nil }
+        .navigationTitle("Create public link")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: focused) { _, field in
+          guard !busy, let field else { return }
+          proxy.scrollTo(field, anchor: .center)
         }
-      }
-      .onChange(of: context.id) { _, _ in
-        password = ""
-        focused = nil
-      }
-      .onDisappear {
-        password = ""
-        focused = nil
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button {
+              password = ""
+              focused = nil
+              onCancel()
+            } label: {
+              Text("Cancel").font(.body).fixedSize()
+            }.accessibilityIdentifier("public-link-create.cancel")
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            Button {
+              submit()
+            } label: {
+              Text("Create").font(.body).fixedSize()
+                .foregroundStyle(
+                  busy || validationMessage != nil ? RaiunTheme.mutedText : RaiunTheme.accent)
+            }
+            .buttonStyle(.plain)
+            .disabled(busy || validationMessage != nil)
+            .accessibilityIdentifier("public-link-create.submit")
+          }
+          ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("Done") { focused = nil }
+          }
+        }
+        .onChange(of: context.id) { _, _ in
+          password = ""
+          focused = nil
+        }
+        .onDisappear {
+          password = ""
+          focused = nil
+        }
       }
     }
   }
