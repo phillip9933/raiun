@@ -1,0 +1,45 @@
+name: iOS trash controller focused validation
+
+on:
+  push:
+    branches: [work/ios-trash-ui-20261201]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-trash-ui-validation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-trash-ui-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core-and-hosted:
+    name: Xcode 16.4 / iOS 18.5 / Intel core and hosted tests
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_TRASH_ARTIFACTS: ${{ github.workspace }}/ios-trash-validation
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting, core suite and all hosted app tests
+        run: python3 -u apps/ios/scripts/trash_validation_ci.py
+      - name: Preserve original validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-trash-validation-${{ github.sha }}
+          path: |
+            ${{ env.IOS_TRASH_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_TRASH_ARTIFACTS }}/*.log
+            ${{ env.IOS_TRASH_ARTIFACTS }}/format.patch
+            ${{ env.IOS_TRASH_ARTIFACTS }}/attachments/**
+            ${{ env.IOS_TRASH_ARTIFACTS }}/HostedBuild.xcresult/**
+            ${{ env.IOS_TRASH_ARTIFACTS }}/HostedTests.xcresult/**
+          if-no-files-found: error
+          retention-days: 14

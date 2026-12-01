@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Unsigned core and hosted tests for the isolated trash-controller branch; no UI journey."""
+import difflib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+
+import ci
+
+SOURCE_PATHS = (".", "../../.github/workflows/ios-trash-ui-validation.yml")
+
+
+def main():
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-trash-ui-20261201"):
+        raise SystemExit("Use the isolated trash branch's disposable Intel macOS runner.")
+    artifacts = Path(os.environ["IOS_TRASH_ARTIFACTS"]).resolve()
+    artifacts.mkdir(parents=True, exist_ok=True)
+    metadata = {"schema": 1, "scope": "complete core package and RaiunAppTests; no UI or live-server acceptance",
+                "source_commit": ci.output("git", "rev-parse", "HEAD"),
+                "source_changes": ci.output("git", "status", "--short", "--", *SOURCE_PATHS),
+                "runner": os.environ.get("ImageVersion", "unknown"), "architecture": platform.machine(),
+                "requested_model": "iPhone 16 Pro", "requested_runtime": "18.5",
+                "hosted_target": "RaiunAppTests", "individual_test_allowance_seconds": 120,
+                "script_budget_seconds": 1380, "phase_maximum_seconds": 900, "cleanup_reserve_seconds": 90,
+                "signing": "disabled; Debug Simulator only", "phases": [], "failures": [],
+                "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
+                "scratch_cleanup": "owned Simulator and temporary build/format directories removed"}
+
+    def save():
+        (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+
+    deadline = time.monotonic() + 23 * 60
+
+    def phase(name, arguments, *, cwd=ci.APP_ROOT):
+        start = time.monotonic()
+        timeout = (30 if name in {"simulator-shutdown", "simulator-delete"}
+                   else min(900, max(1, deadline - start - 90)))
+        try:
+            with (artifacts / (name + ".log")).open("w") as log:
+                process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                                           text=True, start_new_session=True)
+                try:
+                    code = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    log.write("Focused validation phase reached its bounded time allowance.\n")
+                    log.flush()
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait(timeout=10)
+                    code = 124
+            print(f"{name}: exit {code}", flush=True)
+        except OSError as error:
+            print(f"{name}: {type(error).__name__}", flush=True)
+            code = 1
+        metadata["phases"].append({"name": name, "seconds": round(time.monotonic() - start, 2), "exit_code": code})
+        if code:
+            metadata["failures"].append(name)
+        save()
+        return code == 0
+
+    def require(name, arguments):
+        if not phase(name, arguments):
+            raise RuntimeError("Required phase failed: " + name)
+
+    def observed(*arguments):
+        return subprocess.check_output(arguments, cwd=ci.APP_ROOT, text=True, timeout=30).strip()
+
+    def formatting():
+        linted = phase("format-lint", ["swift", "format", "lint", "--strict", "--recursive", *ci.SWIFT_DIRECTORIES])
+        with tempfile.TemporaryDirectory(prefix="raiun-trash-format-") as temporary:
+            scratch = Path(temporary)
+            files = []
+            for directory in ci.SWIFT_DIRECTORIES:
+                for source in (ci.APP_ROOT / directory).rglob("*.swift"):
+                    relative = source.relative_to(ci.APP_ROOT)
+                    copied = scratch / relative
+                    copied.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, copied)
+                    files.append((relative, source, copied))
+            config = ci.APP_ROOT / ".swift-format"
+            if config.exists():
+                shutil.copy2(config, scratch / config.name)
+            formatted = phase("format-suggestion", ["swift", "format", "format", "--in-place", "--recursive",
+                                                   *ci.SWIFT_DIRECTORIES], cwd=scratch)
+            patch = []
+            if formatted:
+                for relative, source, copied in sorted(files):
+                    patch.extend(difflib.unified_diff(source.read_text().splitlines(keepends=True),
+                                 copied.read_text().splitlines(keepends=True),
+                                 fromfile="a/apps/ios/" + str(relative), tofile="b/apps/ios/" + str(relative)))
+            (artifacts / "format.patch").write_text("".join(patch))
+        if patch:
+            metadata["failures"].append("format-correction-required")
+        return linted and formatted and not patch
+
+    def records(name, *, hosted):
+        text = (artifacts / (name + ".log")).read_text()
+        identity = r"-\[([^\]]+)\]" if hosted else r"([^'\n]+)"
+        starts = re.findall(r"Test Case '" + identity + r"' started\.", text)
+        terminals = re.findall(r"Test Case '" + identity + r"' (passed|failed|skipped) \([\d.]+ seconds\)", text)
+        counts = {state: sum(result == state for _, result in terminals) for state in ("passed", "failed", "skipped")}
+        counts["incomplete"] = len(starts) - len(terminals)
+        exceeded = "exceeded execution time allowance" in text
+        recoveries = text.count("Restarting after unexpected exit, crash, or test timeout")
+        metadata[name + "_records"] = {"starts": starts, "terminal": terminals, "counts": counts,
+                                      "allowance_exceeded": exceeded, "runner_recoveries": recoveries}
+        if (not starts or sorted(starts) != sorted(case for case, _ in terminals)
+                or exceeded or recoveries or counts["failed"]
+                or (hosted and (any(not case.startswith("RaiunAppTests.") for case in starts)
+                    or not all(any(case.startswith("RaiunAppTests." + suite + " ") for case in starts)
+                               for suite in ("AccountTrashTests", "TrashControllerTests"))))):
+            metadata["failures"].append(name + "-incomplete-or-unexpected-results")
+        save()
+
+    result = artifacts / "HostedTests.xcresult"
+    device = None
+    build = tempfile.TemporaryDirectory(prefix="raiun-trash-build-")
+    packages = Path(build.name) / "SourcePackages"
+    lock = ci.RESOLVED_PACKAGES.read_bytes()
+    save()
+    try:
+        metadata["xcode"] = observed("xcodebuild", "-version")
+        metadata["swift"] = observed("swift", "--version")
+        if metadata["architecture"] != "x86_64" or metadata["xcode"].splitlines()[0] != "Xcode 16.4":
+            raise ValueError("Validation requires Intel and Xcode 16.4 exactly.")
+        if metadata["source_changes"] or metadata["source_commit"] != os.environ["GITHUB_SHA"]:
+            raise ValueError("Validation requires the exact unchanged committed checkout.")
+        save()
+        if not formatting():
+            raise RuntimeError("Strict formatting failed; checkout source was not changed.")
+        phase("core-tests", ["swift", "test", "--scratch-path", str(Path(build.name) / "CoreBuild")])
+        records("core-tests", hosted=False)
+        common = ["xcodebuild", "-project", "Raiun.xcodeproj", "-scheme", "Raiun",
+                  "-derivedDataPath", str(Path(build.name) / "DerivedData"),
+                  "-clonedSourcePackagesDirPath", str(packages), "-disableAutomaticPackageResolution",
+                  "CODE_SIGNING_ALLOWED=NO"]
+        require("resolve-packages", common + ["-resolvePackageDependencies"])
+        metadata["packages"] = ci.inspect_packages(packages, lock)
+        runtime = ci.select_runtime(json.loads(observed("xcrun", "simctl", "list", "runtimes", "--json"))["runtimes"], "18.5")
+        types = json.loads(observed("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
+        model = next((item for item in types if item["name"] == "iPhone 16 Pro"), None)
+        if model is None:
+            raise ValueError("The exact iPhone 16 Pro model is unavailable.")
+        device = observed("xcrun", "simctl", "create", "Raiun-Trash-Validation-" + str(os.getpid()),
+                          model["identifier"], runtime["identifier"])
+        metadata["simulator"] = {"udid": device, "model": model, "runtime": runtime}
+        save()
+        require("simulator-boot", ["xcrun", "simctl", "bootstatus", device, "-b"])
+        testing = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
+                   "-parallel-testing-enabled", "NO", "-only-testing:RaiunAppTests"]
+        metadata["build_arguments"] = common + ["build-for-testing"] + testing + ["-resultBundlePath", str(artifacts / "HostedBuild.xcresult")]
+        require("hosted-build-for-testing", metadata["build_arguments"])
+        metadata["test_arguments"] = common + ["test-without-building"] + testing + [
+            "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
+            "-maximum-test-execution-time-allowance", "120", "-resultBundlePath", str(result)]
+        save()
+        phase("hosted-tests", metadata["test_arguments"])
+        records("hosted-tests", hosted=True)
+    except Exception as error:
+        metadata["interrupted_stage"] = {"type": type(error).__name__, "description": str(error)}
+        metadata["failures"].append("validation-setup-or-evidence")
+    finally:
+        try:
+            # Hosted suites need no PNG; retain any failure attachments plus the raw bundle.
+            if result.exists():
+                phase("export-hosted-attachments", ["xcrun", "xcresulttool", "export", "attachments",
+                      "--path", str(result), "--output-path", str(artifacts / "attachments")])
+            try:
+                metadata["source_changes_after"] = observed("git", "status", "--short", "--", *SOURCE_PATHS)
+                if metadata["source_changes_after"]:
+                    metadata["failures"].append("source-changed")
+                if ci.RESOLVED_PACKAGES.read_bytes() != lock:
+                    raise ValueError("Package.resolved changed during validation")
+                if (packages / "checkouts/AppAuth-iOS").exists():
+                    metadata["packages_after"] = ci.inspect_packages(packages, lock)
+            except Exception as error:
+                metadata["failures"].append("source-or-packages-after")
+                metadata["inspection_after_error"] = {"type": type(error).__name__, "description": str(error)}
+        finally:
+            try:
+                if device:
+                    try:
+                        phase("simulator-shutdown", ["xcrun", "simctl", "shutdown", device])
+                    finally:
+                        phase("simulator-delete", ["xcrun", "simctl", "delete", device])
+            finally:
+                build.cleanup()
+                save()
+    return 1 if metadata["failures"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
