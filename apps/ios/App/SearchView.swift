@@ -44,7 +44,8 @@ struct SearchView: View {
           .settingsProbeGeometry("Search query line frame")
           .padding(12)
           .settingsProbeGeometry("Search query padded")
-          .frame(minHeight: 48)
+          // Keep the outer border around the scaled line and both 12-point insets.
+          .frame(minHeight: max(48, queryLineMinimum + 24))
           .background(
             Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
           )
@@ -117,7 +118,7 @@ struct SearchView: View {
       .searchFullProbeGeometry(
         enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
       )
-      .navigationTitle("Search account")
+      .navigationTitle("Search")
       .safeAreaInset(edge: .bottom) {
         Button {
           selectionTask?.cancel()

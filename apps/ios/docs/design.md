@@ -250,7 +250,22 @@ not a positive internal-sharing server fixture.
 At `98009d5`, the maximum-text Search capture draws a wrapped filename to the
 left of its title column. The result now uses the ordinary Files row pattern:
 a compact decorative icon and an expanding text column. Text keeps its full
-Dynamic Type range. The query-field height problem remains under investigation.
+Dynamic Type range. Phone18 run `46617646643`, tested merge `9777d3e` with the
+iOS subtree equal to `26a2c87`, shows the filename and both captions aligned
+inside the text column, with no result-row clipping finding. This is scoped
+iOS 18.5 phone evidence, not validation across every runtime or screen width.
+
+The same run identifies the query field's remaining sizing error. At maximum
+text size, its raw line is 65 points high and its padded frame is 91.667 points,
+but the outer background is still 48 points. SwiftUI and scene categories agree
+before the audit; the scaled line minimum is 67.667 points. The outer minimum
+now includes that scaled line and the existing two 12-point insets, while
+retaining the 48-point minimum at smaller sizes. The native navigation title
+also visibly truncates Search account. It now reads Search; the account name,
+server and account-search field keep the scope visible. Native font scaling,
+query submission and strict audits are unchanged. Both corrections require
+new native captures, layout measurements and strict audit results, including
+result-list scrolling on the narrowest supported phone.
 
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong
