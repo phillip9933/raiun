@@ -8,6 +8,7 @@
       var id: Self { self }
     }
     @State private var selected: Target?
+    @State private var showingActions = false
 
     var body: some View {
       AppNavigation {
@@ -22,17 +23,23 @@
               }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-              Menu("View and history", systemImage: "ellipsis.circle") {
-                Button("Recents", systemImage: "clock") {}
-                Button {
-                  selected = .favorites
-                } label: {
-                  Label("Favorites", systemImage: "star")
-                }
-                .accessibilityIdentifier("files.favorites")
-                Button("Grid view", systemImage: "square.grid.2x2") {}
+              Button {
+                showingActions = true
+              } label: {
+                Label("View and history", systemImage: "ellipsis.circle")
               }
               .accessibilityIdentifier("files.view-history")
+              .confirmationDialog(
+                "View and history", isPresented: $showingActions, titleVisibility: .visible
+              ) {
+                Button("Recents") {}
+                Button("Favorites") {
+                  selected = .favorites
+                }
+                .accessibilityIdentifier("files.favorites")
+                Button("Grid view") {}
+                Button("Cancel", role: .cancel) {}
+              }
               Button("Search account", systemImage: "magnifyingglass") {}
                 .accessibilityIdentifier("files.search-account")
               Menu("Add", systemImage: "plus") {
