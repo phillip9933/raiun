@@ -87,10 +87,48 @@ without cancelling its own pending prompt. Disabled policy preserves ordinary
 background callbacks; a new enabled policy rejects disabled-session permits.
 
 Initialization must follow validated settings. Its default-off initializer is
-not a fallback for unavailable or malformed storage. No policy/storage adapter,
-LocalAuthentication, scene aggregation, file/credential/service gate or UI enable
-control is connected yet. Portable test source covers policy boundaries; execution
-is pending. This source does not implement app lock or establish device security.
+not a fallback for unavailable or malformed storage. No scene aggregation,
+file/credential/service gate or UI enable control is connected yet. Portable test
+source covers policy boundaries; execution is pending. This source does not
+implement app lock or establish device security.
+
+### Unconnected settings and authentication adapters
+
+`App/AppLockPreferences.swift` adds a private settings store. It uses the existing
+Application Support/Raiun location but validates owned Raiun/AppLock directories
+through no-follow descriptors before applying protection or backup exclusion.
+The fixed `settings.json` contains only version 1, enabled and a validated
+0/1/5/30-minute delay. Its single-writer canonical JSON rejects unknown/duplicate
+fields and numeric coercions. Reads are bounded to 4 KiB. Only a positively absent
+leaf under an opened parent while protected data is available means off/immediate.
+Unreadable, malformed or unknown state throws; no UserDefaults fallback exists.
+Writes use atomic replacement and complete protection. A replacement may precede
+a later error: a future controller must stay sealed and validate the persisted
+state instead of assuming that a failed write preserved the previous settings.
+
+`App/DeviceAuthentication.swift` owns one request and a fresh LAContext per
+request. It checks availability and evaluates `.deviceOwnerAuthentication` with
+system passcode fallback and a fixed localized reason. Cancellation resolves once
+without waiting for a native callback; terminal/cancel paths invalidate the
+context. Request IDs refuse stale and duplicate results. Only typed result values
+cross to MainActor; no raw error, account metadata or authentication state is
+logged or persisted. The owner must cancel before releasing an in-flight adapter.
+The Info.plist Face ID purpose string accompanies the real API source.
+
+These adapters have no runtime caller. They do not authorize settings changes,
+replace the policy, restore content, grant service access or implement a lock UI.
+Eleven prepared hosted tests cover private disk/schema and controlled authentication
+lifetime boundaries. Debug-only root/protection/context drivers are registered
+under IOS-014; Release has neither injection initializer nor override storage.
+Swift formatting/compilation, hosted execution and Release exclusion inspection
+remain pending. The existing Simulator protection-attribute assertion can return
+without observing a class; physical complete-protection denial and real device
+authentication remain unverified. Controller/service enforcement must precede
+enable UI.
+The write-denial test sets an owner-controlled immutable flag only on its private
+temporary settings file, then restores the original flags. It requires an actual
+replacement failure with prior enabled bytes intact; no disk-failure mock is used.
+Its Simulator execution is pending, not write-failure acceptance.
 
 ## Removal and recovery
 

@@ -137,6 +137,17 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 - **Verification:** Online-preview service cases are included in the 136 hosted cases passed on each completed iOS 18.5 phone/tablet lane at `62a0aa2`. The UIKit pending-presentation/dismissal regression passed on both devices; physical renderer, cleanup and accessibility acceptance remain open. Report UIKit lifecycle results separately from injected-driver tests.
 - **Status:** Open. No live download, physical protection or complete preview acceptance is claimed.
 
+## DEV-LIMIT(IOS-014): Debug app-lock adapter tests
+
+- **Type:** Hosted-test private-root, protected-data and authentication-context drivers.
+- **Purpose:** Exercise strict persisted settings and request cancellation/stale-result boundaries without touching the real settings path or presenting device authentication.
+- **Location:** `App/AppLockPreferences.swift`, `App/DeviceAuthentication.swift`, `AppTests/AppLockPreferencesTests.swift`, `AppTests/DeviceAuthenticationTests.swift`.
+- **Control:** Override properties, initializers, driver type and branches exist entirely under `#if DEBUG`. There is no launch argument or environment override. Default construction uses the canonical Application Support path, actual protected-data availability and a fresh real LAContext. Both adapters remain unconnected to app access.
+- **Release behaviour:** No controlled context or private-root/protection injection. Literal Debug markers `RaiunAppLockPreferencesTestRoot-v1` and `RaiunAppLockAuthenticationTestDriver-v1` must be absent from the Release app and its companion binaries. Native adapter source uses the fixed Face ID purpose string.
+- **Verification:** Eleven hosted tests are prepared; Swift/native execution and Debug-positive/Release-negative marker inspection are pending. The real write-denial fixture uses only an owner-settable immutable flag on its private temporary file and restores it; setup failure is a failure, not a skip. Test-driver success is not device authentication. The existing complete-protection helper may have no observable protection class on Simulator; physical locked-device storage denial remains unverified. No authentication grant or unlocked state is persisted.
+- **Resolution:** Retain only while isolated adapter tests need controlled dependencies; review actual Release artifact exclusion before distribution. Complete controller/service enforcement before exposing enable UI.
+- **Status:** Open, unvalidated. No app-lock or device-security acceptance is claimed.
+
 ## Incomplete features
 
 Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move and sharing actions, online-preview renderer/lifecycle acceptance, text editing, permission updates, guest invitation management, encrypted vaults, backup, background work and Files-provider integration remain pending. The internal-sharing account/controller integration passed hosted tests at `98009d5`; native UI and live-server acceptance remain incomplete. See [PARITY.md](PARITY.md) for current build and test results. These are partial capabilities, not release-ready substitutes. Keep unavailable actions clear and do not describe request builders as completed end-to-end behavior.

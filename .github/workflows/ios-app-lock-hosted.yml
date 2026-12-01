@@ -1,0 +1,48 @@
+name: iOS app-lock adapter validation
+
+on:
+  push:
+    branches: [work/ios-app-lock-20261201]
+    paths:
+      - 'apps/ios/App/**'
+      - 'apps/ios/AppTests/**'
+      - 'apps/ios/Config/**'
+      - 'apps/ios/scripts/app_lock_hosted_ci.py'
+      - '.github/workflows/ios-app-lock-hosted.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-app-lock-hosted-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hosted:
+    name: Protected settings and native-auth adapter contracts
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_APP_LOCK_ARTIFACTS: ${{ github.workspace }}/ios-app-lock-hosted
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting, adapter contracts and unsigned Release
+        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py
+      - name: Preserve native results and exact correction patch
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-app-lock-hosted-${{ github.sha }}
+          path: |
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.log
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/format.patch
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/attachments/**
+            ${{ env.IOS_APP_LOCK_ARTIFACTS }}/*.xcresult/**
+          if-no-files-found: error
+          retention-days: 14
