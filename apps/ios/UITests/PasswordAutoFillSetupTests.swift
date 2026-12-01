@@ -38,19 +38,33 @@
           try stop(settings, stage: "switch-not-unique")
         }
         let toggle = switches.element(boundBy: 0)
-        guard toggle.isHittable, toggle.isEnabled, let before = toggle.value as? String,
-          before == "0" || before == "1"
+        guard toggle.identifier == "AutoFillToggle" else {
+          try stop(settings, stage: "switch-identifier-unavailable")
+        }
+        let nativeSwitches = toggle.descendants(matching: .switch)
+        guard nativeSwitches.count == 1 else {
+          try stop(settings, stage: "switch-child-not-unique")
+        }
+        let nativeToggle = nativeSwitches.element(boundBy: 0)
+        guard toggle.isHittable, toggle.isEnabled, nativeToggle.isHittable,
+          nativeToggle.isEnabled, let before = toggle.value as? String,
+          before == "0" || before == "1", (nativeToggle.value as? String) == before
         else { try stop(settings, stage: "switch-state-unavailable") }
         capture(settings, stage: "before", state: before)
         if before == "1" {
-          guard switches.count == 1, (toggle.value as? String) == "1", toggle.isHittable,
-            toggle.isEnabled
+          guard switches.count == 1, toggle.identifier == "AutoFillToggle",
+            nativeSwitches.count == 1, (toggle.value as? String) == "1",
+            (nativeToggle.value as? String) == "1", toggle.isHittable, toggle.isEnabled,
+            nativeToggle.isHittable, nativeToggle.isEnabled
           else { try stop(settings, stage: "switch-state-changed-before-tap") }
-          toggle.tap()
+          // Settings exposes a row-sized Switch whose center is outside its native child.
+          nativeToggle.tap()
         }
         let off = XCTNSPredicateExpectation(
           predicate: NSPredicate { _, _ in
-            switches.count == 1 && toggle.exists && (toggle.value as? String) == "0"
+            switches.count == 1 && toggle.identifier == "AutoFillToggle"
+              && nativeSwitches.count == 1 && toggle.exists && nativeToggle.exists
+              && (toggle.value as? String) == "0" && (nativeToggle.value as? String) == "0"
           }, object: nil)
         guard XCTWaiter.wait(for: [off], timeout: 5) == .completed else {
           try stop(settings, stage: "switch-off-not-verified")

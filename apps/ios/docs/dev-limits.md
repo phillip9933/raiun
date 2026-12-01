@@ -218,9 +218,10 @@ The isolated workflow now explicitly selects `autofill-comparison` on push and
 by manual default. This is a test-only environment comparison, not a product fix
 or default-environment acceptance. One separate setup test opens Settings on the
 new workflow-created iOS18.5 Simulator. It follows General, AutoFill & Passwords,
-and the exact named AutoFill Passwords and Passkeys switch. It requires a unique,
-hittable switch with a known `0` or `1` state, captures before/after, taps once only if on,
-and verifies off. It does not open password records, sign in, change an account,
+and the exact named AutoFill Passwords and Passkeys switch with observed identifier
+`AutoFillToggle`. It requires that unique outer element and its unique descendant
+native Switch to be hittable/enabled and agree on known `0` or `1` state. It captures
+before/after, taps the native child once only if on, and verifies both elements off. It does not open password records, sign in, change an account,
 use private URLs or access preference keys. The Simulator is deleted after the run.
 
 The setup class is compiled only with `RAIUN_AUTOFILL_ENVIRONMENT_COMPARISON`
@@ -242,8 +243,14 @@ limited by the global deadline and reserves. At `ba72c4f`, the original native
 command took 461.95 seconds although its UI case took 54.728 seconds. Setup may
 consume enough of the remaining budget that original execution must be refused.
 The 20-minute job, 18-minute script, 120-second cases and 600-second phase ceilings are unchanged. Actual
-native Settings controls and timing remain unvalidated; no successful comparison
-is claimed. Ordinary input, field/AutoFill behavior, validation and strict audits
+native child-target action remains unvalidated; no successful comparison is claimed.
+At `f027d5d`, run `46712074938` passed formatting and Debug build, but only the
+Settings case started and terminally failed in 30.940 seconds, without allowance or
+recovery. Both hosted cases and the original create/copy case were not started.
+Before/failure native PNG and AX show the top switch still on. Its aggregate outer
+Switch received a synthesized tap at `(201,157.5)`, outside the observed native
+child at `(313,142,51,31)`. The child-target correction above preserves this failed
+result; its real native action and verified off-state evidence remain pending. Ordinary input, field/AutoFill behavior, validation and strict audits
 are unchanged. A failed/default environment remains failed even if this control passes.
 
 Apple documents the public Settings switch in the [iPhone guide](https://support.apple.com/en-gb/guide/iphone/iphf9219d8c9/ios).
