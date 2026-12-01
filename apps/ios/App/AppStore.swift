@@ -53,7 +53,8 @@ final class AppStore: ObservableObject {
   var message: String? {
     get {
       if projectionIsCurrent { return messageValue }
-      return recoveryRequired ? "Protected app data could not be opened. Unlock your device and retry recovery." : nil
+      return recoveryRequired
+        ? "Protected app data could not be opened. Unlock your device and retry recovery." : nil
     }
     set { messageValue = projectionIsCurrent ? newValue : nil }
   }
@@ -377,7 +378,9 @@ final class AppStore: ObservableObject {
   }
 
   func refreshFolder() async {
-    guard contentIsReady, !isUITest, let account = selectedAccount, let space = selectedSpace else { return }
+    guard contentIsReady, !isUITest, let account = selectedAccount, let space = selectedSpace else {
+      return
+    }
     guard let admission = try? appLock.captureAdmission() else { return }
     favorites.cancel()
     let epoch = UUID()
@@ -393,7 +396,9 @@ final class AppStore: ObservableObject {
       let result = try await network {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
-      guard contentIsReady, generation == epoch, selectedSpace?.id == space.id, folder == requestedFolder else {
+      guard contentIsReady, generation == epoch, selectedSpace?.id == space.id,
+        folder == requestedFolder
+      else {
         return
       }
       items = result
@@ -401,7 +406,9 @@ final class AppStore: ObservableObject {
   }
 
   func createFolder(name: String) async {
-    guard contentIsReady, !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else {
+    guard contentIsReady, !isUITest, !loading, let account = selectedAccount,
+      let space = selectedSpace
+    else {
       return
     }
     guard let admission = try? appLock.captureAdmission() else { return }
@@ -425,7 +432,9 @@ final class AppStore: ObservableObject {
 
   func remove(_ item: CloudItem) async {
     guard contentIsReady, items.contains(item), !recoveryRequired else { return }
-    guard contentIsReady, !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else {
+    guard contentIsReady, !isUITest, !loading, let account = selectedAccount,
+      let space = selectedSpace
+    else {
       return
     }
     guard let admission = try? appLock.captureAdmission() else { return }
@@ -560,7 +569,8 @@ final class AppStore: ObservableObject {
     } catch {
       if appLock.accepts(admission) {
         recoveryRequired = true
-        message = "Account removal could not finish. Unlock your device, then retry account recovery."
+        message =
+          "Account removal could not finish. Unlock your device, then retry account recovery."
       }
     }
   }
@@ -607,7 +617,8 @@ final class AppStore: ObservableObject {
     _ account: SavedAccount, admission: AppLockController.Admission
   ) async throws -> AccessCredential {
     try appLock.require(admission)
-    guard !isUITest, !recoveryRequired, accounts.contains(account), selectedAccount == account else {
+    guard !isUITest, !recoveryRequired, accounts.contains(account), selectedAccount == account
+    else {
       throw LocalStorageError.credentialUnavailable
     }
     guard account.oauth != nil else {
@@ -685,11 +696,15 @@ final class AppStore: ObservableObject {
           server: url, administratorClientID: administratorClientID)
       }
       try Task.checkCancellation()
-      guard contentIsReady, generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       let result = try await oauthCoordinator.signIn(
         configuration: configuration, presenting: presenting)
       try Task.checkCancellation()
-      guard contentIsReady, generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       let binding = OAuthSessionBinding(
         accountID: result.accountID, server: result.server,
         issuer: result.issuer, clientID: result.clientID,
@@ -704,7 +719,9 @@ final class AppStore: ObservableObject {
         try await client.listSpaces(credential: .bearer(result.accessToken))
       }
       try Task.checkCancellation()
-      guard contentIsReady, generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       try storage.insertOAuthArchive(archive, account: account)
       do { try storage.write(accounts + [account]) } catch {
         try storage.removeOAuthArchive(accountID: account.id)
@@ -722,7 +739,9 @@ final class AppStore: ObservableObject {
       folder = nil
       return true
     } catch {
-      if contentIsReady, generation == epoch, !(error is CancellationError) { message = userMessage(error) }
+      if contentIsReady, generation == epoch, !(error is CancellationError) {
+        message = userMessage(error)
+      }
       return false
     }
   }

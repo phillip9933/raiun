@@ -365,7 +365,8 @@ final class FileLibrary: ObservableObject {
       ) {
         [weak self] copied, total in
         await self?.preparationProgress(
-          id: entry.id, accountID: entry.accountID, admission: admission, copied: copied, total: total)
+          id: entry.id, accountID: entry.accountID, admission: admission, copied: copied,
+          total: total)
       }
       prepared = file
       releaseSource()

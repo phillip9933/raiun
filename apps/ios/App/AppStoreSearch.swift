@@ -27,7 +27,8 @@ extension AppStore {
   }
 
   func searchContextIsCurrent(_ context: AccountSearchContext) -> Bool {
-    contentIsReady && !recoveryRequired && !recoveryInProgress && contextGeneration == context.generation
+    contentIsReady && !recoveryRequired && !recoveryInProgress
+      && contextGeneration == context.generation
       && selectedAccount == context.account && accounts.contains(context.account)
   }
 

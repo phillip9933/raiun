@@ -12,7 +12,9 @@ enum AppLockAccessError: Error, Equatable {
 @MainActor
 final class AppLockController: ObservableObject {
   let objectWillChange = ObservableObjectPublisher()
-  enum Phase: Equatable { case bootstrapping, locked, authenticating, draining, preparing, ready, blocked }
+  enum Phase: Equatable {
+    case bootstrapping, locked, authenticating, draining, preparing, ready, blocked
+  }
 
   struct Admission: Sendable {
     fileprivate let epoch: UUID

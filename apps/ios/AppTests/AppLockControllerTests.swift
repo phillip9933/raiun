@@ -101,7 +101,8 @@
 
   @MainActor
   final class AppLockControllerTests: XCTestCase {
-    func testColdEnabledBootstrapDoesNotRestoreUntilCurrentNativeResultAndPreparation() async throws {
+    func testColdEnabledBootstrapDoesNotRestoreUntilCurrentNativeResultAndPreparation() async throws
+    {
       let h = try AppLockHostedHarness(self, enabled: true)
       XCTAssertEqual(AppLockController.testMarker, "RaiunAppLockControllerHostedFixture-v1")
       XCTAssertThrowsError(try h.access.captureAdmission())
@@ -166,9 +167,10 @@
       await h.access.waitForReadmission()
       let old = try h.access.captureAdmission()
       let held = AppLockHeldOperation(expectation(description: "Owned work started"))
-      let id = try XCTUnwrap(h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
-        await held.wait()
-      })
+      let id = try XCTUnwrap(
+        h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
+          await held.wait()
+        })
       let started = await XCTWaiter().fulfillment(of: [held.entered], timeout: 3)
       XCTAssertEqual(started, .completed)
       h.access.lock()

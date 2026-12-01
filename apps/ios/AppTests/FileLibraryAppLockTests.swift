@@ -114,10 +114,12 @@
       XCTAssertThrowsError(try library.restore(accounts: [account(accountA)]))
       XCTAssertNil(library.enqueueAccountTask(accountID: accountA) { calls.calls += 1 })
       XCTAssertNil(
-        enqueue(library, source: root.appendingPathComponent("source.txt"), credential: {
-          calls.calls += 1
-          return .bearer("synthetic")
-        }, sourceFinished: { calls.calls += 1 }))
+        enqueue(
+          library, source: root.appendingPathComponent("source.txt"),
+          credential: {
+            calls.calls += 1
+            return .bearer("synthetic")
+          }, sourceFinished: { calls.calls += 1 }))
       library.download(
         item: item(), space: space(), account: account(accountA), request: try request())
       XCTAssertFalse(library.isAccountAdmitted(accountA))
@@ -260,7 +262,8 @@
       defer { credential.release() }
       let sourceOwner = SealedLibraryState()
       let id = try XCTUnwrap(
-        enqueue(library, source: source, credential: { await credential.token() },
+        enqueue(
+          library, source: source, credential: { await credential.token() },
           sourceFinished: { sourceOwner.calls += 1 }))
       try await wait { credential.entered }
       XCTAssertEqual(sourceOwner.calls, 1)
@@ -303,10 +306,12 @@
       try library.restore(accounts: [account(accountA)])
       let sourceOwner = SealedLibraryState()
       let id = try XCTUnwrap(
-        enqueue(library, source: source, sourceFinished: {
-          sourceOwner.calls += 1
-          throw FixtureError.cleanup
-        }))
+        enqueue(
+          library, source: source,
+          sourceFinished: {
+            sourceOwner.calls += 1
+            throw FixtureError.cleanup
+          }))
       await library.waitForAccountTask(id)
       XCTAssertEqual(library.transfers.first?.status, .completed)
       XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountA))
@@ -485,7 +490,9 @@
 
     private func enqueue(
       _ library: FileLibrary, source: URL,
-      credential: @escaping @MainActor () async throws -> AccessCredential = { .bearer("synthetic") },
+      credential: @escaping @MainActor () async throws -> AccessCredential = {
+        .bearer("synthetic")
+      },
       sourceFinished: @escaping @MainActor () throws -> Void = {}
     ) -> String? {
       library.upload(
@@ -503,16 +510,19 @@
     private func space() -> CloudSpace {
       CloudSpace(
         id: "personal", name: "Personal",
-        davRoot: URL(string: "https://cloud.example.test/dav/spaces/personal/")!, rootItemID: "root")
+        davRoot: URL(string: "https://cloud.example.test/dav/spaces/personal/")!, rootItemID: "root"
+      )
     }
     private func item() -> CloudItem {
       CloudItem(
-        id: "file", name: "synthetic.txt", url: space().davRoot.appendingPathComponent("synthetic.txt"),
+        id: "file", name: "synthetic.txt",
+        url: space().davRoot.appendingPathComponent("synthetic.txt"),
         isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
     }
     private func request() throws -> URLRequest {
       let client = OpenCloudClient(
-        account: CloudAccount(id: accountA, server: account(accountA).server, displayName: "Synthetic"))
+        account: CloudAccount(
+          id: accountA, server: account(accountA).server, displayName: "Synthetic"))
       return try client.downloadRequest(for: item(), in: space(), credential: .bearer("synthetic"))
     }
     private func temporaryRoot() throws -> URL {

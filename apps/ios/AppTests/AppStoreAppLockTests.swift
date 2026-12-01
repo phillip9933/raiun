@@ -8,7 +8,9 @@
 
   @MainActor
   final class AppStoreAppLockTests: XCTestCase {
-    func testProductionStoreStartsSealedAndDirectEffectsRefuseBeforeCredentialsOrNetwork() async throws {
+    func testProductionStoreStartsSealedAndDirectEffectsRefuseBeforeCredentialsOrNetwork()
+      async throws
+    {
       let store = AppStore()
       XCTAssertFalse(store.contentIsReady)
       XCTAssertNil(store.searchContext())
@@ -18,7 +20,10 @@
       XCTAssertFalse(connected)
       XCTAssertThrowsError(try store.appLock.captureAdmission())
       do {
-        _ = try await store.network { XCTFail("Sealed network must not start"); return 1 }
+        _ = try await store.network {
+          XCTFail("Sealed network must not start")
+          return 1
+        }
         XCTFail("Expected refusal")
       } catch {}
       XCTAssertTrue(store.accounts.isEmpty)
@@ -32,7 +37,10 @@
       var published = false
       let operation = Task { @MainActor in
         do {
-          _ = try await h.store.network { await held.wait(); return 7 }
+          _ = try await h.store.network {
+            await held.wait()
+            return 7
+          }
           published = true
         } catch {}
       }
@@ -49,7 +57,9 @@
           waiting.fulfill()
         }
       }
-      let readmission = Task { await h.access.becameActive(at: ProcessInfo.processInfo.systemUptime + 10) }
+      let readmission = Task {
+        await h.access.becameActive(at: ProcessInfo.processInfo.systemUptime + 10)
+      }
       let draining = await XCTWaiter().fulfillment(of: [waiting], timeout: 3)
       XCTAssertEqual(draining, .completed)
       XCTAssertEqual(h.content.reads, 1)
