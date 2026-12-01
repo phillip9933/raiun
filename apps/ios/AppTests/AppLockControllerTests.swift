@@ -144,7 +144,12 @@
       let observer = store.appLock.objectWillChange.sink {
         observations += 1
         XCTAssertFalse(store.appLock.contentIsReady)
-        XCTAssertThrowsError(try store.appLock.captureAdmission())
+        do {
+          _ = try store.appLock.captureAdmission()
+          XCTFail("A synchronous lock observer must not acquire admission.")
+        } catch {
+          XCTAssertEqual(error as? AppLockAccessError, .unavailable)
+        }
         XCTAssertFalse(store.appLock.accepts(old))
         XCTAssertTrue(store.library.transfers.isEmpty)
         XCTAssertTrue(store.library.offline.isEmpty)
