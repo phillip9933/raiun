@@ -27,11 +27,40 @@ final class AppLockController: ObservableObject {
     fileprivate let epoch: UUID
   }
 
-  private struct Unlock {
+  private enum AuthenticationPurpose: Sendable {
+    case unlock(AppLockPolicy.AuthenticationAttempt)
+    case changeSettings(AppLockSettingsTransaction)
+    case reconcileSettings(AppLockSettingsTransaction)
+
+    var transaction: AppLockSettingsTransaction? {
+      switch self {
+      case .unlock: nil
+      case .changeSettings(let value), .reconcileSettings(let value): value
+      }
+    }
+  }
+
+  private struct SettingsCommit: Equatable, Sendable {
+    let id: UUID
+    let origin: AppLockSceneState.ID
+    let transaction: AppLockSettingsTransaction
+    let reconciliation: Bool
+    var epoch: UUID
+    var eligibility: UUID
+  }
+
+  private struct SettingsOperation: Sendable {
+    let id: UUID
+    let origin: AppLockSceneState.ID
+    let transaction: AppLockSettingsTransaction
+    let task: Task<Void, Never>
+  }
+
+  private struct AuthenticationRequest: Sendable {
     let id = UUID()
     let epoch: UUID
     let origin: AppLockSceneState.ID
-    let attempt: AppLockPolicy.AuthenticationAttempt
+    let purpose: AuthenticationPurpose
     var result: Result<Void, DeviceAuthenticationError>?
   }
 
@@ -39,6 +68,7 @@ final class AppLockController: ObservableObject {
     let id = UUID()
     let epoch: UUID
     let eligibility: UUID
+    let settingsPublication: SettingsCommit?
   }
 
   private(set) var phase = Phase.bootstrapping
@@ -52,7 +82,13 @@ final class AppLockController: ObservableObject {
   private var active: Bool { scenes.aggregate == .active }
   private var protectedDataAvailable = false
   private var receivedProtectedDataEvent = false
-  private var unlock: Unlock?
+  private var pendingAuthentication: AuthenticationRequest?
+  private var unresolvedSettings: AppLockSettingsTransaction?
+  private var settingsCommit: SettingsCommit?
+  private var settingsTask: SettingsOperation?
+  private(set) var settingsChangeError: AppLockSettingsChangeError?
+  private(set) var settingsReadback: AppLockSettingsTransaction.Readback?
+  private(set) var lastSettingsWriteError: AppLockSettingsChangeError?
   private var retiring: Task<Void, Never>?
   private var readmission: (id: UUID, task: Task<Void, Never>)?
   private weak var owner: AppStore?
@@ -106,6 +142,10 @@ final class AppLockController: ObservableObject {
     }
 
     func waitForReadmission() async {
+      while let operation = settingsTask {
+        await operation.task.value
+        if settingsTask?.id == operation.id { break }
+      }
       while let pending = readmission {
         await pending.task.value
         if readmission?.id == pending.id { return }
@@ -126,7 +166,20 @@ final class AppLockController: ObservableObject {
     self.owner = owner
   }
 
-  var contentIsReady: Bool { phase == .ready && policy?.canAccess == true }
+  var contentIsReady: Bool {
+    unresolvedSettings == nil && phase == .ready && policy?.canAccess == true
+      && settingsPublicationIsCurrent(contentPreparation?.settingsPublication)
+  }
+
+  var confirmedSettings: AppLockPreferences? {
+    unresolvedSettings == nil ? preferences : nil
+  }
+
+  var settingsAreUnresolved: Bool { unresolvedSettings != nil }
+  var settingsChangeInProgress: Bool {
+    pendingAuthentication?.purpose.transaction != nil || settingsTask != nil
+      || settingsCommit != nil
+  }
 
   func captureAdmission() throws -> Admission {
     guard contentIsReady, let permit = policy?.permit() else {
@@ -146,13 +199,14 @@ final class AppLockController: ObservableObject {
 
   func requirePreparation(_ preparation: Preparation) throws {
     try Task.checkCancellation()
-    guard phase == .preparing, preparation.epoch == epoch,
+    guard unresolvedSettings == nil, phase == .preparing, preparation.epoch == epoch,
+      settingsPublicationIsCurrent(contentPreparation?.settingsPublication),
       policy?.canAccess == true, protectedDataAvailable
     else { throw AppLockAccessError.unavailable }
   }
 
   func bootstrap() async {
-    guard phase == .bootstrapping else { return }
+    guard unresolvedSettings == nil, phase == .bootstrapping else { return }
     do {
       let saved = try settings.read()
       preferences = saved
@@ -231,13 +285,21 @@ final class AppLockController: ObservableObject {
       }
     }
     guard epoch == target, scenes.revision == event else { return }
-    if let pending = unlock,
+    if let commit = settingsCommit ?? contentPreparation?.settingsPublication,
+      commit.eligibility != eligibility || scenes.state(of: commit.origin) != .active
+    {
+      unresolvedSettings = commit.transaction
+      settingsChangeError = .cancelled
+      seal(blocked: true)
+      return
+    }
+    if let pending = pendingAuthentication,
       scenes.state(of: pending.origin) == nil || scenes.state(of: pending.origin) == .background
     {
-      cancelUnlock()
+      cancelAuthenticationRequest()
     }
     guard epoch == target, scenes.revision == event else { return }
-    completeUnlock()
+    completeAuthenticationRequest()
     guard epoch == target, scenes.revision == event else { return }
     if active, phase == .locked { schedulePreparation() }
     notification.toggle()
@@ -271,42 +333,131 @@ final class AppLockController: ObservableObject {
   }
 
   func requestUnlock(from origin: AppLockSceneState.ID) {
-    guard scenes.state(of: origin) == .active, phase == .locked,
+    guard unresolvedSettings == nil, pendingAuthentication == nil, settingsTask == nil,
+      scenes.state(of: origin) == .active, phase == .locked,
       let attempt = policy?.beginAuthentication()
     else { return }
     let expected = epoch
     let expectedEligibility = eligibility
-    let pending = Unlock(epoch: expected, origin: origin, attempt: attempt)
+    let pending = AuthenticationRequest(epoch: expected, origin: origin, purpose: .unlock(attempt))
     authenticationError = nil
-    unlock = pending
+    pendingAuthentication = pending
     setPhase(.authenticating)
-    guard epoch == expected, unlock?.id == pending.id, phase == .authenticating else {
+    guard epoch == expected, pendingAuthentication?.id == pending.id, phase == .authenticating
+    else {
       return
     }
     guard eligibility == expectedEligibility, scenes.state(of: origin) == .active else {
-      cancelUnlock()
+      cancelAuthenticationRequest()
       return
     }
     authentication.authenticate { [weak self] result in
-      guard let self, self.unlock?.id == pending.id, self.epoch == expected else { return }
-      self.unlock?.result = result
-      self.completeUnlock()
+      guard let self, self.pendingAuthentication?.id == pending.id, self.epoch == expected
+      else { return }
+      self.pendingAuthentication?.result = result
+      self.completeAuthenticationRequest()
     }
   }
 
-  private func cancelUnlock() {
-    guard unlock != nil else { return }
-    unlock = nil
+  @discardableResult
+  func requestSettingsChange(
+    to proposed: AppLockPreferences, from origin: AppLockSceneState.ID
+  ) -> UUID? {
+    guard contentIsReady, unresolvedSettings == nil, !settingsChangeInProgress,
+      pendingAuthentication == nil, protectedDataAvailable, !Task.isCancelled,
+      scenes.state(of: origin) == .active, let prior = preferences
+    else { return nil }
+    let transaction = AppLockSettingsTransaction(prior: prior, proposed: proposed)
+    do {
+      guard try settings.read() == prior else {
+        unresolvedSettings = transaction
+        settingsChangeError = .changed
+        block()
+        return nil
+      }
+    } catch {
+      unresolvedSettings = transaction
+      settingsChangeError = .unavailable
+      block()
+      return nil
+    }
+    guard proposed != prior else { return nil }
+    guard proposed.enabled || prior.backgroundDelay == proposed.backgroundDelay
+    else { return nil }
+    settingsChangeError = nil
+    settingsReadback = nil
+    return requestSettingsAuthentication(.changeSettings(transaction), from: origin)
+  }
+
+  @discardableResult
+  func requestSettingsReconciliation(from origin: AppLockSceneState.ID) -> UUID? {
+    guard phase == .blocked, let transaction = unresolvedSettings,
+      !settingsChangeInProgress, pendingAuthentication == nil,
+      protectedDataAvailable, !Task.isCancelled, scenes.state(of: origin) == .active
+    else { return nil }
+    return requestSettingsAuthentication(.reconcileSettings(transaction), from: origin)
+  }
+
+  func cancelSettingsChange(_ id: UUID, from origin: AppLockSceneState.ID) {
+    if let pending = pendingAuthentication, pending.id == id, pending.origin == origin,
+      pending.purpose.transaction != nil
+    {
+      settingsChangeError = .cancelled
+      cancelAuthenticationRequest()
+    } else if let commit = settingsCommit, commit.id == id, commit.origin == origin {
+      settingsChangeError = .cancelled
+      seal(blocked: true)
+    } else if let operation = settingsTask, operation.id == id, operation.origin == origin,
+      contentPreparation?.settingsPublication?.id == id
+    {
+      // A committed file is not rolled back if cancellation arrives during preparation.
+      unresolvedSettings = operation.transaction
+      settingsChangeError = .cancelled
+      seal(blocked: true)
+    }
+  }
+
+  private func requestSettingsAuthentication(
+    _ purpose: AuthenticationPurpose, from origin: AppLockSceneState.ID
+  ) -> UUID? {
+    let pending = AuthenticationRequest(epoch: epoch, origin: origin, purpose: purpose)
+    let expectedEligibility = eligibility
+    authenticationError = nil
+    pendingAuthentication = pending
+    notification.toggle()
+    guard pendingAuthentication?.id == pending.id, epoch == pending.epoch else { return nil }
+    guard eligibility == expectedEligibility, protectedDataAvailable,
+      scenes.state(of: origin) == .active, !Task.isCancelled
+    else {
+      cancelAuthenticationRequest()
+      return nil
+    }
+    authentication.authenticate { [weak self] result in
+      guard let self, self.pendingAuthentication?.id == pending.id,
+        self.epoch == pending.epoch
+      else { return }
+      self.pendingAuthentication?.result = result
+      self.completeAuthenticationRequest()
+    }
+    return pending.id
+  }
+
+  private func cancelAuthenticationRequest() {
+    guard let pending = pendingAuthentication else { return }
+    pendingAuthentication = nil
     policy?.cancelAuthentication()
     authenticationError = nil
-    phase = .locked
+    if pending.purpose.transaction == nil { phase = .locked }
+    if unresolvedSettings != nil { phase = .blocked }
     let target = epoch
     authentication.cancel()
     if epoch == target { notification.toggle() }
   }
 
   func retryPreparation() async {
-    guard phase == .blocked else { return }
+    guard unresolvedSettings == nil, pendingAuthentication == nil, settingsTask == nil,
+      phase == .blocked
+    else { return }
     if preferences == nil {
       setPhase(.bootstrapping)
       await bootstrap()
@@ -316,36 +467,166 @@ final class AppLockController: ObservableObject {
     await schedulePreparation()?.value
   }
 
-  private func completeUnlock() {
-    guard let pending = unlock, pending.epoch == epoch, active,
-      scenes.state(of: pending.origin) == .active,
+  private func completeAuthenticationRequest() {
+    guard let pending = pendingAuthentication, pending.epoch == epoch, active,
+      scenes.state(of: pending.origin) == .active, protectedDataAvailable,
       let result = pending.result
     else { return }
-    unlock = nil
-    let succeeded: Bool
-    if case .success = result { succeeded = true } else { succeeded = false }
-    guard policy?.finishAuthentication(pending.attempt, succeeded: succeeded) == true else {
-      if case .failure(let error) = result { authenticationError = error }
+    switch pending.purpose {
+    case .changeSettings, .reconcileSettings:
+      if case .failure(let error) = result {
+        pendingAuthentication = nil
+        authenticationError = error
+        notification.toggle()
+      } else {
+        beginSettingsCommit(pending)
+      }
+    case .unlock(let attempt):
+      pendingAuthentication = nil
+      let succeeded: Bool
+      if case .success = result { succeeded = true } else { succeeded = false }
+      guard policy?.finishAuthentication(attempt, succeeded: succeeded) == true else {
+        if case .failure(let error) = result { authenticationError = error }
+        setPhase(.locked)
+        return
+      }
+      let expectedEligibility = eligibility
       setPhase(.locked)
+      guard epoch == pending.epoch, eligibility == expectedEligibility,
+        scenes.state(of: pending.origin) == .active, phase == .locked
+      else { return }
+      schedulePreparation()
+    }
+  }
+
+  private func beginSettingsCommit(_ pending: AuthenticationRequest) {
+    guard !Task.isCancelled else {
+      cancelAuthenticationRequest()
       return
     }
-    let expectedEligibility = eligibility
-    setPhase(.locked)
-    guard epoch == pending.epoch, eligibility == expectedEligibility,
-      scenes.state(of: pending.origin) == .active, phase == .locked
-    else { return }
-    schedulePreparation()
+    guard let transaction = pending.purpose.transaction, settingsTask == nil else { return }
+    let reconciliation: Bool
+    switch pending.purpose {
+    case .unlock: return
+    case .changeSettings:
+      guard phase == .ready, unresolvedSettings == nil, preferences == transaction.prior
+      else { return }
+      reconciliation = false
+    case .reconcileSettings:
+      guard phase == .blocked, unresolvedSettings == transaction else { return }
+      reconciliation = true
+    }
+    pendingAuthentication = nil
+    unresolvedSettings = transaction
+    settingsCommit = SettingsCommit(
+      id: pending.id, origin: pending.origin, transaction: transaction,
+      reconciliation: reconciliation, epoch: epoch, eligibility: eligibility)
+    let target = seal(blocked: true, retainingSettingsRequest: pending.id)
+    guard let commit = settingsCommit, commit.epoch == target,
+      settingsCommitIsCurrent(commit)
+    else {
+      abandonSettingsCommit(pending.id)
+      return
+    }
+    let task = Task { @MainActor [weak self] in
+      guard let self else { return }
+      defer {
+        if self.settingsCommit?.id == commit.id {
+          self.settingsChangeError = .cancelled
+          self.seal(blocked: true)
+        }
+        if self.settingsTask?.id == commit.id {
+          self.settingsTask = nil
+          self.notification.toggle()
+        }
+      }
+      guard self.settingsCommitIsCurrent(commit) else { return }
+      self.setPhase(.draining)
+      guard self.settingsCommitIsCurrent(commit) else { return }
+      await self.retiring?.value
+      guard self.settingsCommitIsCurrent(commit) else { return }
+      let outcome = commit.reconciliation
+        ? transaction.reconcile(using: self.settings)
+        : transaction.writeOnce(using: self.settings)
+      switch outcome {
+      case .unresolved(let error, let observed):
+        self.settingsChangeError = error
+        self.settingsReadback = observed
+        if error == .uncertainWrite { self.lastSettingsWriteError = error }
+        self.seal(blocked: true)
+      case .verified(let saved):
+        await self.installSettings(saved, for: commit)
+      }
+    }
+    settingsTask = SettingsOperation(
+      id: commit.id, origin: commit.origin, transaction: transaction, task: task)
+  }
+
+  private func settingsCommitIsCurrent(_ commit: SettingsCommit) -> Bool {
+    settingsCommit?.id == commit.id && epoch == commit.epoch
+      && eligibility == commit.eligibility && unresolvedSettings == commit.transaction
+      && scenes.state(of: commit.origin) == .active && protectedDataAvailable
+      && !Task.isCancelled && (phase == .blocked || phase == .draining)
+  }
+
+  private func abandonSettingsCommit(_ id: UUID) {
+    guard settingsCommit?.id == id else { return }
+    settingsChangeError = .cancelled
+    seal(blocked: true)
+  }
+
+  private func installSettings(_ saved: AppLockPreferences, for commit: SettingsCommit) async {
+    guard settingsCommitIsCurrent(commit) else { return }
+    var replacement = AppLockPolicy(enabled: saved.enabled, backgroundDelay: saved.backgroundDelay)
+    replacement.setProtectedDataAvailable(protectedDataAvailable)
+    replacement.becameActive(at: ProcessInfo.processInfo.systemUptime)
+    if saved.enabled {
+      // Consume this current native result for the new policy, never an old session grant.
+      guard let attempt = replacement.beginAuthentication(),
+        replacement.finishAuthentication(attempt, succeeded: true)
+      else { return }
+    }
+    guard settingsCommitIsCurrent(commit), replacement.canAccess else { return }
+    preferences = saved
+    policy = replacement
+    settingsCommit = nil
+    unresolvedSettings = nil
+    settingsChangeError = nil
+    authenticationError = nil
+    phase = .locked
+    guard let preparation = schedulePreparation(settingsPublication: commit) else {
+      unresolvedSettings = commit.transaction
+      settingsChangeError = .unavailable
+      seal(blocked: true)
+      return
+    }
+    await preparation.value
   }
 
   @discardableResult
-  private func seal(blocked: Bool = false) -> UUID {
+  private func seal(
+    blocked: Bool = false, retainingSettingsRequest: UUID? = nil
+  ) -> UUID {
+    // A verified write stays saved; revoked publication must require fresh reconciliation.
+    if let publication = contentPreparation?.settingsPublication {
+      unresolvedSettings = publication.transaction
+      if settingsChangeError == nil { settingsChangeError = .cancelled }
+    }
     // Close before any synchronous observer, native cancellation callback or owner publication.
-    phase = blocked ? .blocked : .locked
+    phase = blocked || unresolvedSettings != nil ? .blocked : .locked
     let target = UUID()
     epoch = target
     eligibility = UUID()
+    if let retainingSettingsRequest, settingsCommit?.id == retainingSettingsRequest {
+      // Only the current fresh-auth settings transition retains this one commit identity.
+      settingsCommit?.epoch = target
+      settingsCommit?.eligibility = eligibility
+    } else {
+      settingsCommit = nil
+      settingsTask?.task.cancel()
+    }
     contentPreparation = nil
-    unlock = nil
+    pendingAuthentication = nil
     policy?.cancelAuthentication()
     authenticationError = nil
     authentication.cancel()
@@ -363,12 +644,17 @@ final class AppLockController: ObservableObject {
   }
 
   @discardableResult
-  private func schedulePreparation() -> Task<Void, Never>? {
-    guard policy?.canAccess == true, protectedDataAvailable, !Task.isCancelled,
+  private func schedulePreparation(
+    settingsPublication: SettingsCommit? = nil
+  ) -> Task<Void, Never>? {
+    guard unresolvedSettings == nil, settingsCommit == nil, pendingAuthentication == nil,
+      policy?.canAccess == true, protectedDataAvailable, !Task.isCancelled,
       phase != .ready, phase != .authenticating
     else { return nil }
+    guard settingsPublicationIsCurrent(settingsPublication) else { return nil }
     if contentPreparation != nil { return readmission?.task }
-    let target = ContentPreparation(epoch: epoch, eligibility: eligibility)
+    let target = ContentPreparation(
+      epoch: epoch, eligibility: eligibility, settingsPublication: settingsPublication)
     contentPreparation = target
     let task = Task { @MainActor [weak self] in
       guard let self, self.preparationIsCurrent(target) else { return }
@@ -379,8 +665,16 @@ final class AppLockController: ObservableObject {
   }
 
   private func preparationIsCurrent(_ target: ContentPreparation) -> Bool {
-    contentPreparation == target && epoch == target.epoch && eligibility == target.eligibility
+    unresolvedSettings == nil && contentPreparation == target
+      && epoch == target.epoch && eligibility == target.eligibility
+      && settingsPublicationIsCurrent(target.settingsPublication)
       && policy?.canAccess == true && protectedDataAvailable && !Task.isCancelled
+  }
+
+  private func settingsPublicationIsCurrent(_ publication: SettingsCommit?) -> Bool {
+    guard let publication else { return true }
+    return settingsTask?.id == publication.id && epoch == publication.epoch
+      && eligibility == publication.eligibility && scenes.state(of: publication.origin) == .active
   }
 
   private func prepareContent(_ target: ContentPreparation) async {

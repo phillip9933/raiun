@@ -74,7 +74,7 @@
     init(
       _ test: XCTestCase, enabled: Bool = false,
       delay: AppLockPolicy.BackgroundDelay = .immediate, accounts: [SavedAccount] = [],
-      protectedDataAvailable: Bool = true
+      protectedDataAvailable: Bool = true, reportFailureAfterWrite: Bool = false
     ) throws {
       root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "raiun-lock-controller-\(UUID().uuidString)", isDirectory: true)
@@ -85,7 +85,9 @@
       try settings.write(AppLockPreferences(enabled: enabled, backgroundDelay: delay))
       let authentication = authentication
       access = AppLockController(
-        testSettings: settings,
+        testSettings: AppLockPreferencesStore(
+          testRoot: root.appendingPathComponent("settings"),
+          reportFailureAfterWrite: reportFailureAfterWrite),
         authentication: DeviceAuthentication(testDriver: { authentication.next() }),
         protectedDataAvailable: protectedDataAvailable)
       scene = access.registerScene(state: .active, at: ProcessInfo.processInfo.systemUptime)

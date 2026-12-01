@@ -25,7 +25,7 @@ enum AppLockPreferencesError: Error, Equatable, LocalizedError {
   }
 }
 
-/// Private settings only. The future controller must authorize changes before calling write.
+/// Private settings only. The controller must authorize changes before calling write.
 /// Serialized by MainActor; the app owns the parent and assumes no concurrent hostile writer.
 @MainActor
 struct AppLockPreferencesStore {
@@ -42,10 +42,14 @@ struct AppLockPreferencesStore {
     static let testRootMarker = "RaiunAppLockPreferencesTestRoot-v1"
     private let testRoot: URL?
     private let testProtectedDataAvailable: Bool?
+    private let testReportsFailureAfterWrite: Bool
 
-    init(testRoot: URL, protectedDataAvailable: Bool = true) {
+    init(
+      testRoot: URL, protectedDataAvailable: Bool = true, reportFailureAfterWrite: Bool = false
+    ) {
       self.testRoot = testRoot
       testProtectedDataAvailable = protectedDataAvailable
+      testReportsFailureAfterWrite = reportFailureAfterWrite
     }
   #endif
 
@@ -53,6 +57,7 @@ struct AppLockPreferencesStore {
     #if DEBUG
       testRoot = nil
       testProtectedDataAvailable = nil
+      testReportsFailureAfterWrite = false
     #endif
   }
 
@@ -90,6 +95,10 @@ struct AppLockPreferencesStore {
         throw AppLockPreferencesError.unavailable
       }
     }
+    #if DEBUG
+      // IOS-014: Complete the actual private write, then exercise replacement-before-error.
+      if testReportsFailureAfterWrite { throw AppLockPreferencesError.unavailable }
+    #endif
   }
 
   private func encode(_ preferences: AppLockPreferences) throws -> Data {

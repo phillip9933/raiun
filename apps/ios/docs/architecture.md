@@ -107,7 +107,7 @@ fields and numeric coercions. Reads are bounded to 4 KiB. Only a positively abse
 leaf under an opened parent while protected data is available means off/immediate.
 Unreadable, malformed or unknown state throws; no UserDefaults fallback exists.
 Writes use atomic replacement and complete protection. A replacement may precede
-a later error: a future controller must stay sealed and validate the persisted
+a later error: the controller must stay sealed and validate the persisted
 state instead of assuming that a failed write preserved the previous settings.
 
 `App/DeviceAuthentication.swift` owns one request and a fresh LAContext per
@@ -202,8 +202,8 @@ Grace can retain authentication but never skip drainage, recovery or fresh local
 preparation. Temporary inactivity preserves the controller's current native prompt;
 its result is buffered until active and discarded on true background/lock. New
 permits do not revive old work. Unexpected settings changes/failures remain sealed.
-Settings mutation is not exposed. A later settings transaction must account for
-replacement-before-error and cannot assume that failed writes preserved old bytes.
+Settings controls are not exposed. The settings transaction below treats a failed
+write as unresolved because replacement can occur before an error.
 
 Run `46730233650` at `ca82d479` completed all 230 hosted cases: 228 passed and
 2 physical-protection cases skipped explicitly. There were no failed or incomplete
@@ -230,7 +230,7 @@ the failed shutdown phase remains an unresolved CI cleanup result.
 
 ### Scene lifecycle preparation
 
-The current unvalidated lifecycle candidate adds synchronous scene registration,
+The A1 lifecycle candidate adds synchronous scene registration,
 state changes and removal. `App/AppLockSceneState.swift` stores only opaque scene
 identities and activation states. AppLockController keeps policy, authentication
 and access authority. Aggregate eligibility changes invalidate queued preparation;
@@ -244,11 +244,53 @@ backgrounding or removal cancels that request. Late results cannot apply to a
 newer request. Positively validated disabled settings permit local recovery after
 protected data returns without requesting device authentication.
 
-These changes have not been compiled or tested natively. The verified `ca82d479`
-results above are their baseline, not their acceptance. Native scene observers,
-privacy covers, root attachment, enabled Settings controls and authorized settings
-changes remain separate work. No real multiwindow, snapshot, screen-reader or
-physical authentication behavior is established by controller tests.
+Run `46740970166` at `86d700e` passed all 245 executable hosted cases with two
+explicit physical-protection skips. All 17 new scene methods passed, including
+initial protected-data observations, cancelled bootstrap Retry, same-value
+callbacks and publication reentry. There were 247 unique starts and terminals,
+no failed/incomplete cases, allowance errors or runner recoveries. Formatting,
+Debug build, owned Simulator cleanup and source/dependency checks passed. The
+independent unsigned Release Simulator job passed compilation and exclusion of
+all three Debug-only drivers. Earlier run `46739779981` stopped at two formatting
+corrections before compilation or tests; that failure remains separate.
+
+Native scene observers, privacy covers, root attachment and enabled Settings controls
+remain separate work. No real multiwindow,
+snapshot, screen-reader or physical authentication behavior is established by
+controller tests. Later settings transaction source needs its own validation.
+
+### Authenticated settings changes
+
+`AppLockController.requestSettingsChange` owns authorization for each change to
+enabled state or background delay. Each change requires fresh device authentication
+from its active scene. An unchanged value needs no prompt or write. Disabling
+app lock preserves the stored delay; a disabled proposal with another delay is
+refused. Authentication cancellation before the commit preserves only a valid
+previous session.
+
+After authentication, the controller blocks access and waits for owned work to
+finish. `App/AppLockSettingsTransaction.swift` reads the canonical settings again,
+requires the expected previous value, writes once and verifies the saved value.
+Any write error leaves the change unresolved, even when the proposed bytes are
+present. Ordinary Retry, Unlock and lifecycle events cannot remove this barrier.
+Explicit reconciliation requires fresh authentication and reads the canonical
+file without another write. Only the expected previous or proposed value can
+restore access. Other or unreadable values keep access blocked. The earlier write
+error remains available; reconciliation does not prove that the write succeeded.
+
+The authorizing scene and request remain current through content preparation and
+final owner publication. Scene loss or cancellation during that interval revokes
+provisional access and requires reconciliation. Already saved bytes remain saved;
+the controller does not roll them back. The settings-specific authority ends
+after successful owner publication, before subsequent network browsing.
+
+The controller remains the single policy and authentication owner. Its size
+reflects the shared ordering of lifecycle, authentication and access revocation;
+the separate transaction type contains only canonical file operations. Fourteen
+new hosted test methods cover changes, uncertain writes, cancellation, stale
+results and publication boundaries. These additions have source review only;
+their native tests and unsigned Release build remain pending. No Settings UI,
+physical authentication or production scene integration is established here.
 
 ## Removal and recovery
 
