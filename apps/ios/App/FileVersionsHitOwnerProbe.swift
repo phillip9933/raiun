@@ -217,7 +217,8 @@
       let record = Record(
         schema: 1, marker: marker, layout: layout.rawValue, uptime: time, status: status,
         queryPerformed: queryPerformed,
-        frame: frame, screenFrame: screenFrame, windowFrame: windowFrame, scale: scale, facts: facts)
+        frame: frame, screenFrame: screenFrame, windowFrame: windowFrame, scale: scale, facts: facts
+      )
       // One immutable checkpoint per layout, after the query and outside layout callbacks.
       guard let data = try? JSONEncoder().encode(record),
         data.count <= maximumBytes - encodedBytes
