@@ -241,19 +241,20 @@ final class FileVersionsJourneyTests: XCTestCase {
     targetState.name = "file-versions-visible-actions-before-hittability-target-state-synthetic"
     targetState.lifetime = .keepAlways
     add(targetState)
-    // The observed Menu exposes its native control below a semantic Button wrapper.
+    // Interact with the identified Menu; anonymous descendants are diagnostic only.
     XCTAssertEqual(app.buttons.matching(identifier: "files.actions.project-plan").count, 1)
+    XCTAssertEqual(menu.identifier, "files.actions.project-plan")
     XCTAssertGreaterThanOrEqual(menuFrame.width, 44)
     XCTAssertGreaterThanOrEqual(menuFrame.height, 44)
     XCTAssertTrue(app.frame.contains(menuFrame))
     XCTAssertGreaterThanOrEqual(menuFrame.minY, app.navigationBars["Personal"].frame.maxY + 8)
     XCTAssertLessThanOrEqual(menuFrame.maxY, (tabFrame.isNull ? app.frame.maxY : tabFrame.minY) - 8)
     XCTAssertTrue(menu.isEnabled)
-    XCTAssertEqual(nativeCount, 1)
-    XCTAssertEqual(nativeFrame, menuFrame)
-    XCTAssertTrue(nativeButton.isEnabled)
-    XCTAssertTrue(nativeButton.isHittable)
-    nativeButton.tap()
+    guard menu.isHittable else {
+      XCTFail("The identified Actions Menu must be hittable before input.")
+      throw JourneyError.unavailable
+    }
+    menu.tap()
     let action = app.buttons["files.version-history"]
     XCTAssertTrue(action.waitForExistence(timeout: 5))
     XCTAssertTrue(action.isEnabled)

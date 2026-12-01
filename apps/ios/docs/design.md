@@ -94,10 +94,9 @@ long-name, phone/iPad, light/dark, VoiceOver and keyboard/focus validation.
 Run `46721621596` at `26077c6` records an enabled, visible 44-point Actions
 element that XCTest reports as not hittable. Its accessibility tree contains
 one native Button below the identified Menu element, at the same frame.
-The strict entry test now requires that unique child to be enabled and hittable
-before one tap. The outer label, size and visible bounds remain checked.
-Both target states are captured. Child interaction and strict audits remain
-unverified; this test correction does not establish a product or recognizer fix.
+The earlier strict entry candidate required that unique child to be enabled and
+hittable before one tap. Both target states were captured. Later evidence below
+corrects that child-target assumption; no recognizer cause was established.
 
 The separate `actions-layout-observe` mode compares the existing list Actions
 control with its grid footer. Both use the same action builder and control
@@ -126,8 +125,27 @@ that entry to disappear. The persistent `files.view-history` toolbar host is not
 target. Dismissal failure captures native PNG/AX and fails without another action.
 The context route also captures immediately before its original long press.
 No gesture, fallback, retry, audit or 120-second allowance changes. This is a
-readiness/evidence correction awaiting native validation, not a product fix or
-proof that accessibility absence means the rendered popup has disappeared.
+readiness/evidence correction, not proof that accessibility absence always means
+the rendered popup has disappeared. Run `46741928302` at `0309f4c` passed both
+selected cases: grid context 37.657 seconds and observation 29.320 seconds, with
+clean prepress/history captures and no allowance or recovery. The repeated Actions
+state is list outer=false/grid outer=true, while both anonymous children are
+nonhittable. No Actions input or strict audit was selected by that run.
+
+The next List-only composition candidate moves the existing context menu from
+the primary Button to its enclosing HStack. It retains the same row long-press
+commands and primary tap; grid and all command/admission guards are unchanged.
+This tests a sibling interaction hypothesis, not a proven List overlay cause.
+The interaction test now taps the uniquely identified/labeled outer Actions Menu
+only when enabled, hittable, 44-point and fully within the usable viewport. Child
+state stays diagnostic; exact child/outer frame equality and child hittability
+are not interaction preconditions. Identity, history action/navigation, Close,
+metadata and strict `.all` assertions remain. A false outer hittability value
+still fails without another target or fallback. Native validation is pending.
+The isolated push/manual default returns to the existing four-case `actions-menu`
+selection, including real Actions/audits and mandatory list/grid context references.
+The read-only observation remains manually selectable. No case, wait or budget is
+added by this experiment; the earlier readiness checks remain.
 
 Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
 and unavailable-history passed; both strict cases failed at context-menu entry

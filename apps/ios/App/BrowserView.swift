@@ -271,9 +271,9 @@ struct BrowserView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("files.item.\(item.id)")
-            .contextMenu { itemActions(item) }
             itemActionsMenu(item)
           }
+          .contextMenu { itemActions(item) }
         }
       }.listStyle(.plain)
         .accessibilityIdentifier("files.list")
