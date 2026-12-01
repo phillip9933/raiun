@@ -2,17 +2,19 @@
 
 This document uses the current Android README (1.7.0) and source as the feature baseline. It does not claim independent Android validation here. Android source and test paths identify each feature. The iOS source includes native account and Space browsing, foreground transfers, an account-scoped offline catalog, QuickLook, transfer history and journaled account removal.
 
-The latest completed native run is [`98009d5`, CI run 46228379719](https://github.com/phillip9933/raiun/actions/runs/46228379719). All four configurations passed 301 core tests. The iOS 18.5 phone/tablet and iOS 26.5 phone each passed 158 hosted tests, with two explicit physical-protection skips. All three compiled the app/test targets and unsigned Release Simulator/device targets and passed bundle inspection. These are synthetic Simulator results, not live-server or physical-device acceptance.
+The latest completed native run is [CI run 46617646643](https://github.com/phillip9933/raiun/actions/runs/46617646643), PR head `26a2c87`, tested merge `9777d3e`. The iOS source subtree and workflow match that head. All four configurations passed 301 core tests and 160 hosted tests, with two explicit physical-protection skips each. The iOS 18.5 phone/tablet and iOS 26.5 phone completed unsigned Release Simulator/device compilation and bundle inspection. These are synthetic Simulator results, not live-server or physical-device acceptance.
 
 | Native UI phase | iOS 18.5 phone | iOS 18.5 tablet | iOS 26.5 phone |
 | --- | --- | --- | --- |
-| Ordinary UI | 16 passed, 21 failed | 16 passed, 21 failed | 22 passed, 15 failed |
+| Ordinary UI | 17 passed, 21 failed | 17 passed, 20 failed, 1 incomplete | 24 passed, 13 failed, 1 incomplete |
 | Large text | 2 failed | 2 failed | 1 passed, 1 failed |
-| Maximum text | 2 failed | 1 passed, 1 failed | 1 passed, 1 failed |
+| Maximum text | 1 passed, 1 failed | 1 passed, 1 failed | 1 passed, 1 failed |
 
-The iOS 27.2 job stopped before native compilation because CI selected a model-specific runtime for the iPhone SE. The next source correction requires the exact general runtime; native validation is pending. No accessibility finding is waived. Full feature parity, signing, TestFlight and physical-device acceptance remain incomplete.
+The iPhone SE/iOS 27.2 lane compiled and ran. Its ordinary UI phase has 22 terminal passes, 12 failures and four incomplete cases with execution-time errors. The job reached its 60-minute outer deadline during the large-text phase. Large/maximum-text acceptance is unavailable for that lane. The tablet and iOS 26 incomplete cases also exceeded their individual test allowance; they are not passes. No accessibility finding is waived. Full feature parity, signing, TestFlight and physical-device acceptance remain incomplete.
 
-Public-link creation reached the confirmed status on iOS 26.5, but its UI journeys then failed to find an offscreen share row. The iOS 18.5 fixture rejected the submitted password; tablet captures show a native automatic-password overlay. The precise input failure remains under investigation. Internal-sharing account/controller cases and trace-retention tests passed in the hosted suite; that does not establish live recipient or grant acceptance.
+Public-link creation and revocation reached confirmed status on iOS 26.5 and 27.2. Their complete journeys still fail accessibility checks or exceed the individual test allowance. Copy confirmation passed on iOS 26.5 but was not found on the SE; its cause remains unproven. The iOS 18.5 password-entry failure also remains under investigation. Internal-sharing account/controller cases and trace-retention tests passed in the hosted suite; that does not establish live recipient or grant acceptance.
+
+Candidate `e7bf038` corrects the measured Search field compression and long native title, the SE Settings link-role query, and recipient-field scrolling before keyboard input. It also exports evidence after each completed native phase and gives the SE job 90 minutes while retaining the 120-second individual test allowance. [Run 46629003859](https://github.com/phillip9933/raiun/actions/runs/46629003859) stopped at one formatting correction; native jobs were skipped. The exact formatter patch is applied in `0ce136e`; native verification remains pending. Follow-up test changes reduce repeated diagnostic queries and restore the first file row after native context-menu scrolling. They retain all original assertions, strict audits and individual time limits; native validation is pending. The historical `98009d5` results below describe earlier feature evidence and do not replace the current failure record.
 
 | Android feature | Android evidence | iOS implementation and tests |
 | --- | --- | --- |
