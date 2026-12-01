@@ -311,6 +311,29 @@ unless their explicit diagnostic mode is selected.
 
 ### Isolated phone query sizing comparison
 
+Run `46693694820` at `fdefee1c` retains the same named query-clipping failure
+as the `8b478755` phone control. Both hosted observer cases pass; the UI case
+fails without allowance or recovery. All 53 native sample payloads and their
+reason sequence match the control, including font/category/bounds metrics.
+The restored screenshot bodies are pixel-identical below the status bar.
+Disabling vertical fixed-size alone produces no measured sizing or audit change.
+
+A separate phone-only `short-prompt-comparison` now requests the displayed
+prompt **Search**. Constructor/accessibility title **Search this account**,
+typed query, body font, scaled minimums, padding, native collector and strict
+audit remain unchanged. This mode keeps baseline vertical fixed-size enabled
+and does not set the previous sizing-comparison flag. Its additional opt-in
+requires the existing exact synthetic native-field account gates and phone
+idiom. Ordinary launches and Release retain the full prompt. Conflicting
+comparison flags keep both baseline prompt and baseline sizing.
+
+The unchanged settled native intrinsic width is 443 points for a 346-point
+allocation. That is evidence for one width-related prompt hypothesis, not its
+cause or a product correction. Native execution must establish whether prompt
+width or the named audit finding responds. No prior identical control was found
+in reachable Search history or the available local evidence notes. Fonts, text
+content measurements and logging are not added. Verification remains pending.
+
 Run `46682808480` at `8b478755` retains a failed phone control: two hosted
 observer tests pass, but maximum Search reports one named query clipping issue.
 Both input waits, bounded centering and query restoration pass. Native font size
@@ -321,18 +344,19 @@ The trace does not show that the audit sampled those intermediate bounds.
 The same source on tablet reports three nil-element text findings without query
 clipping. Neither result establishes a font clamp or a production correction.
 
-The next isolated comparison changes only the query's vertical `fixedSize` to
+The earlier isolated comparison changes only the query's vertical `fixedSize` to
 false. An explicit Debug flag requires the existing paired synthetic Search,
 exact account/context and native-field probe gates, plus phone device idiom.
 Default launches and Release retain vertical `fixedSize`. The focused workflow
 selects phone only for this mode. It retains the two hosted observer tests and
 original maximum Search journey, native numeric trace and strict `.all` audit.
 Fonts, placeholder, minimum heights, padding, keyboard waits and navigation are
-unchanged. Native compilation, formatting and captures for this comparison are
-pending. A changed audit outcome alone does not establish its cause.
+unchanged. Run `46693694820` compiles and passes strict formatting but retains
+the same named query-clipping failure. Release exclusion remains unverified.
+A changed audit outcome alone would not establish its cause.
 
 The control's native intrinsic width is 443 points in a 346-point field. The
 longer placeholder could affect that measurement, but this is unverified; no
-text drawing rectangle was measured. If the sizing comparison is inconclusive,
-width fitting can be assessed separately. This comparison does not change the
+text drawing rectangle was measured. The short-prompt control above now tests
+that separate hypothesis. The earlier sizing comparison does not change the
 placeholder or collect field text in the native metric trace.

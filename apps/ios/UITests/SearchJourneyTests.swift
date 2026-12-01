@@ -219,14 +219,20 @@ final class SearchJourneyTests: XCTestCase {
       ProcessInfo.processInfo.environment["IOS_SEARCH_GEOMETRY_MODE"] ?? "uninstrumented"
     XCTAssertTrue(
       geometryMode == "observe" || geometryMode == "uninstrumented"
-        || geometryMode == "native-field" || geometryMode == "fixed-size-comparison",
-      "Search mode must be observe, uninstrumented, native-field or fixed-size-comparison.")
+        || geometryMode == "native-field" || geometryMode == "fixed-size-comparison"
+        || geometryMode == "short-prompt-comparison",
+      "Search mode must be observe, uninstrumented, native-field, fixed-size-comparison or short-prompt-comparison.")
     if geometryMode == "observe" { app.launchArguments.append("--ui-search-geometry-probe") }
-    if geometryMode == "native-field" || geometryMode == "fixed-size-comparison" {
+    if geometryMode == "native-field" || geometryMode == "fixed-size-comparison"
+      || geometryMode == "short-prompt-comparison"
+    {
       app.launchArguments.append("--ui-search-native-field-probe")
     }
     if geometryMode == "fixed-size-comparison" {
       app.launchArguments.append("--ui-search-query-fixed-size-comparison")
+    }
+    if geometryMode == "short-prompt-comparison" {
+      app.launchArguments.append("--ui-search-query-short-prompt-comparison")
     }
     app.launch()
     return app

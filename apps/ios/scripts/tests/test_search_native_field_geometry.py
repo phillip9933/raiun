@@ -31,6 +31,17 @@ class SearchNativeFieldGeometryTests(unittest.TestCase):
         self.file.write_text(json.dumps(payload if payload is not None else self.payload))
         return collect_native_field_geometry(self.source, self.root / "retained", threshold)
 
+    def test_short_prompt_is_phone_only_and_excludes_the_sizing_control(self):
+        baseline = diagnostic_launch_arguments("native-field", "phone")
+        short = diagnostic_launch_arguments("short-prompt-comparison", "phone")
+        self.assertEqual(short, baseline + ["--ui-search-query-short-prompt-comparison"])
+        self.assertNotIn("--ui-search-query-fixed-size-comparison", short)
+        with self.assertRaises(ValueError):
+            diagnostic_launch_arguments("short-prompt-comparison", "tablet")
+        for mode in ("observe", "uninstrumented", "native-field", "fixed-size-comparison"):
+            self.assertNotIn("--ui-search-query-short-prompt-comparison",
+                             diagnostic_launch_arguments(mode, "phone"))
+
     def test_comparison_is_phone_only_and_adds_only_its_explicit_flag_to_native_control(self):
         baseline = diagnostic_launch_arguments("native-field", "phone")
         self.assertEqual(diagnostic_launch_arguments("fixed-size-comparison", "phone"),

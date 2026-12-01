@@ -124,6 +124,7 @@ def inspect_bundle(bundle, checkout):
     markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
                b"--ui-search-geometry-probe", b"--ui-search-native-field-probe",
                b"--ui-search-query-fixed-size-comparison",
+               b"--ui-search-query-short-prompt-comparison",
                b"RaiunSearchUITestTransport-v1", b"RaiunSettingsProbe: geometry-write-failed",
                b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1")
     for marker in markers:

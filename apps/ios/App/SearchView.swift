@@ -37,7 +37,7 @@ struct SearchView: View {
           // A query is one line; a vertical TextField inserts a newline on Return.
           TextField(
             "Search this account", text: $pattern,
-            prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
+            prompt: queryPrompt.foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
           .settingsProbeGeometry("Search query raw")
@@ -178,9 +178,23 @@ struct SearchView: View {
       // DEV-LIMIT(IOS-005): One sizing variable on the admitted phone fixture only.
       recordsSyntheticNativeField && UIDevice.current.userInterfaceIdiom == .phone
         && ProcessInfo.processInfo.arguments.contains("--ui-search-query-fixed-size-comparison")
+        && !ProcessInfo.processInfo.arguments.contains("--ui-search-query-short-prompt-comparison")
     #else
       false
     #endif
+  }
+
+  private var queryPrompt: Text {
+    #if DEBUG
+      // DEV-LIMIT(IOS-005): The paired phone control changes only displayed prompt text.
+      if recordsSyntheticNativeField && UIDevice.current.userInterfaceIdiom == .phone
+        && ProcessInfo.processInfo.arguments.contains("--ui-search-query-short-prompt-comparison")
+        && !ProcessInfo.processInfo.arguments.contains("--ui-search-query-fixed-size-comparison")
+      {
+        return Text("Search")
+      }
+    #endif
+    return Text("Search this account")
   }
 
   private func runSearch() async {
