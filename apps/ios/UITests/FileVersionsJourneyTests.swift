@@ -25,7 +25,9 @@ final class FileVersionsJourneyTests: XCTestCase {
     try FilesToolbarNavigation.openViewAndHistory(in: app)
     let grid = app.buttons["Grid view"]
     XCTAssertTrue(grid.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(identifier: "files.view-toggle").count, 1)
     grid.tap()
+    try requireGridMenuDismissed(app, stage: "grid-context")
     let original = try open(app, grid: true)
     XCTAssertTrue(app.staticTexts["file-versions.empty"].waitForExistence(timeout: 10))
     capture(app, stage: "grid-empty-functional")
@@ -146,9 +148,11 @@ final class FileVersionsJourneyTests: XCTestCase {
     try FilesToolbarNavigation.openViewAndHistory(in: app)
     let grid = app.buttons["Grid view"]
     XCTAssertTrue(grid.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(identifier: "files.view-toggle").count, 1)
     XCTAssertTrue(grid.isEnabled)
     XCTAssertTrue(grid.isHittable)
     grid.tap()
+    try requireGridMenuDismissed(app, stage: "grid-observation")
     try revealFile(item, app: app, grid: true)
     try observeActions(app, grid: true)
   }
@@ -174,6 +178,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     let item = app.buttons["files.item.project-plan"]
     try revealFile(item, app: app, grid: grid)
     let original = item.label
+    if grid { capture(app, stage: "grid-context-before-primary-press") }
     item.press(forDuration: 0.7)
     let action = app.buttons["files.version-history"]
     XCTAssertTrue(action.waitForExistence(timeout: 5))
@@ -184,6 +189,20 @@ final class FileVersionsJourneyTests: XCTestCase {
     capture(app, stage: "opened-before-close-guard")
     XCTAssertTrue(app.buttons["file-versions.close"].isHittable)
     return original
+  }
+
+  @MainActor
+  private func requireGridMenuDismissed(_ app: XCUIApplication, stage: String) throws {
+    // This is the menu entry. The files.view-history toolbar host remains visible.
+    let entry = app.buttons.matching(identifier: "files.view-toggle")
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in entry.count == 0 }, object: nil)
+    let state = XCTWaiter.wait(for: [dismissed], timeout: 5)
+    guard state == .completed else {
+      capture(app, stage: stage + "-menu-dismissal-failed")
+      XCTFail("The View and history menu entry must disappear before grid input.")
+      throw JourneyError.unavailable
+    }
   }
 
   @MainActor

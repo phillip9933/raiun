@@ -109,8 +109,25 @@ control and any unique child; enabled/hittable values are recorded without
 opening Actions.
 It changes layout once through the existing toolbar. A grid context journey
 remains the functional reference. This mode collects evidence only; it does not
-replace strict screen audits or establish a working Menu. Native results are
-pending. The required journeys retain their current assertions and failures.
+replace strict screen audits or establish a working Menu. The required journeys
+retain their current assertions and failures.
+
+Run `46736482873` at `f3679af` passed the list/grid observation in 42.349 seconds,
+but its grid context reference failed in 107.012 seconds before history opened.
+The observed outer Actions control was nonhittable in list and hittable in grid;
+its anonymous child was nonhittable in both. This does not establish a product
+cause or working Menu. Native video shows the toolbar popup before the context
+input and a preview-refusal message afterward. Its frame gap from 85.842 to 91.547
+seconds spans the press, so the exact touch state is unknown.
+
+The two selected grid routes now require the unique native `files.view-toggle`
+menu entry before selecting Grid once, then use a five-second XCTest wait for
+that entry to disappear. The persistent `files.view-history` toolbar host is not the absence
+target. Dismissal failure captures native PNG/AX and fails without another action.
+The context route also captures immediately before its original long press.
+No gesture, fallback, retry, audit or 120-second allowance changes. This is a
+readiness/evidence correction awaiting native validation, not a product fix or
+proof that accessibility absence means the rendered popup has disappeared.
 
 Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
 and unavailable-history passed; both strict cases failed at context-menu entry
