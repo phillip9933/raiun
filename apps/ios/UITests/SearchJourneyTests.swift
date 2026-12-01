@@ -215,6 +215,12 @@ final class SearchJourneyTests: XCTestCase {
   private func launchSearchFixture() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+    let geometryMode =
+      ProcessInfo.processInfo.environment["IOS_SEARCH_GEOMETRY_MODE"] ?? "uninstrumented"
+    XCTAssertTrue(
+      geometryMode == "observe" || geometryMode == "uninstrumented",
+      "Search geometry mode must be observe or uninstrumented.")
+    if geometryMode == "observe" { app.launchArguments.append("--ui-search-geometry-probe") }
     app.launch()
     return app
   }

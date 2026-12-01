@@ -151,6 +151,7 @@ struct SearchView: View {
   private var recordsSyntheticGeometry: Bool {
     #if DEBUG
       store.isUITest && SearchUITestFixture.enabled
+        && ProcessInfo.processInfo.arguments.contains("--ui-search-geometry-probe")
         && store.accounts == [UITestFiles.account] && context.account == UITestFiles.account
     #else
       false

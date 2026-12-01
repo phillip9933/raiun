@@ -25,9 +25,12 @@ def main():
     family = os.environ["IOS_SEARCH_DEVICE"]
     if family not in MODELS:
         raise SystemExit("The diagnostic requires its fixed phone or tablet lane.")
+    mode = os.environ.get("IOS_SEARCH_MODE", "uninstrumented")
+    if mode not in {"observe", "uninstrumented"}:
+        raise SystemExit("Select explicit observe or uninstrumented Search geometry mode.")
     artifacts = Path(os.environ["IOS_SEARCH_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
-    metadata = {"schema": 1, "experiment": "maximum Search centering navigation; no product acceptance",
+    metadata = {"schema": 1, "mode": mode, "experiment": "maximum Search observer isolation; no product acceptance",
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
                 "source_changes": ci.output("git", "status", "--short", "--", *SOURCE_PATHS),
                 "runner": os.environ.get("ImageVersion", "unknown"),
@@ -35,7 +38,9 @@ def main():
                 "test": TEST, "individual_test_allowance_seconds": 120,
                 "script_budget_seconds": 1080, "phase_maximum_seconds": 600, "cleanup_reserve_seconds": 90,
                 "signing": "disabled; Debug Simulator only",
-                "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-search-results"],
+                "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+                                    + (["--ui-search-geometry-probe"] if mode == "observe" else []),
+                "test_runner_environment": {"IOS_SEARCH_GEOMETRY_MODE": mode},
                 "data_mode": "existing paired in-memory Search fixture; strict all-category audit unchanged",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary formatting/build directories removed",
@@ -46,14 +51,14 @@ def main():
 
     deadline = time.monotonic() + 18 * 60
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600, environment=None):
         start = time.monotonic()
         timeout = (30 if name in {"simulator-shutdown", "simulator-delete"}
                    else min(maximum_seconds, max(1, deadline - start - 90)))
         try:
             with (artifacts / (name + ".log")).open("w") as log:
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                           text=True, start_new_session=True)
+                                           text=True, start_new_session=True, env=environment)
                 try:
                     code = process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
@@ -165,7 +170,8 @@ def main():
         metadata["native_test_arguments"] = arguments
         geometry_started_ns = time.time_ns()
         save()
-        passed = phase("native-maximum-search", arguments)
+        environment = dict(os.environ, TEST_RUNNER_IOS_SEARCH_GEOMETRY_MODE=mode)
+        passed = phase("native-maximum-search", arguments, environment=environment)
         native_log = (artifacts / "native-maximum-search.log").read_text()
         expected = "RaiunUITests.SearchJourneyTests testSearchResultsAtSettledMaximumTextSize"
         starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", native_log)
@@ -183,9 +189,18 @@ def main():
         ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         metadata["content_size_after"] = observed("xcrun", "simctl", "ui", device, "content_size")
         container = Path(observed("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"))
-        metadata["geometry"] = ci.collect_geometry_files(
-            container / "Library/Caches/SettingsSectionGeometry", artifacts / "search-geometry-maximum-text",
-            ["searchFull.json"], {"searchFull.json": geometry_started_ns})
+        directory = container / "Library/Caches/SettingsSectionGeometry"
+        if mode == "observe":
+            metadata["geometry"] = ci.collect_geometry_files(
+                directory, artifacts / "search-geometry-maximum-text",
+                ["searchFull.json"], {"searchFull.json": geometry_started_ns})
+        else:
+            trace = directory / "searchFull.json"
+            metadata["geometry"] = {"expected": "absent in fresh uninstrumented Simulator",
+                                    "observed": trace.exists() or trace.is_symlink()}
+            save()
+            if metadata["geometry"]["observed"]:
+                raise ValueError("Uninstrumented Search unexpectedly produced a full geometry trace")
         metadata["packages_after"] = ci.inspect_packages(packages, lock)
     except Exception as error:
         metadata["interrupted_stage"] = {"type": type(error).__name__, "description": str(error)}

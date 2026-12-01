@@ -6,6 +6,14 @@ on:
     paths:
       - 'apps/ios/**'
       - '.github/workflows/ios-search-diagnostic.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Full geometry observation or uninstrumented Search
+        type: choice
+        required: true
+        default: uninstrumented
+        options: [uninstrumented, observe]
 
 permissions:
   contents: read
@@ -16,7 +24,7 @@ concurrency:
 
 jobs:
   maximum-search:
-    name: Isolated iOS 18.5 maximum Search / ${{ matrix.device }}
+    name: Isolated iOS 18.5 Search / ${{ matrix.device }} / ${{ inputs.mode || 'uninstrumented' }}
     runs-on: macos-15
     timeout-minutes: 20
     strategy:
@@ -26,6 +34,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_SEARCH_DEVICE: ${{ matrix.device }}
+      IOS_SEARCH_MODE: ${{ inputs.mode || 'uninstrumented' }}
       IOS_SEARCH_ARTIFACTS: ${{ github.workspace }}/ios-search-diagnostic-${{ matrix.device }}
     steps:
       - name: Check out source without stored credentials
@@ -38,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-search-diagnostic-${{ matrix.device }}-${{ github.sha }}
+          name: raiun-ios-search-diagnostic-${{ matrix.device }}-${{ inputs.mode || 'uninstrumented' }}-${{ github.sha }}
           path: |
             ${{ env.IOS_SEARCH_ARTIFACTS }}/metadata.json
             ${{ env.IOS_SEARCH_ARTIFACTS }}/*.log

@@ -122,6 +122,7 @@ def inspect_bundle(bundle, checkout):
         binaries.append(companion)
     code = [path.read_bytes() for path in binaries]
     markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
+               b"--ui-search-geometry-probe",
                b"RaiunSearchUITestTransport-v1", b"RaiunSettingsProbe: geometry-write-failed",
                b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1")
     for marker in markers:
@@ -151,6 +152,9 @@ def main():
     family = os.environ.get("IOS_DEVICE_FAMILY", "phone")
     if family not in {"phone", "tablet"}:
         raise SystemExit("IOS_DEVICE_FAMILY must be phone or tablet")
+    search_geometry_mode = os.environ.get("TEST_RUNNER_IOS_SEARCH_GEOMETRY_MODE", "uninstrumented")
+    if search_geometry_mode not in {"observe", "uninstrumented"}:
+        raise SystemExit("Search geometry mode must be observe or uninstrumented")
     runtime_version = os.environ["IOS_SIMULATOR_RUNTIME"]
     model = os.environ["IOS_SIMULATOR_MODEL"]
     artifacts = Path(os.environ["IOS_CI_ARTIFACTS"]).resolve()
@@ -167,6 +171,8 @@ def main():
         "requested_model": model,
         "application": {"bundle_id": "app.raiun.ios", "version": "0.1.0", "build": "1"},
         "data_mode": "Debug UI fixtures use --ui-testing; hosted tests use isolated synthetic services/files; default-launch capture has no account",
+        "search_geometry": {"mode": search_geometry_mode, "requested": search_geometry_mode == "observe",
+                            "collection": "required when requested; not selected otherwise"},
         "capture_variants": ["light", "dark", "light with system accessibility-extra-large text",
                              "Files and Search with system accessibility-extra-extra-extra-large text"],
         "system_content_sizes": {"normal": "large", "accessibility": "accessibility-extra-large",
@@ -320,7 +326,8 @@ def main():
             return collect_geometry_files(directory, artifacts / destination, required, fresh_after)
         inspection("settings-section-geometry",
                    lambda: collect_geometry("settings-section-geometry", settings_geometry))
-        inspection("search-geometry", lambda: collect_geometry("search-geometry", ["searchFull.json"]))
+        if search_geometry_mode == "observe":
+            inspection("search-geometry", lambda: collect_geometry("search-geometry", ["searchFull.json"]))
         def collect_public_link_trace():
             container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
             trace = container / "Library/Caches/PublicLinksUITestTrace.json"
@@ -371,9 +378,10 @@ def main():
               f"-only-testing:{files_maximum_text_test}", "-resultBundlePath", str(results[2])])
         export_native_result(results[2])
         phase("post-maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
-        inspection("maximum-text-search-geometry",
-                   lambda: collect_geometry("search-geometry-maximum-text", ["searchFull.json"],
-                                            {"searchFull.json": maximum_geometry_started_ns}))
+        if search_geometry_mode == "observe":
+            inspection("maximum-text-search-geometry",
+                       lambda: collect_geometry("search-geometry-maximum-text", ["searchFull.json"],
+                                                {"searchFull.json": maximum_geometry_started_ns}))
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
         inspection("final-resolved-packages", lambda: inspect_packages(packages, original_lock))
 

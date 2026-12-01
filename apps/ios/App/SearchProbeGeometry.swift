@@ -4,8 +4,12 @@ extension View {
   @ViewBuilder
   func searchFullProbeGeometry(enabled: Bool, queryLineMinimum: CGFloat) -> some View {
     #if DEBUG
-      modifier(
-        SearchFullProbeGeometryModifier(enabled: enabled, queryLineMinimum: queryLineMinimum))
+      if enabled {
+        modifier(
+          SearchFullProbeGeometryModifier(enabled: enabled, queryLineMinimum: queryLineMinimum))
+      } else {
+        self
+      }
     #else
       self
     #endif
@@ -16,7 +20,7 @@ extension View {
   import Combine
   import UIKit
 
-  // DEV-LIMIT(IOS-005): Passive measurements only on the paired synthetic Search route.
+  // DEV-LIMIT(IOS-005): Explicit geometry opt-in on the paired synthetic Search route.
   private struct SearchFullProbeGeometryModifier: ViewModifier {
     let enabled: Bool
     let queryLineMinimum: CGFloat
