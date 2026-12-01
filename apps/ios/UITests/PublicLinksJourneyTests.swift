@@ -422,7 +422,11 @@ final class PublicLinksJourneyTests: XCTestCase {
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
     let theme = app.launchArguments.contains("dark") ? "dark" : "light"
-    XCTAssertEqual(app.launchArguments, ["--ui-testing", "--ui-theme", theme, "--ui-public-links"])
+    var expectedArguments = ["--ui-testing", "--ui-theme", theme, "--ui-public-links"]
+    if ProcessInfo.processInfo.environment["IOS_PUBLIC_LINK_DRAFT_PROBE"] == "1" {
+      expectedArguments.append("--ui-public-link-draft-probe")
+    }
+    XCTAssertEqual(app.launchArguments, expectedArguments)
     let provenance = XCTAttachment(
       string: """
         IOS-012; paired flags=--ui-testing --ui-public-links; theme=\(theme); stage=\(stage)

@@ -205,8 +205,15 @@ No password is entered and no create/copy or audit acceptance follows.
 A separate opt-in Debug diagnostic now records only whether the draft name and
 password equal the existing fixed synthetic expectations. It observes comparison
 bit changes, Return and create boundaries without recording text or input length.
-The original create/copy test and form behavior remain active. This diagnostic
-requires native execution; it does not change the field, keyboard or layout.
+The original create/copy test and form behavior remain active. At `24ea2ba`,
+run `46691428251` attempt 2 passed both hosted observer tests. The original UI
+case failed in 36.888 seconds at the capture helper's exact launch-argument assertion,
+before password typing. Only the name comparison/submission was observed; the
+password Return/create comparison was not exercised. The next test-only
+correction expects the added probe flag only when the same existing runner
+switch is exactly `1`; the ordinary exact array is unchanged. Native execution of
+that correction remains pending. It does not change the field, keyboard,
+layout, input or expected password, and it does not resolve the earlier rejection.
 
 The recovered SE hierarchy at `b53e38b` places the internal-recipient query
 partly under the persistent Create action. The field was reported hittable,

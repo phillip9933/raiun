@@ -198,9 +198,16 @@ flag only for `TEST_RUNNER_IOS_PUBLIC_LINK_DRAFT_PROBE=1`. Original inputs, wait
 the fresh fixed draft file only when requested and otherwise requires absence;
 its strict schema permits fixed stages and actual booleans only. The shared bundle
 inspector includes the flag as a Debug-positive/Release-negative marker. Gating,
-deduplication/cap and validator regressions are added; native execution and Release
-inspection of this new diagnostic remain pending. The original createRejectedPassword
-result is not a password-entry or create/copy fix.
+deduplication/cap and validator regressions are added. Run `46691428251` attempt 2
+at `24ea2ba` passed both hosted observer tests. Its original UI case failed
+in 36.888 seconds at capture's exact launch-argument assertion, before password typing.
+The trace contains only appear, name comparison and name submission events;
+password Return/create comparisons were not exercised. The test-only correction
+adds the probe flag to the expected exact array only when the same existing
+`IOS_PUBLIC_LINK_DRAFT_PROBE` switch is exactly `1`. Ordinary expected arguments,
+input and fixture admission remain unchanged. Corrected native execution and
+Release inspection remain pending. The earlier `createRejectedPassword` result
+is unresolved; no password-entry or create/copy fix is claimed.
 
 The Debug trace is bounded to 256 events and 256 KiB at
 `Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before
