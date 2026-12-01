@@ -280,7 +280,7 @@ final class PublicLinksJourneyTests: XCTestCase {
   private func fileLabels(_ app: XCUIApplication) -> [String] {
     ["documents", "photos", "project-plan", "travel-photo", "notes"].map {
       let item = app.buttons["files.item.\($0)"]
-      XCTAssertTrue(item.waitForExistence(timeout: 5))
+      XCTAssertTrue(item.exists || item.waitForExistence(timeout: 5))
       return item.label
     }
   }
@@ -449,15 +449,35 @@ final class PublicLinksJourneyTests: XCTestCase {
     var capturedIssue = false
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
+        var identifier = "none"
+        var label = "none"
+        var frame = "nil"
+        var snapshotStatus = "no issue element"
+        if let element = issue.element {
+          do {
+            // Native attribute reads otherwise resolve the same live query three times.
+            let snapshot = try element.snapshot()
+            identifier = snapshot.identifier
+            label = snapshot.label
+            frame = String(describing: snapshot.frame)
+            snapshotStatus = "captured"
+          } catch {
+            identifier = "unavailable"
+            label = "unavailable"
+            frame = "unavailable"
+            snapshotStatus = "failed (\(String(reflecting: type(of: error))))"
+          }
+        }
         let details = XCTAttachment(
           string: """
             Synthetic public links: \(stage)
             Type: \(issue.auditType)
             Summary: \(issue.compactDescription)
             Details: \(issue.detailedDescription)
-            Element: \(issue.element?.identifier ?? "none")
-            Label: \(issue.element?.label ?? "none")
-            Frame: \(String(describing: issue.element?.frame))
+            Element: \(identifier)
+            Label: \(label)
+            Frame: \(frame)
+            Snapshot: \(snapshotStatus)
             """)
         details.name = "public-links-\(stage)-accessibility-issue-synthetic"
         details.lifetime = .keepAlways
