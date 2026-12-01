@@ -2,6 +2,7 @@
 """One unsigned native password-field observation; no create request or product acceptance."""
 import difflib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,90 @@ import time
 import ci
 
 TEST = "RaiunUITests/PasswordFieldProbeTests/testProtectedPasswordNativeTapAndLongPress"
+
+
+def validate_layout_trace(payload):
+    parts = {"form", "reader", "labelRow", "passwordRow", "passwordField", "keyboardDone"}
+    reasons = {"appeared", "disappeared", "layoutChanged", "focusChanged", "scrollRequested",
+               "scrollReturned", "keyboardWillChange", "keyboardDidChange", "keyboardWillHide",
+               "keyboardDidHide"}
+    def number(value):
+        return type(value) in {int, float} and math.isfinite(value)
+    def rectangle(value):
+        return isinstance(value, list) and len(value) == 4 and all(number(v) for v in value)
+    if (not isinstance(payload, dict)
+            or set(payload) != {"marker", "schema", "synthetic", "maximumEvents", "atEventLimit", "events",
+                                "checkpoint", "persistedAtUptime", "trailingLayoutMayBeMissing",
+                                "layoutDeliveryLimitReached"}
+            or payload["marker"] != "RaiunPasswordLayoutProbe-v1" or payload["schema"] != 1
+            or payload["synthetic"] is not True or payload["maximumEvents"] != 256
+            or type(payload["atEventLimit"]) is not bool
+            or type(payload["layoutDeliveryLimitReached"]) is not bool
+            or payload["checkpoint"] not in reasons - {"layoutChanged"}
+            or not number(payload["persistedAtUptime"]) or payload["trailingLayoutMayBeMissing"] is not True
+            or not isinstance(payload["events"], list)
+            or not 1 <= len(payload["events"]) <= 256):
+        raise ValueError("Unexpected fixed-schema password layout trace")
+    for index, event in enumerate(payload["events"]):
+        if (not isinstance(event, dict)
+                or set(event) - {"sequence", "observedUptime", "recordedUptime", "reason", "focus",
+                                 "viewport", "frames", "safeAreas", "keyboard"}
+                or not {"sequence", "observedUptime", "recordedUptime", "reason", "focus",
+                        "frames", "safeAreas"}.issubset(event)
+                or event["sequence"] != index or event["reason"] not in reasons
+                or type(event["focus"]) is not int or event["focus"] not in {0, 1, 2}
+                or not number(event["observedUptime"]) or not number(event["recordedUptime"])):
+            raise ValueError("Unexpected password layout event")
+        if "viewport" in event and not rectangle(event["viewport"]):
+            raise ValueError("Invalid viewport geometry")
+        for key in ["frames", "safeAreas"]:
+            if (not isinstance(event[key], dict) or not set(event[key]).issubset(parts)
+                    or not all(rectangle(value) for value in event[key].values())):
+                raise ValueError("Unexpected named password layout measurement")
+        if "keyboard" in event:
+            keyboard = event["keyboard"]
+            if not isinstance(keyboard, dict) or set(keyboard) - {
+                    "beginScreen", "endScreen", "endScene", "duration", "curve", "local"}:
+                raise ValueError("Unexpected keyboard measurements")
+            for key in ["beginScreen", "endScreen", "endScene"]:
+                if key in keyboard and not rectangle(keyboard[key]):
+                    raise ValueError("Invalid keyboard frame")
+            if "duration" in keyboard and not number(keyboard["duration"]):
+                raise ValueError("Invalid keyboard duration")
+            if "curve" in keyboard and type(keyboard["curve"]) is not int:
+                raise ValueError("Invalid keyboard curve")
+            if "local" in keyboard and type(keyboard["local"]) is not bool:
+                raise ValueError("Invalid keyboard locality")
+    return payload
+
+
+def native_capture_inventory(artifacts):
+    directory = artifacts / "screenshots/PasswordFieldProbe"
+    manifest = directory / "manifest.json"
+    required = {
+        "password-field-before-password-tap-native-synthetic": ".png",
+        "password-field-before-password-tap-hierarchy-synthetic": ".txt",
+        "password-field-after-password-tap-native-synthetic": ".png",
+        "password-field-after-password-tap-hierarchy-synthetic": ".txt",
+    }
+    observed = set()
+    if manifest.is_file() and not manifest.is_symlink() and manifest.stat().st_size <= 256 * 1024:
+        for test in json.loads(manifest.read_text()):
+            if test.get("testIdentifier") != "PasswordFieldProbeTests/testProtectedPasswordNativeTapAndLongPress()":
+                continue
+            for attachment in test.get("attachments", []):
+                name = attachment.get("suggestedHumanReadableName", "")
+                filename = attachment.get("exportedFileName", "")
+                if not filename or Path(filename).name != filename:
+                    continue
+                path = directory / filename
+                if path.is_symlink() or not path.is_file():
+                    continue
+                for prefix, suffix in required.items():
+                    if name.startswith(prefix + "_") and path.suffix == suffix:
+                        observed.add(prefix)
+    return {"required": sorted(required), "observed": sorted(observed),
+            "missing": sorted(set(required) - observed)}
 
 
 def main():
@@ -34,7 +119,8 @@ def main():
                 "script_budget_seconds": 1080, "phase_maximum_seconds": 600,
                 "cleanup_reserve_seconds": 90,
                 "data_mode": "paired Debug public-link fixture; no typing or submit",
-                "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-public-links"],
+                "launch_arguments": ["--ui-testing", "--ui-theme", "light", "--ui-public-links",
+                                     "--ui-password-layout-probe"],
                 "scratch_cleanup": "owned Simulator deleted; formatting copy removed; build caches remain only on disposable runner and are not uploaded",
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "phases": [], "failures": [], "screenshots": []}
@@ -144,13 +230,19 @@ def main():
         metadata["observed_content_size"] = observed
         if observed != "large":
             raise ValueError("The Simulator did not enter the requested large text category.")
-        arguments = common + ["test", "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
+        selected = ["-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + device,
+                    "-only-testing:" + TEST]
+        build_result = artifacts / "PasswordFieldBuild.xcresult"
+        build_arguments = common + ["build-for-testing", *selected, "-resultBundlePath", str(build_result)]
+        metadata["native_build_arguments"] = build_arguments
+        save()
+        require("build-password-field", build_arguments)
+        arguments = common + ["test-without-building", *selected,
                     "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
                     "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120",
-                    "-only-testing:" + TEST, "-resultBundlePath", str(result)]
+                    "-resultBundlePath", str(result)]
         metadata["native_test_arguments"] = arguments
         passed = phase("native-password-field", arguments)
-        ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         native_log = (artifacts / "native-password-field.log").read_text()
         starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", native_log)
         terminals = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", native_log)
@@ -163,7 +255,20 @@ def main():
             metadata["failures"].append("test-timeout-or-runner-recovery")
         if passed and (starts != [expected] or terminals != [(expected, "passed")]):
             metadata["failures"].append("expected-single-test-result")
+        save()
         container = Path(ci.output("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"))
+        layout = container / "Library/Caches/PasswordLayoutProbe.json"
+        if layout.is_symlink() or not layout.is_file() or layout.stat().st_size > 256 * 1024:
+            raise ValueError("Missing or oversized passive password layout trace")
+        layout_payload = validate_layout_trace(json.loads(layout.read_text()))
+        shutil.copyfile(layout, artifacts / "password-layout-trace.json")
+        metadata["layout_trace"] = {"events": len(layout_payload["events"]),
+                                    "at_event_limit": layout_payload["atEventLimit"],
+                                    "checkpoint": layout_payload["checkpoint"],
+                                    "layout_delivery_limit_reached": layout_payload["layoutDeliveryLimitReached"],
+                                    "trailing_layout_may_be_missing": True,
+                                    "mode": "passive numeric geometry; no text or input lengths"}
+        save()
         trace = container / "Library/Caches/PublicLinksUITestTrace.json"
         if trace.is_symlink() or not trace.is_file() or trace.stat().st_size > 16_384:
             raise ValueError("Missing or oversized fixed-stage public-link trace.")
@@ -181,6 +286,12 @@ def main():
         shutil.copyfile(trace, artifacts / "public-links-trace.json")
         if payload["events"] != ["sessionStarted"]:
             raise ValueError("The observation must not submit a create or revoke request.")
+        # Keep numeric/request evidence even if native result finalization/export fails.
+        ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
+        metadata["native_captures"] = native_capture_inventory(artifacts)
+        if metadata["native_captures"]["missing"]:
+            metadata["failures"].append("missing-required-native-screenshot-or-hierarchy")
+        save()
         metadata["packages_after"] = ci.inspect_packages(packages, lock)
         metadata["source_changes_after"] = ci.output("git", "status", "--short", "--", ".",
                                                       "../../.github/workflows/ios-password-diagnostic.yml")

@@ -6,7 +6,9 @@ final class PasswordFieldProbeTests: XCTestCase {
   func testProtectedPasswordNativeTapAndLongPress() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-public-links"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-public-links", "--ui-password-layout-probe",
+    ]
     app.launch()
     defer { app.terminate() }
     let item = app.buttons["files.item.project-plan"]
@@ -73,7 +75,7 @@ final class PasswordFieldProbeTests: XCTestCase {
     let provenance = XCTAttachment(
       string: """
         Native iOS 18.5 password-field observation; synthetic public-link fixture IOS-012.
-        Flags: --ui-testing --ui-theme light --ui-public-links.
+        Flags: --ui-testing --ui-theme light --ui-public-links --ui-password-layout-probe.
         Stage: \(stage). No text entry, draft submission, sockets or live account.
         Native AutoFill settings and production SecureField are unchanged.
         Missing menu or keyboard controls are observations, not password-entry acceptance.

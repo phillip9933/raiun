@@ -116,6 +116,7 @@ struct PublicLinkCreateView: View {
               .accessibilityLabel("Link name, optional")
             }
             .id(Field.label)
+            .passwordProbeFrame("labelRow", enabled: passwordProbeEnabled)
             VStack(alignment: .leading, spacing: 4) {
               Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
               SecureField(
@@ -128,8 +129,10 @@ struct PublicLinkCreateView: View {
               .privacySensitive()
               .accessibilityIdentifier("public-link-create.password")
               .accessibilityLabel("Password, required")
+              .passwordProbeFrame("passwordField", enabled: passwordProbeEnabled)
             }
             .id(Field.password)
+            .passwordProbeFrame("passwordRow", enabled: passwordProbeEnabled)
           } header: {
             caption("Public link")
           } footer: {
@@ -173,12 +176,24 @@ struct PublicLinkCreateView: View {
           }
           if busy { ProgressView("Creating public link…") }
         }
+        .passwordProbeFrame("form", enabled: passwordProbeEnabled)
         .navigationTitle("Create public link")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: focused) { _, field in
+          #if DEBUG
+            if passwordProbeEnabled {
+              PasswordLayoutTrace.shared.focusChanged(field == .label ? 1 : (field == .password ? 2 : 0))
+            }
+          #endif
           guard !busy, let field else { return }
+          #if DEBUG
+            if passwordProbeEnabled { PasswordLayoutTrace.shared.record(.scrollRequested) }
+          #endif
           proxy.scrollTo(field, anchor: .center)
+          #if DEBUG
+            if passwordProbeEnabled { PasswordLayoutTrace.shared.record(.scrollReturned) }
+          #endif
         }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
@@ -205,6 +220,7 @@ struct PublicLinkCreateView: View {
           ToolbarItemGroup(placement: .keyboard) {
             Spacer()
             Button("Done") { focused = nil }
+              .passwordProbeFrame("keyboardDone", enabled: passwordProbeEnabled)
           }
         }
         .onChange(of: context.id) { _, _ in
@@ -216,7 +232,20 @@ struct PublicLinkCreateView: View {
           focused = nil
         }
       }
+      .passwordProbeFrame("reader", enabled: passwordProbeEnabled)
+      .passwordLayoutProbe(enabled: passwordProbeEnabled)
     }
+  }
+
+  private var passwordProbeEnabled: Bool {
+    #if DEBUG
+      PublicLinksUITestFixture.enabled
+        && ProcessInfo.processInfo.arguments.contains("--ui-password-layout-probe")
+        && context.session.account == UITestFiles.account
+        && context.space == UITestFiles.space && context.item == UITestFiles.items[2]
+    #else
+      false
+    #endif
   }
 
   @ViewBuilder private var expirationPicker: some View {

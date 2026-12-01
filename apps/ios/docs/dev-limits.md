@@ -127,6 +127,40 @@ This is a foreground flow only. It does not implement uploads, background transf
 
 The paired Debug fixture writes up to 256 validated fixed stage names to `Library/Caches/PublicLinksUITestTrace.json` across fixture-process launches in the same file, with explicit `sessionStarted` boundaries. It records request admission or rejection stages, never submitted fields, URLs, identifiers, password lengths, credentials or response bodies; request state is not reused. CI validates the fixed schema and a 64-KiB bound before exporting `public-links-trace.json`. This is diagnostic evidence for the synthetic fixture only. Native pre-entry and failed-status captures show the actual system password controls; no password-service override is enabled.
 
+
+The isolated password-layout diagnostic also requires `--ui-password-layout-probe`,
+the paired public-link flags and the fixed synthetic account, Space and item.
+`App/PasswordLayoutProbe.swift` records passive SwiftUI row/field/Form/reader
+frames, safe-area insets, fixed focus states and scroll-request events. Public
+UIKit keyboard notifications provide begin/end screen frames, a scene-coordinate
+conversion and animation metadata. The trace contains no view text, password
+values or lengths, credentials, URLs or account/resource identifiers. Transparent
+backgrounds add no accessibility node or hit target. They do not change focus,
+layout, input or the native keyboard. Focus scrolling remains the unverified
+isolated candidate; recording a scroll return does not prove layout completion.
+
+The Debug trace is bounded to 256 events and 256 KiB at
+`Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before
+export. Geometry callback observation time and main-actor recording time are
+separate because preference delivery can be queued. At most 256 layout-delivery
+Tasks can be created per process; the snapshot reports whether this budget was
+exhausted at its checkpoint. Layout callbacks append bounded in-memory events
+only. Disk writes occur at fixed appear/disappear, focus, scroll-call and
+keyboard notification checkpoints. The snapshot names its last checkpoint and
+marks that trailing layout events may be missing. A late or queued layout change
+after that checkpoint may never reach disk, including when the app terminates.
+The trace can order persisted focus/scroll/keyboard events and earlier layout
+observations. It cannot prove the final frame or the absence of a later change.
+Native screenshots and accessibility snapshots remain the final-frame evidence.
+Frames can also be absent when native toolbar content does not propagate SwiftUI
+preferences. This diagnostic still requires both native evidence types. Run 46653410787
+failed the post-tap visibility guard and then exceeded its native phase budget;
+result export failed. No layout trace or corrected focus behavior has been
+validated. The isolated script now separates build-for-testing from
+test-without-building within the original 18-minute total and 120-second test
+allowance. Native execution and Release exclusion of this new diagnostic remain
+unverified.
+
 ## DEV-LIMIT(IOS-013): Debug online-preview service tests
 
 - **Type:** Hosted-test credential, request, download and presentation dependencies.
