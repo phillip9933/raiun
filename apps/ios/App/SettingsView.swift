@@ -13,6 +13,7 @@ struct SettingsView: View {
       SettingsAppearanceSection(appearance: $appearance)
       SettingsAboutSection()
     }
+    .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .sheet(isPresented: $addAccount) { LoginView() }
     .confirmationDialog(
@@ -28,5 +29,14 @@ struct SettingsView: View {
     } message: {
       Text("Server files are not deleted. You will need to sign in again to reconnect.")
     }
+  }
+
+  private var recordsSyntheticGeometry: Bool {
+    #if DEBUG
+      store.isUITest && ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        && store.accounts == [UITestFiles.account]
+    #else
+      false
+    #endif
   }
 }

@@ -36,21 +36,26 @@ struct SearchView: View {
             prompt: Text("Search this account").foregroundStyle(RaiunTheme.mutedText)
           )
           .font(.body)
+          .settingsProbeGeometry("Search query raw")
           .fixedSize(horizontal: false, vertical: true)
           .textFieldStyle(.plain)
+          .settingsProbeGeometry("Search query fixed")
           .frame(minHeight: queryLineMinimum)
+          .settingsProbeGeometry("Search query line frame")
           .padding(12)
+          .settingsProbeGeometry("Search query padded")
           .frame(minHeight: 48)
           .background(
             Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
           )
           .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
+          .settingsProbeGeometry("Search query background")
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .submitLabel(.search).focused($focused)
           .onSubmit { focused = false }
           .disabled(!available || locating)
           .accessibilityIdentifier("search.account.query")
-        }.padding()
+        }.padding().settingsProbeGeometry("Search header")
         List {
           if !available {
             Text(AccountSearchError.unavailable.localizedDescription)
@@ -75,22 +80,29 @@ struct SearchView: View {
               Button {
                 locate(locator)
               } label: {
-                Label {
+                HStack(alignment: .top, spacing: 14) {
+                  // Match the ordinary file row: decorative icons must not take
+                  // width away from filenames as Dynamic Type increases.
+                  Image(systemName: locator.isFolder ? "folder" : "doc")
+                    .font(.system(size: 26)).foregroundStyle(RaiunTheme.accent)
+                    .frame(width: 34).accessibilityHidden(true)
+                    .settingsProbeGeometry("Search result icon")
                   VStack(alignment: .leading, spacing: 4) {
                     Text(locator.name).font(.body).foregroundStyle(.primary)
                       .fixedSize(horizontal: false, vertical: true)
+                      .settingsProbeGeometry("Search result title")
                     Text(locator.space.name).font(.caption)
                       .foregroundStyle(RaiunTheme.mutedText)
                       .fixedSize(horizontal: false, vertical: true)
+                      .settingsProbeGeometry("Search result space")
                     Text("Show in folder").font(.caption)
                       .foregroundStyle(RaiunTheme.mutedText)
                       .fixedSize(horizontal: false, vertical: true)
-                  }
-                } icon: {
-                  Image(systemName: locator.isFolder ? "folder" : "doc")
-                    .foregroundStyle(RaiunTheme.accent)
+                      .settingsProbeGeometry("Search result action")
+                  }.frame(maxWidth: .infinity, alignment: .leading)
+                    .settingsProbeGeometry("Search result column")
                 }
-              }.disabled(locating)
+              }.disabled(locating).settingsProbeGeometry("Search result row")
             }
           } else {
             Text("Search ordinary files and folders across this account’s Spaces.")
@@ -100,7 +112,10 @@ struct SearchView: View {
         }
         .listStyle(.plain)
         .scrollDismissesKeyboard(.interactively)
+        .settingsProbeGeometry("Search results list")
       }
+      .searchFullProbeGeometry(
+        enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum)
       .navigationTitle("Search account")
       .safeAreaInset(edge: .bottom) {
         Button {
@@ -109,12 +124,12 @@ struct SearchView: View {
           dismiss()
         } label: {
           Text("Close").font(.body)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color(uiColor: .systemBackground))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 48)
         }
-        .buttonStyle(.bordered)
-        .tint(.primary)
+        .buttonStyle(.borderedProminent)
+        .tint(Color(uiColor: .label))
         .accessibilityIdentifier("search.account.close")
         .padding()
         .background(.bar)
@@ -129,6 +144,15 @@ struct SearchView: View {
       }
       .onDisappear { selectionTask?.cancel() }
     }
+  }
+
+  private var recordsSyntheticGeometry: Bool {
+    #if DEBUG
+      store.isUITest && SearchUITestFixture.enabled
+        && store.accounts == [UITestFiles.account] && context.account == UITestFiles.account
+    #else
+      false
+    #endif
   }
 
   private func runSearch() async {

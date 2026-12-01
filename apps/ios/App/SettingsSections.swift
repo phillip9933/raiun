@@ -90,6 +90,7 @@ struct SettingsAboutSection: View {
           .fixedSize(horizontal: false, vertical: true)
           .settingsProbeGeometry("License")
       }
+      .settingsProbeGeometry("About content")
     } header: {
       Text("About").font(.footnote).foregroundStyle(RaiunTheme.mutedText)
         .fixedSize(horizontal: false, vertical: true).settingsProbeGeometry("About")

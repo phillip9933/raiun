@@ -2,7 +2,7 @@
 
 No signed phone build has been delivered yet. This checklist is for a later
 candidate after its native build checks and the authorized signing setup.
-Record results against the installed version and build number. See
+The planned phone is an iPhone SE running iOS 27; its generation is not yet recorded. CI requests the third-generation SE with iOS 27.2, which does not establish an exact hardware match. Record results against the installed version and build number. See
 [PARITY.md](PARITY.md) for implemented features and verified revisions.
 
 ## Prepare the candidate

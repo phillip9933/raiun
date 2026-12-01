@@ -16,6 +16,7 @@ import time
 APP_ROOT = Path(__file__).resolve().parents[1]
 SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
 RESOLVED_PACKAGES = APP_ROOT / "Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+SETTINGS_GEOMETRY_FILES = ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json", "settingsFull.json"]
 
 
 def output(*arguments):
@@ -32,6 +33,26 @@ def select_runtime(runtimes, version):
     if len(candidates) != 1:
         raise RuntimeError(f"Validation requires exactly one available general iOS {version} runtime")
     return candidates[0]
+
+
+def collect_geometry_files(directory, destination, required, fresh_after=None):
+    names = {path.name for path in directory.iterdir()}
+    if not names.issubset(set(SETTINGS_GEOMETRY_FILES + ["searchFull.json"])) or not set(required).issubset(names):
+        raise ValueError("Missing or unexpected synthetic geometry traces")
+    sources = [directory / name for name in required]
+    if any(path.is_symlink() or not path.is_file() or path.stat().st_size > 256 * 1024 for path in sources):
+        raise ValueError("Missing or oversized synthetic geometry trace")
+    observed_mtimes = {source.name: source.stat().st_mtime_ns for source in sources}
+    for name, threshold in (fresh_after or {}).items():
+        if observed_mtimes[name] < threshold:
+            raise ValueError(f"Stale synthetic geometry trace {name}: modified_ns={observed_mtimes[name]}, "
+                             f"required_after_ns={threshold}")
+    destination.mkdir()
+    for source in sources:
+        shutil.copyfile(source, destination / source.name)
+    return {"files": required, "mode": "DEBUG-only named layout geometry with synthetic fixture accounts",
+            "observed_mtime_ns": observed_mtimes, "required_after_ns": fresh_after or {},
+            "prior_phase_controls": [name for name in required if fresh_after and name not in fresh_after]}
 
 
 def inspect_packages(packages, original_lock):
@@ -259,21 +280,20 @@ def main():
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
             expected = ["browserShell", "browserStandalone", "list", "navigation", "plain", "rows",
-                        "rowsFiveIdentified", "rowsFivePlain", "rowsOneDynamic", "search", "settingsAbout",
+                        "rowsFiveIdentified", "rowsFivePlain", "rowsOneDynamic", "rowsOneNotes", "search", "settingsAbout",
                         "settingsAccounts", "settingsAppearance", "tabs"]
             if names != sorted(name + ".json" for name in expected):
-                raise ValueError("All fourteen synthetic accessibility traces are required")
+                raise ValueError("All fifteen synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
-        def collect_settings_geometry():
+        settings_geometry = SETTINGS_GEOMETRY_FILES
+        def collect_geometry(destination, required, fresh_after=None):
             container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
             directory = container / "Library/Caches/SettingsSectionGeometry"
-            shutil.copytree(directory, artifacts / "settings-section-geometry")
-            names = sorted(path.name for path in directory.glob("*.json"))
-            if names != ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json"]:
-                raise ValueError("All three Settings section geometry traces are required")
-            return {"files": names, "mode": "DEBUG-only actual Settings sections with synthetic account"}
-        inspection("settings-section-geometry", collect_settings_geometry)
+            return collect_geometry_files(directory, artifacts / destination, required, fresh_after)
+        inspection("settings-section-geometry",
+                   lambda: collect_geometry("settings-section-geometry", settings_geometry))
+        inspection("search-geometry", lambda: collect_geometry("search-geometry", ["searchFull.json"]))
         def collect_public_link_trace():
             container = Path(output("xcrun", "simctl", "get_app_container", device_id, "app.raiun.ios", "data"))
             trace = container / "Library/Caches/PublicLinksUITestTrace.json"
@@ -305,18 +325,26 @@ def main():
         require_phase("accessibility-text-size", ["xcrun", "simctl", "ui", device_id,
                                                 "content_size", "accessibility-extra-large"])
         require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        large_geometry_started_ns = time.time_ns()
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
               f"-only-testing:{settings_large_text_test}",
               "-resultBundlePath", str(results[1])])
         phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        inspection("large-text-settings-section-geometry",
+                   lambda: collect_geometry("settings-section-geometry-large-text", settings_geometry,
+                                            {"settingsFull.json": large_geometry_started_ns}))
         require_phase("maximum-text-size", ["xcrun", "simctl", "ui", device_id,
                                            "content_size", "accessibility-extra-extra-extra-large"])
         require_phase("maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         if (artifacts / "maximum-text-size-observed.log").read_text().strip() != "accessibility-extra-extra-extra-large":
             raise ValueError("The Simulator did not enter the required maximum text size")
+        maximum_geometry_started_ns = time.time_ns()
         phase("native-maximum-text-tests", common + testing + [f"-only-testing:{search_maximum_text_test}",
               f"-only-testing:{files_maximum_text_test}", "-resultBundlePath", str(results[2])])
         phase("post-maximum-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
+        inspection("maximum-text-search-geometry",
+                   lambda: collect_geometry("search-geometry-maximum-text", ["searchFull.json"],
+                                            {"searchFull.json": maximum_geometry_started_ns}))
         phase("restore-text-size", ["xcrun", "simctl", "ui", device_id, "content_size", "large"])
         inspection("final-resolved-packages", lambda: inspect_packages(packages, original_lock))
 

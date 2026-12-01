@@ -28,7 +28,7 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
-3. **Share:** the native item Sharing sheet now inspects reported ordinary/public OCS share metadata. It shows unknown permissions and item association without inferring authority. Native verification is pending. The next source increment adds a protected view-link form, explicit Copy and destructive Revoke confirmation. The form keeps item/account context and persistent field labels visible. A failed or unconfirmed refresh retains read-only metadata and requires another check before action. This increment awaits native verification; permission changes, internal recipients and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.
+3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.
 4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
 5. **Back up:** choose source and destination, set exclusions and schedule behavior, pause or resume, inspect queued work, and recover from permission or network failure. Explain that backup queues uploads and does not mirror deletions.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
@@ -201,6 +201,13 @@ used. This verifies readability separately from the existing strict audits;
 it does not waive the unresolved nil-element iOS 18 findings or establish
 VoiceOver acceptance. New default-size and maximum-size captures are pending.
 
+At `98009d5`, the iOS 18.5 phone maximum-text journey alternated scroll
+directions around Notes despite enough viewport height for the row. The test
+now uses a slow drag and a short endpoint hold, with measured navigation
+attachments. The same twelve-drag bound and full row/title/caption visibility
+checks remain. Native verification of this gesture correction is pending; it
+does not clear the strict accessibility failures.
+
 
 ## Internal people and group sharing
 
@@ -221,3 +228,16 @@ Compilation, real captures, accessibility audits and live recipient/grant
 acceptance for this new integration remain pending. The existing public-link
 test fixture must refuse internal recipient search before credentials; it is
 not a positive internal-sharing server fixture.
+
+## Search columns and sheet controls — 1 December 2026
+
+At `98009d5`, the maximum-text Search capture draws a wrapped filename to the
+left of its title column. The result now uses the ordinary Files row pattern:
+a compact decorative icon and an expanding text column. Text keeps its full
+Dynamic Type range. The query-field height problem remains under investigation.
+
+Close controls in Search, Favorites, Recents and Sharing now use native opaque
+neutral fills with inverse system text colors. Prior captures measured strong
+text contrast, but only 1.52:1 between the gray control surface and its panel.
+The new style needs native light/dark captures and unchanged strict audits.
+It is not an accessibility acceptance claim.

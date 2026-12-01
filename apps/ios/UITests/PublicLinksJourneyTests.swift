@@ -114,6 +114,14 @@ final class PublicLinksJourneyTests: XCTestCase {
     fillForm(app, label: "Discarded draft", password: "Do not create")
     XCTAssertTrue(app.buttons["public-link-create.submit"].isEnabled)
     capture(app, stage: "edited-create-form-before-cancel")
+    // Inspect the native password options without guessing a system menu label
+    // or changing password services. The original cancel assertions stay active.
+    let secret = app.secureTextFields["public-link-create.password"]
+    reveal(secret, in: app)
+    secret.tap()
+    capture(app, stage: "edited-password-native-options")
+    app.navigationBars["Create public link"].tap()
+    capture(app, stage: "edited-password-native-options-dismissed")
     app.buttons["public-link-create.cancel"].tap()
     waitAbsent(app.buttons["public-link-create.cancel"])
     XCTAssertTrue(app.navigationBars["Sharing"].exists)
@@ -165,6 +173,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertEqual(app.buttons.matching(identifier: "Copy link").count, 1)
     copy.tap()
     waitForStatus(app, prefix: "Link copied on this device.")
+    reveal(app.staticTexts["Review copy"], in: app)
     XCTAssertTrue(app.staticTexts["Review copy"].exists)
     capture(app, stage: "explicit-copy-acknowledged")
     try closeSharingAndCheckFiles(app, original: original, stage: "create-copy-transfers-empty")
@@ -242,7 +251,12 @@ final class PublicLinksJourneyTests: XCTestCase {
     submit.tap()
     waitAbsent(submit)
     waitForStatus(app, prefix: "Link created.")
-    XCTAssertTrue(app.staticTexts["Review copy"].waitForExistence(timeout: 5))
+    capture(app, stage: "creation-acknowledged-before-revealing-shares")
+    // A native List can discard offscreen accessibility rows after refresh.
+    // Navigate to both records before asserting their contents.
+    reveal(app.staticTexts["Review copy"], in: app)
+    XCTAssertTrue(app.staticTexts["Review copy"].exists)
+    reveal(app.staticTexts["Existing team link"], in: app)
     XCTAssertTrue(app.staticTexts["Existing team link"].exists)
     XCTAssertFalse(app.buttons["Refresh sharing"].exists)
   }
@@ -299,7 +313,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     let secret = app.secureTextFields["public-link-create.password"]
     XCTAssertTrue(secret.waitForExistence(timeout: 5))
     reveal(secret, in: app)
-    // Name's Return moves focus here; tapping again opens the native AutoFill menu.
+    // Name's Return moves focus to the real native secure field.
     capture(app, stage: "password-focused-before-typing")
     secret.typeText(password)
     capture(app, stage: "password-typed-before-return")

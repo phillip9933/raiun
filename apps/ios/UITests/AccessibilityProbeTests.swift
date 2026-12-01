@@ -34,6 +34,11 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testDynamicSingleLongNotesRowAccessibility() throws {
+    try auditReference(mode: "rowsOneNotes", anchors: ["Meeting notes – November.txt", "9 KB"])
+  }
+
+  @MainActor
   func testFiveFileRowsWithoutIdentifiersAccessibility() throws {
     try auditReference(mode: "rowsFivePlain", anchors: fiveRowAnchors)
   }

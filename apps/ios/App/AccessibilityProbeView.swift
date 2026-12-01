@@ -9,7 +9,7 @@
   struct AccessibilityProbeView: View {
     enum Mode: String {
       case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
-      case rowsOneDynamic, rowsFivePlain, rowsFiveIdentified
+      case rowsOneDynamic, rowsOneNotes, rowsFivePlain, rowsFiveIdentified
       case settingsAccounts, settingsAppearance, settingsAbout
 
       var isSettingsSection: Bool {
@@ -123,6 +123,21 @@
       case .rowsOneDynamic:
         NavigationStack {
           List([referenceFolder]) { item in
+            Button {
+            } label: {
+              FileRow(item: item)
+            }
+            .contextMenu {
+              Button("Details", systemImage: "info.circle") {}
+              Button("Rename", systemImage: "pencil") {}
+            }
+          }
+          .listStyle(.plain)
+          .navigationTitle("Reference")
+        }
+      case .rowsOneNotes:
+        NavigationStack {
+          List(UITestFiles.items.filter { $0.id == "notes" }) { item in
             Button {
             } label: {
               FileRow(item: item)

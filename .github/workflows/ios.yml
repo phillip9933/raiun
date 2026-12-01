@@ -109,6 +109,9 @@ jobs:
             ${{ env.IOS_CI_ARTIFACTS }}/format.patch
             ${{ env.IOS_CI_ARTIFACTS }}/accessibility-probes/**
             ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry/**
+            ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry-large-text/**
+            ${{ env.IOS_CI_ARTIFACTS }}/search-geometry/**
+            ${{ env.IOS_CI_ARTIFACTS }}/search-geometry-maximum-text/**
             ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.json
             ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.log
             ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**

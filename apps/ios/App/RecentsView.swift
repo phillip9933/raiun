@@ -100,11 +100,11 @@ private struct RecentsContent: View {
           dismiss()
         } label: {
           Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color(uiColor: .systemBackground))
             .frame(maxWidth: .infinity, minHeight: 48)
         }
-        .buttonStyle(.bordered)
-        .tint(.primary)
+        .buttonStyle(.borderedProminent)
+        .tint(Color(uiColor: .label))
         .accessibilityIdentifier("recents.close")
         .padding()
         .background(.bar)

@@ -66,10 +66,18 @@ final class FileMaximumTextTests: XCTestCase {
     // simultaneously on screen. This is bounded navigation, never a retried tap.
     let maximumDrags = 12
     var lastGeometry: Geometry?
+    var navigation: [String] = []
+    defer {
+      let attachment = XCTAttachment(string: navigation.joined(separator: "\n"))
+      attachment.name = "files-maximum-text-\(fixture.id)-measured-navigation-synthetic"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
     for attempt in 0...maximumDrags {
       let viewport = visibleViewport(list: list, app: app)
       guard viewport.width > 0, viewport.height > 0 else { break }
       let rowFrame = row.exists ? row.frame : nil
+      navigation.append("attempt=\(attempt) row=\(String(describing: rowFrame)) viewport=\(viewport)")
       if let frame = rowFrame, frame.width > 0, frame.height > viewport.height {
         capture(app, stage: fixture.id + "-row-exceeds-viewport", geometry: lastGeometry)
         let oversized = XCTAttachment(string: "row=\(frame) viewport=\(viewport)")
@@ -108,7 +116,12 @@ final class FileMaximumTextTests: XCTestCase {
       let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
         CGVector(dx: viewport.midX, dy: viewport.midY))
       let end = start.withOffset(CGVector(dx: 0, dy: reverse ? distance : -distance))
-      start.press(forDuration: 0.05, thenDragTo: end)
+      navigation.append("drag=\(reverse ? distance : -distance) velocity=slow endHold=0.2")
+      // A released 500-pixel/s drag overshot Notes' full-visibility interval
+      // on iOS 18 and alternated directions. Stop the finger before release;
+      // keep the same navigation bound and full row/text visibility assertions.
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     capture(app, stage: fixture.id + "-visibility-failed", geometry: lastGeometry)
     XCTFail("The full row, title and caption must be visible: " + fixture.title)
