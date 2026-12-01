@@ -247,14 +247,12 @@ final class SearchJourneyTests: XCTestCase {
   ) {
     let stage = expected == "Project plan" ? "matching" : "empty"
     captureSubmissionState(app, query: query, stage: stage + "-after-type")
-    let keyboardDismissed = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-    let result = XCTWaiter.wait(for: [keyboardDismissed], timeout: 5)
-    if result != .completed {
+    let result = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
+    if !result {
       captureSubmissionState(
         app, query: query, stage: stage + "-keyboard-wait-failed", waitResult: result)
     }
-    XCTAssertEqual(result, .completed)
+    XCTAssertTrue(result)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
   }
@@ -262,7 +260,7 @@ final class SearchJourneyTests: XCTestCase {
   @MainActor
   private func captureSubmissionState(
     _ app: XCUIApplication, query: XCUIElement, stage: String,
-    waitResult: XCTWaiter.Result? = nil
+    waitResult: Bool? = nil
   ) {
     XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
     XCTAssertTrue(app.launchArguments.contains("--ui-search-results"))
