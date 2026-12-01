@@ -115,8 +115,9 @@
       for cause in ["protected-data", "origin-removed", "explicit-lock"] {
         let h = try AppLockHostedHarness(self)
         try await ready(h)
-        _ = try XCTUnwrap(h.access.requestSettingsChange(
-          to: AppLockPreferences(enabled: true), from: h.scene))
+        _ = try XCTUnwrap(
+          h.access.requestSettingsChange(
+            to: AppLockPreferences(enabled: true), from: h.scene))
         let reply = try XCTUnwrap(h.authentication.contexts.last?.reply)
         switch cause {
         case "protected-data": h.access.protectedDataChanged(false)
@@ -136,8 +137,9 @@
     func testNativeInvalidationReentryCannotCommitAnObsoleteSettingsPurpose() async throws {
       let h = try AppLockHostedHarness(self)
       try await ready(h)
-      _ = try XCTUnwrap(h.access.requestSettingsChange(
-        to: AppLockPreferences(enabled: true), from: h.scene))
+      _ = try XCTUnwrap(
+        h.access.requestSettingsChange(
+          to: AppLockPreferences(enabled: true), from: h.scene))
       let context = try XCTUnwrap(h.authentication.contexts.last)
       defer { context.onInvalidate = nil }
       context.onInvalidate = { h.access.lock() }
@@ -156,13 +158,15 @@
         try await ready(h)
         let held = AppLockHeldOperation(expectation(description: "Owned work holds settings drain"))
         defer { held.release() }
-        _ = try XCTUnwrap(h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
-          await held.wait()
-        })
+        _ = try XCTUnwrap(
+          h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
+            await held.wait()
+          })
         let entered = await XCTWaiter().fulfillment(of: [held.entered], timeout: 3)
         XCTAssertEqual(entered, .completed)
-        let id = try XCTUnwrap(h.access.requestSettingsChange(
-          to: AppLockPreferences(enabled: true), from: h.scene))
+        let id = try XCTUnwrap(
+          h.access.requestSettingsChange(
+            to: AppLockPreferences(enabled: true), from: h.scene))
         try h.succeed()
         if cancel {
           h.access.cancelSettingsChange(id, from: h.scene)
@@ -190,9 +194,10 @@
       try await ready(h)
       let held = AppLockHeldOperation(expectation(description: "Owned work entered"))
       defer { held.release() }
-      _ = try XCTUnwrap(h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
-        await held.wait()
-      })
+      _ = try XCTUnwrap(
+        h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
+          await held.wait()
+        })
       let entered = await XCTWaiter().fulfillment(of: [held.entered], timeout: 3)
       XCTAssertEqual(entered, .completed)
       let draining = expectation(description: "Settings task reached its drain")
@@ -233,8 +238,9 @@
         return
       }
       defer { _ = Darwin.chflags(file.path, original) }
-      _ = try XCTUnwrap(h.access.requestSettingsChange(
-        to: AppLockPreferences(enabled: true), from: h.scene))
+      _ = try XCTUnwrap(
+        h.access.requestSettingsChange(
+          to: AppLockPreferences(enabled: true), from: h.scene))
       try h.succeed()
       await h.access.waitForReadmission()
       XCTAssertEqual(h.access.settingsChangeError, .uncertainWrite)
@@ -288,8 +294,9 @@
           try h.settings.write(AppLockPreferences(enabled: true, backgroundDelay: .thirtyMinutes))
         }
         let bytes = try Data(contentsOf: settingsFile(h))
-        XCTAssertNil(h.access.requestSettingsChange(
-          to: AppLockPreferences(enabled: true), from: h.scene))
+        XCTAssertNil(
+          h.access.requestSettingsChange(
+            to: AppLockPreferences(enabled: true), from: h.scene))
         XCTAssertTrue(h.authentication.contexts.isEmpty)
         try await assertUnresolvedBarrier(h)
         _ = try XCTUnwrap(h.access.requestSettingsReconciliation(from: h.scene))
@@ -308,13 +315,15 @@
       let held = AppLockHeldOperation(
         expectation(description: "Settings waits for real task return"))
       defer { held.release() }
-      _ = try XCTUnwrap(h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
-        await held.wait()
-      })
+      _ = try XCTUnwrap(
+        h.library.enqueueAccountTask(accountID: UITestFiles.account.id) {
+          await held.wait()
+        })
       let entered = await XCTWaiter().fulfillment(of: [held.entered], timeout: 3)
       XCTAssertEqual(entered, .completed)
-      _ = try XCTUnwrap(h.access.requestSettingsChange(
-        to: AppLockPreferences(enabled: true), from: h.scene))
+      _ = try XCTUnwrap(
+        h.access.requestSettingsChange(
+          to: AppLockPreferences(enabled: true), from: h.scene))
       try h.succeed()
       let other = AppLockPreferences(enabled: true, backgroundDelay: .thirtyMinutes)
       try h.settings.write(other)
@@ -368,7 +377,8 @@
             var intercepted = false
             var provisional: AppLockController.Admission?
             let publisher =
-              stage == .store ? h.store.objectWillChange
+              stage == .store
+              ? h.store.objectWillChange
               : stage == .library ? h.library.objectWillChange : h.access.objectWillChange
             let observer = publisher.sink {
               let expected: AppLockController.Phase = stage == .preparing ? .preparing : .ready
@@ -476,8 +486,9 @@
       XCTAssertFalse(h.access.contentIsReady)
       XCTAssertTrue(h.store.accounts.isEmpty)
       XCTAssertThrowsError(try h.access.captureAdmission())
-      XCTAssertNil(h.access.requestSettingsChange(
-        to: AppLockPreferences(enabled: true), from: h.scene))
+      XCTAssertNil(
+        h.access.requestSettingsChange(
+          to: AppLockPreferences(enabled: true), from: h.scene))
     }
   }
 #endif

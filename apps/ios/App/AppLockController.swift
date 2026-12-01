@@ -545,7 +545,8 @@ final class AppLockController: ObservableObject {
       guard self.settingsCommitIsCurrent(commit) else { return }
       await self.retiring?.value
       guard self.settingsCommitIsCurrent(commit) else { return }
-      let outcome = commit.reconciliation
+      let outcome =
+        commit.reconciliation
         ? transaction.reconcile(using: self.settings)
         : transaction.writeOnce(using: self.settings)
       switch outcome {
