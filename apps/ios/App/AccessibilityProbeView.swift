@@ -10,7 +10,7 @@
     enum Mode: String {
       case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
       case rowsOneDynamic, rowsOneNotes, rowsFivePlain, rowsFiveIdentified
-      case settingsAccounts, settingsAppearance, settingsAbout
+      case settingsAccounts, settingsAppearance, settingsAbout, menuSheet
 
       var isSettingsSection: Bool {
         self == .settingsAccounts || self == .settingsAppearance || self == .settingsAbout
@@ -168,6 +168,8 @@
         } settings: {
           Text("Settings reference").font(.body)
         }
+      case .menuSheet:
+        MenuSheetProbeView()
       case .settingsAccounts, .settingsAppearance, .settingsAbout:
         SettingsSectionProbe(mode: mode)
       }

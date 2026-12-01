@@ -306,11 +306,11 @@ def main():
             directory = container / "Library/Caches/AccessibilityProbes"
             shutil.copytree(directory, artifacts / "accessibility-probes")
             names = sorted(path.name for path in directory.glob("*.json"))
-            expected = ["browserShell", "browserStandalone", "list", "navigation", "plain", "rows",
+            expected = ["browserShell", "browserStandalone", "list", "menuSheet", "navigation", "plain", "rows",
                         "rowsFiveIdentified", "rowsFivePlain", "rowsOneDynamic", "rowsOneNotes", "search", "settingsAbout",
                         "settingsAccounts", "settingsAppearance", "tabs"]
             if names != sorted(name + ".json" for name in expected):
-                raise ValueError("All fifteen synthetic accessibility traces are required")
+                raise ValueError("All sixteen synthetic accessibility traces are required")
             return {"files": names, "mode": "DEBUG-only synthetic references"}
         inspection("accessibility-probes", collect_probes)
         settings_geometry = SETTINGS_GEOMETRY_FILES
