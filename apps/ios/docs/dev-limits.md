@@ -40,6 +40,23 @@ Outer hittability remains in the capture. Native validation is pending; all
 subsequent assertions and `.all` audits remain. No product source, waits,
 timeouts, fixture admission or functional context journeys change.
 
+At `49e54`, run `46725551997` again passed the two context cases. Both strict
+cases failed exact frame equality on a numerical difference of about
+0.0000000000001 points, before tap or audit. The capture also reports both
+outer and child as nonhittable. Neither failure is resolved or waived.
+The isolated `actions-layout-observe` selection now requires one separate
+list/grid observation and the existing grid context reference. Both layouts
+need their own PNG, AX and fixed target-state attachment. Missing, ambiguous,
+nonfinite, undersized or offscreen controls fail evidence collection. A leaf
+outer control is valid; absent child fields remain null. Exactly one child is
+read and checked; multiple children record their count before failure without
+selecting one. Outer state precedes structural rejection. False recorded
+enabled/hittable values are observations; no Actions control is tapped.
+The nine existing journeys and strict audit helper remain unchanged; the
+complete `screen` selection excludes this explicitly named diagnostic case.
+No production source or UIKit observer is added. Native validation remains
+pending, and evidence collection is not product acceptance.
+
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 
 - **Type:** functional test fixture.

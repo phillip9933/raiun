@@ -137,6 +137,23 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testObserveActionsInListAndGridWithoutOpeningMenu() throws {
+    let app = try launch("populated")
+    defer { app.terminate() }
+    let item = app.buttons["files.item.project-plan"]
+    try revealFile(item, app: app, grid: false)
+    try observeActions(app, grid: false)
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    let grid = app.buttons["Grid view"]
+    XCTAssertTrue(grid.waitForExistence(timeout: 5))
+    XCTAssertTrue(grid.isEnabled)
+    XCTAssertTrue(grid.isHittable)
+    grid.tap()
+    try revealFile(item, app: app, grid: true)
+    try observeActions(app, grid: true)
+  }
+
+  @MainActor
   private func launch(_ mode: String?) throws -> XCUIApplication {
     continueAfterFailure = false
     let theme = ProcessInfo.processInfo.environment["IOS_FILE_VERSIONS_TEST_THEME"] ?? "light"
@@ -343,6 +360,101 @@ final class FileVersionsJourneyTests: XCTestCase {
 
   private enum JourneyError: Error { case unavailable }
   private enum ParagraphEdge: Equatable { case top, bottom }
+
+  @MainActor
+  private func observeActions(_ app: XCUIApplication, grid: Bool) throws {
+    let layout = grid ? "grid" : "list"
+    let stage = "actions-layout-" + layout
+    let surface = grid ? app.scrollViews["files.grid"] : app.collectionViews["files.list"]
+    let matches = app.buttons.matching(identifier: "files.actions.project-plan")
+    let outerCount = matches.count
+    var observation: [String: Any] = [
+      "schema": 1, "synthetic": true, "layout": layout, "outerCount": outerCount,
+      "outerIdentifier": NSNull(), "outerFrame": NSNull(), "viewport": NSNull(),
+      "outerEnabled": NSNull(), "outerHittable": NSNull(), "finiteGeometry": false,
+      "childRepresentation": "unavailable", "childCount": NSNull(),
+      "childIdentifier": NSNull(), "childFrame": NSNull(),
+      "childEnabled": NSNull(), "childHittable": NSNull(),
+    ]
+    guard outerCount == 1 else {
+      capture(app, stage: stage)
+      try recordActionsObservation(observation, stage: stage)
+      XCTFail("The observed Actions element must be unique.")
+      throw JourneyError.unavailable
+    }
+    let menu = matches.element
+    var viewport = CGRect.null
+    for attempt in 0...6 {
+      let screen = surface.frame.intersection(app.frame)
+      let top = max(screen.minY, app.navigationBars["Personal"].frame.maxY) + 8
+      let tabs = app.tabBars.firstMatch
+      let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
+      viewport = CGRect(
+        x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
+      let frame = menu.frame
+      guard [viewport, frame].flatMap({ [$0.minX, $0.minY, $0.width, $0.height] })
+        .allSatisfy(\.isFinite), !viewport.isEmpty, !frame.isEmpty
+      else { break }
+      if viewport.contains(frame) { break }
+      guard attempt < 6 else { break }
+      // Move only for offscreen geometry, never in response to observed hittability.
+      if frame.midY < viewport.midY { surface.swipeDown() } else { surface.swipeUp() }
+    }
+    capture(app, stage: stage)
+    let children = menu.descendants(matching: .button)
+    let childCount = children.count
+    let child: XCUIElement? = childCount == 1 ? children.element : nil
+    let outerFrame = menu.frame
+    let childFrame = child?.frame
+    let frames = [viewport, outerFrame] + (childFrame.map { [$0] } ?? [])
+    let finite = frames.flatMap { [$0.minX, $0.minY, $0.width, $0.height] }
+      .allSatisfy(\.isFinite)
+    func coordinates(_ frame: CGRect) -> Any {
+      let values = [frame.minX, frame.minY, frame.width, frame.height].map { Double($0) }
+      if values.allSatisfy(\.isFinite) { return values }
+      return NSNull()
+    }
+    observation["outerIdentifier"] = menu.identifier
+    observation["outerFrame"] = coordinates(outerFrame)
+    observation["viewport"] = coordinates(viewport)
+    observation["outerEnabled"] = menu.isEnabled
+    observation["outerHittable"] = menu.isHittable
+    observation["finiteGeometry"] = finite
+    observation["childCount"] = childCount
+    observation["childRepresentation"] =
+      childCount == 0 ? "leaf" : childCount == 1 ? "unique-child" : "ambiguous"
+    if let child, let childFrame {
+      observation["childIdentifier"] = child.identifier
+      observation["childFrame"] = coordinates(childFrame)
+      observation["childEnabled"] = child.isEnabled
+      observation["childHittable"] = child.isHittable
+    }
+    try recordActionsObservation(observation, stage: stage)
+    XCTAssertEqual(matches.count, 1)
+    XCTAssertEqual(menu.identifier, "files.actions.project-plan")
+    XCTAssertEqual(menu.label, "Actions for Project plan.pdf")
+    XCTAssertTrue(finite)
+    XCTAssertFalse(viewport.isEmpty)
+    for frame in [outerFrame] + (childFrame.map { [$0] } ?? []) {
+      XCTAssertGreaterThanOrEqual(frame.width, 44)
+      XCTAssertGreaterThanOrEqual(frame.height, 44)
+      XCTAssertTrue(viewport.contains(frame))
+    }
+    guard childCount <= 1 else {
+      XCTFail("The observed Actions descendants are ambiguous; no child was selected.")
+      throw JourneyError.unavailable
+    }
+    // These bits are observations. Required interaction/audit journeys remain separate.
+  }
+
+  @MainActor
+  private func recordActionsObservation(_ observation: [String: Any], stage: String) throws {
+    let data = try JSONSerialization.data(withJSONObject: observation, options: [.sortedKeys])
+    let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+    attachment.name = "file-versions-" + stage + "-target-state-synthetic"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {

@@ -31,6 +31,10 @@ ACTIONS_MENU_METHODS = (
     "testListRefreshAndClosePreserveFiles",
     "testGridContextMenuOpensSameReadOnlyHistory",
 )
+OBSERVATION_METHOD = "testObserveActionsInListAndGridWithoutOpeningMenu"
+ACTIONS_LAYOUT_METHODS = (OBSERVATION_METHOD, "testGridContextMenuOpensSameReadOnlyHistory")
+FOCUSED_METHODS = {"screen-followup": FOLLOWUP_METHODS, "actions-menu": ACTIONS_MENU_METHODS,
+                   "actions-layout-observe": ACTIONS_LAYOUT_METHODS}
 
 
 def phase_budget(name, remaining, maximum=600):
@@ -42,10 +46,10 @@ def phase_budget(name, remaining, maximum=600):
 
 
 def selected_cases(app_root, mode):
-    if mode not in {"hosted", "screen", "screen-followup", "actions-menu"}:
-        raise ValueError("Mode must be hosted, screen, screen-followup or actions-menu.")
+    if mode not in {"hosted", "screen", *FOCUSED_METHODS}:
+        raise ValueError("Unknown version-history validation mode.")
     phases = {}
-    focused_methods = {"screen-followup": FOLLOWUP_METHODS, "actions-menu": ACTIONS_MENU_METHODS}.get(mode)
+    focused_methods = FOCUSED_METHODS.get(mode)
     suites = [("AppTests", "RaiunAppTests", name) for name in SUITES] if focused_methods is None else []
     if mode != "hosted":
         suites.append(("UITests", "RaiunUITests", SCREEN_SUITE))
@@ -58,6 +62,10 @@ def selected_cases(app_root, mode):
             if not set(focused_methods).issubset(methods):
                 raise ValueError("Missing required follow-up methods: " + suite)
             methods = focused_methods
+        else:
+            methods = [method for method in methods if method != OBSERVATION_METHOD]
+        if not methods:
+            raise ValueError("No required methods selected: " + suite)
         name = "screen-tests" if directory == "UITests" else "hosted-tests"
         entry = phases.setdefault(name, {"selectors": [], "expected": []})
         entry["selectors"].extend(module + "/" + suite + "/" + method for method in methods)
@@ -88,6 +96,12 @@ def screen_evidence(directory, expected):
     for case in expected:
         identifier = case.removeprefix("RaiunUITests.").replace(" ", "/") + "()"
         png = hierarchy = False
+        required = ({"file-versions-actions-layout-" + layout + "-" + kind + "-synthetic": suffix
+                     for layout in ("list", "grid")
+                     for kind, suffix in (("native", ".png"), ("hierarchy", ".txt"),
+                                          ("target-state", ".txt"))}
+                    if OBSERVATION_METHOD in identifier else {})
+        paired = Counter()
         for group in groups:
             if group.get("testIdentifier") != identifier:
                 continue
@@ -101,8 +115,14 @@ def screen_evidence(directory, expected):
                 png |= path.suffix.lower() == ".png"
                 hierarchy |= (path.suffix.lower() == ".txt"
                               and "hierarchy" in entry.get("suggestedHumanReadableName", "").lower())
+                for prefix, suffix in required.items():
+                    if (entry.get("suggestedHumanReadableName", "").startswith(prefix + "_")
+                            and path.suffix.lower() == suffix):
+                        paired[prefix] += 1
         if not png or not hierarchy:
             raise ValueError("Missing native PNG or AX hierarchy for " + identifier)
+        if any(paired[prefix] != 1 for prefix in required):
+            raise ValueError("Missing or ambiguous paired list/grid observation evidence.")
         captured.append(identifier)
     if not captured:
         raise ValueError("No required screen evidence selected.")
@@ -111,7 +131,7 @@ def screen_evidence(directory, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("hosted", "screen", "screen-followup", "actions-menu"), default="hosted")
+    parser.add_argument("--mode", choices=("hosted", "screen", *FOCUSED_METHODS), default="hosted")
     mode = parser.parse_args().mode
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-version-history-core-20261201"):
@@ -122,9 +142,10 @@ def main():
     scope = {"hosted": "version-history hosted suites only",
              "screen": "version-history hosted suites and native screen journeys",
              "screen-followup": "four version-history native screen follow-up journeys only",
-             "actions-menu": "two visible-Actions strict screen audits and two existing list/grid context journeys only"}
+             "actions-menu": "two visible-Actions strict screen audits and two existing list/grid context journeys only",
+             "actions-layout-observe": "one list/grid Actions observation and existing grid context reference only"}
     metadata = {"schema": 2, "mode": mode, "scope": scope[mode],
-                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other five version-history UI cases"] if mode in {"screen-followup", "actions-menu"} else []),
+                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other version-history UI cases"] if mode in FOCUSED_METHODS else []),
                 "screen_entry_policy": "strict audits use visible Actions; functional and lifetime journeys use existing context menus",
                 "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1380,
@@ -135,6 +156,10 @@ def main():
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary build/formatter directories removed; no build caches uploaded",
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled; Debug Simulator only"}
+    if mode == "actions-layout-observe":
+        metadata["acceptance_limit"] = "evidence collection only; neither Menu interaction nor strict screen audits accepted"
+        metadata["not_selected"].append("strict screen audits and all other unchanged required journeys except grid context")
+        metadata["observation_policy"] = "record outer plus leaf/unique-child/ambiguous representation; absent child fields null; no Actions tap, fallback or UIKit observer"
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -228,7 +253,7 @@ def main():
         save()
 
     results = {}
-    if mode not in {"screen-followup", "actions-menu"}:
+    if mode not in FOCUSED_METHODS:
         results["hosted-tests"] = artifacts / "FileVersionsHosted.xcresult"
     if mode != "hosted":
         results["screen-tests"] = artifacts / "FileVersionsScreen.xcresult"

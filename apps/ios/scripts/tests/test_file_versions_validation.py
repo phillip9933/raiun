@@ -105,6 +105,51 @@ class FileVersionsValidationTests(unittest.TestCase):
         self.assertFalse(incomplete["accepted"])
         self.assertFalse(validation.summarize_records("", [])["accepted"])
 
+    def test_layout_observation_selects_only_observation_and_grid_reference_and_stays_out_of_full_screen(self):
+        methods = [validation.OBSERVATION_METHOD, "testGridContextMenuOpensSameReadOnlyHistory", "testRequiredAudit"]
+        self.source("UITests", validation.SCREEN_SUITE, methods)
+        selected = validation.selected_cases(self.root, "actions-layout-observe")
+        self.assertEqual(list(selected), ["screen-tests"])
+        cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods[:2]]
+        self.assertEqual(selected["screen-tests"]["expected"], cases)
+        self.assertTrue(validation.summarize_records("".join(self.event(case) for case in cases), cases)["accepted"])
+        self.assertFalse(validation.summarize_records(self.event(cases[0]), cases)["accepted"])
+        full = validation.selected_cases(self.root, "screen")["screen-tests"]["expected"]
+        self.assertNotIn(cases[0], full)
+        self.assertEqual(len(full), 2)
+        self.source("UITests", validation.SCREEN_SUITE, methods[1:])
+        with self.assertRaises(ValueError):
+            validation.selected_cases(self.root, "actions-layout-observe")
+
+    def test_layout_observation_requires_each_paired_capture_and_state_from_exact_case(self):
+        case = "RaiunUITests.FileVersionsJourneyTests " + validation.OBSERVATION_METHOD
+        entries = []
+        for layout in ["list", "grid"]:
+            for kind, suffix in [("native", ".png"), ("hierarchy", ".txt"), ("target-state", ".txt")]:
+                name = "file-versions-actions-layout-" + layout + "-" + kind + "-synthetic"
+                filename = name + suffix
+                (self.root / filename).write_text("fixed synthetic capture fixture")
+                entries.append({"exportedFileName": filename, "suggestedHumanReadableName": name + "_0"})
+        group = {"testIdentifier": "FileVersionsJourneyTests/" + validation.OBSERVATION_METHOD + "()",
+                 "attachments": entries}
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps([group]))
+        self.assertEqual(len(validation.screen_evidence(self.root, [case])), 1)
+        for removed in range(len(entries)):
+            group["attachments"] = entries[:removed] + entries[removed + 1:]
+            manifest.write_text(json.dumps([group]))
+            with self.assertRaises(ValueError):
+                validation.screen_evidence(self.root, [case])
+        group["attachments"] = entries + entries[:1]
+        manifest.write_text(json.dumps([group]))
+        with self.assertRaises(ValueError):
+            validation.screen_evidence(self.root, [case])
+        group["attachments"] = entries
+        group["testIdentifier"] = "FileVersionsJourneyTests/testOther()"
+        manifest.write_text(json.dumps([group]))
+        with self.assertRaises(ValueError):
+            validation.screen_evidence(self.root, [case])
+
     def test_allowance_and_runner_recovery_fail_even_when_terminals_say_passed(self):
         case = "RaiunAppTests.AccountFileVersionsTests testCurrent"
         for failure in ["exceeded execution time allowance",

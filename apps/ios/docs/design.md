@@ -99,6 +99,19 @@ before one tap. The outer label, size and visible bounds remain checked.
 Both target states are captured. Child interaction and strict audits remain
 unverified; this test correction does not establish a product or recognizer fix.
 
+The separate `actions-layout-observe` mode compares the existing list Actions
+control with its grid footer. Both use the same action builder and control
+declaration. One observation records the unique outer identifier and its
+native representation: a leaf, one child or ambiguous descendants. Child
+fields are null for a leaf and read only for one child. Ambiguity records its
+count before failure. Finite 44-point visible frames are required for the outer
+control and any unique child; enabled/hittable values are recorded without
+opening Actions.
+It changes layout once through the existing toolbar. A grid context journey
+remains the functional reference. This mode collects evidence only; it does not
+replace strict screen audits or establish a working Menu. Native results are
+pending. The required journeys retain their current assertions and failures.
+
 Run `46706642061` at `cc27622` completed all four prior follow-ups: lifecycle
 and unavailable-history passed; both strict cases failed at context-menu entry
 before either audit. There were no test-allowance errors or runner recoveries.
