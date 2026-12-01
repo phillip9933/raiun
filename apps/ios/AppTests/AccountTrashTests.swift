@@ -15,7 +15,8 @@
       let listing = h.listing()
       do {
         _ = try await h.store.checkedTrashInventory(
-          context: context, authorization: {
+          context: context,
+          authorization: {
             authorized = true
             return .bearer("synthetic")
           },
@@ -160,7 +161,8 @@
       let listing = h.listing()
       let task = Task {
         try await h.store.checkedTrashInventory(
-          context: context, authorization: {
+          context: context,
+          authorization: {
             authorized = true
             return .bearer("synthetic")
           },
@@ -244,12 +246,15 @@
       let h = TrashTestHarness()
       let context = try XCTUnwrap(h.store.trashContext())
       let graph = try JSONSerialization.data(withJSONObject: [
-        "value": [[
-          "id": h.space.id, "name": "Fresh name",
-          "root": ["id": h.space.rootItemID, "webDavUrl": h.space.davRoot.absoluteString],
-        ]]
+        "value": [
+          [
+            "id": h.space.id, "name": "Fresh name",
+            "root": ["id": h.space.rootItemID, "webDavUrl": h.space.davRoot.absoluteString],
+          ]
+        ]
       ])
-      let xml = Data("""
+      let xml = Data(
+        """
         <d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/spaces/trash-bin/storage/deleted</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
         """.utf8)
       let transport = TrashTestTransport([
@@ -264,9 +269,11 @@
         inventory: { try await client.inventory(in: space, credential: $0) })
       let requests = await transport.recorded()
       XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PROPFIND"])
-      XCTAssertEqual(requests.map { $0.url?.path }, [
-        "/graph/v1.0/me/drives", "/dav/spaces/trash-bin/storage",
-      ])
+      XCTAssertEqual(
+        requests.map { $0.url?.path },
+        [
+          "/graph/v1.0/me/drives", "/dav/spaces/trash-bin/storage",
+        ])
       XCTAssertEqual(result.space.name, "Fresh name")
       XCTAssertEqual(result.entries.count, 1)
       XCTAssertEqual(result.entries[0].encryption, .unknown)
@@ -286,7 +293,8 @@
     }
     var space: CloudSpace {
       CloudSpace(
-        id: "drive", name: "Personal", davRoot: account.server.appendingPathComponent("dav/spaces/storage"),
+        id: "drive", name: "Personal",
+        davRoot: account.server.appendingPathComponent("dav/spaces/storage"),
         rootItemID: "root")
     }
     var otherSpace: CloudSpace {

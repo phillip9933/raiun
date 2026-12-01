@@ -55,7 +55,8 @@ extension AppStore {
     let account = context.session.account
     return !loading && searchContextIsCurrent(context.session)
       && selectedAccount?.id.utf8.elementsEqual(account.id.utf8) == true
-      && selectedAccount?.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+      && selectedAccount?.server.absoluteString.utf8.elementsEqual(
+        account.server.absoluteString.utf8)
         == true
       && accounts.contains(where: {
         $0 == account && $0.id.utf8.elementsEqual(account.id.utf8)

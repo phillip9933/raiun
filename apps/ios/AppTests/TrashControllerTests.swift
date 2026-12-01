@@ -83,13 +83,14 @@
           context: context, current: { true }, invalidations: changes.eraseToAnyPublisher(),
           inventory: { await first.value() }))
       try await trashWait { await first.hasEntered() }
-      XCTAssertNil(model.load(
-        using: TrashServices(
-          context: context, current: { true }, invalidations: changes.eraseToAnyPublisher(),
-          inventory: {
-            XCTFail("Concurrent duplicate load")
-            return h.listing()
-          })))
+      XCTAssertNil(
+        model.load(
+          using: TrashServices(
+            context: context, current: { true }, invalidations: changes.eraseToAnyPublisher(),
+            inventory: {
+              XCTFail("Concurrent duplicate load")
+              return h.listing()
+            })))
       model.cancel()
       XCTAssertEqual(model.phase, .cancelled)
       XCTAssertNil(model.listing)
@@ -145,13 +146,14 @@
       let context = try XCTUnwrap(h.store.trashContext())
       let changes = PassthroughSubject<Void, Never>()
       let model = TrashController()
-      XCTAssertNil(model.load(
-        using: TrashServices(
-          context: context, current: { false }, invalidations: changes.eraseToAnyPublisher(),
-          inventory: {
-            XCTFail("Unavailable context must not load")
-            return h.listing()
-          })))
+      XCTAssertNil(
+        model.load(
+          using: TrashServices(
+            context: context, current: { false }, invalidations: changes.eraseToAnyPublisher(),
+            inventory: {
+              XCTFail("Unavailable context must not load")
+              return h.listing()
+            })))
       XCTAssertEqual(model.phase, .unavailable)
       let operations: [@MainActor () async throws -> TrashListing] = [
         { throw TrashInventoryError.unsupported },
