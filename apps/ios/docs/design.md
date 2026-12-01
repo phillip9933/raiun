@@ -108,6 +108,14 @@ hosted-only modes remain available. Limits remain 120 seconds per test,
 product discoverability change with pending layout/audit validation, not a
 verified fix for failed native presses or menu animation waits.
 
+Run `46715553096` at `821216` passed both existing list/grid context journeys.
+Both strict cases found the visible Actions control and its exact label, then
+failed its hittability assertion before tapping or auditing. The diagnostic now
+captures native PNG/AX and fixed target/frame/enabled/hittable state before that
+unchanged assertion. These observations are sequential and can affect timing;
+a later hittability pass alone is not a product fix. The strict audit must still
+execute, and its result must be reported separately.
+
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.

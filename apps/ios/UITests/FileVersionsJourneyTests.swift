@@ -177,6 +177,24 @@ final class FileVersionsJourneyTests: XCTestCase {
     let menu = app.buttons["files.actions.project-plan"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertEqual(menu.label, "Actions for Project plan.pdf")
+    capture(app, stage: "visible-actions-before-hittability")
+    let tabs = app.tabBars.firstMatch
+    let tabFrame = tabs.exists ? tabs.frame : .null
+    let targetState = XCTAttachment(
+      string: """
+        Synthetic target: files.actions.project-plan
+        Menu frame: \(menu.frame)
+        Menu enabled: \(menu.isEnabled)
+        Menu hittable: \(menu.isHittable)
+        Primary frame: \(item.frame)
+        Navigation frame: \(app.navigationBars["Personal"].frame)
+        Tab frame: \(tabFrame)
+        App frame: \(app.frame)
+        Sequential screenshot, hierarchy and target observations; capture can affect timing.
+        """)
+    targetState.name = "file-versions-visible-actions-before-hittability-target-state-synthetic"
+    targetState.lifetime = .keepAlways
+    add(targetState)
     XCTAssertTrue(menu.isHittable)
     XCTAssertGreaterThanOrEqual(menu.frame.width, 44)
     XCTAssertGreaterThanOrEqual(menu.frame.height, 44)

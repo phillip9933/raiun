@@ -24,6 +24,12 @@ The current Actions layout and audit results are unverified; prior context
 failures remain failures. No fixture gate, request cap, test allowance, audit
 category or live-account boundary changes.
 
+At `821216`, run `46715553096` passed the two context cases but both strict
+cases failed visible Actions hittability before tap/audit. A test-only preassert
+PNG/AX and fixed target-state attachment now preserves that refusal evidence.
+No check, action count or wait changes; capture may affect timing, so a later
+diagnostic pass is not evidence of a product correction.
+
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 
 - **Type:** functional test fixture.
