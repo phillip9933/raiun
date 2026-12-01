@@ -11,7 +11,9 @@ enum AppLockAccessError: Error, Equatable {
 /// One process-local policy owner. Content preparation is required in addition to authentication.
 @MainActor
 final class AppLockController: ObservableObject {
-  let objectWillChange = ObservableObjectPublisher()
+  // Synthesize Combine's publisher without an actor-isolated protocol witness.
+  // Notify only after authoritative state changes; observers never read this signal.
+  @Published private var notification = false
   enum Phase: Equatable {
     case bootstrapping, locked, authenticating, draining, preparing, ready, blocked
   }
@@ -162,7 +164,7 @@ final class AppLockController: ObservableObject {
   func becameInactive() {
     active = false
     policy?.becameInactive()
-    objectWillChange.send()
+    notification.toggle()
   }
 
   func becameActive(at time: TimeInterval) async {
@@ -178,7 +180,7 @@ final class AppLockController: ObservableObject {
     await readmission?.value
     guard epoch == target, active else { return }
     if policy?.canAccess == true, phase == .locked { await prepareContent() }
-    objectWillChange.send()
+    notification.toggle()
   }
 
   func enteredBackground(at time: TimeInterval) {
@@ -268,7 +270,7 @@ final class AppLockController: ObservableObject {
       await previous?.value
       await next?.value
     }
-    objectWillChange.send()
+    notification.toggle()
   }
 
   private func prepareContent() async {
@@ -299,7 +301,7 @@ final class AppLockController: ObservableObject {
 
   private func setPhase(_ phase: Phase) {
     self.phase = phase
-    objectWillChange.send()
+    notification.toggle()
   }
 
   private func block() {

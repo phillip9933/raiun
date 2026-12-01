@@ -158,6 +158,13 @@ restore an old refresh archive. Removal-journal receipts contain exact removed I
 only after platform deletion and the complete journal read succeeded; failed
 replay yields no receipt. Absence from the account list is not removal proof.
 
+The controller uses Combine's synthesized publisher through a private `@Published`
+notification signal. Phase, epoch and admission changes precede each signal update,
+so synchronous observers see the current protected state. The signal has no role in
+access decisions. Release run `46719017556` rejected the earlier explicit
+MainActor publisher as a nonisolated ObservableObject witness. The synthesized
+publisher correction awaits native compilation and the existing observer regressions.
+
 FileLibrary retains one private transfer ledger and owned cleanup receipts while
 public metadata is hidden. Verified upload acknowledgement remains completed;
 uncertain submitted outcomes do not restart. Preparation refuses live tasks or
