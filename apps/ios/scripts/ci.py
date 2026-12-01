@@ -22,6 +22,18 @@ def output(*arguments):
     return subprocess.check_output(arguments, text=True, cwd=APP_ROOT).strip()
 
 
+def select_runtime(runtimes, version):
+    # A runner can list a model-specific runtime before the general runtime
+    # with the same version. Do not let inventory order select another device's OS.
+    identifier = "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-")
+    candidates = [runtime for runtime in runtimes
+                  if runtime.get("identifier") == identifier
+                  and runtime.get("isAvailable") is True and runtime.get("version") == version]
+    if len(candidates) != 1:
+        raise RuntimeError(f"Validation requires exactly one available general iOS {version} runtime")
+    return candidates[0]
+
+
 def inspect_packages(packages, original_lock):
     if RESOLVED_PACKAGES.read_bytes() != original_lock:
         raise ValueError("Package.resolved changed during validation")
@@ -209,10 +221,9 @@ def main():
         if not inspection("resolved-packages", lambda: inspect_packages(packages, original_lock)):
             raise RuntimeError("Resolved dependency validation failed")
         runtimes = json.loads(output("xcrun", "simctl", "list", "runtimes", "--json"))["runtimes"]
-        runtime = next((r for r in runtimes if r.get("isAvailable") and r.get("version") == runtime_version
-                        and "iOS" in r["name"]), None)
-        if runtime is None:
-            raise RuntimeError(f"Validation requires installed iOS {runtime_version} Simulator runtime")
+        metadata["available_runtimes"] = runtimes
+        save_metadata()
+        runtime = select_runtime(runtimes, runtime_version)
         types = json.loads(output("xcrun", "simctl", "list", "devicetypes", "--json"))["devicetypes"]
         device_type = next((d for d in types if d["name"] == model), None)
         if device_type is None:
