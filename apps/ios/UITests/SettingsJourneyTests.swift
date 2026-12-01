@@ -36,7 +36,7 @@ final class SettingsJourneyTests: XCTestCase {
           format: "label == %@ OR label == %@", "App, Raiun for iOS", "Raiun for iOS")
       ).firstMatch,
       app.staticTexts["An independent OpenCloud client."],
-      app.buttons["Source and support"],
+      nativeLink("Source and support", in: app),
       app.staticTexts["Licensed under AGPL-3.0-only."],
     ]
     capture(app, anchors: anchors, expectedSize: expectedSystemSize, stage: "top-before-scroll")

@@ -92,7 +92,7 @@ struct SettingsAboutSection: View {
       }
       .settingsProbeGeometry("About content")
     } header: {
-      Text("About").font(.footnote).foregroundStyle(RaiunTheme.mutedText)
+      Text("About").foregroundStyle(RaiunTheme.mutedText)
         .fixedSize(horizontal: false, vertical: true).settingsProbeGeometry("About")
     }
   }

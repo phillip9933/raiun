@@ -91,13 +91,13 @@ final class AccessibilityProbeTests: XCTestCase {
     try auditReference(
       mode: "settingsAbout",
       anchors: ["About", "An independent OpenCloud client.", "Licensed under AGPL-3.0-only."],
-      buttons: ["Source and support"])
+      links: ["Source and support"])
   }
 
   @MainActor
   private func auditReference(
     mode: String, anchors: [String] = ["accessibility.probe.body", "accessibility.probe.caption"],
-    buttons: [String] = []
+    buttons: [String] = [], links: [String] = []
   ) throws {
     continueAfterFailure = true
     let app = XCUIApplication()
@@ -109,12 +109,15 @@ final class AccessibilityProbeTests: XCTestCase {
     guard let first = anchors.first, referenceText(first, in: app).waitForExistence(timeout: 10),
       anchors.dropFirst().allSatisfy({ referenceText($0, in: app).exists })
         && buttons.allSatisfy({ app.buttons[$0].exists })
+        && links.allSatisfy({ nativeLink($0, in: app).exists })
     else {
       XCTFail("The synthetic accessibility reference screen did not open.")
       return
     }
-    capture(app, mode: mode, stage: "before", anchors: anchors, buttons: buttons)
-    defer { capture(app, mode: mode, stage: "after", anchors: anchors, buttons: buttons) }
+    capture(app, mode: mode, stage: "before", anchors: anchors, buttons: buttons, links: links)
+    defer {
+      capture(app, mode: mode, stage: "after", anchors: anchors, buttons: buttons, links: links)
+    }
 
     var capturedIssue = false
     try app.performAccessibilityAudit(for: .all) { issue in
@@ -131,7 +134,7 @@ final class AccessibilityProbeTests: XCTestCase {
       self.attach(details, name: "probe-\(mode)-audit-issue-synthetic")
       if !capturedIssue {
         capturedIssue = true
-        self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons)
+        self.capture(app, mode: mode, stage: "issue", anchors: anchors, buttons: buttons, links: links)
       }
       return false
     }
@@ -139,7 +142,8 @@ final class AccessibilityProbeTests: XCTestCase {
 
   @MainActor
   private func capture(
-    _ app: XCUIApplication, mode: String, stage: String, anchors: [String], buttons: [String]
+    _ app: XCUIApplication, mode: String, stage: String, anchors: [String], buttons: [String],
+    links: [String]
   ) {
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "probe-\(mode)-\(stage)-synthetic"
@@ -157,6 +161,12 @@ final class AccessibilityProbeTests: XCTestCase {
       attach(
         "label=\(label) frame=\(element.frame) enabled=\(element.isEnabled) hittable=\(element.isHittable)",
         name: "probe-\(mode)-\(stage)-\(label)-button-frame-synthetic")
+    }
+    for label in links {
+      let element = nativeLink(label, in: app)
+      attach(
+        "label=\(label) frame=\(element.frame) enabled=\(element.isEnabled) hittable=\(element.isHittable)",
+        name: "probe-\(mode)-\(stage)-\(label)-link-frame-synthetic")
     }
   }
 

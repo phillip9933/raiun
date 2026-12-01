@@ -163,6 +163,15 @@ Debug geometry measurement. The iOS 18 Appearance failures remain unresolved;
 this label correction requires a fresh strict audit. Picker choices, selection
 and account actions are unchanged.
 
+The recovered iPhone SE capture at `b53e38b` shows a smaller About heading than
+the other Settings headings. About now uses the native section-header font,
+with its existing wrapping and color. The same capture and hierarchy show
+Source and support fully visible as a Link. The scrolled test had searched only
+for a Button. It now accepts either observed native role with the same label,
+full visibility checks and strict audit. The isolated About probe uses the same
+role query. These changes need native validation;
+they do not clear the separate contrast and Dynamic Type findings.
+
 
 ## Public-link form audit follow-up
 
@@ -174,6 +183,13 @@ action use intrinsic vertical sizing. Create remains disabled until valid.
 Native audits and light/dark captures must verify these corrections. The
 creation failure remains under investigation with fixed-stage diagnostics;
 password entry and system password services are unchanged.
+
+The recovered SE hierarchy at `b53e38b` places the internal-recipient query
+partly under the persistent Create action. The field was reported hittable,
+but the single tap did not give it keyboard focus. The test now uses measured
+scrolling to place the full field between navigation and the action area before
+the tap. It checks enabled state and keyboard appearance before typing. This
+corrects the test's visibility assumption; native verification remains pending.
 
 
 ## Primary file opening

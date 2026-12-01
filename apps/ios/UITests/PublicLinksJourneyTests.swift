@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 
 /// Real native presentation and clients/parsers over the IOS-012 memory actor.
@@ -16,8 +17,12 @@ final class PublicLinksJourneyTests: XCTestCase {
     let query = app.textFields["internal-share-create.query"]
     XCTAssertTrue(query.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["internal-share-create.submit"].isEnabled)
-    reveal(query, in: app)
+    revealRecipientQuery(query, in: app)
+    XCTAssertTrue(query.isEnabled)
+    capture(app, stage: "internal-recipient-query-before-tap")
     query.tap()
+    capture(app, stage: "internal-recipient-query-after-tap")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     query.typeText("Alex\n")
     waitAbsent(app.keyboards.firstMatch)
     let notice = app.staticTexts["internal-share-create.notice"]
@@ -352,6 +357,40 @@ final class PublicLinksJourneyTests: XCTestCase {
       app.swipeUp()
     }
     XCTAssertTrue(element.exists && element.isHittable, "Expected a visible native control.")
+  }
+
+  @MainActor
+  private func revealRecipientQuery(_ query: XCUIElement, in app: XCUIApplication) {
+    let navigation = app.navigationBars["Share with people"]
+    let actions = app.buttons["internal-share-create.submit"]
+    // Hittable can include a partly covered field. Use the measured interval
+    // between navigation and persistent actions, with one input-height clearance.
+    for _ in 0..<8 {
+      guard query.exists, navigation.exists, actions.exists else { break }
+      let frame = query.frame
+      let top = max(app.frame.minY, navigation.frame.maxY)
+      let bottom = min(app.frame.maxY, actions.frame.minY)
+      let minimum = top + frame.height
+      let maximum = bottom - frame.height
+      guard frame.height > 0, maximum - minimum >= frame.height else { break }
+      if frame.minY >= minimum && frame.maxY <= maximum && query.isHittable { return }
+      let displacement: CGFloat
+      if frame.minY < minimum {
+        displacement = minimum - frame.minY
+      } else if frame.maxY > maximum {
+        displacement = maximum - frame.maxY
+      } else {
+        break
+      }
+      let distance = min(abs(displacement), (bottom - top) / 4)
+      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(dx: app.frame.midX - app.frame.minX, dy: (top + bottom) / 2 - app.frame.minY))
+      let end = start.withOffset(CGVector(dx: 0, dy: displacement > 0 ? distance : -distance))
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "internal-recipient-query-obscured")
+    XCTFail("The recipient search field must be visible between navigation and persistent actions.")
   }
 
   @MainActor
