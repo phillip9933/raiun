@@ -317,5 +317,14 @@ AppStore changes invalidate it and remove its header, entries and detail. Scene
 inactivity also clears the list and dismisses the sheet. An invalidated sheet
 must be closed and reopened; it does not switch accounts or reload silently.
 Strict native audit journeys and synthetic parser fixtures are added in source.
-Compilation, native appearance, accessibility, scene lifecycle and live-server
-acceptance for this UI remain unverified.
+At `fb4d39b`, SE run `46666545098` passed Debug and Release Simulator builds
+and fixture marker inspection, but passed no UI cases. Light/default had two
+failed and three allowance-incomplete journeys; dark/default and light/AX5 each
+failed one. Captures identify a section-header contrast/Dynamic Type issue,
+settled encrypted-row text behind Close, and an AX5 lazy-row launch sentinel.
+A pending correction reserves Close within the root List and detail ScrollView,
+uses an explicit scalable primary-color header, and waits for Personal/menu
+readiness before opening. It retains full audits and the existing bounds.
+Native validation of this correction is pending. The empty-body Dynamic Type
+finding, menu animation-idle waits, scene lifecycle and live-server acceptance
+remain unresolved; phone18 results are not inferred from this SE run.

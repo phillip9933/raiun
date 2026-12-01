@@ -27,14 +27,27 @@ LANES = {"controller": ("16.4", "18.5", "iPhone 16 Pro", "x86_64"),
          "se27": ("27.2", "27.2", "iPhone SE (3rd generation)", "arm64")}
 
 
+def phase_budget(name, maximum_seconds, remaining_seconds):
+    cleanup = name in {"simulator-shutdown", "simulator-delete"}
+    evidence = name.startswith("export-")
+    reserve = 0 if cleanup else 60 if evidence else 90
+    capacity = remaining_seconds - reserve
+    return {"budget_class": "cleanup" if cleanup else "evidence" if evidence else "work",
+            "remaining_seconds_at_start": round(remaining_seconds, 2), "reserve_seconds": reserve,
+            "timeout_seconds": min(30 if cleanup else maximum_seconds, capacity) if capacity > 0 else None}
+
+
 def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-trash-ui-20261201"):
         raise SystemExit("Use the isolated trash branch's disposable macOS runner.")
     mode = os.environ.get("IOS_TRASH_VALIDATION_MODE", "controller")
-    if mode not in {"controller", "screen"}:
-        raise SystemExit("Select explicit controller or screen validation.")
-    screen = mode == "screen"
+    if mode not in {"controller", "screen", "screen-boundaries"}:
+        raise SystemExit("Select explicit controller, screen or screen-boundaries validation.")
+    screen = mode != "controller"
+    light_methods = SCREEN_METHODS[:2] if mode == "screen-boundaries" else SCREEN_METHODS
+    settings = [("light", "large", light_methods), ("dark", "large", SCREEN_METHODS[:1]),
+                ("light", "accessibility-extra-extra-extra-large", SCREEN_METHODS[:1])]
     lane = os.environ.get("IOS_TRASH_SCREEN_LANE") if screen else "controller"
     if lane not in LANES or (screen and lane == "controller"):
         raise SystemExit("Screen validation requires its fixed phone18 or se27 lane.")
@@ -43,7 +56,9 @@ def main():
     artifacts = Path(os.environ["IOS_TRASH_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     metadata = {"schema": 1, "mode": mode, "lane": lane,
-                "scope": ("five read-only Trash UI journeys light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
+                "scope": ("affected cases only: populated and empty light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
+                          if mode == "screen-boundaries" else
+                          "five read-only Trash UI journeys light/default; populated dark/default and light/AX5; Debug/Release bundle inspection"
                           if screen else "complete core package and RaiunAppTests; no UI or live-server acceptance"),
                 "not_selected": ["core package", "RaiunAppTests"] if screen else ["UI journeys"],
                 "acceptance_limit": "synthetic native validation only; no live-server or physical-device acceptance",
@@ -53,13 +68,24 @@ def main():
                 "requested_model": model_name, "requested_runtime": runtime_version,
                 "selected_target": "RaiunUITests/TrashJourneyTests" if screen else "RaiunAppTests",
                 "individual_test_allowance_seconds": 120,
-                "script_budget_seconds": budget, "phase_maximum_seconds": 900, "cleanup_reserve_seconds": 90,
+                "script_budget_seconds": budget, "phase_maximum_seconds": 900,
+                "work_reserve_seconds": 90, "evidence_cleanup_reserve_seconds": 60,
+                "cleanup_command_maximum_seconds": 30,
+                "budget_exhaustion_policy": "refuse unstarted phases; export once from its separate reserve; cleanup remains deadline-bounded",
+                "package_inspection_budget_scope": "ci.inspect_packages remains outside phase-local timing; bounded by the outer job limit",
                 "signing": "disabled; Debug and Release Simulator" if screen else "disabled; Debug Simulator only",
                 "phases": [], "failures": [],
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary build/format directories removed"}
     if not screen:
         metadata["hosted_target"] = "RaiunAppTests"
+    else:
+        metadata["planned_screen_phases"] = [
+            {"name": name, "theme": theme, "system_text_category": category,
+             "selectors": ["RaiunUITests/TrashJourneyTests/" + method for method in methods]}
+            for name, (theme, category, methods) in zip(("TrashLight", "TrashDark", "TrashMaximum"), settings)]
+        metadata["full_integration_matrix"] = "pending; this focused scope does not replace full integration validation"
+        metadata["unselected_light_methods"] = [method for method in SCREEN_METHODS if method not in light_methods]
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -68,8 +94,16 @@ def main():
 
     def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=900, environment=None):
         start = time.monotonic()
-        timeout = (30 if name in {"simulator-shutdown", "simulator-delete"}
-                   else min(maximum_seconds, max(1, deadline - start - 90)))
+        allocation = phase_budget(name, maximum_seconds, deadline - start)
+        timeout = allocation["timeout_seconds"]
+        if timeout is None:
+            (artifacts / (name + ".log")).write_text("Phase not started: no time remains in its budget class.\n")
+            metadata["phases"].append({"name": name, "seconds": 0, **allocation,
+                                       "status": "refused-budget", "exit_code": None})
+            metadata["failures"].append(name + "-not-started-budget")
+            print(f"{name}: not started (budget exhausted)", flush=True)
+            save()
+            return False
         try:
             with (artifacts / (name + ".log")).open("w") as log:
                 process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
@@ -91,7 +125,8 @@ def main():
             print(f"{name}: {type(error).__name__}", flush=True)
             code = 1
         metadata["phases"].append({"name": name, "seconds": round(time.monotonic() - start, 2),
-                                   "timeout_seconds": round(timeout, 2), "exit_code": code})
+                                   **allocation, "timeout_seconds": round(timeout, 2),
+                                   "status": "timed-out" if code == 124 else "completed", "exit_code": code})
         if code:
             metadata["failures"].append(name)
         save()
@@ -101,8 +136,28 @@ def main():
         if not phase(name, arguments):
             raise RuntimeError("Required phase failed: " + name)
 
-    def observed(*arguments):
-        return subprocess.check_output(arguments, cwd=ci.APP_ROOT, text=True, timeout=30).strip()
+    def observed(*arguments, evidence=False, required=True):
+        start = time.monotonic()
+        allocation = phase_budget("export-observation" if evidence else "observation", 30, deadline - start)
+        record = {"command": list(arguments), **allocation}
+        metadata.setdefault("observations", []).append(record)
+        if allocation["timeout_seconds"] is None:
+            record["status"] = "not-observed-budget"
+            save()
+            if required:
+                raise RuntimeError("Required observation not started: budget exhausted")
+            return None
+        try:
+            value = subprocess.check_output(arguments, cwd=ci.APP_ROOT, text=True,
+                                            timeout=allocation["timeout_seconds"]).strip()
+            record["status"] = "completed"
+            return value
+        except (OSError, subprocess.SubprocessError):
+            record["status"] = "failed"
+            raise
+        finally:
+            record["seconds"] = round(time.monotonic() - start, 2)
+            save()
 
     def formatting():
         linted = phase("format-lint", ["swift", "format", "lint", "--strict", "--recursive", *ci.SWIFT_DIRECTORIES])
@@ -232,8 +287,6 @@ def main():
             products = Path(build.name) / "DerivedData/Build/Products"
             metadata["debug_bundle"] = ci.inspect_bundle(products / "Debug-iphonesimulator/Raiun.app", packages / "checkouts/AppAuth-iOS")
             metadata["screen_phases"] = []
-            settings = [("light", "large", SCREEN_METHODS), ("dark", "large", SCREEN_METHODS[:1]),
-                        ("light", "accessibility-extra-extra-extra-large", SCREEN_METHODS[:1])]
             for native_result, (theme, category, methods) in zip(screen_results, settings):
                 name = native_result.stem
                 require(name + "-appearance", ["xcrun", "simctl", "ui", device, "appearance", theme])
@@ -254,7 +307,8 @@ def main():
                 phase(name, arguments, environment=environment)
                 records(name, hosted=False, expected=["RaiunUITests.TrashJourneyTests " + method for method in methods])
                 export_screen(native_result)
-                evidence["system_text_category_after"] = observed("xcrun", "simctl", "ui", device, "content_size")
+                after = observed("xcrun", "simctl", "ui", device, "content_size", required=False)
+                evidence["system_text_category_after"] = after if after is not None else {"status": "not-observed-budget"}
                 save()
             require("release-simulator-build", common + ["build", "-configuration", "Release", "-sdk", "iphonesimulator",
                     "-destination", "generic/platform=iOS Simulator", "-resultBundlePath", str(artifacts / "ReleaseBuild.xcresult")])
@@ -273,7 +327,7 @@ def main():
                 phase("export-hosted-attachments", ["xcrun", "xcresulttool", "export", "attachments",
                       "--path", str(result), "--output-path", str(artifacts / "attachments")])
             try:
-                metadata["source_changes_after"] = observed("git", "status", "--short", "--", *SOURCE_PATHS)
+                metadata["source_changes_after"] = observed("git", "status", "--short", "--", *SOURCE_PATHS, evidence=True)
                 if metadata["source_changes_after"]:
                     metadata["failures"].append("source-changed")
                 if ci.RESOLVED_PACKAGES.read_bytes() != lock:

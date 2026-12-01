@@ -171,9 +171,16 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
   labels the requested theme; actual appearance requires screenshot review.
   Simulator text category is recorded by the helper rather than inferred from
   the separate XCTest runner process. The bundle inspector requires `--ui-trash-inventory` and `RaiunTrashUITestTransport-v1`
-  in Debug and rejects them in Release. Compilation, marker inspection and
-  native execution of these additions remain pending; no UI acceptance is
-  claimed from core-only tests.
+  in Debug and rejects them in Release. At `fb4d39b`, SE run `46666545098`
+  passed Debug/Release Simulator builds and marker inspection. Its light phase
+  had two failed and three allowance-incomplete cases; dark and maximum each
+  failed one case. No UI pass or integrated acceptance is claimed. A pending
+  correction moves Close reservation to the actual scrolling boundaries, makes
+  the measured section header explicitly scalable with primary foreground, and
+  replaces the pre-opening lazy-row sentinel with native Personal/menu readiness.
+  Strict audits, full literal assertions and 120-second individual allowances
+  remain unchanged. The empty-body Dynamic Type issue and menu idle waits are
+  not claimed fixed; phone18 outcome and new native validation remain pending.
 - **Status:** Open; synthetic read-only evidence only. Scene inactivity,
   physical-device behavior and live-server compatibility remain unverified.
 

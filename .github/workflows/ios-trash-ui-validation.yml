@@ -12,8 +12,8 @@ on:
         description: Focused validation scope
         type: choice
         required: true
-        default: screen
-        options: [screen, controller]
+        default: screen-boundaries
+        options: [screen-boundaries, screen, controller]
 
 permissions:
   contents: read
@@ -54,10 +54,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   screen:
-    if: github.event_name == 'push' || inputs.scope == 'screen'
-    name: Read-only Trash screen / ${{ matrix.lane }}
+    if: github.event_name == 'push' || inputs.scope == 'screen' || inputs.scope == 'screen-boundaries'
+    name: Trash ${{ inputs.scope || 'screen-boundaries' }} / ${{ matrix.lane }}
     runs-on: ${{ matrix.runner }}
-    # Seven selected executions can consume 14 minutes at individual limits;
+    # Full screen mode selects seven executions; boundaries mode selects four.
     # reserve separate build, Release inspection, setup and evidence time.
     timeout-minutes: 30
     strategy:
@@ -68,7 +68,7 @@ jobs:
           - {lane: se27, runner: xcode-27, xcode: '27.2'}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
-      IOS_TRASH_VALIDATION_MODE: screen
+      IOS_TRASH_VALIDATION_MODE: ${{ inputs.scope || 'screen-boundaries' }}
       IOS_TRASH_SCREEN_LANE: ${{ matrix.lane }}
       IOS_TRASH_ARTIFACTS: ${{ github.workspace }}/ios-trash-screen-${{ matrix.lane }}
     steps:
@@ -82,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-trash-screen-${{ matrix.lane }}-${{ github.sha }}
+          name: raiun-ios-trash-${{ inputs.scope || 'screen-boundaries' }}-${{ matrix.lane }}-${{ github.sha }}
           path: |
             ${{ env.IOS_TRASH_ARTIFACTS }}/metadata.json
             ${{ env.IOS_TRASH_ARTIFACTS }}/*.log

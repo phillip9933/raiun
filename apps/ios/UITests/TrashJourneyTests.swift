@@ -131,7 +131,7 @@ final class TrashJourneyTests: XCTestCase {
 
   @MainActor
   private func open(_ app: XCUIApplication) {
-    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
     let menu = app.buttons["files.view-history"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
@@ -152,10 +152,55 @@ final class TrashJourneyTests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: close)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
-    XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
-    XCTAssertTrue(app.buttons["files.item.documents"].exists)
+    XCTAssertTrue(app.navigationBars["Personal"].exists)
     XCTAssertFalse(app.navigationBars["Deleted item"].exists)
+    capture(app, stage: "files-before-integrity-scroll")
+    let documents = app.buttons["files.item.documents"]
+    try revealFile(documents, app: app, towardsTop: true, stage: "documents")
+    XCTAssertTrue(documents.exists)
+    XCTAssertTrue(documents.isHittable)
+    capture(app, stage: "files-documents-unchanged")
+    let project = app.buttons["files.item.project-plan"]
+    try revealFile(project, app: app, towardsTop: false, stage: "project-plan")
+    XCTAssertTrue(project.exists)
+    XCTAssertTrue(project.isHittable)
     capture(app, stage: "files-unchanged")
+  }
+
+  @MainActor
+  private func revealFile(
+    _ file: XCUIElement, app: XCUIApplication, towardsTop: Bool, stage: String
+  ) throws {
+    let list = app.collectionViews["files.list"]
+    XCTAssertTrue(list.exists)
+    let navigation = app.navigationBars["Personal"]
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(tabs.exists || app.descendants(matching: .any)["navigation.files"].exists)
+    for attempt in 0...6 {
+      let screen = list.frame.intersection(app.frame)
+      let top = max(screen.minY, navigation.frame.maxY) + 8
+      let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
+      let usable = CGRect(
+        x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
+      guard usable.height > 40 else { break }
+      if file.exists && file.isHittable && file.frame.intersects(usable) { return }
+      guard attempt < 6 else { break }
+      let down = file.exists ? file.frame.midY < usable.midY : towardsTop
+      let distance = usable.height * 0.4
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      let start = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+      let end = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "files-" + stage + "-unavailable")
+    XCTFail("The checked file must remain reachable after Close: " + stage)
+    throw DetailError.unavailable
   }
 
   @MainActor

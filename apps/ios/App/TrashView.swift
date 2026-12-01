@@ -65,6 +65,8 @@ struct TrashView: View {
               }
             } header: {
               Text("Deleted items when last checked")
+                .font(.headline).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
             }
           }
         } else {
@@ -72,6 +74,9 @@ struct TrashView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("trash.unavailable")
         }
+      }
+      .safeAreaInset(edge: .bottom) {
+        if path.isEmpty { TrashCloseButton(action: close) }
       }
       .accessibilityIdentifier("trash.list")
       .navigationTitle("Deleted files")
@@ -83,21 +88,8 @@ struct TrashView: View {
         }
       }
       .navigationDestination(for: Data.self) { identity in
-        TrashDetailsView(context: context, identity: identity, controller: controller)
+        TrashDetailsView(context: context, identity: identity, controller: controller, close: close)
       }
-    }
-    .safeAreaInset(edge: .bottom) {
-      Button {
-        invalidate()
-        dismiss()
-      } label: {
-        Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
-          .foregroundStyle(Color(uiColor: .systemBackground))
-          .frame(maxWidth: .infinity, minHeight: 48)
-      }
-      .buttonStyle(.borderedProminent).tint(Color(uiColor: .label))
-      .accessibilityIdentifier("trash.close")
-      .padding().background(.bar)
     }
     .task { refresh() }
     .onChange(of: controller.phase) { _, phase in
@@ -145,6 +137,26 @@ struct TrashView: View {
     openingFailure = nil
     path.removeAll()
   }
+
+  private func close() {
+    invalidate()
+    dismiss()
+  }
+}
+
+private struct TrashCloseButton: View {
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Color(uiColor: .systemBackground))
+        .frame(maxWidth: .infinity, minHeight: 48)
+    }
+    .buttonStyle(.borderedProminent).tint(Color(uiColor: .label))
+    .accessibilityIdentifier("trash.close")
+    .padding().background(.bar)
+  }
 }
 
 private struct TrashDisplayRow: Identifiable {
@@ -173,6 +185,7 @@ private struct TrashDetailsView: View {
   let context: TrashContext
   let identity: Data
   @ObservedObject var controller: TrashController
+  let close: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
 
@@ -219,6 +232,7 @@ private struct TrashDetailsView: View {
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
+    .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .accessibilityIdentifier("trash.details")
     .navigationTitle("Deleted item")
   }
