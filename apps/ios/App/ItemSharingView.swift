@@ -65,9 +65,16 @@ struct ItemSharingView: View {
               ForEach(inspection.rows, id: \.key) { row in
                 ShareMetadataView(row: row)
                 if PublicLinksController.canManage(row, item: inspection.item) {
-                  Button("Copy link", systemImage: "doc.on.doc") {
-                    links.copy(row.id, using: linkServices)
-                  }.disabled(actionsUnavailable)
+                  VStack(alignment: .leading, spacing: 8) {
+                    Button("Copy link", systemImage: "doc.on.doc") {
+                      links.copy(row.id, using: linkServices)
+                    }.disabled(actionsUnavailable)
+                    if links.copyFeedback?.matches(row.id) == true {
+                      Text(PublicLinkCopyFeedback.message).font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("sharing.link-copy-status")
+                    }
+                  }
                   Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
                     revokingShare = row
                   }.disabled(actionsUnavailable)
@@ -232,7 +239,12 @@ struct ItemSharingView: View {
   @ViewBuilder
   private func publicLinkStatus(_ inspection: ItemSharingInspection) -> some View {
     Section {
-      if let notice = links.notice {
+      if let notice = links.notice,
+        !inspection.rows.contains(where: {
+          PublicLinksController.canManage($0, item: inspection.item)
+            && links.copyFeedback?.matches($0.id) == true
+        })
+      {
         Text(notice).fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("sharing.link-status")
       }
@@ -272,6 +284,7 @@ struct ItemSharingView: View {
 
   private func load() async -> ItemSharingInspection? {
     guard !Task.isCancelled else { return nil }
+    links.clearCopyFeedback()
     let ticket = UUID()
     requestID = ticket
     failure = nil

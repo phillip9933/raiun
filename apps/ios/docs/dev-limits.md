@@ -127,6 +127,15 @@ This is a foreground flow only. It does not implement uploads, background transf
 
 The paired Debug fixture writes up to 256 validated fixed stage names to `Library/Caches/PublicLinksUITestTrace.json` across fixture-process launches in the same file, with explicit `sessionStarted` boundaries. It records request admission or rejection stages, never submitted fields, URLs, identifiers, password lengths, credentials or response bodies; request state is not reused. CI validates the fixed schema and a 64-KiB bound before exporting `public-links-trace.json`. This is diagnostic evidence for the synthetic fixture only. Native pre-entry and failed-status captures show the actual system password controls; no password-service override is enabled.
 
+The isolated copy-feedback candidate reuses this exact paired fixture and
+expected password without adding a transport, admission bypass or fixture mode.
+Focused validation selects PublicLinksControllerTests and only the original SE
+protected create/copy journey, retaining full audits and the 120-second case
+limit. Inline confirmation has an exact byte share identity and fixed message;
+no URL or password is added to feedback or diagnostics. Native execution and
+visibility of that candidate remain pending. The fixed-stage trace still records
+create/revoke admission only; it does not independently verify clipboard contents.
+
 ## DEV-LIMIT(IOS-013): Debug online-preview service tests
 
 - **Type:** Hosted-test credential, request, download and presentation dependencies.

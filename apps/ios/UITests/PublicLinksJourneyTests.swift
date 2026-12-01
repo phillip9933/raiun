@@ -177,7 +177,12 @@ final class PublicLinksJourneyTests: XCTestCase {
     reveal(copy, in: app)
     XCTAssertEqual(app.buttons.matching(identifier: "Copy link").count, 1)
     copy.tap()
-    waitForStatus(app, prefix: "Link copied on this device.")
+    let copyStatus = app.staticTexts["sharing.link-copy-status"]
+    waitForStatus(app, prefix: "Link copied on this device.", identifier: "sharing.link-copy-status")
+    XCTAssertTrue(copyStatus.isHittable)
+    XCTAssertGreaterThanOrEqual(copyStatus.frame.minY, app.navigationBars["Sharing"].frame.maxY)
+    XCTAssertLessThanOrEqual(copyStatus.frame.maxY, app.buttons["sharing.close"].frame.minY)
+    XCTAssertFalse(app.staticTexts["sharing.link-status"].exists)
     reveal(app.staticTexts["Review copy"], in: app)
     XCTAssertTrue(app.staticTexts["Review copy"].exists)
     capture(app, stage: "explicit-copy-acknowledged")
@@ -327,8 +332,10 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func waitForStatus(_ app: XCUIApplication, prefix: String) {
-    let status = app.staticTexts["sharing.link-status"]
+  private func waitForStatus(
+    _ app: XCUIApplication, prefix: String, identifier: String = "sharing.link-status"
+  ) {
+    let status = app.staticTexts[identifier]
     let expected = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND label BEGINSWITH %@", prefix),
       object: status)

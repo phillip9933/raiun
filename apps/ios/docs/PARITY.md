@@ -44,3 +44,14 @@ Pending source `a8f6f36` adds bounded, measured foreground upload progress, sepa
 - Mark platform equivalents as **adapted** only when the user journey and security outcome remain clear. Explain native differences in `design.md`.
 - Do not claim visual parity from shared tokens or Android screenshots. Review real iOS captures from the candidate build.
 - Record unimplemented features, unsupported server paths and unavailable device acceptance as gaps, not passes.
+
+
+## Isolated copy feedback candidate
+
+An isolated candidate based on `13261e7` places copy confirmation beside the
+exact share's Copy link control, after the existing admitted retrieval and
+clipboard callback. It clears on later action/refresh/cancellation/invalidation
+and retains global create/revoke/error behavior. Its hosted regressions and the
+original SE protected create/copy UI journey are prepared for focused validation;
+no pass, live copy, physical acceptance or resolution of earlier audit failures
+is claimed. This source change does not replace the completed matrix above.

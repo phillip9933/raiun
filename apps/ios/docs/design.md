@@ -293,3 +293,20 @@ neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
 The new style needs native light/dark captures and unchanged strict audits.
 It is not an accessibility acceptance claim.
+
+
+## Public-link copy feedback candidate
+
+Copy confirmation appears below Copy link in the same native row group for the
+exact acted-on share. It uses scalable, fully wrapping text and a fixed message;
+no URL or password is shown. The earlier global copy notice is not also exposed
+when that inline confirmation is present. Create, revoke and verification-error
+messages retain their global status behavior. Copy still requires fresh retrieval
+and final account admission before the local-only, five-minute clipboard write.
+
+A new accepted action, refresh, cancellation, invalidation or refreshed row loss
+clears the confirmation. Closing also clears it. An old operation cannot restore
+feedback after invalidation. Native SE visibility above Close and strict audits
+remain unverified. The previous global-status wait failure does not establish
+whether that historical copy completed. The original accessibility failures are
+not waived by this feedback change.

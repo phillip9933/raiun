@@ -16,11 +16,20 @@ struct PublicLinkServices {
   let copy: (TransientPublicLink) -> Void
 }
 
+struct PublicLinkCopyFeedback: Equatable {
+  let shareID: Data
+  static let message =
+    "Link copied on this device. The clipboard copy expires in five minutes."
+
+  func matches(_ id: String) -> Bool { shareID == Data(id.utf8) }
+}
+
 @MainActor
 final class PublicLinksController: ObservableObject {
   @Published private(set) var busy = false
   @Published private(set) var needsRefresh = false
   @Published private(set) var notice: String?
+  @Published private(set) var copyFeedback: PublicLinkCopyFeedback?
   private var task: Task<Void, Never>?
   private var epoch = UUID()
   private var mutationActive = false
@@ -59,7 +68,8 @@ final class PublicLinksController: ObservableObject {
         guard ticket == epoch, services.current() else { return }
         // No suspension between final account admission and the explicit copy.
         services.copy(link)
-        notice = "Link copied on this device. The clipboard copy expires in five minutes."
+        copyFeedback = PublicLinkCopyFeedback(shareID: Data(shareID.utf8))
+        notice = PublicLinkCopyFeedback.message
       } catch {
         guard ticket == epoch, services.current(), !Task.isCancelled else { return }
         notice = "The link could not be verified. Refresh sharing and try again."
@@ -69,11 +79,13 @@ final class PublicLinksController: ObservableObject {
   }
 
   func observedRefresh(_ inspection: ItemSharingInspection) {
+    clearCopyFeedback()
     guard !busy else { return }
     reconcile(inspection)
   }
 
   func cancel() {
+    clearCopyFeedback()
     guard busy else { return }
     task?.cancel()
     if mutationActive {
@@ -87,8 +99,15 @@ final class PublicLinksController: ObservableObject {
     epoch = UUID()
     task?.cancel()
     expected = nil
+    copyFeedback = nil
     notice = nil
     needsRefresh = true
+  }
+
+  func clearCopyFeedback() {
+    guard copyFeedback != nil else { return }
+    copyFeedback = nil
+    notice = nil
   }
 
   static func canManage(_ row: ItemShareRow, item: CloudItem) -> Bool {
@@ -100,6 +119,7 @@ final class PublicLinksController: ObservableObject {
 
   private func begin(_ services: PublicLinkServices, mutation: Bool) -> Bool {
     guard !busy, !needsRefresh, services.current(), !Task.isCancelled else { return false }
+    clearCopyFeedback()
     busy = true
     mutationActive = mutation
     notice = nil
