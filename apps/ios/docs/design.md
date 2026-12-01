@@ -115,7 +115,7 @@ Run 46196813794 supplies actual iPhone and iPad captures, including iOS 26.5’s
 
 ## Upload confirmation and native checks — 29 November 2026
 
-Files now offers Add → Upload file. Confirmation shows account, server, Space and folder before opening the native single-file copy picker. A file name can be edited before admission; existing destinations are refused rather than silently overwritten. Preparation reports copied bytes. The local foreground-progress candidate reports body bytes sent and a percentage in Transfers, using the actual native upload callback. At 100% sent, the row says Waiting for server confirmation; only the validated response marks the upload complete. Empty bodies keep an indeterminate indicator rather than a fabricated percentage. Cancellation remains available. Keep-open guidance is explicit because background transfer is not implemented. Failed cleanup retains an exact private-copy receipt and exposes a retry action, including after account removal. Provider originals are not removed. Native compilation, callback delivery, progress appearance and accessibility for this candidate remain unverified; physical provider and live-server acceptance remain pending.
+Files now offers Add → Upload file. Confirmation shows account, server, Space and folder before opening the native single-file copy picker. A file name can be edited before admission; existing destinations are refused rather than silently overwritten. Preparation reports copied bytes. The integrated foreground-progress path reports body bytes sent and a percentage in Transfers from the native upload delegate. At 100% sent, the row says Waiting for server confirmation; only the validated response marks the upload complete. Empty bodies keep an indeterminate indicator rather than a fabricated percentage. Cancellation remains available. Keep-open guidance is explicit because background transfer is not implemented. Failed cleanup retains an exact private-copy receipt and exposes a retry action, including after account removal. Provider originals are not removed. Run `46645428400` compiled this path and passed three core progress/dispatch cases plus two hosted queue/lifetime cases per lane. Real-network callback delivery, live progress appearance and accessibility remain unverified; physical provider and live-server acceptance remain pending.
 
 At `c3eb012`, rename edit/cancel and search keyboard dismissal passed on iOS 18.5 phone/tablet and iOS 26.5 phone. Large-text Files navigation/auditing passed on iOS 26.5. iOS 18.5 Dynamic Type audits and Settings contrast remain failed; simple reference screens narrow the investigation but do not waive product requirements. Native captures and reports are retained in run `46199532507`.
 
@@ -131,7 +131,7 @@ The next system-picker check waits up to 30 seconds for the same native Cancel c
 
 ## Account-wide search
 
-The Files toolbar separates **Search account** from the existing **Search this folder** field. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native result captures, large-text/VoiceOver checks and live search acceptance remain pending.
+The Files toolbar separates **Search account** from the existing **Search this folder** field. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native matching/empty result captures and maximum-text checks now ran in all four configurations at `a32ed02` / iOS head `13261e7`; strict accessibility acceptance remains open. Maximum Search fails visibility before audit on the iOS 18.5 phone and reaches failed audits on tablet, iOS 26.5 phone and SE. VoiceOver and live search acceptance remain pending.
 
 ## Accessibility follow-up at e7287fb
 
@@ -197,8 +197,9 @@ corrects the test's visibility assumption; native verification remains pending.
 Tapping an ordinary file in either list or grid now starts the existing temporary
 Preview flow. Folder taps still navigate. Details remains an explicit context
 action, and Save offline remains a separate choice. The same account and
-resource checks govern both tap and context-menu Preview. Native verification
-of the tap route remains pending.
+resource checks govern both tap and context-menu Preview. The SE sample tap
+journey passes at `a32ed02`; other configurations retain sample Preview audit
+failures. Physical rendering, protection and cleanup acceptance remain pending.
 
 
 ## File names at maximum text size
@@ -215,14 +216,17 @@ and checks that every title and caption becomes fully visible. It also checks
 text heights and captures each row for visual review. No app font override is
 used. This verifies readability separately from the existing strict audits;
 it does not waive the unresolved nil-element iOS 18 findings or establish
-VoiceOver acceptance. New default-size and maximum-size captures are pending.
+VoiceOver acceptance. Run `46645428400` at tested PR merge `a32ed02` / iOS head
+`13261e7` now supplies default-size and maximum-size captures in all four
+configurations; the all-five-files maximum-text visibility journey passes in
+each. These results do not clear the separate strict UI audits.
 
 At `98009d5`, the iOS 18.5 phone maximum-text journey alternated scroll
 directions around Notes despite enough viewport height for the row. The test
 now uses a slow drag and a short endpoint hold, with measured navigation
 attachments. The same twelve-drag bound and full row/title/caption visibility
-checks remain. Native verification of this gesture correction is pending; it
-does not clear the strict accessibility failures.
+checks remain. The current maximum-text Files journey passes all four
+configurations; it does not clear the separate strict accessibility failures.
 
 SE run `46630296597` at `48ccdfd` has a different limit: Notes is 347 points
 high, while the usable list viewport is 285.5 points high. The fixed folder
@@ -231,8 +235,13 @@ In list mode, the existing folder-search label and field now scroll as the
 first list row. Grid mode keeps its existing search position. The list remains
 mounted for empty filter results, so editing does not replace the query field.
 The maximum-text journey retains full row/title/caption checks and restores the
-unchanged folder query before its final comparison. Native visual, focus and
-strict-audit validation of this change is pending.
+unchanged folder query before its final comparison. Run `46645428400` passes
+that maximum-text journey on the SE and the other three configurations. The
+SE sample Preview journey also now passes. However, the iOS 26.5 large-text
+Files journey newly fails two anonymous SwiftUI-node contrast findings after
+the header scrolls away and the title collapses. Its unobscured body colors
+match the passing `48ccdfd` capture; exact failing-element attribution and the
+header/navigation cause remain unresolved. No accessibility finding is waived.
 
 
 ## Internal people and group sharing
@@ -250,9 +259,11 @@ flows block competing work and require a fresh checked list after uncertain
 results. Other shares and Space membership can still grant access.
 
 The form uses native scrolling, scalable text and bottom Create/Cancel controls.
-Compilation, real captures, accessibility audits and live recipient/grant
-acceptance for this new integration remain pending. The existing public-link
-test fixture must refuse internal recipient search before credentials; it is
+Run `46645428400` compiled this integration and passed its 19 hosted
+account/controller cases per lane. Native synthetic refusal captures are
+available, but strict form audits and live recipient/grant acceptance remain
+incomplete. The existing public-link test fixture refuses internal recipient
+search before credentials; it is
 not a positive internal-sharing server fixture.
 
 ## Search columns and sheet controls — 1 December 2026
@@ -285,11 +296,16 @@ existing account/query header and results in one native List. The header keeps
 its 16-point padding, with no added row inset or separator. A bounded
 maximum-text journey must expose the full title, Space and action above Close,
 then return to the unchanged query before the existing strict audit. Close
-remains persistent. Native validation of this scrolling change is pending;
-the query audit cause remains unresolved.
+remains persistent. Current run `46645428400` includes the scrolling List.
+The iOS 18.5 phone still fails the full-result visibility check: Show in folder
+is partly under Close after the bounded gestures, before the audit can run.
+The tablet, iOS 26.5 phone and SE reach and fail the strict maximum Search
+audit. The query audit cause remains unresolved. Separate centering/input
+experiments are not validation of this primary source.
 
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
-The new style needs native light/dark captures and unchanged strict audits.
-It is not an accessibility acceptance claim.
+Current light/dark captures include this style, and strict audits remain
+unchanged. Other named contrast and anonymous audit findings still fail;
+these captures are not an accessibility acceptance claim.

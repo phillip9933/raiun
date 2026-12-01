@@ -32,7 +32,7 @@ Current implementation and feature scope are summarized in [feature parity](PARI
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.
 
-The local upload-progress candidate uses `URLSessionTaskDelegate.didSendBodyData`
+The integrated foreground upload-progress path uses `URLSessionTaskDelegate.didSendBodyData`
 for sent-body counts. The known immutable source length bounds each count.
 Negative, decreasing, over-total and post-terminal callbacks are discarded.
 Ordinary progress is limited to four updates per second, with a final actual
@@ -45,9 +45,12 @@ can be dropped, and progress cannot delay response validation or completion.
 Counters remain in memory and are removed at completion or
 account removal; they do not change the transfer-history schema or persist
 credentials. Sent bytes do not acknowledge a server write. The existing source,
-response, cancellation and cleanup checks remain the completion boundary. Core
-and hosted regression sources are added; compilation and native execution of
-this candidate remain pending.
+response, cancellation and cleanup checks remain the completion boundary.
+At tested PR merge `a32ed02` / iOS head `13261e7`, all four native configurations
+compiled this path and passed its three core progress/dispatch cases plus two
+hosted queue/lifetime cases. Real-network delegate callback delivery and live
+upload success remain unverified; these results do not establish physical
+staging protection.
 
 Ordinary copy/move has a destination browser and confirmation. It uses `If-Match`, `Overwrite: F`, and bounded inspection of folder descendants; encrypted, unknown or failed descendant inspection stops the operation. Preflight does not make the whole subtree operation atomic, and an interrupted operation has no rollback guarantee.
 
@@ -55,13 +58,28 @@ QuickLook can preview saved Offline files and bounded temporary online copies. T
 
 Account-wide search parses server results as non-actionable locators, then hydrates ordinary items and breadcrumbs from a fresh root traversal before exposing actions. Search input/history are not persisted. Favorites inventory uses a complete validated server listing and protected per-account cache; add/remove actions are explicit and refreshed after mutation. The server action is not atomic with the client's local view, so a failed refresh preserves stale state and blocks further actions. Public-link inspection/create/copy/revoke is connected in source with fresh item checks and route-specific transports. A copied URL is transient and written to the local-only clipboard only after a final account check. Internal recipient search, explicit view/download grants and checked direct-share revocation are connected in source. The controller keeps query/selection epochs in memory, holds busy state until cancelled work settles and requires complete refreshed records after acknowledgements or uncertain outcomes. Public-link and internal-share operations share admission checks. Its 19 hosted account/controller cases passed per completed configuration at 98009d5; live acceptance remains pending. Permission changes, additional grant roles and guest invitation management remain gaps in iOS. The Android baseline supports sender-only guest invitations; recipients use the server web client.
 
+## Read-only deleted-file and version metadata
+
+The local source now includes separate read-only inventory clients, strict bounded
+multistatus parsers, account admission and transient controllers for deleted files
+and file versions. These layers do not persist metadata or expose mutation URLs.
+Each request rechecks the captured account, Space and resource around awaits;
+controller invalidation clears metadata and rejects late completion by epoch.
+Version metadata additionally requires a current ordinary file with a strong ETag.
+The history request is not an atomic snapshot tied to that ETag.
+
+These files are imported byte for byte from separately validated components.
+Their combined native build/tests remain pending. No primary menu or screen is
+connected yet. Restore, permanent deletion and historical-content retrieval are
+not implemented. The existing transfer, credential and removal paths are unchanged.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.
 
 ## Acceptance stages
 
-1. Validate the exact current candidate after the simulator selection, UI contrast/layout and test-navigation corrections. Resolve the recorded UI and accessibility failures. Inspect the unsigned device archive before preparing a signed phone candidate. Physical provider access remains a separate gate.
+1. Validate the exact current candidate after the simulator selection, UI contrast/layout and test-navigation corrections. Resolve the recorded UI and accessibility failures. The current SE unsigned archive passed inspection; signed phone preparation and physical provider acceptance remain separate gates.
 2. Test WebFinger/AppAuth callback, issuer separation, refresh, cancellation and Keychain recovery against a controlled identity provider and OpenCloud server. Exercise browse, search, favorites, preview/recents, public links, upload, download, copy/move and account removal with dedicated synthetic data.
 3. Complete physical iPhone/iPad checks for protected-data locking, picker access, transfer cancellation/relaunch, QuickLook dismissal/cleanup, accessibility and real server behavior. Record device, OS, build identity and result. No physical or live acceptance is implied by simulator/hosted tests.
 4. Evaluate background transfers, Files integration, backup and vaults as separate product stages with explicit lifecycle and threat boundaries. Current transfers are foreground-only; do not promise a persistent iOS worker or automatic resume.
