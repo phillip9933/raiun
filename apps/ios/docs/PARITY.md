@@ -56,3 +56,7 @@ are prepared but unexecuted. Account/controller preparation is separate; no
 version-history screen, integrated acceptance, atomic history snapshot or current
 live-server compatibility is claimed. Existing matrix results above remain
 historical evidence for their exact source.
+
+The separate account/controller candidate now includes 16 prepared hosted cases
+for admission, cancellation, refresh and stale-result handling. Its native
+validation remains pending. No primary-branch integration is claimed.

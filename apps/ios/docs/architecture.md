@@ -80,6 +80,15 @@ core tests. UI, restore, version content, live backend/retention compatibility a
 physical acceptance remain outside this core scope. No dependency or persistent
 store is added.
 
+The isolated app layer captures the selected account, Space, folder and complete
+ordinary source item. It refuses sample credentials and loading or changed
+contexts before and after each await. Network work uses the existing account
+cancellation registry. The transient controller clears metadata synchronously
+on invalidation and rejects late results from an older request. It stores no
+history on disk. Sixteen focused hosted cases and their isolated validation
+workflow are prepared; native execution remains pending. This layer adds no
+screen, browser action, restoration or content request.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.
