@@ -46,13 +46,33 @@ retry after cancellation, failure or invalidation.
 
 Restore, historical download, preview, sharing and deletion are unavailable.
 The source freshness check does not make the metadata an atomic ETag snapshot.
-Nine new native journeys separate functional/lifetime checks from populated
-and empty strict audits. They use real client/parsers over opt-in synthetic
-responses. Native compile, appearance, accessibility and live acceptance of
-this screen remain pending; no test pass is inferred from source preparation.
-The first prepared screen validation selects light/default on a phone only.
-Its fixed source name is the short `Project plan.pdf`; it does not establish
-long literal filename, dark, AX5, iPad or physical/live acceptance.
+Nine native journeys separate functional/lifetime checks from populated and
+empty strict audits. They use real client/parsers over opt-in synthetic responses.
+Run `46696226944` at isolated source `98dc2ea` passed Debug compilation and all
+16 hosted cases. UI results were five passes, two failures, one incomplete and
+one unstarted case. The populated audit named the large Version history title
+for clipped text and reported two nil-element Dynamic Type findings. The empty
+audit case failed at context-menu entry before opening the sheet. These failures
+remain recorded; visible title fit in the default capture does not dismiss them.
+
+The 14-capture review in `outputs/ios-visual-parity-20261201/VISUAL-REVIEW.md`
+compares native Files/Settings and isolated Versions with Android goldens. In the
+populated iPhone capture, the first record starts at y524 in an 874-point scene.
+The secondary Version history sheet now uses a native inline navigation title,
+as existing create forms do. Full file/account/server/Space scope, native fonts,
+scrolling and persistent Close remain. This is one density change, not a proven
+accessibility fix. New native appearance and audit results are pending.
+
+The explicit `screen-followup` mode selects the two unchanged strict audits,
+scene-inactivity and unavailable-history journeys. The other five UI passes and
+16 hosted passes remain prior-source evidence. Full nine-UI-plus-hosted and
+hosted-only modes remain available. The follow-up keeps all assertions, required
+per-case PNG/AX evidence, 120-second case limits and existing phase/global limits.
+The earlier screen phase exhausted its measured 478.69-second allocation. A
+smaller selection does not guarantee success within the remaining budget.
+Coverage is light/default phone only with short `Project plan.pdf` fixture text.
+Long literal filenames, dark, AX5, iPad, Release and physical/live acceptance
+remain unverified.
 
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.

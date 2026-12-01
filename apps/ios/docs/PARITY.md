@@ -53,20 +53,33 @@ dates and sizes after fresh Graph/ordinary source validation and strong-ETag
 freshness checks. It has bounded strict metadata parsing and no content, restore,
 COPY, delete or other mutation operation. Core run `46688071310` at `bf88cbba`
 passed 320 cases, including its 16 new protocol/parser cases; the tested core
-trees match `c4f36c4`. The new isolated read-only screen source uses the existing
-captured account/controller, with native list/grid entry and nine prepared UI
-cases. Screen and account/controller native acceptance remain pending. No
-integrated acceptance, atomic history snapshot or current live-server
-compatibility is claimed. Existing matrix results above remain
-historical evidence for their exact source.
+trees match `c4f36c4`. The isolated read-only screen uses the captured
+account/controller, with native list/grid entry and nine UI cases. No integrated
+acceptance, atomic history snapshot or current live-server compatibility is
+claimed. Existing matrix results above remain historical evidence for their
+exact source.
 
-The separate account/controller candidate now includes 16 prepared hosted cases
-for admission, cancellation, refresh and stale-result handling. Its native
-validation remains pending. The first attempt of run `46689630903` stopped at
-runtime inventory. Its one setup retry reached compilation but rejected a
-mutable local captured by a test closure; no hosted cases ran. The test now
-uses MainActor-isolated reference state, preserving the same transition and
-assertions. Compilation and test execution of that correction remain pending. The first prepared screen validation is
-light/default phone only with short `Project plan.pdf` fixture text. Long
-literal filenames, dark/AX5/iPad, Release exclusion and physical/live behavior
-remain unverified. No primary-branch integration is claimed.
+Run `46689630903` first stopped at runtime inventory. Its one setup retry reached
+compilation but rejected a mutable local captured by a test closure; no hosted
+cases ran. The correction uses MainActor-isolated reference state and preserves
+the original transition and assertions. Later run `46696226944` at `98dc2ea`
+passed Debug compilation and all 16 hosted admission/controller cases. Native UI
+results were five passes, two failures, one incomplete and one unstarted case,
+with no individual allowance exceedance or runner recovery. The populated strict
+audit reported a named Version history title clip and two nil-element Dynamic
+Type findings. The empty strict case failed before sheet entry/audit. Scene
+inactivity was incomplete; unavailable history did not start. Screen export failed
+after the 478.69-second allocated screen budget expired. Recovered original
+populated/empty captures establish those states, not complete UI acceptance.
+
+A 14-capture iOS/Android visual review supports a native inline title for this
+secondary sheet. This isolated candidate changes only that production modifier;
+it does not establish an audit fix. The explicit `screen-followup` validation
+selects exactly the two existing strict audits, scene inactivity and unavailable
+history. All case bodies and limits remain unchanged. The omitted five functional
+UI passes and 16 unchanged hosted passes remain evidence for `98dc2ea`; full
+screen-plus-hosted and hosted-only modes remain available. New native results and
+full integrated validation are pending. Scope remains light/default phone with
+short `Project plan.pdf` fixture text. Long literal filenames, dark/AX5/iPad,
+Release exclusion and physical/live behavior remain unverified. No primary-branch
+integration is claimed.

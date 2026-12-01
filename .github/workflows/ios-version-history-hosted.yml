@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Required hosted suites only, or hosted suites plus native screens
+        description: Four screen follow-ups, all screens plus hosted suites, or hosted suites only
         type: choice
-        options: [screen, hosted]
-        default: screen
+        options: [screen-followup, screen, hosted]
+        default: screen-followup
         required: true
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_FILE_VERSIONS_HOSTED_ARTIFACTS: ${{ github.workspace }}/ios-file-versions-hosted
-      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'screen' }}
+      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'screen-followup' }}
       TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME: light
     steps:
       - name: Check out source without stored credentials

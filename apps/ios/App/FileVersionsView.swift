@@ -92,6 +92,7 @@ struct FileVersionsView: View {
         .padding().background(.bar)
       }
       .navigationTitle("Version history")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }

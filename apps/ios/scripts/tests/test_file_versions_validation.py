@@ -45,6 +45,25 @@ class FileVersionsValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validation.selected_cases(self.root, "all")
 
+    def test_followup_requires_exact_four_existing_UI_cases_without_hosted_sources(self):
+        methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility",
+                   "testSceneInactivityClearsAndDismissesHistory", "testUnavailableHistoryIsNotEmptySuccess"]
+        for suite in validation.SUITES:
+            (self.root / "AppTests" / (suite + ".swift")).unlink()
+        self.source("UITests", validation.SCREEN_SUITE, methods + ["testEarlierFunctional"])
+        selected = validation.selected_cases(self.root, "screen-followup")
+        self.assertEqual(list(selected), ["screen-tests"])
+        cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods]
+        self.assertEqual(selected["screen-tests"]["expected"], cases)
+        self.assertEqual(selected["screen-tests"]["selectors"], [
+            "RaiunUITests/FileVersionsJourneyTests/" + method for method in methods])
+        complete = "".join(self.event(case) for case in cases)
+        self.assertTrue(validation.summarize_records(complete, cases)["accepted"])
+        self.assertFalse(validation.summarize_records("".join(self.event(case) for case in cases[:-1]), cases)["accepted"])
+        self.source("UITests", validation.SCREEN_SUITE, methods[:-1])
+        with self.assertRaises(ValueError):
+            validation.selected_cases(self.root, "screen-followup")
+
     def event(self, name, result="passed"):
         return ("Test Case '-[" + name + "]' started.\n"
                 + "Test Case '-[" + name + "]' " + result + " (0.100 seconds).\n")

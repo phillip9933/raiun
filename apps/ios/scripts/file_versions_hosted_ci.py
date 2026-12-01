@@ -19,6 +19,12 @@ import ci
 WORKFLOW = "../../.github/workflows/ios-version-history-hosted.yml"
 SUITES = ("AccountFileVersionsTests", "FileVersionsControllerTests")
 SCREEN_SUITE = "FileVersionsJourneyTests"
+FOLLOWUP_METHODS = (
+    "testEmptyStrictAccessibility",
+    "testPopulatedStrictAccessibility",
+    "testSceneInactivityClearsAndDismissesHistory",
+    "testUnavailableHistoryIsNotEmptySuccess",
+)
 
 
 def phase_budget(name, remaining, maximum=600):
@@ -30,15 +36,21 @@ def phase_budget(name, remaining, maximum=600):
 
 
 def selected_cases(app_root, mode):
-    if mode not in {"hosted", "screen"}:
-        raise ValueError("Mode must be hosted or screen.")
-    phases = {"hosted-tests": {"selectors": [], "expected": []}}
-    for directory, module, suite in [("AppTests", "RaiunAppTests", name) for name in SUITES] + (
-            [("UITests", "RaiunUITests", SCREEN_SUITE)] if mode == "screen" else []):
+    if mode not in {"hosted", "screen", "screen-followup"}:
+        raise ValueError("Mode must be hosted, screen or screen-followup.")
+    phases = {}
+    suites = [("AppTests", "RaiunAppTests", name) for name in SUITES] if mode != "screen-followup" else []
+    if mode != "hosted":
+        suites.append(("UITests", "RaiunUITests", SCREEN_SUITE))
+    for directory, module, suite in suites:
         text = (app_root / directory / (suite + ".swift")).read_text()
         methods = re.findall(r"^\s+func (test\w+)\(", text, re.M)
         if not methods or len(methods) != len(set(methods)):
             raise ValueError("Missing or duplicate methods: " + suite)
+        if mode == "screen-followup":
+            if not set(FOLLOWUP_METHODS).issubset(methods):
+                raise ValueError("Missing required follow-up methods: " + suite)
+            methods = FOLLOWUP_METHODS
         name = "screen-tests" if directory == "UITests" else "hosted-tests"
         entry = phases.setdefault(name, {"selectors": [], "expected": []})
         entry["selectors"].extend(module + "/" + suite + "/" + method for method in methods)
@@ -92,7 +104,7 @@ def screen_evidence(directory, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("hosted", "screen"), default="hosted")
+    parser.add_argument("--mode", choices=("hosted", "screen", "screen-followup"), default="hosted")
     mode = parser.parse_args().mode
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-version-history-core-20261201"):
@@ -100,8 +112,11 @@ def main():
     artifacts = Path(os.environ["IOS_FILE_VERSIONS_HOSTED_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 23 * 60
-    metadata = {"schema": 2, "mode": mode, "scope": "version-history hosted suites" + (" and native screen journeys" if mode == "screen" else " only"),
-                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]),
+    scope = {"hosted": "version-history hosted suites only",
+             "screen": "version-history hosted suites and native screen journeys",
+             "screen-followup": "four version-history native screen follow-up journeys only"}
+    metadata = {"schema": 2, "mode": mode, "scope": scope[mode],
+                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other five version-history UI cases"] if mode == "screen-followup" else []),
                 "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1380,
                 "work_reserve_seconds": 90, "export_cleanup_reserve_seconds": 60,
@@ -203,14 +218,16 @@ def main():
             metadata["failures"].append("incomplete-or-unexpected-" + name + "-results")
         save()
 
-    results = {"hosted-tests": artifacts / "FileVersionsHosted.xcresult"}
-    if mode == "screen":
+    results = {}
+    if mode != "screen-followup":
+        results["hosted-tests"] = artifacts / "FileVersionsHosted.xcresult"
+    if mode != "hosted":
         results["screen-tests"] = artifacts / "FileVersionsScreen.xcresult"
     attempted = set()
 
     def export_hosted():
-        result = results["hosted-tests"]
-        if result in attempted or not result.exists():
+        result = results.get("hosted-tests")
+        if result is None or result in attempted or not result.exists():
             return
         attempted.add(result)
         phase("export-hosted", ["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
@@ -236,7 +253,7 @@ def main():
             raise ValueError("Require exact clean committed source, Intel and Xcode16.4.")
         selection = selected_cases(ci.APP_ROOT, mode)
         metadata["selection"] = selection
-        metadata["expected_cases"] = selection["hosted-tests"]["expected"]
+        metadata["expected_cases"] = selection.get("hosted-tests", selection.get("screen-tests"))["expected"]
         metadata["selectors"] = [selector for entry in selection.values() for selector in entry["selectors"]]
         save()
         if not formatting():
@@ -298,9 +315,9 @@ def main():
     finally:
         try:
             export_hosted()
-            if not results["hosted-tests"].exists():
+            if "hosted-tests" in results and not results["hosted-tests"].exists():
                 metadata["failures"].append("missing-hosted-result")
-            if mode == "screen":
+            if mode != "hosted":
                 result = results["screen-tests"]
                 export_screen()
                 if not result.exists():
