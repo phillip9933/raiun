@@ -138,7 +138,8 @@ final class AppLockJourneyTests: XCTestCase {
   private func backgroundAndReturn(_ app: XCUIApplication) {
     XCUIDevice.shared.press(.home)
     let before = app.state
-    let background = before == .runningBackground || before == .runningBackgroundSuspended
+    let background =
+      before == .runningBackground || before == .runningBackgroundSuspended
       || app.wait(for: .runningBackground, timeout: 5)
     XCTAssertTrue(background || app.state == .runningBackgroundSuspended)
     app.activate()
@@ -155,11 +156,12 @@ final class AppLockJourneyTests: XCTestCase {
     hierarchy.name = "app-lock-\(stage)-hierarchy-synthetic"
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
-    let provenance = XCTAttachment(string: """
-      Paired IOS-017 app-lock UI fixture; private canonical settings and actual root/scene.
-      Controlled Debug authentication; no native LA prompt, live server or physical acceptance.
-      Stage: \(stage)
-      """)
+    let provenance = XCTAttachment(
+      string: """
+        Paired IOS-017 app-lock UI fixture; private canonical settings and actual root/scene.
+        Controlled Debug authentication; no native LA prompt, live server or physical acceptance.
+        Stage: \(stage)
+        """)
     provenance.name = "app-lock-\(stage)-provenance-synthetic"
     provenance.lifetime = .keepAlways
     add(provenance)
@@ -183,13 +185,14 @@ final class AppLockJourneyTests: XCTestCase {
             element = "native snapshot failed (\(String(reflecting: type(of: error))))"
           }
         }
-        let details = XCTAttachment(string: """
-          App-lock synthetic stage: \(stage)
-          Type: \(issue.auditType)
-          Summary: \(issue.compactDescription)
-          Details: \(issue.detailedDescription)
-          Element: \(element)
-          """)
+        let details = XCTAttachment(
+          string: """
+            App-lock synthetic stage: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Element: \(element)
+            """)
         details.name = "app-lock-\(stage)-accessibility-issue-synthetic"
         details.lifetime = .keepAlways
         self.add(details)

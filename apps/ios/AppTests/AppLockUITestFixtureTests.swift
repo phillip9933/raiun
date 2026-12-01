@@ -10,9 +10,10 @@
     private func make(_ mode: AppLockUITestFixture.Mode) throws
       -> (store: AppStore, fixture: AppLockUITestFixture, scene: AppLockSceneState.ID)
     {
-      let store = try XCTUnwrap(AppLockUITestFixture.makeRequestedStore(arguments: [
-        "--ui-testing", "--ui-app-lock", mode.rawValue, "--ui-theme", "light",
-      ]))
+      let store = try XCTUnwrap(
+        AppLockUITestFixture.makeRequestedStore(arguments: [
+          "--ui-testing", "--ui-app-lock", mode.rawValue, "--ui-theme", "light",
+        ]))
       let fixture = try XCTUnwrap(store.appLockUITestFixture)
       let root = fixture.root
       addTeardownBlock {
@@ -65,9 +66,10 @@
     }
 
     func testRefusedStoreCannotFallThroughToAdoptionCredentialsOrEffects() async throws {
-      let store = try XCTUnwrap(AppLockUITestFixture.makeRequestedStore(arguments: [
-        "--ui-testing", "--ui-app-lock", "not-a-mode",
-      ]))
+      let store = try XCTUnwrap(
+        AppLockUITestFixture.makeRequestedStore(arguments: [
+          "--ui-testing", "--ui-app-lock", "not-a-mode",
+        ]))
       XCTAssertNil(store.appLockUITestFixture)
       await store.restore()
       store.adoptUITest(
