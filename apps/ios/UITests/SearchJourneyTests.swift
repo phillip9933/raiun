@@ -120,13 +120,8 @@ final class SearchJourneyTests: XCTestCase {
     let listIndex = try XCTUnwrap(candidates.first?.offset)
     let list = app.collectionViews.element(boundBy: listIndex)
     XCTAssertTrue(list.waitForExistence(timeout: 5))
-    try revealSearchContent(
-      [title, result.staticTexts["Personal"], result.staticTexts["Show in folder"]],
-      in: list, app: app, stage: "maximum-result-fully-visible")
-    XCTAssertTrue(result.isHittable)
-    capture(app, stage: "settled-maximum-positive-before-audit")
-    // Restore the editable query before the existing audit so scrolling the
-    // result into view cannot conceal its unresolved strict audit finding.
+    // Verify the full account header first; restoring it after centering the
+    // result can move the action below the persistent Close panel on small screens.
     try revealSearchContent(
       [
         list.staticTexts["Alex Morgan"], list.staticTexts["Server: cloud.example.invalid"],
@@ -138,6 +133,15 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertEqual(matchingQuery.value as? String, "Project plan")
     XCTAssertTrue(app.buttons["search.account.close"].isHittable)
     capture(app, stage: "settled-maximum-query-restored-before-audit")
+    // Keep the editable query and complete result together in the audited viewport.
+    try revealSearchContent(
+      [matchingQuery, title, result.staticTexts["Personal"], result.staticTexts["Show in folder"]],
+      in: list, app: app, stage: "maximum-result-fully-visible")
+    XCTAssertTrue(result.isHittable)
+    XCTAssertTrue(matchingQuery.isHittable)
+    XCTAssertEqual(matchingQuery.value as? String, "Project plan")
+    XCTAssertTrue(app.buttons["search.account.close"].isHittable)
+    capture(app, stage: "settled-maximum-positive-before-audit")
     audit(app, stage: "settled-maximum-positive")
     let close = app.buttons["search.account.close"]
     close.tap()
@@ -174,8 +178,14 @@ final class SearchJourneyTests: XCTestCase {
       // The persistent Close panel has the existing 16-point outer padding.
       let bottom = min(listFrame.maxY, close.minY - 16)
       let viewport = CGRect(x: listFrame.minX, y: top, width: listFrame.width, height: bottom - top)
-      guard viewport.width > 0, viewport.height > 0 else { break }
+      guard viewport.minX.isFinite, viewport.minY.isFinite,
+        viewport.width.isFinite, viewport.height.isFinite,
+        viewport.width > 0, viewport.height > 0
+      else { break }
       let frames = elements.compactMap { $0.exists ? $0.frame : nil }
+      guard frames.allSatisfy({
+        $0.minX.isFinite && $0.minY.isFinite && $0.width.isFinite && $0.height.isFinite
+      }) else { break }
       let bounds = frames.reduce(CGRect.null) { $0.union($1) }
       navigation.append("attempt=\(attempt) viewport=\(viewport) frames=\(frames)")
       if frames.count == elements.count,

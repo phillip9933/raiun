@@ -328,6 +328,17 @@ change product layout or weaken the audit. No diagnostic keyboard-wait,
 observer or launch-flag changes are imported. The combined primary candidate
 still requires native validation.
 
+Run `46725739936` at `91b2af03` passes maximum Search on the iOS 18.5 phone,
+but the SE lane fails its strict audit on Show in folder. The SE's centered
+capture contains the full query and result above Close; restoring the complete
+account/server header then moves the action below Close before the audit.
+The maximum-text journey now checks that header first, then jointly reveals
+the query and all result labels in the final audited viewport. Both existing
+bounded navigation calls, all assertions and the strict all-category audit
+remain; invalid geometry fails navigation. Product layout, fonts and input
+are unchanged. Native validation of this test ordering is pending; the prior
+SE contrast failure and separate ordinary Search clipping finding remain open.
+
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong
 text contrast, but only 1.52:1 between the gray control surface and its panel.
