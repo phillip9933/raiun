@@ -18,6 +18,20 @@ public struct FileUploadResponse: Sendable {
 public protocol FileUploadTransport: Sendable {
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
     async throws -> FileUploadResponse
+
+  func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse
+}
+
+extension FileUploadTransport {
+  public func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
+    try await upload(request, from: source, maximumResponseBytes: maximumResponseBytes)
+  }
 }
 
 public enum FileUploadError: Error, Equatable, Sendable, LocalizedError {
@@ -52,7 +66,10 @@ public struct FileUploader: Sendable {
     self.preflight = preflight
   }
 
-  public func upload(request: URLRequest, source: URL) async throws -> FileUploadResponse {
+  public func upload(
+    request: URLRequest, source: URL,
+    progress: @escaping @Sendable (FileUploadProgress) async -> Void = { _ in }
+  ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
     do {
@@ -78,7 +95,8 @@ public struct FileUploader: Sendable {
       try original.verify()
       try Task.checkCancellation()
       let response = try await transport.upload(
-        request, from: original.url, maximumResponseBytes: Self.maximumResponseBytes)
+        request, from: original.url, maximumResponseBytes: Self.maximumResponseBytes,
+        progress: progress)
       try Task.checkCancellation()
       try original.verify()
       try validated.validate(response, maximumResponseBytes: Self.maximumResponseBytes)
@@ -220,10 +238,29 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
   public func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
     async throws -> FileUploadResponse
   {
+    try await upload(
+      request, from: source, maximumResponseBytes: maximumResponseBytes, progress: { _ in })
+  }
+
+  public func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse
+  {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
     guard maximumResponseBytes > 0 else { throw FileUploadError.invalidRequest }
-    let delegate = UploadDelegate(maximumResponseBytes: maximumResponseBytes)
+    let (updates, pending) = AsyncStream<FileUploadProgress>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    let delivery = Task {
+      for await update in updates {
+        guard !Task.isCancelled else { break }
+        await progress(update)
+      }
+    }
+    let delegate = UploadDelegate(
+      maximumResponseBytes: maximumResponseBytes, total: validated.length,
+      progress: { _ = pending.yield($0) })
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
@@ -240,7 +277,11 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
       }
     #endif
     let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-    defer { session.invalidateAndCancel() }
+    defer {
+      pending.finish()
+      delivery.cancel()
+      session.invalidateAndCancel()
+    }
     let response = try await withTaskCancellationHandler {
       try Task.checkCancellation()
       return try await withCheckedThrowingContinuation { continuation in
@@ -249,7 +290,11 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
       }
     } onCancel: {
       delegate.cancel()
+      pending.finish()
+      delivery.cancel()
     }
+    // Progress is best effort. Defer cancels delivery without awaiting an observer,
+    // so response validation and completion never depend on presentation work.
     try Task.checkCancellation()
     try original.verify()
     try validated.validate(response, maximumResponseBytes: maximumResponseBytes)
@@ -278,12 +323,21 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
     var response: HTTPURLResponse?
     var failure: (any Error)?
     var counter: UploadResponseCounter
+    var progress: UploadProgressCounter
   }
 
   private let state: Mutex<State>
+  private let progress: @Sendable (FileUploadProgress) -> Void
 
-  init(maximumResponseBytes: Int) {
-    state = Mutex(State(counter: UploadResponseCounter(maximum: maximumResponseBytes)))
+  init(
+    maximumResponseBytes: Int, total: Int64,
+    progress: @escaping @Sendable (FileUploadProgress) -> Void
+  ) {
+    self.progress = progress
+    state = Mutex(
+      State(
+        counter: UploadResponseCounter(maximum: maximumResponseBytes),
+        progress: UploadProgressCounter(total: total)))
   }
 
   func start(
@@ -304,6 +358,21 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
       return state.task
     }
     task?.cancel()
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+    totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+  ) {
+    let update = state.withLock { state -> FileUploadProgress? in
+      guard state.failure == nil, state.continuation != nil, state.task === task,
+        bytesSent >= 0,
+        totalBytesExpectedToSend == NSURLSessionTransferSizeUnknown
+          || totalBytesExpectedToSend == state.progress.total
+      else { return nil }
+      return state.progress.consume(totalBytesSent, at: ContinuousClock.now)
+    }
+    if let update { progress(update) }
   }
 
   func urlSession(

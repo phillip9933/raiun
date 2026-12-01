@@ -12,12 +12,14 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   let responseBytes: Int
   let changeDuringPreflight: URL?
   let finish: Finish
+  let progressValues: [FileUploadProgress]
   private var requests: [URLRequest] = []
   private var sourceURLs: [URL] = []
 
   init(
     headStatus: Int = 404, status: Int = 201, responseURL: URL? = nil,
-    responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success
+    responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success,
+    progressValues: [FileUploadProgress] = []
   ) {
     self.headStatus = headStatus
     self.status = status
@@ -25,6 +27,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
     self.responseBytes = responseBytes
     self.changeDuringPreflight = changeDuringPreflight
     self.finish = finish
+    self.progressValues = progressValues
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
@@ -52,11 +55,40 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   }
 
   func captured() -> ([URLRequest], [URL]) { (requests, sourceURLs) }
+
+  func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
+    for value in progressValues { await progress(value) }
+    return try await upload(request, from: source, maximumResponseBytes: maximumResponseBytes)
+  }
+}
+
+private actor CapturedUploadProgress {
+  private var values: [FileUploadProgress] = []
+  func append(_ value: FileUploadProgress) { values.append(value) }
+  func snapshot() -> [FileUploadProgress] { values }
 }
 
 final class FileUploadTests: XCTestCase {
   private let server = URL(string: "https://cloud.example.test")!
   private let root = URL(string: "https://cloud.example.test/dav/spaces/space")!
+
+  func testProgressRequirementDispatchesThroughExistentialWithoutInventingCompletionBytes()
+    async throws
+  {
+    let source = try preparedSource()
+    let expected = FileUploadProgress(sent: 2, total: 6)
+    let fixture = UploadFixture(progressValues: [expected])
+    let transport: any FileUploadTransport = fixture
+    let captured = CapturedUploadProgress()
+    let response = try await FileUploader(transport: transport, preflight: fixture).upload(
+      request: request(), source: source, progress: { await captured.append($0) })
+    XCTAssertEqual(response.status, 201)
+    let values = await captured.snapshot()
+    XCTAssertEqual(values, [expected], "Server success must not fabricate a full-body callback.")
+  }
 
   func testCreateRequiresAuthenticatedAbsentPreflightThenConditionalFileUpload() async throws {
     let source = try preparedSource()

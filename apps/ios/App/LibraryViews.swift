@@ -98,7 +98,12 @@ struct TransfersView: View {
                 ProgressView().accessibilityLabel("Preparing upload")
               }
             } else if entry.status == .uploading {
-              ProgressView().accessibilityLabel("Upload in progress")
+              if let progress = library.uploadProgress[entry.id], progress.total > 0 {
+                ProgressView(value: Double(progress.sent), total: Double(progress.total))
+                  .accessibilityLabel("Upload bytes sent")
+              } else {
+                ProgressView().accessibilityLabel("Upload in progress")
+              }
             }
             Text(byteSummary(entry))
               .font(.caption).foregroundStyle(.secondary)
@@ -126,6 +131,16 @@ struct TransfersView: View {
   private func byteSummary(_ entry: TransferEntry) -> String {
     let bytes = ByteCountFormatter.string(fromByteCount: entry.received, countStyle: .file)
     guard entry.transferDirection == .upload else { return bytes }
+    if entry.status == .uploading, let progress = library.uploadProgress[entry.id] {
+      let sent = ByteCountFormatter.string(fromByteCount: progress.sent, countStyle: .file)
+      let total = ByteCountFormatter.string(fromByteCount: progress.total, countStyle: .file)
+      if progress.total > 0 {
+        let percent = progress.sent == progress.total
+          ? 100 : min(99, Int(Double(progress.sent) / Double(progress.total) * 100))
+        return "\(sent) of \(total) sent (\(percent)%)"
+      }
+      return "\(sent) sent"
+    }
     return entry.status == .completed ? "\(bytes) uploaded" : "\(bytes) prepared"
   }
 
@@ -133,7 +148,11 @@ struct TransfersView: View {
     if entry.transferDirection == .upload {
       switch entry.status {
       case .preparing: return "Preparing upload"
-      case .uploading: return "Uploading"
+      case .uploading:
+        if let progress = library.uploadProgress[entry.id], progress.total > 0,
+          progress.sent == progress.total
+        { return "Waiting for server confirmation" }
+        return "Uploading"
       case .completed: return "Upload complete"
       case .failed: return "Upload failed — check the destination before trying again"
       case .cancelled: return "Upload cancelled — check the destination before trying again"

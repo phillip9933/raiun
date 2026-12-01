@@ -26,6 +26,7 @@ struct TransferEntry: Codable, Identifiable, Sendable {
 @MainActor
 final class FileLibrary: ObservableObject {
   @Published private(set) var transfers: [TransferEntry] = []
+  @Published private(set) var uploadProgress: [String: FileUploadProgress] = [:]
   @Published private(set) var offline: [OfflineRecord] = []
   @Published var message: String?
   @Published private(set) var pendingLocalRecoveryAccounts = Set<String>()
@@ -272,9 +273,12 @@ final class FileLibrary: ObservableObject {
         throw CancellationError()
       }
       transfers[index].status = .uploading
+      uploadProgress[entry.id] = FileUploadProgress(sent: 0, total: file.length)
       try persistTransfers()
       submitted = true
-      _ = try await uploader.upload(request: request, source: file.url)
+      _ = try await uploader.upload(request: request, source: file.url) { [weak self] progress in
+        await self?.recordUploadProgress(id: entry.id, accountID: entry.accountID, progress: progress)
+      }
       // A known server acknowledgement takes precedence over later local cancellation or cleanup.
       status = .completed
       try requireAdmission(entry.accountID)
@@ -380,6 +384,16 @@ final class FileLibrary: ObservableObject {
     transfers[index].totalBytes = total
   }
 
+  private func recordUploadProgress(id: String, accountID: String, progress: FileUploadProgress) {
+    guard admittedAccounts.contains(accountID), tasks[id]?.task.isCancelled == false,
+      let entry = transfers.first(where: { $0.id == id && $0.accountID == accountID }),
+      entry.status == .uploading, progress.total == entry.totalBytes,
+      progress.sent >= 0, progress.sent <= progress.total,
+      let previous = uploadProgress[id], progress.sent > previous.sent
+    else { return }
+    uploadProgress[id] = progress
+  }
+
   /// Registers a transient account lifetime without creating transfer history or
   /// an Offline entry. Cancellation/removal awaits the same task through cleanup.
   @discardableResult
@@ -407,6 +421,7 @@ final class FileLibrary: ObservableObject {
 
   func cancelAll(accountID: String) async {
     admittedAccounts.remove(accountID)
+    for entry in transfers where entry.accountID == accountID { uploadProgress[entry.id] = nil }
     let work = tasks.values.filter { $0.accountID == accountID }.map(\.task)
     for task in work { task.cancel() }
     for task in work { await task.value }
@@ -414,6 +429,7 @@ final class FileLibrary: ObservableObject {
   }
 
   func forgetRemovedAccount(_ accountID: String) {
+    for entry in transfers where entry.accountID == accountID { uploadProgress[entry.id] = nil }
     transfers.removeAll { $0.accountID == accountID }
     failedUploadCopies[accountID] = nil
     pendingSourceCleanupAccounts.remove(accountID)
@@ -448,6 +464,7 @@ final class FileLibrary: ObservableObject {
   @discardableResult
   private func finish(id: String, status: TransferEntry.Status, reportFailure: Bool = true) -> Bool
   {
+    uploadProgress[id] = nil
     guard let index = transfers.firstIndex(where: { $0.id == id }) else { return true }
     transfers[index].status = status
     do {

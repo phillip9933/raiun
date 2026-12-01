@@ -42,6 +42,23 @@ Public-link creation reached the confirmed status on iOS 26.5, but its UI journe
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.
 
+The local upload-progress candidate uses `URLSessionTaskDelegate.didSendBodyData`
+for sent-body counts. The known immutable source length bounds each count.
+Negative, decreasing, over-total and post-terminal callbacks are discarded.
+Ordinary progress is limited to four updates per second, with a final actual
+full-body callback admitted immediately. A single consumer and a one-element
+latest-value buffer avoid a Task for every callback. The main-actor queue checks
+the transfer ID, account admission, upload state and task cancellation before
+publishing progress. Delivery is best effort: terminal response handling finishes
+the stream and cancels its consumer without awaiting the observer. Queued events
+can be dropped, and progress cannot delay response validation or completion.
+Counters remain in memory and are removed at completion or
+account removal; they do not change the transfer-history schema or persist
+credentials. Sent bytes do not acknowledge a server write. The existing source,
+response, cancellation and cleanup checks remain the completion boundary. Core
+and hosted regression sources are added; compilation and native execution of
+this candidate remain pending.
+
 Ordinary copy/move has a destination browser and confirmation. It uses `If-Match`, `Overwrite: F`, and bounded inspection of folder descendants; encrypted, unknown or failed descendant inspection stops the operation. Preflight does not make the whole subtree operation atomic, and an interrupted operation has no rollback guarantee.
 
 QuickLook can preview saved Offline files and bounded temporary online copies. Temporary preview bytes stay outside Offline and transfer history. The presenter retains an exact session through actual dismissal and cleanup; failed cleanup keeps its owned lease and blocks another preview until retry. Recents is a separate bounded per-account history of accepted preview presentations, not a copy of files or server inventory. Show in folder revalidates the current account, Space, item and ancestor path before navigation.
