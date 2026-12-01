@@ -62,7 +62,12 @@ real-create accessibility case. It retains every assertion and all seven strict
 `.all` checkpoints in the public-link class. Both cases use the existing native
 form and fixed fixture, and both results remain required. This is an attribution
 experiment, not a proven speed improvement or acceptance result. Each case keeps
-its 120-second limit. The isolated helper keeps the existing job, script and
-combined native budgets; either case can still fail or remain incomplete.
-Native validation of this split is pending. It does not replace the completed
+its 120-second limit. The split run `46692467342` passed 12 hosted cases but
+interrupted the functional journey at its command cap; the independent audit
+case then failed during launch before auditing. The next test-only candidate
+reduces redundant capture/navigation work and gives each native command
+200 seconds for startup, the unchanged case allowance and finalization. Its
+two-command envelope is 440 seconds including termination bounds; the existing
+18-minute script and 20-minute job limits remain. A hard command timeout
+refuses the next required case. Native validation of this follow-up is pending. It does not replace the completed
 matrix above or resolve earlier accessibility, input or menu-idle failures.

@@ -20,6 +20,26 @@ UI = "RaiunUITests/PublicLinksJourneyTests/testProtectedCreateAndCopyPreserveUnr
 AUDIT = "RaiunUITests/PublicLinksJourneyTests/testCreatedProtectedLinkAccessibilityPreservesUnrelatedShareFilesAndTransfers"
 
 
+NATIVE_COMMAND_CAP_SECONDS = 200
+
+
+def refuse_after_native_timeout(metadata, name, selector, log):
+    blocker = next((entry["name"] for entry in reversed(metadata["phases"])
+                    if entry["name"].startswith("native-") and entry["status"] == "timed-out"), None)
+    if blocker is None:
+        return False
+    reason = "Not run: prior native command timed out; Simulator lifecycle is unverified."
+    log.write_text(reason + "\n")
+    metadata["phases"].append({"name": name, "seconds": 0.0, "timeout_seconds": None,
+                               "exit_code": None, "status": "not-started-prior-native-timeout", "blocked_by": blocker})
+    metadata[name + "_records"] = {"starts": [], "terminal": [],
+                                    "counts": {"passed": 0, "failed": 0, "skipped": 0, "incomplete": 0, "not_run": 1},
+                                    "expected": selector, "not_run_reason": reason,
+                                    "allowance_exceeded": False, "runner_recoveries": 0}
+    metadata["failures"].append(name + "-not-run-prior-native-timeout")
+    return True
+
+
 def main():
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-copy-feedback-20261201"):
@@ -31,8 +51,11 @@ def main():
                 "not_selected": ["core package", "other hosted/UI suites", "Release/device/archive", "dark/AX5"],
                 "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1080,
-                "native_command_caps_seconds": {"native-create-copy": 160, "native-created-audit": 160},
-                "native_budget_seconds": 360, "termination_grace_per_phase_seconds": 20,
+                "native_command_caps_seconds": {"native-create-copy": NATIVE_COMMAND_CAP_SECONDS,
+                                                "native-created-audit": NATIVE_COMMAND_CAP_SECONDS},
+                "native_budget_seconds": 2 * (NATIVE_COMMAND_CAP_SECONDS + 20),
+                "command_headroom_reason": "Approximately 41s of command overhead preempted the 120s case at command 160s; test allowance unchanged",
+                "termination_grace_per_phase_seconds": 20,
                 "work_reserve_seconds": 90, "export_cleanup_reserve_seconds": 60,
                 "runner": os.environ.get("ImageVersion", "unknown"), "architecture": platform.machine(),
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled; Debug Simulator only"}
@@ -194,9 +217,12 @@ def main():
         for name, selector, result in native_results:
             metadata[name + "_arguments"] = arguments + ["-only-testing:" + selector, "-resultBundlePath", str(result)]
             save()
-            # Two commands plus their existing 20-second termination bounds fit
-            # the former single 360-second native phase; each test stays at 120.
-            phase(name, metadata[name + "_arguments"], maximum_seconds=160)
+            if refuse_after_native_timeout(metadata, name, selector, artifacts / (name + ".log")):
+                save()
+                continue
+            # Command headroom includes measured launch/finalization overhead.
+            # The shared deadline/reserves can still shorten or refuse work.
+            phase(name, metadata[name + "_arguments"], maximum_seconds=NATIVE_COMMAND_CAP_SECONDS)
             records(name, ["RaiunUITests.PublicLinksJourneyTests " + selector.rsplit("/", 1)[1]])
             ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         container = Path(observed("xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data", evidence=True))

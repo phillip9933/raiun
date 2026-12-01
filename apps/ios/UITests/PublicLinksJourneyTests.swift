@@ -169,7 +169,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     defer { app.terminate() }
     let original = fileLabels(app)
     openSharing(app)
-    createLink(app)
+    createLink(app, capturePasswordInput: false)
     capture(app, stage: "created-and-refreshed")
 
     let copy = app.buttons["Copy link"]
@@ -264,9 +264,11 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func createLink(_ app: XCUIApplication) {
+  private func createLink(_ app: XCUIApplication, capturePasswordInput: Bool = true) {
     openCreate(app)
-    fillForm(app, label: "Review copy", password: "Native fixture password!")
+    fillForm(
+      app, label: "Review copy", password: "Native fixture password!",
+      capturePasswordInput: capturePasswordInput)
     capture(app, stage: "protected-create-ready")
     let submit = app.buttons["public-link-create.submit"]
     XCTAssertTrue(submit.isEnabled)
@@ -277,7 +279,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     capture(app, stage: "creation-acknowledged-before-revealing-shares")
     // A native List can discard offscreen accessibility rows after refresh.
     // Navigate to both records before asserting their contents.
-    reveal(app.staticTexts["Review copy"], in: app)
+    revealCreatedShare(app.staticTexts["Review copy"], in: app)
     XCTAssertTrue(app.staticTexts["Review copy"].exists)
     reveal(app.staticTexts["Existing team link"], in: app)
     XCTAssertTrue(app.staticTexts["Existing team link"].exists)
@@ -328,7 +330,9 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func fillForm(_ app: XCUIApplication, label: String, password: String) {
+  private func fillForm(
+    _ app: XCUIApplication, label: String, password: String, capturePasswordInput: Bool = true
+  ) {
     let name = app.textFields["public-link-create.label"]
     reveal(name, in: app)
     name.tap()
@@ -337,9 +341,9 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertTrue(secret.waitForExistence(timeout: 5))
     reveal(secret, in: app)
     // Name's Return moves focus to the real native secure field.
-    capture(app, stage: "password-focused-before-typing")
+    capture(app, stage: "password-focused-before-typing", includeVisuals: capturePasswordInput)
     secret.typeText(password)
-    capture(app, stage: "password-typed-before-return")
+    capture(app, stage: "password-typed-before-return", includeVisuals: capturePasswordInput)
     secret.typeText("\n")
     waitAbsent(app.keyboards.firstMatch)
   }
@@ -362,6 +366,30 @@ final class PublicLinksJourneyTests: XCTestCase {
     let absent = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: element)
     XCTAssertEqual(XCTWaiter.wait(for: [absent], timeout: 5), .completed)
+  }
+
+  @MainActor
+  private func revealCreatedShare(_ element: XCUIElement, in app: XCUIApplication) {
+    // The refreshed created row is below the status/header when recycled out of AX.
+    // Use a present target's frame to reverse direction if it is above the viewport.
+    if element.exists && element.isHittable { return }
+    let top = max(app.frame.minY, app.navigationBars["Sharing"].frame.maxY)
+    let target = element.exists ? element.frame : .null
+    let hasUsableFrame =
+      !target.isNull && !target.isEmpty
+      && [target.minX, target.minY, target.maxX, target.maxY].allSatisfy { $0.isFinite }
+    let startsAbove = hasUsableFrame && target.minY < top
+    for downward in [startsAbove, !startsAbove] {
+      for _ in 0..<(downward ? 6 : 8) {
+        if element.exists && element.isHittable { return }
+        if downward {
+          app.swipeDown()
+        } else {
+          app.swipeUp()
+        }
+      }
+    }
+    XCTAssertTrue(element.exists && element.isHittable, "Expected a visible native control.")
   }
 
   @MainActor
@@ -437,7 +465,7 @@ final class PublicLinksJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, stage: String) {
+  private func capture(_ app: XCUIApplication, stage: String, includeVisuals: Bool = true) {
     let theme = app.launchArguments.contains("dark") ? "dark" : "light"
     XCTAssertEqual(app.launchArguments, ["--ui-testing", "--ui-theme", theme, "--ui-public-links"])
     let provenance = XCTAttachment(
@@ -451,6 +479,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     provenance.name = "public-links-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
+    guard includeVisuals else { return }
     let screenshot = XCTAttachment(screenshot: app.screenshot())
     screenshot.name = "\(theme)-public-links-\(stage)-in-memory-synthetic"
     screenshot.lifetime = .keepAlways

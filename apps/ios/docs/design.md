@@ -313,6 +313,39 @@ test candidate separates functional create/copy from an independent real-created
 `.all` audit at the same pre-copy state. It keeps all assertions and seven
 class-wide strict audit checkpoints. Both results remain required. The split is
 an attribution experiment, not a proven speed or accessibility correction;
-native validation remains pending. The previous global-status wait failure does
+the split run outcome is recorded below. The previous global-status wait failure does
 not establish whether that historical copy completed. No original accessibility
 finding is waived.
+
+
+### Copy split overhead follow-up
+
+SE run `46692467342` at `6d8f6fe` passes all 12 selected hosted cases. The
+functional case reaches inline copy feedback before 120 seconds, but the
+160-second command cap interrupts it at its last logged test event, 119.28s.
+Final Transfers checks are not reached. The separate audit case fails during
+launch while terminating the prior app; it never runs `.all`. Neither native
+case passes. No XCTest allowance error or runner recovery is recorded.
+
+The test-only follow-up selects the created Sharing row's scroll direction from
+its frame relative to the Sharing navigation boundary. A recycled row starts
+with the measured below-header direction. Navigation retains at most eight
+upward and six downward swipes, with the opposite direction as fallback and the
+same hittable assertion. The general navigation helper is unchanged.
+
+Only functional create/copy omits the password-focus and typed-state PNG/AX
+pairs. It retains their provenance and launch-argument assertions. Other cases
+keep both image pairs by default. Create-ready, creation acknowledgement,
+created/refreshed, copy and final-state evidence remain. All seven class-wide
+strict audit checkpoints and every existing assertion remain. The removed pairs
+cost at least 8.79 seconds in this run; no fit or speed acceptance is inferred.
+
+The focused helper allows 200 seconds per native command for the measured
+approximately 41-second command overhead plus a full 120-second case and result
+finalization. The maximum two-command/termination envelope changes from 360 to
+440 seconds. Individual tests stay at 120 seconds, with no retries. The script
+still has 18 minutes, the job 20 minutes, work reserve 90 seconds and evidence/
+cleanup reserve 60 seconds. These can shorten or refuse later work. After a hard
+native command timeout, the second case is recorded not run and remains a
+required failure; it is not launched on the unverified Simulator state.
+Native validation and final formatter checks of this follow-up remain pending.

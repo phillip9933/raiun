@@ -134,7 +134,7 @@ functional protected create/copy, and a separate real-create strict `.all` audit
 All existing assertions and seven class-wide audit checkpoints remain. Each case
 starts a fresh native form flow with the exact fixture password; no created-share
 seed or new fixture mode is added. Both retain the 120-second case limit. The
-split is an attribution experiment; native timing and completion remain pending.
+split is an attribution experiment; its failed first execution is recorded below.
 It does not waive earlier audit failures or prove a speed improvement.
 
 Inline confirmation has an exact byte share identity and fixed message; no URL
@@ -142,6 +142,30 @@ or password is added to feedback or diagnostics. Run `46685393385` shows late
 inline rendering after the original journey exceeded its allowance, not native
 acceptance. The fixed-stage trace still records create/revoke admission only;
 it does not independently verify clipboard contents.
+
+
+The isolated copy split at `6d8f6fe`, run `46692467342`, has 12 hosted passes,
+one incomplete functional case and one audit-case launch failure. The functional
+command reaches its 160-second cap at test event 119.28s after rendering copy
+feedback. The second case fails to terminate the prior app before any audit.
+No 120-second XCTest allowance error or recovery is recorded. These failures
+remain preserved; there is no native acceptance claim.
+
+The test-only follow-up changes navigation only for the first created Sharing
+row lookup, using target/header geometry when the target exists and below-first
+navigation when the row is recycled. Both bounded directions and hittable
+assertion remain. Only functional create/copy sets the explicit password-image
+capture option false. It retains provenance and launch-argument assertions;
+other methods keep their default PNG/AX captures. Create-ready, created/copy and
+final-state evidence, all assertions and all seven `.all` checkpoints remain.
+The focused helper changes only native command headroom from 160 to 200 seconds
+each (440 seconds including both 20-second termination bounds). The per-case
+120 seconds, 18-minute script, 20-minute job and 90/60-second reserves do not
+change. A hard native command timeout blocks the second case with explicit
+not-run/failure metadata; no automatic recovery or test retry is attempted.
+These test-only changes await native execution and do not change IOS-012 app
+admission, fixture data, forms, input behavior or production behavior.
+
 
 ## DEV-LIMIT(IOS-013): Debug online-preview service tests
 
