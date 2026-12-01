@@ -127,6 +127,41 @@
       XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
+    func testAccountTaskTerminalCallbackRunsOnceForSuccessAndPrestartSeal() async throws {
+      for sealBeforeEntry in [false, true] {
+        let root = try temporaryRoot()
+        let library = FileLibrary(storageRoot: root)
+        library.admit(accountA)
+        let operation = SealedLibraryState()
+        let finished = SealedLibraryState()
+        let id = try XCTUnwrap(
+          library.enqueueAccountTask(
+            accountID: accountA,
+            onFinished: {
+              XCTAssertEqual(operation.calls, sealBeforeEntry ? 0 : 1)
+              finished.calls += 1
+            }, operation: { operation.calls += 1 }))
+        XCTAssertEqual(finished.calls, 0)
+        if sealBeforeEntry {
+          library.accessController.lock()
+          let drain = library.sealForAppLock()
+          XCTAssertEqual(finished.calls, 0)
+          await drain.wait()
+          XCTAssertEqual(finished.calls, 1)
+          await drain.wait()
+        } else {
+          await library.waitForAccountTask(id)
+        }
+        XCTAssertEqual(operation.calls, sealBeforeEntry ? 0 : 1)
+        XCTAssertEqual(finished.calls, 1)
+        await library.waitForAccountTask(id)
+        XCTAssertEqual(finished.calls, 1)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        XCTAssertTrue(library.transfers.isEmpty)
+        XCTAssertTrue(library.offline.isEmpty)
+      }
+    }
+
     func testInitialLocalCleanupCannotOverwriteUnreadSavedHistory() throws {
       let root = try temporaryRoot()
       let entry = TransferEntry(

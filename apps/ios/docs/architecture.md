@@ -163,7 +163,12 @@ notification signal. Phase, epoch and admission changes precede each signal upda
 so synchronous observers see the current protected state. The signal has no role in
 access decisions. Release run `46719017556` rejected the earlier explicit
 MainActor publisher as a nonisolated ObservableObject witness. The synthesized
-publisher correction awaits native compilation and the existing observer regressions.
+publisher correction compiled in the later `5e5b1fe` Debug build and its hosted
+observer regressions passed. Its separate Release validation also passed strict
+formatting, unsigned Simulator compilation, bundle inspection and absence of all
+three Debug-only markers (verified artifact `15529057420`). These are
+source-specific results, not physical acceptance or validation of the later
+terminal-cleanup candidate.
 
 FileLibrary retains one private transfer ledger and owned cleanup receipts while
 public metadata is hidden. Verified upload acknowledgement remains completed;
@@ -174,6 +179,19 @@ publication observers cannot revive old account data after a seal. Picker
 destinations also capture the existing browser generation and reject late
 callbacks after re-entry to the same account.
 
+Run `46724398762` at `5e5b1fe` completed all 228 hosted cases: 225 passed,
+2 physical-protection cases skipped explicitly, and the immediate preview
+cancellation case failed because busy remained true. No allowance or recovery
+occurred. Admission correctly refused the queued operation before credentials or
+file work, but that refusal also bypassed the operation's terminal bookkeeping.
+The correction keeps that refusal and runs a synchronous, ticket-bound completion
+inside the registered task's terminal lifetime. Normal preview file/viewer cleanup
+still completes before this callback. Private references clear first; preparing
+clears while busy remains true, then busy clears last. Drains therefore join the
+callback as well as the operation, including pre-entry cancellation/sealing.
+The unchanged failing assertion and two additional callback/lock-before-entry
+regressions await native validation. This is not a passing result for that run.
+
 Grace can retain authentication but never skip drainage, recovery or fresh local
 preparation. Temporary inactivity preserves the controller's current native prompt;
 its result is buffered until active and discarded on true background/lock. New
@@ -181,13 +199,15 @@ permits do not revive old work. Unexpected settings changes/failures remain seal
 Settings mutation is not exposed. A later settings transaction must account for
 replacement-before-error and cannot assume that failed writes preserved old bytes.
 
-Fourteen new controller/store hosted methods and eight library methods are prepared,
-not executed. They cover sealed startup, synchronous observers, cancelled/retiring
-work, current native-result identity, grace, default-off lifecycle, stale picker
-epochs and verified removal receipts. Existing assertions remain. The complete
-hosted regression suite is pending. Swift formatting,
-compilation, tests, Release exclusion and actual native/physical behavior remain
-unverified; this source does not establish completed app lock or device security.
+Fourteen new controller/store hosted methods and eight library methods passed
+in run `46724398762`. They cover sealed startup, synchronous observers,
+cancelled/retiring work, current native-result identity, grace, default-off
+lifecycle, stale picker epochs and verified removal receipts. All eleven adapter
+methods also passed. The complete hosted suite failed as described above; the
+terminal-cleanup correction and its additional regressions await formatting,
+compilation and native tests, including a new Release check for this candidate.
+Actual physical behavior remains unverified; this source does not establish
+completed app lock or device security.
 Prepared native validation separates complete services-hosted regressions and
 Release inspection into independent mandatory jobs. Both retain the 25-minute
 outer limit, 23-minute script budget, 600-second phase ceiling and 120-second case

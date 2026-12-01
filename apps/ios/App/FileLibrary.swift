@@ -551,9 +551,11 @@ final class FileLibrary: ObservableObject {
 
   /// Registers a transient account lifetime without creating transfer history or
   /// an Offline entry. Cancellation/removal awaits the same task through cleanup.
+  /// Accepted tasks finish local bookkeeping even if admission closes before entry.
   @discardableResult
   func enqueueAccountTask(
-    accountID: String, operation: @escaping @MainActor () async -> Void
+    accountID: String, onFinished: (@MainActor () -> Void)? = nil,
+    operation: @escaping @MainActor () async -> Void
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(accountID), !Task.isCancelled
@@ -563,6 +565,7 @@ final class FileLibrary: ObservableObject {
       accountID: accountID, admission: admission,
       task: Task { @MainActor in
         defer {
+          onFinished?()
           self.tasks[id] = nil
           self.refreshLocalRecoveryAccounts()
         }
