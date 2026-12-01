@@ -76,8 +76,9 @@
           UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         previousKey = scene.windows.first { $0.isKeyWindow }
         window = UIWindow(windowScene: scene)
-        container = owner.makeContainer(store: fixture.store, preferredScheme: .light)
-        heldRoot = heldDismissal.map { HeldDismissalRoot(content: container, completed: $0) }
+        let mountedContainer = owner.makeContainer(store: fixture.store, preferredScheme: .light)
+        container = mountedContainer
+        heldRoot = heldDismissal.map { HeldDismissalRoot(content: mountedContainer, completed: $0) }
         window.rootViewController = heldRoot ?? container
         window.makeKeyAndVisible()
         test.addTeardownBlock { [self] in
