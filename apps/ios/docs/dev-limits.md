@@ -4,6 +4,16 @@
 
 See [PARITY.md](PARITY.md) for current native results and pending candidates. Historical entry-specific results below retain their source identifiers. A current Release artifact must pass fixture-exclusion inspection before distribution. UI and accessibility failures remain open; no signing, live-server or physical-device acceptance is claimed.
 
+## DEV-LIMIT(IOS-016): read-only version-history UI fixture
+
+- **Type:** opt-in functional fixture; native views and real metadata parsers.
+- **Location:** `App/FileVersionsUITestFixture.swift`, `App/FileVersionsView.swift`, `UITests/FileVersionsJourneyTests.swift`, `scripts/ci.py`.
+- **Control:** Debug-only `--ui-testing --ui-file-versions <populated|empty|unavailable|loading>`, `store.isUITest` and exact fixed account/Space/folder/source admission. Invalid fixture admission fails before services; it cannot fall back to live transport. Normal sample-service refusal remains unchanged.
+- **Data boundary:** One process-local actor serves only fixed Graph GET and source/version metadata PROPFIND routes, with a fixed synthetic bearer value, no sockets or credential lookup. It refuses unexpected requests and caps the process at 64 requests; each response respects the requested byte bound. No parsed listing is injected and no historical-content or mutation route exists.
+- **Behavior:** Populated includes two byte-distinct Unicode revision IDs, known zero size and unknown size/date; the next metadata request returns empty. Loading suspends cancellable synthetic work for at most one hour and has no background scheduler. The test must cancel or dismiss it within the ordinary 120-second case allowance. The native List exposes all admitted records without another display cap.
+- **Release:** Fixture implementation is absent. Bundle inspection requires `--ui-file-versions` and `RaiunFileVersionsUITestTransport-v1` present in Debug and absent in Release.
+- **Verification:** Nine native source cases added (seven functional/lifetime, two strict `.all` audits); compilation, hosted/UI execution, Swift formatting and Release inspection remain pending. No signing, CI run or publication occurred during preparation. The isolated core's 320 passing cases do not validate this fixture or screen. Retire the fixture with its markers after equivalent real-server/device coverage is established; never replace failing audits with fixture assumptions.
+
 ## DEV-LIMIT(IOS-001): synthetic UI-test fixtures
 
 - **Type:** functional test fixture.

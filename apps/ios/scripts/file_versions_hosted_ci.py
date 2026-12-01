@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Unsigned validation of only the two version-history hosted suites."""
+"""Unsigned hosted or focused screen validation of read-only version history."""
+import argparse
 from collections import Counter
 import difflib
 import json
@@ -17,18 +18,91 @@ import ci
 
 WORKFLOW = "../../.github/workflows/ios-version-history-hosted.yml"
 SUITES = ("AccountFileVersionsTests", "FileVersionsControllerTests")
+SCREEN_SUITE = "FileVersionsJourneyTests"
+
+
+def phase_budget(name, remaining, maximum=600):
+    cleanup = name in {"simulator-shutdown", "simulator-delete"}
+    reserve = 0 if cleanup else 60 if name.startswith("export-") else 90
+    available = remaining - reserve
+    return {"remaining_seconds": round(remaining, 2), "reserve_seconds": reserve,
+            "timeout_seconds": min(maximum, 600, available) if available > 0 and maximum > 0 else None}
+
+
+def selected_cases(app_root, mode):
+    if mode not in {"hosted", "screen"}:
+        raise ValueError("Mode must be hosted or screen.")
+    phases = {"hosted-tests": {"selectors": [], "expected": []}}
+    for directory, module, suite in [("AppTests", "RaiunAppTests", name) for name in SUITES] + (
+            [("UITests", "RaiunUITests", SCREEN_SUITE)] if mode == "screen" else []):
+        text = (app_root / directory / (suite + ".swift")).read_text()
+        methods = re.findall(r"^\s+func (test\w+)\(", text, re.M)
+        if not methods or len(methods) != len(set(methods)):
+            raise ValueError("Missing or duplicate methods: " + suite)
+        name = "screen-tests" if directory == "UITests" else "hosted-tests"
+        entry = phases.setdefault(name, {"selectors": [], "expected": []})
+        entry["selectors"].extend(module + "/" + suite + "/" + method for method in methods)
+        entry["expected"].extend(module + "." + suite + " " + method for method in methods)
+    return phases
+
+
+def summarize_records(text, expected):
+    starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", text)
+    terminal = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", text)
+    counts = {state: sum(result == state for _, result in terminal) for state in ("passed", "failed", "skipped")}
+    begun, ended = Counter(starts), Counter(case for case, _ in terminal)
+    counts["incomplete"] = sum((begun - ended).values())
+    exceeded = "exceeded execution time allowance" in text
+    recoveries = text.count("Restarting after unexpected exit, crash, or test timeout")
+    accepted = (bool(expected) and len(expected) == len(set(expected)) and sorted(starts) == sorted(expected)
+                and sorted(case for case, _ in terminal) == sorted(expected)
+                and counts["passed"] == len(expected) and not counts["skipped"]
+                and not exceeded and not recoveries)
+    return {"starts": starts, "terminal": terminal, "counts": counts,
+            "unexpected_terminals": sum((ended - begun).values()),
+            "allowance_exceeded": exceeded, "runner_recoveries": recoveries, "accepted": accepted}
+
+
+def screen_evidence(directory, expected):
+    groups = json.loads((directory / "manifest.json").read_text())
+    captured = []
+    for case in expected:
+        identifier = case.removeprefix("RaiunUITests.").replace(" ", "/") + "()"
+        png = hierarchy = False
+        for group in groups:
+            if group.get("testIdentifier") != identifier:
+                continue
+            for entry in group.get("attachments", []):
+                name = entry.get("exportedFileName", "")
+                if not name or Path(name).name != name:
+                    continue
+                path = directory / name
+                if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                    continue
+                png |= path.suffix.lower() == ".png"
+                hierarchy |= (path.suffix.lower() == ".txt"
+                              and "hierarchy" in entry.get("suggestedHumanReadableName", "").lower())
+        if not png or not hierarchy:
+            raise ValueError("Missing native PNG or AX hierarchy for " + identifier)
+        captured.append(identifier)
+    if not captured:
+        raise ValueError("No required screen evidence selected.")
+    return captured
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("hosted", "screen"), default="hosted")
+    mode = parser.parse_args().mode
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-version-history-core-20261201"):
         raise SystemExit("Use the isolated version-history branch's disposable macOS runner.")
     artifacts = Path(os.environ["IOS_FILE_VERSIONS_HOSTED_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 23 * 60
-    metadata = {"schema": 1, "scope": "only AccountFileVersionsTests and FileVersionsControllerTests",
-                "not_selected": ["core package tests", "other hosted suites", "UI tests", "Release/device/archive"],
-                "acceptance_limit": "synthetic hosted Simulator evidence only; no UI/live-server/physical acceptance",
+    metadata = {"schema": 2, "mode": mode, "scope": "version-history hosted suites" + (" and native screen journeys" if mode == "screen" else " only"),
+                "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]),
+                "acceptance_limit": "synthetic Simulator evidence only; no live-server/physical acceptance",
                 "individual_test_allowance_seconds": 120, "script_budget_seconds": 1380,
                 "work_reserve_seconds": 90, "export_cleanup_reserve_seconds": 60,
                 "requested_model": "iPhone 16 Pro", "requested_runtime": "18.5",
@@ -36,18 +110,13 @@ def main():
                 "runner": os.environ.get("ImageVersion", "unknown"), "architecture": platform.machine(),
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary build/formatter directories removed; no build caches uploaded",
-                "phases": [], "failures": [], "signing": "disabled; Debug Simulator only"}
+                "phases": [], "failures": [], "screenshots": [], "signing": "disabled; Debug Simulator only"}
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
     def allocation(name, maximum):
-        cleanup = name in {"simulator-shutdown", "simulator-delete"}
-        reserve = 0 if cleanup else 60 if name.startswith("export-") else 90
-        remaining = deadline - time.monotonic()
-        available = remaining - reserve
-        return {"remaining_seconds": round(remaining, 2), "reserve_seconds": reserve,
-                "timeout_seconds": min(maximum, available) if available > 0 else None}
+        return phase_budget(name, deadline - time.monotonic(), maximum)
 
     def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600):
         started = time.monotonic()
@@ -64,7 +133,7 @@ def main():
                     try:
                         code = process.wait(timeout=allowance)
                     except subprocess.TimeoutExpired:
-                        log.write("Hosted validation phase reached its bounded allowance.\n")
+                        log.write("Version-history validation phase reached its bounded allowance.\n")
                         log.flush()
                         os.killpg(process.pid, signal.SIGTERM)
                         try:
@@ -125,34 +194,33 @@ def main():
             metadata["failures"].append("format-correction-required")
         return linted and formatted and not patch
 
-    def expected_methods():
-        selected = []
-        for suite in SUITES:
-            text = (ci.APP_ROOT / "AppTests" / (suite + ".swift")).read_text()
-            methods = re.findall(r"^\s+func (test\w+)\(", text, re.M)
-            if not methods or len(methods) != len(set(methods)):
-                raise ValueError("Missing or duplicate hosted methods: " + suite)
-            selected.extend("RaiunAppTests." + suite + " " + method for method in methods)
-        return selected
-
-    def records(expected):
-        text = (artifacts / "hosted-tests.log").read_text()
-        starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", text)
-        terminal = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", text)
-        counts = {state: sum(result == state for _, result in terminal) for state in ("passed", "failed", "skipped")}
-        begun, ended = Counter(starts), Counter(case for case, _ in terminal)
-        counts["incomplete"] = sum((begun - ended).values())
-        exceeded = "exceeded execution time allowance" in text
-        recoveries = text.count("Restarting after unexpected exit, crash, or test timeout")
-        metadata["test_records"] = {"starts": starts, "terminal": terminal, "counts": counts,
-                                    "unexpected_terminals": sum((ended - begun).values()),
-                                    "allowance_exceeded": exceeded, "runner_recoveries": recoveries}
-        if (sorted(starts) != sorted(expected) or sorted(case for case, _ in terminal) != sorted(expected)
-                or counts["passed"] != len(expected) or counts["skipped"] or exceeded or recoveries):
-            metadata["failures"].append("incomplete-or-unexpected-hosted-results")
+    def records(name, expected):
+        summary = summarize_records((artifacts / (name + ".log")).read_text(), expected)
+        metadata[name + "_records"] = summary
+        if name == "hosted-tests":
+            metadata["test_records"] = summary
+        if not summary["accepted"]:
+            metadata["failures"].append("incomplete-or-unexpected-" + name + "-results")
         save()
 
-    result = artifacts / "FileVersionsHosted.xcresult"
+    results = {"hosted-tests": artifacts / "FileVersionsHosted.xcresult"}
+    if mode == "screen":
+        results["screen-tests"] = artifacts / "FileVersionsScreen.xcresult"
+    attempted = set()
+
+    def export_hosted():
+        result = results["hosted-tests"]
+        if result in attempted or not result.exists():
+            return
+        attempted.add(result)
+        phase("export-hosted", ["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
+              "--output-path", str(artifacts / "attachments")], maximum_seconds=90)
+
+    def export_screen():
+        ci.export_result_attachments(
+            results["screen-tests"], artifacts, metadata, attempted,
+            lambda name, arguments: phase(name, arguments, maximum_seconds=90), save)
+
     device = None
     build = tempfile.TemporaryDirectory(prefix="raiun-versions-hosted-build-")
     packages = Path(build.name) / "SourcePackages"
@@ -166,8 +234,10 @@ def main():
         if (metadata["source_changes"] or metadata["source_commit"] != os.environ["GITHUB_SHA"]
                 or metadata["xcode"].splitlines()[0] != "Xcode 16.4" or metadata["architecture"] != "x86_64"):
             raise ValueError("Require exact clean committed source, Intel and Xcode16.4.")
-        metadata["expected_cases"] = expected_methods()
-        metadata["selectors"] = ["RaiunAppTests/" + suite for suite in SUITES]
+        selection = selected_cases(ci.APP_ROOT, mode)
+        metadata["selection"] = selection
+        metadata["expected_cases"] = selection["hosted-tests"]["expected"]
+        metadata["selectors"] = [selector for entry in selection.values() for selector in entry["selectors"]]
         save()
         if not formatting():
             raise RuntimeError("Strict formatting failed; checkout source was not changed.")
@@ -196,20 +266,49 @@ def main():
         require("build-for-testing", metadata["build_arguments"])
         metadata["debug_bundle"] = ci.inspect_bundle(Path(build.name) / "DerivedData/Build/Products/Debug-iphonesimulator/Raiun.app",
                                                      packages / "checkouts/AppAuth-iOS")
-        metadata["test_arguments"] = common + ["test-without-building"] + testing + selected + [
+        test_arguments = common + ["test-without-building"] + testing + [
             "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
-            "-maximum-test-execution-time-allowance", "120", "-resultBundlePath", str(result)]
-        save()
-        phase("hosted-tests", metadata["test_arguments"])
-        records(metadata["expected_cases"])
+            "-maximum-test-execution-time-allowance", "120"]
+        for name, entry in selection.items():
+            if name == "screen-tests":
+                require("appearance-light", ["xcrun", "simctl", "ui", device, "appearance", "light"])
+                require("default-text-size", ["xcrun", "simctl", "ui", device, "content_size", "large"])
+                metadata["observed_appearance"] = observed("xcrun", "simctl", "ui", device, "appearance")
+                metadata["observed_text_size"] = observed("xcrun", "simctl", "ui", device, "content_size")
+                if metadata["observed_appearance"] != "light" or metadata["observed_text_size"] != "large":
+                    raise ValueError("Simulator did not enter light/default text size.")
+                if os.environ.get("TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME") != "light":
+                    raise ValueError("Screen mode requires explicit light test-runner theme.")
+            result = results[name]
+            arguments = test_arguments + ["-only-testing:" + item for item in entry["selectors"]] + [
+                "-resultBundlePath", str(result)]
+            metadata[name + "_arguments"] = arguments
+            if name == "hosted-tests":
+                metadata["test_arguments"] = arguments
+            save()
+            phase(name, arguments)
+            records(name, entry["expected"])
+            if name == "hosted-tests":
+                export_hosted()
+            else:
+                export_screen()
     except Exception as error:
         metadata["interrupted_stage"] = {"type": type(error).__name__, "description": str(error)}
         metadata["failures"].append("setup-or-inspection")
     finally:
         try:
-            if result.exists():
-                phase("export-hosted", ["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
-                      "--output-path", str(artifacts / "attachments")], maximum_seconds=90)
+            export_hosted()
+            if not results["hosted-tests"].exists():
+                metadata["failures"].append("missing-hosted-result")
+            if mode == "screen":
+                result = results["screen-tests"]
+                export_screen()
+                if not result.exists():
+                    metadata["failures"].append("missing-screen-result")
+                else:
+                    metadata["screen_evidence_cases"] = screen_evidence(
+                        artifacts / "screenshots" / result.stem,
+                        metadata["selection"]["screen-tests"]["expected"])
             metadata["source_changes_after"] = observed("git", "status", "--short", "--", ".", WORKFLOW, evidence=True)
             if metadata["source_changes_after"] or ci.RESOLVED_PACKAGES.read_bytes() != lock:
                 raise ValueError("Source or package lock changed during validation.")

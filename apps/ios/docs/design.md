@@ -26,6 +26,34 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
+### Read-only version-history candidate
+
+An eligible ordinary file's existing list/grid context menu opens **Version
+history**. One native sheet keeps the literal file name, account, spoken Server
+label and Space in the same scrollable List as metadata. Records show date and
+size, including explicit unknown values and zero bytes. Opaque revision IDs
+provide byte-distinct row identity, not a content link or write authority.
+Record numbering describes displayed order; it does not identify a current
+version. The native List exposes all records admitted by the bounded parser.
+
+Refresh replaces prior metadata after fresh admission. Loading has Cancel;
+cancelled, failed, unavailable and successful empty states differ. Empty means
+no accessible records were reported, not proof that no history is retained.
+Close stays in a reserved native footer. Context loss, scene inactivity and
+dismissal cancel work and clear the header and records. Initial inactive
+rendering does not consume the idle load opportunity. There is no automatic
+retry after cancellation, failure or invalidation.
+
+Restore, historical download, preview, sharing and deletion are unavailable.
+The source freshness check does not make the metadata an atomic ETag snapshot.
+Nine new native journeys separate functional/lifetime checks from populated
+and empty strict audits. They use real client/parsers over opt-in synthetic
+responses. Native compile, appearance, accessibility and live acceptance of
+this screen remain pending; no test pass is inferred from source preparation.
+The first prepared screen validation selects light/default on a phone only.
+Its fixed source name is the short `Project plan.pdf`; it does not establish
+long literal filename, dark, AX5, iPad or physical/live acceptance.
+
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.

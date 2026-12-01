@@ -51,12 +51,22 @@ Pending source `a8f6f36` adds bounded, measured foreground upload progress, sepa
 An unintegrated `FileVersionsClient` candidate reads server-retained version IDs,
 dates and sizes after fresh Graph/ordinary source validation and strong-ETag
 freshness checks. It has bounded strict metadata parsing and no content, restore,
-COPY, delete or other mutation operation. Its 16 new core protocol/parser cases
-are prepared but unexecuted. Account/controller preparation is separate; no
-version-history screen, integrated acceptance, atomic history snapshot or current
-live-server compatibility is claimed. Existing matrix results above remain
+COPY, delete or other mutation operation. Core run `46688071310` at `bf88cbba`
+passed 320 cases, including its 16 new protocol/parser cases; the tested core
+trees match `c4f36c4`. The new isolated read-only screen source uses the existing
+captured account/controller, with native list/grid entry and nine prepared UI
+cases. Screen and account/controller native acceptance remain pending. No
+integrated acceptance, atomic history snapshot or current live-server
+compatibility is claimed. Existing matrix results above remain
 historical evidence for their exact source.
 
 The separate account/controller candidate now includes 16 prepared hosted cases
 for admission, cancellation, refresh and stale-result handling. Its native
-validation remains pending. No primary-branch integration is claimed.
+validation remains pending. The first attempt of run `46689630903` stopped at
+runtime inventory. Its one setup retry reached compilation but rejected a
+mutable local captured by a test closure; no hosted cases ran. The test now
+uses MainActor-isolated reference state, preserving the same transition and
+assertions. Compilation and test execution of that correction remain pending. The first prepared screen validation is
+light/default phone only with short `Project plan.pdf` fixture text. Long
+literal filenames, dark/AX5/iPad, Release exclusion and physical/live behavior
+remain unverified. No primary-branch integration is claimed.

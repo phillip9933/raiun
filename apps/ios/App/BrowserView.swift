@@ -14,6 +14,7 @@ struct BrowserView: View {
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
   @State private var itemSharing: ItemSharingContext?
+  @State private var fileVersions: FileVersionsContext?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -124,6 +125,9 @@ struct BrowserView: View {
     }
     .sheet(item: $itemSharing) { context in
       ItemSharingView(context: context)
+    }
+    .sheet(item: $fileVersions) { context in
+      FileVersionsView(context: context)
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -239,6 +243,7 @@ struct BrowserView: View {
           }
         }.padding()
       }.background(Color(.systemGroupedBackground))
+        .accessibilityIdentifier("files.grid")
     } else {
       List {
         folderSearch
@@ -281,6 +286,13 @@ struct BrowserView: View {
         .accessibilityIdentifier("files.preview")
     }
     FavoritesFileActions(item: item, model: store.favorites)
+    if FileVersionsContext.ordinaryVersion(item) {
+      Button("Version history", systemImage: "clock.arrow.circlepath") {
+        fileVersions = store.fileVersionsContext(for: item)
+      }
+      .disabled(store.fileVersionsContext(for: item) == nil)
+      .accessibilityIdentifier("files.version-history")
+    }
     Button {
       detail = item
     } label: {

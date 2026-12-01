@@ -4,7 +4,13 @@ on:
   push:
     branches: [work/ios-version-history-core-20261201]
     paths:
-      - 'apps/ios/**'
+      - 'apps/ios/Sources/**'
+      - 'apps/ios/Tests/**'
+      - 'apps/ios/Package.swift'
+      - 'apps/ios/Package.resolved'
+      - 'apps/ios/Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - 'apps/ios/.swift-format'
+      - '.swift-format'
       - '.github/workflows/ios-version-history-core.yml'
 
   workflow_dispatch:

@@ -57,6 +57,27 @@ Account-wide search parses server results as non-actionable locators, then hydra
 
 ## Read-only version metadata candidate
 
+The isolated UI candidate adds `App/FileVersionsView.swift` through the shared
+`BrowserView` list/grid file context menu. It reuses the existing captured
+`FileVersionsContext`, services and transient controller. Every header/row render
+requires current admission and an active scene. It starts only an idle load when
+eligible, invalidates on disappearance/inactivity/context loss, and presents no
+historical content or write action. Revision identity is `Data(id.utf8)`; dates
+and sizes remain optional metadata. The native List exposes every admitted
+record, with no additional pagination or display cap. No persistent store or
+credential policy changes.
+
+The paired Debug fixture runs the real client and XML parser over exact fixed
+Graph, source DAV and metadata DAV responses. It cannot perform socket requests
+or look up credentials. Its populated mode returns empty on the next metadata
+check so Refresh tests observe replacement rather than an old row. Loading is
+deliberately suspended until cancellation. Nine native cases are prepared, with
+functional/lifetime cases separate from strict `.all` audits. Screen compilation,
+UI/Release verification and the existing 16 hosted app/controller cases remain
+unverified. Core run `46688071310` passed 320 cases at the identical core trees;
+that result does not validate these App additions. No live or physical acceptance
+is claimed.
+
 `FileVersionsClient` first uses `SearchHydrator` to check a fresh exact Space,
 ordinary ancestors and source file. It compares the captured strong ETag, size
 and literal name before one Depth-one PROPFIND to the installation DAV prefix's
@@ -74,11 +95,11 @@ UTF-8 bytes. A metadata-parent collection is not a revision. No capability versi
 number is inferred; 404/405/501 mean unavailable for this file, without claiming
 why it is unavailable.
 
-This isolated core and its synthetic protocol/parser tests await package/native
-validation. Separate account/controller preparation is not established by those
-core tests. UI, restore, version content, live backend/retention compatibility and
-physical acceptance remain outside this core scope. No dependency or persistent
-store is added.
+This isolated core passed 320 package cases in run `46688071310` at `bf88cbba`,
+including 16 version-history cases. Its core trees match `c4f36c4`. Those tests
+do not establish the separate account/controller or new screen candidate.
+Restore, version content, live backend/retention compatibility and physical
+acceptance remain outside this scope. No dependency or persistent store is added.
 
 The isolated app layer captures the selected account, Space, folder and complete
 ordinary source item. It refuses sample credentials and loading or changed
@@ -86,8 +107,12 @@ contexts before and after each await. Network work uses the existing account
 cancellation registry. The transient controller clears metadata synchronously
 on invalidation and rejects late results from an older request. It stores no
 history on disk. Sixteen focused hosted cases and their isolated validation
-workflow are prepared; native execution remains pending. This layer adds no
-screen, browser action, restoration or content request.
+workflow are prepared; native execution remains pending. The first attempt of
+run `46689630903` stopped at runtime inventory. Its setup retry reached a test
+compilation error before executing cases. The corrected test uses an immutable
+reference to MainActor-isolated admission state; its transition and assertions
+are unchanged. Corrected native validation remains pending. The new screen
+source above reuses this layer; restoration and content requests remain absent.
 
 ## Removal and recovery
 

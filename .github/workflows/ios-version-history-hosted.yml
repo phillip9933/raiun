@@ -1,4 +1,4 @@
-name: iOS version-history hosted validation
+name: iOS version-history focused validation
 
 on:
   push:
@@ -7,6 +7,13 @@ on:
       - 'apps/ios/**'
       - '.github/workflows/ios-version-history-hosted.yml'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Required hosted suites only, or hosted suites plus native screens
+        type: choice
+        options: [screen, hosted]
+        default: screen
+        required: true
 
 permissions:
   contents: read
@@ -17,19 +24,21 @@ concurrency:
 
 jobs:
   hosted:
-    name: Only version-history account and controller suites
+    name: Version-history hosted and selected screen mode
     runs-on: macos-15-intel
     timeout-minutes: 25
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_FILE_VERSIONS_HOSTED_ARTIFACTS: ${{ github.workspace }}/ios-file-versions-hosted
+      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'screen' }}
+      TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME: light
     steps:
       - name: Check out source without stored credentials
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Check formatting and only the two hosted suites
-        run: python3 -u apps/ios/scripts/file_versions_hosted_ci.py
+      - name: Check formatting and the required selected suites
+        run: python3 -u apps/ios/scripts/file_versions_hosted_ci.py --mode "$IOS_FILE_VERSIONS_TEST_MODE"
       - name: Preserve original native results and exact correction patch
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -40,6 +49,7 @@ jobs:
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/*.log
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/format.patch
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/attachments/**
+            ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/screenshots/**
             ${{ env.IOS_FILE_VERSIONS_HOSTED_ARTIFACTS }}/*.xcresult/**
           if-no-files-found: error
           retention-days: 14
