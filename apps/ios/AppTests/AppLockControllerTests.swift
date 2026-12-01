@@ -277,7 +277,8 @@
             if lock {
               h.access.lock()
             } else {
-              h.access.sceneChanged(h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+              h.access.sceneChanged(
+                h.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
             }
           }
         }

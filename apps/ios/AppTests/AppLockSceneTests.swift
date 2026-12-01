@@ -318,7 +318,8 @@
         let h = try AppLockHostedHarness(self, accounts: [UITestFiles.account])
         let state = AppLockSceneObservation()
         let publisher =
-          publication == "controller" ? h.access.objectWillChange
+          publication == "controller"
+          ? h.access.objectWillChange
           : publication == "store" ? h.store.objectWillChange : h.library.objectWillChange
         let observer = publisher.sink {
           guard h.access.phase == .ready, !state.intercepted else { return }
