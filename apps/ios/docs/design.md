@@ -224,6 +224,16 @@ attachments. The same twelve-drag bound and full row/title/caption visibility
 checks remain. Native verification of this gesture correction is pending; it
 does not clear the strict accessibility failures.
 
+SE run `46630296597` at `48ccdfd` has a different limit: Notes is 347 points
+high, while the usable list viewport is 285.5 points high. The fixed folder
+search and large navigation title leave too little room above the tab bar.
+In list mode, the existing folder-search label and field now scroll as the
+first list row. Grid mode keeps its existing search position. The list remains
+mounted for empty filter results, so editing does not replace the query field.
+The maximum-text journey retains full row/title/caption checks and restores the
+unchanged folder query before its final comparison. Native visual, focus and
+strict-audit validation of this change is pending.
+
 
 ## Internal people and group sharing
 

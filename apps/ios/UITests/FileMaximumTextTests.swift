@@ -27,6 +27,7 @@ final class FileMaximumTextTests: XCTestCase {
     XCTAssertTrue(list.waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     let filter = app.textFields["files.search"].value as? String
+    XCTAssertNotNil(filter)
     capture(app, stage: "before")
 
     let fixtures = [
@@ -47,11 +48,38 @@ final class FileMaximumTextTests: XCTestCase {
       XCTAssertGreaterThan(geometry.title.height, 2 * 20.3, fixture.title)
       XCTAssertGreaterThan(geometry.caption.height, 2 * 14.3, fixture.caption)
     }
+    try restoreFolderSearch(in: list, app: app)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["preview.error"].exists)
     capture(app, stage: "after")
+  }
+
+  @MainActor
+  private func restoreFolderSearch(in list: XCUIElement, app: XCUIApplication) throws {
+    enum NavigationError: Error { case searchUnavailable }
+    let query = app.textFields["files.search"]
+    let label = app.staticTexts["Search this folder"]
+    for attempt in 0...12 {
+      let viewport = visibleViewport(list: list, app: app)
+      if query.exists, label.exists, query.isHittable,
+        viewport.contains(query.frame), viewport.contains(label.frame)
+      {
+        capture(app, stage: "folder-search-restored")
+        return
+      }
+      guard attempt < 12, viewport.width > 0, viewport.height > 0 else { break }
+      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+        CGVector(dx: viewport.midX, dy: viewport.midY))
+      // Returning to the first row has no narrow alignment interval to overshoot.
+      let end = start.withOffset(CGVector(dx: 0, dy: min(192, viewport.height / 3)))
+      start.press(
+        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "folder-search-restore-failed")
+    XCTFail("The unchanged folder search must return fully into view.")
+    throw NavigationError.searchUnavailable
   }
 
   @MainActor

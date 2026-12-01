@@ -27,6 +27,16 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
     XCTAssertFalse(app.staticTexts["Autumn in Kyoto.jpg"].exists)
     capture(app, name: "light-search-synthetic")
+    let unmatchedSuffix = " unavailable"
+    search.typeText(unmatchedSuffix)
+    XCTAssertTrue(app.staticTexts["No matching files"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.textFields.matching(identifier: "files.search").count, 1)
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    capture(app, name: "light-search-empty-synthetic")
+    // Keep editing without another tap across the last-match/empty transition.
+    search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: unmatchedSuffix.count))
+    XCTAssertEqual(search.value as? String, "Project plan")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
     search.typeText("\n")
     let keyboardDismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)

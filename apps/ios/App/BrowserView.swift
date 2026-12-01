@@ -29,39 +29,7 @@ struct BrowserView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if store.selectedSpace != nil {
-        Text("Search this folder")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal).padding(.bottom, 4)
-        HStack {
-          Image(systemName: "magnifyingglass")
-            .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
-          TextField(
-            "Search this folder", text: $search,
-            prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
-          )
-          .font(.body)
-          .focused($searchFocused)
-          .submitLabel(.search)
-          .onSubmit { searchFocused = false }
-          .accessibilityIdentifier("files.search")
-          .textInputAutocapitalization(.never).autocorrectionDisabled()
-          if !search.isEmpty {
-            Button {
-              search = ""
-            } label: {
-              Image(systemName: "xmark.circle.fill")
-            }
-            .accessibilityLabel("Clear search")
-          }
-        }
-        .padding(12).frame(minHeight: 48).background(
-          Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
-        .padding(.horizontal).padding(.bottom, 8)
-      }
+      if store.selectedSpace != nil && grid { folderSearch }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
         store.cancelOnlinePreview()
@@ -181,6 +149,43 @@ struct BrowserView: View {
     }
   }
 
+  private var folderSearch: some View {
+    VStack(spacing: 0) {
+      Text("Search this folder")
+        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal).padding(.bottom, 4)
+      HStack {
+        Image(systemName: "magnifyingglass")
+          .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
+        TextField(
+          "Search this folder", text: $search,
+          prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
+        )
+        .font(.body)
+        .focused($searchFocused)
+        .submitLabel(.search)
+        .onSubmit { searchFocused = false }
+        .accessibilityIdentifier("files.search")
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        if !search.isEmpty {
+          Button {
+            search = ""
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+          }
+          .accessibilityLabel("Clear search")
+          .buttonStyle(.borderless)
+        }
+      }
+      .padding(12).frame(minHeight: 48).background(
+        Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
+      )
+      .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
+      .padding(.horizontal).padding(.bottom, 8)
+    }
+  }
+
   @ViewBuilder private var content: some View {
     if store.selectedSpace == nil {
       List {
@@ -211,7 +216,7 @@ struct BrowserView: View {
           ContentUnavailableView("No Spaces available", systemImage: "externaldrive")
         }
       }
-    } else if visibleItems.isEmpty && !store.loading {
+    } else if grid && visibleItems.isEmpty && !store.loading {
       ContentUnavailableView(
         search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder")
     } else if grid {
@@ -235,14 +240,25 @@ struct BrowserView: View {
         }.padding()
       }.background(Color(.systemGroupedBackground))
     } else {
-      List(visibleItems) { item in
-        Button {
-          activate(item)
-        } label: {
-          FileRow(item: item)
+      List {
+        folderSearch
+          .listRowInsets(EdgeInsets())
+          .listRowSeparator(.hidden)
+        // Keep the query row mounted when filtering removes the last match.
+        if visibleItems.isEmpty && !store.loading {
+          ContentUnavailableView(
+            search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder")
+            .listRowSeparator(.hidden)
         }
-        .accessibilityIdentifier("files.item.\(item.id)")
-        .contextMenu { itemActions(item) }
+        ForEach(visibleItems) { item in
+          Button {
+            activate(item)
+          } label: {
+            FileRow(item: item)
+          }
+          .accessibilityIdentifier("files.item.\(item.id)")
+          .contextMenu { itemActions(item) }
+        }
       }.listStyle(.plain)
         .accessibilityIdentifier("files.list")
     }

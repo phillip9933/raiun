@@ -75,25 +75,26 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
   private func restoreFirstFile(_ app: XCUIApplication, stage: String) throws {
     enum NavigationError: Error { case firstRowUnavailable }
     let first = app.buttons["files.item.documents"]
-    guard !first.exists else { return }
+    let query = app.textFields["files.search"]
+    if first.exists, query.exists, query.isHittable { return }
     capture(app, stage: stage + "-before-viewport-restore")
     let list = app.collectionViews["files.list"]
     if list.exists {
       // Native context presentation can scroll Project into view and evict the
-      // first lazy row. Restore the viewport before comparing every label.
+      // first lazy row. Restore it and the scrolling query before comparing state.
       for _ in 0..<4 {
         let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         let end = start.withOffset(CGVector(dx: 0, dy: min(96, list.frame.height / 4)))
         start.press(
           forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-        if first.exists {
+        if first.exists, query.exists, query.isHittable {
           capture(app, stage: stage + "-after-viewport-restore")
           return
         }
       }
     }
     capture(app, stage: stage + "-viewport-restore-failed")
-    XCTFail("Documents did not return to the file list within four bounded scrolls.")
+    XCTFail("Documents and folder search did not return within four bounded scrolls.")
     throw NavigationError.firstRowUnavailable
   }
 
