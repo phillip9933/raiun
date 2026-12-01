@@ -54,11 +54,13 @@ enum AppLockModalVisibility {
     for node in all {
       let id = ObjectIdentifier(node)
       let current = node.transitionCoordinator
-      let genuinelyCompleted = completed.map { receipt in
-        receipt.subjects.contains(id) && current.map {
-          ($0 as AnyObject) === (receipt.coordinator as AnyObject)
+      let genuinelyCompleted =
+        completed.map { receipt in
+          receipt.subjects.contains(id)
+            && current.map {
+              ($0 as AnyObject) === (receipt.coordinator as AnyObject)
+            } == true
         } == true
-      } == true
       if genuinelyCompleted { continue }
       if let current {
         transitions[ObjectIdentifier(current as AnyObject)] = current
@@ -83,7 +85,9 @@ enum AppLockModalVisibility {
     else { return .unavailable }
     var ancestor: UIView? = view
     while let current = ancestor {
-      guard !current.isHidden, current.alpha.isFinite, current.alpha > 0 else { return .unavailable }
+      guard !current.isHidden, current.alpha.isFinite, current.alpha > 0 else {
+        return .unavailable
+      }
       if current === window { return .visible }
       ancestor = current.superview
     }

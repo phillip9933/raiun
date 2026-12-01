@@ -394,8 +394,9 @@
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previous = scene.windows.first { $0.isKeyWindow }
       let owner = AppLockSceneHost.Owner()
-      let outer = AppLockSceneHost.HostingRoot(rootView: AnyView(
-        AppLockRootView(store: h.store, owner: owner, preferredScheme: .light).ignoresSafeArea()))
+      let outer = AppLockSceneHost.HostingRoot(
+        rootView: AnyView(
+          AppLockRootView(store: h.store, owner: owner, preferredScheme: .light).ignoresSafeArea()))
       let window = UIWindow(windowScene: scene)
       window.rootViewController = outer
       window.makeKeyAndVisible()

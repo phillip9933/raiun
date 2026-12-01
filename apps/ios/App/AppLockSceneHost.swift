@@ -156,7 +156,8 @@ enum AppLockSceneHost {
     }
 
     private func observe(
-      _ name: Notification.Name, object: AnyObject?, action: @escaping @MainActor (Coordinator) -> Void
+      _ name: Notification.Name, object: AnyObject?,
+      action: @escaping @MainActor (Coordinator) -> Void
     ) {
       observers.append(
         NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) {
@@ -254,8 +255,12 @@ enum AppLockSceneHost {
         return
       }
       if content == nil { installContent() }
-      guard let content, presentationIsCurrent(content) else { cover(); return }
-      let acknowledged = admitted === content
+      guard let content, presentationIsCurrent(content) else {
+        cover()
+        return
+      }
+      let acknowledged =
+        admitted === content
         ? visibleRetainedGraph(content) : attached(content, to: window, covering: window.bounds)
       if acknowledged, presentationIsCurrent(content) {
         admitted = content
@@ -297,7 +302,8 @@ enum AppLockSceneHost {
         if let current, !current.completed { return false }
         let record = ModalTransition(
           host: host, epoch: epoch,
-          completion: AppLockModalVisibility.Completion(coordinator: transition, subjects: subjects))
+          completion: AppLockModalVisibility.Completion(coordinator: transition, subjects: subjects)
+        )
         modalTransition = record
         // The real completion may run even if registration returns false. Never retry it.
         transition.animate(alongsideTransition: nil) { [weak self, weak record] _ in
@@ -325,7 +331,8 @@ enum AppLockSceneHost {
       }
       let state = SafeState(
         phase: access.phase == .ready ? .preparing : access.phase,
-        error: access.authenticationError, action: action, waiting: access.isWaitingForProtectedData)
+        error: access.authenticationError, action: action, waiting: access.isWaitingForProtectedData
+      )
       applyAppearance()
       guard safeState != state else { return }
       safeState = state
@@ -355,7 +362,8 @@ enum AppLockSceneHost {
       content?.overrideUserInterfaceStyle = style
     }
 
-    private func attached(_ host: HostingRoot, to target: UIWindow, covering bounds: CGRect) -> Bool {
+    private func attached(_ host: HostingRoot, to target: UIWindow, covering bounds: CGRect) -> Bool
+    {
       guard host.appeared, let view = host.viewIfLoaded, view.window === target,
         target.windowScene === scene, !target.isHidden, !bounds.isEmpty,
         activation == .active, scene.activationState == .foregroundActive
@@ -417,10 +425,12 @@ enum AppLockSceneHost {
       record.presentations = presentationGraph(root)
       let finished = { [weak self, record] in
         guard let self, self.retirement === record else { return }
-        guard record.presentations.allSatisfy({
-          $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
-            && !$0.isBeingPresented && !$0.isBeingDismissed
-        }) else { return }
+        guard
+          record.presentations.allSatisfy({
+            $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
+              && !$0.isBeingPresented && !$0.isBeingDismissed
+          })
+        else { return }
         let host = record.host
         let wasAppeared = host.appeared
         host.willMove(toParent: nil)
@@ -432,7 +442,9 @@ enum AppLockSceneHost {
         self.retirement = nil
         self.reconcile()
       }
-      if record.presentations.isEmpty { finished() } else {
+      if record.presentations.isEmpty {
+        finished()
+      } else {
         // Only the captured ordinary Raiun window's graph, after the service drain barrier.
         root.dismiss(animated: false, completion: finished)
       }

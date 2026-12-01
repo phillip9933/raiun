@@ -38,7 +38,6 @@ extension AppLockSceneHost {
       viewIfLoaded?.isHidden = true
     }
 
-
     override func loadView() {
       let attachment = AttachmentView()
       attachment.backgroundColor = .systemBackground
