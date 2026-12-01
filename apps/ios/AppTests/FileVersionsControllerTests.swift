@@ -15,7 +15,9 @@
       let initial = model.load(
         using: FileVersionsServices(
           context: context, current: { true }, invalidations: changes.eraseToAnyPublisher(),
-          list: { h.listing(versions: [RemoteFileVersion(id: "revision", modifiedAt: nil, size: nil)]) }))
+          list: {
+            h.listing(versions: [RemoteFileVersion(id: "revision", modifiedAt: nil, size: nil)])
+          }))
       await initial?.value
       XCTAssertEqual(model.phase, .loaded)
       XCTAssertEqual(model.listing?.versions.count, 1)
@@ -42,10 +44,13 @@
       let initial = model.load(
         using: FileVersionsServices(
           context: context, current: real.current, invalidations: real.invalidations,
-          list: { h.listing(versions: [RemoteFileVersion(id: "revision", modifiedAt: nil, size: 1)]) }))
+          list: {
+            h.listing(versions: [RemoteFileVersion(id: "revision", modifiedAt: nil, size: 1)])
+          }))
       await initial?.value
       XCTAssertEqual(model.phase, .loaded)
-      h.store.publishRelocationItems([h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
+      h.store.publishRelocationItems(
+        [h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
       // No await: source publication must clear the old metadata immediately.
       XCTAssertEqual(model.phase, .unavailable)
       XCTAssertNil(model.listing)
@@ -79,7 +84,8 @@
           context: context, current: { true }, invalidations: changes.eraseToAnyPublisher(),
           list: { await second.value() }))
       try await fileVersionsWait { await second.hasEntered() }
-      await first.release(h.listing(versions: [RemoteFileVersion(id: "old", modifiedAt: nil, size: 1)]))
+      await first.release(
+        h.listing(versions: [RemoteFileVersion(id: "old", modifiedAt: nil, size: 1)]))
       await old?.value
       XCTAssertEqual(model.phase, .loading)
       XCTAssertNil(model.listing)

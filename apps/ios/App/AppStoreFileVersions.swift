@@ -54,7 +54,8 @@ enum AccountFileVersionsError: Error, Equatable, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .unavailable: "This account, Space or file changed. Close Version history and open it again."
+    case .unavailable:
+      "This account, Space or file changed. Close Version history and open it again."
     case .sampleAccount: "These are sample files. Version history needs a connected server."
     }
   }
@@ -86,9 +87,11 @@ extension AppStore {
       items.contains(where: { FileVersionsContext.sameCapturedItem($0, context.item) })
     else { return false }
     let client = OpenCloudClient(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
-    guard let child = try? client.childURL(
-      name: context.item.name, parent: context.folder, in: context.space)
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
+    guard
+      let child = try? client.childURL(
+        name: context.item.name, parent: context.folder, in: context.space)
     else { return false }
     return FileVersionsContext.sameURL(child, context.item.url)
   }
@@ -100,7 +103,8 @@ extension AppStore {
     let item = context.item
     let space = context.space
     let client = FileVersionsClient(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     return FileVersionsServices(
       context: context, current: { self.fileVersionsContextIsCurrent(context) },
       invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),

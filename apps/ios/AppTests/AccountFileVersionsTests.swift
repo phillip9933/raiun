@@ -15,7 +15,8 @@
       let listing = h.listing()
       do {
         _ = try await h.store.checkedFileVersions(
-          context: context, authorization: {
+          context: context,
+          authorization: {
             authorized = true
             return .bearer("synthetic")
           }, list: { _ in await gate.immediate(listing) })
@@ -62,14 +63,17 @@
         CloudSpace(id: h.space.id, name: h.space.name, davRoot: h.space.davRoot, rootItemID: "new"),
         CloudSpace(
           id: h.space.id, name: h.space.name,
-          davRoot: h.account.server.appendingPathComponent("dav/spaces/replaced"), rootItemID: "root"),
+          davRoot: h.account.server.appendingPathComponent("dav/spaces/replaced"),
+          rootItemID: "root"),
       ] {
         h.store.adoptUITest(account: h.account, space: space, items: [h.item], sampleMode: false)
         XCTAssertFalse(h.store.fileVersionsContextIsCurrent(context))
       }
       let unicodeSpace = CloudSpace(
-        id: "caf\u{e9}", name: h.space.name, davRoot: h.space.davRoot, rootItemID: h.space.rootItemID)
-      h.store.adoptUITest(account: h.account, space: unicodeSpace, items: [h.item], sampleMode: false)
+        id: "caf\u{e9}", name: h.space.name, davRoot: h.space.davRoot,
+        rootItemID: h.space.rootItemID)
+      h.store.adoptUITest(
+        account: h.account, space: unicodeSpace, items: [h.item], sampleMode: false)
       let spaceContext = try XCTUnwrap(h.store.fileVersionsContext(for: h.item))
       let spaceAlias = CloudSpace(
         id: "cafe\u{301}", name: unicodeSpace.name, davRoot: unicodeSpace.davRoot,
@@ -108,7 +112,8 @@
         switch change {
         case "folder": await h.store.goBack()
         case "version":
-          h.store.publishRelocationItems([h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
+          h.store.publishRelocationItems(
+            [h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
         case "loading": try h.store.beginRelocation(generation: h.store.contextGeneration)
         case "cancel": work.cancel()
         default:
@@ -119,8 +124,11 @@
           _ = try await work.value
           XCTFail("Changed source must not reach history transport")
         } catch {
-          if change == "cancel" { XCTAssertTrue(error is CancellationError) }
-          else { XCTAssertEqual(error as? AccountFileVersionsError, .unavailable) }
+          if change == "cancel" {
+            XCTAssertTrue(error is CancellationError)
+          } else {
+            XCTAssertEqual(error as? AccountFileVersionsError, .unavailable)
+          }
         }
         let entered = await network.hasEntered()
         XCTAssertFalse(entered)
@@ -136,7 +144,8 @@
         if mode == "loading" { try h.store.beginRelocation(generation: h.store.contextGeneration) }
         let work = Task {
           try await h.store.checkedFileVersions(
-            context: context, authorization: {
+            context: context,
+            authorization: {
               authorized = true
               return .bearer("synthetic")
             }, list: { _ in listing })
@@ -146,8 +155,11 @@
           _ = try await work.value
           XCTFail("Unavailable requests must stop before credentials")
         } catch {
-          if mode == "cancel" { XCTAssertTrue(error is CancellationError) }
-          else { XCTAssertEqual(error as? AccountFileVersionsError, .unavailable) }
+          if mode == "cancel" {
+            XCTAssertTrue(error is CancellationError)
+          } else {
+            XCTAssertEqual(error as? AccountFileVersionsError, .unavailable)
+          }
         }
         XCTAssertFalse(authorized)
       }
@@ -161,13 +173,15 @@
       let listing = h.listing()
       let work = Task {
         try await h.store.checkedFileVersions(
-          context: context, authorization: {
+          context: context,
+          authorization: {
             _ = await gate.value()
             throw CloudError.network
           }, list: { _ in await network.immediate(listing) })
       }
       try await fileVersionsWait { await gate.hasEntered() }
-      h.store.publishRelocationItems([h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
+      h.store.publishRelocationItems(
+        [h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
       await gate.release(true)
       do {
         _ = try await work.value
@@ -183,7 +197,8 @@
       let gate = FileVersionsTestGate<FileVersionListing>()
       let work = Task {
         try await h.store.checkedFileVersions(
-          context: context, authorization: { .bearer("synthetic") }, list: { _ in await gate.value() })
+          context: context, authorization: { .bearer("synthetic") },
+          list: { _ in await gate.value() })
       }
       try await fileVersionsWait { await gate.hasEntered() }
       h.store.adoptUITest(account: h.account, space: h.space, items: [h.item], sampleMode: true)
@@ -209,14 +224,16 @@
         let listing = h.listing()
         let work = Task {
           try await h.store.checkedFileVersions(
-            context: context, authorization: { .bearer("synthetic") }, list: { _ in
+            context: context, authorization: { .bearer("synthetic") },
+            list: { _ in
               _ = await gate.value()
               if fails { throw CloudError.network }
               return listing
             })
         }
         try await fileVersionsWait { await gate.hasEntered() }
-        h.store.publishRelocationItems([h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
+        h.store.publishRelocationItems(
+          [h.file(etag: "\"new\"")], generation: h.store.contextGeneration)
         await gate.release(true)
         do {
           _ = try await work.value
@@ -248,7 +265,8 @@
       let h = FileVersionsTestHarness()
       let context = try XCTUnwrap(h.store.fileVersionsContext(for: h.item))
       let freshSpace = CloudSpace(
-        id: h.space.id, name: "Fresh display name", davRoot: h.space.davRoot, rootItemID: h.space.rootItemID)
+        id: h.space.id, name: "Fresh display name", davRoot: h.space.davRoot,
+        rootItemID: h.space.rootItemID)
       let freshItem = h.file(permissions: "fresh", modifiedAt: Date(timeIntervalSince1970: 20))
       let listing = h.listing(
         space: freshSpace, item: freshItem,
@@ -278,7 +296,8 @@
     }
     var space: CloudSpace {
       CloudSpace(
-        id: "space", name: "Personal", davRoot: account.server.appendingPathComponent("dav/spaces/storage"),
+        id: "space", name: "Personal",
+        davRoot: account.server.appendingPathComponent("dav/spaces/storage"),
         rootItemID: "root")
     }
     var item: CloudItem { file() }
