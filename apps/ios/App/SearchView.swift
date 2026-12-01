@@ -115,7 +115,8 @@ struct SearchView: View {
         .settingsProbeGeometry("Search results list")
       }
       .searchFullProbeGeometry(
-        enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum)
+        enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
+      )
       .navigationTitle("Search account")
       .safeAreaInset(edge: .bottom) {
         Button {

@@ -77,7 +77,8 @@ final class FileMaximumTextTests: XCTestCase {
       let viewport = visibleViewport(list: list, app: app)
       guard viewport.width > 0, viewport.height > 0 else { break }
       let rowFrame = row.exists ? row.frame : nil
-      navigation.append("attempt=\(attempt) row=\(String(describing: rowFrame)) viewport=\(viewport)")
+      navigation.append(
+        "attempt=\(attempt) row=\(String(describing: rowFrame)) viewport=\(viewport)")
       if let frame = rowFrame, frame.width > 0, frame.height > viewport.height {
         capture(app, stage: fixture.id + "-row-exceeds-viewport", geometry: lastGeometry)
         let oversized = XCTAttachment(string: "row=\(frame) viewport=\(viewport)")
