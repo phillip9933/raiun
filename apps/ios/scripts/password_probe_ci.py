@@ -23,6 +23,28 @@ TESTS = {
 RESULT_STEMS = {"observe": "PasswordFieldProbe", "create": "ProtectedCreate", "options": "PasswordOptions"}
 
 
+def validate_native_scroll(sample):
+    fields = {"scrollBounds": 4, "scrollWindowFrame": 4, "contentSize": 2, "contentOffset": 2,
+              "contentInset": 4, "adjustedContentInset": 4, "fieldWindowFrame": 4,
+              "keyboardGuideWindowFrame": 4}
+    if (not isinstance(sample, dict) or type(sample.get("status")) is not int
+            or sample["status"] not in {0, 1, 2, 3}):
+        raise ValueError("Invalid native scroll status")
+    expected = {"status"} | (set(fields) if sample["status"] == 0 else set())
+    if set(sample) != expected:
+        raise ValueError("Unexpected native scroll fields")
+    for name in expected - {"status"}:
+        values = sample[name]
+        if (not isinstance(values, list) or len(values) != fields[name]
+                or not all(type(v) in {int, float} and math.isfinite(v) for v in values)):
+            raise ValueError("Invalid numeric native scroll measurement")
+        if name.endswith("Frame") or name == "scrollBounds":
+            if values[2] < 0 or values[3] < 0:
+                raise ValueError("Invalid native scroll rectangle")
+        if name == "contentSize" and any(v < 0 for v in values):
+            raise ValueError("Invalid native scroll content size")
+
+
 def validate_layout_trace(payload):
     parts = {"form", "reader", "labelRow", "passwordRow", "passwordField", "keyboardDone"}
     reasons = {"appeared", "disappeared", "layoutChanged", "focusChanged", "scrollRequested",
@@ -37,7 +59,9 @@ def validate_layout_trace(payload):
             or set(payload) != {"marker", "schema", "synthetic", "maximumEvents", "atEventLimit", "events",
                                 "checkpoint", "persistedAtUptime", "trailingLayoutMayBeMissing",
                                 "layoutDeliveryLimitReached"}
-            or payload["marker"] != "RaiunPasswordLayoutProbe-v1" or payload["schema"] != 1
+            or type(payload["marker"]) is not str or type(payload["schema"]) is not int
+            or (payload["marker"], payload["schema"]) not in {
+                ("RaiunPasswordLayoutProbe-v1", 1), ("RaiunPasswordLayoutProbe-v2", 2)}
             or payload["synthetic"] is not True or payload["maximumEvents"] != 256
             or type(payload["atEventLimit"]) is not bool
             or type(payload["layoutDeliveryLimitReached"]) is not bool
@@ -47,15 +71,18 @@ def validate_layout_trace(payload):
             or not 1 <= len(payload["events"]) <= 256):
         raise ValueError("Unexpected fixed-schema password layout trace")
     for index, event in enumerate(payload["events"]):
+        native_fields = {"nativeScroll"} if payload["schema"] == 2 else set()
         if (not isinstance(event, dict)
                 or set(event) - {"sequence", "observedUptime", "recordedUptime", "reason", "focus",
-                                 "viewport", "frames", "safeAreas", "keyboard"}
-                or not {"sequence", "observedUptime", "recordedUptime", "reason", "focus",
-                        "frames", "safeAreas"}.issubset(event)
+                                 "viewport", "frames", "safeAreas", "keyboard"} - native_fields
+                or not ({"sequence", "observedUptime", "recordedUptime", "reason", "focus",
+                         "frames", "safeAreas"} | native_fields).issubset(event)
                 or event["sequence"] != index or event["reason"] not in reasons
                 or type(event["focus"]) is not int or event["focus"] not in {0, 1, 2}
                 or not number(event["observedUptime"]) or not number(event["recordedUptime"])):
             raise ValueError("Unexpected password layout event")
+        if native_fields:
+            validate_native_scroll(event["nativeScroll"])
         if "viewport" in event and not rectangle(event["viewport"]):
             raise ValueError("Invalid viewport geometry")
         for key in ["frames", "safeAreas"]:

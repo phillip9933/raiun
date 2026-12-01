@@ -141,7 +141,28 @@ isolated candidate; recording a scroll return does not prove layout completion.
 The viewport-size correction records `viewportScrollRequested` before revealing
 the focused row again after the Form viewport changes. The existing
 `scrollReturned` event records only return from that call. Native event order
-and final field visibility remain unverified for this correction.
+and final field visibility were tested in run `46675197232`: the viewport
+request fired, but the focused field remained covered and the options journey
+failed before long press. This correction has not established usable input.
+
+The same optional probe adds `App/PasswordNativeScrollProbe.swift`. A transparent
+UIKit view finds a unique secure UITextField with the exact synthetic password
+identifier in its own window, then measures its nearest UIScrollView ancestor.
+Lookup visits at most 1,024 views. Numeric status codes distinguish measured (0),
+unavailable (1), ambiguous (2) and traversal limit (3). No substitute target is
+used. Schema 2 / `RaiunPasswordLayoutProbe-v2` records native bounds, window frame,
+content size/offset, content and adjusted insets, field window frame and window
+keyboard-layout-guide frame. It reads no text, placeholder, selection or class
+names and never changes layout, focus, input or scroll position.
+
+Existing deduplicated layout deliveries and semantic checkpoints take these
+samples only while trace capacity remains. Layout events remain memory-only;
+existing semantic events flush them under the same 256-event/256-KiB limits.
+Duplicate layout offers are rejected before Task creation. Native values are
+read at event recording time; a queued SwiftUI observation can be earlier.
+The collector requires complete finite numeric samples for status 0 and no
+measurement fields for statuses 1–3. It retains strict historical schema 1
+validation. This diagnostic and its validator regressions await execution.
 
 The Debug trace is bounded to 256 events and 256 KiB at
 `Library/Caches/PasswordLayoutProbe.json`. CI validates its fixed schema before

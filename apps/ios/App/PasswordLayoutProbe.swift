@@ -58,6 +58,9 @@ extension View {
   private struct PasswordLayoutProbeModifier: ViewModifier {
     func body(content: Content) -> some View {
       content
+        .background {
+          PasswordNativeScrollProbe().accessibilityHidden(true).allowsHitTesting(false)
+        }
         .onPreferenceChange(PasswordProbeFrames.self) { measurements in
           let observed = ProcessInfo.processInfo.systemUptime
           PasswordProbeDelivery.offer(measurements, observed: observed)
@@ -81,13 +84,18 @@ extension View {
   /// A process admits at most 256 layout deliveries, including queued callbacks.
   /// This bound applies before creating a Task, independently of the trace event cap.
   private enum PasswordProbeDelivery {
-    private static let remaining = Mutex(256)
-    static var exhausted: Bool { remaining.withLock { $0 == 0 } }
+    private struct State: Sendable {
+      var remaining = 256
+      var previous: [String: PasswordProbeMeasurement]?
+    }
+    private static let state = Mutex(State())
+    static var exhausted: Bool { state.withLock { $0.remaining == 0 } }
 
     static func offer(_ measurements: [String: PasswordProbeMeasurement], observed: Double) {
-      let admitted = remaining.withLock { value in
-        guard value > 0 else { return false }
-        value -= 1
+      let admitted = state.withLock { value in
+        guard value.remaining > 0, value.previous != measurements else { return false }
+        value.previous = measurements
+        value.remaining -= 1
         return true
       }
       guard admitted else { return }
@@ -124,10 +132,11 @@ extension View {
       let frames: [String: [Double]]
       let safeAreas: [String: [Double]]
       let keyboard: Keyboard?
+      let nativeScroll: PasswordNativeScrollSample
     }
     private struct Snapshot: Encodable {
-      let marker = "RaiunPasswordLayoutProbe-v1"
-      let schema = 1
+      let marker = "RaiunPasswordLayoutProbe-v2"
+      let schema = 2
       let synthetic = true
       let maximumEvents = 256
       let atEventLimit: Bool
@@ -143,6 +152,7 @@ extension View {
     private var focus = 0
     private var lastKeyboard: Keyboard?
     private var storageLimitReached = false
+    private weak var nativeSource: (any PasswordNativeScrollSource)?
     private static let parts: Set<String> = [
       "form", "reader", "labelRow", "passwordRow", "passwordField", "keyboardDone",
     ]
@@ -150,6 +160,7 @@ extension View {
     fileprivate func update(
       _ measurements: [String: PasswordProbeMeasurement], observed: Double
     ) {
+      guard events.count < 256, !storageLimitReached else { return }
       var nextFrames: [String: [Double]] = [:]
       var nextInsets: [String: [Double]] = [:]
       for (name, measurement) in measurements where Self.parts.contains(name) {
@@ -207,12 +218,21 @@ extension View {
             sequence: events.count, observedUptime: observed ?? now, recordedUptime: now,
             reason: reason.rawValue, focus: focus,
             viewport: activeScene().flatMap { Self.coordinates($0.coordinateSpace.bounds) },
-            frames: frames, safeAreas: safeAreas, keyboard: lastKeyboard))
+            frames: frames, safeAreas: safeAreas, keyboard: lastKeyboard,
+            nativeScroll: nativeSource?.nativeScrollSample() ?? .init(.unavailable)))
       }
       // Layout callbacks only update bounded memory. A later semantic checkpoint
       // includes preceding layout events; no timer or layout-driven write is used.
       guard reason != .layoutChanged else { return }
       persist(checkpoint: reason, uptime: now)
+    }
+
+    func registerNativeSource(_ source: any PasswordNativeScrollSource) {
+      nativeSource = source
+    }
+
+    func removeNativeSource(_ source: any PasswordNativeScrollSource) {
+      if nativeSource === source { nativeSource = nil }
     }
 
     private func persist(checkpoint: Reason, uptime: Double) {
