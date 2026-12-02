@@ -24,9 +24,9 @@ AX5 = "accessibility-extra-extra-extra-large"
 SOURCE_PATHS = (".", "../../.github/workflows/ios-search-probe-compare.yml")
 SCRIPT_SECONDS = 1080
 CLEANUP_SECONDS = 90
-# Minimum admission only: test120 + command finalization60 + evidence60.
-# This is not a prediction or guarantee; the global deadline remains binding.
-CASE_FLOOR_SECONDS = 240
+# Reserve the full case allowance plus one minute for command and evidence work.
+# The prebuilt comparison uses one shared build and exports each result separately.
+CASE_FLOOR_SECONDS = 180
 
 
 def require_capacity(remaining, cases_left):

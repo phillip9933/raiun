@@ -37,7 +37,7 @@ class SearchProbeComparisonValidationTests(unittest.TestCase):
                 self.assertFalse(comparison.test_records(log, comparison.CASES["on"])[1])
 
     def test_capacity_includes_case_finalization_evidence_and_cleanup_without_raising_budget(self):
-        for cases, threshold in [(1, 330), (2, 570)]:
+        for cases, threshold in [(1, 270), (2, 450)]:
             comparison.require_capacity(threshold, cases)
             with self.assertRaises(ValueError):
                 comparison.require_capacity(threshold - 0.01, cases)
