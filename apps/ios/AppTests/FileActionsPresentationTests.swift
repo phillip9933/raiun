@@ -43,12 +43,17 @@
       XCTAssertEqual(effects, 1)
     }
 
-    func testSameAccountReadmissionCannotReviveAnOldDialog() throws {
+    func testSameAccountReadmissionCannotReviveAnOldDialog() async throws {
       let h = FileVersionsTestHarness()
       var presentation = FileActionsPresentation()
       XCTAssertTrue(presentation.open(h.item, in: h.store, active: true))
       let old = try XCTUnwrap(presentation.target)
+      // Sample mode prevents discovery; the real selection is the generation boundary.
       h.store.adoptUITest(account: h.account, space: h.space, items: [h.item], sampleMode: true)
+      let generation = h.store.contextGeneration
+      await h.store.selectAccount(h.account)
+      h.store.adoptUITest(account: h.account, space: h.space, items: [h.item], sampleMode: true)
+      XCTAssertNotEqual(h.store.contextGeneration, generation)
       XCTAssertFalse(old.isCurrent(in: h.store))
       XCTAssertFalse(presentation.consume(old.id, in: h.store, active: true))
       XCTAssertNil(presentation.target)
