@@ -100,7 +100,7 @@
         contexts.append(context)
         return context.driver()
       })
-      weak var released = adapter
+      let released = { [weak adapter] in adapter }
       var old: [DeviceAuthenticationError?] = []
       var current: [DeviceAuthenticationError?] = []
       adapter?.authenticate { old.append(Self.failure($0)) }
@@ -123,7 +123,7 @@
       adapter?.cancel()
       XCTAssertEqual(current, [.failed, .cancelled])
       adapter = nil
-      XCTAssertNil(released)
+      XCTAssertNil(released())
       try XCTUnwrap(contexts[2].reply)(.success(()))
       XCTAssertEqual(current, [.failed, .cancelled])
       XCTAssertEqual(old, [.cancelled])

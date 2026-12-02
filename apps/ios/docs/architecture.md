@@ -324,20 +324,18 @@ does not complete preview lifetimes or delete backing files. Unexpected native
 reparenting is rejected without transferring an unlocked session. AppStore owns
 one shared startup task; window replacement cannot restart restoration.
 
-Seventeen new hosted methods are prepared, bringing static discovery to 278.
-These are source counts, not executed results. Compilation, native host tests,
-the paired UI fixture and touch/accessibility journeys remain pending. The
-Settings switch is still disconnected. Physical authentication, system-window
-layering, app-switcher snapshots and actual multiple-scene acceptance remain
-separate; this source is not a completed app-lock feature.
+The Settings switch remains disconnected. Physical authentication,
+system-window layering, app-switcher snapshots and multiple-scene tests remain
+open.
 
 ### Isolated native root validation
 
 A3 run `46762645058` at `54c0011b` passed unsigned Release Simulator
 compilation and all three app-lock driver exclusions. Its hosted test build
 failed before execution because one test initializer captured itself too early.
-Correction `d6689e75` uses the same container through a local initialized binding;
-all original test assertions and waits remain. Its native results are pending.
+Correction `d6689e75` lets the hosted tests compile. Run `46765856174` records
+272 passes, three failures, two physical-protection skips and one incomplete
+case. The unsigned Release job passes.
 
 The separate UI branch adds an exact paired Debug fixture (IOS-017). It writes
 private canonical enabled/disabled settings and uses controlled authentication,
@@ -345,10 +343,19 @@ then follows the actual root, scene, bootstrap and service publication paths.
 Five native journeys cover initial locking, explicit unlock, cancelled unlock
 with manual retry, backgrounding from Details and disabled background return.
 Thirteen required PNG/hierarchy pairs preserve observed states; every journey
-retains a strict accessibility audit. Seven hosted methods check fixture
-admission, isolation and synchronous revocation. These are prepared source
-counts, not passes. The isolated workflow requires separate hosted, Release and
-SE UI jobs; no phone signing or physical acceptance is implied.
+retains a strict accessibility audit. All seven hosted fixture tests pass in
+run `46767577188` at `f3e77b8`. The hosted suite repeats the three scene-host
+failures and one incomplete case. The unsigned Release job passes and excludes
+the five app-lock test markers. The SE test build stops on a compiler diagnostic
+in a weak-reference test before the UI cases run.
+
+The follow-up uses a weak capture for the same deallocation assertion. It also
+repairs the corrupt settings fixture outside the production writer, waits for
+the actual draining screen to appear and records the first dismissal completion
+once. During disposal, an attachment callback can queue one more check after
+UIKit has returned. The cover stays until the window and every owned content
+view meet the existing detachment checks. Repeat the hosted, unsigned Release
+and SE UI checks to validate these changes.
 
 ## Removal and recovery
 

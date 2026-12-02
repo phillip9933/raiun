@@ -73,6 +73,7 @@ enum AppLockSceneHost {
     private var modalTransition: ModalTransition?
     private var retirement: Retirement?
     private var disposed = false
+    private var disposalRecheck: Task<Void, Never>?
     private var disconnected = false
     private var reconciling = false
     private var again = false
@@ -478,7 +479,17 @@ enum AppLockSceneHost {
     }
 
     func reconcileDisposal() {
-      if disposed { reconcile() }
+      guard disposed, !disconnected else { return }
+      reconcile()
+      guard !disconnected, disposalRecheck == nil else { return }
+      // UIKit may notify within its root setter. Verify once after that callback;
+      // scheduling never substitutes for the complete detachment checks below.
+      disposalRecheck = Task { @MainActor [weak self] in
+        guard let self else { return }
+        defer { self.disposalRecheck = nil }
+        guard self.disposed, !self.disconnected else { return }
+        self.reconcile()
+      }
     }
 
     private func releaseDisposedIfDetached() {
@@ -496,6 +507,8 @@ enum AppLockSceneHost {
     private func disconnect() {
       guard !disconnected else { return }
       disconnected = true
+      disposalRecheck?.cancel()
+      disposalRecheck = nil
       if let sceneID {
         self.sceneID = nil
         container.store.appLock.unregisterScene(sceneID, at: ProcessInfo.processInfo.systemUptime)

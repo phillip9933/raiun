@@ -15,6 +15,7 @@
       let completed: XCTestExpectation
       private(set) var dismissals = 0
       private var completion: (() -> Void)?
+      private var announced = false
 
       init(content: UIViewController, completed: XCTestExpectation) {
         self.content = content
@@ -33,8 +34,13 @@
       override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
         dismissals += 1
         super.dismiss(animated: flag) { [weak self] in
-          self?.completion = completion
-          self?.completed.fulfill()
+          guard let self, !self.announced, let completion else {
+            completion?()
+            return
+          }
+          self.announced = true
+          self.completion = completion
+          self.completed.fulfill()
         }
       }
       func deliverCompletion() {
@@ -214,6 +220,12 @@
       XCTAssertFalse(mounted.fixture.access.isWaitingForProtectedData)
       XCTAssertTrue(coordinator.privacy.isUserInteractionEnabled)
       XCTAssertEqual(mounted.fixture.content.reads, 0)
+      XCTAssertThrowsError(try mounted.fixture.settings.read()) { error in
+        XCTAssertEqual(error as? AppLockPreferencesError, .invalidSettings)
+      }
+      // Only this fixture repairs its deliberately corrupt leaf; production writes refuse it.
+      try FileManager.default.removeItem(
+        at: mounted.fixture.root.appendingPathComponent("settings/AppLock/settings.json"))
       try mounted.fixture.settings.write(AppLockPreferences())
       let restored = expectation(description: "Explicit safe Retry rechecks repaired settings")
       var announced = false
@@ -540,8 +552,12 @@
       presented.dismiss(animated: false) { dismissed.fulfill() }
       let dismissal = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
       XCTAssertEqual(dismissal, .completed)
+      let coverHidden = XCTNSNotificationExpectation(
+        name: UIWindow.didBecomeHiddenNotification, object: coordinator.privacy)
       mounted.window.isHidden = true
       mounted.window.rootViewController = nil
+      let released = await XCTWaiter().fulfillment(of: [coverHidden], timeout: 5)
+      XCTAssertEqual(released, .completed)
       XCTAssertTrue(coordinator.privacy.isHidden)
       XCTAssertNil(coordinator.privacy.rootViewController)
     }
@@ -579,6 +595,10 @@
       }
       let waiting = await XCTWaiter().fulfillment(of: [joining], timeout: 3)
       XCTAssertEqual(waiting, .completed)
+      let drainingHost = coordinator.safe
+      let drainingAppeared = await appeared(drainingHost)
+      XCTAssertTrue(drainingAppeared)
+      XCTAssertTrue(coordinator.safe === drainingHost)
       XCTAssertFalse(coordinator.privacy.isHidden)
       XCTAssertTrue(coordinator.privacy.isUserInteractionEnabled)
       XCTAssertFalse(mounted.fixture.store.contentIsReady)
