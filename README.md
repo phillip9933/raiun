@@ -20,6 +20,16 @@ I build projects to solve problems I run into in my own life. I share them becau
 
 Android and desktop have independent versions and release pages. Android 1.7.0 requires Android 12 or later. Use 1.6.0 on Android 8–11. Linux Desktop 0.8.0 Beta includes AppImage and headless CLI downloads for x86-64. Windows Desktop remains on 0.7.5 Beta. The older Windows beta.2 and beta.3 downloads remain withdrawn. The 0.7.4 reconnect fixes passed owner-reported checks with both the Default and a newly added Windows account. macOS is not released.
 
+## Join the Android beta on Google Play
+
+The beta is available through a closed test that anyone can join through the tester group. It requires Android 12 or newer.
+
+1. Join the [Rogers Works App Testing Google Group](https://groups.google.com/g/kura-best-testers).
+2. Open the [Raiun Google Play test page](https://play.google.com/apps/testing/app.raiun.cloud) with the same Google account and select **Become a tester**.
+3. Follow the link to Google Play and install Raiun using that account.
+
+If you installed Raiun from GitHub, switching to Google Play requires a fresh install. Save any local files you need before uninstalling. Uninstalling removes Raiun’s saved accounts, settings and offline copies from that device.
+
 ## Features
 
 Android includes Personal files and Spaces, encrypted folders and Spaces, offline access, transfers, folder/camera backup and document scanning. See its [features and limitations](apps/android/README.md), [privacy notice](apps/android/PRIVACY.md) and [changelog](apps/android/CHANGELOG.md).
