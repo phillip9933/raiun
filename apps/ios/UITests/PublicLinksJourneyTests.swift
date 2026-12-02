@@ -178,7 +178,8 @@ final class PublicLinksJourneyTests: XCTestCase {
     XCTAssertEqual(app.buttons.matching(identifier: "Copy link").count, 1)
     copy.tap()
     let copyStatus = app.staticTexts["sharing.link-copy-status"]
-    waitForStatus(app, prefix: "Link copied on this device.", identifier: "sharing.link-copy-status")
+    waitForStatus(
+      app, prefix: "Link copied on this device.", identifier: "sharing.link-copy-status")
     XCTAssertTrue(copyStatus.isHittable)
     XCTAssertGreaterThanOrEqual(copyStatus.frame.minY, app.navigationBars["Sharing"].frame.maxY)
     XCTAssertLessThanOrEqual(copyStatus.frame.maxY, app.buttons["sharing.close"].frame.minY)
