@@ -4,8 +4,13 @@ extension View {
   @ViewBuilder
   func searchFullProbeGeometry(enabled: Bool, queryLineMinimum: CGFloat) -> some View {
     #if DEBUG
-      modifier(
-        SearchFullProbeGeometryModifier(enabled: enabled, queryLineMinimum: queryLineMinimum))
+      if enabled && !SearchProbeComparison.recordsGeometry {
+        // Do not install callbacks or initialize the trace in the off comparison.
+        self.environment(\.settingsProbeGeometryEnabled, false)
+      } else {
+        modifier(
+          SearchFullProbeGeometryModifier(enabled: enabled, queryLineMinimum: queryLineMinimum))
+      }
     #else
       self
     #endif
@@ -15,6 +20,20 @@ extension View {
 #if DEBUG
   import Combine
   import UIKit
+
+  // DEV-LIMIT(IOS-018): Only the admitted synthetic Search route consults this control.
+  enum SearchProbeComparison {
+    static let recordsGeometry: Bool = {
+      let arguments = ProcessInfo.processInfo.arguments
+      let flag = "--ui-search-probe-comparison"
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-search-results"),
+        arguments.filter({ $0 == flag }).count == 1,
+        let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
+      else { return true }
+      // Missing, malformed or duplicate selection cannot turn collection off.
+      return arguments[index + 1] != "off"
+    }()
+  }
 
   // DEV-LIMIT(IOS-005): Passive measurements only on the paired synthetic Search route.
   private struct SearchFullProbeGeometryModifier: ViewModifier {

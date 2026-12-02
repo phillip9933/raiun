@@ -345,3 +345,22 @@ text contrast, but only 1.52:1 between the gray control surface and its panel.
 Current light/dark captures include this style, and strict audits remain
 unchanged. Other named contrast and anonymous audit findings still fail;
 these captures are not an accessibility acceptance claim.
+
+## Isolated maximum Search observer comparison
+
+At `b644d35`, main run `46755492214` reaches a fully visible maximum-text
+query and result but fails six Dynamic Type findings on each phone. The tablet
+retains three text findings without issue elements. The passing `91b2af03`
+phone capture had the same final geometry and semantic fonts. Existing Debug
+geometry callbacks queue captured layout/category values and persist snapshots
+on the main actor; their effect on the audit remains a hypothesis.
+
+IOS-018 prepares two explicitly selected Debug cases with that observer on or
+off. Both use the original complete maximum-text journey, all assertions and
+the same strict `.all` audit. The ordinary method keeps its launch arguments
+and behavior. Off removes only the geometry observer subtree and its work;
+native controls, input, fonts and layout modifiers remain. The comparison
+changes the diagnostic view structure, so native PNG/AX and unchanged final
+geometry must be reviewed rather than assumed. Prior files are preserved;
+stale geometry is not off-case evidence. No native comparison has run, and
+no product fix, root cause or accessibility acceptance is claimed.

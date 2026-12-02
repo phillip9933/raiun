@@ -69,8 +69,26 @@ final class SearchJourneyTests: XCTestCase {
   /// the observed setting. No app font override or audit-category filter is used.
   @MainActor
   func testSearchResultsAtSettledMaximumTextSize() throws {
+    try maximumTextJourney()
+  }
+
+  #if DEBUG && SEARCH_PROBE_COMPARISON_DIAGNOSTIC
+    // DEV-LIMIT(IOS-018): These cases are absent from ordinary test discovery.
+    @MainActor
+    func testMaximumSearchWithGeometryProbeOn() throws {
+      try maximumTextJourney(probeComparison: "on")
+    }
+
+    @MainActor
+    func testMaximumSearchWithGeometryProbeOff() throws {
+      try maximumTextJourney(probeComparison: "off")
+    }
+  #endif
+
+  @MainActor
+  private func maximumTextJourney(probeComparison: String? = nil) throws {
     continueAfterFailure = false
-    let app = launchSearchFixture()
+    let app = launchSearchFixture(probeComparison: probeComparison)
     defer { app.terminate() }
     let query = openSearch(app)
     query.tap()
@@ -225,9 +243,12 @@ final class SearchJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launchSearchFixture() -> XCUIApplication {
+  private func launchSearchFixture(probeComparison: String? = nil) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+    if let probeComparison {
+      app.launchArguments += ["--ui-search-probe-comparison", probeComparison]
+    }
     app.launch()
     return app
   }

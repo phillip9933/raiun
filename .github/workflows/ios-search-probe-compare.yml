@@ -1,0 +1,46 @@
+name: iOS Search geometry observer comparison
+
+on:
+  push:
+    branches: [work/ios-search-probe-compare-20261201]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-search-probe-compare.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-search-probe-compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  comparison:
+    name: Isolated iOS 18.5 Search probe on and off
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      IOS_SEARCH_COMPARE_ARTIFACTS: ${{ github.workspace }}/ios-search-probe-compare
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run the two required observer comparison cases
+        run: python3 -u apps/ios/scripts/search_probe_compare_ci.py
+      - name: Preserve both outcomes and original native results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-search-probe-compare-${{ github.sha }}
+          path: |
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/*.log
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/format.patch
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/probe-on/**
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/screenshots/**
+            ${{ env.IOS_SEARCH_COMPARE_ARTIFACTS }}/*.xcresult/**
+          if-no-files-found: error
+          retention-days: 14
