@@ -244,6 +244,17 @@ match the passing `48ccdfd` capture; exact failing-element attribution and the
 header/navigation cause remain unresolved. No accessibility finding is waived.
 
 
+## Public-link Copy feedback
+
+Copy confirmation appears beside the selected public link. The feedback uses
+that share's exact UTF-8 identity and clears on refresh, cancellation, a new
+operation or loss of the account/item context. Verified retrieval and the
+five-minute device-only clipboard expiry remain unchanged. In SE run
+`46755492214`, the global status was absent from the visible share rows after
+Copy, and its status wait failed. The inline candidate addresses that feedback
+placement. Completion within 120 seconds, strict native audits and physical
+phone acceptance remain unverified for this integration.
+
 ## Internal people and group sharing
 
 Sharing now has a separate People and groups section. Share with people opens a
