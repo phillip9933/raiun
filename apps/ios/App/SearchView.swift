@@ -214,9 +214,9 @@ struct SearchView: View {
   }
 }
 
-private extension View {
+extension View {
   @ViewBuilder
-  func searchTopEdge() -> some View {
+  fileprivate func searchTopEdge() -> some View {
     #if compiler(>=6.2)
       if #available(iOS 26, *) {
         scrollEdgeEffectStyle(.hard, for: .top)
