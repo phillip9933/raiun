@@ -335,9 +335,16 @@ account/server header then moves the action below Close before the audit.
 The maximum-text journey now checks that header first, then jointly reveals
 the query and all result labels in the final audited viewport. Both existing
 bounded navigation calls, all assertions and the strict all-category audit
-remain; invalid geometry fails navigation. Product layout, fonts and input
-are unchanged. Native validation of this test ordering is pending; the prior
-SE contrast failure and separate ordinary Search clipping finding remain open.
+remain. Invalid geometry fails navigation. Run `46755492214` verifies that the
+query and all result labels fit on SE. The strict audit finds one contrast
+failure on the account name. The capture shows that name blurred behind the
+Search bar as the list scrolls.
+
+The Search list uses the native hard top scroll edge on iOS 26 and later when
+built with a supported SDK. This gives the list and navigation bar a more
+distinct boundary. The earlier SDK and iOS 18 use the system default. Verify
+the change with the existing maximum-text journey, full audit and capture.
+Contrast and ordinary Search clipping remain open until the new run is reviewed.
 
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong
