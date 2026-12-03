@@ -162,7 +162,9 @@ struct BrowserView: View {
           pendingDelete = nil
           pendingDeleteTarget = nil
           Task {
-            guard target?.isCurrent(in: store, active: scenePhase == .active) ?? true else { return }
+            guard target?.isCurrent(in: store, active: scenePhase == .active) ?? true else {
+              return
+            }
             await store.remove(item)
           }
         }
@@ -319,13 +321,18 @@ struct BrowserView: View {
   }
 
   private func rowButton(_ item: CloudItem) -> some View {
-    Button { activate(item) } label: { FileRow(item: item) }
-      .accessibilityIdentifier("files.item.\(item.id)")
+    Button {
+      activate(item)
+    } label: {
+      FileRow(item: item)
+    }
+    .accessibilityIdentifier("files.item.\(item.id)")
   }
 
   private func inlineActionsRow(_ item: CloudItem) -> some View {
     let target = inlineActions.target
-    let expanded = target?.matches(item) == true
+    let expanded =
+      target?.matches(item) == true
       && target?.isCurrent(in: store, active: scenePhase == .active) == true
     return VStack(alignment: .leading, spacing: 4) {
       Button {
@@ -344,7 +351,8 @@ struct BrowserView: View {
       .accessibilityValue(expanded ? "Expanded" : "Collapsed")
       .accessibilityIdentifier("files.actions.\(item.id)")
       .disabled(
-        store.loading || !store.contentIsReady || store.recoveryRequired || store.recoveryInProgress)
+        store.loading || !store.contentIsReady || store.recoveryRequired || store.recoveryInProgress
+      )
       if expanded, let target {
         VStack(alignment: .leading, spacing: 4) {
           itemActions(target.item, target: target)
@@ -356,7 +364,9 @@ struct BrowserView: View {
           }
         }
         .padding(8)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(
+          Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
+        )
         .accessibilityIdentifier("files.actions-panel.\(item.id)")
         .onDisappear { inlineActions.dismiss(target.id) }
       }
@@ -387,11 +397,11 @@ struct BrowserView: View {
       AppLockFileActionButton(
         title: "Preview", systemImage: "eye", inline: inline, beforeAction: beforeAction
       ) { store.preview(item) }
-        .disabled(
-          store.loading || store.recoveryRequired || store.recoveryInProgress
-            || item.isEncryptedBoundary
-        )
-        .accessibilityIdentifier("files.preview")
+      .disabled(
+        store.loading || store.recoveryRequired || store.recoveryInProgress
+          || item.isEncryptedBoundary
+      )
+      .accessibilityIdentifier("files.preview")
     }
     FavoritesFileActions(
       item: item, model: store.favorites, inline: inline,
