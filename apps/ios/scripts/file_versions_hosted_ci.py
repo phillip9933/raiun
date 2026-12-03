@@ -50,6 +50,14 @@ def validate_screen_text_size(mode, observed):
         raise ValueError("Simulator did not enter the required text size: " + expected)
 
 
+def validate_runner(mode, actions, ref):
+    if actions != "true" or not (
+        ref == "refs/heads/work/ios-version-history-core-20261201"
+        or (mode == MAXIMUM_TEXT_MODE and ref == "refs/heads/work/ios-file-actions-maximum-text-20261203")
+    ):
+        raise SystemExit("Use the approved isolated version-history macOS runner.")
+
+
 def phase_budget(name, remaining, maximum=600):
     cleanup = name in {"simulator-shutdown", "simulator-delete"}
     reserve = 0 if cleanup else 60 if name.startswith("export-") else 90
@@ -265,9 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("hosted", "screen", *FOCUSED_METHODS), default="hosted")
     mode = parser.parse_args().mode
-    if (os.environ.get("GITHUB_ACTIONS") != "true"
-            or os.environ.get("GITHUB_REF") != "refs/heads/work/ios-version-history-core-20261201"):
-        raise SystemExit("Use the isolated version-history branch's disposable macOS runner.")
+    validate_runner(mode, os.environ.get("GITHUB_ACTIONS"), os.environ.get("GITHUB_REF"))
     artifacts = Path(os.environ["IOS_FILE_VERSIONS_HOSTED_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + 23 * 60

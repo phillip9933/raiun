@@ -10,6 +10,20 @@ import file_versions_hosted_ci as validation
 
 
 class FileVersionsValidationTests(unittest.TestCase):
+    def test_maximum_text_branch_accepts_only_its_diagnostic_on_github(self):
+        original = "refs/heads/work/ios-version-history-core-20261201"
+        diagnostic = "refs/heads/work/ios-file-actions-maximum-text-20261203"
+        maximum = validation.MAXIMUM_TEXT_MODE
+        validation.validate_runner("actions-menu", "true", original)
+        validation.validate_runner(maximum, "true", diagnostic)
+        for mode, actions, ref in [
+            ("actions-menu", "true", diagnostic),
+            (maximum, "false", diagnostic),
+            (maximum, "true", "refs/heads/main"),
+        ]:
+            with self.subTest(mode=mode, actions=actions, ref=ref), self.assertRaises(SystemExit):
+                validation.validate_runner(mode, actions, ref)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="raiun-versions-validation-")
         self.addCleanup(temporary.cleanup)
