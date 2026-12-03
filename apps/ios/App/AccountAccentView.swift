@@ -16,16 +16,17 @@ extension AccountAccent {
   }
 
   var indicator: Color {
-    let hex: UInt32 = switch self {
-    case .teal: 0x00677F
-    case .jade: 0x267A68
-    case .purple: 0x7057A5
-    case .rose: 0xA94F6D
-    case .amber: 0x9A6416
-    case .blue: 0x345B9E
-    case .forest: 0x34634D
-    case .plum: 0x843E75
-    }
+    let hex: UInt32 =
+      switch self {
+      case .teal: 0x00677F
+      case .jade: 0x267A68
+      case .purple: 0x7057A5
+      case .rose: 0xA94F6D
+      case .amber: 0x9A6416
+      case .blue: 0x345B9E
+      case .forest: 0x34634D
+      case .plum: 0x843E75
+      }
     return Color(
       uiColor: UIColor { traits in
         let white: CGFloat = traits.userInterfaceStyle == .dark ? 0.35 : 0
