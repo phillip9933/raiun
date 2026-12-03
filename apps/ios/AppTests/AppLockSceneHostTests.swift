@@ -277,6 +277,136 @@
       XCTAssertEqual(detached, .completed)
     }
 
+    /// Diagnostic of the unchanged baseline guard, not acceptance of covering partial sheets.
+    func testDiagnosticOwnedPartialPageSheetAssessmentAndPhysicalDenial() async throws {
+      let mounted = try Mounted(self)
+      let coordinator = try await open(mounted)
+      let host = try XCTUnwrap(
+        mounted.container.children.first as? AppLockSceneHost.HostingRoot)
+      let admission = try mounted.fixture.access.captureAdmission()
+      let epoch = mounted.fixture.access.presentationIdentity
+      let modal = UIViewController()
+      modal.modalPresentationStyle = .pageSheet
+      modal.view.backgroundColor = .systemBlue
+      let sheet = try XCTUnwrap(modal.sheetPresentationController)
+      sheet.detents = [.medium()]
+      sheet.selectedDetentIdentifier = .medium
+      let shown = expectation(description: "Owned medium page sheet actually presented")
+      mounted.container.present(modal, animated: false) { shown.fulfill() }
+      defer {
+        if modal.presentingViewController != nil { modal.dismiss(animated: false) }
+      }
+      let presented = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+
+      @MainActor
+      func record(_ stage: String, target: UIWindow) -> AppLockModalVisibility.Assessment {
+        let assessment = AppLockModalVisibility.assess(
+          in: mounted.container, containing: host, window: target, completed: nil)
+        let outcome: String
+        switch assessment {
+        case .visible: outcome = "visible"
+        case .noModal: outcome = "no-modal"
+        case .transitioning(_, _): outcome = "transitioning"
+        case .unavailable: outcome = "unavailable"
+        }
+        func geometry(_ view: UIView) -> String {
+          guard view.window === mounted.window else { return "detached" }
+          let frame = view.convert(view.bounds, to: mounted.window)
+          guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) else {
+            return "non-finite"
+          }
+          return String(describing: frame)
+        }
+        let evidence = XCTAttachment(string: """
+          stage=\(stage) assessment=\(outcome) targetOwned=\(target === mounted.window)
+          currentEpoch=\(mounted.fixture.access.presentationIdentity == epoch)
+          controllerReady=\(mounted.fixture.access.contentIsReady)
+          storeReady=\(mounted.fixture.store.contentIsReady)
+          rootAppeared=\(host.appeared) rootAttached=\(host.viewIfLoaded?.window === mounted.window)
+          rootContained=\(host.parent === mounted.container) rootFrame=\(geometry(host.view))
+          modalAttached=\(modal.viewIfLoaded?.window === mounted.window)
+          modalFrame=\(geometry(modal.view))
+          modalPresenterOwned=\(modal.presentingViewController === mounted.container)
+          presenterLinksModal=\(mounted.container.presentedViewController === modal)
+          rootTransition=\(host.transitionCoordinator != nil)
+          modalTransition=\(modal.transitionCoordinator != nil)
+          modalPresenting=\(modal.isBeingPresented) modalDismissing=\(modal.isBeingDismissed)
+          mediumSelected=\(sheet.selectedDetentIdentifier == .medium)
+          windowBounds=\(mounted.window.bounds) coverVisible=\(!coordinator.privacy.isHidden)
+          """)
+        evidence.name = "app-lock-partial-page-sheet-\(stage)-synthetic-native-facts"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        return assessment
+      }
+
+      let stable = record("stable-owned", target: mounted.window)
+      XCTAssertEqual(presented, .completed)
+      XCTAssertTrue(mounted.window.rootViewController === mounted.container)
+      XCTAssertTrue(host.parent === mounted.container)
+      XCTAssertTrue(host.appeared)
+      XCTAssertTrue(host.viewIfLoaded?.window === mounted.window)
+      XCTAssertEqual(mounted.fixture.access.presentationIdentity, epoch)
+      XCTAssertTrue(mounted.fixture.access.accepts(admission))
+      XCTAssertTrue(mounted.fixture.store.contentIsReady)
+      XCTAssertTrue(modal.presentingViewController === mounted.container)
+      XCTAssertTrue(mounted.container.presentedViewController === modal)
+      XCTAssertTrue(modal.parent == nil)
+      XCTAssertTrue(modal.viewIfLoaded?.window === mounted.window)
+      XCTAssertEqual(sheet.selectedDetentIdentifier, .medium)
+      XCTAssertTrue(mounted.container.transitionCoordinator == nil)
+      XCTAssertTrue(host.transitionCoordinator == nil)
+      XCTAssertTrue(modal.transitionCoordinator == nil)
+      XCTAssertFalse(modal.isBeingPresented)
+      XCTAssertFalse(modal.isBeingDismissed)
+      let rootFrame = host.view.convert(host.view.bounds, to: mounted.window)
+      XCTAssertTrue(
+        [rootFrame.minX, rootFrame.minY, rootFrame.width, rootFrame.height].allSatisfy(\.isFinite))
+      let frame = modal.view.convert(modal.view.bounds, to: mounted.window)
+      XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite))
+      XCTAssertFalse(frame.isEmpty)
+      XCTAssertTrue(mounted.window.bounds.contains(frame))
+      XCTAssertNotEqual(frame, mounted.window.bounds)
+      guard case .unavailable = stable else {
+        XCTFail("Diagnostic baseline must retain the measured partial-sheet rejection.")
+        return
+      }
+
+      let foreign = UIWindow(windowScene: mounted.scene)
+      guard case .unavailable = record("wrong-window", target: foreign) else {
+        XCTFail("A foreign target window cannot acknowledge this presentation.")
+        return
+      }
+      let dismissed = expectation(description: "Diagnostic page sheet actually dismissed")
+      modal.dismiss(animated: false) { dismissed.fulfill() }
+      let closed = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
+      let withoutModal = record("dismissed-owned", target: mounted.window)
+      XCTAssertEqual(closed, .completed)
+      XCTAssertTrue(host.viewIfLoaded?.window === mounted.window)
+      guard case .noModal = withoutModal else {
+        XCTFail("The detach check requires actual modal dismissal first.")
+        return
+      }
+      let parent = try XCTUnwrap(host.view.superview)
+      let savedFrame = host.view.frame
+      defer {
+        if host.parent === mounted.container, host.view.superview == nil {
+          parent.addSubview(host.view)
+          host.view.frame = savedFrame
+        }
+      }
+      host.view.removeFromSuperview()
+      _ = record("detached-root", target: mounted.window)
+      // Deliberate fault evaluation; do not supply a fake native appearance acknowledgement.
+      coordinator.reconcile()
+      _ = record("detached-root-evaluated", target: mounted.window)
+      XCTAssertTrue(host.parent === mounted.container)
+      XCTAssertNil(host.viewIfLoaded?.window)
+      XCTAssertTrue(mounted.fixture.access.accepts(admission))
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+    }
+
     func testCurrentNativeBoundsAreRecheckedBeforeSameHostUncover() async throws {
       let mounted = try Mounted(self)
       let coordinator = try await open(mounted)
