@@ -279,7 +279,7 @@ struct PublicLinkCreateView: View {
     #endif
   }
 
-  private var syntheticDraftMatches: (name: Bool, password: Bool)? {
+  private var syntheticDraftMatches: (name: Bool, password: Bool, passwordIsEmpty: Bool)? {
     #if DEBUG
       guard
         PublicLinksUITestFixture.allowsDraftProbe(
@@ -287,7 +287,8 @@ struct PublicLinkCreateView: View {
       else { return nil }
       return (
         label == PublicLinksUITestFixture.expectedCreatedName,
-        password == PublicLinksUITestFixture.expectedCreatedPassword
+        password == PublicLinksUITestFixture.expectedCreatedPassword,
+        password.isEmpty
       )
     #else
       nil
@@ -300,7 +301,8 @@ struct PublicLinkCreateView: View {
       PublicLinkDraftTrace.shared.record(
         stage,
         comparison: PublicLinkDraftComparison(
-          nameMatchesExpected: matches.name, passwordMatchesExpected: matches.password))
+          nameMatchesExpected: matches.name, passwordMatchesExpected: matches.password,
+          passwordIsEmpty: matches.passwordIsEmpty))
     }
   #endif
 

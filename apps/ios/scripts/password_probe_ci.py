@@ -63,7 +63,7 @@ def validate_draft_trace(payload):
               "createRequested", "draftPrepared"}
     if (type(payload) is not dict
             or set(payload) != {"schema", "marker", "synthetic", "maximumEvents", "atEventLimit", "events"}
-            or type(payload["schema"]) is not int or payload["schema"] != 1
+            or type(payload["schema"]) is not int or payload["schema"] != 2
             or payload["marker"] != "RaiunPublicLinkDraftProbe-v1" or payload["synthetic"] is not True
             or type(payload["maximumEvents"]) is not int or payload["maximumEvents"] != 32
             or type(payload["events"]) is not list or not 1 <= len(payload["events"]) <= 32
@@ -75,7 +75,8 @@ def validate_draft_trace(payload):
         if type(event) is not dict or set(event) != {"stage", "comparison"} or event["stage"] not in stages:
             raise ValueError("Unexpected draft probe stage")
         comparison = event["comparison"]
-        if (type(comparison) is not dict or set(comparison) != {"nameMatchesExpected", "passwordMatchesExpected"}
+        if (type(comparison) is not dict
+                or set(comparison) != {"nameMatchesExpected", "passwordMatchesExpected", "passwordIsEmpty"}
                 or any(type(value) is not bool for value in comparison.values())
                 or previous.get(event["stage"]) == comparison):
             raise ValueError("Unexpected or undeduplicated draft comparison")

@@ -176,10 +176,13 @@ nor a causal instrumentation effect is established.
 The separate `--ui-public-link-draft-probe` opt-in requires both public-link
 fixture flags and the exact synthetic account, Space and item before comparing
 the current draft with the fixture's unchanged expected name/password constants.
-`App/PublicLinkDraftProbe.swift` receives only two booleans, never draft strings.
+`App/PublicLinkDraftProbe.swift` receives only three booleans, never draft strings:
+the exact name/password comparisons and `passwordIsEmpty`. The emptiness bit
+distinguishes missing draft state from a nonempty mismatch without text or length.
+The payload schema is 2; retained schema-1 traces remain historical evidence.
 Fixed appear, comparison-bit-change, name/password submit and create/prepared
 stages retain those bits. The observer watches comparison changes rather than
-each character; identical bit pairs at each stage are deduplicated before append
+each character; identical bit triples at each stage are deduplicated before append
 or persistence. It records no text, lengths, prefixes, hashes, timestamps,
 clipboard, account details or per-character counts. No Task is created. At most
 32 events and 16 KiB are saved to `Library/Caches/PublicLinkDraftProbe.json`, with

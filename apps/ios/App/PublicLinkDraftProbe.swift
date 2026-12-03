@@ -2,13 +2,16 @@ import SwiftUI
 
 extension View {
   @ViewBuilder
-  func publicLinkDraftProbe(matches: (name: Bool, password: Bool)?) -> some View {
+  func publicLinkDraftProbe(
+    matches: (name: Bool, password: Bool, passwordIsEmpty: Bool)?
+  ) -> some View {
     #if DEBUG
       if let matches {
         modifier(
           PublicLinkDraftProbeModifier(
             comparison: PublicLinkDraftComparison(
-              nameMatchesExpected: matches.name, passwordMatchesExpected: matches.password)))
+              nameMatchesExpected: matches.name, passwordMatchesExpected: matches.password,
+              passwordIsEmpty: matches.passwordIsEmpty)))
       } else {
         self
       }
@@ -25,6 +28,7 @@ extension View {
   struct PublicLinkDraftComparison: Encodable, Equatable {
     let nameMatchesExpected: Bool
     let passwordMatchesExpected: Bool
+    let passwordIsEmpty: Bool
   }
 
   private struct PublicLinkDraftProbeModifier: ViewModifier {
@@ -51,7 +55,7 @@ extension View {
       let comparison: PublicLinkDraftComparison
     }
     private struct Snapshot: Encodable {
-      let schema = 1
+      let schema = 2
       let marker = "RaiunPublicLinkDraftProbe-v1"
       let synthetic = true
       let maximumEvents = 32

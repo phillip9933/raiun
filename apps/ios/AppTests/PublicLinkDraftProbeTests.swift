@@ -33,16 +33,33 @@
       addTeardownBlock { try FileManager.default.removeItem(at: file) }
       let trace = PublicLinkDraftTrace(destination: file)
       let noMatch = PublicLinkDraftComparison(
-        nameMatchesExpected: false, passwordMatchesExpected: false)
+        nameMatchesExpected: false, passwordMatchesExpected: false, passwordIsEmpty: true)
       for _ in 0..<100 { trace.record(.bindingComparisonChanged, comparison: noMatch) }
       let first = try XCTUnwrap(
         JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
       XCTAssertEqual((first["events"] as? [[String: Any]])?.count, 1)
+      let nonemptyMismatch = PublicLinkDraftComparison(
+        nameMatchesExpected: false, passwordMatchesExpected: false, passwordIsEmpty: false)
+      for _ in 0..<100 {
+        trace.record(.bindingComparisonChanged, comparison: nonemptyMismatch)
+      }
+      let changed = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+      let changedEvents = try XCTUnwrap(changed["events"] as? [[String: Any]])
+      XCTAssertEqual(changed["schema"] as? Int, 2)
+      XCTAssertEqual(changedEvents.count, 2)
+      let changedBits = try XCTUnwrap(changedEvents.last?["comparison"] as? [String: Bool])
+      XCTAssertEqual(
+        Set(changedBits.keys),
+        ["nameMatchesExpected", "passwordMatchesExpected", "passwordIsEmpty"])
+      XCTAssertEqual(changedBits["passwordMatchesExpected"], false)
+      XCTAssertEqual(changedBits["passwordIsEmpty"], false)
       for index in 0..<40 {
         trace.record(
           .bindingComparisonChanged,
           comparison: PublicLinkDraftComparison(
-            nameMatchesExpected: true, passwordMatchesExpected: index.isMultiple(of: 2)))
+            nameMatchesExpected: true, passwordMatchesExpected: index.isMultiple(of: 2),
+            passwordIsEmpty: false))
       }
       let data = try Data(contentsOf: file)
       let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
