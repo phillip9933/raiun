@@ -477,8 +477,9 @@
       }
       XCTAssertEqual(transitionStage, .uncoordinatedTransition)
       modal.reportsNewPresentation = false
-      guard case .noModal = AppLockModalVisibility.assess(
-        in: root, containing: modal, window: window, completed: nil)
+      guard
+        case .noModal = AppLockModalVisibility.assess(
+          in: root, containing: modal, window: window, completed: nil)
       else {
         XCTFail("Clearing that flag must restore the original no-modal classification")
         return

@@ -115,7 +115,9 @@
           return []
         })
       XCTAssertTrue(
-        observed.fixture.observeCover(.admitted, phase: .ready) { Array(repeating: true, count: 17) })
+        observed.fixture.observeCover(.admitted, phase: .ready) {
+          Array(repeating: true, count: 17)
+        })
       for stage in AppLockModalVisibility.RejectionStage.allCases {
         XCTAssertTrue(
           observed.fixture.observeCover(.modalUnavailable, stage: stage, phase: .ready) {
@@ -127,7 +129,8 @@
       ]
       for reason in reasons {
         XCTAssertTrue(
-          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) })
+          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) }
+        )
       }
       XCTAssertFalse(
         observed.fixture.observeCover(.modalPending, phase: .ready) {
