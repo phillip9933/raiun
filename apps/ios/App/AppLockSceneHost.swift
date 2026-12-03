@@ -294,6 +294,11 @@ enum AppLockSceneHost {
       {
       case .visible:
         return current == nil || current?.completed == true
+      case .partial:
+        // A partial modal does not replace the admitted root's physical acknowledgement.
+        return (current == nil || current?.completed == true)
+          && attached(host, to: window, covering: window.bounds)
+          && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
       case .noModal:
         return (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)

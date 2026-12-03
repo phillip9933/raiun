@@ -277,8 +277,7 @@
       XCTAssertEqual(detached, .completed)
     }
 
-    /// Diagnostic of the unchanged baseline guard, not acceptance of covering partial sheets.
-    func testDiagnosticOwnedPartialPageSheetAssessmentAndPhysicalDenial() async throws {
+    func testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot() async throws {
       let mounted = try Mounted(self)
       let coordinator = try await open(mounted)
       let host = try XCTUnwrap(
@@ -305,6 +304,7 @@
         let outcome: String
         switch assessment {
         case .visible: outcome = "visible"
+        case .partial: outcome = "partial"
         case .noModal: outcome = "no-modal"
         case .transitioning(_, _): outcome = "transitioning"
         case .unavailable: outcome = "unavailable"
@@ -317,6 +317,7 @@
           }
           return String(describing: frame)
         }
+        let rootVisible = AppLockModalVisibility.hasVisibleAncestry(host.view, to: mounted.window)
         let evidence = XCTAttachment(
           string: """
             stage=\(stage) assessment=\(outcome) targetOwned=\(target === mounted.window)
@@ -325,6 +326,7 @@
             storeReady=\(mounted.fixture.store.contentIsReady)
             rootAppeared=\(host.appeared) rootAttached=\(host.viewIfLoaded?.window === mounted.window)
             rootContained=\(host.parent === mounted.container) rootFrame=\(geometry(host.view))
+            rootVisiblyAttached=\(rootVisible)
             modalAttached=\(modal.viewIfLoaded?.window === mounted.window)
             modalFrame=\(geometry(modal.view))
             modalPresenterOwned=\(modal.presentingViewController === mounted.container)
@@ -368,36 +370,54 @@
       XCTAssertFalse(frame.isEmpty)
       XCTAssertTrue(mounted.window.bounds.contains(frame))
       XCTAssertNotEqual(frame, mounted.window.bounds)
-      guard case .unavailable = stable else {
-        XCTFail("Diagnostic baseline must retain the measured partial-sheet rejection.")
+      XCTAssertEqual(rootFrame, mounted.window.bounds)
+      guard case .partial = stable else {
+        XCTFail("The settled owned medium sheet must have a distinct partial assessment.")
         return
       }
+      XCTAssertTrue(coordinator.privacy.isHidden)
 
       let foreign = UIWindow(windowScene: mounted.scene)
       guard case .unavailable = record("wrong-window", target: foreign) else {
         XCTFail("A foreign target window cannot acknowledge this presentation.")
         return
       }
-      let dismissed = expectation(description: "Diagnostic page sheet actually dismissed")
-      modal.dismiss(animated: false) { dismissed.fulfill() }
-      let closed = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
-      let withoutModal = record("dismissed-owned", target: mounted.window)
-      XCTAssertEqual(closed, .completed)
-      XCTAssertTrue(host.viewIfLoaded?.window === mounted.window)
-      guard case .noModal = withoutModal else {
-        XCTFail("The detach check requires actual modal dismissal first.")
-        return
-      }
       let parent = try XCTUnwrap(host.view.superview)
       let savedFrame = host.view.frame
+      let savedAlpha = host.view.alpha
+      let savedParentHidden = parent.isHidden
       defer {
+        parent.isHidden = savedParentHidden
+        host.view.alpha = savedAlpha
         if host.parent === mounted.container, host.view.superview == nil {
           parent.addSubview(host.view)
           host.view.frame = savedFrame
         }
       }
+      // An attached full frame is insufficient if the presenting root is not visible.
+      parent.isHidden = true
+      coordinator.reconcile()
+      _ = record("hidden-root-ancestor", target: mounted.window)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      parent.isHidden = savedParentHidden
+      host.view.alpha = 0
+      coordinator.reconcile()
+      guard case .partial = record("transparent-root", target: mounted.window) else {
+        XCTFail("A transparent root must not hide the owned partial modal from assessment.")
+        return
+      }
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      host.view.alpha = savedAlpha
+      coordinator.reconcile()
+      XCTAssertTrue(coordinator.privacy.isHidden)
+
       host.view.removeFromSuperview()
-      _ = record("detached-root", target: mounted.window)
+      let detached = record("detached-root", target: mounted.window)
+      guard case .partial = detached else {
+        XCTFail("The detach check requires the owned partial modal to remain attached.")
+        return
+      }
+      XCTAssertTrue(modal.viewIfLoaded?.window === mounted.window)
       // Deliberate fault evaluation; do not supply a fake native appearance acknowledgement.
       coordinator.reconcile()
       _ = record("detached-root-evaluated", target: mounted.window)
@@ -406,6 +426,26 @@
       XCTAssertTrue(mounted.fixture.access.accepts(admission))
       XCTAssertFalse(coordinator.privacy.isHidden)
       XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+      parent.addSubview(host.view)
+      host.view.frame = savedFrame
+      coordinator.reconcile()
+      _ = record("restored-root", target: mounted.window)
+      XCTAssertTrue(coordinator.privacy.isHidden)
+
+      let dismissed = expectation(description: "Owned page sheet actually dismissed")
+      modal.dismiss(animated: false) { dismissed.fulfill() }
+      let closed = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
+      let withoutModal = record("dismissed-owned", target: mounted.window)
+      XCTAssertEqual(closed, .completed)
+      XCTAssertTrue(host.viewIfLoaded?.window === mounted.window)
+      guard case .noModal = withoutModal else {
+        XCTFail("Actual dismissal must return to the same admitted root.")
+        return
+      }
+      XCTAssertTrue(coordinator.privacy.isHidden)
+      mounted.fixture.access.lock()
+      XCTAssertFalse(mounted.fixture.access.accepts(admission))
+      XCTAssertFalse(coordinator.privacy.isHidden)
     }
 
     func testCurrentNativeBoundsAreRecheckedBeforeSameHostUncover() async throws {

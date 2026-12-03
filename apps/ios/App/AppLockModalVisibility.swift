@@ -9,7 +9,7 @@ enum AppLockModalVisibility {
   }
 
   enum Assessment {
-    case visible, noModal
+    case visible, partial, noModal
     case transitioning(any UIViewControllerTransitionCoordinator, Set<ObjectIdentifier>)
     case unavailable
   }
@@ -81,17 +81,21 @@ enum AppLockModalVisibility {
     }
     let frame = view.convert(view.bounds, to: window)
     guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
-      frame == window.bounds
+      !frame.isEmpty, window.bounds.contains(frame), hasVisibleAncestry(view, to: window)
     else { return .unavailable }
+    return frame == window.bounds ? .visible : .partial
+  }
+
+  static func hasVisibleAncestry(_ view: UIView, to window: UIWindow) -> Bool {
     var ancestor: UIView? = view
     while let current = ancestor {
       guard !current.isHidden, current.alpha.isFinite, current.alpha > 0 else {
-        return .unavailable
+        return false
       }
-      if current === window { return .visible }
+      if current === window { return true }
       ancestor = current.superview
     }
-    return .unavailable
+    return false
   }
 
   private static func containment(_ root: UIViewController) -> [UIViewController]? {
