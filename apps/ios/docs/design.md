@@ -37,9 +37,12 @@ Every applicable screen needs loading, empty, error, success, disabled, cancella
 
 ### File actions with App Lock enabled
 
-Enabled App Lock uses a visible **Actions** disclosure below each file or folder
-in list and grid layouts. The native buttons expand inside the scrolling root;
-they do not open a UIKit context menu. Opening the disclosure scrolls that row
+Enabled App Lock uses a visible **Actions** control for each file or folder.
+List rows place its icon-only button beside the primary item button, with
+separate accessible labels and minimum 44-point hit areas. Grid keeps the
+text disclosure below each tile. The native action panel expands below those
+controls inside the scrolling root; it does not open a UIKit context menu.
+Opening the disclosure scrolls that row
 to the top once, so the action panel starts in view. Buttons retain full text
 scaling and at least 44-point label height. **Close actions**, another selection,
 filter/layout changes, scope loss, inactivity and dismissal clear the panel.

@@ -291,11 +291,8 @@ struct BrowserView: View {
         }
         ForEach(visibleItems) { item in
           if usesInlineActions {
-            VStack(alignment: .leading, spacing: 4) {
-              rowButton(item).buttonStyle(.plain)
-              inlineActionsRow(item)
-            }
-            .id(Data(item.id.utf8))
+            inlineActionsRow(item, compact: true)
+              .id(Data(item.id.utf8))
           } else {
             rowButton(item).contextMenu { itemActions(item) }
           }
@@ -329,30 +326,29 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.item.\(item.id)")
   }
 
-  private func inlineActionsRow(_ item: CloudItem) -> some View {
+  private func inlineActionsRow(_ item: CloudItem, compact: Bool = false) -> some View {
     let target = inlineActions.target
     let expanded =
       target?.matches(item) == true
       && target?.isCurrent(in: store, active: scenePhase == .active) == true
     return VStack(alignment: .leading, spacing: 4) {
-      Button {
-        if expanded, let target {
-          inlineActions.dismiss(target.id)
-        } else {
-          inlineActions.open(item, in: store, active: scenePhase == .active)
+      if compact {
+        HStack(spacing: 8) {
+          Button {
+            activate(item)
+          } label: {
+            FileRow(item: item)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("files.item.\(item.id)")
+          inlineActionsDisclosure(item, target: target, expanded: expanded, compact: true)
+            .layoutPriority(1)
         }
-      } label: {
-        Label("Actions", systemImage: expanded ? "chevron.up" : "chevron.down")
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-          .contentShape(Rectangle())
+      } else {
+        inlineActionsDisclosure(item, target: target, expanded: expanded, compact: false)
       }
-      .accessibilityLabel("Actions for \(item.name)")
-      .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-      .accessibilityIdentifier("files.actions.\(item.id)")
-      .disabled(
-        store.loading || !store.contentIsReady || store.recoveryRequired || store.recoveryInProgress
-      )
       if expanded, let target {
         VStack(alignment: .leading, spacing: 4) {
           itemActions(target.item, target: target)
@@ -372,6 +368,36 @@ struct BrowserView: View {
       }
     }
     .buttonStyle(.borderless)
+  }
+
+  private func inlineActionsDisclosure(
+    _ item: CloudItem, target: AppLockFileActionTarget?, expanded: Bool, compact: Bool
+  ) -> some View {
+    Button {
+      if expanded, let target {
+        inlineActions.dismiss(target.id)
+      } else {
+        inlineActions.open(item, in: store, active: scenePhase == .active)
+      }
+    } label: {
+      if compact {
+        Label("Actions", systemImage: expanded ? "chevron.up" : "ellipsis.circle")
+          .labelStyle(.iconOnly)
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      } else {
+        Label("Actions", systemImage: expanded ? "chevron.up" : "chevron.down")
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+    }
+    .accessibilityLabel("Actions for \(item.name)")
+    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    .accessibilityIdentifier("files.actions.\(item.id)")
+    .disabled(
+      store.loading || !store.contentIsReady || store.recoveryRequired || store.recoveryInProgress
+    )
   }
 
   @ViewBuilder private func itemActions(
