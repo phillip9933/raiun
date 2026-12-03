@@ -1,0 +1,103 @@
+import Foundation
+
+/// Read-only item inspection. No public-link, recipient or invitation mutations
+/// are implemented, and returned metadata cannot bypass current account admission.
+public struct ItemSharingClient: Sendable {
+  private let account: CloudAccount
+  private let transport: any HTTPTransport
+  static let maximumCapabilityBytes = 1_024 * 1_024
+  static let maximumShareBytes = 4 * 1_024 * 1_024
+
+  public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
+    self.account = account
+    self.transport = transport
+  }
+
+  public func capabilities(credential: AccessCredential) async throws -> ItemSharingCapabilities {
+    try Task.checkCancellation()
+    guard !account.id.isEmpty else { throw CloudError.invalidEndpoint }
+    let request = try request(
+      path: "ocs/v1.php/cloud/capabilities", query: [], credential: credential)
+    let response = try await execute(request, maximumBytes: Self.maximumCapabilityBytes)
+    return try ItemSharingParser.capabilities(response)
+  }
+
+  public func inspect(_ item: CloudItem, in space: CloudSpace, credential: AccessCredential)
+    async throws -> ItemSharingInspection
+  {
+    try Task.checkCancellation()
+    guard !account.id.isEmpty, !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      item.id.utf8.count <= 4_096,
+      !item.id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    else { throw CloudError.invalidEndpoint }
+    guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
+    try EndpointPolicy(server: account.server).resource(
+      item.url, in: space.davRoot, allowRoot: false)
+    let capability = try await capabilities(credential: credential)
+    try Task.checkCancellation()
+    guard capability.sharingEnabled else { throw ItemSharingError.unsupported }
+    let locator = SearchLocator(
+      accountID: account.id, space: space, resourceID: item.id, url: item.url,
+      name: item.name, isFolder: item.isFolder)
+    let location = try await SearchHydrator(account: account, transport: transport)
+      .resolve(locator, credential: credential)
+    try Task.checkCancellation()
+    // OCS calls the opaque resource reference "space". It is not a drive/Space ID.
+    let request = try request(
+      path: "ocs/v2.php/apps/files_sharing/api/v1/shares",
+      query: [URLQueryItem(name: "space", value: location.item.id)], credential: credential)
+    let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
+    let rows = try ItemSharingParser.rows(response, resourceID: location.item.id)
+    try Task.checkCancellation()
+    return ItemSharingInspection(
+      accountID: account.id, server: account.server, item: location.item, space: location.space,
+      capabilities: capability, rows: rows)
+  }
+
+  private func request(path: String, query: [URLQueryItem], credential: AccessCredential) throws
+    -> URLRequest
+  {
+    let policy = try EndpointPolicy(server: account.server)
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+    else { throw CloudError.invalidEndpoint }
+    parts.queryItems = [URLQueryItem(name: "format", value: "json")] + query
+    // OCS uses form-style query decoding; a literal plus in an opaque ID must
+    // survive that decoding rather than become a space.
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
+    guard let url = parts.url else { throw CloudError.invalidEndpoint }
+    try policy.sameOrigin(url, allowQuery: true)
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.httpShouldHandleCookies = false
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("true", forHTTPHeaderField: "OCS-APIRequest")
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+    request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
+    return request
+  }
+
+  private func execute(_ request: URLRequest, maximumBytes: Int) async throws -> HTTPResponse {
+    try Task.checkCancellation()
+    let response: HTTPResponse
+    do {
+      response = try await transport.send(request, maximumResponseBytes: maximumBytes)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as URLError where error.code == .cancelled {
+      throw CancellationError()
+    } catch let error as CloudError {
+      throw error
+    } catch {
+      throw CloudError.network
+    }
+    try Task.checkCancellation()
+    guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
+    guard response.status == 200 else { throw CloudError.http(response.status) }
+    return response
+  }
+}

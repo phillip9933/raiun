@@ -1,0 +1,72 @@
+import Foundation
+
+enum InternalShareResponseParser {
+  static let maximumBytes = 64 * 1_024
+  static let rejectionStatuses: Set<Int> = [400, 401, 403, 404, 405, 409, 412, 422]
+
+  static func created(
+    _ response: HTTPResponse, item: CloudItem, recipient: ShareRecipient, permissions: Int
+  ) throws -> InternalShareAcknowledgement {
+    let root = try object(response)
+    try envelope(root, response: response)
+    guard var ocs = root["ocs"] as? [String: Any], let value = ocs["data"] as? [String: Any]
+    else { throw CloudError.invalidResponse }
+    ocs["data"] = [value]
+    var converted = root
+    converted["ocs"] = ocs
+    let rows = try ItemSharingParser.rows(
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      resourceID: item.id)
+    guard rows.count == 1, let row = rows.first else { throw CloudError.invalidResponse }
+    try InternalSharePolicy.managed(row, item: item)
+    guard row.kind == (recipient.kind == .user ? .user : .group),
+      let returnedRecipient = row.recipientID,
+      InternalSharePolicy.equal(returnedRecipient, recipient.id),
+      row.permissions == .recognizedBits(permissions)
+    else { throw CloudError.invalidResponse }
+    return InternalShareAcknowledgement(shareID: row.id)
+  }
+
+  static func revoked(_ response: HTTPResponse, shareID: String, resourceID: String) throws
+    -> InternalShareAcknowledgement
+  {
+    _ = try object(response)
+    let rows = try ItemSharingParser.rows(response, resourceID: resourceID)
+    guard rows.isEmpty else { throw CloudError.invalidResponse }
+    return InternalShareAcknowledgement(shareID: shareID)
+  }
+
+  private static func envelope(_ root: [String: Any], response: HTTPResponse) throws {
+    guard var ocs = root["ocs"] as? [String: Any], var meta = ocs["meta"] as? [String: Any]
+    else { throw CloudError.invalidResponse }
+    // Check OCS status/continuation before the action-specific data shape. Keep
+    // original totalitems for validation against the actual created row below.
+    meta.removeValue(forKey: "totalitems")
+    ocs["meta"] = meta
+    ocs["data"] = []
+    var converted = root
+    converted["ocs"] = ocs
+    _ = try ItemSharingParser.rows(
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      resourceID: "")
+  }
+
+  private static func object(_ response: HTTPResponse) throws -> [String: Any] {
+    try Task.checkCancellation()
+    guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
+    guard response.contentRange == nil else { throw CloudError.invalidResponse }
+    guard response.status == 200 else {
+      if rejectionStatuses.contains(response.status) {
+        throw InternalShareError.serverRejected(response.status)
+      }
+      throw CloudError.http(response.status)
+    }
+    do {
+      guard let root = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
+      else { throw CloudError.invalidResponse }
+      return root
+    } catch { throw CloudError.invalidResponse }
+  }
+}
