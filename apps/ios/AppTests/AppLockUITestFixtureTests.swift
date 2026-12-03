@@ -7,13 +7,13 @@
 
   @MainActor
   final class AppLockUITestFixtureTests: XCTestCase {
-    private func make(_ mode: AppLockUITestFixture.Mode) throws
+    private func make(_ mode: AppLockUITestFixture.Mode, observesCover: Bool = false) throws
       -> (store: AppStore, fixture: AppLockUITestFixture, scene: AppLockSceneState.ID)
     {
+      var arguments = ["--ui-testing", "--ui-app-lock", mode.rawValue, "--ui-theme", "light"]
+      if observesCover { arguments.append(AppLockUITestFixture.coverFlag) }
       let store = try XCTUnwrap(
-        AppLockUITestFixture.makeRequestedStore(arguments: [
-          "--ui-testing", "--ui-app-lock", mode.rawValue, "--ui-theme", "light",
-        ]))
+        AppLockUITestFixture.makeRequestedStore(arguments: arguments))
       let fixture = try XCTUnwrap(store.appLockUITestFixture)
       let root = fixture.root
       addTeardownBlock {
@@ -63,6 +63,38 @@
         account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
       XCTAssertTrue(store.contentIsReady)
       XCTAssertEqual(store.items, UITestFiles.items)
+    }
+
+    func testCoverObservationRequiresExplicitPairAndDeduplicatesBeforeReadingFacts() throws {
+      let flag = AppLockUITestFixture.coverFlag
+      let pair = ["--ui-testing", "--ui-app-lock", "enabled-success"]
+      XCTAssertEqual(AppLockUITestFixture.request(in: pair + [flag]), .admitted(.enabledSuccess))
+      for arguments in [
+        [flag], ["--ui-testing", flag], pair + [flag, flag], pair + [flag + "=1"],
+        ["--ui-testing", "--ui-app-lock", "disabled", flag],
+        ["--ui-testing", "--ui-app-lock", "enabled-cancel-then-success", flag],
+      ] {
+        XCTAssertEqual(AppLockUITestFixture.request(in: arguments), .refused)
+      }
+      let ordinary = try make(.enabledSuccess)
+      XCTAssertFalse(
+        ordinary.fixture.observeCover(.admitted, phase: .ready) {
+          XCTFail("Disabled observation must not read view facts")
+          return []
+        })
+      let observed = try make(.enabledSuccess, observesCover: true)
+      XCTAssertLessThanOrEqual(AppLockUITestFixture.CoverReason.allCases.count, 16)
+      for reason in AppLockUITestFixture.CoverReason.allCases {
+        XCTAssertTrue(
+          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) })
+        XCTAssertFalse(
+          observed.fixture.observeCover(reason, phase: .ready) {
+            XCTFail("A repeated reason must not read view facts or emit again")
+            return []
+          })
+      }
+      XCTAssertEqual(observed.fixture.authenticationEvaluations, 0)
+      XCTAssertEqual(observed.fixture.accountReads, 0)
     }
 
     func testRefusedStoreCannotFallThroughToAdoptionCredentialsOrEffects() async throws {

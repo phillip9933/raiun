@@ -70,6 +70,9 @@ enum AppLockSceneHost {
     private var localState: AppLockSceneState.Activation
     private var content: HostingRoot?
     private var admitted: HostingRoot?
+    #if DEBUG
+      private var observedAdmission = false
+    #endif
     private var modalTransition: ModalTransition?
     private var retirement: Retirement?
     private var disposed = false
@@ -217,17 +220,26 @@ enum AppLockSceneHost {
 
     private func reconcileOnce() {
       if disposed {
+        #if DEBUG
+          observeCover(.disposed)
+        #endif
         cover()
         releaseDisposedIfDetached()
         return
       }
       guard window.windowScene === scene, window.rootViewController === windowRoot else {
+        #if DEBUG
+          observeCover(.windowOwner)
+        #endif
         cover()
         return
       }
       let store = container.store
       let access = store.appLock
       if epoch != access.presentationIdentity {
+        #if DEBUG
+          observeCover(.epochChanged)
+        #endif
         cover()
         epoch = access.presentationIdentity
         window.endEditing(true)
@@ -241,15 +253,24 @@ enum AppLockSceneHost {
       }
       updateSafeRoot()
       guard activation == .active, sceneID != nil else {
+        #if DEBUG
+          observeCover(.sceneInactive)
+        #endif
         cover()
         return
       }
       guard access.contentIsReady, store.contentIsReady else {
+        #if DEBUG
+          observeCover(.readiness)
+        #endif
         cover()
         enableSafeIfAttached()
         return
       }
       if let retirement {
+        #if DEBUG
+          observeCover(.retirement)
+        #endif
         cover()
         enableSafeIfAttached()
         retire(retirement)
@@ -257,6 +278,9 @@ enum AppLockSceneHost {
       }
       if content == nil { installContent() }
       guard let content, presentationIsCurrent(content) else {
+        #if DEBUG
+          observeCover(.presentationCurrent)
+        #endif
         cover()
         return
       }
@@ -265,11 +289,20 @@ enum AppLockSceneHost {
         ? visibleRetainedGraph(content) : attached(content, to: window, covering: window.bounds)
       if acknowledged, presentationIsCurrent(content) {
         admitted = content
+        #if DEBUG
+          observedAdmission = true
+        #endif
         window.isUserInteractionEnabled = originalInteraction
         window.accessibilityElementsHidden = originalAccessibility
         privacy.isUserInteractionEnabled = false
         privacy.isHidden = true
+        #if DEBUG
+          observeCover(.admitted)
+        #endif
       } else {
+        #if DEBUG
+          if acknowledged { observeCover(.finalCurrent) }
+        #endif
         cover()
       }
     }
@@ -286,26 +319,50 @@ enum AppLockSceneHost {
     }
 
     private func visibleRetainedGraph(_ host: HostingRoot) -> Bool {
-      guard let root = windowRoot else { return false }
+      guard let root = windowRoot else {
+        #if DEBUG
+          observeCover(.modalRootMissing)
+        #endif
+        return false
+      }
       let current = modalTransition
       let completion = current?.completed == true ? current?.completion : nil
       switch AppLockModalVisibility.assess(
         in: root, containing: host, window: window, completed: completion)
       {
       case .visible:
+        #if DEBUG
+          if let current, !current.completed { observeCover(.modalPending) }
+        #endif
         return current == nil || current?.completed == true
       case .partial:
         // A partial modal does not replace the admitted root's physical acknowledgement.
-        return (current == nil || current?.completed == true)
+        let acknowledged = (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)
           && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
+        #if DEBUG
+          if !acknowledged { observeCover(.partialRoot) }
+        #endif
+        return acknowledged
       case .noModal:
-        return (current == nil || current?.completed == true)
+        let acknowledged = (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)
+        #if DEBUG
+          if !acknowledged { observeCover(.noModalRoot) }
+        #endif
+        return acknowledged
       case .unavailable:
+        #if DEBUG
+          observeCover(.modalUnavailable)
+        #endif
         return false
       case .transitioning(let transition, let subjects):
-        if let current, !current.completed { return false }
+        if let current, !current.completed {
+          #if DEBUG
+            observeCover(.modalPending)
+          #endif
+          return false
+        }
         let record = ModalTransition(
           host: host, epoch: epoch,
           completion: AppLockModalVisibility.Completion(coordinator: transition, subjects: subjects)
@@ -317,11 +374,47 @@ enum AppLockSceneHost {
             self.epoch == record.epoch, self.admitted === record.host, !self.disposed
           else { return }
           record.completed = true
+          #if DEBUG
+            self.observeCover(.modalCompletion)
+          #endif
           self.reconcile()
         }
+        #if DEBUG
+          observeCover(.modalTransition)
+        #endif
         return false
       }
     }
+
+    #if DEBUG
+      private func observeCover(_ reason: AppLockUITestFixture.CoverReason) {
+        guard observedAdmission, let fixture = container.store.appLockUITestFixture else { return }
+        fixture.observeCover(reason, phase: container.store.appLock.phase) {
+          let host = self.content
+          let view = host?.viewIfLoaded
+          let frame = view.map { $0.convert($0.bounds, to: self.window) }
+          let fullFrame = frame.map {
+            [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite)
+              && $0 == self.window.bounds
+          } == true
+          return [
+            self.epoch == self.container.store.appLock.presentationIdentity,
+            self.activation == .active, self.scene.activationState == .foregroundActive,
+            self.sceneID != nil, self.container.store.appLock.contentIsReady,
+            self.container.store.contentIsReady,
+            self.window.windowScene === self.scene && self.windowRoot != nil
+              && self.window.rootViewController === self.windowRoot,
+            host.map { self.admitted === $0 } == true, host?.appeared == true,
+            view?.window === self.window, fullFrame,
+            view.map { AppLockModalVisibility.hasVisibleAncestry($0, to: self.window) } == true,
+            self.modalTransition != nil, self.modalTransition?.completed == true,
+            view.map { self.container.viewIfLoaded?.bounds.size == $0.bounds.size } == true,
+            host?.parent === self.container,
+            !self.privacy.isHidden,
+          ]
+        }
+      }
+    #endif
 
     private func updateSafeRoot() {
       let access = container.store.appLock

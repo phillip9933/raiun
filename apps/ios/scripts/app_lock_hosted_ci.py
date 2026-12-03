@@ -25,7 +25,19 @@ UI_REF = "refs/heads/work/ios-app-lock-ui-20261201"
 SUITES = ("AppLockPreferencesTests", "DeviceAuthenticationTests")
 ADAPTER_MARKERS = (b"RaiunAppLockPreferencesTestRoot-v1", b"RaiunAppLockAuthenticationTestDriver-v1")
 CONTROLLER_MARKER = b"RaiunAppLockControllerHostedFixture-v1"
-UI_MARKERS = (b"--ui-app-lock", b"RaiunAppLockUITestFixture-v1")
+UI_MARKERS = (b"--ui-app-lock", b"RaiunAppLockUITestFixture-v1",
+              b"--ui-observe-app-lock-cover", b"RaiunAppLockCoverObservation-v1")
+COVER_MARKER = "RaiunAppLockCoverObservation-v1"
+COVER_SUBSYSTEM = "app.raiun.AppLockCoverObservation"
+COVER_CATEGORY = "synthetic"
+COVER_REASONS = {"admitted", "disposed", "window-owner", "epoch-changed", "scene-inactive", "readiness",
+                 "retirement", "presentation-current", "final-current", "modal-root-missing", "modal-unavailable",
+                 "modal-pending", "modal-transition", "modal-completion", "partial-root", "no-modal-root"}
+COVER_PHASES = {"bootstrapping", "locked", "authenticating", "draining", "preparing", "ready", "blocked"}
+COVER_FACTS = ("epoch_current", "local_active", "native_active", "registered", "controller_ready", "store_ready",
+               "window_owner", "admitted_current_host", "root_appeared", "root_attached", "root_full_frame",
+               "root_visible_ancestry", "transition_present", "transition_completed", "root_size_current",
+               "root_contained", "privacy_visible")
 SERVICE_SUITES = ("AppLockControllerTests", "AppStoreAppLockTests", "FileLibraryAppLockTests")
 PHYSICAL_PROTECTION_CASES = (
     "RaiunAppTests.UploadStagingNativeTests testImportedCopyReportsCompleteProtectionOnPhysicalDevice",
@@ -169,6 +181,34 @@ def validate_ui_captures(directory):
             "mode": "paired IOS-017 synthetic light/default-large native UI; no physical/snapshot acceptance"}
 
 
+def validate_cover_observations(path):
+    data = bounded_capture(path, 65_536)
+    events, reasons = [], set()
+    for line in data.decode("utf-8").splitlines():
+        if COVER_MARKER not in line:
+            if "[" + COVER_SUBSYSTEM + ":" + COVER_CATEGORY + "]" in line:
+                raise ValueError("Unexpected synthetic observation message")
+            continue
+        payload = line[line.index(COVER_MARKER):]
+        if "[" + COVER_SUBSYSTEM + ":" + COVER_CATEGORY + "]" not in line[:line.index(COVER_MARKER)]:
+            raise ValueError("Unexpected synthetic observation subsystem or category")
+        match = re.fullmatch(re.escape(COVER_MARKER) + r" reason=([a-z-]+) phase=([a-z]+) flags=([01,]+)", payload)
+        if not match:
+            raise ValueError("Malformed synthetic observation payload")
+        reason, phase_name, flags = match.groups()
+        values = flags.split(",")
+        if (reason not in COVER_REASONS or phase_name not in COVER_PHASES or reason in reasons
+                or len(events) >= 16 or len(values) != len(COVER_FACTS) or any(v not in {"0", "1"} for v in values)):
+            raise ValueError("Unexpected, duplicate or oversized synthetic observation")
+        reasons.add(reason)
+        events.append({"reason": reason, "phase": phase_name,
+                       "facts": dict(zip(COVER_FACTS, (v == "1" for v in values)))})
+    if not events or events[0]["reason"] != "admitted":
+        raise ValueError("Missing initial admitted synthetic observation")
+    return {"file": path.name, "sha256": hashlib.sha256(data).hexdigest(), "events": events,
+            "limit": "fixed synthetic facts only; no native acceptance from logging"}
+
+
 def summarize_records(text, expected, *, allowed_skips=()):
     starts = re.findall(r"Test Case '-\[([^\]]+)\]' started\.", text)
     terminal = re.findall(r"Test Case '-\[([^\]]+)\]' (passed|failed|skipped) \([\d.]+ seconds\)", text)
@@ -196,7 +236,11 @@ def phase_budget(name, remaining, maximum=600):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("adapters", "services", "release", "ui"), default="adapters")
-    mode = parser.parse_args().mode
+    parser.add_argument("--observe-cover", action="store_true", help="Opt in only the original Details case to fixed Debug notices")
+    options = parser.parse_args()
+    mode, observe_cover = options.mode, options.observe_cover
+    if observe_cover and mode != "ui":
+        parser.error("Cover observation requires the exact UI mode")
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("GITHUB_REF") not in ({UI_REF} if mode == "ui" else {HOSTED_REF, UI_REF})):
         raise SystemExit("Use the isolated app-lock branch's disposable macOS runner.")
@@ -216,11 +260,15 @@ def main():
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary formatter/build trees removed; no build caches uploaded",
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled"}
+    metadata["cover_observation"] = {"requested": observe_cover,
+                                   "case": "testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal",
+                                   "subsystem": COVER_SUBSYSTEM, "category": COVER_CATEGORY,
+                                   "status": "not-collected" if observe_cover else "disabled"}
 
     def save():
         (artifacts / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
-    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600):
+    def phase(name, arguments, *, cwd=ci.APP_ROOT, maximum_seconds=600, environment=None):
         started = time.monotonic()
         budget = phase_budget(name, deadline - started, maximum_seconds)
         with (artifacts / (name + ".log")).open("w") as log:
@@ -230,7 +278,7 @@ def main():
             else:
                 try:
                     process = subprocess.Popen(arguments, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                               text=True, start_new_session=True)
+                                               text=True, start_new_session=True, env=environment)
                     try:
                         code = process.wait(timeout=budget["timeout_seconds"])
                     except subprocess.TimeoutExpired:
@@ -352,7 +400,9 @@ def main():
                                   "-resultBundlePath", str(result)]
             metadata["test_arguments"] = arguments
             test_phase = "ui-tests" if mode == "ui" else "hosted-tests"
-            phase(test_phase, arguments)
+            # Xcode strips TEST_RUNNER_ for XCTest, whose Details launch alone appends the flag.
+            environment = dict(os.environ, TEST_RUNNER_IOS_APP_LOCK_OBSERVE_COVER="1" if observe_cover else "0") if mode == "ui" else None
+            phase(test_phase, arguments, environment=environment)
             allowed_skips = PHYSICAL_PROTECTION_CASES if mode == "services" else ()
             metadata["allowed_physical_protection_skips"] = list(allowed_skips)
             records = summarize_records((artifacts / (test_phase + ".log")).read_text(), expected, allowed_skips=allowed_skips)
@@ -382,6 +432,23 @@ def main():
                       "--output-path", str(artifacts / "attachments")], maximum_seconds=90)
             elif mode != "release":
                 metadata["failures"].append("missing-ui-result" if mode == "ui" else "missing-hosted-result")
+            # Preserve required native attachments first; this optional observation shares
+            # the existing evidence budget and cannot consume the 60-second cleanup reserve.
+            if observe_cover and device and (artifacts / "ui-tests.log").exists():
+                predicate = 'subsystem == "' + COVER_SUBSYSTEM + '" AND category == "' + COVER_CATEGORY + '"'
+                exported = phase("export-cover-observation", ["xcrun", "simctl", "spawn", device, "log", "show",
+                                 "--style", "compact", "--last", "20m", "--predicate", predicate], maximum_seconds=30)
+                metadata["cover_observation"]["status"] = "exported" if exported else "export-failed"
+                if exported:
+                    try:
+                        metadata["cover_observation"]["evidence"] = validate_cover_observations(
+                            artifacts / "export-cover-observation.log")
+                        metadata["cover_observation"]["status"] = "validated"
+                    except (OSError, ValueError) as error:
+                        metadata["cover_observation"]["status"] = "invalid"
+                        metadata["cover_observation"]["error"] = type(error).__name__
+                        metadata["failures"].append("missing-or-invalid-cover-observation")
+                save()
             metadata["source_changes_after"] = observed("git", "status", "--short", "--", ".", *WORKFLOWS, evidence=True)
             if metadata["source_changes_after"] or ci.RESOLVED_PACKAGES.read_bytes() != lock:
                 raise ValueError("Source or package lock changed during validation.")

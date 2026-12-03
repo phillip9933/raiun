@@ -1,17 +1,72 @@
 """Focused adapter validation must not accept absent cases or shipped test hooks."""
 from pathlib import Path
 import json
+import io
 import os
 import plistlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app_lock_hosted_ci as runner
 
 
 class AppLockHostedCITests(unittest.TestCase):
+    def cover_line(self, reason="admitted", phase="ready", flags=None):
+        flags = flags if flags is not None else ["1"] * len(runner.COVER_FACTS)
+        return ("2026-12-04 00:00:00 Default Raiun[123:456] [" + runner.COVER_SUBSYSTEM + ":"
+                + runner.COVER_CATEGORY + "] " + runner.COVER_MARKER + " reason=" + reason
+                + " phase=" + phase + " flags=" + ",".join(flags) + "\n")
+
+    def test_cover_observation_uses_actual_bounded_file_and_preserves_false_facts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cover.log"
+            flags = ["1"] * len(runner.COVER_FACTS)
+            flags[runner.COVER_FACTS.index("root_full_frame")] = "0"
+            path.write_text("Timestamp Ty Process Message\n" + self.cover_line()
+                            + self.cover_line("partial-root", flags=flags))
+            result = runner.validate_cover_observations(path)
+            self.assertEqual([e["reason"] for e in result["events"]], ["admitted", "partial-root"])
+            self.assertTrue(result["events"][0]["facts"]["root_full_frame"])
+            self.assertFalse(result["events"][1]["facts"]["root_full_frame"])
+            original = path.read_bytes()
+            path.unlink()
+            target = Path(temporary) / "other.log"
+            target.write_bytes(original)
+            path.symlink_to(target)
+            with self.assertRaises(OSError):
+                runner.validate_cover_observations(path)
+            path.unlink()
+            os.link(target, path)
+            with self.assertRaises(ValueError):
+                runner.validate_cover_observations(path)
+
+    def test_cover_observation_refuses_missing_unknown_duplicate_or_unsafe_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cover.log"
+            valid = self.cover_line()
+            variants = ["", "no notice", self.cover_line("partial-root"), valid * 2,
+                        valid + self.cover_line("unknown"), valid.replace("phase=ready", "phase=unknown"),
+                        valid.replace("flags=1,", "flags=2,"), valid.replace(" flags=", " extra=data flags="),
+                        valid.replace(runner.COVER_SUBSYSTEM, "other.subsystem"),
+                        valid + self.cover_line("partial-root", flags=["1"]),
+                        valid + ("x" * 65_536)]
+            for text in variants:
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    runner.validate_cover_observations(path)
+
+    def test_cover_option_refuses_non_ui_before_runner_effects_and_keeps_evidence_reserve(self):
+        for mode in ("adapters", "services", "release"):
+            with patch.object(sys, "argv", ["runner", "--mode", mode, "--observe-cover"]), patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    runner.main()
+                self.assertEqual(error.exception.code, 2)
+        self.assertEqual(runner.phase_budget("export-cover-observation", 90, 30)["timeout_seconds"], 30)
+        self.assertIsNone(runner.phase_budget("export-cover-observation", 60, 30)["timeout_seconds"])
+
     def test_ui_selection_refuses_drift_and_requires_exact_ui_target(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

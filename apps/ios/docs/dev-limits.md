@@ -160,12 +160,37 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 
 ## DEV-LIMIT(IOS-017): Paired Debug app-lock UI fixture
 
-- **Location:** `App/AppLockUITestFixture.swift`, Debug branches in `AppStore.swift` and `RaiunApp.swift`, `AppTests/AppLockUITestFixtureTests.swift`, and `UITests/AppLockJourneyTests.swift`.
+- **Location:** `App/AppLockUITestFixture.swift`, Debug branches in `AppStore.swift`, `AppLockSceneHost.swift` and `RaiunApp.swift`, `AppTests/AppLockUITestFixtureTests.swift`, and `UITests/AppLockJourneyTests.swift`.
 - **Control:** Exactly one `--ui-testing --ui-app-lock <enabled-success|enabled-cancel-then-success|disabled>` pair selects a private fixture. Missing, duplicate, malformed or conflicting fixture options remain sealed; they never fall through to ordinary sample adoption or saved accounts. An absent option preserves normal initialization. All fixture code and selection branches are inside `#if DEBUG`.
 - **Data and authority:** A unique private temporary root holds real canonical settings. The existing controlled authentication driver supplies fixed success/cancellation results, while actual bootstrap, scene registration, preparation, admission and Store publication remain required. Fixed synthetic file metadata is seeded only inside a current admitted publication. No Keychain, live account or network fallback is used. Each launch starts fresh; Home/activate retains that process. This is not force-quit persistence acceptance.
-- **Release boundary:** `--ui-app-lock` and `RaiunAppLockUITestFixture-v1` must be present in Debug and absent from Release alongside the existing three app-lock controls. Source projection checks preserve normal Release initialization; exact native binary inspection remains required.
+- **Release boundary:** `--ui-app-lock`, `RaiunAppLockUITestFixture-v1`, `--ui-observe-app-lock-cover` and `RaiunAppLockCoverObservation-v1` must be present in Debug and absent from Release alongside the existing three app-lock controls. Source projection checks preserve normal Release initialization; exact native binary inspection remains required.
 - **Verification:** Seven hosted fixture methods and five actual-touch UI journeys are prepared. The UI lane fixes SE3/iOS27.2, light appearance and default-large text with readback, requires thirteen named PNG/hierarchy pairs, and keeps every strict `.all` audit and existing time limit. Twelve validation-helper regressions passed in a read-only, credential-free, networkless disposable environment. No new Swift/native/UI acceptance is claimed from these checks. Same-source services and unsigned Release run separately.
 - **Status:** Open. Real Face ID/passcode, system-prompt lifecycle, first-frame/app-switcher privacy, VoiceOver, physical protected-data denial and actual multiple-scene acceptance remain pending. The Settings enable control is still disconnected.
+
+The isolated cover diagnostic adds one exact `--ui-observe-app-lock-cover` option,
+admitted only with the paired `enabled-success` fixture. Ordinary launches omit it.
+The runner's explicit `--observe-cover` option passes a test-runner environment
+value; only the original Details journey appends the app flag. This isolated
+branch opts in on push; manual UI runs default to observation off. All five
+journeys, actions, assertions, strict audits and case limits remain required.
+
+After the first actual host admission, at most sixteen distinct fixed reasons
+emit public OSLog notices in the synthetic subsystem/category. Each notice has
+one allowlisted controller phase and seventeen boolean facts. The cap and
+deduplication run before view-state reads. No account/file strings, identifiers,
+paths, credentials, arbitrary descriptions, asynchronous tasks or view-lifecycle
+file/network writes are added. Diagnostic notices can affect timing and do not
+establish a product fix. Actual decisions, service barriers and Release behavior
+remain unchanged.
+
+The owned-Simulator log query runs once after required attachment export, with
+the exact subsystem/category, a thirty-second cap and the existing evidence
+budget, preserving the cleanup reserve. Missing, malformed or oversized notices
+fail diagnostic evidence collection; native failures remain failures. The
+collector and new fixture-gating checks require execution at the final source.
+SE source `10da03f` still has four UI passes and one Details-menu precondition
+failure, with the privacy surface directly visible before the failed wait. The
+earlier hosted partial-sheet result does not establish this native guard's cause.
 
 ## Incomplete features
 

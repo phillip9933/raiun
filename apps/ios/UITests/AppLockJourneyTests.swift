@@ -40,7 +40,7 @@ final class AppLockJourneyTests: XCTestCase {
 
   @MainActor
   func testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal() throws {
-    let app = launch("enabled-success")
+    let app = launch("enabled-success", observesCover: true)
     defer { app.terminate() }
     requireLocked(app, stage: "details-initial-locked")
     app.buttons["app-lock.unlock"].tap()
@@ -82,10 +82,18 @@ final class AppLockJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launch(_ mode: String) -> XCUIApplication {
+  private func launch(_ mode: String, observesCover: Bool = false) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-app-lock", mode, "--ui-theme", "light"]
+    if observesCover {
+      let option = ProcessInfo.processInfo.environment["IOS_APP_LOCK_OBSERVE_COVER"]
+      guard option == nil || option == "0" || option == "1" else {
+        XCTFail("Invalid synthetic cover observation option")
+        return app
+      }
+      if option == "1" { app.launchArguments.append("--ui-observe-app-lock-cover") }
+    }
     app.launch()
     return app
   }

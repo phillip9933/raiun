@@ -14,6 +14,10 @@ on:
         options: [ui, services, adapters]
         default: ui
         required: true
+      cover_observation:
+        description: Record fixed synthetic Details guard facts (diagnostic only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,7 +74,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate five native app-lock journeys
-        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py --mode ui
+        run: python3 -u apps/ios/scripts/app_lock_hosted_ci.py --mode ui ${{ (github.event_name == 'push' || inputs.cover_observation) && '--observe-cover' || '' }}
       - name: Preserve original UI results, named PNG and hierarchy evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

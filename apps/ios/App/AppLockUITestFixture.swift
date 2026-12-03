@@ -1,5 +1,6 @@
 #if DEBUG
   import Foundation
+  import OSLog
   import RaiunCore
   import UIKit
 
@@ -8,6 +9,20 @@
   final class AppLockUITestFixture {
     static let flag = "--ui-app-lock"
     static let marker = "RaiunAppLockUITestFixture-v1"
+    static let coverFlag = "--ui-observe-app-lock-cover"
+    static let coverMarker = "RaiunAppLockCoverObservation-v1"
+    private static let coverLogger = Logger(
+      subsystem: "app.raiun.AppLockCoverObservation", category: "synthetic")
+
+    enum CoverReason: String, CaseIterable {
+      case admitted, disposed, windowOwner = "window-owner", epochChanged = "epoch-changed"
+      case sceneInactive = "scene-inactive", readiness, retirement
+      case presentationCurrent = "presentation-current", finalCurrent = "final-current"
+      case modalRootMissing = "modal-root-missing", modalUnavailable = "modal-unavailable"
+      case modalPending = "modal-pending", modalTransition = "modal-transition"
+      case modalCompletion = "modal-completion"
+      case partialRoot = "partial-root", noModalRoot = "no-modal-root"
+    }
 
     enum Mode: String, CaseIterable, Equatable {
       case enabledSuccess = "enabled-success"
@@ -23,12 +38,14 @@
     let mode: Mode
     let root: URL
     let settings: AppLockPreferencesStore
+    let observesCover: Bool
+    private var coverReasons: Set<CoverReason> = []
     private(set) var accountReads = 0
     private(set) var authenticationEvaluations = 0
     private(set) var authenticationContexts = 0
 
     static func hasRequest(in arguments: [String]) -> Bool {
-      arguments.contains { $0.hasPrefix(flag) }
+      arguments.contains { $0.hasPrefix(flag) || $0.hasPrefix(coverFlag) }
     }
 
     static func request(in arguments: [String]) -> Request {
@@ -38,9 +55,11 @@
         let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1),
         let mode = Mode(rawValue: arguments[index + 1]),
         arguments.filter({ $0.hasPrefix("--ui-") }).allSatisfy({
-          [flag, "--ui-testing", "--ui-theme"].contains($0)
+          [flag, coverFlag, "--ui-testing", "--ui-theme"].contains($0)
         })
       else { return .refused }
+      let observations = arguments.filter { $0 == coverFlag }.count
+      guard observations <= 1, observations == 0 || mode == .enabledSuccess else { return .refused }
       let themes = arguments.indices.filter { arguments[$0] == "--ui-theme" }
       guard themes.count <= 1 else { return .refused }
       if let theme = themes.first {
@@ -59,7 +78,8 @@
       case .refused: return AppStore.refusingAppLockUITestFixture()
       case .admitted(let mode):
         do {
-          let fixture = try AppLockUITestFixture(mode: mode)
+          let fixture = try AppLockUITestFixture(
+            mode: mode, observesCover: arguments.contains(coverFlag))
           let access = AppLockController(
             testSettings: fixture.settings,
             authentication: DeviceAuthentication(testDriver: { fixture.authenticationDriver() }),
@@ -81,7 +101,7 @@
       }
     }
 
-    private init(mode: Mode) throws {
+    private init(mode: Mode, observesCover: Bool) throws {
       let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
         .appendingPathComponent("\(Self.marker)-\(UUID().uuidString)", isDirectory: true)
       let settings = AppLockPreferencesStore(
@@ -90,6 +110,7 @@
       self.mode = mode
       self.root = root
       self.settings = settings
+      self.observesCover = observesCover
       try FileManager.default.createDirectory(
         at: root, withIntermediateDirectories: false,
         attributes: [.posixPermissions: 0o700, .protectionKey: FileProtectionType.complete])
@@ -99,6 +120,33 @@
       try owned.setResourceValues(attributes)
       try settings.write(
         AppLockPreferences(enabled: mode != .disabled, backgroundDelay: .immediate))
+    }
+
+    /// DEV-LIMIT(IOS-017): Fixed synthetic facts only; reserve before reading any view state.
+    @discardableResult
+    func observeCover(
+      _ reason: CoverReason, phase: AppLockController.Phase, facts: () -> [Bool]
+    ) -> Bool {
+      guard observesCover, coverReasons.count < 16, coverReasons.insert(reason).inserted else {
+        return false
+      }
+      let values = facts()
+      guard values.count == 17 else { return false }
+      let name: String
+      switch phase {
+      case .bootstrapping: name = "bootstrapping"
+      case .locked: name = "locked"
+      case .authenticating: name = "authenticating"
+      case .draining: name = "draining"
+      case .preparing: name = "preparing"
+      case .ready: name = "ready"
+      case .blocked: name = "blocked"
+      }
+      let flags = values.map { $0 ? "1" : "0" }.joined(separator: ",")
+      Self.coverLogger.notice(
+        "\(Self.coverMarker, privacy: .public) reason=\(reason.rawValue, privacy: .public) phase=\(name, privacy: .public) flags=\(flags, privacy: .public)"
+      )
+      return true
     }
 
     private func authenticationDriver() -> DeviceAuthenticationTestDriver {
