@@ -33,10 +33,8 @@ struct FileVersionsView: View {
               .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           Section {
-            Text(
-              "Server-reported version metadata when last checked. Restore and download are not available here."
-            )
-            .font(.body).fixedSize(horizontal: false, vertical: true)
+            Text("Server metadata from the last check. Restore and download are unavailable here.")
+              .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           if controller.phase == .loading {
             Section {
