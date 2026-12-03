@@ -237,7 +237,8 @@ private struct DocumentScanCamera: UIViewControllerRepresentable {
   }
 
   @MainActor
-  final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+  // The iOS 18 SDK exposes the UIKit camera delegate without actor annotations.
+  final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
     let didScan: @MainActor (VNDocumentCameraScan) -> Void
     let didCancel: @MainActor () -> Void
     let didFail: @MainActor () -> Void
