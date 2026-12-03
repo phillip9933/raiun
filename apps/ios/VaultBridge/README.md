@@ -104,3 +104,10 @@ products in its temporary directory and publishes validation metadata.
 It exercises the [Rust iOS targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
 and [Apple's XCFramework layout](https://developer.apple.com/documentation/xcode/creating-a-multi-platform-binary-framework-bundle).
 The App target and verified-session lifecycle are separate integration steps.
+
+`Swift/VaultCodecOwner.swift` supplies an actor-owned handle for one exact
+vault and epoch. Its Apple host smoke exercises the real synthetic proof and
+filename, then requires a scope mismatch and a sealed owner to refuse work.
+The app must still revoke its own account and scene admission before
+awaiting the owner, and recheck the epoch before publishing an unlock or
+decoded output. The smoke cannot establish these application boundaries.

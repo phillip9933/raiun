@@ -1,0 +1,107 @@
+import Darwin
+import Foundation
+
+struct VaultCodecScope: Equatable, Sendable {
+  private let identity: [Data]
+  private let epoch: UUID
+
+  init(accountID: String, server: URL, spaceID: String, rootID: String, epoch: UUID) {
+    identity = [accountID, server.absoluteString, spaceID, rootID].map { Data($0.utf8) }
+    self.epoch = epoch
+  }
+}
+
+enum VaultCodecError: Error, Equatable, Sendable {
+  case unavailable, wrongPasswordOrProof, invalidName, invalidInput, internalFailure
+}
+
+/// One owner serves one admitted epoch. The app still owns server, vault-root
+/// and scene admission. It must revoke that admission before awaiting seal.
+actor VaultCodecOwner {
+  private let scope: VaultCodecScope
+  private var handle: Handle?
+  private var sealed = false
+
+  init(scope: VaultCodecScope) { self.scope = scope }
+
+  func unlock(password: consuming [UInt8], proof: Data, scope: VaultCodecScope) throws {
+    var bytes = password
+    defer { Self.wipe(&bytes) }
+    try require(scope)
+    guard handle == nil, (1...4_096).contains(bytes.count), (1...256).contains(proof.count) else {
+      throw VaultCodecError.invalidInput
+    }
+
+    let pending = Handle()
+    let status = bytes.withUnsafeMutableBufferPointer { buffer in
+      proof.withUnsafeBytes { (token: UnsafeRawBufferPointer) in
+        raiun_vault_unlock(
+          buffer.baseAddress, UInt32(buffer.count),
+          token.bindMemory(to: UInt8.self).baseAddress, UInt32(token.count), &pending.pointer)
+      }
+    }
+    try checkStatus(status)
+    guard pending.pointer != nil else { throw VaultCodecError.internalFailure }
+    try require(scope)
+    handle = pending
+  }
+
+  func decodeName(_ name: String, scope: VaultCodecScope) throws -> String {
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard (1...3_277).contains(name.utf8.count) else { throw VaultCodecError.invalidName }
+    let encrypted = Array(name.utf8)
+    var result = [UInt8](repeating: 0, count: 255)
+    var written: UInt32 = 0
+    defer { Self.wipe(&result) }
+    let status = encrypted.withUnsafeBufferPointer { input in
+      result.withUnsafeMutableBufferPointer { output in
+        raiun_vault_decode_name(
+          pointer, input.baseAddress, UInt32(input.count), output.baseAddress, UInt32(output.count),
+          &written)
+      }
+    }
+    try checkStatus(status)
+    try require(scope)
+    guard written > 0, Int(written) <= result.count,
+      let validName = String(validating: result.prefix(Int(written)), as: UTF8.self)
+    else { throw VaultCodecError.invalidName }
+    return validName
+  }
+
+  /// Synchronous C operations are serialized by this actor. Sealing one epoch
+  /// permanently invalidates its owner and drops the unique handle.
+  func seal() {
+    sealed = true
+    handle = nil
+  }
+
+  private func require(_ requested: VaultCodecScope) throws {
+    try Task.checkCancellation()
+    guard !sealed, requested == scope else { throw VaultCodecError.unavailable }
+  }
+
+  private func checkStatus(_ value: Int32) throws {
+    switch value {
+    case 0: return
+    case 1: throw VaultCodecError.invalidInput
+    case 2: throw VaultCodecError.wrongPasswordOrProof
+    case 3: throw VaultCodecError.invalidName
+    default: throw VaultCodecError.internalFailure
+    }
+  }
+
+  private static func wipe(_ bytes: inout [UInt8]) {
+    bytes.withUnsafeMutableBytes { buffer in
+      if let start = buffer.baseAddress {
+        _ = memset_s(start, buffer.count, 0, buffer.count)
+      }
+    }
+  }
+
+  /// Actor-owned only. No raw or copied handle leaves this class or its owner.
+  private final class Handle {
+    var pointer: OpaquePointer?
+    deinit { _ = raiun_vault_close(&pointer) }
+  }
+}

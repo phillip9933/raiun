@@ -15,6 +15,9 @@ BRIDGE = Path(__file__).resolve().parents[1] / "VaultBridge"
 LIBRARY = "libraiun_ios_vault_bridge.a"
 HEADER = BRIDGE / "include" / "raiun_vault_bridge.h"
 SMOKE = BRIDGE / "tests" / "AppleImportSmoke.swift"
+OWNER = BRIDGE / "Swift" / "VaultCodecOwner.swift"
+HOST_SMOKE = BRIDGE / "tests" / "AppleOwnerSmoke.swift"
+PROOF = BRIDGE.parent.parent / "desktop/crates/raiun-vault/tests/fixtures/web-integrity-token.b64"
 TARGETS = (
     ("aarch64-apple-ios", "iphoneos", "arm64-apple-ios18.0"),
     ("aarch64-apple-ios-sim", "iphonesimulator", "arm64-apple-ios18.0-simulator"),
@@ -76,12 +79,25 @@ def main():
             run("cargo", "build", "--locked", "--offline", "--release", "--target", rust_target, env=env)
             library = cargo_target / rust_target / "release" / LIBRARY
             run(
-                "xcrun", "--sdk", sdk, "swiftc", "-emit-library",
+                "xcrun", "--sdk", sdk, "swiftc", "-swift-version", "6", "-emit-library",
                 "-target", swift_target, "-sdk", sdk_path, "-import-objc-header", str(HEADER),
-                str(SMOKE), str(library), "-framework", "Security",
+                str(SMOKE), str(OWNER), str(library), "-framework", "Security",
                 "-o", str(scratch / (rust_target + ".dylib")),
             )
             libraries.append(library)
+
+        run(
+            "cargo", "build", "--locked", "--offline", "--release",
+            env=os.environ | {"CARGO_TARGET_DIR": str(cargo_target)},
+        )
+        host_executable = scratch / "vault-owner-smoke"
+        run(
+            "xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "6", "-parse-as-library",
+            "-import-objc-header", str(HEADER), str(OWNER), str(HOST_SMOKE),
+            str(cargo_target / "release" / LIBRARY), "-framework", "Security",
+            "-o", str(host_executable),
+        )
+        run(str(host_executable), str(PROOF))
 
         device, arm_simulator, intel_simulator = libraries
         simulator = scratch / LIBRARY
@@ -99,6 +115,7 @@ def main():
             "swift": output("xcrun", "swiftc", "--version"),
             "deployment_target": "18.0",
             "swift_link_targets": [target[2] for target in TARGETS],
+            "macos_verified_session_smoke": "passed",
             "xcframework": verify_slices(framework),
         }
         destination.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
