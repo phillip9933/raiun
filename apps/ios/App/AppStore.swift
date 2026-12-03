@@ -7,6 +7,7 @@ import UIKit
 final class AppStore: ObservableObject {
   @Published private(set) var accounts: [SavedAccount] = []
   @Published private(set) var selectedAccount: SavedAccount?
+  @Published private(set) var accountAccents: [String: AccountAccent] = [:]
   @Published private(set) var spaces: [CloudSpace] = []
   @Published private(set) var selectedSpace: CloudSpace?
   @Published private(set) var items: [CloudItem] = []
@@ -73,11 +74,35 @@ final class AppStore: ObservableObject {
       }
       accounts = try storage.read()
       try library.restore(accounts: accounts)
+      loadAccountAccents()
       if let first = accounts.first { await selectAccount(first) }
     } catch {
       invalidateRecentsAdmission()
       recoveryRequired = true
       message = "Saved accounts could not be opened. Unlock your device and try again."
+    }
+  }
+
+  func setAccountAccent(_ accent: AccountAccent?, for account: SavedAccount) throws {
+    guard !isUITest, !recoveryRequired, !recoveryInProgress, accounts.contains(account) else {
+      throw LocalStorageError.unavailable
+    }
+    try storage.accountAccentStorage().write(accent, for: account.id)
+    accountAccents[account.id] = accent
+  }
+
+  private func loadAccountAccents() {
+    accountAccents = [:]
+    guard !accounts.isEmpty else { return }
+    do {
+      let preferences = try storage.accountAccentStorage()
+      for account in accounts {
+        do { accountAccents[account.id] = try preferences.read(for: account.id) } catch {
+          message = "An account color could not be read. Open Account color to choose it again."
+        }
+      }
+    } catch {
+      message = "Account colors could not be read. Unlock your device and try again."
     }
   }
 
@@ -344,6 +369,7 @@ final class AppStore: ObservableObject {
       await drainFavorites()
       await drainRecents()
       accounts = try storage.remove(accountID: account.id)
+      accountAccents.removeValue(forKey: account.id)
       library.forgetRemovedAccount(account.id)
       onlinePreview.forgetRemovedAccount(account.id)
       recoveryRequired = false

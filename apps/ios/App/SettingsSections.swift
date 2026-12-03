@@ -1,10 +1,13 @@
+import RaiunCore
 import SwiftUI
 
 // Shared by Settings and Debug section probes so diagnostics exercise the actual
 // product layout. Actions and bindings are supplied by the owning Settings view.
 struct SettingsAccountsSection: View {
   let accounts: [SavedAccount]
+  let accentOverrides: [String: AccountAccent]
   let isSampleAccount: Bool
+  let onEditAccent: (SavedAccount) -> Void
   let onRemove: (SavedAccount) -> Void
   let onAdd: () -> Void
 
@@ -12,6 +15,9 @@ struct SettingsAccountsSection: View {
     Section {
       ForEach(accounts) { account in
         HStack {
+          Image(systemName: "person.crop.circle")
+            .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
+            .accessibilityHidden(true)
           VStack(alignment: .leading) {
             Text(account.displayName).settingsProbeGeometry("Account name")
             Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
@@ -27,6 +33,15 @@ struct SettingsAccountsSection: View {
           }.accessibilityLabel("Remove \(account.displayName)")
             .disabled(isSampleAccount)
             .settingsProbeGeometry("Remove account")
+        }
+        if !isSampleAccount {
+          Button {
+            onEditAccent(account)
+          } label: {
+            Label("Account color", systemImage: "paintpalette")
+          }
+          .accessibilityLabel("Account color for \(account.displayName)")
+          .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
         }
       }
       Button(action: onAdd) {

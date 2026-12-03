@@ -197,7 +197,8 @@ struct BrowserView: View {
                 Text(account.server.host ?? "").font(.caption).foregroundStyle(.secondary)
               }
             } icon: {
-              Image(systemName: "person.crop.circle").foregroundStyle(RaiunTheme.accent)
+              Image(systemName: "person.crop.circle")
+                .foregroundStyle(selectedAccountAccent)
             }
           }
         }
@@ -323,8 +324,15 @@ struct BrowserView: View {
       }
       Button("Add account", systemImage: "person.badge.plus") { addAccount = true }
     } label: {
-      Image(systemName: "person.crop.circle").accessibilityLabel("Accounts")
+      Image(systemName: "person.crop.circle")
+        .foregroundStyle(selectedAccountAccent)
+        .accessibilityLabel("Accounts")
     }
+  }
+
+  private var selectedAccountAccent: Color {
+    guard let account = store.selectedAccount else { return RaiunTheme.accent }
+    return (store.accountAccents[account.id] ?? .automatic(for: account.id)).indicator
   }
 
   private func activate(_ item: CloudItem) {

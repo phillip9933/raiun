@@ -54,8 +54,13 @@ struct AccountStorage {
         try removePassword(accountID: accountID)
         try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)
+        try accountAccentStorage().write(nil, for: accountID)
       }
     )
+  }
+
+  func accountAccentStorage() throws -> AccountAccentStorage {
+    AccountAccentStorage(directory: try directory())
   }
 
   func savePassword(_ password: String, accountID: String) throws {

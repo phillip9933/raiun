@@ -5,10 +5,13 @@ struct SettingsView: View {
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
+  @State private var editingAccent: SavedAccount?
   var body: some View {
     Form {
       SettingsAccountsSection(
-        accounts: store.accounts, isSampleAccount: store.isUITest,
+        accounts: store.accounts, accentOverrides: store.accountAccents,
+        isSampleAccount: store.isUITest,
+        onEditAccent: { editingAccent = $0 },
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       SettingsAppearanceSection(appearance: $appearance)
       SettingsAboutSection()
@@ -16,6 +19,11 @@ struct SettingsView: View {
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .sheet(isPresented: $addAccount) { LoginView() }
+    .sheet(item: $editingAccent) { account in
+      AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
+        try store.setAccountAccent(accent, for: account)
+      }
+    }
     .confirmationDialog(
       "Remove account from this device?",
       isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })

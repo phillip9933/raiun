@@ -16,6 +16,9 @@ See [PARITY.md](PARITY.md) for current native results and pending candidates. Hi
 
 `--ui-testing` installs a fixed synthetic account, Space and file list using the reserved `.invalid` domain. Fixture mode skips saved-account restoration and blocks account refresh network work. UI fixtures do not use a personal server or Keychain credential. Ordinary fixture launches report the account-wide Search sample boundary without sending a request. The separate IOS-009 opt-in uses in-memory protocol responses; neither route establishes live-server acceptance. `--ui-theme light|dark` selects Debug capture conditions only. Text size is controlled by the Simulator system setting, so accessibility audits can change it. The earlier forced large-text modifier has been removed. Fixtures are not server responses and do not establish protocol acceptance. The initial CI large-text audit timed out; the accessibility audit reported Dynamic Type unsupported.
 
+The synthetic account shows its automatic color. Account color changes require
+a saved account and use the app's protected local preference storage.
+
 ## DEV-LIMIT(IOS-002): Offline and Transfers screens
 
 - **Type:** Previously placeholder screens; source implementation now exists.

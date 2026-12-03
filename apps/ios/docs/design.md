@@ -61,6 +61,12 @@ Android's current `OpenCloudTheme.kt` maps these semantic roles to Material 3 li
 
 Android uses a stable account-ID-derived accent by default and permits a local per-account choice: Teal `#00677F`, Jade `#267A68`, Purple `#7057A5`, Rose `#A94F6D`, Amber `#9A6416`, Blue `#345B9E`, Forest `#34634D`, and Plum `#843E75`. Use the same named palette where practical. Keep other content surfaces neutral. Use account color as identity context (for example, a compact account mark and selected-account treatment), not as the color for status. Account names and server context remain authoritative; do not use color alone to identify an account. Maintain readable text contrast and adapt markers for dark appearance.
 
+iOS uses this palette and the same automatic account-ID mapping. In Settings,
+**Account color** opens a native picker with the account name, server, and a
+color preview. **Save** applies the selection and **Cancel** closes the picker.
+The mark appears in Settings and in the Files account header. Native picker
+and physical-device checks remain pending.
+
 Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/cloud-crest.svg) and [`design/raiun/wordmark.svg`](../../../design/raiun/wordmark.svg). Preserve their paths and colors; do not redraw, stretch, or recolor them. The crest uses `#A9B8E8`; the wordmark uses `#405080`.
 
 The iOS `AppIcon.appiconset` uses the unchanged crest on Android's `#182326` launcher background. It is a square, opaque 1024×1024 RGB PNG; iOS supplies the corner mask. The original 108-unit SVG canvas provides the margins. Regenerate with `python3 apps/ios/scripts/generate_app_icon.py` from the repository root, or append `--check` to compare without changes. The command uses an existing `rsvg-convert` installation; version 2.63.4 was used for this asset. Ordinary builds use the committed PNG. Local raster review is complete; native Home Screen appearance and asset compilation remain pending.

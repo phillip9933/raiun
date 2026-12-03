@@ -12,7 +12,8 @@
           switch mode {
           case .settingsAccounts:
             SettingsAccountsSection(
-              accounts: [UITestFiles.account], isSampleAccount: true,
+              accounts: [UITestFiles.account], accentOverrides: [:], isSampleAccount: true,
+              onEditAccent: { _ in },
               onRemove: { _ in }, onAdd: {})
           case .settingsAppearance:
             SettingsAppearanceSection(appearance: $appearance)
