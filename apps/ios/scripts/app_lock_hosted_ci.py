@@ -32,6 +32,7 @@ PHYSICAL_PROTECTION_CASES = (
     "RaiunAppTests.UploadPickerCopyTests testAcceptedCopyAndReceiptReportCompleteProtectionOnPhysicalDevice",
 )
 FACE_ID_REASON = "Use Face ID to unlock protected app data."
+UI_APPEARANCE_MAXIMUM_SECONDS = 180
 UI_STAGES = {
     "testColdEnabledLaunchKeepsSampleContentClosed": ("cold-locked",),
     "testExplicitUnlockReachesSampleFiles": ("unlock-locked", "unlock-ready"),
@@ -329,8 +330,12 @@ def main():
             save()
             require("simulator-boot", ["xcrun", "simctl", "bootstatus", device, "-b"], maximum_seconds=300)
             if mode == "ui":
-                for setting, value in (("appearance", "light"), ("content_size", "large")):
-                    require("ui-" + setting, ["xcrun", "simctl", "ui", device, setting, value], maximum_seconds=120)
+                # The full SE lane measured 151 seconds for the appearance command.
+                for setting, value, set_limit in (
+                    ("appearance", "light", UI_APPEARANCE_MAXIMUM_SECONDS),
+                    ("content_size", "large", 120),
+                ):
+                    require("ui-" + setting, ["xcrun", "simctl", "ui", device, setting, value], maximum_seconds=set_limit)
                     name = "ui-" + setting + "-observed"
                     require(name, ["xcrun", "simctl", "ui", device, setting], maximum_seconds=120)
                     observed_value = (artifacts / (name + ".log")).read_text().strip()

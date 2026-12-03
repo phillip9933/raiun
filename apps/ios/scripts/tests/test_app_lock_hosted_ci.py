@@ -167,6 +167,12 @@ class AppLockHostedCITests(unittest.TestCase):
         self.assertEqual(runner.phase_budget("simulator-delete", 30, 30)["timeout_seconds"], 30)
         self.assertIsNone(runner.phase_budget("simulator-delete", -1)["timeout_seconds"])
 
+    def test_ui_appearance_allows_measured_se_setup_without_using_cleanup_reserve(self):
+        limit = runner.UI_APPEARANCE_MAXIMUM_SECONDS
+        self.assertEqual(limit, 180)
+        self.assertEqual(runner.phase_budget("ui-appearance", 300, limit)["timeout_seconds"], limit)
+        self.assertEqual(runner.phase_budget("ui-appearance", 200, limit)["timeout_seconds"], 110)
+
     def test_selection_requires_both_real_suites_and_unique_methods(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
