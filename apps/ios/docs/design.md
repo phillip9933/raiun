@@ -35,6 +35,23 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.
 
+### File actions with App Lock enabled
+
+Enabled App Lock uses a visible **Actions** disclosure below each file or folder
+in list and grid layouts. The native buttons expand inside the scrolling root;
+they do not open a UIKit context menu. Opening the disclosure scrolls that row
+to the top once, so the action panel starts in view. Buttons retain full text
+scaling and at least 44-point label height. **Close actions**, another selection,
+filter/layout changes, scope loss, inactivity and dismissal clear the panel.
+The ordinary disabled-mode long-press context menu retains its choices.
+
+Both presentations use the same handlers and restrictions. The enabled panel
+captures the account, Space, item, folder, generation and current App Lock
+admission; it checks their exact bytes and current authority before dispatch.
+This is a deliberate native presentation variation. It does not relax privacy
+cover geometry or establish native acceptance. List/grid layout, accessibility,
+VoiceOver and physical-device validation remain pending.
+
 ## Visual system
 
 ### Source of truth and neutral colors

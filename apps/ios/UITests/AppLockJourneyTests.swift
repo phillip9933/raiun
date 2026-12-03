@@ -47,7 +47,19 @@ final class AppLockJourneyTests: XCTestCase {
     requireFiles(app, stage: "details-ready")
     let file = app.buttons["files.item.project-plan"]
     XCTAssertTrue(file.isHittable)
-    file.press(forDuration: 1)
+    let actions = app.buttons["files.actions.project-plan"]
+    XCTAssertTrue(actions.exists)
+    XCTAssertTrue(actions.isEnabled)
+    XCTAssertTrue(actions.isHittable)
+    let actionFrame = actions.frame
+    XCTAssertTrue(
+      [actionFrame.minX, actionFrame.minY, actionFrame.width, actionFrame.height].allSatisfy {
+        $0.isFinite
+      })
+    XCTAssertGreaterThanOrEqual(actionFrame.width, 44)
+    XCTAssertGreaterThanOrEqual(actionFrame.height, 44)
+    XCTAssertTrue(app.frame.contains(actionFrame))
+    actions.tap()
     let details = app.buttons["Details"]
     XCTAssertTrue(details.waitForExistence(timeout: 5))
     XCTAssertTrue(details.isHittable)

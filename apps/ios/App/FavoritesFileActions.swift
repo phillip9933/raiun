@@ -13,10 +13,14 @@ struct FavoritesToolbarButton: View {
   }
 }
 
+@MainActor
 struct FavoritesFileActions: View {
   let item: CloudItem
   @ObservedObject var model: FavoritesModel
   @EnvironmentObject private var store: AppStore
+  var inline = false
+  var beforeAction: @MainActor () -> Bool = { true }
+  var isCurrent: @MainActor () -> Bool = { true }
 
   var body: some View {
     if !item.isFolder, !item.isEncryptedBoundary,
@@ -29,12 +33,15 @@ struct FavoritesFileActions: View {
   }
 
   private func action(_ desired: Bool) -> some View {
-    Button(
-      desired ? "Add to Favorites" : "Remove from Favorites",
-      systemImage: desired ? "star" : "star.slash"
+    AppLockFileActionButton(
+      title: desired ? "Add to Favorites" : "Remove from Favorites",
+      systemImage: desired ? "star" : "star.slash", inline: inline, beforeAction: beforeAction
     ) {
       guard let context = store.searchContext() else { return }
-      Task { await store.setFavorite(desired, item: item, context: context) }
+      Task {
+        guard isCurrent() else { return }
+        await store.setFavorite(desired, item: item, context: context)
+      }
     }
     .disabled(
       model.busy || store.isUITest || store.loading || store.recoveryRequired

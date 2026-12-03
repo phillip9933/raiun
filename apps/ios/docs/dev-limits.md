@@ -160,6 +160,13 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 
 ## DEV-LIMIT(IOS-017): Paired Debug app-lock UI fixture
 
+The enabled Details journey now selects the product's in-root **Actions**
+control instead of a long press. Its Details, background/return, locked, fresh
+unlock, old-modal absence and strict `.all` assertions remain. The SE clip
+comparison at `910a9ff`, run `47218715040`, still reported `leaf-bounds` on the
+native long-press context menu; that failure remains evidence. The new input
+path has not run. Disabled-mode context-menu journeys remain separately required.
+
 - **Location:** `App/AppLockUITestFixture.swift`, Debug branches in `AppStore.swift`, `AppLockSceneHost.swift` and `RaiunApp.swift`, fixed result metadata in `AppLockModalVisibility.swift`, `AppTests/AppLockUITestFixtureTests.swift`, `AppTests/AppLockSceneHostTests.swift`, and `UITests/AppLockJourneyTests.swift`.
 - **Control:** Exactly one `--ui-testing --ui-app-lock <enabled-success|enabled-cancel-then-success|disabled>` pair selects a private fixture. Missing, duplicate, malformed or conflicting fixture options remain sealed; they never fall through to ordinary sample adoption or saved accounts. An absent option preserves normal initialization. All fixture code and selection branches are inside `#if DEBUG`.
 - **Data and authority:** A unique private temporary root holds real canonical settings. The existing controlled authentication driver supplies fixed success/cancellation results, while actual bootstrap, scene registration, preparation, admission and Store publication remain required. Fixed synthetic file metadata is seeded only inside a current admitted publication. No Keychain, live account or network fallback is used. Each launch starts fresh; Home/activate retains that process. This is not force-quit persistence acceptance.

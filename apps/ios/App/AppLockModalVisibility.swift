@@ -98,31 +98,9 @@ enum AppLockModalVisibility {
     guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
       !frame.isEmpty
     else { return .unavailable(.leafGeometry) }
-    if !window.bounds.contains(frame) {
-      guard let container = leaf.presentationController?.containerView,
-        clippedPartial(view, frame: frame, by: container, in: window)
-      else { return .unavailable(.leafBounds) }
-      return .partial
-    }
+    guard window.bounds.contains(frame) else { return .unavailable(.leafBounds) }
     guard hasVisibleAncestry(view, to: window) else { return .unavailable(.leafVisibility) }
     return frame == window.bounds ? .visible : .partial
-  }
-
-  /// A UIKit presentation may extend its view past the app window. Treat it as
-  /// partial only when its own visible container actually clips the overflow.
-  private static func clippedPartial(
-    _ view: UIView, frame: CGRect, by container: UIView, in window: UIWindow
-  ) -> Bool {
-    guard container !== view, container !== window, container.window === window,
-      container.clipsToBounds, view.isDescendant(of: container),
-      hasVisibleAncestry(view, to: window)
-    else { return false }
-    let clip = container.convert(container.bounds, to: window)
-    guard [clip.minX, clip.minY, clip.width, clip.height].allSatisfy(\.isFinite),
-      !clip.isEmpty, window.bounds.contains(clip)
-    else { return false }
-    let visible = frame.intersection(clip)
-    return !visible.isNull && !visible.isEmpty && visible != window.bounds
   }
 
   static func hasVisibleAncestry(_ view: UIView, to window: UIWindow) -> Bool {

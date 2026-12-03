@@ -1,12 +1,15 @@
+import Foundation
 import RaiunCore
 import SwiftUI
 
+@MainActor
 struct BrowserView: View {
   @EnvironmentObject private var store: AppStore
   @State private var search = ""
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
+  @State private var pendingDeleteTarget: AppLockFileActionTarget?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
   @State private var relocation: RelocationTarget?
@@ -17,7 +20,11 @@ struct BrowserView: View {
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
+  @State private var inlineActions = AppLockFileActions()
+  @Environment(\.scenePhase) private var scenePhase
   @FocusState private var searchFocused: Bool
+
+  private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
   private var visibleItems: [CloudItem] {
     store.items.filter { search.isEmpty || $0.name.localizedStandardContains(search) }
@@ -34,9 +41,12 @@ struct BrowserView: View {
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
         store.cancelOnlinePreview()
       }
-      content.scrollDismissesKeyboard(.interactively)
+      browserContent.scrollDismissesKeyboard(.interactively)
     }
     .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
+    .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
+    .onChange(of: search) { _, _ in inlineActions.clear() }
+    .onChange(of: grid) { _, _ in inlineActions.clear() }
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
@@ -137,16 +147,45 @@ struct BrowserView: View {
     }
     .confirmationDialog(
       "Delete item?",
-      isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+      isPresented: Binding(
+        get: { pendingDelete != nil },
+        set: {
+          if !$0 {
+            pendingDelete = nil
+            pendingDeleteTarget = nil
+          }
+        })
     ) {
       Button("Delete", role: .destructive) {
         if let item = pendingDelete {
+          let target = pendingDeleteTarget
           pendingDelete = nil
-          Task { await store.remove(item) }
+          pendingDeleteTarget = nil
+          Task {
+            guard target?.isCurrent(in: store, active: scenePhase == .active) ?? true else { return }
+            await store.remove(item)
+          }
         }
       }
     } message: {
       Text("Delete “\(pendingDelete?.name ?? "")” from the server?")
+    }
+  }
+
+  @ViewBuilder private var browserContent: some View {
+    if usesInlineActions {
+      ScrollViewReader { proxy in
+        content
+          .onChange(of: inlineActions.target?.id) { _, id in
+            guard let target = inlineActions.target, target.id == id,
+              target.isCurrent(in: store, active: scenePhase == .active)
+            else { return }
+            // One scroll for the user's disclosure, keeping the expanded panel in its root.
+            proxy.scrollTo(Data(target.item.id.utf8), anchor: .top)
+          }
+      }
+    } else {
+      content
     }
   }
 
@@ -224,19 +263,15 @@ struct BrowserView: View {
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
           ForEach(visibleItems) { item in
-            Button {
-              activate(item)
-            } label: {
-              VStack(spacing: 10) {
-                Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-                  .font(.system(size: 40)).foregroundStyle(
-                    item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
-                Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
-              }.frame(maxWidth: .infinity, minHeight: 140)
-                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            if usesInlineActions {
+              VStack(alignment: .leading, spacing: 4) {
+                gridButton(item)
+                inlineActionsRow(item)
+              }
+              .id(Data(item.id.utf8))
+            } else {
+              gridButton(item).contextMenu { itemActions(item) }
             }
-            .accessibilityIdentifier("files.item.\(item.id)")
-            .contextMenu { itemActions(item) }
           }
         }.padding()
       }.background(Color(.systemGroupedBackground))
@@ -253,66 +288,157 @@ struct BrowserView: View {
           .listRowSeparator(.hidden)
         }
         ForEach(visibleItems) { item in
-          Button {
-            activate(item)
-          } label: {
-            FileRow(item: item)
+          if usesInlineActions {
+            VStack(alignment: .leading, spacing: 4) {
+              rowButton(item).buttonStyle(.plain)
+              inlineActionsRow(item)
+            }
+            .id(Data(item.id.utf8))
+          } else {
+            rowButton(item).contextMenu { itemActions(item) }
           }
-          .accessibilityIdentifier("files.item.\(item.id)")
-          .contextMenu { itemActions(item) }
         }
       }.listStyle(.plain)
         .accessibilityIdentifier("files.list")
     }
   }
 
-  @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {
-    Button("Sharing", systemImage: "person.2") {
+  private func gridButton(_ item: CloudItem) -> some View {
+    Button {
+      activate(item)
+    } label: {
+      VStack(spacing: 10) {
+        Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+          .font(.system(size: 40)).foregroundStyle(
+            item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+        Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
+      }.frame(maxWidth: .infinity, minHeight: 140)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14))
+    }
+    .accessibilityIdentifier("files.item.\(item.id)")
+  }
+
+  private func rowButton(_ item: CloudItem) -> some View {
+    Button { activate(item) } label: { FileRow(item: item) }
+      .accessibilityIdentifier("files.item.\(item.id)")
+  }
+
+  private func inlineActionsRow(_ item: CloudItem) -> some View {
+    let target = inlineActions.target
+    let expanded = target?.matches(item) == true
+      && target?.isCurrent(in: store, active: scenePhase == .active) == true
+    return VStack(alignment: .leading, spacing: 4) {
+      Button {
+        if expanded, let target {
+          inlineActions.dismiss(target.id)
+        } else {
+          inlineActions.open(item, in: store, active: scenePhase == .active)
+        }
+      } label: {
+        Label("Actions", systemImage: expanded ? "chevron.up" : "chevron.down")
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel("Actions for \(item.name)")
+      .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+      .accessibilityIdentifier("files.actions.\(item.id)")
+      .disabled(
+        store.loading || !store.contentIsReady || store.recoveryRequired || store.recoveryInProgress)
+      if expanded, let target {
+        VStack(alignment: .leading, spacing: 4) {
+          itemActions(target.item, target: target)
+          Button {
+            inlineActions.dismiss(target.id)
+          } label: {
+            Text("Close actions").fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          }
+        }
+        .padding(8)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("files.actions-panel.\(item.id)")
+        .onDisappear { inlineActions.dismiss(target.id) }
+      }
+    }
+    .buttonStyle(.borderless)
+  }
+
+  @ViewBuilder private func itemActions(
+    _ item: CloudItem, target: AppLockFileActionTarget? = nil
+  ) -> some View {
+    let current: @MainActor () -> Bool = {
+      target?.isCurrent(in: store, active: scenePhase == .active) ?? true
+    }
+    let beforeAction: @MainActor () -> Bool = {
+      guard let target else { return true }
+      return inlineActions.consume(target.id, in: store, active: scenePhase == .active)
+    }
+    let inline = target != nil
+    AppLockFileActionButton(
+      title: "Sharing", systemImage: "person.2", inline: inline, beforeAction: beforeAction
+    ) {
       itemSharing = store.sharingContext(for: item)
     }
     .disabled(
       store.loading || store.recoveryRequired || store.recoveryInProgress
         || item.isEncryptedBoundary)
     if !item.isFolder {
-      Button("Preview", systemImage: "eye") { store.preview(item) }
+      AppLockFileActionButton(
+        title: "Preview", systemImage: "eye", inline: inline, beforeAction: beforeAction
+      ) { store.preview(item) }
         .disabled(
           store.loading || store.recoveryRequired || store.recoveryInProgress
             || item.isEncryptedBoundary
         )
         .accessibilityIdentifier("files.preview")
     }
-    FavoritesFileActions(item: item, model: store.favorites)
-    Button {
+    FavoritesFileActions(
+      item: item, model: store.favorites, inline: inline,
+      beforeAction: beforeAction, isCurrent: current)
+    AppLockFileActionButton(
+      title: "Details", systemImage: "info.circle", inline: inline, beforeAction: beforeAction
+    ) {
       detail = item
-    } label: {
-      Label("Details", systemImage: "info.circle")
     }
-    Button {
+    AppLockFileActionButton(
+      title: "Rename", systemImage: "pencil", inline: inline, beforeAction: beforeAction
+    ) {
       guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
       pendingRename = RenameTarget(
         item: item, account: account, space: space, folder: store.folder)
-    } label: {
-      Label("Rename", systemImage: "pencil")
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
-    Button("Copy", systemImage: "doc.on.doc") {
+    AppLockFileActionButton(
+      title: "Copy", systemImage: "doc.on.doc", inline: inline, beforeAction: beforeAction
+    ) {
       relocation = store.relocationTarget(item: item, operation: .copy)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
-    Button("Move", systemImage: "folder") {
+    AppLockFileActionButton(
+      title: "Move", systemImage: "folder", inline: inline, beforeAction: beforeAction
+    ) {
       relocation = store.relocationTarget(item: item, operation: .move)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
     if !store.isUITest {
       if !item.isFolder {
-        Button("Save offline", systemImage: "arrow.down.circle") {
-          Task { await store.download(item) }
+        AppLockFileActionButton(
+          title: "Save offline", systemImage: "arrow.down.circle", inline: inline,
+          beforeAction: beforeAction
+        ) {
+          Task {
+            guard current() else { return }
+            await store.download(item)
+          }
         }
       }
-      Button(role: .destructive) {
+      AppLockFileActionButton(
+        title: "Delete", systemImage: "trash", role: .destructive, inline: inline,
+        beforeAction: beforeAction
+      ) {
+        pendingDeleteTarget = target
         pendingDelete = item
-      } label: {
-        Label("Delete", systemImage: "trash")
       }
     }
   }
@@ -329,6 +455,7 @@ struct BrowserView: View {
   }
 
   private func activate(_ item: CloudItem) {
+    inlineActions.clear()
     if item.isFolder {
       search = ""
       Task { await store.openFolder(item) }
