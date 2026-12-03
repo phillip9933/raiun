@@ -1,0 +1,81 @@
+name: iOS compile preflight
+
+on:
+  push:
+    branches: [work/ios-compile-preflight-20261204]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/ios
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      EVIDENCE: ${{ github.workspace }}/ios-compile-evidence
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record toolchain and resolve the committed dependency
+        id: prepare
+        shell: bash
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$EVIDENCE/source.txt"
+          xcodebuild -version > "$EVIDENCE/toolchain.txt"
+          swift --version >> "$EVIDENCE/toolchain.txt"
+          cp Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$EVIDENCE/Package.resolved"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -resolvePackageDependencies 2>&1 | tee "$EVIDENCE/resolve.log"
+          python3 - <<'PY' > "$EVIDENCE/package-pin.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, "scripts")
+          from ci import inspect_packages
+
+          original = Path(os.environ["EVIDENCE"], "Package.resolved").read_bytes()
+          print(json.dumps(inspect_packages(Path(os.environ["RUNNER_TEMP"], "RaiunPackages"), original)))
+          PY
+      - name: Run standalone core tests on macOS
+        shell: bash
+        run: swift test --parallel 2>&1 | tee "$EVIDENCE/core-tests.log"
+      - name: Compile app and test targets for Simulator
+        if: '!cancelled() && steps.prepare.outcome == ''success'''
+        shell: bash
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunBuild" -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$EVIDENCE/build-for-testing.log"
+      - name: Compile unsigned iPhone Release
+        if: '!cancelled() && steps.prepare.outcome == ''success'''
+        shell: bash
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunBuild" -destination 'generic/platform=iOS' -configuration Release CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$EVIDENCE/iphone-release.log"
+          python3 - <<'PY' > "$EVIDENCE/iphone-release-bundle.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, "scripts")
+          from ci import inspect_bundle
+
+          scratch = Path(os.environ["RUNNER_TEMP"])
+          checkout = scratch / "RaiunPackages/checkouts/AppAuth-iOS"
+          bundle = scratch / "RaiunBuild/Build/Products/Release-iphoneos/Raiun.app"
+          print(json.dumps(inspect_bundle(bundle, checkout)))
+          PY
+      - name: Upload compile evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-compile-${{ github.sha }}
+          path: ios-compile-evidence/
+          if-no-files-found: error
+          retention-days: 7
