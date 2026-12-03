@@ -15,13 +15,20 @@
       subsystem: "app.raiun.AppLockCoverObservation", category: "synthetic")
 
     enum CoverReason: String, CaseIterable {
-      case admitted, disposed, windowOwner = "window-owner", epochChanged = "epoch-changed"
-      case sceneInactive = "scene-inactive", readiness, retirement
-      case presentationCurrent = "presentation-current", finalCurrent = "final-current"
-      case modalRootMissing = "modal-root-missing", modalUnavailable = "modal-unavailable"
-      case modalPending = "modal-pending", modalTransition = "modal-transition"
+      case admitted, disposed
+      case windowOwner = "window-owner"
+      case epochChanged = "epoch-changed"
+      case sceneInactive = "scene-inactive"
+      case readiness, retirement
+      case presentationCurrent = "presentation-current"
+      case finalCurrent = "final-current"
+      case modalRootMissing = "modal-root-missing"
+      case modalUnavailable = "modal-unavailable"
+      case modalPending = "modal-pending"
+      case modalTransition = "modal-transition"
       case modalCompletion = "modal-completion"
-      case partialRoot = "partial-root", noModalRoot = "no-modal-root"
+      case partialRoot = "partial-root"
+      case noModalRoot = "no-modal-root"
     }
 
     enum Mode: String, CaseIterable, Equatable {

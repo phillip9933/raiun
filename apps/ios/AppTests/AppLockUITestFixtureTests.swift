@@ -86,7 +86,8 @@
       XCTAssertLessThanOrEqual(AppLockUITestFixture.CoverReason.allCases.count, 16)
       for reason in AppLockUITestFixture.CoverReason.allCases {
         XCTAssertTrue(
-          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) })
+          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) }
+        )
         XCTAssertFalse(
           observed.fixture.observeCover(reason, phase: .ready) {
             XCTFail("A repeated reason must not read view facts or emit again")

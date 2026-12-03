@@ -337,7 +337,8 @@ enum AppLockSceneHost {
         return current == nil || current?.completed == true
       case .partial:
         // A partial modal does not replace the admitted root's physical acknowledgement.
-        let acknowledged = (current == nil || current?.completed == true)
+        let acknowledged =
+          (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)
           && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
         #if DEBUG
@@ -345,7 +346,8 @@ enum AppLockSceneHost {
         #endif
         return acknowledged
       case .noModal:
-        let acknowledged = (current == nil || current?.completed == true)
+        let acknowledged =
+          (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)
         #if DEBUG
           if !acknowledged { observeCover(.noModalRoot) }
@@ -393,10 +395,11 @@ enum AppLockSceneHost {
           let host = self.content
           let view = host?.viewIfLoaded
           let frame = view.map { $0.convert($0.bounds, to: self.window) }
-          let fullFrame = frame.map {
-            [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite)
-              && $0 == self.window.bounds
-          } == true
+          let fullFrame =
+            frame.map {
+              [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite)
+                && $0 == self.window.bounds
+            } == true
           return [
             self.epoch == self.container.store.appLock.presentationIdentity,
             self.activation == .active, self.scene.activationState == .foregroundActive,
