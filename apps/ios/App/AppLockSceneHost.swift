@@ -368,6 +368,9 @@ enum AppLockSceneHost {
           completion: AppLockModalVisibility.Completion(coordinator: transition, subjects: subjects)
         )
         modalTransition = record
+        #if DEBUG
+          observeCover(.modalTransition)
+        #endif
         // The real completion may run even if registration returns false. Never retry it.
         transition.animate(alongsideTransition: nil) { [weak self, weak record] _ in
           guard let self, let record, self.modalTransition === record,
@@ -379,9 +382,6 @@ enum AppLockSceneHost {
           #endif
           self.reconcile()
         }
-        #if DEBUG
-          observeCover(.modalTransition)
-        #endif
         return false
       }
     }

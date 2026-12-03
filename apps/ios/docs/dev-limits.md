@@ -164,7 +164,7 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 - **Control:** Exactly one `--ui-testing --ui-app-lock <enabled-success|enabled-cancel-then-success|disabled>` pair selects a private fixture. Missing, duplicate, malformed or conflicting fixture options remain sealed; they never fall through to ordinary sample adoption or saved accounts. An absent option preserves normal initialization. All fixture code and selection branches are inside `#if DEBUG`.
 - **Data and authority:** A unique private temporary root holds real canonical settings. The existing controlled authentication driver supplies fixed success/cancellation results, while actual bootstrap, scene registration, preparation, admission and Store publication remain required. Fixed synthetic file metadata is seeded only inside a current admitted publication. No Keychain, live account or network fallback is used. Each launch starts fresh; Home/activate retains that process. This is not force-quit persistence acceptance.
 - **Release boundary:** `--ui-app-lock`, `RaiunAppLockUITestFixture-v1`, `--ui-observe-app-lock-cover` and `RaiunAppLockCoverObservation-v1` must be present in Debug and absent from Release alongside the existing three app-lock controls. Source projection checks preserve normal Release initialization; exact native binary inspection remains required.
-- **Verification:** Seven hosted fixture methods and five actual-touch UI journeys are prepared. The UI lane fixes SE3/iOS27.2, light appearance and default-large text with readback, requires thirteen named PNG/hierarchy pairs, and keeps every strict `.all` audit and existing time limit. Twelve validation-helper regressions passed in a read-only, credential-free, networkless disposable environment. No new Swift/native/UI acceptance is claimed from these checks. Same-source services and unsigned Release run separately.
+- **Verification:** Eight hosted fixture methods and five actual-touch UI journeys are prepared. The UI lane fixes SE3/iOS27.2, light appearance and default-large text with readback, requires thirteen named PNG/hierarchy pairs, and keeps every strict `.all` audit and existing time limit. Sixteen validation-helper regressions passed in a read-only, credential-free, networkless disposable environment. No new Swift/native/UI acceptance is claimed from these checks. Same-source services and unsigned Release run separately.
 - **Status:** Open. Real Face ID/passcode, system-prompt lifecycle, first-frame/app-switcher privacy, VoiceOver, physical protected-data denial and actual multiple-scene acceptance remain pending. The Settings enable control is still disconnected.
 
 The isolated cover diagnostic adds one exact `--ui-observe-app-lock-cover` option,
@@ -187,7 +187,7 @@ The owned-Simulator log query runs once after required attachment export, with
 the exact subsystem/category, a thirty-second cap and the existing evidence
 budget, preserving the cleanup reserve. Missing, malformed or oversized notices
 fail diagnostic evidence collection; native failures remain failures. The
-collector and new fixture-gating checks require execution at the final source.
+native notice collection and the new Swift fixture-gating check remain unverified.
 SE source `10da03f` still has four UI passes and one Details-menu precondition
 failure, with the privacy surface directly visible before the failed wait. The
 earlier hosted partial-sheet result does not establish this native guard's cause.
