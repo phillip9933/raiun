@@ -6,6 +6,7 @@ struct ItemSharingView: View {
   let context: ItemSharingContext
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @State private var inspection: ItemSharingInspection?
   @State private var loading = false
   @State private var failure: String?
@@ -13,6 +14,7 @@ struct ItemSharingView: View {
   @State private var requestID = UUID()
   @StateObject private var links = PublicLinksController()
   @StateObject private var internalSharing: InternalSharingController
+  @StateObject private var guests = GuestPermissionsController()
   @State private var creatingLink = false
   @State private var creatingInternalShare = false
   @State private var revokingShare: ItemShareRow?
@@ -67,6 +69,7 @@ struct ItemSharingView: View {
                 if PublicLinksController.canManage(row, item: inspection.item) {
                   VStack(alignment: .leading, spacing: 8) {
                     Button("Copy link", systemImage: "doc.on.doc") {
+                      guests.cancel()
                       links.copy(row.id, using: linkServices)
                     }.disabled(actionsUnavailable)
                     if links.copyFeedback?.matches(row.id) == true {
@@ -76,6 +79,7 @@ struct ItemSharingView: View {
                     }
                   }
                   Button(role: .destructive) {
+                    guests.cancel()
                     revokingShare = row
                   } label: {
                     Label("Revoke link", systemImage: "link.badge.minus")
@@ -84,6 +88,7 @@ struct ItemSharingView: View {
                   }.disabled(actionsUnavailable)
                 } else if InternalSharingController.canRevoke(row, item: inspection.item) {
                   Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {
+                    guests.cancel()
                     revokingShare = row
                   }.disabled(actionsUnavailable)
                 }
@@ -95,14 +100,21 @@ struct ItemSharingView: View {
                 "These shares describe server records. Access can also depend on Space membership and other server rules."
               )
             }
+            GuestPermissionsSection(
+              controller: guests, supported: inspection.capabilities.guestInvitationsEnabled,
+              canBegin: !actionsUnavailable && !creatingLink && !creatingInternalShare
+                && revokingShare == nil,
+              onLoad: loadGuestPermissions)
           }
         }
       }
+      .opaqueNavigationBarOnModernIOS()
       .navigationTitle("Sharing")
       .safeAreaInset(edge: .bottom) {
         Button {
           links.cancel()
           internalSharing.cancel()
+          guests.invalidate()
           dismiss()
         } label: {
           Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
@@ -117,7 +129,9 @@ struct ItemSharingView: View {
       }
       .task(id: "\(retryCount):\(available)") { _ = await load() }
       .refreshable {
-        if available && !loading && !links.busy && !internalSharing.busy { _ = await load() }
+        if available && !loading && !links.busy && !internalSharing.busy && !guests.busy {
+          _ = await load()
+        }
       }
       .sheet(isPresented: $creatingLink) {
         if let inspection {
@@ -172,6 +186,7 @@ struct ItemSharingView: View {
           revokingShare = nil
           links.invalidate()
           internalSharing.invalidate()
+          guests.invalidate()
         }
       }
       .onDisappear {
@@ -180,20 +195,26 @@ struct ItemSharingView: View {
         if !creatingLink && !creatingInternalShare {
           links.invalidate()
           internalSharing.invalidate()
+          guests.invalidate()
         }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active { guests.invalidate() }
       }
     }
   }
 
   private var actionsUnavailable: Bool {
     !available || loading || links.busy || links.needsRefresh
-      || internalSharing.busy || internalSharing.needsRefresh || failure != nil
+      || internalSharing.busy || internalSharing.needsRefresh || guests.busy || failure != nil
   }
 
   private var linkServices: PublicLinkServices {
     let services = store.publicLinkServices(context: context, refresh: { await load() })
     return PublicLinkServices(
-      current: { services.current() && !internalSharing.busy && !internalSharing.needsRefresh },
+      current: {
+        services.current() && !internalSharing.busy && !internalSharing.needsRefresh && !guests.busy
+      },
       create: services.create, retrieve: services.retrieve, revoke: services.revoke,
       refresh: services.refresh, copy: services.copy)
   }
@@ -201,7 +222,7 @@ struct ItemSharingView: View {
   private var internalServices: InternalSharingServices {
     InternalSharingServices(
       current: { store.sharingContextIsCurrent(context) },
-      canBegin: { !loading && failure == nil && !links.busy && !links.needsRefresh },
+      canBegin: { !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy },
       search: { try await store.searchShareRecipients(query: $0, context: context) },
       create: { recipient, selectionContext in
         try await store.createInternalShare(
@@ -228,6 +249,7 @@ struct ItemSharingView: View {
       }
       if inspection.capabilities.sharingEnabled {
         Button {
+          guests.cancel()
           creatingInternalShare = true
         } label: {
           Text("Share with people").font(.body).fixedSize(horizontal: false, vertical: true)
@@ -264,6 +286,7 @@ struct ItemSharingView: View {
         && inspection.capabilities.publicLinkPasswordSupported
       {
         Button {
+          guests.cancel()
           creatingLink = true
         } label: {
           HStack {
@@ -287,7 +310,8 @@ struct ItemSharingView: View {
   }
 
   private func load() async -> ItemSharingInspection? {
-    guard !Task.isCancelled else { return nil }
+    guard !Task.isCancelled, !guests.busy else { return nil }
+    guests.cancel()
     links.clearCopyFeedback()
     let ticket = UUID()
     requestID = ticket
@@ -325,6 +349,21 @@ struct ItemSharingView: View {
       }
     }
     return nil
+  }
+
+  private func loadGuestPermissions() {
+    guard let captured = store.guestPermissionsContext(for: context) else {
+      guests.invalidate()
+      return
+    }
+    let service = store.guestPermissionsServices(context: captured)
+    guests.load(using: GuestPermissionsServices(
+      context: captured, current: service.current,
+      canBegin: {
+        !loading && failure == nil && !links.busy && !links.needsRefresh
+          && !internalSharing.busy && !internalSharing.needsRefresh
+          && !creatingLink && !creatingInternalShare && revokingShare == nil
+      }, invalidations: service.invalidations, list: service.list))
   }
 }
 

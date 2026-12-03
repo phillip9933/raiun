@@ -10,7 +10,7 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
+The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, read-only version history, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
 
 Planned screen groups from Android source:
 
@@ -25,6 +25,68 @@ Planned screen groups from Android source:
 This screen map is an Android-derived inventory, not a claim that every screen belongs in one iOS view hierarchy. Keep platform-specific entry points native.
 
 ## Main journeys and required states
+
+### Read-only Deleted files
+
+View and history opens Deleted files for the selected Space. The sheet shows
+the account, server, Space and the time scope of the inventory. The detail view
+shows the complete literal name and original location. Missing size, deletion
+time and encryption metadata appear as unknown.
+
+The list and detail views keep Close in a dedicated footer. Loading offers
+Cancel. Refresh distinguishes an empty inventory from an error. Scene or
+context loss clears the rows and detail path. Native capture, accessibility,
+live-server and device acceptance remain pending.
+
+### Item Activity
+
+The Activity action opens a native sheet for the selected ordinary file or
+folder. Recent server events show plain text and local timestamps under the
+item, account and Space. Close remains visible. Refresh, Cancel check, access
+denied and a successful empty feed have separate states.
+
+### Guest invitations
+
+The supported Sharing sheet offers View invitations in a distinct section.
+Guest rows show the email, role and expiry reported by the server. Refresh
+checks again. Cancel clears the current inventory, and Close leaves Sharing.
+Invitation creation and management controls remain pending.
+
+### Scan a document
+
+Files → Add → Scan document shows the account, server, Space and folder.
+Choose multipage PDF or single-page JPEG. Review pages in the native camera,
+then confirm the filename and destination before tapping Upload. Cancel or
+Discard clears the scan before it enters Transfers. The confirmation controls
+stack at accessibility text sizes. This slice uses the current ordinary folder
+and leaves JPEG batches, changing the destination from the scanner and
+encrypted scans pending.
+
+### Read-only Version history
+
+An eligible ordinary file opens Version history from its context menu or a
+separate 44-point Actions button in list/grid layouts. Primary file activation
+stays separate. The native Actions dialog shows the literal item name and checks
+the captured account, Space, folder, item and generation again before dispatch.
+Cancel, Store publication and scene loss discard the dialog target. Context-menu
+icons and existing file operations remain available through their original routes.
+
+The secondary sheet uses an inline native title, one scrollable List and a
+persistent Close footer. Literal file/account/server/Space scope precedes the
+server metadata and last-check disclosure. Records show date and size, with
+explicit unknown values and zero bytes; record numbers describe display order.
+Native fonts and wrapping remain unrestricted. Loading has Cancel; refresh,
+cancelled, failed, unavailable and successful empty states stay distinct. Initial
+inactive rendering does not consume the first active idle load. Context loss or
+scene inactivity clears metadata and dismisses the sheet. There is no automatic
+retry from failure or cancellation.
+
+Restore and download are unavailable here. Revision identity is not a content
+URL, write authority or proof of an atomic ETag snapshot. The shorter disclosure
+preserves these limits. Historical maximum-text evidence shows a smaller notice,
+but strict audits still fail; integrated captures, dark/maximum text, iPad,
+VoiceOver and live/physical acceptance remain pending. Ten native journeys retain
+the original strict `.all` checkpoints and functional checks.
 
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.

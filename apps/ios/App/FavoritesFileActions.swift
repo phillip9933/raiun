@@ -13,9 +13,39 @@ struct FavoritesToolbarButton: View {
   }
 }
 
+/// Dialogs require a real Text label; context menus retain their existing icons.
+@MainActor
+struct FileActionButton: View {
+  let title: LocalizedStringKey
+  let systemImage: String
+  var role: ButtonRole? = nil
+  var textOnly = false
+  var beforeAction: @MainActor () -> Bool = { true }
+  let action: @MainActor () -> Void
+
+  var body: some View {
+    if textOnly {
+      Button(title, role: role) { select() }
+    } else {
+      Button(role: role) {
+        select()
+      } label: {
+        Label(title, systemImage: systemImage)
+      }
+    }
+  }
+
+  private func select() {
+    guard beforeAction() else { return }
+    action()
+  }
+}
+
 struct FavoritesFileActions: View {
   let item: CloudItem
   @ObservedObject var model: FavoritesModel
+  var textOnly = false
+  var beforeAction: @MainActor () -> Bool = { true }
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
@@ -29,9 +59,10 @@ struct FavoritesFileActions: View {
   }
 
   private func action(_ desired: Bool) -> some View {
-    Button(
-      desired ? "Add to Favorites" : "Remove from Favorites",
-      systemImage: desired ? "star" : "star.slash"
+    FileActionButton(
+      title: desired ? "Add to Favorites" : "Remove from Favorites",
+      systemImage: desired ? "star" : "star.slash", textOnly: textOnly,
+      beforeAction: beforeAction
     ) {
       guard let context = store.searchContext() else { return }
       Task { await store.setFavorite(desired, item: item, context: context) }

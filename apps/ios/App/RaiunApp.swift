@@ -64,6 +64,23 @@ enum RaiunTheme {
     })
 }
 
+extension View {
+  @ViewBuilder
+  func opaqueNavigationBarOnModernIOS() -> some View {
+    #if compiler(>=6.2)
+      if #available(iOS 26, *) {
+        scrollEdgeEffectHidden(true, for: .top)
+          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+          .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+      } else {
+        self
+      }
+    #else
+      self
+    #endif
+  }
+}
+
 struct RaiunBrand: View {
   var body: some View {
     HStack(spacing: 10) {

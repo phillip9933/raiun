@@ -1,0 +1,379 @@
+import Foundation
+import XCTest
+
+/// Real native views and TrashClient parsers over fixed in-memory Graph/DAV responses.
+final class TrashJourneyTests: XCTestCase {
+  private let longName = "研究資料 — [Quarterly review](notes) & planning records 2026.txt"
+  private var longPath: String {
+    "/Documents/Team research/日本語/Quarterly planning records/" + longName
+  }
+  @MainActor
+  func testDeletedFilesListRefreshAndCloseAreReadOnly() throws {
+    continueAfterFailure = false
+    let app = try launch("populated")
+    defer { app.terminate() }
+    open(app)
+    let list = app.collectionViews["trash.list"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    for scope in ["Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"] {
+      XCTAssertTrue(list.staticTexts[scope].exists)
+    }
+    let report = list.staticTexts[longName].firstMatch
+    try reveal(report, in: list, app: app)
+    try reveal(list.staticTexts["Encryption status unknown"].firstMatch, in: list, app: app)
+    try reveal(list.staticTexts["Encrypted item"].firstMatch, in: list, app: app)
+    XCTAssertFalse(app.buttons["Restore"].exists)
+    XCTAssertFalse(app.buttons["Delete permanently"].exists)
+    capture(app, stage: "populated")
+    audit(app, stage: "populated")
+    app.buttons["trash.refresh"].tap()
+    // This observes the rendered row again, not proof of a new network request.
+    try reveal(report, in: list, app: app, towardsTop: true)
+    let row = list.buttons.containing(.staticText, identifier: longName).firstMatch
+    XCTAssertTrue(row.isHittable)
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFileLiteralDetailsAndCloseAreReadOnly() throws {
+    continueAfterFailure = false
+    let app = try launch("populated")
+    defer { app.terminate() }
+    open(app)
+    let list = app.collectionViews["trash.list"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    let report = list.staticTexts[longName].firstMatch
+    try reveal(report, in: list, app: app)
+    let row = list.buttons.containing(.staticText, identifier: longName).firstMatch
+    XCTAssertTrue(row.isHittable)
+    row.tap()
+    XCTAssertTrue(app.navigationBars["Deleted item"].waitForExistence(timeout: 5))
+    let details = app.scrollViews["trash.details"]
+    XCTAssertTrue(details.waitForExistence(timeout: 5))
+    for value in [
+      "Alex Morgan", "Server: cloud.example.invalid", "Personal", longName, longPath,
+      "Size unknown", "Deletion time unknown", "Encryption status unknown",
+    ] {
+      let text = details.staticTexts[value].firstMatch
+      try revealDetailValue(text, in: details, app: app)
+      XCTAssertEqual(text.label, value, "The detail must expose the complete literal metadata.")
+    }
+    XCTAssertFalse(app.buttons["Restore"].exists)
+    XCTAssertFalse(app.buttons["Download"].exists)
+    capture(app, stage: "literal-details")
+    audit(app, stage: "literal-details")
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFilesEmptyIsSuccessfulInventoryAndKeepsCloseAvailable() throws {
+    continueAfterFailure = false
+    let app = try launch("empty")
+    defer { app.terminate() }
+    open(app)
+    XCTAssertTrue(app.staticTexts["trash.empty"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["trash.error"].exists)
+    capture(app, stage: "empty")
+    audit(app, stage: "empty")
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFilesUnsupportedIsNotAnEmptySuccess() throws {
+    continueAfterFailure = false
+    let app = try launch("unsupported")
+    defer { app.terminate() }
+    open(app)
+    let failure = app.staticTexts["trash.error"]
+    XCTAssertTrue(failure.waitForExistence(timeout: 10))
+    XCTAssertEqual(failure.label, "This Space does not provide a deleted-file inventory.")
+    XCTAssertFalse(app.staticTexts["trash.empty"].exists)
+    XCTAssertTrue(app.buttons["trash.refresh"].isEnabled)
+    capture(app, stage: "unsupported")
+    audit(app, stage: "unsupported")
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFilesLoadingCancelCloseAndReopenDiscardState() throws {
+    continueAfterFailure = false
+    let app = try launch("loading")
+    defer { app.terminate() }
+    open(app)
+    let cancel = app.buttons["trash.cancel"]
+    XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["trash.close"].isHittable)
+    cancel.tap()
+    XCTAssertTrue(app.staticTexts["trash.cancelled"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["trash.empty"].exists)
+    capture(app, stage: "cancelled")
+    app.buttons["trash.refresh"].tap()
+    XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+    try closeAndCheckFiles(app)
+    open(app)
+    XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["trash.cancelled"].exists)
+    capture(app, stage: "reopened-loading")
+    audit(app, stage: "reopened-loading")
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  func testDeletedFilesByteDistinctUnicodeRowsAreBothPresented() throws {
+    continueAfterFailure = false
+    let app = try launch("unicode")
+    defer { app.terminate() }
+    open(app)
+    XCTAssertTrue(app.staticTexts["Unicode identity.txt"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.staticTexts.matching(identifier: "Unicode identity.txt").count, 2)
+    capture(app, stage: "byte-distinct-unicode-rows")
+    audit(app, stage: "byte-distinct-unicode-rows")
+    try closeAndCheckFiles(app)
+  }
+
+  @MainActor
+  private func launch(_ mode: String) throws -> XCUIApplication {
+    let theme = ProcessInfo.processInfo.environment["IOS_TRASH_TEST_THEME"] ?? "light"
+    guard ["light", "dark"].contains(theme) else {
+      XCTFail("IOS_TRASH_TEST_THEME must be exactly light or dark.")
+      throw LaunchError.invalidTheme
+    }
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", theme, "--ui-trash-inventory", mode]
+    app.launch()
+    return app
+  }
+
+  @MainActor
+  private func open(_ app: XCUIApplication) {
+    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
+    let menu = app.buttons["files.view-history"]
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    XCTAssertTrue(menu.isHittable)
+    menu.tap()
+    let deleted = app.buttons["files.deleted-files"]
+    XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+    XCTAssertTrue(deleted.isEnabled)
+    deleted.tap()
+    XCTAssertTrue(app.navigationBars["Deleted files"].waitForExistence(timeout: 5))
+    capture(app, stage: "opened-before-close-guard")
+    XCTAssertTrue(app.buttons["trash.close"].isHittable)
+  }
+
+  @MainActor
+  private func closeAndCheckFiles(_ app: XCUIApplication) throws {
+    let close = app.buttons["trash.close"]
+    XCTAssertTrue(close.isHittable)
+    close.tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: close)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertFalse(app.navigationBars["Deleted item"].exists)
+    capture(app, stage: "files-before-integrity-scroll")
+    let documents = app.buttons["files.item.documents"]
+    try revealFile(documents, app: app, towardsTop: true, stage: "documents")
+    XCTAssertTrue(documents.exists)
+    XCTAssertTrue(documents.isHittable)
+    capture(app, stage: "files-documents-unchanged")
+    let project = app.buttons["files.item.project-plan"]
+    try revealFile(project, app: app, towardsTop: false, stage: "project-plan")
+    XCTAssertTrue(project.exists)
+    XCTAssertTrue(project.isHittable)
+    capture(app, stage: "files-unchanged")
+  }
+
+  @MainActor
+  private func revealFile(
+    _ file: XCUIElement, app: XCUIApplication, towardsTop: Bool, stage: String
+  ) throws {
+    let list = app.collectionViews["files.list"]
+    XCTAssertTrue(list.exists)
+    let navigation = app.navigationBars["Personal"]
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(tabs.exists || app.descendants(matching: .any)["navigation.files"].exists)
+    for attempt in 0...6 {
+      let screen = list.frame.intersection(app.frame)
+      let top = max(screen.minY, navigation.frame.maxY) + 8
+      let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
+      let usable = CGRect(
+        x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
+      guard usable.height > 40 else { break }
+      if file.exists && file.isHittable && file.frame.intersects(usable) { return }
+      guard attempt < 6 else { break }
+      let down = file.exists ? file.frame.midY < usable.midY : towardsTop
+      let distance = usable.height * 0.4
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      let start = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+      let end = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "files-" + stage + "-unavailable")
+    XCTFail("The checked file must remain reachable after Close: " + stage)
+    throw DetailError.unavailable
+  }
+
+  @MainActor
+  private func reveal(
+    _ element: XCUIElement, in scroll: XCUIElement, app: XCUIApplication,
+    towardsTop: Bool = false
+  ) throws {
+    for attempt in 0...6 {
+      let navigation =
+        app.navigationBars["Deleted item"].exists
+        ? app.navigationBars["Deleted item"] : app.navigationBars["Deleted files"]
+      let top = max(scroll.frame.minY, navigation.frame.maxY) + 8
+      let bottom = min(scroll.frame.maxY, app.buttons["trash.close"].frame.minY) - 8
+      let usable = CGRect(
+        x: scroll.frame.minX, y: top, width: scroll.frame.width, height: max(0, bottom - top))
+      guard usable.height > 40 else { break }
+      if element.exists && element.isHittable && element.frame.intersects(usable) { return }
+      guard attempt < 6 else { break }
+      let down = element.exists ? element.frame.midY < usable.midY : towardsTop
+      let distance = usable.height * 0.4
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      let start = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+      let end = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "metadata-unavailable")
+    XCTFail("The literal metadata value must be reachable in its native scroll surface.")
+    throw DetailError.unavailable
+  }
+  @MainActor
+  private func revealDetailValue(
+    _ element: XCUIElement, in scroll: XCUIElement, app: XCUIApplication
+  ) throws {
+    if !element.exists { try reveal(element, in: scroll, app: app) }
+    let usable = detailViewport(scroll, app: app)
+    if element.frame.height <= usable.height {
+      try reachDetailEdge(element, in: scroll, app: app, edge: .entire)
+      return
+    }
+    // A tall paragraph is not simultaneously visible. Observe both ends in
+    // separate native captures; the full AX label remains an independent check.
+    try reachDetailEdge(element, in: scroll, app: app, edge: .top)
+    capture(app, stage: "long-literal-top")
+    try reachDetailEdge(element, in: scroll, app: app, edge: .bottom)
+    capture(app, stage: "long-literal-bottom")
+  }
+
+  private enum DetailEdge { case entire, top, bottom }
+
+  @MainActor
+  private func reachDetailEdge(
+    _ element: XCUIElement, in scroll: XCUIElement, app: XCUIApplication, edge: DetailEdge
+  ) throws {
+    for attempt in 0...6 {
+      let usable = detailViewport(scroll, app: app)
+      guard usable.height > 40, element.exists else { break }
+      let frame = element.frame
+      let horizontal = frame.minX >= usable.minX && frame.maxX <= usable.maxX
+      let visible: Bool
+      let delta: CGFloat
+      switch edge {
+      case .entire:
+        visible = usable.contains(frame)
+        delta = frame.minY < usable.minY ? frame.minY - usable.minY : frame.maxY - usable.maxY
+      case .top:
+        visible = frame.minY >= usable.minY && frame.minY <= usable.minY + usable.height / 4
+        delta = frame.minY - usable.minY
+      case .bottom:
+        visible = frame.maxY <= usable.maxY && frame.maxY >= usable.maxY - usable.height / 4
+        delta = frame.maxY - usable.maxY
+      }
+      if horizontal && visible && element.isHittable { return }
+      guard horizontal, attempt < 6 else { break }
+      let distance = min(usable.height * 0.4, max(1, abs(delta)))
+      let down = delta < 0
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      let start = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? -distance / 2 : distance / 2)))
+      let end = origin.withOffset(
+        CGVector(
+          dx: usable.midX - app.frame.minX,
+          dy: usable.midY - app.frame.minY + (down ? distance / 2 : -distance / 2)))
+      start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    capture(app, stage: "literal-detail-edge-unavailable")
+    XCTFail("The complete value or the requested paragraph edge must be visible above Close.")
+    throw DetailError.unavailable
+  }
+
+  @MainActor
+  private func detailViewport(_ scroll: XCUIElement, app: XCUIApplication) -> CGRect {
+    let top = max(scroll.frame.minY, app.navigationBars["Deleted item"].frame.maxY) + 8
+    let bottom = min(scroll.frame.maxY, app.buttons["trash.close"].frame.minY) - 8
+    return CGRect(
+      x: scroll.frame.minX, y: top, width: scroll.frame.width, height: max(0, bottom - top))
+  }
+
+  private enum DetailError: Error { case unavailable }
+  private enum LaunchError: Error { case invalidTheme }
+
+  @MainActor
+  private func capture(_ app: XCUIApplication, stage: String) {
+    let themeIndex = app.launchArguments.firstIndex(of: "--ui-theme")
+    let theme = themeIndex.map { app.launchArguments[$0 + 1] } ?? "unavailable"
+    let provenance = XCTAttachment(
+      string: """
+        Paired Debug deleted-file inventory fixture: \(stage).
+        Requested theme: \(theme); actual appearance requires native screenshot review.
+        App Dynamic Type category is not exposed by this XCTest process; use helper Simulator observations.
+        Real parsers; no sockets, saved credentials, restore or delete.
+        """)
+    provenance.name = "trash-\(stage)-synthetic-provenance"
+    provenance.lifetime = .keepAlways
+    add(provenance)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "trash-\(stage)-native-synthetic"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "trash-\(stage)-hierarchy-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+  }
+
+  @MainActor
+  private func audit(_ app: XCUIApplication, stage: String) {
+    let previous = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previous }
+    do {
+      try app.performAccessibilityAudit(for: .all) { issue in
+        let element = issue.element
+        let attachment = XCTAttachment(
+          string: """
+            Synthetic deleted-file inventory: \(stage)
+            Type: \(issue.auditType)
+            Summary: \(issue.compactDescription)
+            Details: \(issue.detailedDescription)
+            Element: \(element?.identifier ?? "none")
+            Label: \(element?.label ?? "none")
+            Frame: \(String(describing: element?.frame))
+            """)
+        attachment.name = "trash-\(stage)-strict-accessibility-issue"
+        attachment.lifetime = .keepAlways
+        self.add(attachment)
+        return false
+      }
+    } catch {
+      XCTFail("The strict deleted-file inventory audit failed at \(stage).")
+    }
+  }
+}

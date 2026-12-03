@@ -140,6 +140,31 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 - **Verification:** Online-preview service cases are included in the 136 hosted cases passed on each completed iOS 18.5 phone/tablet lane at `62a0aa2`. The UIKit pending-presentation/dismissal regression passed on both devices; physical renderer, cleanup and accessibility acceptance remain open. Report UIKit lifecycle results separately from injected-driver tests.
 - **Status:** Open. No live download, physical protection or complete preview acceptance is claimed.
 
+## DEV-LIMIT(IOS-016): Debug version-history journeys
+
+- **Type:** Paired synthetic UI service selection.
+- **Location:** `App/FileVersionsUITestFixture.swift`, the Debug branch in `App/FileVersionsView.swift`, `UITests/FileVersionsJourneyTests.swift` and `scripts/ci.py` bundle inspection.
+- **Control:** Paired `--ui-testing` and exactly one `--ui-file-versions` mode flag, a valid fixed mode and the exact sample account/server/Space/folder/item are required. Unknown or malformed mode cannot fall through to network or credentials. The fixture exists only under `#if DEBUG`; the ordinary sample route still refuses before credential lookup. Release uses the real account services.
+- **Purpose:** Exercise the actual Graph/source-DAV/version-DAV client and XML parser over fixed in-memory responses. The transport accepts only the synthetic account's exact bounded routes, methods and headers, with at most 64 requests per process. It cannot perform sockets, retrieve revision content or mutate files. Loading suspends until cancellation; a second metadata check replaces populated rows with a successful empty result.
+- **Inspection:** `--ui-file-versions` and `RaiunFileVersionsUITestTransport-v1` must be present in Debug app code and absent from Release code. The existing executable/companion inspection remains in place. No hit-owner observation probe or flag is included in this integration.
+- **Verification:** Historical isolated source `007f380` passed seven Actions guard cases and three functional native journeys in run `46853103177`; both strict audits failed. Maximum-text and shorter-notice checks retained further failures. Ten native functional/lifecycle/audit journeys are now included in the integrated source; no integrated execution or pass is claimed.
+- **Status:** Open. Exact-head native, Release, accessibility, live-server and physical validation remain required.
+
+## DEV-LIMIT(IOS-018) Debug Deleted files journeys and lifecycle tests
+
+- **Location** `App/TrashUITestFixture.swift`, the Debug initializer in
+  `App/TrashView.swift`, `AppTests/TrashViewLifecycleTests.swift`,
+  `UITests/TrashJourneyTests.swift` and `scripts/ci.py`.
+- **Control** The UI fixture requires `--ui-testing`, `--ui-trash-inventory` and
+  a fixed mode. It uses the sample account and Space with in-memory Graph and
+  DAV responses. The hosted seam requires the same sample context and an idle
+  controller. It observes scene-specific task delivery and controller phase.
+- **Inspection** The flag, `RaiunTrashUITestTransport-v1` and
+  `RaiunTrashViewHostedTest-v1` must be present in Debug and absent from Release.
+- **Verification** Six original native journeys retain their strict audits.
+  Three new hosted cases cover inactive startup, stale context, cancellation
+  and fixture admission. Current-source execution is pending.
+
 ## Incomplete features
 
 Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move and sharing actions, online-preview renderer/lifecycle acceptance, text editing, permission updates, guest invitation management, encrypted vaults, backup, background work and Files-provider integration remain pending. The internal-sharing account/controller integration passed hosted tests at `98009d5`; native UI and live-server acceptance remain incomplete. See [PARITY.md](PARITY.md) for current build and test results. These are partial capabilities, not release-ready substitutes. Keep unavailable actions clear and do not describe request builders as completed end-to-end behavior.

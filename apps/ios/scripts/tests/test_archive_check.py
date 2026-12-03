@@ -26,7 +26,9 @@ class ArchiveCheckTests(unittest.TestCase):
         self.app = self.archive / "Products/Applications/Raiun.app"
         self.reference = self.root / "DerivedData/Build/Products/Release-iphoneos/Raiun.app"
         self.callback = {"CFBundleURLTypes": [{"CFBundleURLSchemes": ["app.raiun.ios"]}]}
-        self.plist(self.source / "Config/Info.plist", self.callback)
+        self.camera_purpose = "Use the camera to scan documents for upload."
+        self.app_permissions = {"NSCameraUsageDescription": self.camera_purpose}
+        self.plist(self.source / "Config/Info.plist", self.callback | self.app_permissions)
         privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": []}
         self.plist(self.source / "App/PrivacyInfo.xcprivacy", privacy)
         for name in ["AppAuth", "AppAuthCore"]:
@@ -34,7 +36,7 @@ class ArchiveCheckTests(unittest.TestCase):
         self.write(self.source / "Config/ThirdParty/AppAuth-LICENSE.txt", b"Synthetic license\n")
         self.write(self.checkout / "LICENSE", b"Synthetic license\n")
         self.write(self.source / "THIRD_PARTY_NOTICES.md", b"Synthetic notices\n")
-        self.info = {**check.EXPECTED, **self.callback,
+        self.info = {**check.EXPECTED, **self.callback, **self.app_permissions,
                      "CFBundleSupportedPlatforms": ["iPhoneOS"], "UIDeviceFamily": [1, 2],
                      "CFBundleIcons": {"CFBundlePrimaryIcon": {
                          "CFBundleIconName": "AppIcon", "CFBundleIconFiles": ["AppIcon60x60"]}}}
@@ -74,6 +76,21 @@ class ArchiveCheckTests(unittest.TestCase):
         self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 3)
         self.assertEqual(len(result["bundle_checks"]["notices"]), 2)
         self.assertEqual(result["bundle_checks"]["synthetic_markers"]["expected"], "absent from Release")
+        self.assertEqual(result["bundle_checks"]["camera_usage_description"], self.camera_purpose)
+
+    def test_archive_and_reference_require_the_source_camera_purpose(self):
+        for bundle in [self.app, self.reference]:
+            for value in [None, "Different camera purpose"]:
+                with self.subTest(bundle=bundle, value=value):
+                    info = dict(self.info)
+                    if value is None:
+                        info.pop("NSCameraUsageDescription")
+                    else:
+                        info["NSCameraUsageDescription"] = value
+                    self.plist(bundle / "Info.plist", info)
+                    with self.assertRaisesRegex(ValueError, "camera usage description differs"):
+                        self.inspect()
+                    self.plist(bundle / "Info.plist", self.info)
 
     def test_absent_generic_or_malformed_archive_is_not_success(self):
         for key, value in [

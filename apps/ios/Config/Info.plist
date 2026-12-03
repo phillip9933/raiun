@@ -15,5 +15,7 @@
             </array>
         </dict>
     </array>
+    <key>NSCameraUsageDescription</key>
+    <string>Raiun uses your camera to scan documents that you choose to upload.</string>
 </dict>
 </plist>

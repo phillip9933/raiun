@@ -76,15 +76,93 @@ controller invalidation clears metadata and rejects late completion by epoch.
 Version metadata additionally requires a current ordinary file with a strong ETag.
 The history request is not an atomic snapshot tied to that ETag.
 
+`FileVersionsView` keeps account, server, Space and file scope with the returned
+metadata. Its controller clears old rows on refresh and rejects context loss or
+late completion. Initial inactive rendering waits for active, current, idle
+admission before loading. `FileActionsPresentation` captures exact byte identity
+and the current browser generation; it is presentation state, not service
+authority. Store publication, scene loss and dismissal clear it. Each dialog
+selection consumes and rechecks that exact target before the existing action.
+Context menus retain their original routes and icons.
+
+The paired Debug fixture uses the real client/parsers with fixed Graph/DAV
+responses. It has no socket or credential fallback. The ordinary sample mode
+still refuses the service. The fixture and its flags do not exist in Release;
+see IOS-016 in [dev-limits.md](dev-limits.md). Ten native journeys and seven
+Actions guard cases are included. Integrated formatting, builds, tests, strict
+audits and native captures remain pending; historical isolated results do not
+validate this source integration.
+
+`TrashView` uses the captured account and Space through the existing Trash
+controller. Initial loading waits for an active scene and an idle, current
+context. Refresh replaces rows. Cancellation, context loss and dismissal clear
+them and reject late results. The detail sheet renders original locations as
+literal display metadata. See the fixture boundary and Release checks under
+IOS-018 in [dev-limits.md](dev-limits.md).
+
 Combined source `8c29eda`, tested as `46669ece`, passes all 32 new core and 31 new
 hosted cases on iOS 18.5 phone/tablet, iOS 26.5 phone and SE/iOS 27.2. The core
 cases comprise 16 deleted-file and 16 version-history tests; the hosted cases
 comprise 15 deleted-file and 16 version-history admission/controller tests.
 Earlier isolated checks remain historical results for their exact sources.
-No primary menu or screen is connected. Restore, permanent deletion and
-historical-content retrieval are not implemented. The existing transfer,
-credential and removal paths are unchanged. Synthetic tests do not establish
-live protocol compatibility or physical-device acceptance.
+The current source adds the Version history sheet to item actions and Deleted
+files to the selected Space's View and history menu. Restore, permanent deletion,
+historical-content retrieval and live or physical acceptance remain pending.
+
+Item Activity uses the captured browser target to check account and item
+admission. It refreshes the ordinary Space, ancestor and item identity before
+requesting up to 200 events from the
+[Libre Graph activity endpoint](https://github.com/opencloud-eu/libre-graph-api/blob/main/api/openapi-spec/v1.0.yaml).
+Only the Android allowlist of item ID characters can enter the fixed KQL query.
+The parser bounds the response and renders server templates once for plain-text
+display. It masks the public-link token variable supplied by
+[OpenCloud 9](https://github.com/opencloud-eu/opencloud/blob/v9.0.0/services/activitylog/pkg/service/http/service.go#L150-L153).
+The view holds events in memory until refresh, dismissal or context loss.
+Current-source native and live checks are pending.
+
+### Guest invitation inventory
+
+Sharing offers a separate Guest invitations inventory when the server reports
+the explicit capability. View invitations and Refresh acquire credentials and
+check the captured account, Space, folder and item. The core refreshes the
+ordinary item before reading the bounded Graph permissions collection. It
+validates allowed roles before interpreting an omitted collection as empty.
+The parser currently refuses an inventory that includes an assigned role
+outside the server's caller-filtered allowed roles. Guest rows stay in memory
+and clear on context change, cancellation or scene inactivity. Create,
+role/expiry changes and revocation remain pending.
+
+### Ordinary document scans
+
+Files captures the current account, Space and folder before opening Apple's
+document camera. The encoder limits page count, raster dimensions, rendered
+pixels and output bytes. PDF supports multiple pages. JPEG supports one page
+in this slice. Source images are redrawn before export. Encoded bytes stay in
+memory until the user taps Upload, then use the existing account-owned
+protected staging directory and conditional create-only transfer. Fresh DAV
+folder and ancestor checks precede the upload. The normal transfer history,
+cancellation and cleanup paths apply.
+[Apple's native document camera](https://developer.apple.com/documentation/visionkit/vndocumentcameraviewcontroller)
+supplies capture and page review. Actual camera behavior, native encoding
+results, live upload and physical storage checks remain pending.
+
+### Vault format
+
+RaiunCore now reads the rclone crypt header shape and calculates checked block
+lengths using the pinned OpenCloud Web and official rclone fixtures. A valid
+shape provides no authentication or file access. The
+[vault bridge](../VaultBridge/README.md) reuses the existing Desktop Rust codec
+for password verification, verified session ownership and filename decoding.
+Seven offline Linux tests, strict Clippy and a linked C smoke test passed.
+The Apple static library, Swift lifetime owner, content decoding, browsing and
+vault mutations remain pending.
+
+### Ordinary text documents
+
+The document codec accepts version-checked ordinary UTF-8 bytes up to 256 KiB.
+It preserves the leading UTF-8 BOM and existing newlines. Its byte comparison
+detects edits even when Unicode strings compare equal. Read admission, an
+editor screen, durable drafts and conditional save remain separate work.
 
 ## Removal and recovery
 

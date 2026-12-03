@@ -113,7 +113,7 @@ struct SearchView: View {
         if locating { ProgressView("Checking the file’s location…") }
       }
       .listStyle(.plain)
-      .searchTopEdge()
+      .opaqueNavigationBarOnModernIOS()
       .scrollDismissesKeyboard(.interactively)
       .settingsProbeGeometry("Search results list")
       .searchFullProbeGeometry(
@@ -211,22 +211,5 @@ struct SearchView: View {
     if let error = error as? AccountSearchError { return error.localizedDescription }
     if let error = error as? OAuthSessionError { return error.localizedDescription }
     return "Search could not finish. Check your connection and sign-in, then try again."
-  }
-}
-
-extension View {
-  @ViewBuilder
-  fileprivate func searchTopEdge() -> some View {
-    #if compiler(>=6.2)
-      if #available(iOS 26, *) {
-        scrollEdgeEffectHidden(true, for: .top)
-          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
-          .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-      } else {
-        self
-      }
-    #else
-      self
-    #endif
   }
 }

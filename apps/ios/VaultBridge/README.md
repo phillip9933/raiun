@@ -1,0 +1,97 @@
+# Verified vault codec bridge
+
+This independent Rust static library reuses `apps/desktop/crates/raiun-vault`
+by path. It is not linked to the iOS app. It adds no crypto algorithm,
+network operation, filesystem entry point, credential access or vault routing.
+Its three C functions are declared in `include/raiun_vault_bridge.h`.
+
+`raiun_vault_unlock` derives the existing rclone-compatible keys with
+`VaultCipher::from_password`, then requires `verify_and_unlock` to authenticate
+the existing vault UUID integrity token. Only that success publishes a boxed
+`VerifiedVaultSession`. Wrong passwords, malformed proofs and header-only
+files do not produce a session. No unverified cipher, key material, content
+decoder, creation proof or proof-bypass function crosses the C boundary.
+
+`raiun_vault_decode_name` accepts one encoded filename component and copies
+UTF-8 bytes into caller-owned output. It reuses the verified session's portable
+name rules. It does not decode paths or make a filesystem name safe for every
+iOS destination. rclone EME filenames have no authentication tag: an
+authenticated session establishes the retained key's relationship to the UUID
+proof, not authenticity, freshness or membership of each returned filename.
+The proof also does not establish server authority or an atomic snapshot.
+
+## Required ownership before Swift integration
+
+- Exactly one Swift actor must own each opaque pointer. Do not expose, copy,
+  send or cache the raw pointer outside that owner. Calls, including close,
+  are synchronous and must be serialized. A copied pointer has no ownership.
+- The owner must bind the session to its exact account, server, Space, vault
+  root and lifecycle epoch. Revalidate that context before admission and after
+  any asynchronous boundary. This bridge does not supply app authorization.
+- Unlock uses synchronous memory-hard scrypt. Bound concurrent attempts at
+  the application layer and run them away from UI-critical work. Caller task
+  cancellation does not interrupt the C call. If an attempt becomes stale,
+  close any returned session before it can be published. Do not close a
+  handle while a decode call is in flight.
+- On seal, invalidate the owner's epoch first, deny new work, await in-flight
+  calls, discard caller-owned decoded output, and close the sole handle slot.
+  Close nulls that slot before dropping the existing zeroizing key owner.
+  A second close of the same null slot is harmless; using a freed alias is
+  undefined behavior. No global handle table can repair ownership violations.
+- Supply separately owned mutable UTF-8 password bytes, not a borrowed Swift
+  string buffer. Bounds are checked before raw slicing. A nonnull password
+  with length 1 through 4,096 is admitted and wiped on every normal return,
+  including other invalid arguments. Null or out-of-range password inputs
+  are not touched; the caller must wipe them. The caller must also release
+  any earlier Swift password copies. Physical or forensic erasure is not proved.
+- Each pointer must designate a live, aligned, disjoint range of its admitted
+  length. No concurrent mutation or pointer aliasing is permitted. A foreign,
+  stale or incorrectly sized nonnull allocation is not validated by an integer
+  check. These are `unsafe` caller obligations, not recoverable input errors.
+
+Output capacity is at most 255 bytes. Output is not NUL-terminated. A null
+output with zero capacity is a size query. On buffer refusal, `written` gives
+the required size and output is unchanged; other errors set it to zero. The
+caller must protect and wipe successful output. The bridge wraps its returned
+temporary name in `Zeroizing<String>` immediately and never logs content or
+upstream error descriptions. The reused codec can allocate intermediate name
+strings, including before a portable-name error, without explicit wiping;
+this slice does not change or claim full erasure of those upstream allocations.
+Recoverable Rust unwinds map to a fixed internal status; invalid pointers,
+process aborts and out-of-memory termination are outside the normal-return
+contract. The bridge installs no process-global panic hook or mutable registry.
+
+## Validation and provenance
+
+`Cargo.lock` retains the resolved versions and registry checksums from the
+Desktop lock for this dependency closure. A lock refresh must be reviewed
+with that source; it must not silently update shared crypto dependencies.
+The crate declares Rust 1.88 to accommodate that dependency closure; the
+current host checks use Rust 1.100. Minimum-version compilation is not verified.
+The codec's existing EME attribution remains at
+`apps/desktop/crates/raiun-vault/EME-MIT-LICENSE`. All upstream notices and
+distribution requirements need to be included before any iOS binary links
+this library; this source-only crate makes no App Store acceptance claim.
+
+The tests use the bundled Web-v8 UUID proof and exact Web/Android filename
+vectors. They exercise the real KDF and verified codec through the C functions,
+failed proof/password refusal, wiping, numeric limits, output ownership and
+one-slot close. `tests/header_smoke.c` checks the actual C ABI and refusal path.
+These tests use only synthetic fixture data.
+
+Run from this directory in an approved isolated environment:
+
+```sh
+cargo fmt --check
+cargo test --offline --locked
+cargo clippy --offline --locked --all-targets -- -D warnings
+cargo build --offline --locked
+clang -std=c11 -Wall -Wextra -Werror -Iinclude tests/header_smoke.c \
+  "${CARGO_TARGET_DIR:-target}/debug/libraiun_ios_vault_bridge.a" \
+  -lpthread -ldl -lm -o /tmp/header-smoke
+/tmp/header-smoke
+```
+
+Linux host results do not validate an Apple target, Swift import, static linking,
+scene/account lifecycle, native key disposal, real server or physical device.
+Those integration and acceptance stages remain pending.
