@@ -58,11 +58,13 @@ jobs:
           evidence="$GITHUB_WORKSPACE/ios-format26"
           mkdir -p "$evidence"
           git rev-parse HEAD > "$evidence/source.txt"
-          git rev-parse HEAD:apps/ios/App HEAD:apps/ios/Sources HEAD:apps/ios/Tests +            HEAD:apps/ios/AppTests HEAD:apps/ios/UITests > "$evidence/swift-trees.txt"
+          for tree in App Sources Tests AppTests UITests; do
+            git rev-parse "HEAD:apps/ios/$tree" >> "$evidence/swift-trees.txt"
+          done
           xcodebuild -version > "$evidence/toolchain.txt"
           swift --version >> "$evidence/toolchain.txt"
           lint_status=0
-          swift format lint --strict --recursive App Sources Tests UITests AppTests +            > "$evidence/lint.log" 2>&1 || lint_status=$?
+          swift format lint --strict --recursive App Sources Tests UITests AppTests > "$evidence/lint.log" 2>&1 || lint_status=$?
           swift format format --in-place --recursive App Sources Tests UITests AppTests
           git diff --binary -- App Sources Tests UITests AppTests > "$evidence/format.patch"
           test ! -s "$evidence/format.patch"
