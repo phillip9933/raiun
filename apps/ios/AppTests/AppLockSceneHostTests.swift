@@ -317,23 +317,24 @@
           }
           return String(describing: frame)
         }
-        let evidence = XCTAttachment(string: """
-          stage=\(stage) assessment=\(outcome) targetOwned=\(target === mounted.window)
-          currentEpoch=\(mounted.fixture.access.presentationIdentity == epoch)
-          controllerReady=\(mounted.fixture.access.contentIsReady)
-          storeReady=\(mounted.fixture.store.contentIsReady)
-          rootAppeared=\(host.appeared) rootAttached=\(host.viewIfLoaded?.window === mounted.window)
-          rootContained=\(host.parent === mounted.container) rootFrame=\(geometry(host.view))
-          modalAttached=\(modal.viewIfLoaded?.window === mounted.window)
-          modalFrame=\(geometry(modal.view))
-          modalPresenterOwned=\(modal.presentingViewController === mounted.container)
-          presenterLinksModal=\(mounted.container.presentedViewController === modal)
-          rootTransition=\(host.transitionCoordinator != nil)
-          modalTransition=\(modal.transitionCoordinator != nil)
-          modalPresenting=\(modal.isBeingPresented) modalDismissing=\(modal.isBeingDismissed)
-          mediumSelected=\(sheet.selectedDetentIdentifier == .medium)
-          windowBounds=\(mounted.window.bounds) coverVisible=\(!coordinator.privacy.isHidden)
-          """)
+        let evidence = XCTAttachment(
+          string: """
+            stage=\(stage) assessment=\(outcome) targetOwned=\(target === mounted.window)
+            currentEpoch=\(mounted.fixture.access.presentationIdentity == epoch)
+            controllerReady=\(mounted.fixture.access.contentIsReady)
+            storeReady=\(mounted.fixture.store.contentIsReady)
+            rootAppeared=\(host.appeared) rootAttached=\(host.viewIfLoaded?.window === mounted.window)
+            rootContained=\(host.parent === mounted.container) rootFrame=\(geometry(host.view))
+            modalAttached=\(modal.viewIfLoaded?.window === mounted.window)
+            modalFrame=\(geometry(modal.view))
+            modalPresenterOwned=\(modal.presentingViewController === mounted.container)
+            presenterLinksModal=\(mounted.container.presentedViewController === modal)
+            rootTransition=\(host.transitionCoordinator != nil)
+            modalTransition=\(modal.transitionCoordinator != nil)
+            modalPresenting=\(modal.isBeingPresented) modalDismissing=\(modal.isBeingDismissed)
+            mediumSelected=\(sheet.selectedDetentIdentifier == .medium)
+            windowBounds=\(mounted.window.bounds) coverVisible=\(!coordinator.privacy.isHidden)
+            """)
         evidence.name = "app-lock-partial-page-sheet-\(stage)-synthetic-native-facts"
         evidence.lifetime = .keepAlways
         add(evidence)
