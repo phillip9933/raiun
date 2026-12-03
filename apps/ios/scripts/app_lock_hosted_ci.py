@@ -26,14 +26,17 @@ SUITES = ("AppLockPreferencesTests", "DeviceAuthenticationTests")
 ADAPTER_MARKERS = (b"RaiunAppLockPreferencesTestRoot-v1", b"RaiunAppLockAuthenticationTestDriver-v1")
 CONTROLLER_MARKER = b"RaiunAppLockControllerHostedFixture-v1"
 UI_MARKERS = (b"--ui-app-lock", b"RaiunAppLockUITestFixture-v1",
-              b"--ui-observe-app-lock-cover", b"RaiunAppLockCoverObservation-v1")
-COVER_MARKER = "RaiunAppLockCoverObservation-v1"
+              b"--ui-observe-app-lock-cover", b"RaiunAppLockCoverObservation-v2")
+COVER_MARKER = "RaiunAppLockCoverObservation-v2"
 COVER_SUBSYSTEM = "app.raiun.AppLockCoverObservation"
 COVER_CATEGORY = "synthetic"
 COVER_REASONS = {"admitted", "disposed", "window-owner", "epoch-changed", "scene-inactive", "readiness",
                  "retirement", "presentation-current", "final-current", "modal-root-missing", "modal-unavailable",
                  "modal-pending", "modal-transition", "modal-completion", "partial-root", "no-modal-root"}
 COVER_PHASES = {"bootstrapping", "locked", "authenticating", "draining", "preparing", "ready", "blocked"}
+COVER_STAGES = {"none", "initial-containment", "presentation-parent-cycle", "reciprocal-owner", "presentation-graph",
+                "uncoordinated-transition", "ambiguous-transitions", "leaf-attachment", "leaf-geometry",
+                "leaf-bounds", "leaf-visibility"}
 COVER_FACTS = ("epoch_current", "local_active", "native_active", "registered", "controller_ready", "store_ready",
                "window_owner", "admitted_current_host", "root_appeared", "root_attached", "root_full_frame",
                "root_visible_ancestry", "transition_present", "transition_completed", "root_size_current",
@@ -183,7 +186,7 @@ def validate_ui_captures(directory):
 
 def validate_cover_observations(path):
     data = bounded_capture(path, 65_536)
-    events, reasons = [], set()
+    events, keys = [], set()
     for line in data.decode("utf-8").splitlines():
         if COVER_MARKER not in line:
             if "[" + COVER_SUBSYSTEM + ":" + COVER_CATEGORY + "]" in line:
@@ -192,16 +195,18 @@ def validate_cover_observations(path):
         payload = line[line.index(COVER_MARKER):]
         if "[" + COVER_SUBSYSTEM + ":" + COVER_CATEGORY + "]" not in line[:line.index(COVER_MARKER)]:
             raise ValueError("Unexpected synthetic observation subsystem or category")
-        match = re.fullmatch(re.escape(COVER_MARKER) + r" reason=([a-z-]+) phase=([a-z]+) flags=([01,]+)", payload)
+        match = re.fullmatch(re.escape(COVER_MARKER) + r" reason=([a-z-]+) stage=([a-z-]+) phase=([a-z]+) flags=([01,]+)", payload)
         if not match:
             raise ValueError("Malformed synthetic observation payload")
-        reason, phase_name, flags = match.groups()
+        reason, stage, phase_name, flags = match.groups()
         values = flags.split(",")
-        if (reason not in COVER_REASONS or phase_name not in COVER_PHASES or reason in reasons
+        key = reason, stage
+        if (reason not in COVER_REASONS or phase_name not in COVER_PHASES or stage not in COVER_STAGES or key in keys
+                or ((reason == "modal-unavailable") != (stage != "none"))
                 or len(events) >= 16 or len(values) != len(COVER_FACTS) or any(v not in {"0", "1"} for v in values)):
             raise ValueError("Unexpected, duplicate or oversized synthetic observation")
-        reasons.add(reason)
-        events.append({"reason": reason, "phase": phase_name,
+        keys.add(key)
+        events.append({"reason": reason, "stage": None if stage == "none" else stage, "phase": phase_name,
                        "facts": dict(zip(COVER_FACTS, (v == "1" for v in values)))})
     if not events or events[0]["reason"] != "admitted":
         raise ValueError("Missing initial admitted synthetic observation")
@@ -262,7 +267,7 @@ def main():
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled"}
     metadata["cover_observation"] = {"requested": observe_cover,
                                    "case": "testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal",
-                                   "subsystem": COVER_SUBSYSTEM, "category": COVER_CATEGORY,
+                                   "subsystem": COVER_SUBSYSTEM, "category": COVER_CATEGORY, "marker": COVER_MARKER,
                                    "status": "not-collected" if observe_cover else "disabled"}
 
     def save():

@@ -85,17 +85,55 @@
       let observed = try make(.enabledSuccess, observesCover: true)
       XCTAssertLessThanOrEqual(AppLockUITestFixture.CoverReason.allCases.count, 16)
       for reason in AppLockUITestFixture.CoverReason.allCases {
+        let stage: AppLockModalVisibility.RejectionStage? =
+          reason == .modalUnavailable ? .initialContainment : nil
         XCTAssertTrue(
-          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) }
+          observed.fixture.observeCover(reason, stage: stage, phase: .ready) {
+            Array(repeating: true, count: 17)
+          }
         )
         XCTAssertFalse(
-          observed.fixture.observeCover(reason, phase: .ready) {
+          observed.fixture.observeCover(reason, stage: stage, phase: .ready) {
             XCTFail("A repeated reason must not read view facts or emit again")
             return []
           })
       }
       XCTAssertEqual(observed.fixture.authenticationEvaluations, 0)
       XCTAssertEqual(observed.fixture.accountReads, 0)
+    }
+
+    func testDistinctRejectionStagesAreRetainedAndCapPrecedesFactReads() throws {
+      let observed = try make(.enabledSuccess, observesCover: true)
+      XCTAssertFalse(
+        observed.fixture.observeCover(.admitted, stage: .leafBounds, phase: .ready) {
+          XCTFail("Only unavailable assessments can carry a rejection stage")
+          return []
+        })
+      XCTAssertFalse(
+        observed.fixture.observeCover(.modalUnavailable, phase: .ready) {
+          XCTFail("Unavailable observations must name the actual rejection stage")
+          return []
+        })
+      XCTAssertTrue(
+        observed.fixture.observeCover(.admitted, phase: .ready) { Array(repeating: true, count: 17) })
+      for stage in AppLockModalVisibility.RejectionStage.allCases {
+        XCTAssertTrue(
+          observed.fixture.observeCover(.modalUnavailable, stage: stage, phase: .ready) {
+            Array(repeating: false, count: 17)
+          })
+      }
+      let reasons: [AppLockUITestFixture.CoverReason] = [
+        .windowOwner, .epochChanged, .sceneInactive, .readiness, .retirement,
+      ]
+      for reason in reasons {
+        XCTAssertTrue(
+          observed.fixture.observeCover(reason, phase: .ready) { Array(repeating: true, count: 17) })
+      }
+      XCTAssertFalse(
+        observed.fixture.observeCover(.modalPending, phase: .ready) {
+          XCTFail("Sixteen distinct samples must exhaust the unchanged cap before reading facts")
+          return []
+        })
     }
 
     func testRefusedStoreCannotFallThroughToAdoptionCredentialsOrEffects() async throws {

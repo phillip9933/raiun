@@ -307,7 +307,7 @@
         case .partial: outcome = "partial"
         case .noModal: outcome = "no-modal"
         case .transitioning(_, _): outcome = "transitioning"
-        case .unavailable: outcome = "unavailable"
+        case .unavailable(let stage): outcome = "unavailable:\(stage.rawValue)"
         }
         func geometry(_ view: UIView) -> String {
           guard view.window === mounted.window else { return "detached" }
@@ -378,10 +378,11 @@
       XCTAssertTrue(coordinator.privacy.isHidden)
 
       let foreign = UIWindow(windowScene: mounted.scene)
-      guard case .unavailable = record("wrong-window", target: foreign) else {
+      guard case .unavailable(let stage) = record("wrong-window", target: foreign) else {
         XCTFail("A foreign target window cannot acknowledge this presentation.")
         return
       }
+      XCTAssertEqual(stage, .leafAttachment)
       let parent = try XCTUnwrap(host.view.superview)
       let savedFrame = host.view.frame
       let savedAlpha = host.view.alpha
@@ -446,6 +447,42 @@
       mounted.fixture.access.lock()
       XCTAssertFalse(mounted.fixture.access.accepts(admission))
       XCTAssertFalse(coordinator.privacy.isHidden)
+    }
+
+    func testModalRejectionStagesRetainContainmentAndUncoordinatedTransitionDenial() {
+      let root = UIViewController()
+      let unrelated = UIViewController()
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
+      let scope = AppLockModalVisibility.assess(
+        in: root, containing: unrelated, window: window, completed: nil)
+      guard case .unavailable(let scopeStage) = scope else {
+        XCTFail("An unrelated controller must still be refused")
+        return
+      }
+      XCTAssertEqual(scopeStage, .initialContainment)
+      let modal = NewTransitionFlagModal()
+      root.addChild(modal)
+      modal.didMove(toParent: root)
+      defer {
+        modal.willMove(toParent: nil)
+        modal.removeFromParent()
+      }
+      modal.reportsNewPresentation = true
+      XCTAssertTrue(modal.transitionCoordinator == nil)
+      let transition = AppLockModalVisibility.assess(
+        in: root, containing: modal, window: window, completed: nil)
+      guard case .unavailable(let transitionStage) = transition else {
+        XCTFail("An uncoordinated presentation flag must still be refused")
+        return
+      }
+      XCTAssertEqual(transitionStage, .uncoordinatedTransition)
+      modal.reportsNewPresentation = false
+      guard case .noModal = AppLockModalVisibility.assess(
+        in: root, containing: modal, window: window, completed: nil)
+      else {
+        XCTFail("Clearing that flag must restore the original no-modal classification")
+        return
+      }
     }
 
     func testCurrentNativeBoundsAreRecheckedBeforeSameHostUncover() async throws {

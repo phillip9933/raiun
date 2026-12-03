@@ -10,7 +10,7 @@
     static let flag = "--ui-app-lock"
     static let marker = "RaiunAppLockUITestFixture-v1"
     static let coverFlag = "--ui-observe-app-lock-cover"
-    static let coverMarker = "RaiunAppLockCoverObservation-v1"
+    static let coverMarker = "RaiunAppLockCoverObservation-v2"
     private static let coverLogger = Logger(
       subsystem: "app.raiun.AppLockCoverObservation", category: "synthetic")
 
@@ -46,7 +46,11 @@
     let root: URL
     let settings: AppLockPreferencesStore
     let observesCover: Bool
-    private var coverReasons: Set<CoverReason> = []
+    private struct CoverKey: Hashable {
+      let reason: CoverReason
+      let stage: AppLockModalVisibility.RejectionStage?
+    }
+    private var coverObservations: Set<CoverKey> = []
     private(set) var accountReads = 0
     private(set) var authenticationEvaluations = 0
     private(set) var authenticationContexts = 0
@@ -132,9 +136,13 @@
     /// DEV-LIMIT(IOS-017): Fixed synthetic facts only; reserve before reading any view state.
     @discardableResult
     func observeCover(
-      _ reason: CoverReason, phase: AppLockController.Phase, facts: () -> [Bool]
+      _ reason: CoverReason, stage: AppLockModalVisibility.RejectionStage? = nil,
+      phase: AppLockController.Phase, facts: () -> [Bool]
     ) -> Bool {
-      guard observesCover, coverReasons.count < 16, coverReasons.insert(reason).inserted else {
+      let key = CoverKey(reason: reason, stage: stage)
+      guard observesCover, (reason == .modalUnavailable) == (stage != nil),
+        coverObservations.count < 16, coverObservations.insert(key).inserted
+      else {
         return false
       }
       let values = facts()
@@ -150,8 +158,9 @@
       case .blocked: name = "blocked"
       }
       let flags = values.map { $0 ? "1" : "0" }.joined(separator: ",")
+      let stageName = stage?.rawValue ?? "none"
       Self.coverLogger.notice(
-        "\(Self.coverMarker, privacy: .public) reason=\(reason.rawValue, privacy: .public) phase=\(name, privacy: .public) flags=\(flags, privacy: .public)"
+        "\(Self.coverMarker, privacy: .public) reason=\(reason.rawValue, privacy: .public) stage=\(stageName, privacy: .public) phase=\(name, privacy: .public) flags=\(flags, privacy: .public)"
       )
       return true
     }

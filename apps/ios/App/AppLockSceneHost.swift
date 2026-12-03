@@ -353,9 +353,11 @@ enum AppLockSceneHost {
           if !acknowledged { observeCover(.noModalRoot) }
         #endif
         return acknowledged
-      case .unavailable:
+      case .unavailable(let stage):
         #if DEBUG
-          observeCover(.modalUnavailable)
+          observeCover(.modalUnavailable, stage: stage)
+        #else
+          _ = stage
         #endif
         return false
       case .transitioning(let transition, let subjects):
@@ -389,9 +391,12 @@ enum AppLockSceneHost {
     }
 
     #if DEBUG
-      private func observeCover(_ reason: AppLockUITestFixture.CoverReason) {
+      private func observeCover(
+        _ reason: AppLockUITestFixture.CoverReason,
+        stage: AppLockModalVisibility.RejectionStage? = nil
+      ) {
         guard observedAdmission, let fixture = container.store.appLockUITestFixture else { return }
-        fixture.observeCover(reason, phase: container.store.appLock.phase) {
+        fixture.observeCover(reason, stage: stage, phase: container.store.appLock.phase) {
           let host = self.content
           let view = host?.viewIfLoaded
           let frame = view.map { $0.convert($0.bounds, to: self.window) }

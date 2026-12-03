@@ -8,10 +8,23 @@ enum AppLockModalVisibility {
     let subjects: Set<ObjectIdentifier>
   }
 
+  enum RejectionStage: String, CaseIterable {
+    case initialContainment = "initial-containment"
+    case presentationParentCycle = "presentation-parent-cycle"
+    case reciprocalOwner = "reciprocal-owner"
+    case presentationGraph = "presentation-graph"
+    case uncoordinatedTransition = "uncoordinated-transition"
+    case ambiguousTransitions = "ambiguous-transitions"
+    case leafAttachment = "leaf-attachment"
+    case leafGeometry = "leaf-geometry"
+    case leafBounds = "leaf-bounds"
+    case leafVisibility = "leaf-visibility"
+  }
+
   enum Assessment {
     case visible, partial, noModal
     case transitioning(any UIViewControllerTransitionCoordinator, Set<ObjectIdentifier>)
-    case unavailable
+    case unavailable(RejectionStage)
   }
 
   static func assess(
@@ -19,7 +32,7 @@ enum AppLockModalVisibility {
     completed: Completion?
   ) -> Assessment {
     guard let initial = containment(root), initial.contains(where: { $0 === content }) else {
-      return .unavailable
+      return .unavailable(.initialContainment)
     }
     var scope = initial
     var all = initial
@@ -32,19 +45,21 @@ enum AppLockModalVisibility {
         // Both presentation properties can describe an ancestor's presentation.
         var parents: Set<ObjectIdentifier> = []
         while let parent = candidate.parent {
-          guard parents.insert(ObjectIdentifier(candidate)).inserted else { return .unavailable }
+          guard parents.insert(ObjectIdentifier(candidate)).inserted else {
+            return .unavailable(.presentationParentCycle)
+          }
           candidate = parent
         }
         guard let presenter = candidate.presentingViewController,
           presenter.presentedViewController === candidate,
           scope.contains(where: { $0 === presenter })
-        else { return .unavailable }
+        else { return .unavailable(.reciprocalOwner) }
         candidates[ObjectIdentifier(candidate)] = candidate
       }
       if candidates.isEmpty { break }
       guard candidates.count == 1, let next = candidates.values.first,
         seen.insert(ObjectIdentifier(next)).inserted, let children = containment(next)
-      else { return .unavailable }
+      else { return .unavailable(.presentationGraph) }
       leaf = next
       scope = children
       all += children
@@ -66,23 +81,25 @@ enum AppLockModalVisibility {
         transitions[ObjectIdentifier(current as AnyObject)] = current
         subjects.insert(id)
       } else if node.isBeingPresented || node.isBeingDismissed {
-        return .unavailable
+        return .unavailable(.uncoordinatedTransition)
       }
     }
     if !transitions.isEmpty {
       guard transitions.count == 1, let transition = transitions.values.first else {
-        return .unavailable
+        return .unavailable(.ambiguousTransitions)
       }
       return .transitioning(transition, subjects)
     }
     guard let leaf else { return .noModal }
     guard let view = leaf.viewIfLoaded, view.window === window, !window.bounds.isEmpty else {
-      return .unavailable
+      return .unavailable(.leafAttachment)
     }
     let frame = view.convert(view.bounds, to: window)
     guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
-      !frame.isEmpty, window.bounds.contains(frame), hasVisibleAncestry(view, to: window)
-    else { return .unavailable }
+      !frame.isEmpty
+    else { return .unavailable(.leafGeometry) }
+    guard window.bounds.contains(frame) else { return .unavailable(.leafBounds) }
+    guard hasVisibleAncestry(view, to: window) else { return .unavailable(.leafVisibility) }
     return frame == window.bounds ? .visible : .partial
   }
 

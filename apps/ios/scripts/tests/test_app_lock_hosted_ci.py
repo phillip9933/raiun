@@ -14,11 +14,33 @@ import app_lock_hosted_ci as runner
 
 
 class AppLockHostedCITests(unittest.TestCase):
-    def cover_line(self, reason="admitted", phase="ready", flags=None):
+    def cover_line(self, reason="admitted", phase="ready", flags=None, stage="none"):
         flags = flags if flags is not None else ["1"] * len(runner.COVER_FACTS)
         return ("2026-12-04 00:00:00 Default Raiun[123:456] [" + runner.COVER_SUBSYSTEM + ":"
                 + runner.COVER_CATEGORY + "] " + runner.COVER_MARKER + " reason=" + reason
-                + " phase=" + phase + " flags=" + ",".join(flags) + "\n")
+                + " stage=" + stage + " phase=" + phase + " flags=" + ",".join(flags) + "\n")
+
+    def test_unavailable_stages_are_distinct_bounded_and_required_only_for_that_reason(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cover.log"
+            valid = self.cover_line() + self.cover_line("modal-unavailable", stage="leaf-attachment")
+            changed = self.cover_line("modal-unavailable", stage="leaf-visibility")
+            path.write_text(valid + changed)
+            rows = runner.validate_cover_observations(path)["events"]
+            self.assertEqual([row["stage"] for row in rows], [None, "leaf-attachment", "leaf-visibility"])
+            full = self.cover_line() + "".join(self.cover_line("modal-unavailable", stage=s)
+                                             for s in sorted(runner.COVER_STAGES - {"none"}))
+            full += "".join(self.cover_line(reason) for reason in
+                            ("window-owner", "epoch-changed", "scene-inactive", "readiness", "retirement"))
+            path.write_text(full)
+            self.assertEqual(len(runner.validate_cover_observations(path)["events"]), 16)
+            for text in (valid + changed * 2, full + self.cover_line("modal-pending"),
+                         self.cover_line() + self.cover_line("modal-unavailable"),
+                         self.cover_line(stage="leaf-bounds"), valid.replace("leaf-attachment", "unknown"),
+                         valid.replace("-v2", "-v1")):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    runner.validate_cover_observations(path)
 
     def test_cover_observation_uses_actual_bounded_file_and_preserves_false_facts(self):
         with tempfile.TemporaryDirectory() as temporary:
