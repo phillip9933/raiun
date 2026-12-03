@@ -362,5 +362,16 @@ and behavior. Off removes only the geometry observer subtree and its work;
 native controls, input, fonts and layout modifiers remain. The comparison
 changes the diagnostic view structure, so native PNG/AX and unchanged final
 geometry must be reviewed rather than assumed. Prior files are preserved;
-stale geometry is not off-case evidence. No native comparison has run, and
+stale geometry is not off-case evidence. No complete paired audit comparison exists, and
 no product fix, root cause or accessibility acceptance is claimed.
+
+Run `47128097198` reaches the empty state in On, then exceeds its unchanged
+120-second allowance before positive input. Off is not started. The isolated
+workflow now gives each mode an independent required lane with the same source,
+runtime, complete journey and strict audit; neither lane depends on the other's
+evidence. Off uses an exclusively created helper-only write canary in its fresh
+owned container, never a reported measurement. This preserves the no-write
+control without requiring a successful On result. Partial native evidence is
+retained and remains failed when required states are absent. Independent hosts
+can have different startup timing, so this design does not guarantee completed
+audits or establish a causal observer effect. Per-case and job limits remain.

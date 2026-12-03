@@ -41,3 +41,9 @@ The new 1440-second budget leaves 201.42 seconds above that measured minimum.
 These are admission floors, not guaranteed completion times. Individual cases
 remain limited to 120 seconds, commands to 600 seconds, and cleanup retains
 90 seconds. Missing cases, audit failures and incomplete evidence remain failures.
+
+The comparison now runs two required independent modes, on and off, with
+fail-fast disabled. Each mode owns a fresh Simulator and one unchanged native
+case, retaining the same 26/24-minute job/script limits and 600/120-second
+command/case limits. Total allocation can reach two 26-minute jobs. This
+separates outcomes; it does not guarantee that a case finishes within 120 seconds.

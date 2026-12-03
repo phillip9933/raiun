@@ -21,6 +21,59 @@ class SearchProbeComparisonValidationTests(unittest.TestCase):
         return ("Test Case '-[" + case + "]' started.\n"
                 + "Test Case '-[" + case + "]' " + status + " (12.345 seconds).\n")
 
+    def test_each_exact_lane_selects_only_its_required_case_and_invalid_modes_fail(self):
+        for mode in ["on", "off"]:
+            self.assertEqual(comparison.selected_cases(mode), {mode: comparison.CASES[mode]})
+        for mode in [None, "", "ON", "Off", "on,off"]:
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                comparison.selected_cases(mode)
+
+    def owned_container(self, label):
+        device = "A1234567-1234-1234-1234-123456789ABC"
+        container = (self.root / label / "Devices" / device / "data/Containers/Data/Application"
+                     / "B1234567-1234-1234-1234-123456789ABC")
+        container.mkdir(parents=True)
+        return container, device
+
+    def test_off_canary_is_owned_exclusive_and_never_native_measurement(self):
+        container, device = self.owned_container("exclusive")
+        directory, before = comparison.create_off_control(container, device)
+        self.assertEqual((directory / "searchFull.json").read_bytes(), comparison.OFF_CONTROL_BYTES)
+        self.assertIs(json.loads(comparison.OFF_CONTROL_BYTES)["measurement"], False)
+        comparison.require_unchanged_trace(before, comparison.trace_identity(directory))
+        with self.assertRaises(FileExistsError):
+            comparison.create_off_control(container, device)
+        self.assertEqual(comparison.trace_identity(directory), before)
+
+    def test_off_canary_refuses_foreign_device_linked_parent_and_prior_file(self):
+        for defect in ["foreign", "linked", "prior"]:
+            with self.subTest(defect=defect):
+                container, device = self.owned_container(defect)
+                if defect == "foreign":
+                    with self.assertRaises(ValueError):
+                        comparison.create_off_control(container, "C1234567-1234-1234-1234-123456789ABC")
+                elif defect == "linked":
+                    target = self.root / "outside"
+                    target.mkdir()
+                    (container / "Library").symlink_to(target, target_is_directory=True)
+                    with self.assertRaises(ValueError):
+                        comparison.create_off_control(container, device)
+                    self.assertEqual(list(target.iterdir()), [])
+                else:
+                    directory = container / "Library/Caches/SettingsSectionGeometry"
+                    directory.mkdir(parents=True)
+                    source = directory / "searchFull.json"
+                    source.write_bytes(b"preserve existing file")
+                    with self.assertRaises(FileExistsError):
+                        comparison.create_off_control(container, device)
+                    self.assertEqual(source.read_bytes(), b"preserve existing file")
+
+    def test_trace_identity_rejects_a_hardlinked_control(self):
+        directory, path = self.trace()
+        os.link(path, self.root / "second-link")
+        with self.assertRaises(ValueError):
+            comparison.trace_identity(directory)
+
     def test_a_failed_complete_case_is_retained_as_failed_not_missing_or_passed(self):
         for mode in comparison.CASES:
             record, valid = comparison.test_records(self.native_log(mode, "failed"), comparison.CASES[mode])

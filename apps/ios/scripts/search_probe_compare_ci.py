@@ -9,9 +9,11 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import time
+import uuid
 
 import ci
 
@@ -25,8 +27,15 @@ SOURCE_PATHS = (".", "../../.github/workflows/ios-search-probe-compare.yml")
 SCRIPT_SECONDS = 1440
 CLEANUP_SECONDS = 90
 # Reserve the full case allowance plus one minute for command and evidence work.
-# The prebuilt comparison uses one shared build and exports each result separately.
+# Each independent lane builds and runs exactly one unchanged native case.
 CASE_FLOOR_SECONDS = 180
+OFF_CONTROL_BYTES = b'{"kind":"RaiunSearchProbeOffControl-v1","measurement":false}\n'
+
+
+def selected_cases(mode):
+    if mode not in CASES:
+        raise ValueError("Select exactly on or off for the isolated Search lane")
+    return {mode: CASES[mode]}
 
 
 def require_capacity(remaining, cases_left):
@@ -55,13 +64,49 @@ def trace_identity(directory):
             or source.stat().st_size > 256 * 1024):
         raise ValueError("Missing, linked or oversized Search geometry trace")
     status = source.stat()
+    if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1:
+        raise ValueError("Search geometry must be one regular unshared file")
     return {"device": status.st_dev, "inode": status.st_ino, "mtime_ns": status.st_mtime_ns,
             "size": status.st_size, "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
 
 
 def require_unchanged_trace(before, after):
     if before != after:
-        raise ValueError("Probe-off changed or replaced the preserved on-case trace")
+        raise ValueError("Probe-off changed or replaced its helper-owned negative control")
+
+
+def create_off_control(container, device):
+    # The container is returned for this just-created Simulator and fixed app ID.
+    if (not container.is_absolute() or not container.is_dir()
+            or tuple(container.parts[-7:-1]) != ("Devices", device, "data", "Containers", "Data", "Application")):
+        raise ValueError("Off control requires the fresh owned Simulator app container")
+    uuid.UUID(device)
+    uuid.UUID(container.name)
+    if any(path.is_symlink() for path in [container, *list(container.parents)[:6]]):
+        raise ValueError("Off control container ancestry must not be linked")
+    directory = container
+    for name in ("Library", "Caches", "SettingsSectionGeometry"):
+        directory = directory / name
+        if directory.is_symlink():
+            raise ValueError("Off control parent must not be linked")
+        if directory.exists():
+            if not directory.is_dir():
+                raise ValueError("Off control parent must be a directory")
+        else:
+            directory.mkdir(mode=0o700)
+    source = directory / "searchFull.json"
+    descriptor = os.open(source, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        status = os.fstat(stream.fileno())
+        if not stat.S_ISREG(status.st_mode) or status.st_nlink != 1 or status.st_uid != os.getuid():
+            raise ValueError("Off control must be a fresh regular file owned by this helper")
+        stream.write(OFF_CONTROL_BYTES)
+        stream.flush()
+        os.fsync(stream.fileno())
+    identity = trace_identity(directory)
+    if identity["sha256"] != hashlib.sha256(OFF_CONTROL_BYTES).hexdigest():
+        raise ValueError("Off control bytes changed during exclusive creation")
+    return directory, identity
 
 
 def capture_pairs(directory, selector, mode):
@@ -106,19 +151,23 @@ def capture_pairs(directory, selector, mode):
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REF") != BRANCH:
         raise SystemExit("Use this isolated branch's disposable GitHub macOS runner")
+    selected = selected_cases(os.environ.get("IOS_SEARCH_COMPARE_MODE"))
     artifacts = Path(os.environ["IOS_SEARCH_COMPARE_ARTIFACTS"]).resolve()
     artifacts.mkdir(parents=True, exist_ok=False)
     deadline = time.monotonic() + SCRIPT_SECONDS
     metadata = {"schema": 1, "experiment": "Search observer on/off; no product acceptance",
+                "mode": next(iter(selected)),
                 "source_commit": ci.output("git", "rev-parse", "HEAD"),
+                "ios_source_tree": ci.output("git", "rev-parse", "HEAD:apps/ios"),
                 "source_changes": ci.output("git", "status", "--short", "--", *SOURCE_PATHS),
                 "runner": os.environ.get("ImageVersion", "unknown"),
                 "model": "iPhone 16 Pro", "runtime": "18.5", "signing": "disabled; Debug Simulator only",
                 "release_validation": "not selected; actual Release seam absence remains pending",
                 "script_budget_seconds": SCRIPT_SECONDS, "phase_maximum_seconds": 600,
                 "cleanup_reserve_seconds": CLEANUP_SECONDS, "case_admission_floor_seconds": CASE_FLOOR_SECONDS,
-                "individual_test_allowance_seconds": 120, "expected_cases": CASES,
-                "required_cases": {mode: {"status": "not-started"} for mode in CASES},
+                "individual_test_allowance_seconds": 120, "expected_cases": selected,
+                "pair_case_selectors": CASES,
+                "required_cases": {mode: {"status": "not-started"} for mode in selected},
                 "data_mode": "paired fixed synthetic Search transport; original strict all audit",
                 "phases": [], "failures": [], "screenshots": []}
 
@@ -203,7 +252,7 @@ def main():
 
     device = None
     build = tempfile.TemporaryDirectory(prefix="raiun-search-compare-build-")
-    results = {mode: artifacts / ("SearchProbe" + mode.title() + ".xcresult") for mode in CASES}
+    results = {mode: artifacts / ("SearchProbe" + mode.title() + ".xcresult") for mode in selected}
     attempted = set()
     packages = Path(build.name) / "SourcePackages"
     lock = ci.RESOLVED_PACKAGES.read_bytes()
@@ -238,7 +287,7 @@ def main():
                    "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
                    "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "120"]
         require("build-for-testing", common + ["build-for-testing"] + testing
-                + ["-only-testing:" + case for case in CASES.values()])
+                + ["-only-testing:" + case for case in selected.values()])
         bundle = Path(build.name) / "DerivedData/Build/Products/Debug-iphonesimulator/Raiun.app"
         metadata["debug_bundle"] = ci.inspect_bundle(bundle, packages / "checkouts/AppAuth-iOS")
         binaries = [bundle / "Raiun"] + ([bundle / "Raiun.debug.dylib"] if (bundle / "Raiun.debug.dylib").exists() else [])
@@ -250,10 +299,20 @@ def main():
         directory = container / "Library/Caches/SettingsSectionGeometry"
         if (directory / "searchFull.json").exists() or (directory / "searchFull.json").is_symlink():
             raise ValueError("Fresh owned Simulator unexpectedly contains a prior Search trace")
-        for index, (mode, selector) in enumerate(CASES.items()):
-            require_capacity(deadline - time.monotonic(), len(CASES) - index)
+        for mode, selector in selected.items():
+            require_capacity(deadline - time.monotonic(), 1)
             case = metadata["required_cases"][mode]
-            before = trace_identity(directory) if mode == "off" else None
+            before = None
+            if mode == "off":
+                directory, before = create_off_control(container, device)
+                control = artifacts / "off-control"
+                control.mkdir()
+                (control / "helper-control.json").write_bytes(OFF_CONTROL_BYTES)
+                case["off_control"] = {
+                    "origin": "exclusive helper negative control; not an on trace or native measurement",
+                    "owned_container": str(container), "artifact": "off-control/helper-control.json",
+                    "identity": before,
+                }
             case["trace_before"] = before
             require(mode + "-set-AX5", ["xcrun", "simctl", "ui", device, "content_size", AX5])
             case["content_size_before"] = observed(mode + "-observe-AX5-before", ["xcrun", "simctl", "ui", device, "content_size"])
@@ -277,20 +336,29 @@ def main():
             if case["content_size_after"] != AX5:
                 raise ValueError("Case did not finish at observed AX5")
             ci.export_result_attachments(results[mode], artifacts, metadata, attempted, phase, save)
-            case["captures"] = capture_pairs(artifacts / "screenshots" / results[mode].stem, selector, mode)
-            container = Path(observed(mode + "-container", ["xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"]))
-            directory = container / "Library/Caches/SettingsSectionGeometry"
-            after = trace_identity(directory)
-            case["trace_after"] = after
-            if mode == "on":
-                case["geometry"] = ci.collect_geometry_files(directory, artifacts / "probe-on", ["searchFull.json"],
-                                                             {"searchFull.json": case["started_ns"]})
-            else:
-                require_unchanged_trace(before, after)
-                case["geometry"] = "No rewrite; preserved on-case file is not off-case measurements"
+            # Preserve available trace/control evidence even if the native case
+            # timed out before producing every required positive-state capture.
+            try:
+                container = Path(observed(mode + "-container", ["xcrun", "simctl", "get_app_container", device, "app.raiun.ios", "data"]))
+                directory = container / "Library/Caches/SettingsSectionGeometry"
+                after = trace_identity(directory)
+                case["trace_after"] = after
+                if mode == "on":
+                    case["geometry"] = ci.collect_geometry_files(directory, artifacts / "probe-on", ["searchFull.json"],
+                                                                 {"searchFull.json": case["started_ns"]})
+                else:
+                    require_unchanged_trace(before, after)
+                    case["geometry"] = "Unchanged helper negative control; no native off measurements"
+            except Exception as error:
+                case["geometry_error"] = {"type": type(error).__name__, "description": str(error)}
+                metadata["failures"].append(mode + "-geometry-evidence")
             save()
-            if not valid:
-                raise ValueError("Native case incomplete or recovered; comparison cannot continue")
+            try:
+                case["captures"] = capture_pairs(artifacts / "screenshots" / results[mode].stem, selector, mode)
+            except Exception as error:
+                case["capture_error"] = {"type": type(error).__name__, "description": str(error)}
+                metadata["failures"].append(mode + "-required-captures")
+            save()
     except Exception as error:
         metadata["interrupted_stage"] = {"type": type(error).__name__, "description": str(error)}
         metadata["failures"].append("comparison-setup-or-evidence")
@@ -299,6 +367,9 @@ def main():
             ci.export_result_attachments(result, artifacts, metadata, attempted, phase, save)
         try:
             metadata["packages_after"] = ci.inspect_packages(packages, lock)
+            metadata["source_commit_after"] = observed("source-commit-after", ["git", "rev-parse", "HEAD"])
+            if metadata["source_commit_after"] != metadata["source_commit"]:
+                raise ValueError("Committed source changed during the selected comparison lane")
             metadata["source_changes_after"] = observed("source-after", ["git", "status", "--short", "--", *SOURCE_PATHS])
             if metadata["source_changes_after"]:
                 metadata["failures"].append("source-changed")
