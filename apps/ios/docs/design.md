@@ -351,11 +351,16 @@ query and all result labels fit on SE. The strict audit finds one contrast
 failure on the account name. The capture shows that name blurred behind the
 Search bar as the list scrolls.
 
-The Search list uses the native hard top scroll edge on iOS 26 and later when
-built with a supported SDK. This gives the list and navigation bar a more
-distinct boundary. The earlier SDK and iOS 18 use the system default. Verify
-the change with the existing maximum-text journey, full audit and capture.
-Contrast and ordinary Search clipping remain open until the new run is reviewed.
+With the hard top scroll edge, run `46856758720` passed maximum-text Search on
+iOS 26.5. The SE retry showed the complete query and result and still found
+contrast on the account name as it scrolled behind the navigation bar. On
+iOS 26 and later the Search sheet
+now hides the top edge effect and requests a visible system-background color
+for the native bar. The account header still scrolls with the query and results.
+Older SDK and iOS 18 combinations use the system default.
+Check that the Search title stays legible and the account remains reachable on
+the SE at maximum text size. Strict ordinary and maximum-text audits remain
+part of validation. [Apple’s scroll-edge documentation](https://developer.apple.com/documentation/swiftui/scrolledgeeffectstyle)
 
 Close controls in Search, Favorites, Recents and Sharing now use native opaque
 neutral fills with inverse system text colors. Prior captures measured strong

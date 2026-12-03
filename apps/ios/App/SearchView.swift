@@ -219,7 +219,9 @@ extension View {
   fileprivate func searchTopEdge() -> some View {
     #if compiler(>=6.2)
       if #available(iOS 26, *) {
-        scrollEdgeEffectStyle(.hard, for: .top)
+        scrollEdgeEffectHidden(true, for: .top)
+          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+          .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       } else {
         self
       }
