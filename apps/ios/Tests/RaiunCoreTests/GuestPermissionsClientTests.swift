@@ -134,13 +134,15 @@ final class GuestPermissionsClientTests: XCTestCase {
 
   func testEveryCancellationBoundaryRefusesInventoryWithoutRetries() async throws {
     let item = Self.item()
+    let space = Self.space
+    let credential = Self.credential
     for cancelAt in 0...4 {
       let transport = GuestInventoryTransport(
         Self.metadata(item) + [GuestPermissionsFixtures.response()], cancelAt: cancelAt)
       let client = client(transport)
-      let task = Task {
+      let task = Task { @Sendable in
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await client.list(for: item, in: Self.space, credential: Self.credential)
+        return try await client.list(for: item, in: space, credential: credential)
       }
       do {
         _ = try await task.value
