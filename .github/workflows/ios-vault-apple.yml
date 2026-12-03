@@ -1,0 +1,44 @@
+name: iOS vault bridge Apple ABI
+
+on:
+  push:
+    branches: [work/ios-vault-apple-20261204]
+    paths:
+      - 'apps/ios/VaultBridge/**'
+      - 'apps/ios/scripts/check_vault_bridge_apple.py'
+      - 'apps/desktop/crates/raiun-vault/**'
+      - '.github/workflows/ios-vault-apple.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple-abi:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.100.0
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
+      - name: Fetch locked bridge dependencies
+        working-directory: apps/ios/VaultBridge
+        run: |
+          cargo fetch --locked --target aarch64-apple-ios --target aarch64-apple-ios-sim --target x86_64-apple-ios
+      - name: Build and verify device and Simulator libraries
+        run: |
+          python3 apps/ios/scripts/check_vault_bridge_apple.py --metadata apple-vault-abi/metadata.json
+          git diff --exit-code
+      - name: Preserve Apple build metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-vault-abi-${{ github.sha }}
+          path: apple-vault-abi/metadata.json
+          if-no-files-found: error
+          retention-days: 14

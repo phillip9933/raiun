@@ -95,3 +95,12 @@ clang -std=c11 -Wall -Wextra -Werror -Iinclude tests/header_smoke.c \
 Linux host results do not validate an Apple target, Swift import, static linking,
 scene/account lifecycle, native key disposal, real server or physical device.
 Those integration and acceptance stages remain pending.
+
+The Apple ABI check builds the locked bridge for arm64 devices and arm64/x86_64
+simulators. It imports the C header into a small Swift library and links it
+against each built archive. The check also reads back the device and simulator
+slices of an XCFramework and records their hashes. The check keeps build
+products in its temporary directory and publishes validation metadata.
+It exercises the [Rust iOS targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
+and [Apple's XCFramework layout](https://developer.apple.com/documentation/xcode/creating-a-multi-platform-binary-framework-bundle).
+The App target and verified-session lifecycle are separate integration steps.
