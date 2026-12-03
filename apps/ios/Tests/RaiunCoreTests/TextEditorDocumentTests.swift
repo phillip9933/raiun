@@ -49,7 +49,9 @@ final class TextEditorDocumentTests: XCTestCase {
     }
     XCTAssertNoThrow(
       try TextEditorDocument.validateEligibility(for: item(name: "README"), mimeType: "text/plain"))
-    for value in [item(name: "a.pdf"), item(name: "txt"), item(folder: true), item(encrypted: true)] {
+    for value in [
+      item(name: "a.pdf"), item(name: "txt"), item(folder: true), item(encrypted: true),
+    ] {
       expect(.notEditable) { try TextEditorDocument.validateEligibility(for: value) }
     }
     expect(.notEditable) {
@@ -124,12 +126,14 @@ final class TextEditorDocumentTests: XCTestCase {
       item: item(etag: latin1), bytes: Data(), verifiedETag: latin1)
     XCTAssertEqual(Data(accepted.baseETag.utf8), Data(latin1.utf8))
     expect(.invalidVersion) {
-      _ = try TextEditorDocument(item: item(etag: latin1), bytes: Data(), verifiedETag: "\"e\u{301}\"")
+      _ = try TextEditorDocument(
+        item: item(etag: latin1), bytes: Data(), verifiedETag: "\"e\u{301}\"")
     }
   }
 
   private func open(_ bytes: Data) throws -> TextEditorDocument {
-    try TextEditorDocument(item: item(size: Int64(bytes.count)), bytes: bytes, verifiedETag: "\"v1\"")
+    try TextEditorDocument(
+      item: item(size: Int64(bytes.count)), bytes: bytes, verifiedETag: "\"v1\"")
   }
 
   private func item(

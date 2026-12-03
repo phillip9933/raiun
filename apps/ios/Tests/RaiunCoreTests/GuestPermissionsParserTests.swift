@@ -5,8 +5,11 @@ import XCTest
 
 final class GuestPermissionsParserTests: XCTestCase {
   func testServerNineEmptyFileAndFolderWireFixturesRequireRolesButNotValue() throws {
-    for (body, count) in [(GuestPermissionsFixtures.emptyFile, 2), (GuestPermissionsFixtures.emptyFolder, 3)] {
-      let result = try GuestPermissionsParser.parse(HTTPResponse(status: 200, body: Data(body.utf8)))
+    for (body, count) in [
+      (GuestPermissionsFixtures.emptyFile, 2), (GuestPermissionsFixtures.emptyFolder, 3),
+    ] {
+      let result = try GuestPermissionsParser.parse(
+        HTTPResponse(status: 200, body: Data(body.utf8)))
       XCTAssertTrue(result.guests.isEmpty)
       XCTAssertEqual(result.roles.count, count)
       XCTAssertEqual(result.roles.first?.id, GuestPermissionsFixtures.viewer)
@@ -17,7 +20,10 @@ final class GuestPermissionsParserTests: XCTestCase {
   func testOnlyExactGuestIdentitySurvivesMixedPermissionInventory() throws {
     let fixture = GuestPermissionsFixtures.self
     let ignored: [[String: Any]] = [
-      ["id": "member", "grantedToV2": ["user": ["id": "member@example.test", "@libre.graph.userType": "Member"]]],
+      [
+        "id": "member",
+        "grantedToV2": ["user": ["id": "member@example.test", "@libre.graph.userType": "Member"]],
+      ],
       ["id": "group", "grantedToV2": ["group": ["id": "group"]]],
       ["id": "federated", "grantedToV2": ["user": ["@libre.graph.userType": "Federated"]]],
       ["id": "wrong-case", "grantedToV2": ["user": ["@libre.graph.userType": "guest"]]],
@@ -25,7 +31,8 @@ final class GuestPermissionsParserTests: XCTestCase {
       fixture.guest(extra: ["link": ["webUrl": "https://secret.invalid/private-token"]]),
       ["id": "unknown", "customSecret": "private-token"],
     ]
-    let result = try GuestPermissionsParser.parse(fixture.response(rows: [fixture.guest()] + ignored))
+    let result = try GuestPermissionsParser.parse(
+      fixture.response(rows: [fixture.guest()] + ignored))
     XCTAssertEqual(result.guests.count, 1)
     XCTAssertEqual(result.guests.first?.email, "guest@example.test")
     XCTAssertEqual(result.guests.first?.roles, [fixture.viewer])
@@ -73,15 +80,17 @@ final class GuestPermissionsParserTests: XCTestCase {
         XCTAssertEqual($0 as? CloudError, .invalidResponse)
       }
     }
-    XCTAssertThrowsError(try GuestPermissionsParser.parse(fixture.response(rows: [fixture.guest(), fixture.guest()])))
+    XCTAssertThrowsError(
+      try GuestPermissionsParser.parse(fixture.response(rows: [fixture.guest(), fixture.guest()])))
   }
 
   func testOpaquePermissionKeysPreserveDistinctUnicodeBytesAndOptionalExpiry() throws {
     let fixture = GuestPermissionsFixtures.self
-    let result = try GuestPermissionsParser.parse(fixture.response(rows: [
-      fixture.guest(extra: ["id": "\u{00e9}", "expirationDateTime": NSNull()]),
-      fixture.guest(extra: ["id": "e\u{0301}", "expirationDateTime": "2027-02-01T12:00:00.123Z"]),
-    ]))
+    let result = try GuestPermissionsParser.parse(
+      fixture.response(rows: [
+        fixture.guest(extra: ["id": "\u{00e9}", "expirationDateTime": NSNull()]),
+        fixture.guest(extra: ["id": "e\u{0301}", "expirationDateTime": "2027-02-01T12:00:00.123Z"]),
+      ]))
     XCTAssertEqual(result.guests.count, 2)
     XCTAssertNotEqual(result.guests[0].key, result.guests[1].key)
     XCTAssertNil(result.guests[0].expirationDateTime)
@@ -89,28 +98,39 @@ final class GuestPermissionsParserTests: XCTestCase {
 
   func testBoundsHTTPAndPartialMetadataCannotBypassParser() throws {
     let fixture = GuestPermissionsFixtures.self
-    let oversized = HTTPResponse(status: 200, body: Data(repeating: 32, count: GuestPermissionsParser.maximumBytes + 1))
+    let oversized = HTTPResponse(
+      status: 200, body: Data(repeating: 32, count: GuestPermissionsParser.maximumBytes + 1))
     XCTAssertThrowsError(try GuestPermissionsParser.parse(oversized)) {
       XCTAssertEqual($0 as? CloudError, .responseTooLarge)
     }
     for status in [302, 401, 403, 404, 429, 500] {
-      XCTAssertThrowsError(try GuestPermissionsParser.parse(HTTPResponse(status: status, body: Data("private-token".utf8)))) {
+      XCTAssertThrowsError(
+        try GuestPermissionsParser.parse(
+          HTTPResponse(status: status, body: Data("private-token".utf8)))
+      ) {
         XCTAssertEqual($0 as? CloudError, .http(status))
         XCTAssertFalse(String(describing: $0).contains("private-token"))
       }
     }
     let valid = fixture.response()
-    XCTAssertThrowsError(try GuestPermissionsParser.parse(HTTPResponse(status: 200, body: valid.body, contentRange: "bytes 0-1/2")))
+    XCTAssertThrowsError(
+      try GuestPermissionsParser.parse(
+        HTTPResponse(status: 200, body: valid.body, contentRange: "bytes 0-1/2")))
     let manyGuests = (0..<1_001).map { fixture.guest(extra: ["id": "guest-\($0)"]) }
     XCTAssertThrowsError(try GuestPermissionsParser.parse(fixture.response(rows: manyGuests)))
     let manyRoles = (0..<65).map { index in
-      ["id": String(format: "00000000-0000-0000-0000-%012d", index), "displayName": "Role \(index)"]
+      [
+        "id": String(format: "00000000-0000-0000-0000-%012d", index),
+        "displayName": "Role \(index)",
+      ]
     }
-    XCTAssertThrowsError(try GuestPermissionsParser.parse(fixture.json([fixture.roleKey: manyRoles])))
+    XCTAssertThrowsError(
+      try GuestPermissionsParser.parse(fixture.json([fixture.roleKey: manyRoles])))
     let nested = String(repeating: "[", count: 33) + "0" + String(repeating: "]", count: 33)
     let role = "{\"id\":\"\(fixture.viewer)\",\"displayName\":\"Can view\"}"
     let deepRoot = "{\"\(fixture.roleKey)\":[\(role)],\"ignored\":\(nested)}"
-    XCTAssertThrowsError(try GuestPermissionsParser.parse(HTTPResponse(status: 200, body: Data(deepRoot.utf8))))
+    XCTAssertThrowsError(
+      try GuestPermissionsParser.parse(HTTPResponse(status: 200, body: Data(deepRoot.utf8))))
     let manyContainers = fixture.json([
       fixture.roleKey: fixture.roles, "ignored": Array(repeating: [Int](), count: 20_001),
     ])
@@ -121,9 +141,12 @@ final class GuestPermissionsParserTests: XCTestCase {
     let fixture = GuestPermissionsFixtures.self
     // allowedValues is caller-filtered; this valid server state is intentionally unsupported.
     let existingRole = "fb6c3e19-e378-47e5-b277-9732f9de6e21"
-    XCTAssertThrowsError(try GuestPermissionsParser.parse(fixture.response(rows: [
-      fixture.guest(), fixture.guest(extra: ["id": "other-guest", "roles": [existingRole]]),
-    ]))) {
+    XCTAssertThrowsError(
+      try GuestPermissionsParser.parse(
+        fixture.response(rows: [
+          fixture.guest(), fixture.guest(extra: ["id": "other-guest", "roles": [existingRole]]),
+        ]))
+    ) {
       XCTAssertEqual($0 as? CloudError, .invalidResponse)
     }
   }
@@ -140,7 +163,9 @@ enum GuestPermissionsFixtures {
   static func response(rows: [[String: Any]] = []) -> HTTPResponse {
     json([roleKey: roles, "value": rows])
   }
-  static func guest(email: String = "guest@example.test", extra: [String: Any] = [:]) -> [String: Any] {
+  static func guest(email: String = "guest@example.test", extra: [String: Any] = [:]) -> [String:
+    Any]
+  {
     var row: [String: Any] = [
       "id": "guest-permission", "roles": [viewer], "expirationDateTime": "2027-02-01T12:00:00Z",
       "grantedToV2": ["user": ["id": email, "@libre.graph.userType": "Guest"]],

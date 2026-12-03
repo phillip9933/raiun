@@ -22,14 +22,17 @@ final class ItemActivitiesClientTests: XCTestCase {
     XCTAssertEqual(
       URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
       [URLQueryItem(name: "kql", value: "itemid:storage!item AND limit:200 AND sort:desc")])
-    XCTAssertEqual(read.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
+    XCTAssertEqual(
+      read.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
     XCTAssertEqual(read.value(forHTTPHeaderField: "Cache-Control"), "no-store")
     XCTAssertNil(read.httpBody)
     XCTAssertEqual(bounds.last, 2_097_152)
   }
 
   func testUnsafeQueryTokensAndStaleIdentityDoNotReachTheActivityEndpoint() async throws {
-    for id in ["storage!item OR *", "foo:bar", "foo%20bar", "", String(repeating: "a", count: 1_025)] {
+    for id in [
+      "storage!item OR *", "foo:bar", "foo%20bar", "", String(repeating: "a", count: 1_025),
+    ] {
       let transport = SearchFixtureTransport([])
       do {
         _ = try await makeClient(transport).list(
@@ -57,7 +60,10 @@ final class ItemActivitiesClientTests: XCTestCase {
       (HTTPResponse(status: 404, body: Data()), nil),
       (HTTPResponse(status: 403, body: Data()), .http(403)),
       (HTTPResponse(status: 302, body: Data()), .http(302)),
-      (HTTPResponse(status: 200, body: Data(feed.utf8), contentRange: "bytes 0-1/8"), .invalidResponse),
+      (
+        HTTPResponse(status: 200, body: Data(feed.utf8), contentRange: "bytes 0-1/8"),
+        .invalidResponse
+      ),
     ]
     for (response, cloudError) in results {
       let transport = SearchFixtureTransport(
@@ -103,7 +109,8 @@ final class ItemActivitiesClientTests: XCTestCase {
   func testCancellationWhileReadingFeedDiscardsEvenAValidResponse() async throws {
     let item = target
     let transport = SearchFixtureTransport(
-      FileVersionsFixtures.metadata(current: item) + [SearchFixtures.json(feed)], cancelAtRequest: 3)
+      FileVersionsFixtures.metadata(current: item) + [SearchFixtures.json(feed)], cancelAtRequest: 3
+    )
     let client = makeClient(transport)
     let operation = Task {
       try await client.list(

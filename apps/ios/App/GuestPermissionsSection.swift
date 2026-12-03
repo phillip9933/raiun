@@ -11,9 +11,11 @@ struct GuestPermissionsSection: View {
 
   var body: some View {
     Section {
-      Text("Read-only inventory. Creating, changing and revoking guest invitations is not available in this app yet.")
-        .font(.body).fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("sharing.guests-read-only")
+      Text(
+        "Read-only inventory. Creating, changing and revoking guest invitations is not available in this app yet."
+      )
+      .font(.body).fixedSize(horizontal: false, vertical: true)
+      .accessibilityIdentifier("sharing.guests-read-only")
       if !supported {
         Text("Guest invitations are unavailable or disabled on this server.")
           .font(.body).fixedSize(horizontal: false, vertical: true)
@@ -21,13 +23,17 @@ struct GuestPermissionsSection: View {
       } else {
         content
         if controller.busy {
-          ProgressView(controller.phase == .cancelled ? "Finishing the cancelled check…" : "Checking guest invitations…")
-          Button(role: .cancel) { controller.cancel() } label: {
+          ProgressView(
+            controller.phase == .cancelled
+              ? "Finishing the cancelled check…" : "Checking guest invitations…")
+          Button(role: .cancel) {
+            controller.cancel()
+          } label: {
             Text("Cancel guest check").font(.body).fixedSize(horizontal: false, vertical: true)
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
           }
-            .disabled(controller.phase == .cancelled || controller.phase == .unavailable)
-            .accessibilityIdentifier("sharing.guests-cancel")
+          .disabled(controller.phase == .cancelled || controller.phase == .unavailable)
+          .accessibilityIdentifier("sharing.guests-cancel")
         } else if controller.phase != .unavailable {
           Button(action: onLoad) {
             Text(controller.phase == .idle ? "View guest invitations" : "Refresh guest invitations")
@@ -42,9 +48,11 @@ struct GuestPermissionsSection: View {
       Text("Guest invitations").font(.caption).foregroundStyle(RaiunTheme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
     } footer: {
-      Text("Recipients use the invitation email to open the server’s web client. These records do not prove effective access.")
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-        .fixedSize(horizontal: false, vertical: true)
+      Text(
+        "Recipients use the invitation email to open the server’s web client. These records do not prove effective access."
+      )
+      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityIdentifier("sharing.guests-section")
   }

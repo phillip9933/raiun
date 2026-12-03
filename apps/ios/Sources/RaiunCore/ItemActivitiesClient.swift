@@ -47,7 +47,9 @@ public struct ItemActivitiesClient: Sendable {
     guard var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
     }
-    parts.queryItems = [URLQueryItem(name: "kql", value: "itemid:\(id) AND limit:200 AND sort:desc")]
+    parts.queryItems = [
+      URLQueryItem(name: "kql", value: "itemid:\(id) AND limit:200 AND sort:desc")
+    ]
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
     var request = URLRequest(url: url)
@@ -74,10 +76,11 @@ public struct ItemActivitiesClient: Sendable {
   /// The ID is interpolated into KQL as well as encoded into an HTTP query.
   private static func isQueryID(_ id: String) -> Bool {
     let extra = Set("!$._~-".utf8)
-    return (1...1_024).contains(id.utf8.count) && id.utf8.allSatisfy {
-      (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
-        || extra.contains($0)
-    }
+    return (1...1_024).contains(id.utf8.count)
+      && id.utf8.allSatisfy {
+        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+          || extra.contains($0)
+      }
   }
 
   static func parse(_ data: Data) throws -> [ItemActivity] {
@@ -126,7 +129,8 @@ public struct ItemActivitiesClient: Sendable {
       let key = String(message[name])
       result += message[previous..<full.lowerBound]
       // The OpenCloud token variable can contain a live public-link token.
-      result += key.lowercased() == "token"
+      result +=
+        key.lowercased() == "token"
         ? "•••" : variables[key]?.label ?? String(message[full])
       guard result.utf8.count <= 8_192 else { throw CloudError.invalidResponse }
       previous = full.upperBound

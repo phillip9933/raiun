@@ -57,7 +57,7 @@ struct DocumentScanView: View {
               ByteCountFormatter.string(
                 fromByteCount: Int64(encoded.data.count), countStyle: .file)
             )
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
             Button("Discard scan", role: .destructive) {
               self.encoded = nil
               failure = nil
@@ -85,7 +85,8 @@ struct DocumentScanView: View {
         didCancel: { finishCamera(request) },
         didFail: {
           if finishCamera(request) { failure = "The camera could not finish the scan. Try again." }
-        })
+        }
+      )
       .ignoresSafeArea()
     }
     .onChange(of: current) { _, isCurrent in

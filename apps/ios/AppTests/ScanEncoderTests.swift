@@ -4,6 +4,7 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 import XCTest
+
 @testable import Raiun
 
 @MainActor
@@ -54,7 +55,8 @@ final class ScanEncoderTests: XCTestCase {
           first = image
           return image
         }
-        XCTAssertNil(first, "The encoder must release the previous UIImage before requesting a page")
+        XCTAssertNil(
+          first, "The encoder must release the previous UIImage before requesting a page")
         return self.quadrants(width: 40, height: 100)
       }, checkAdmission: {})
     XCTAssertEqual(requested, [0, 1])
@@ -67,7 +69,8 @@ final class ScanEncoderTests: XCTestCase {
     XCTAssertEqual(one.getBoxRect(.mediaBox).height, 80 * 72.0 / 300.0, accuracy: 0.01)
     XCTAssertEqual(two.getBoxRect(.mediaBox).height, 100 * 72.0 / 300.0, accuracy: 0.01)
     XCTAssertEqual(try corners(render(one, width: 40, height: 80)), [.blue, .red, .yellow, .green])
-    XCTAssertEqual(try corners(render(two, width: 40, height: 100)), [.red, .green, .blue, .yellow])
+    XCTAssertEqual(
+      try corners(render(two, width: 40, height: 100)), [.red, .green, .blue, .yellow])
     XCTAssertEqual(scan.format.fileExtension, "pdf")
     XCTAssertEqual(scan.format.mimeType, "application/pdf")
     XCTAssertEqual(scan.pageCount, 2)
@@ -86,7 +89,8 @@ final class ScanEncoderTests: XCTestCase {
       }
     }
     await expect(.jpegRequiresOnePage) {
-      try await ScanEncoder.encode(format: .jpeg, pageCount: 2, pageAt: provider, checkAdmission: {})
+      try await ScanEncoder.encode(
+        format: .jpeg, pageCount: 2, pageAt: provider, checkAdmission: {})
     }
     for limit in [0, -1, ScanEncoder.maximumOutputBytes + 1] {
       await expect(.outputLimit) {
@@ -146,7 +150,11 @@ final class ScanEncoderTests: XCTestCase {
     var calls = 0
     do {
       _ = try await ScanEncoder.encode(
-        format: .pdf, pageCount: 1, pageAt: { _ in calls += 1; return UIImage() },
+        format: .pdf, pageCount: 1,
+        pageAt: { _ in
+          calls += 1
+          return UIImage()
+        },
         checkAdmission: { throw Denied.closed })
       XCTFail("An admission error must be preserved")
     } catch Denied.closed {}
@@ -156,7 +164,11 @@ final class ScanEncoderTests: XCTestCase {
     do {
       _ = try await ScanEncoder.encode(
         format: .pdf, pageCount: 2,
-        pageAt: { _ in current = false; calls += 1; return image },
+        pageAt: { _ in
+          current = false
+          calls += 1
+          return image
+        },
         checkAdmission: { if !current { throw Denied.closed } })
       XCTFail("A page returned after revocation must not become an artifact")
     } catch Denied.closed {}
@@ -203,11 +215,15 @@ final class ScanEncoderTests: XCTestCase {
     let metadata: [String: Any] = [
       kCGImagePropertyGPSDictionary as String: [
         kCGImagePropertyGPSLatitude as String: 12.0, kCGImagePropertyGPSLatitudeRef as String: "N",
-        kCGImagePropertyGPSLongitude as String: 20.0, kCGImagePropertyGPSLongitudeRef as String: "E",
+        kCGImagePropertyGPSLongitude as String: 20.0,
+        kCGImagePropertyGPSLongitudeRef as String: "E",
       ] as [String: Any],
       kCGImagePropertyExifDictionary as String: [
-        kCGImagePropertyExifUserComment as String: "synthetic private comment"],
-      kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFArtist as String: "synthetic owner"],
+        kCGImagePropertyExifUserComment as String: "synthetic private comment"
+      ],
+      kCGImagePropertyTIFFDictionary as String: [
+        kCGImagePropertyTIFFArtist as String: "synthetic owner"
+      ],
     ]
     CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
     XCTAssertTrue(CGImageDestinationFinalize(destination))
@@ -254,9 +270,10 @@ final class ScanEncoderTests: XCTestCase {
       let colors: [UIColor] = [.red, .green, .blue, .yellow]
       for index in 0..<4 {
         context.cgContext.setFillColor(colors[index].cgColor)
-        context.cgContext.fill(CGRect(
-          x: CGFloat(index % 2) * size.width / 2, y: CGFloat(index / 2) * size.height / 2,
-          width: size.width / 2, height: size.height / 2))
+        context.cgContext.fill(
+          CGRect(
+            x: CGFloat(index % 2) * size.width / 2, y: CGFloat(index / 2) * size.height / 2,
+            width: size.width / 2, height: size.height / 2))
       }
     }
   }
@@ -295,14 +312,19 @@ final class ScanEncoderTests: XCTestCase {
   private func corners(_ image: CGImage) throws -> [Color] {
     var result: [Color] = []
     for (x, y) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
-      let crop = try XCTUnwrap(image.cropping(to: CGRect(
-        x: CGFloat(image.width * x / 4), y: CGFloat(image.height * y / 4), width: 1, height: 1)))
+      let crop = try XCTUnwrap(
+        image.cropping(
+          to: CGRect(
+            x: CGFloat(image.width * x / 4), y: CGFloat(image.height * y / 4), width: 1, height: 1))
+      )
       var pixel = [UInt8](repeating: 0, count: 4)
       try pixel.withUnsafeMutableBytes { bytes in
-        let context = try XCTUnwrap(CGContext(
-          data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-          space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+        let context = try XCTUnwrap(
+          CGContext(
+            data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+              | CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
       }
       if pixel[0] > 170, pixel[1] < 90, pixel[2] < 90 {

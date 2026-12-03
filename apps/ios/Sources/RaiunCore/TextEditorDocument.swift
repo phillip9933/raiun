@@ -91,8 +91,10 @@ public struct TextEditorDocument: Sendable {
   private static func validateText(_ text: String) throws {
     // Unlike Android's decoder alone, refuse binary C0/DEL controls. Tab, LF and
     // CR remain valid; printable Unicode and its original scalar sequence remain intact.
-    guard !text.unicodeScalars.contains(where: {
-      $0.value == 0x7f || ($0.value < 0x20 && ![0x09, 0x0a, 0x0d].contains($0.value))
-    }) else { throw TextEditorError.binaryContent }
+    guard
+      !text.unicodeScalars.contains(where: {
+        $0.value == 0x7f || ($0.value < 0x20 && ![0x09, 0x0a, 0x0d].contains($0.value))
+      })
+    else { throw TextEditorError.binaryContent }
   }
 }

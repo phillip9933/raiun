@@ -80,8 +80,9 @@ enum ScanEncoder {
         var pixels = 0
         let image = try rasterPage(
           at: 0, pixels: &pixels, pageAt: pageAt, checkAdmission: checkAdmission)
-        guard let destination = CGImageDestinationCreateWithDataConsumer(
-          consumer, UTType.jpeg.identifier as CFString, 1, nil)
+        guard
+          let destination = CGImageDestinationCreateWithDataConsumer(
+            consumer, UTType.jpeg.identifier as CFString, 1, nil)
         else {
           try buffer.checkCapacity()
           throw ScanEncodingError.encoding

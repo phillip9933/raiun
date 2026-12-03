@@ -10,7 +10,8 @@ struct GuestPermissionsEndpoint {
       throw CloudError.invalidEndpoint
     }
     let prefix = parts.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    parts.percentEncodedPath = (prefix.isEmpty ? "" : "/" + prefix)
+    parts.percentEncodedPath =
+      (prefix.isEmpty ? "" : "/" + prefix)
       + "/graph/v1beta1/drives/" + (try Self.segment(driveID))
       + "/items/" + (try Self.segment(itemID)) + "/permissions"
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
@@ -50,7 +51,8 @@ struct GuestPermissionsEndpoint {
     guard let baseParts = URLComponents(url: base.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
     }
-    let expected = baseParts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+    let expected = baseParts.percentEncodedPath.split(
+      separator: "/", omittingEmptySubsequences: false)
     let actual = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
     guard actual.count == expected.count, actual.count >= 7,
       let drive = String(actual[actual.count - 4]).removingPercentEncoding,
@@ -76,7 +78,8 @@ struct GuestPermissionsEndpoint {
     let headers: Set<String> = [
       "authorization", "accept", "cache-control", "x-requested-with", "x-request-id",
     ]
-    guard request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
+    guard
+      request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
     else { throw CloudError.invalidEndpoint }
   }
 }

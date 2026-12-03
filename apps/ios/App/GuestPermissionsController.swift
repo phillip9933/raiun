@@ -73,7 +73,9 @@ final class GuestPermissionsController: ObservableObject {
   }
 
   func cancel() {
-    guard !invalidated, !cancellationRequested, task != nil || snapshot.phase != .idle else { return }
+    guard !invalidated, !cancellationRequested, task != nil || snapshot.phase != .idle else {
+      return
+    }
     cancellationRequested = true
     epoch = UUID()
     task?.cancel()
@@ -112,10 +114,13 @@ final class GuestPermissionsController: ObservableObject {
   private static func message(_ error: Error) -> String {
     if error is CancellationError { return "The guest invitation check was cancelled." }
     if let error = error as? AccountGuestPermissionsError { return error.localizedDescription }
-    if error is ItemSharingError { return "Guest invitations are unavailable or disabled on this server." }
+    if error is ItemSharingError {
+      return "Guest invitations are unavailable or disabled on this server."
+    }
     if let error = error as? CloudError {
       if error == .invalidResponse {
-        return "Guest invitations could not be verified. Refresh or check them in the server’s web client."
+        return
+          "Guest invitations could not be verified. Refresh or check them in the server’s web client."
       }
       return error.localizedDescription
     }
@@ -123,6 +128,7 @@ final class GuestPermissionsController: ObservableObject {
       return "This item changed. Close Sharing, refresh its folder and open it again."
     }
     if error is LocalStorageError { return "Unlock your device to access this account." }
-    return "Guest invitations could not be checked. Check your connection and account, then refresh."
+    return
+      "Guest invitations could not be checked. Check your connection and account, then refresh."
   }
 }

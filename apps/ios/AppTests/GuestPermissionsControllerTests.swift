@@ -38,16 +38,21 @@
       XCTAssertEqual(model.phase, .cancelled)
       XCTAssertTrue(model.busy)
       XCTAssertNil(model.listing)
-      XCTAssertNil(model.load(using: h.services(context: context, list: {
-        XCTFail("A second check cannot begin while cancelled work remains active")
-        return try await h.listing()
-      })))
+      XCTAssertNil(
+        model.load(
+          using: h.services(
+            context: context,
+            list: {
+              XCTFail("A second check cannot begin while cancelled work remains active")
+              return try await h.listing()
+            })))
       await gate.release(try await h.listing())
       await old?.value
       XCTAssertFalse(model.busy)
       XCTAssertNil(model.listing)
       XCTAssertEqual(model.phase, .cancelled)
-      await model.load(using: h.services(context: context, list: { try await h.listing(empty: true) }))?.value
+      await model.load(
+        using: h.services(context: context, list: { try await h.listing(empty: true) }))?.value
       XCTAssertEqual(model.phase, .loaded)
       XCTAssertTrue(model.listing?.guests.isEmpty == true)
     }
@@ -62,11 +67,16 @@
       XCTAssertNil(model.listing)
       XCTAssertNil(model.failure)
       XCTAssertEqual(model.phase, .unavailable)
-      h.store.adoptUITest(account: h.data.account, space: h.data.space, items: [h.data.item], sampleMode: false)
-      XCTAssertNil(model.load(using: h.services(context: context, list: {
-        XCTFail("An invalidated presentation cannot restart under a restored context")
-        return try await h.listing()
-      })))
+      h.store.adoptUITest(
+        account: h.data.account, space: h.data.space, items: [h.data.item], sampleMode: false)
+      XCTAssertNil(
+        model.load(
+          using: h.services(
+            context: context,
+            list: {
+              XCTFail("An invalidated presentation cannot restart under a restored context")
+              return try await h.listing()
+            })))
     }
 
     func testLateErrorAfterInvalidationStaysHiddenThroughDrain() async throws {
@@ -74,10 +84,15 @@
       let context = try h.context()
       let model = GuestPermissionsController()
       let gate = FileVersionsTestGate<Bool>()
-      let work = model.load(using: h.services(context: context, list: {
-        _ = await gate.value()
-        throw NSError(domain: "SyntheticPrivateError", code: 1, userInfo: [NSLocalizedDescriptionKey: "https://private.invalid/token"])
-      }))
+      let work = model.load(
+        using: h.services(
+          context: context,
+          list: {
+            _ = await gate.value()
+            throw NSError(
+              domain: "SyntheticPrivateError", code: 1,
+              userInfo: [NSLocalizedDescriptionKey: "https://private.invalid/token"])
+          }))
       try await fileVersionsWait { await gate.hasEntered() }
       model.invalidate()
       XCTAssertTrue(model.busy)
@@ -94,16 +109,23 @@
       let h = GuestPermissionsHarness()
       let context = try h.context()
       let model = GuestPermissionsController()
-      XCTAssertNil(model.load(using: h.services(context: context, canBegin: { false }, list: {
-        XCTFail("Competing sharing operation must stop before inventory")
-        return try await h.listing()
-      })))
+      XCTAssertNil(
+        model.load(
+          using: h.services(
+            context: context, canBegin: { false },
+            list: {
+              XCTFail("Competing sharing operation must stop before inventory")
+              return try await h.listing()
+            })))
       let observer = model.objectWillChange.sink { if model.busy { model.invalidate() } }
       defer { observer.cancel() }
-      let work = model.load(using: h.services(context: context, list: {
-        XCTFail("Synchronous invalidation must cancel before service entry")
-        return try await h.listing()
-      }))
+      let work = model.load(
+        using: h.services(
+          context: context,
+          list: {
+            XCTFail("Synchronous invalidation must cancel before service entry")
+            return try await h.listing()
+          }))
       await work?.value
       XCTAssertEqual(model.phase, .unavailable)
       XCTAssertFalse(model.busy)
@@ -116,13 +138,16 @@
       let context = try h.context()
       let valid = try await h.listing()
       let model = GuestPermissionsController()
-      let foreign = GuestPermissionsListing(accountID: "other", server: valid.server, space: valid.space, item: valid.item, guests: valid.guests, roles: valid.roles)
+      let foreign = GuestPermissionsListing(
+        accountID: "other", server: valid.server, space: valid.space, item: valid.item,
+        guests: valid.guests, roles: valid.roles)
       await model.load(using: h.services(context: context, list: { foreign }))?.value
       XCTAssertEqual(model.phase, .failed)
       XCTAssertNil(model.listing)
       XCTAssertNotNil(model.failure)
       XCTAssertFalse(model.failure?.contains("private.invalid") == true)
-      await model.load(using: h.services(context: context, list: { throw ItemSharingError.unsupported }))?.value
+      await model.load(
+        using: h.services(context: context, list: { throw ItemSharingError.unsupported }))?.value
       XCTAssertEqual(model.phase, .failed)
       XCTAssertEqual(model.failure, "Guest invitations are unavailable or disabled on this server.")
       XCTAssertNil(model.listing)

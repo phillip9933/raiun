@@ -222,7 +222,9 @@ struct ItemSharingView: View {
   private var internalServices: InternalSharingServices {
     InternalSharingServices(
       current: { store.sharingContextIsCurrent(context) },
-      canBegin: { !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy },
+      canBegin: {
+        !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy
+      },
       search: { try await store.searchShareRecipients(query: $0, context: context) },
       create: { recipient, selectionContext in
         try await store.createInternalShare(
@@ -357,13 +359,14 @@ struct ItemSharingView: View {
       return
     }
     let service = store.guestPermissionsServices(context: captured)
-    guests.load(using: GuestPermissionsServices(
-      context: captured, current: service.current,
-      canBegin: {
-        !loading && failure == nil && !links.busy && !links.needsRefresh
-          && !internalSharing.busy && !internalSharing.needsRefresh
-          && !creatingLink && !creatingInternalShare && revokingShare == nil
-      }, invalidations: service.invalidations, list: service.list))
+    guests.load(
+      using: GuestPermissionsServices(
+        context: captured, current: service.current,
+        canBegin: {
+          !loading && failure == nil && !links.busy && !links.needsRefresh
+            && !internalSharing.busy && !internalSharing.needsRefresh
+            && !creatingLink && !creatingInternalShare && revokingShare == nil
+        }, invalidations: service.invalidations, list: service.list))
   }
 }
 

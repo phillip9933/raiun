@@ -68,7 +68,9 @@ extension AppStore {
       contentType: scan.format.mimeType, name: name,
       destination: url, space: destination.space, account: account,
       credential: { [weak self] in
-        guard let self, self.scanDestinationIsCurrent(destination) else { throw CancellationError() }
+        guard let self, self.scanDestinationIsCurrent(destination) else {
+          throw CancellationError()
+        }
         let authorization = try await self.credential(account)
         guard self.scanDestinationIsCurrent(destination) else { throw CancellationError() }
         try await client.checkOrdinaryUploadFolder(

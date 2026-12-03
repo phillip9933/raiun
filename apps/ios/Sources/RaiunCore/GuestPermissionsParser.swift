@@ -3,7 +3,9 @@ import Foundation
 enum GuestPermissionsParser {
   static let maximumBytes = 2 * 1_024 * 1_024
 
-  static func parse(_ response: HTTPResponse) throws -> (guests: [GuestPermission], roles: [GuestRole]) {
+  static func parse(_ response: HTTPResponse) throws -> (
+    guests: [GuestPermission], roles: [GuestRole]
+  ) {
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
@@ -59,7 +61,9 @@ enum GuestPermissionsParser {
     if let value = row["expirationDateTime"], !(value is NSNull) {
       guard let text = value as? String, validExpiry(text) else { throw CloudError.invalidResponse }
       expiry = text
-    } else { expiry = nil }
+    } else {
+      expiry = nil
+    }
     return GuestPermission(id: id, email: email, roles: roles, expirationDateTime: expiry)
   }
 
@@ -83,7 +87,8 @@ enum GuestPermissionsParser {
   private static func validExpiry(_ value: String) -> Bool {
     guard validText(value, maximum: 64), value.utf8.count <= 64,
       value.range(
-        of: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+        of:
+          "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
         options: .regularExpression) != nil
     else { return false }
     let date = value.prefix(10).split(separator: "-").compactMap { Int($0) }
@@ -91,7 +96,8 @@ enum GuestPermissionsParser {
     guard date.count == 3, time.count == 3, (1...12).contains(date[1]),
       (0...23).contains(time[0]), (0...59).contains(time[1]), (0...59).contains(time[2])
     else { return false }
-    let leap = date[0].isMultiple(of: 4)
+    let leap =
+      date[0].isMultiple(of: 4)
       && (!date[0].isMultiple(of: 100) || date[0].isMultiple(of: 400))
     let days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     guard (1...days[date[1] - 1]).contains(date[2]) else { return false }
@@ -108,7 +114,11 @@ enum GuestPermissionsParser {
     var containers = 0
     for byte in body {
       if quoted {
-        if escaped { escaped = false } else if byte == 92 { escaped = true } else if byte == 34 {
+        if escaped {
+          escaped = false
+        } else if byte == 92 {
+          escaped = true
+        } else if byte == 34 {
           quoted = false
         }
       } else if byte == 34 {

@@ -21,7 +21,8 @@ struct GuestPermissionsContext {
     equal(lhs.absoluteString, rhs.absoluteString)
   }
   static func sameSpace(_ lhs: CloudSpace, _ rhs: CloudSpace) -> Bool {
-    equal(lhs.id, rhs.id) && equal(lhs.rootItemID, rhs.rootItemID) && sameURL(lhs.davRoot, rhs.davRoot)
+    equal(lhs.id, rhs.id) && equal(lhs.rootItemID, rhs.rootItemID)
+      && sameURL(lhs.davRoot, rhs.davRoot)
   }
   static func sameItem(_ lhs: CloudItem, _ rhs: CloudItem) -> Bool {
     lhs == rhs && equal(lhs.id, rhs.id) && equal(lhs.name, rhs.name) && sameURL(lhs.url, rhs.url)
@@ -82,8 +83,9 @@ extension AppStore {
       !sharing.item.id.utf8.elementsEqual(sharing.space.rootItemID.utf8)
     else { return false }
     let client = OpenCloudClient(account: guestCloudAccount(account))
-    guard let child = try? client.childURL(
-      name: sharing.item.name, parent: context.folder, in: sharing.space)
+    guard
+      let child = try? client.childURL(
+        name: sharing.item.name, parent: context.folder, in: sharing.space)
     else { return false }
     if GuestPermissionsContext.sameURL(child, sharing.item.url) { return true }
     // DAV collection hrefs can end in a slash. Keep that exact captured URL.
@@ -131,7 +133,9 @@ extension AppStore {
 
   private func requireGuestPermissions(_ context: GuestPermissionsContext) throws {
     try Task.checkCancellation()
-    guard guestPermissionsContextIsCurrent(context) else { throw AccountGuestPermissionsError.unavailable }
+    guard guestPermissionsContextIsCurrent(context) else {
+      throw AccountGuestPermissionsError.unavailable
+    }
   }
   private func guestCloudAccount(_ account: SavedAccount) -> CloudAccount {
     CloudAccount(id: account.id, server: account.server, displayName: account.displayName)

@@ -12,7 +12,8 @@ public struct GuestPermissionsClient: Sendable {
   ) {
     self.account = account
     self.transport = transport
-    self.permissionsTransport = permissionsTransport ?? GuestPermissionsTransport(server: account.server)
+    self.permissionsTransport =
+      permissionsTransport ?? GuestPermissionsTransport(server: account.server)
   }
 
   public func list(for item: CloudItem, in space: CloudSpace, credential: AccessCredential)

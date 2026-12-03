@@ -50,7 +50,9 @@
       for (theme, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
         let h = GuestPermissionsHarness()
         let model = GuestPermissionsController()
-        await model.load(using: h.services(context: try h.context(), list: { try await h.listing(empty: empty) }))?.value
+        await model.load(
+          using: h.services(context: try h.context(), list: { try await h.listing(empty: empty) }))?
+          .value
         XCTAssertEqual(model.phase, .loaded)
         XCTAssertEqual(model.listing?.guests.count, empty ? 0 : 1)
         let view = NavigationStack {
@@ -64,7 +66,8 @@
             Button("Close") { model.invalidate() }.padding()
           }
         }.tint(RaiunTheme.accent)
-        try await capture(AnyView(view), name: "guests-\(empty ? "empty" : "populated")-\(theme)", style: style)
+        try await capture(
+          AnyView(view), name: "guests-\(empty ? "empty" : "populated")-\(theme)", style: style)
         XCTAssertEqual(h.store.items, [h.data.item])
         XCTAssertTrue(h.store.library.offline.isEmpty)
         XCTAssertTrue(h.store.library.transfers.isEmpty)
@@ -72,7 +75,8 @@
     }
 
     private func capture(_ root: AnyView, name: String, style: UIUserInterfaceStyle) async throws {
-      let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
       let appeared = expectation(description: "\(name) appeared")
       let host = GuestPermissionsRenderingHost(root: root, appeared: appeared)
@@ -108,10 +112,14 @@
       XCTAssertGreaterThan(pixels.height, 0)
       XCTAssertGreaterThan(try XCTUnwrap(image.pngData()).count, 0)
       let attachment = XCTAttachment(image: image)
-      attachment.name = "\(mounted == .completed && settled == .completed && drawn ? "native" : "incomplete-native")-\(name)"
+      attachment.name =
+        "\(mounted == .completed && settled == .completed && drawn ? "native" : "incomplete-native")-\(name)"
       attachment.lifetime = .keepAlways
       add(attachment)
-      let scope = XCTAttachment(string: "Synthetic hosted Guest invitations section only; real client/parser and in-memory transport. OS \(UIDevice.current.systemVersion); style \(host.traitCollection.userInterfaceStyle.rawValue); native category \(host.traitCollection.preferredContentSizeCategory.rawValue). Not a full Sharing journey, .all audit, VoiceOver, live server or physical acceptance.")
+      let scope = XCTAttachment(
+        string:
+          "Synthetic hosted Guest invitations section only; real client/parser and in-memory transport. OS \(UIDevice.current.systemVersion); style \(host.traitCollection.userInterfaceStyle.rawValue); native category \(host.traitCollection.preferredContentSizeCategory.rawValue). Not a full Sharing journey, .all audit, VoiceOver, live server or physical acceptance."
+      )
       scope.name = "\(name)-scope"
       scope.lifetime = .keepAlways
       add(scope)

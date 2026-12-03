@@ -147,7 +147,8 @@ extension AppStore {
     let authorization = try await credential(account)
     guard context.isCurrent(in: self) else { throw CancellationError() }
     let client = ItemActivitiesClient(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let (item, space) = (context.item, context.space)
     let rows = try await checkedSearchResult(context: context.session) {
       try await client.list(for: item, in: space, credential: authorization)

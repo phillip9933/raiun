@@ -194,7 +194,8 @@ final class FileLibrary: ObservableObject {
   ) -> String? {
     enqueueUpload(
       source: .file(source), name: name, destination: destination, space: space, account: account,
-      contentType: "application/octet-stream", credential: credential, sourceFinished: sourceFinished)
+      contentType: "application/octet-stream", credential: credential,
+      sourceFinished: sourceFinished)
   }
 
   @discardableResult
@@ -259,7 +260,8 @@ final class FileLibrary: ObservableObject {
             refreshLocalRecoveryAccounts()
           }
           await runUpload(
-            source: source, entry: entry, client: client, staging: staging, contentType: contentType,
+            source: source, entry: entry, client: client, staging: staging,
+            contentType: contentType,
             credential: credential, sourceFinished: sourceFinished)
         })
       return id

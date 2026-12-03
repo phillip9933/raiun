@@ -8,7 +8,7 @@ final class RcloneCryptFileFramingTests: XCTestCase {
     // Header prefixes of the existing Android synthetic oracle files. No decryption is tested.
     // rclone-v1.75.1/manifest.json and web-v8/manifest.json record full ciphertext hashes.
     let lengths: [(Int64, Int64)] = [
-      (0, 32), (1, 49), (65_535, 65_583), (65_536, 65_584), (65_537, 65_601)
+      (0, 32), (1, 49), (65_535, 65_583), (65_536, 65_584), (65_537, 65_601),
     ]
     let rcloneHeaders = [
       "UkNMT05FAAAhCl6nHYtqJSym+/4mu6+FrrKjJycjyDg=",
@@ -58,7 +58,8 @@ final class RcloneCryptFileFramingTests: XCTestCase {
     let header = Data([0x52, 0x43, 0x4c, 0x4f, 0x4e, 0x45, 0, 0]) + Data(repeating: 0, count: 24)
     let prefixed = Data(repeating: 0xff, count: 3) + header
     let slice = prefixed.dropFirst(3)
-    XCTAssertEqual(try RcloneCryptFileFraming.parseHeader(slice).nonce, Data(repeating: 0, count: 24))
+    XCTAssertEqual(
+      try RcloneCryptFileFraming.parseHeader(slice).nonce, Data(repeating: 0, count: 24))
     // Shape alone cannot establish that this all-zero nonce was generated safely.
     XCTAssertEqual(try RcloneCryptFileFraming.parseHeader(header).nonce.count, 24)
   }
@@ -105,7 +106,8 @@ final class RcloneCryptFileFramingTests: XCTestCase {
     XCTAssertEqual(
       try RcloneCryptFileFraming.plaintextSize(forCiphertextSize: original - 2 * 65_552), 0)
     // Removing one byte can also leave a legal shorter final payload. No tag is checked here.
-    XCTAssertEqual(try RcloneCryptFileFraming.plaintextSize(forCiphertextSize: original - 1), 131_071)
+    XCTAssertEqual(
+      try RcloneCryptFileFraming.plaintextSize(forCiphertextSize: original - 1), 131_071)
   }
 
   func testNegativeSizesAndForwardOverflowAreRefusedWithoutWrapping() throws {
