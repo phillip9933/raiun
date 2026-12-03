@@ -64,8 +64,7 @@
         defer { observer.cancel() }
         let view = FavoritesView(context: context, onLocated: {}).environmentObject(h.store)
           .tint(RaiunTheme.accent)
-        try await capture(
-          AnyView(view), name: "positive-native-favorites-\(name)", style: style, ready: ready)
+        try await capture(AnyView(view), name: "favorites-\(name)", style: style, ready: ready)
         XCTAssertEqual(h.store.favorites.listing?.rows.count, 1)
         XCTAssertNil(h.store.favorites.failure)
       }
@@ -95,8 +94,7 @@
         defer { observer.cancel() }
         let view = RecentsView(context: context, onLocated: {}).environmentObject(h.store)
           .tint(RaiunTheme.accent)
-        try await capture(
-          AnyView(view), name: "positive-native-recents-\(name)", style: style, ready: ready)
+        try await capture(AnyView(view), name: "recents-\(name)", style: style, ready: ready)
         XCTAssertTrue(h.store.recents.loaded)
         XCTAssertEqual(h.store.recents.entries.count, 1)
         XCTAssertNil(h.store.recents.failure)
@@ -126,11 +124,11 @@
         previousKey?.makeKey()
       }
       let mounted = await XCTWaiter().fulfillment(of: [appeared, ready], timeout: 5)
-      XCTAssertEqual(mounted, .completed)
+      XCTAssertEqual(mounted, .completed, "\(name) did not mount and load its data.")
       let layout = expectation(description: "\(name) populated layout")
       host.awaitLayout(layout)
       let laidOut = await XCTWaiter().fulfillment(of: [layout], timeout: 5)
-      XCTAssertEqual(laidOut, .completed)
+      XCTAssertEqual(laidOut, .completed, "\(name) did not complete layout.")
       XCTAssertEqual(host.view.bounds.width, scene.coordinateSpace.bounds.width, accuracy: 0.5)
       XCTAssertEqual(host.view.bounds.height, scene.coordinateSpace.bounds.height, accuracy: 0.5)
       let format = UIGraphicsImageRendererFormat()
@@ -145,16 +143,22 @@
       XCTAssertGreaterThan(pixels.width, 0)
       XCTAssertGreaterThan(pixels.height, 0)
       XCTAssertGreaterThan(try XCTUnwrap(image.pngData()).count, 0)
-      XCTAssertTrue(hasDifferentPixels(pixels), "The native render must contain visible content.")
+      let hasVisibleContent = hasDifferentPixels(pixels)
+      XCTAssertTrue(hasVisibleContent, "The native render must contain visible content.")
+      let readyForPositiveCapture =
+        mounted == .completed && laidOut == .completed && drawn && hasVisibleContent
+      let capturePrefix = readyForPositiveCapture ? "positive-native" : "incomplete-native"
+      let captureName = "\(capturePrefix)-\(name)"
       let attachment = XCTAttachment(image: image)
-      attachment.name = name
+      attachment.name = captureName
       attachment.lifetime = .keepAlways
       add(attachment)
-      let scope = XCTAttachment(
-        string:
-          "Synthetic positive native UIKit/SwiftUI render with isolated test data. Not an .all accessibility audit, VoiceOver test or live-server acceptance."
-      )
-      scope.name = "\(name)-scope"
+      let scopeDescription =
+        readyForPositiveCapture
+        ? "Synthetic positive native UIKit/SwiftUI render with isolated test data. Not an .all accessibility audit, VoiceOver test or live-server acceptance."
+        : "Incomplete synthetic native render retained for a failed readiness or drawing check."
+      let scope = XCTAttachment(string: scopeDescription)
+      scope.name = "\(captureName)-scope"
       scope.lifetime = .keepAlways
       add(scope)
     }

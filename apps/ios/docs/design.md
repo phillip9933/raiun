@@ -363,3 +363,30 @@ text contrast, but only 1.52:1 between the gray control surface and its panel.
 Current light/dark captures include this style, and strict audits remain
 unchanged. Other named contrast and anonymous audit findings still fail;
 these captures are not an accessibility acceptance claim.
+
+## Favorites and Sharing contrast — 3 December 2026
+
+The iOS 26.5 phone captures in run `46856758720`, PR head `1132d47` and
+tested merge `f8b95a5`, show the Favorites footer at approximately 3.29:1
+and the exposed Revoke link text at approximately 3.57:1. Both samples are
+from the light appearance. The Favorites footer uses the app's adaptive
+muted text color. Revoke link uses adaptive system label colors in the list
+and retains its destructive role and explicit confirmation. Review both
+appearances and repeat the strict audits on the new source.
+
+The hosted Favorites dark render in that run shows the loading state after
+its readiness check failed. The hosted render helper now names captures
+with failed readiness or drawing checks as incomplete and retains them for
+diagnosis. The existing assertions still fail if loading or drawing fails.
+
+The same run's `light-files-synthetic` and `dark-settings-synthetic` captures
+on iOS 26.5 were compared with the tracked Android file-browser and dark
+Settings renders in the `1132d47` tree. Both platforms use teal folder icons,
+a clear filename and metadata hierarchy, and grouped dark Settings surfaces.
+iOS puts current-folder search under the Personal title and account search in
+the toolbar. Its tab bar gives Files, Offline, Transfers and Settings distinct
+destinations. Android uses a compact search header, row overflow controls and
+a floating Add button. iOS uses the platform toolbar, navigation stack and
+item context actions. The Android dark Settings render covers more settings;
+the iOS comparison covers the implemented account and appearance sections.
+Compact SE and physical VoiceOver review remain pending.

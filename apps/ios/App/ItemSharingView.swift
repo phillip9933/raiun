@@ -75,8 +75,12 @@ struct ItemSharingView: View {
                         .accessibilityIdentifier("sharing.link-copy-status")
                     }
                   }
-                  Button("Revoke link", systemImage: "link.badge.minus", role: .destructive) {
+                  Button(role: .destructive) {
                     revokingShare = row
+                  } label: {
+                    Label("Revoke link", systemImage: "link.badge.minus")
+                      .foregroundStyle(
+                        Color(uiColor: actionsUnavailable ? .secondaryLabel : .label))
                   }.disabled(actionsUnavailable)
                 } else if InternalSharingController.canRevoke(row, item: inspection.item) {
                   Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {

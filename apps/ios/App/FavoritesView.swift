@@ -101,6 +101,7 @@ private struct FavoritesContent: View {
               Text(
                 "Adding and removing Favorites currently supports files. Folders can be shown in their location."
               )
+              .foregroundStyle(RaiunTheme.mutedText)
             }
           }
         }
