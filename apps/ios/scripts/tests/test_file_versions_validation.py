@@ -68,6 +68,80 @@ class FileVersionsValidationTests(unittest.TestCase):
         return ("Test Case '-[" + name + "]' started.\n"
                 + "Test Case '-[" + name + "]' " + result + " (0.100 seconds).\n")
 
+    def test_maximum_text_selects_only_two_unchanged_strict_cases(self):
+        methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility"]
+        for suite in validation.SUITES:
+            (self.root / "AppTests" / (suite + ".swift")).unlink()
+        self.source("UITests", validation.SCREEN_SUITE, methods + ["testOrdinaryControls"])
+        selected = validation.selected_cases(self.root, "actions-maximum-text")
+        self.assertEqual(list(selected), ["screen-tests"])
+        cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods]
+        self.assertEqual(selected["screen-tests"]["expected"], cases)
+        self.assertEqual(selected["screen-tests"]["selectors"], [
+            "RaiunUITests/FileVersionsJourneyTests/" + method for method in methods])
+        self.assertTrue(validation.summarize_records("".join(self.event(case) for case in cases), cases)["accepted"])
+        for absent in range(2):
+            with self.subTest(absent=absent):
+                remaining = [method for index, method in enumerate(methods) if index != absent]
+                self.source("UITests", validation.SCREEN_SUITE, remaining)
+                with self.assertRaises(ValueError):
+                    validation.selected_cases(self.root, "actions-maximum-text")
+                self.assertFalse(validation.summarize_records(self.event(cases[1 - absent]), cases)["accepted"])
+
+    def test_maximum_text_requires_exact_category_and_ordinary_modes_keep_large(self):
+        maximum = "accessibility-extra-extra-extra-large"
+        validation.validate_screen_text_size("actions-maximum-text", maximum)
+        for observed in ["large", "accessibility-extra-large", "", maximum + "\n"]:
+            with self.subTest(observed=observed), self.assertRaises(ValueError):
+                validation.validate_screen_text_size("actions-maximum-text", observed)
+        for mode in ["screen", "actions-menu", "screen-followup", "actions-layout-observe"]:
+            validation.validate_screen_text_size(mode, "large")
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                validation.validate_screen_text_size(mode, maximum)
+
+    def test_maximum_text_requires_final_state_pair_from_each_exact_case(self):
+        methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility"]
+        cases = ["RaiunUITests.FileVersionsJourneyTests " + method for method in methods]
+        groups = []
+        for method, stage in zip(methods, ["empty", "populated"]):
+            entries = []
+            for kind, suffix in [("native", ".png"), ("hierarchy", ".txt")]:
+                prefix = "file-versions-" + stage + "-audit-" + kind + "-synthetic"
+                name = stage + suffix
+                (self.root / name).write_bytes(b"synthetic exported evidence")
+                entries.append({"exportedFileName": name, "suggestedHumanReadableName": prefix + "_0_fixture"})
+            groups.append({"testIdentifier": "FileVersionsJourneyTests/" + method + "()",
+                           "attachments": entries})
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps(groups))
+        self.assertEqual(len(validation.screen_evidence(self.root, cases, maximum_text=True)), 2)
+        for index in range(2):
+            for mutation in ["earlier-stage", "missing", "duplicate", "wrong-case"]:
+                with self.subTest(index=index, mutation=mutation):
+                    changed = json.loads(json.dumps(groups))
+                    group = changed[index]
+                    if mutation == "earlier-stage":
+                        for entry in group["attachments"]:
+                            entry["suggestedHumanReadableName"] = entry["suggestedHumanReadableName"].replace(
+                                "-audit-", "-opened-")
+                    elif mutation == "missing":
+                        group["attachments"].pop()
+                    elif mutation == "duplicate":
+                        group["attachments"].append(dict(group["attachments"][0]))
+                    else:
+                        group["testIdentifier"] = "FileVersionsJourneyTests/testOther()"
+                    manifest.write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        validation.screen_evidence(self.root, cases, maximum_text=True)
+        manifest.write_text(json.dumps(groups))
+        (self.root / "empty.png").write_bytes(b"")
+        with self.assertRaises(ValueError):
+            validation.screen_evidence(self.root, cases, maximum_text=True)
+        (self.root / "empty.png").unlink()
+        (self.root / "empty.png").symlink_to(self.root / "populated.png")
+        with self.assertRaises(ValueError):
+            validation.screen_evidence(self.root, cases, maximum_text=True)
+
     def test_actions_menu_requires_focused_hosted_and_all_five_UI_cases(self):
         methods = ["testEmptyStrictAccessibility", "testPopulatedStrictAccessibility",
                    "testListRefreshAndClosePreserveFiles", "testGridContextMenuOpensSameReadOnlyHistory",

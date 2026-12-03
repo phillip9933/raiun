@@ -2,16 +2,18 @@ name: iOS version-history focused validation
 
 on:
   push:
-    branches: [work/ios-version-history-core-20261201]
+    branches:
+      - work/ios-version-history-core-20261201
+      - work/ios-file-actions-maximum-text-20261203
     paths:
       - 'apps/ios/**'
       - '.github/workflows/ios-version-history-hosted.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: List/grid Actions observation, required journeys, all screens plus hosted, or hosted only
+        description: Actions observation, ordinary or maximum-text journeys, all screens, or hosted only
         type: choice
-        options: [actions-layout-observe, actions-menu, screen-followup, screen, hosted]
+        options: [actions-layout-observe, actions-menu, actions-maximum-text, screen-followup, screen, hosted]
         default: actions-menu
         required: true
 
@@ -30,7 +32,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_FILE_VERSIONS_HOSTED_ARTIFACTS: ${{ github.workspace }}/ios-file-versions-hosted
-      IOS_FILE_VERSIONS_TEST_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'actions-menu' }}
+      IOS_FILE_VERSIONS_TEST_MODE: >-
+        ${{ inputs.mode || (github.ref_name == 'work/ios-file-actions-maximum-text-20261203'
+        && 'actions-maximum-text' || 'actions-menu') }}
       TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME: light
     steps:
       - name: Check out source without stored credentials

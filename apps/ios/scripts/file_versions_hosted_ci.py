@@ -36,8 +36,18 @@ ACTIONS_MENU_METHODS = (
 )
 OBSERVATION_METHOD = "testObserveActionsInListAndGridWithoutOpeningMenu"
 ACTIONS_LAYOUT_METHODS = (OBSERVATION_METHOD, "testGridContextMenuOpensSameReadOnlyHistory")
+MAXIMUM_TEXT_MODE = "actions-maximum-text"
+MAXIMUM_TEXT_SIZE = "accessibility-extra-extra-extra-large"
+MAXIMUM_TEXT_METHODS = ("testEmptyStrictAccessibility", "testPopulatedStrictAccessibility")
 FOCUSED_METHODS = {"screen-followup": FOLLOWUP_METHODS, "actions-menu": ACTIONS_MENU_METHODS,
-                   "actions-layout-observe": ACTIONS_LAYOUT_METHODS}
+                   "actions-layout-observe": ACTIONS_LAYOUT_METHODS,
+                   MAXIMUM_TEXT_MODE: MAXIMUM_TEXT_METHODS}
+
+
+def validate_screen_text_size(mode, observed):
+    expected = MAXIMUM_TEXT_SIZE if mode == MAXIMUM_TEXT_MODE else "large"
+    if observed != expected:
+        raise ValueError("Simulator did not enter the required text size: " + expected)
 
 
 def phase_budget(name, remaining, maximum=600):
@@ -94,7 +104,7 @@ def summarize_records(text, expected):
             "allowance_exceeded": exceeded, "runner_recoveries": recoveries, "accepted": accepted}
 
 
-def screen_evidence(directory, expected):
+def screen_evidence(directory, expected, maximum_text=False):
     groups = json.loads((directory / "manifest.json").read_text())
     captured = []
     for case in expected:
@@ -105,6 +115,13 @@ def screen_evidence(directory, expected):
                      for kind, suffix in (("native", ".png"), ("hierarchy", ".txt"),
                                           ("target-state", ".txt"))}
                     if OBSERVATION_METHOD in identifier else {})
+        if maximum_text:
+            stages = dict(zip(MAXIMUM_TEXT_METHODS, ("empty", "populated")))
+            method = case.split(" ")[-1]
+            if method not in stages:
+                raise ValueError("Unexpected maximum-text screen case.")
+            required = {"file-versions-" + stages[method] + "-audit-" + kind + "-synthetic": suffix
+                        for kind, suffix in (("native", ".png"), ("hierarchy", ".txt"))}
         paired = Counter()
         for group in groups:
             if group.get("testIdentifier") != identifier:
@@ -126,6 +143,8 @@ def screen_evidence(directory, expected):
         if not png or not hierarchy:
             raise ValueError("Missing native PNG or AX hierarchy for " + identifier)
         if any(paired[prefix] != 1 for prefix in required):
+            if maximum_text:
+                raise ValueError("Missing or ambiguous maximum-text audit-state PNG/AX pair.")
             raise ValueError("Missing or ambiguous paired list/grid observation evidence.")
         captured.append(identifier)
     if not captured:
@@ -256,6 +275,7 @@ def main():
              "screen": "version-history hosted suites and native screen journeys",
              "screen-followup": "four version-history native screen follow-up journeys only",
              "actions-menu": "focused Actions presentation hosted guards and five native strict/context/Cancel journeys",
+             MAXIMUM_TEXT_MODE: "two unchanged strict version-history screen audits at maximum system text only",
              "actions-layout-observe": "one list/grid Actions observation and existing grid context reference only"}
     metadata = {"schema": 2, "mode": mode, "scope": scope[mode],
                 "not_selected": ["core package tests", "other hosted suites", "Release/device/archive"] + (["UI tests"] if mode == "hosted" else ["other UI suites", "dark/maximum text"]) + (["version-history hosted suites", "other version-history UI cases"] if mode in FOCUSED_METHODS else []),
@@ -269,6 +289,11 @@ def main():
                 "disk_free_bytes_before": shutil.disk_usage(artifacts).free,
                 "scratch_cleanup": "owned Simulator and temporary build/formatter directories removed; no build caches uploaded",
                 "phases": [], "failures": [], "screenshots": [], "signing": "disabled; Debug Simulator only"}
+    if mode == MAXIMUM_TEXT_MODE:
+        metadata["not_selected"] = ["core package tests", "all hosted suites", "Release/device/archive",
+                                    "other UI suites", "dark/default text", "other version-history UI cases"]
+        metadata["required_text_size"] = MAXIMUM_TEXT_SIZE
+        metadata["acceptance_limit"] = "maximum system category plus native layout/audit evidence; no inferred cause for unnamed findings or live/physical acceptance"
     if mode == "actions-layout-observe":
         metadata["acceptance_limit"] = "evidence collection only; neither Menu interaction nor strict screen audits accepted"
         metadata["not_selected"].append("strict screen audits and all other unchanged required journeys except grid context")
@@ -438,11 +463,15 @@ def main():
         for name, entry in selection.items():
             if name == "screen-tests":
                 require("appearance-light", ["xcrun", "simctl", "ui", device, "appearance", "light"])
-                require("default-text-size", ["xcrun", "simctl", "ui", device, "content_size", "large"])
+                text_size = MAXIMUM_TEXT_SIZE if mode == MAXIMUM_TEXT_MODE else "large"
+                require("maximum-text-size" if mode == MAXIMUM_TEXT_MODE else "default-text-size",
+                        ["xcrun", "simctl", "ui", device, "content_size", text_size])
                 metadata["observed_appearance"] = observed("xcrun", "simctl", "ui", device, "appearance")
                 metadata["observed_text_size"] = observed("xcrun", "simctl", "ui", device, "content_size")
-                if metadata["observed_appearance"] != "light" or metadata["observed_text_size"] != "large":
+                save()
+                if metadata["observed_appearance"] != "light":
                     raise ValueError("Simulator did not enter light/default text size.")
+                validate_screen_text_size(mode, metadata["observed_text_size"])
                 if os.environ.get("TEST_RUNNER_IOS_FILE_VERSIONS_TEST_THEME") != "light":
                     raise ValueError("Screen mode requires explicit light test-runner theme.")
             result = results[name]
@@ -456,6 +485,11 @@ def main():
             save()
             phase(name, arguments)
             records(name, entry["expected"])
+            if name == "screen-tests" and mode == MAXIMUM_TEXT_MODE:
+                metadata["observed_text_size_after"] = observed(
+                    "xcrun", "simctl", "ui", device, "content_size", evidence=True)
+                save()
+                validate_screen_text_size(mode, metadata["observed_text_size_after"])
             if name == "hosted-tests":
                 export_hosted()
             else:
@@ -497,7 +531,8 @@ def main():
                             metadata["hit_owner_minimum_mtime_ns"])
                     metadata["screen_evidence_cases"] = screen_evidence(
                         artifacts / "screenshots" / result.stem,
-                        metadata["selection"]["screen-tests"]["expected"])
+                        metadata["selection"]["screen-tests"]["expected"],
+                        maximum_text=mode == MAXIMUM_TEXT_MODE)
             metadata["source_changes_after"] = observed("git", "status", "--short", "--", ".", WORKFLOW, evidence=True)
             if metadata["source_changes_after"] or ci.RESOLVED_PACKAGES.read_bytes() != lock:
                 raise ValueError("Source or package lock changed during validation.")
@@ -510,9 +545,14 @@ def main():
             try:
                 if device:
                     try:
-                        phase("simulator-shutdown", ["xcrun", "simctl", "shutdown", device], maximum_seconds=30)
+                        if mode == MAXIMUM_TEXT_MODE:
+                            phase("restore-default-text-size", ["xcrun", "simctl", "ui", device,
+                                                               "content_size", "large"], maximum_seconds=30)
                     finally:
-                        phase("simulator-delete", ["xcrun", "simctl", "delete", device], maximum_seconds=30)
+                        try:
+                            phase("simulator-shutdown", ["xcrun", "simctl", "shutdown", device], maximum_seconds=30)
+                        finally:
+                            phase("simulator-delete", ["xcrun", "simctl", "delete", device], maximum_seconds=30)
             finally:
                 build.cleanup()
                 save()
