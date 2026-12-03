@@ -22,7 +22,7 @@ STAGES = ("settled-maximum-empty-before-audit", "settled-maximum-query-restored-
           "settled-maximum-positive-before-audit")
 AX5 = "accessibility-extra-extra-extra-large"
 SOURCE_PATHS = (".", "../../.github/workflows/ios-search-probe-compare.yml")
-SCRIPT_SECONDS = 1080
+SCRIPT_SECONDS = 1440
 CLEANUP_SECONDS = 90
 # Reserve the full case allowance plus one minute for command and evidence work.
 # The prebuilt comparison uses one shared build and exports each result separately.

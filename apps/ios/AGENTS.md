@@ -31,3 +31,13 @@ job limit after run 46609575213 reached 57m25s before maximum-text completion
 and attachment export. Other lanes retain 60 minutes. This is evidence-export
 headroom, not a performance acceptance result. Every test retains its 120-second
 limit; timeout failures and incomplete phases remain failures or unverified.
+
+The isolated Search observer comparison uses Intel macOS 15, Xcode 16.4 and
+an iPhone 16 Pro/iOS 18.5 Simulator. Its script has a 24-minute global budget
+and its job has a 26-minute limit. Measured setup totals were 584 and 788.58
+seconds; the latter plus two 180-second case admission floors and 90-second
+cleanup reserve requires at least 1238.58 seconds, beyond the prior 1080.
+The new 1440-second budget leaves 201.42 seconds above that measured minimum.
+These are admission floors, not guaranteed completion times. Individual cases
+remain limited to 120 seconds, commands to 600 seconds, and cleanup retains
+90 seconds. Missing cases, audit failures and incomplete evidence remain failures.

@@ -36,12 +36,15 @@ class SearchProbeComparisonValidationTests(unittest.TestCase):
             with self.subTest(log=log):
                 self.assertFalse(comparison.test_records(log, comparison.CASES["on"])[1])
 
-    def test_capacity_includes_case_finalization_evidence_and_cleanup_without_raising_budget(self):
+    def test_capacity_preserves_case_reserves_with_the_measured_global_deadline(self):
         for cases, threshold in [(1, 270), (2, 450)]:
             comparison.require_capacity(threshold, cases)
             with self.assertRaises(ValueError):
                 comparison.require_capacity(threshold - 0.01, cases)
-        self.assertEqual(comparison.SCRIPT_SECONDS, 18 * 60)
+        self.assertEqual(comparison.SCRIPT_SECONDS, 24 * 60)
+        with self.assertRaises(ValueError):
+            comparison.require_capacity(18 * 60 - 788.58, 2)
+        comparison.require_capacity(comparison.SCRIPT_SECONDS - 788.58, 2)
 
     def trace(self):
         directory = self.root / "geometry"

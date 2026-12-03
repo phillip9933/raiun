@@ -19,7 +19,7 @@ jobs:
   comparison:
     name: Isolated iOS 18.5 Search probe on and off
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 26
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       IOS_SEARCH_COMPARE_ARTIFACTS: ${{ github.workspace }}/ios-search-probe-compare
