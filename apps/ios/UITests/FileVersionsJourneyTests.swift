@@ -78,8 +78,11 @@ final class FileVersionsJourneyTests: XCTestCase {
       XCTAssertTrue(region.isHittable)
       let bounds = app.frame.intersection(region.frame)
       let popup = popover.frame
-      guard [bounds.minX, bounds.minY, bounds.width, bounds.height,
-        popup.minX, popup.minY, popup.width, popup.height].allSatisfy({ $0.isFinite }),
+      guard
+        [
+          bounds.minX, bounds.minY, bounds.width, bounds.height,
+          popup.minX, popup.minY, popup.width, popup.height,
+        ].allSatisfy({ $0.isFinite }),
         bounds.width > 32, bounds.height > 32, popup.width > 0, popup.height > 0
       else {
         XCTFail("Native Actions dismissal geometry must be finite and visible.")
@@ -91,9 +94,11 @@ final class FileVersionsJourneyTests: XCTestCase {
         CGPoint(x: inset.maxX, y: inset.midY), CGPoint(x: inset.minX, y: inset.midY),
         CGPoint(x: inset.midX, y: inset.minY), CGPoint(x: inset.midX, y: inset.maxY),
       ]
-      guard let point = candidates.first(where: {
-        bounds.contains($0) && !popup.insetBy(dx: -8, dy: -8).contains($0)
-      }) else {
+      guard
+        let point = candidates.first(where: {
+          bounds.contains($0) && !popup.insetBy(dx: -8, dy: -8).contains($0)
+        })
+      else {
         capture(app, stage: "actions-dismissal-no-outside-point")
         XCTFail("No bounded point outside the observed Actions popover is available.")
         throw JourneyError.unavailable
