@@ -77,7 +77,7 @@ extension AppStore {
     let identifier = library.upload(
       generated: document.encodedBytes, maximumBytes: Int64(TextEditorDocument.maximumBytes),
       contentType: mimeType, name: target.item.name, destination: target.item.url,
-      space: target.space, account: account, condition: .replace(document.baseETag),
+      space: target.space, account: account, condition: .replace(expectedETag: document.baseETag),
       credential: { [weak self] in
         guard let self else { throw CancellationError() }
         try self.requireTextEditingTarget(target)

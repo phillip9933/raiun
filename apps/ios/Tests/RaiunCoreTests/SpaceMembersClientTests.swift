@@ -149,15 +149,17 @@ final class SpaceMembersClientTests: XCTestCase {
 
   func testCancellationBeforeAndAfterEachAwaitCannotReturnInventory() async throws {
     let fixture = SpaceMembersFixtures.self
+    let space = fixture.space
+    let credential = AccessCredential.bearer("synthetic-token")
     for cancelAt in 0...2 {
       let transport = SpaceMembersRecordingTransport(
         [
           try fixture.response(["value": [fixture.drive()]]), try fixture.permissions(),
         ], cancelAt: cancelAt)
-      let task = Task {
+      let client = Self.client(transport)
+      let task = Task { @Sendable in
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await Self.client(transport).list(
-          in: fixture.space, credential: .bearer("synthetic-token"))
+        return try await client.list(in: space, credential: credential)
       }
       do {
         _ = try await task.value

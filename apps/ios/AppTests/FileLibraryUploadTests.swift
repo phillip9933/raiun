@@ -189,7 +189,8 @@ final class FileLibraryUploadTests: XCTestCase {
         library.upload(
           generated: Data(), maximumBytes: 262_144, contentType: "text/plain",
           name: "notes.txt", destination: destination, space: space(), account: account(),
-          condition: .replace("\"base-version\""), credential: { .bearer("synthetic-token") },
+          condition: .replace(expectedETag: "\"base-version\""),
+          credential: { .bearer("synthetic-token") },
           acknowledged: { confirmed += 1 }))
       try await waitUntil {
         library.transfers.first(where: { $0.id == filter })?.status

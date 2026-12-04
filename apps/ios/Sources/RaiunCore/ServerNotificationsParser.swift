@@ -158,8 +158,13 @@ enum ServerNotificationsParser {
     let objectType: String?
     let parameters: Parameters?
     enum CodingKeys: String, CodingKey {
-      case notificationID = "notification_id", subject, message, messageRich, datetime
-      case objectType = "object_type", parameters = "messageRichParameters"
+      case notificationID = "notification_id"
+      case subject
+      case message
+      case messageRich
+      case datetime
+      case objectType = "object_type"
+      case parameters = "messageRichParameters"
     }
   }
 

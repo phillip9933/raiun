@@ -29,7 +29,9 @@ private actor RevisionHeadTransport: FileDownloadTransport {
       case .ignoredInvalidMetadata(let response):
         do {
           try await validate(response)
-        } catch { /* Deliberately ignores a validation refusal. */  }
+        } catch {
+          // Deliberately ignores a validation refusal.
+        }
       }
     }
   }

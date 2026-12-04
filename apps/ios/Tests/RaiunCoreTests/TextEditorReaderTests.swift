@@ -31,7 +31,11 @@ private actor TextBodyTransport: FileDownloadTransport {
       case .cancelTask: withUnsafeCurrentTask { $0?.cancel() }
       case .cancelledURL: throw URLError(.cancelled)
       case .ignoredInvalidMetadata(let response):
-        do { try await validate(response) } catch { /* Deliberately misbehaving adapter. */  }
+        do {
+          try await validate(response)
+        } catch {
+          // Deliberately misbehaving adapter.
+        }
       }
     }
   }
