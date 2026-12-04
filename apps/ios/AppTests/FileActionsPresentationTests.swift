@@ -43,6 +43,44 @@
       XCTAssertEqual(effects, 1)
     }
 
+    func testAcceptedSelectionWaitsForDismissalAndCanOnlyDispatchOnce() throws {
+      let h = FileVersionsTestHarness()
+      var presentation = FileActionsPresentation()
+      XCTAssertTrue(presentation.open(h.item, in: h.store, active: true))
+      let target = try XCTUnwrap(presentation.target)
+      var effects = 0
+      presentation.select(target.id, in: h.store, active: true) { effects += 1 }
+      presentation.select(target.id, in: h.store, active: true) { effects += 100 }
+      presentation.dismiss(target.id)
+      XCTAssertEqual(effects, 0)
+      XCTAssertNil(presentation.target)
+      XCTAssertFalse(presentation.open(h.item, in: h.store, active: true))
+      let selection = try XCTUnwrap(presentation.takeSelection(in: h.store, active: true))
+      selection()
+      XCTAssertEqual(effects, 1)
+      XCTAssertNil(presentation.takeSelection(in: h.store, active: true))
+    }
+
+    func testPendingSelectionCannotDispatchAfterInvalidationOrItemRemoval() throws {
+      let h = FileVersionsTestHarness()
+      var presentation = FileActionsPresentation()
+      XCTAssertTrue(presentation.open(h.item, in: h.store, active: true))
+      let invalidated = try XCTUnwrap(presentation.target)
+      presentation.select(invalidated.id, in: h.store, active: true) {
+        XCTFail("An invalidated action was dispatched.")
+      }
+      presentation.dismiss()
+      XCTAssertNil(presentation.takeSelection(in: h.store, active: true))
+
+      XCTAssertTrue(presentation.open(h.item, in: h.store, active: true))
+      let removed = try XCTUnwrap(presentation.target)
+      presentation.select(removed.id, in: h.store, active: true) {
+        XCTFail("An action on a removed file was dispatched.")
+      }
+      h.store.publishRelocationItems([], generation: h.store.contextGeneration)
+      XCTAssertNil(presentation.takeSelection(in: h.store, active: true))
+    }
+
     func testSameAccountReadmissionCannotReviveAnOldDialog() async throws {
       let h = FileVersionsTestHarness()
       var presentation = FileActionsPresentation()

@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import RaiunCore
 
-enum AccountRecentsError: LocalizedError {
+enum AccountRecentsError: LocalizedError, Equatable {
   case unavailable, sampleAccount
   var errorDescription: String? {
     switch self {
@@ -17,7 +17,9 @@ final class RecentsModel: ObservableObject {
   @Published private(set) var entries: [RecentFileLocator] = []
   @Published private(set) var loaded = false
   @Published private(set) var busy = false
-  @Published private(set) var failure: String?
+  @Published private var loadFailure: (message: String, canRetry: Bool)?
+  var failure: String? { loadFailure?.message }
+  var canRetryFailure: Bool { loadFailure?.canRetry == true }
   private(set) var account: SavedAccount?
   private var epoch = UUID()
   private var tasks: [UUID: Task<Bool, Never>] = [:]
@@ -55,7 +57,7 @@ final class RecentsModel: ObservableObject {
     entries = []
     loaded = false
     busy = false
-    failure = nil
+    loadFailure = nil
   }
 
   func drain() async {
@@ -101,7 +103,7 @@ final class RecentsModel: ObservableObject {
     let id = UUID()
     let previous = tail
     busy = true
-    failure = nil
+    loadFailure = nil
     let task = Task { @MainActor in
       defer {
         self.tasks.removeValue(forKey: id)
@@ -120,7 +122,9 @@ final class RecentsModel: ObservableObject {
           return false
         }
         self.loaded = false
-        self.failure = Self.message(error)
+        self.loadFailure = (
+          Self.message(error), (error as? AccountRecentsError) != .sampleAccount
+        )
         return false
       }
     }

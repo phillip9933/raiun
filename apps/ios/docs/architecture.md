@@ -70,8 +70,8 @@ captured scopes and generated upload refusal/drain; they have not run.
 
 When enabled, file actions use the focused in-root compact list/grid panel and
 its exact permit-bound target. The complete PR99 action list remains available,
-including text editing, Activity and version history. Disabled-mode visible
-Actions dialogs and context menus retain their prior routes. Main binary
+including text editing, Activity and version history. When App Lock is off, the visible
+Actions button opens a scrollable native sheet. Context menus remain available. Main binary
 inspection unions the lock fixture/observer Debug-positive and Release-negative
 markers; isolated workflows/runners are not imported. Combined compiler,
 hosted/native, strict audits, unsigned Release and physical checks remain pending.
@@ -145,8 +145,9 @@ metadata. Its controller clears old rows on refresh and rejects context loss or
 late completion. Initial inactive rendering waits for active, current, idle
 admission before loading. `FileActionsPresentation` captures exact byte identity
 and the current browser generation; it is presentation state, not service
-authority. Store publication, scene loss and dismissal clear it. Each dialog
-selection consumes and rechecks that exact target before the existing action.
+authority. Cancel, store publication and scene loss discard the target.
+Selection consumes the target. After the Actions sheet closes, the app checks
+the target again before running the action.
 Context menus retain their original routes and icons.
 
 The paired Debug fixture uses the real client/parsers with fixed Graph/DAV

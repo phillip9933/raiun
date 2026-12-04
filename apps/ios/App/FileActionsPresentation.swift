@@ -46,6 +46,7 @@ struct FileActionsTarget: Identifiable {
 
 struct FileActionsPresentation {
   private(set) var target: FileActionsTarget?
+  private var selection: (target: FileActionsTarget, action: @MainActor () -> Void)?
 
   @MainActor
   func isCurrent(in store: AppStore, active: Bool) -> Bool {
@@ -55,7 +56,7 @@ struct FileActionsPresentation {
   @MainActor
   @discardableResult
   mutating func open(_ item: CloudItem, in store: AppStore, active: Bool) -> Bool {
-    guard target == nil, active, let session = store.searchContext(),
+    guard target == nil, selection == nil, active, let session = store.searchContext(),
       let space = store.selectedSpace
     else { return false }
     let snapshot = FileActionsTarget(
@@ -69,7 +70,26 @@ struct FileActionsPresentation {
     if target?.id == id { target = nil }
   }
 
-  mutating func dismiss() { target = nil }
+  mutating func dismiss() {
+    target = nil
+    selection = nil
+  }
+
+  @MainActor
+  mutating func select(
+    _ id: UUID, in store: AppStore, active: Bool, action: @escaping @MainActor () -> Void
+  ) {
+    guard let target, consume(id, in: store, active: active) else { return }
+    selection = (target, action)
+  }
+
+  @MainActor
+  mutating func takeSelection(in store: AppStore, active: Bool) -> (@MainActor () -> Void)? {
+    let selected = selection
+    selection = nil
+    guard active, let selected, selected.target.isCurrent(in: store) else { return nil }
+    return selected.action
+  }
 
   @MainActor
   mutating func consume(_ id: UUID, in store: AppStore, active: Bool) -> Bool {

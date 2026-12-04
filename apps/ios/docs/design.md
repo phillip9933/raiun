@@ -89,10 +89,11 @@ encrypted scans pending.
 
 An eligible ordinary file opens Version history from its context menu or a
 separate 44-point Actions button in list/grid layouts. Primary file activation
-stays separate. The native Actions dialog shows the literal item name and checks
-the captured account, Space, folder, item and generation again before dispatch.
-Cancel, Store publication and scene loss discard the dialog target. Context-menu
-icons and existing file operations remain available through their original routes.
+stays separate. When App Lock is off, the scrollable Actions sheet shows the
+literal item name and keeps Cancel visible above the action list. The sheet closes
+before the app checks the captured account, Space, folder, item and generation
+and runs the selected action. Cancel, store publication and scene loss discard
+the target. Context menus retain their icons and existing operations.
 
 The secondary sheet uses an inline native title, one scrollable List and a
 persistent Close footer. Literal file/account/server/Space scope precedes the
@@ -519,6 +520,6 @@ source.
 Enabled Files use in-root expandable Actions with a compact primary/list sibling
 and a separate grid footer. They retain all PR99 choices and the focused10pt list
 insets that kept captions clear of the compact native tab bar. Ordinary disabled
-mode keeps its existing visible Actions dialog and long press. No font scaling,
+mode uses the Actions sheet and keeps the long-press context menu. No font scaling,
 strict audit, action assertion or time allowance is changed. The focused source's
 five SE journeys passed; combined native layout/accessibility remains pending.
