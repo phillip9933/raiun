@@ -345,7 +345,7 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func itemActions(
-    _ item: CloudItem, dispatch: FileActionDispatch = { action in action() }
+    _ item: CloudItem, dispatch: @escaping FileActionDispatch = { action in action() }
   ) -> some View {
     FileActionButton(
       title: "Sharing", systemImage: "person.2", dispatch: dispatch
