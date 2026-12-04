@@ -39,16 +39,8 @@ jobs:
             'any(.runtimes[]; .identifier == $id and .isAvailable)' > /dev/null
           export DEVICE_TYPE=$(xcrun simctl list devicetypes -j | jq -er \
             '.devicetypes[] | select(.name == "iPhone 17 Pro") | .identifier')
-          xcodebuild -list -json > "$EVIDENCE_DIR/schemes.json"
-          export SCHEME=$(jq -er '(.workspace.schemes // .project.schemes // []) as $names
-            | ["RaiunKit-Package", "RaiunKit", "RaiunCore"]
-            | map(select(. as $candidate | $names | index($candidate)))
-            | first // error("Missing Raiun Swift package scheme")' "$EVIDENCE_DIR/schemes.json")
           umask 077
           scratch=$(mktemp -d "${TMPDIR:-/tmp}/raiun-mtls-native.XXXXXXXX")
-          resources="$PWD/Tests/RaiunCoreTests/NativeTLSFixture"
-          test ! -e "$resources/client.p12"
-          test ! -e "$resources/fixture.json"
           simulator=
           server_pid=
           cleanup() {
@@ -60,10 +52,18 @@ jobs:
               xcrun simctl shutdown "$simulator" 2>/dev/null || true
               xcrun simctl delete "$simulator"
             fi
-            rm -f -- "$resources/fixture.json" "$resources/client.p12"
             rm -rf -- "$scratch"
           }
           trap cleanup EXIT
+          # Xcode selects Raiun.xcodeproj when it sits beside Package.swift.
+          # Stage the standalone package so RaiunCore includes its SwiftPM tests.
+          package="$scratch/package"
+          mkdir "$package"
+          git -C ../.. archive HEAD:apps/ios Package.swift Sources Tests | tar -x -C "$package"
+          (cd "$package" && xcodebuild -list -json) > "$EVIDENCE_DIR/schemes.json"
+          resources="$package/Tests/RaiunCoreTests/NativeTLSFixture"
+          test ! -e "$resources/client.p12"
+          test ! -e "$resources/fixture.json"
           simulator=$(xcrun simctl create "Raiun ephemeral TLS $(basename "$scratch")" \
             "${DEVICE_TYPE:?Set the installed device type identifier}" \
             "${RUNTIME:?Set the installed runtime identifier}")
@@ -80,15 +80,17 @@ jobs:
           grep -qx 'fixture ready' "$scratch/server.log"
           xcrun simctl keychain "$simulator" add-root-cert "$scratch/keys/trusted.cer"
           test_status=0
-          xcodebuild test -scheme "${SCHEME:?Set the listed Swift package scheme}" \
-            -destination "platform=iOS Simulator,id=$simulator" \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-            -maximum-test-execution-time-allowance 120 \
-            -derivedDataPath "$scratch/build" \
-            -resultBundlePath "${EVIDENCE_DIR:?Set the evidence directory}/NativeTLS.xcresult" \
-            -only-testing:RaiunCoreTests/ClientCertificateProbeNativeTests \
-            2>&1 | tee "$EVIDENCE_DIR/xcodebuild.log" || test_status=$?
+          (
+            cd "$package" || exit
+            xcodebuild test -scheme RaiunCore \
+              -destination "platform=iOS Simulator,id=$simulator" \
+              -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+              -maximum-test-execution-time-allowance 120 \
+              -derivedDataPath "$scratch/build" \
+              -resultBundlePath "${EVIDENCE_DIR:?Set the evidence directory}/NativeTLS.xcresult" \
+              -only-testing:RaiunCoreTests/ClientCertificateProbeNativeTests
+          ) 2>&1 | tee "$EVIDENCE_DIR/xcodebuild.log" || test_status=$?
           if [[ -f "$scratch/keys/events.jsonl" ]]; then
             cp "$scratch/keys/events.jsonl" "$EVIDENCE_DIR/tls-events.jsonl"
           fi
