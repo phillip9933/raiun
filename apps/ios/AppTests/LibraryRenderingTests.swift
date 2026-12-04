@@ -7,7 +7,7 @@
   @testable import Raiun
 
   @MainActor
-  private final class LibraryRenderingHost: UIHostingController<AnyView> {
+  final class LibraryRenderingHost: UIHostingController<AnyView> {
     private let appeared: XCTestExpectation
     private var announced = false
     private var layout: XCTestExpectation?

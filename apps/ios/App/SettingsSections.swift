@@ -41,7 +41,8 @@ struct SettingsAccountsSection: View {
             Label("Account color", systemImage: "paintpalette")
           }
           .accessibilityLabel("Account color for \(account.displayName)")
-          .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
+          .accessibilityValue(
+            Text(LocalizedStringKey(accentOverrides[account.id]?.label ?? "Automatic")))
         }
       }
       Button(action: onAdd) {

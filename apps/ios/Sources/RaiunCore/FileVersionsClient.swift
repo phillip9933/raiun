@@ -5,6 +5,15 @@ public struct RemoteFileVersion: Sendable {
   public let id: String
   public let modifiedAt: Date?
   public let size: Int64?
+  /// Raw metadata only; content admission separately requires an exact strong tag.
+  public let etag: String?
+
+  init(id: String, modifiedAt: Date?, size: Int64?, etag: String? = nil) {
+    self.id = id
+    self.modifiedAt = modifiedAt
+    self.size = size
+    self.etag = etag
+  }
 }
 
 /// The file was freshly checked before listing; this is not an atomic ETag snapshot.
@@ -91,6 +100,6 @@ public struct FileVersionsClient: Sendable {
   }
 
   private static let properties = """
-    <?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>
+    <?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/><d:getcontentlength/><d:getetag/><d:resourcetype/></d:prop></d:propfind>
     """
 }

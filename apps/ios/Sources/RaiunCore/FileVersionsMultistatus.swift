@@ -49,10 +49,14 @@ enum FileVersionsMultistatus {
       do { try FileVersionsEndpoint.component(id) } catch { throw CloudError.invalidResponse }
       let date = try text(properties["DAV:|getlastmodified"])
       let size = try text(properties["DAV:|getcontentlength"]).flatMap { Int64($0) }
+      let tag = properties["DAV:|getetag"]
+      if let tag {
+        guard tag.children.isEmpty else { throw CloudError.invalidResponse }
+      }
       versions.append(
         RemoteFileVersion(
           id: id, modifiedAt: date.flatMap { dates.date(from: $0) },
-          size: size.flatMap { $0 >= 0 ? $0 : nil }))
+          size: size.flatMap { $0 >= 0 ? $0 : nil }, etag: tag?.text))
     }
     try Task.checkCancellation()
     let sorted = versions.sorted { left, right in

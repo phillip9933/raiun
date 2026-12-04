@@ -106,8 +106,12 @@ cases comprise 16 deleted-file and 16 version-history tests; the hosted cases
 comprise 15 deleted-file and 16 version-history admission/controller tests.
 Earlier isolated checks remain historical results for their exact sources.
 The current source adds the Version history sheet to item actions and Deleted
-files to the selected Space's View and history menu. Restore, permanent deletion,
-historical-content retrieval and live or physical acceptance remain pending.
+files to the selected Space's View and history menu. The historical content
+client can prepare a conditional read for a selected revision. It requires a
+fresh matching record and a HEAD response with the exact version and length.
+Opening or restoring historical bytes still needs a native flow and validated
+content retrieval. Deleted-file restoration, permanent deletion, and live or
+physical acceptance remain pending.
 
 Item Activity uses the captured browser target to check account and item
 admission. It refreshes the ordinary Space, ancestor and item identity before
@@ -120,6 +124,23 @@ display. It masks the public-link token variable supplied by
 The view holds events in memory until refresh, dismissal or context loss.
 Current-source native and live checks are pending.
 
+### Server notifications
+
+View and history opens an account-scoped Notifications inbox. It uses the OCS
+notifications collection and checks the selected account and presentation
+lifetime before and after authorization and retrieval. Bounded server messages
+render as plain text. Closing, scene inactivity or changing accounts discards
+the result. Dismissal on the server, push notifications and scheduled polling
+remain pending. The core parser and hosted controller cases await native execution.
+
+### Ordinary media thumbnails
+
+The preview client uses the same DAV preview query as Android and limits the
+response to 2 MiB. It accepts supported single-frame image formats up to
+512 pixels in either dimension. The request stays within the admitted ordinary
+Space and uses a no-redirect, ephemeral transport. Files list and grid wiring,
+local-copy thumbnails, native tests and live server verification remain pending.
+
 ### Guest invitation inventory
 
 Sharing offers a separate Guest invitations inventory when the server reports
@@ -127,10 +148,19 @@ the explicit capability. View invitations and Refresh acquire credentials and
 check the captured account, Space, folder and item. The core refreshes the
 ordinary item before reading the bounded Graph permissions collection. It
 validates allowed roles before interpreting an omitted collection as empty.
-The parser currently refuses an inventory that includes an assigned role
-outside the server's caller-filtered allowed roles. Guest rows stay in memory
-and clear on context change, cancellation or scene inactivity. Create,
-role/expiry changes and revocation remain pending.
+Existing grants may carry a valid role outside the caller's assignable roles.
+The list shows these records with the label Role name unavailable. Guest rows stay
+in memory and clear on context change, cancellation or scene inactivity.
+
+The sender form opens after a fresh inventory and asks the user to review
+one recipient, role and optional expiry. After explicit Send, the core checks
+the current resource again and requires both the server's current create
+action and a matching assignable role. It sends one invitation request.
+Failures after dispatch leave the outcome uncertain and require a fresh
+inventory before the form reopens for that item. An acknowledgment is
+reconciled against the exact returned permission record. Email delivery still requires live verification. Role/expiry changes and revocation
+remain pending. Source, native testing and live server acceptance are tracked
+separately.
 
 ### Ordinary document scans
 
@@ -154,19 +184,39 @@ shape provides no authentication or file access. The
 [vault bridge](../VaultBridge/README.md) reuses the existing Desktop Rust codec
 for password verification, verified session ownership and filename decoding.
 Seven offline Linux tests, strict Clippy and a linked C smoke test passed.
-The Apple static library, Swift lifetime owner, content decoding, browsing and
-vault mutations remain pending.
+The isolated Apple check linked Swift against the codec for arm64 iPhone and
+both Simulator architectures and ran a synthetic verified-session ownership
+test on macOS. The ordinary browser still excludes encrypted locations.
+Separate encrypted discovery uses an explicit Graph content type. A root
+proof reader refreshes current account, Space and root identity before one
+Depth 0 DAV request returns opaque proof bytes. The bridge must still verify
+those bytes before providing any app session. App integration, content
+decoding, encrypted browsing and vault mutations remain pending.
+
+### Space membership
+
+The read-only core refreshes Graph drive selection and verifies an explicit
+project type and the captured root before requesting its permissions.
+Only ordinary internal user and group grants enter the member list. Existing
+roles and currently assignable roles/actions are separate values. Native
+presentation, membership changes and current-source tests remain pending.
 
 ### Ordinary text documents
 
-The document codec accepts version-checked ordinary UTF-8 bytes up to 256 KiB.
-It preserves the leading UTF-8 BOM and existing newlines. Its byte comparison
-detects edits even when Unicode strings compare equal. Read admission, an
-editor screen, durable drafts and conditional save remain separate work.
+Files opens an editor for supported ordinary UTF-8 documents up to 256 KiB.
+A conditional current-file read validates the ETag and byte count. The codec
+preserves the leading UTF-8 BOM and existing newlines and compares the encoded
+bytes to detect changes. Local drafts are protected, scoped to the exact
+account/item identity and updated atomically. The editor asks before using a
+draft whose original revision differs from the current server revision.
+Saving prepares an account-owned upload with the original or explicitly
+adopted ETag as the replacement condition. Only the acknowledged transfer
+can remove the exact submitted draft revision. Native and live acceptance
+remain pending.
 
 ## Removal and recovery
 
-Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.
+Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, text-draft, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.
 
 ## Acceptance stages
 

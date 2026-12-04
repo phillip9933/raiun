@@ -31,11 +31,41 @@ public struct OpenCloudClient: Sendable {
   }
 
   public func listSpaces(credential: AccessCredential) async throws -> [CloudSpace] {
+    try await listGraphSpaces(credential: credential) { drive, policy in
+      guard !drive.isVault else { return nil }
+      guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
+        throw CloudError.invalidResponse
+      }
+      if root.deleted?.state == "trashed" { return nil }
+      try policy.davRoot(root.webDavUrl)
+      return CloudSpace(id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id)
+    }
+  }
+
+  public func listEncryptedSpaces(credential: AccessCredential) async throws -> [EncryptedSpaceLocator] {
+    try await listGraphSpaces(credential: credential, requireCompleteResponse: true) { drive, policy in
+      guard drive.isVault else { return nil }
+      guard let root = drive.root, [account.id, drive.id, drive.name, root.id].allSatisfy({
+        !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 4_096
+          && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+      }), root.webDavUrl.absoluteString.utf8.count <= 16_384 else { throw CloudError.invalidResponse }
+      if root.deleted?.state == "trashed" { return nil }
+      try policy.davRoot(root.webDavUrl)
+      return EncryptedSpaceLocator(
+        accountID: account.id, server: account.server, id: drive.id, name: drive.name,
+        rootItemID: root.id, advertisedRoot: root.webDavUrl)
+    }
+  }
+
+  private func listGraphSpaces<Space>(
+    credential: AccessCredential, requireCompleteResponse: Bool = false,
+    project: (Drive, EndpointPolicy) throws -> Space?
+  ) async throws -> [Space] {
     let policy = try EndpointPolicy(server: account.server)
     var next: URL? = policy.graphEndpoint()
     var visited = Set<URL>()
     var ids = Set<String>()
-    var spaces: [CloudSpace] = []
+    var spaces: [Space] = []
     while let url = next {
       try Task.checkCancellation()
       try policy.graphPage(url)
@@ -44,22 +74,17 @@ public struct OpenCloudClient: Sendable {
       }
       let response = try await execute(
         request(url, method: "GET", credential: credential), expected: [200])
+      if requireCompleteResponse, response.contentRange != nil { throw CloudError.invalidResponse }
       let page: DrivePage
       do { page = try JSONDecoder().decode(DrivePage.self, from: response.body) } catch {
         throw CloudError.invalidResponse
       }
       for drive in page.value {
+        try Task.checkCancellation()
         guard !drive.id.isEmpty, ids.insert(drive.id).inserted, ids.count <= 100_000 else {
           throw CloudError.invalidResponse
         }
-        if drive.contentType == "application/vnd.opencloud.vault" { continue }
-        guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
-          throw CloudError.invalidResponse
-        }
-        if root.deleted?.state == "trashed" { continue }
-        try policy.davRoot(root.webDavUrl)
-        spaces.append(
-          CloudSpace(id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id))
+        if let space = try project(drive, policy) { spaces.append(space) }
       }
       if let link = page.nextLink {
         guard !link.isEmpty, let resolved = URL(string: link, relativeTo: url)?.absoluteURL else {
@@ -71,6 +96,7 @@ public struct OpenCloudClient: Sendable {
         next = nil
       }
     }
+    try Task.checkCancellation()
     return spaces
   }
 
@@ -425,6 +451,7 @@ private struct Drive: Decodable {
   let name: String
   let contentType: String?
   let root: DriveRoot?
+  var isVault: Bool { contentType == "application/vnd.opencloud.vault" }
   enum CodingKeys: String, CodingKey {
     case id, name, root
     case contentType = "@libre.graph.contentType"

@@ -45,12 +45,30 @@ folder. Recent server events show plain text and local timestamps under the
 item, account and Space. Close remains visible. Refresh, Cancel check, access
 denied and a successful empty feed have separate states.
 
+### Server notifications
+
+View and history opens Notifications for the selected account. The native
+sheet shows its account and server, recent subjects and message text, plus
+Refresh, Cancel and a persistent Close button. The inbox clears when the
+view loses its active scene or account.
+
+### Ordinary text editing
+
+Edit text opens the selected document with its name and account visible.
+A protected local draft records in-progress edits. If the server file changed
+since the draft began, the editor shows the latest copy and asks the user
+whether to use the older draft. Save queues a version-checked replacement
+through Transfers.
+
 ### Guest invitations
 
 The supported Sharing sheet offers View invitations in a distinct section.
 Guest rows show the email, role and expiry reported by the server. Refresh
 checks again. Cancel clears the current inventory, and Close leaves Sharing.
-Invitation creation and management controls remain pending.
+After checking the inventory, the sender can enter one email address, role
+and optional expiry, review the details, and explicitly send. The UI reports
+an uncertain result separately from a confirmed inventory record. Editing or
+revoking existing invitations remains pending.
 
 ### Scan a document
 
@@ -128,6 +146,15 @@ iOS uses this palette and the same automatic account-ID mapping. In Settings,
 color preview. **Save** applies the selection and **Cancel** closes the picker.
 The mark appears in Settings and in the Files account header. Native picker
 and physical-device checks remain pending.
+
+### Language
+
+Settings opens Raiun's native iOS Settings page for the per-app language
+choice. The first string catalog covers 55 navigation, account, sign-in and
+file action labels in English, German, French, Spanish, European Portuguese
+and Japanese. It reuses matching Android translations and localizes the
+camera permission explanation. Screen descriptions, status and error
+messages, native layouts and device behavior need further coverage.
 
 Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/cloud-crest.svg) and [`design/raiun/wordmark.svg`](../../../design/raiun/wordmark.svg). Preserve their paths and colors; do not redraw, stretch, or recolor them. The crest uses `#A9B8E8`; the wordmark uses `#405080`.
 

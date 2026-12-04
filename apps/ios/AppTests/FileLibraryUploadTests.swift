@@ -175,6 +175,36 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
+  func testGeneratedReplacementOnlyAcknowledgesConfirmedPutIncludingEmptyText() async throws {
+    for accepted in [true, false] {
+      let root = try temporaryRoot()
+      let backend = LibraryUploadBackend(beforeAcknowledgement: {
+        if !accepted { throw CloudError.http(412) }
+      })
+      let library = makeLibrary(root, backend: backend)
+      library.admit(accountID)
+      var confirmed = 0
+      let destination = space().davRoot.appendingPathComponent("notes.txt")
+      let filter = try XCTUnwrap(
+        library.upload(
+          generated: Data(), maximumBytes: 262_144, contentType: "text/plain",
+          name: "notes.txt", destination: destination, space: space(), account: account(),
+          condition: .replace("\"base-version\""), credential: { .bearer("synthetic-token") },
+          acknowledged: { confirmed += 1 }))
+      try await waitUntil {
+        library.transfers.first(where: { $0.id == filter })?.status
+          == (accepted ? .completed : .failed)
+      }
+      let (requests, _, bytes) = await backend.snapshot()
+      XCTAssertEqual(requests.map(\.httpMethod), ["PUT"])
+      XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "If-Match"), "\"base-version\"")
+      XCTAssertNil(requests.first?.value(forHTTPHeaderField: "If-None-Match"))
+      XCTAssertEqual(bytes, Data())
+      XCTAssertEqual(confirmed, accepted ? 1 : 0)
+      XCTAssertTrue(try stagedNames(root).isEmpty)
+    }
+  }
+
   func testRemovalAwaitsBlockedCredentialEvenAfterHistoryReconciliationAndRefusesLateToken()
     async throws
   {

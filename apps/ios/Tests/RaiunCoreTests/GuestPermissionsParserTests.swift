@@ -137,18 +137,16 @@ final class GuestPermissionsParserTests: XCTestCase {
     XCTAssertThrowsError(try GuestPermissionsParser.parse(manyContainers))
   }
 
-  func testValidButUnadvertisedGuestRoleRefusesWholeInventoryRatherThanInventingAuthority() {
+  func testAssignedRoleOutsideCallerAssignableRolesRemainsVisibleWithoutNewAuthority() throws {
     let fixture = GuestPermissionsFixtures.self
-    // allowedValues is caller-filtered; this valid server state is intentionally unsupported.
+    // The caller-filtered roster describes assignable roles. Existing grants are independent.
     let existingRole = "fb6c3e19-e378-47e5-b277-9732f9de6e21"
-    XCTAssertThrowsError(
-      try GuestPermissionsParser.parse(
-        fixture.response(rows: [
-          fixture.guest(), fixture.guest(extra: ["id": "other-guest", "roles": [existingRole]]),
-        ]))
-    ) {
-      XCTAssertEqual($0 as? CloudError, .invalidResponse)
-    }
+    let result = try GuestPermissionsParser.parse(
+      fixture.response(rows: [
+        fixture.guest(), fixture.guest(extra: ["id": "other-guest", "roles": [existingRole]]),
+      ]))
+    XCTAssertEqual(result.roles.map(\.id), [fixture.viewer])
+    XCTAssertEqual(result.guests.map(\.roles), [[fixture.viewer], [existingRole]])
   }
 }
 

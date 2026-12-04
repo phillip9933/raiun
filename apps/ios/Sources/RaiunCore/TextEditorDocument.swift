@@ -23,16 +23,21 @@ public struct TextEditorDocument: Sendable {
   public var hasChanges: Bool { encodedBytes != originalBytes }
 
   public static func validateEligibility(for item: CloudItem, mimeType: String? = nil) throws {
+    _ = try validateSource(item)
     let extensions: Set<String> = [
       "txt", "md", "markdown", "json", "xml", "yaml", "yml", "csv", "log", "ini", "conf",
     ]
     let suffix = (item.name as NSString).pathExtension.lowercased()
-    guard !item.isFolder, !item.isEncryptedBoundary,
-      mimeType?.hasPrefix("text/") == true || extensions.contains(suffix)
+    guard mimeType?.hasPrefix("text/") == true || extensions.contains(suffix)
     else { throw TextEditorError.notEditable }
+  }
+
+  /// Response Content-Type can identify an extensionless text file after this preflight.
+  static func validateSource(_ item: CloudItem) throws -> String {
+    guard !item.isFolder, !item.isEncryptedBoundary else { throw TextEditorError.notEditable }
     guard let size = item.size, size >= 0 else { throw TextEditorError.invalidSize }
     guard size <= Int64(maximumBytes) else { throw TextEditorError.oversized }
-    _ = try checkedVersion(item.etag)
+    return try checkedVersion(item.etag)
   }
 
   public init(item: CloudItem, bytes: Data, verifiedETag: String, mimeType: String? = nil) throws {
@@ -88,7 +93,7 @@ public struct TextEditorDocument: Sendable {
     }
   }
 
-  private static func validateText(_ text: String) throws {
+  static func validateText(_ text: String) throws {
     // Unlike Android's decoder alone, refuse binary C0/DEL controls. Tab, LF and
     // CR remain valid; printable Unicode and its original scalar sequence remain intact.
     guard

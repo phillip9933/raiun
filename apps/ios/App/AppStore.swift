@@ -20,6 +20,7 @@ final class AppStore: ObservableObject {
   let library: FileLibrary
   let favorites = FavoritesModel()
   let recents = RecentsModel()
+  let guestInvitations = GuestInvitationCreateController()
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
