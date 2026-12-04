@@ -537,3 +537,17 @@ insets that kept captions clear of the compact native tab bar. Ordinary disabled
 mode uses the Actions sheet and keeps the long-press context menu. No font scaling,
 strict audit, action assertion or time allowance is changed. The focused source's
 five SE journeys passed; combined native layout/accessibility remains pending.
+
+## Encrypted Space unlock
+
+The password form starts with a scalable **Unlock [Space name]** heading
+above the native secure field. An empty password disables **Unlock**.
+**Back to Spaces** returns to the available encrypted Spaces. The form
+shows rejected password or proof feedback above **Unlock**.
+
+The Android 1.7.0 Vault unlock snapshot is the hierarchy reference. The
+iOS form uses the native grouped layout and sheet controls. Hosted Simulator
+checks prepare light, dark and maximum Dynamic Type views of the actual form
+with an empty password and synthetic Space names. Native capture and visual
+review are pending. Keyboard, VoiceOver, sheet lifecycle and live unlock
+acceptance require separate checks.

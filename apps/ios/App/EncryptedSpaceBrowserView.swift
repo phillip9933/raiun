@@ -60,23 +60,14 @@
           }
         }
       case .password(let space, let rejected):
-        Form {
-          Section {
-            Text(verbatim: space)
-            SecureField(
-              "Vault password",
-              text: Binding(
-                get: { model.enteredPassword(for: presentation.id, in: store) },
-                set: { model.editPassword($0, presentation: presentation.id, in: store) }))
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .privacySensitive()
-            if rejected { Text("The password or vault proof could not be verified.") }
-            Button("Unlock") { model.unlock(presentation.id, in: store) }
-              .disabled(model.enteredPassword(for: presentation.id, in: store).isEmpty)
-          }
-          Button("Back to Spaces") { model.loadInventory(presentation.id, in: store) }
-        }
+        VaultUnlockForm(
+          space: space, rejected: rejected,
+          password: Binding(
+            get: { model.enteredPassword(for: presentation.id, in: store) },
+            set: { model.editPassword($0, presentation: presentation.id, in: store) }),
+          onUnlock: { model.unlock(presentation.id, in: store) },
+          onBack: { model.loadInventory(presentation.id, in: store) }
+        )
       case .directory(let rows, let nested):
         List {
           if nested {
@@ -122,6 +113,32 @@
             .frame(maxWidth: .infinity)
             .background(.bar)
         }
+      }
+    }
+  }
+
+  struct VaultUnlockForm: View {
+    let space: String
+    let rejected: Bool
+    @Binding var password: String
+    let onUnlock: () -> Void
+    let onBack: () -> Void
+
+    var body: some View {
+      Form {
+        Section {
+          Text("Unlock \(space)")
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+          SecureField("Vault password", text: $password)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .privacySensitive()
+          if rejected { Text("The password or vault proof could not be verified.") }
+          Button("Unlock", action: onUnlock).disabled(password.isEmpty)
+        }
+        Button("Back to Spaces", action: onBack)
       }
     }
   }

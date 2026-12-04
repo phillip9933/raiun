@@ -1,4 +1,6 @@
 #include "Base.xcconfig"
+// Match the app target for hosted tests of the linked Vault views and controller.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RAIUN_VAULT_LINKED
 PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios.apptests
 PRODUCT_NAME = RaiunAppTests
 TEST_HOST = $(BUILT_PRODUCTS_DIR)/Raiun.app/Raiun

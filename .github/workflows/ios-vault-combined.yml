@@ -73,6 +73,8 @@ jobs:
             --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
       - name: Run vault and transfer tests in Simulator
         run: |
+          result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
+          test_status=0
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
@@ -81,12 +83,21 @@ jobs:
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
+            -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
-            test-without-building 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log"
+            -resultBundlePath "$result" test-without-building \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool get test-results tests --path "$result" \
+              > "$RAIUN_VAULT_EVIDENCE/simulator-tests.json"
+            xcrun xcresulttool export attachments --path "$result" \
+              --output-path "$RAIUN_VAULT_EVIDENCE/vault-unlock-attachments"
+          fi
+          exit "$test_status"
       - name: Build and inspect an unsigned Vault-linked iPhone Release
         if: '!cancelled() && steps.resolve.outcome == ''success'''
         run: |
