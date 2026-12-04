@@ -156,7 +156,8 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertEqual(library.transfers.first?.id, id)
     XCTAssertEqual(try readHistory(root).first?.uploadFailure, .occupiedDestination)
     XCTAssertEqual(
-      library.message, String(localized: "A file with this name already exists in the destination."))
+      library.message, String(localized: "A file with this name already exists in the destination.")
+    )
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 

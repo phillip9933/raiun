@@ -55,7 +55,8 @@ extension AppStore {
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
 
-  func backupConfirmationDestination(for profile: FolderBackupProfile) -> OrdinaryFolderDestination? {
+  func backupConfirmationDestination(for profile: FolderBackupProfile) -> OrdinaryFolderDestination?
+  {
     guard let destination = folderDestination(), folderDestinationIsCurrent(destination),
       FileVersionsContext.sameSpace(destination.space, profile.space),
       FileVersionsContext.sameURL(destination.folder, profile.destination),

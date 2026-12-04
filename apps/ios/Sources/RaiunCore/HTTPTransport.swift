@@ -92,7 +92,8 @@ public struct URLSessionTransport: HTTPTransport {
         body.append(byte)
       }
       try Task.checkCancellation()
-      return HTTPResponse(status: http.statusCode, body: body, contentRange: contentRange, url: http.url)
+      return HTTPResponse(
+        status: http.statusCode, body: body, contentRange: contentRange, url: http.url)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as CloudError {

@@ -596,7 +596,8 @@ final class FileLibrary: ObservableObject {
           message = String(localized: "A file with this name already exists in the destination.")
         }
       } else if status != .completed {
-        let cancelled = Task.isCancelled || error is CancellationError
+        let cancelled =
+          Task.isCancelled || error is CancellationError
           || interrupted?.wasCancelled == true
         status = cancelled ? .cancelled : .failed
         if mayHaveSubmitted {

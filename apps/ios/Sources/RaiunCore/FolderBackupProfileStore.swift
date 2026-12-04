@@ -49,7 +49,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public func withPaused(_ value: Bool) -> Self {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
-      destinationItemID: destinationItemID, exclusions: exclusions, dateOrganization: dateOrganization,
+      destinationItemID: destinationItemID, exclusions: exclusions,
+      dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, paused: value)
   }
 
