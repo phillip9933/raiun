@@ -289,9 +289,9 @@ both Simulator architectures and ran a synthetic verified-session ownership
 test on macOS. The ordinary browser still excludes encrypted locations.
 Separate encrypted discovery uses an explicit Graph content type. A root
 proof reader refreshes current account, Space and root identity before one
-Depth 0 DAV request returns opaque proof bytes. The bridge must still verify
-those bytes before providing any app session. App integration, content
-decoding, encrypted browsing and vault mutations remain pending.
+Depth 0 DAV request returns opaque proof bytes. The linked build verifies
+the proof before it opens an encrypted Space session. The encrypted Space
+browser offers read-only navigation and bounded text preview.
 
 ### Space membership
 
@@ -407,3 +407,43 @@ folder's own identifier in the same response as its children. The app installs
 the verified folder and selects Files only after these checks succeed.
 
 See [shortcut limits](dev-limits.md#dev-limitios-019-saved-folder-shortcut-requires-an-admitted-scene).
+
+### Read-only encrypted Space browser
+
+The separately linked browser discovers encrypted Spaces for the selected
+account. It checks the exact Space root again before it asks for a vault
+password. The app passes the password to the local codec actor. The server
+receives only the account credential and requests for opaque DAV locations.
+The app uses validated directory handles for navigation and keeps decoded
+labels in the current presentation. It creates no plaintext cache or file.
+
+App Lock and the current account generation gate all work. Scene or account
+loss clears the presentation before request cancellation and actor disposal.
+The same rule applies when the user closes the sheet. A replacement
+presentation waits for the previous request and actor to retire. The secure
+field is cleared on submit or revocation. The mutable password copy is wiped
+if it has not reached the codec. SwiftUI text storage and retained rendering
+buffers do not have a guaranteed erasure contract.
+
+The browser reads names and kinds. The codec bridge can decode a complete
+nonempty ciphertext object up to 128 KiB of plaintext. It needs the expected
+length from admitted object metadata and verifies each rclone block before
+supplying a temporary byte view through the actor. The bridge clears its
+plaintext buffers after use. Tapping an eligible `.txt` file decodes UTF-8
+into a literal on-screen preview after a fresh admission check. The view
+holds the decoded string for its presentation lifetime. The browser
+uses no file-write, export, Offline, biometric or clipboard route. The root
+proof verifies the codec key for the observed vault token. Individual EME
+names and the observed server snapshot have no separate authenticity proof.
+See [`DEV-LIMIT(IOS-020)`](dev-limits.md#dev-limitios-020-read-only-encrypted-space-browser).
+
+#### Bounded ciphertext transport
+
+RaiunCore can keep a direct child's opaque file ID, path, strong ETag and
+expected length in a handle for one vault epoch. The content client uses an
+in-memory conditional GET for this path. It limits the object to 131,136
+ciphertext bytes and checks the exact response URL, ETag and length before it
+returns the bytes. It checks caller admission before the GET, while reading
+and before it returns. The ETag identifies the version at the requested path
+under the server's HTTP contract. The codec must authenticate the content
+before the app uses it.

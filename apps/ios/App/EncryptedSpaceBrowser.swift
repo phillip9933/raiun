@@ -1,0 +1,315 @@
+#if RAIUN_VAULT_LINKED
+  import Combine
+  import Foundation
+  import RaiunCore
+
+  // DEV-LIMIT(IOS-020): Native browsing requires an explicitly linked VaultBridge.
+  @MainActor
+  final class EncryptedSpaceBrowser: ObservableObject {
+    struct Presentation: Identifiable, Sendable {
+      let id: UUID
+    }
+
+    struct Row: Identifiable {
+      // Local presentation identity. It exposes neither a DAV URL nor an encoded name.
+      let id: UUID
+      let name: String
+      let isFolder: Bool
+      var canPreview = false
+    }
+
+    enum Phase {
+      case closed, loading, inventory([Row]), password(space: String, rejected: Bool)
+      case directory([Row], nested: Bool)
+      case preview(name: String, text: String?)
+      case unavailable
+    }
+
+    private struct Admission: Sendable {
+      let id: UUID
+      let context: AccountSearchContext
+      let lock: AppLockController.Admission
+    }
+
+    private struct FolderRow {
+      let row: Row
+      let directory: EncryptedDirectory?
+      let file: EncryptedFile?
+    }
+
+    private struct Session {
+      let owner: VaultCodecOwner
+      let scope: VaultCodecScope
+      let locator: EncryptedSpaceLocator
+    }
+
+    @Published private var phase: Phase = .closed
+    @Published private var password = ""
+    private var admission: Admission?
+    private var locatorRows: [UUID: EncryptedSpaceLocator] = [:]
+    private var pendingPassword: VaultPasswordBuffer?
+    private var passwordProof: EncryptedSpaceRootProof?
+    private var session: Session?
+    private var directories: [EncryptedDirectory] = []
+    private var folderRows: [FolderRow] = []
+    private var operation: Task<Void, Never>?
+    private var retirement: Task<Void, Never>?
+
+    func state(for id: UUID, in store: AppStore) -> Phase {
+      admitted(id, in: store) == nil ? .closed : phase
+    }
+
+    func enteredPassword(for id: UUID, in store: AppStore) -> String {
+      admitted(id, in: store) == nil ? "" : password
+    }
+
+    func start(in store: AppStore) -> Presentation? {
+      guard admission == nil, retirement == nil, !store.isUITest,
+        let lock = try? store.appLock.captureAdmission(), let context = store.searchContext()
+      else { return nil }
+      let permit = Admission(id: UUID(), context: context, lock: lock)
+      admission = permit
+      loadInventory(permit.id, in: store)
+      return Presentation(id: permit.id)
+    }
+
+    func loadInventory(_ id: UUID, in store: AppStore) {
+      guard let permit = admitted(id, in: store), session == nil, operation == nil else { return }
+      clearPassword()
+      passwordProof = nil
+      locatorRows.removeAll()
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let locators = try await store.encryptedSpaces(context: permit.context) {
+            try require(permit, in: store)
+          }
+          try require(permit, in: store)
+          let rows = locators.map { locator in
+            let row = Row(id: UUID(), name: locator.name, isFolder: true)
+            locatorRows[row.id] = locator
+            return row
+          }
+          phase = .inventory(rows)
+        } catch {
+          if canUse(permit, in: store) { phase = .unavailable }
+        }
+      }
+    }
+
+    func prepare(_ row: UUID, presentation: UUID, in store: AppStore) {
+      guard let permit = admitted(presentation, in: store), session == nil, operation == nil,
+        case .inventory = phase, let locator = locatorRows[row]
+      else { return }
+      locatorRows.removeAll()
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let proof = try await store.encryptedSpaceProof(locator, context: permit.context) {
+            try require(permit, in: store)
+          }
+          try require(permit, in: store)
+          passwordProof = proof
+          phase = .password(space: proof.locator.name, rejected: false)
+        } catch {
+          if canUse(permit, in: store) { phase = .unavailable }
+        }
+      }
+    }
+
+    func editPassword(_ input: String, presentation: UUID, in store: AppStore) {
+      guard admitted(presentation, in: store) != nil, case .password = phase,
+        input.utf8.prefix(4_097).count <= 4_096
+      else { return }
+      password = input
+    }
+
+    func unlock(_ id: UUID, in store: AppStore) {
+      guard let permit = admitted(id, in: store), case .password = phase, operation == nil,
+        let proof = passwordProof, !password.isEmpty
+      else { return }
+      // Take the SwiftUI text before any suspension. This transient buffer has
+      // no path to an account credential, network client, or persistent store.
+      let input = VaultPasswordBuffer(password)
+      pendingPassword = input
+      clearPassword()
+      passwordProof = nil
+      let locator = proof.locator
+      let scope = VaultCodecScope(
+        accountID: locator.accountID, server: locator.server, spaceID: locator.id,
+        rootID: locator.rootItemID, epoch: permit.id)
+      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope, locator: locator)
+      session = active
+      phase = .loading
+      operation = Task { @MainActor in
+        defer {
+          input.wipe()
+          finish(permit)
+        }
+        do {
+          try require(permit, in: store)
+          let bytes = input.take()
+          pendingPassword = nil
+          try await active.owner.unlock(
+            password: bytes, proof: proof.opaqueProof, scope: active.scope)
+          try require(permit, in: store)
+          try await browse([EncryptedDirectory(root: proof)], permit: permit, in: store)
+        } catch VaultCodecError.wrongPasswordOrProof {
+          await active.owner.seal()
+          if canUse(permit, in: store) {
+            session = nil
+            passwordProof = proof
+            phase = .password(space: locator.name, rejected: true)
+          }
+        } catch {
+          await failBrowse(permit, in: store)
+        }
+      }
+    }
+
+    func enter(_ row: UUID, presentation: UUID, in store: AppStore) {
+      guard let permit = admitted(presentation, in: store), case .directory = phase,
+        let folder = folderRows.first(where: { $0.row.id == row })?.directory
+      else { return }
+      move(to: directories + [folder], permit: permit, in: store)
+    }
+
+    func up(_ id: UUID, in store: AppStore) {
+      guard let permit = admitted(id, in: store), case .directory = phase, directories.count > 1
+      else { return }
+      move(to: Array(directories.dropLast()), permit: permit, in: store)
+    }
+
+    func preview(_ row: UUID, presentation: UUID, in store: AppStore) {
+      guard let permit = admitted(presentation, in: store), operation == nil,
+        case .directory = phase, let active = session,
+        let entry = folderRows.first(where: { $0.row.id == row }), entry.row.canPreview,
+        let file = entry.file
+      else { return }
+      let name = entry.row.name
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let ciphertext = try await store.encryptedFileCiphertext(
+            file, in: active.locator, context: permit.context, sessionEpoch: permit.id
+          ) { try self.require(permit, in: store) }
+          try require(permit, in: store)
+          let text = try await active.owner.withDecodedContent(
+            ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
+            scope: active.scope
+          ) { (content: borrowing VaultContentBytes) in
+            try content.plainText()
+          }
+          try require(permit, in: store)
+          phase = .preview(name: name, text: text)
+        } catch {
+          if canUse(permit, in: store) { phase = .preview(name: name, text: nil) }
+        }
+      }
+    }
+
+    func closePreview(_ id: UUID, in store: AppStore) {
+      guard admitted(id, in: store) != nil, case .preview = phase else { return }
+      phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
+    }
+
+    func revoke(_ id: UUID? = nil) {
+      guard let active = admission, id == nil || id == active.id else { return }
+      // Revoke before cancellation, actor hops, or any asynchronous draining.
+      admission = nil
+      pendingPassword?.wipe()
+      pendingPassword = nil
+      clearPassword()
+      locatorRows.removeAll()
+      passwordProof = nil
+      directories.removeAll()
+      folderRows.removeAll()
+      phase = .closed
+      let pending = operation
+      let owner = session?.owner
+      operation = nil
+      session = nil
+      pending?.cancel()
+      retirement = Task { @MainActor in
+        await pending?.value
+        await owner?.seal()
+        retirement = nil
+      }
+    }
+
+    func drain() async { await retirement?.value }
+
+    private func move(to route: [EncryptedDirectory], permit: Admission, in store: AppStore) {
+      guard operation == nil else { return }
+      folderRows.removeAll()
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          try await browse(route, permit: permit, in: store)
+        } catch {
+          await failBrowse(permit, in: store)
+        }
+      }
+    }
+
+    private func browse(
+      _ route: [EncryptedDirectory], permit: Admission, in store: AppStore
+    ) async throws {
+      try require(permit, in: store)
+      guard let directory = route.last, let active = session else { throw CancellationError() }
+      let entries = try await store.encryptedSpaceChildren(
+        directory, context: permit.context, sessionEpoch: permit.id
+      ) {
+        try self.require(permit, in: store)
+      }
+      var rows: [FolderRow] = []
+      for entry in entries {
+        try require(permit, in: store)
+        let name = try await active.owner.decodeName(entry.encodedName, scope: active.scope)
+        try require(permit, in: store)
+        let canPreview = entry.file != nil && name.lowercased().hasSuffix(".txt")
+        let row = Row(
+          id: UUID(), name: name, isFolder: entry.folder != nil, canPreview: canPreview)
+        rows.append(FolderRow(row: row, directory: entry.folder, file: entry.file))
+      }
+      try require(permit, in: store)
+      directories = route
+      folderRows = rows
+      phase = .directory(rows.map(\.row), nested: route.count > 1)
+    }
+
+    private func failBrowse(_ permit: Admission, in store: AppStore) async {
+      guard canUse(permit, in: store) else { return }
+      await session?.owner.seal()
+      guard canUse(permit, in: store) else { return }
+      session = nil
+      directories.removeAll()
+      folderRows.removeAll()
+      phase = .unavailable
+    }
+
+    private func admitted(_ id: UUID, in store: AppStore) -> Admission? {
+      guard let permit = admission, permit.id == id, canUse(permit, in: store) else { return nil }
+      return permit
+    }
+
+    private func canUse(_ permit: Admission, in store: AppStore) -> Bool {
+      !Task.isCancelled && admission?.id == permit.id && store.appLock.accepts(permit.lock)
+        && store.searchContextIsCurrent(permit.context)
+    }
+
+    private func require(_ permit: Admission, in store: AppStore) throws {
+      guard canUse(permit, in: store) else { throw CancellationError() }
+    }
+
+    private func finish(_ permit: Admission) {
+      if admission?.id == permit.id { operation = nil }
+    }
+
+    private func clearPassword() { password.removeAll(keepingCapacity: false) }
+  }
+#endif

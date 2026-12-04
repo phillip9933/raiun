@@ -17,6 +17,9 @@ struct BrowserView: View {
   @State private var photoBackupDestination: OrdinaryFolderDestination?
   @State private var incomingShareDestination: OrdinaryFolderDestination?
   @State private var relocation: RelocationTarget?
+  #if RAIUN_VAULT_LINKED
+    @State private var vaultBrowser: EncryptedSpaceBrowser.Presentation?
+  #endif
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
@@ -103,6 +106,15 @@ struct BrowserView: View {
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
         Menu("View and history", systemImage: "ellipsis.circle") {
+          #if RAIUN_VAULT_LINKED
+            if !store.isUITest {
+              Button("Encrypted Spaces", systemImage: "lock") {
+                guard scenePhase == .active else { return }
+                vaultBrowser = store.encryptedSpaceBrowser.start(in: store)
+              }
+              .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+            }
+          #endif
           Button("Recents", systemImage: "clock") {
             accountRecents = store.recentContext()
           }
@@ -211,6 +223,11 @@ struct BrowserView: View {
     }
     .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
+    #if RAIUN_VAULT_LINKED
+      .sheet(item: $vaultBrowser) { presentation in
+        EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
+      }
+    #endif
     .sheet(item: $accountSearch) { context in
       SearchView(context: context) { search = "" }
     }

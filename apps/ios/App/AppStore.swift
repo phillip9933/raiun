@@ -70,6 +70,9 @@ final class AppStore: ObservableObject {
   @Published private(set) var recoveryInProgress = false
   let appLock: AppLockController
   let library: FileLibrary
+  #if RAIUN_VAULT_LINKED
+    let encryptedSpaceBrowser = EncryptedSpaceBrowser()
+  #endif
   let favorites = FavoritesModel()
   let recents = RecentsModel()
   let guestInvitations = GuestInvitationCreateController()
@@ -82,6 +85,9 @@ final class AppStore: ObservableObject {
   private let storage = AccountStorage()
   private var generation = UUID() {
     didSet {
+      #if RAIUN_VAULT_LINKED
+        encryptedSpaceBrowser.revoke()
+      #endif
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
       activeScanBatch?.stop()
@@ -961,6 +967,9 @@ final class AppStore: ObservableObject {
   }
 
   private func drainScopedFeatureWork() async {
+    #if RAIUN_VAULT_LINKED
+      await encryptedSpaceBrowser.drain()
+    #endif
     await guestInvitations.drain()
     await notificationDismissals.drain()
     await trashPurges.drain()
