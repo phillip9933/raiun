@@ -20,7 +20,7 @@ public enum OrdinaryPlacementError: Error, Equatable, Sendable, LocalizedError {
   }
 }
 
-/// Ordinary files only. Vault operations use a separate authenticated encryption boundary.
+/// Ordinary file operations and vault discovery. Decryption uses a separate authenticated boundary.
 public struct OpenCloudClient: Sendable {
   public let account: CloudAccount
   private let transport: any HTTPTransport
@@ -42,6 +42,31 @@ public struct OpenCloudClient: Sendable {
         id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
         isProject: drive.driveType?.isProject)
     }
+  }
+
+  func confirmOrdinaryVaultSpace(
+    _ captured: CloudSpace, credential: AccessCredential
+  ) async throws -> CloudSpace {
+    // Include encrypted and trashed entries in the uniqueness check. A second
+    // drive must not be able to advertise the same physical DAV root.
+    let matches: [(id: String, root: DriveRoot, ordinary: Bool)] = try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: true
+    ) { drive, policy in
+      guard let root = drive.root else { return nil }
+      let rootParts = root.webDavUrl.cloudPathSegments
+      let capturedParts = captured.davRoot.cloudPathSegments
+      guard rootParts.count == capturedParts.count,
+        zip(rootParts, capturedParts).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) })
+      else { return nil }
+      try policy.davRoot(root.webDavUrl)
+      return (drive.id, root, !drive.isVault && !drive.name.isEmpty && root.deleted?.state != "trashed")
+    }
+    guard matches.count == 1, let current = matches.first, current.ordinary,
+      current.id.utf8.elementsEqual(captured.id.utf8),
+      current.root.id.utf8.elementsEqual(captured.rootItemID.utf8),
+      EncryptedRootMetadata.sameCollection(current.root.webDavUrl, captured.davRoot)
+    else { throw EncryptedSpaceProofError.staleLocator }
+    return captured
   }
 
   public func listEncryptedSpaces(credential: AccessCredential) async throws
@@ -116,6 +141,24 @@ public struct OpenCloudClient: Sendable {
       url, space: space, children: true,
       expectedID: url.cloudPathSegments == space.davRoot.cloudPathSegments ? space.rootItemID : nil,
       credential: credential)
+  }
+
+  /// Discover folder vaults separately from ordinary Files and write destinations.
+  public func encryptedFolders(
+    at parent: URL, parentID: String, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> [EncryptedFolderLocator] {
+    let current = try await confirmOrdinaryVaultSpace(space, credential: credential)
+    try await checkVaultParent(parent, expectedID: parentID, in: current, credential: credential)
+    let items = try await listing(
+      parent, space: current, children: true, expectedID: parentID, credential: credential,
+      requireOrdinaryMetadata: true, requireExactSelf: true, encryptedFoldersOnly: true)
+    try Task.checkCancellation()
+    guard items.count <= 512 else { throw CloudError.responseTooLarge }
+    return items.map {
+      EncryptedFolderLocator(
+        accountID: account.id, server: account.server, space: current, parent: parent,
+        parentID: parentID, target: $0.url, targetID: $0.id)
+    }
   }
 
   /// Check the directory's own DAV identity in the same response as its children.
@@ -333,6 +376,33 @@ public struct OpenCloudClient: Sendable {
     }
   }
 
+  func checkVaultParent(
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
+  ) async throws {
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.resource(folder, in: space.davRoot)
+    let ancestors = folder.cloudPathSegments.dropFirst(space.davRoot.cloudPathSegments.count)
+    guard ancestors.count <= 32 else { throw CloudError.invalidEndpoint }
+    var path = [space.davRoot]
+    for segment in ancestors {
+      path.append(try childURL(name: segment, parent: path[path.count - 1], in: space))
+    }
+    guard EncryptedRootMetadata.sameCollection(path[path.count - 1], folder) else {
+      throw EncryptedSpaceProofError.staleLocator
+    }
+    for (index, url) in path.enumerated() {
+      let items = try await listing(
+        url, space: space, children: false, expectedID: index == 0 ? space.rootItemID : nil,
+        credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
+      // A root parent may be captured from Graph before DAV supplies its full ID.
+      // The listing already verified the exact root path and any repeated root ID.
+      let parentIsGraphRoot = index == 0 && expectedID.utf8.elementsEqual(space.rootItemID.utf8)
+      guard items.count == 1, let actual = items.first, actual.isFolder,
+        index != path.count - 1 || parentIsGraphRoot || actual.id.utf8.elementsEqual(expectedID.utf8)
+      else { throw CloudError.invalidResponse }
+    }
+  }
+
   /// Creates only missing ordinary descendants of a previously chosen backup folder.
   /// Each newly created folder must admit a fresh DAV read before use.
   public func prepareBackupUploadFolder(
@@ -448,7 +518,8 @@ public struct OpenCloudClient: Sendable {
 
   private func listing(
     _ url: URL, space: CloudSpace, children: Bool, expectedID: String?,
-    credential: AccessCredential, requireOrdinaryMetadata: Bool = false
+    credential: AccessCredential, requireOrdinaryMetadata: Bool = false,
+    requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(url, in: space.davRoot)
@@ -457,6 +528,9 @@ public struct OpenCloudClient: Sendable {
     propfind.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
     propfind.httpBody = Data(Self.properties.utf8)
     let response = try await execute(propfind, expected: [207])
+    if requireExactSelf {
+      guard response.contentRange == nil else { throw CloudError.invalidResponse }
+    }
     let graphRootID: String? = expectedID.flatMap { id in
       id.utf8.elementsEqual(space.rootItemID.utf8) && id.utf8.elementsEqual(space.id.utf8)
         ? id : nil
@@ -464,7 +538,8 @@ public struct OpenCloudClient: Sendable {
     return try DavMultistatus.parse(
       response.body, requested: url, root: space.davRoot, policy: policy,
       children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata,
-      graphRootID: graphRootID)
+      graphRootID: graphRootID, requireExactSelf: requireExactSelf,
+      encryptedFoldersOnly: encryptedFoldersOnly)
   }
 
   private func request(_ url: URL, method: String, credential: AccessCredential) throws

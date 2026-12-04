@@ -26,6 +26,11 @@ public struct InternalSharesClient: Sendable {
     } catch { return false }
   }
 
+  /// Eligibility for a requested create mask. The server still authorizes the grant.
+  public static func allowsCreatePermissions(_ permissions: Int, forFolder folder: Bool) -> Bool {
+    InternalSharePolicy.permissions(permissions, folder: folder)
+  }
+
   /// The caller supplies its currently selected search context, not a free-form
   /// recipient. Account/navigation/query generation admission remains its job.
   public func create(
@@ -35,7 +40,7 @@ public struct InternalSharesClient: Sendable {
     try Task.checkCancellation()
     try InternalSharePolicy.recipient(
       recipient, context: context, account: account, item: item, space: space)
-    guard InternalSharePolicy.permissions(permissions, folder: item.isFolder) else {
+    guard Self.allowsCreatePermissions(permissions, forFolder: item.isFolder) else {
       throw InternalShareError.invalidPermissions
     }
     let inspection = try await inspect(item, in: space, credential: credential)

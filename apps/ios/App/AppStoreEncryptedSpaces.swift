@@ -28,6 +28,33 @@
       }
     }
 
+    func encryptedFolders(
+      _ parent: EncryptedSpaceBrowser.FolderParent, context: AccountSearchContext,
+      require: @MainActor () throws -> Void
+    ) async throws -> [EncryptedFolderLocator] {
+      try require()
+      let access = try await credential(context.account)
+      try require()
+      let client = makeClient(context.account)
+      return try await checkedSearchResult(context: context) {
+        try await client.encryptedFolders(
+          at: parent.url, parentID: parent.id, in: parent.space, credential: access)
+      }
+    }
+
+    func encryptedFolderProof(
+      _ locator: EncryptedFolderLocator, context: AccountSearchContext,
+      require: @MainActor () throws -> Void
+    ) async throws -> EncryptedFolderRootProof {
+      try require()
+      let access = try await credential(context.account)
+      try require()
+      let client = EncryptedFolderRootProofClient(account: encryptedSpaceAccount(context))
+      return try await checkedSearchResult(context: context) {
+        try await client.fetch(for: locator, credential: access)
+      }
+    }
+
     func encryptedSpaceChildren(
       _ directory: EncryptedDirectory, context: AccountSearchContext, sessionEpoch: UUID,
       require: @escaping @MainActor @Sendable () throws -> Void
@@ -44,7 +71,7 @@
     }
 
     func encryptedFileCiphertext(
-      _ file: EncryptedFile, in vault: EncryptedSpaceLocator,
+      _ file: EncryptedFile, in vault: EncryptedDirectory,
       context: AccountSearchContext, sessionEpoch: UUID,
       require: @escaping @MainActor @Sendable () throws -> Void
     ) async throws -> EncryptedFileCiphertext {

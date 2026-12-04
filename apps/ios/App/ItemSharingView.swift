@@ -208,9 +208,9 @@ private struct ItemSharingContent: View {
       ) {
         InternalShareCreateView(
           context: context, controller: internalSharing, services: internalServices,
-          onCreate: {
+          onCreate: { permissions in
             creatingInternalShare = false
-            internalSharing.create(using: internalServices)
+            internalSharing.create(permissions: permissions, using: internalServices)
           }, onCancel: { creatingInternalShare = false })
       }
       .confirmationDialog(
@@ -297,9 +297,9 @@ private struct ItemSharingContent: View {
           && !guestCreate.busy && !guestManagement.busy
       },
       search: { try await store.searchShareRecipients(query: $0, context: context) },
-      create: { recipient, selectionContext in
+      create: { recipient, permissions, selectionContext in
         try await store.createInternalShare(
-          recipient, permissions: 1, recipientContext: selectionContext, context: context)
+          recipient, permissions: permissions, recipientContext: selectionContext, context: context)
       },
       revoke: { try await store.revokeInternalShare($0, context: context) },
       refresh: { await load() })

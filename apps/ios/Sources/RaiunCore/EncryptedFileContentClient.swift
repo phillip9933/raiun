@@ -23,8 +23,31 @@ public struct EncryptedFileContentClient: Sendable {
     _ file: EncryptedFile, in vault: EncryptedSpaceLocator, sessionEpoch: UUID,
     credential: AccessCredential, requireSession: @Sendable () async throws -> Void
   ) async throws -> EncryptedFileCiphertext {
+    try await read(
+      file, scope: .space(vault), sessionEpoch: sessionEpoch,
+      credential: credential, requireSession: requireSession)
+  }
+
+  public func read(
+    _ file: EncryptedFile, in directory: EncryptedDirectory, sessionEpoch: UUID,
+    credential: AccessCredential, requireSession: @Sendable () async throws -> Void
+  ) async throws -> EncryptedFileCiphertext {
+    try await read(
+      file, scope: directory.scope, sessionEpoch: sessionEpoch,
+      credential: credential, requireSession: requireSession)
+  }
+
+  private func read(
+    _ file: EncryptedFile, scope: EncryptedReadScope, sessionEpoch: UUID,
+    credential: AccessCredential, requireSession: @Sendable () async throws -> Void
+  ) async throws -> EncryptedFileCiphertext {
     try Task.checkCancellation()
-    try requireScope(file, vault: vault, sessionEpoch: sessionEpoch)
+    try file.scope.requireAccount(account)
+    guard file.sessionEpoch == sessionEpoch, file.scope.hasSameIdentity(as: scope) else {
+      throw EncryptedSpaceProofError.staleLocator
+    }
+    try scope.requireResource(
+      file.url, policy: EndpointPolicy(server: account.server), allowRoot: false)
     try await requireSession()
     try Task.checkCancellation()
     var request = URLRequest(url: file.url)
@@ -57,24 +80,6 @@ public struct EncryptedFileContentClient: Sendable {
     try await requireSession()
     try Task.checkCancellation()
     return ciphertext
-  }
-
-  private func requireScope(
-    _ file: EncryptedFile, vault: EncryptedSpaceLocator, sessionEpoch: UUID
-  ) throws {
-    let listed = file.locator
-    guard file.sessionEpoch == sessionEpoch,
-      listed.accountID.utf8.elementsEqual(account.id.utf8),
-      listed.accountID.utf8.elementsEqual(vault.accountID.utf8),
-      listed.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
-      listed.server.absoluteString.utf8.elementsEqual(vault.server.absoluteString.utf8),
-      listed.id.utf8.elementsEqual(vault.id.utf8),
-      listed.rootItemID.utf8.elementsEqual(vault.rootItemID.utf8),
-      listed.advertisedRoot.absoluteString.utf8.elementsEqual(
-        vault.advertisedRoot.absoluteString.utf8)
-    else { throw EncryptedSpaceProofError.staleLocator }
-    try EndpointPolicy(server: account.server).resource(
-      file.url, in: vault.advertisedRoot, allowRoot: false)
   }
 }
 

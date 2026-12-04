@@ -98,7 +98,8 @@ enum DavMultistatus {
   static func parse(
     _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
     children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false,
-    graphRootID: String? = nil
+    graphRootID: String? = nil, requireExactSelf: Bool = false,
+    encryptedFoldersOnly: Bool = false
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
@@ -131,7 +132,9 @@ enum DavMultistatus {
       try policy.sameOrigin(url)
       let requestedParts = requested.cloudPathSegments
       let parts = url.cloudPathSegments
-      let isSelf = parts == requestedParts
+      let isSelf =
+        requireExactSelf
+        ? EncryptedRootMetadata.sameCollection(url, requested) : parts == requestedParts
       guard
         isSelf
           || (children && parts.count == requestedParts.count + 1
@@ -167,6 +170,17 @@ enum DavMultistatus {
         }
         foundSelf = true
         guard !encrypted else { throw CloudError.vaultUnsupported }
+      } else if encryptedFoldersOnly {
+        guard encrypted, folder else { continue }
+        guard EncryptedRootMetadata.sameCollection(url.deletingLastPathComponent(), requested),
+          !url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw CloudError.invalidResponse }
+        try policy.vaultFolderResource(url, in: url, ordinarySpaceRoot: root)
+        result.append(
+          CloudItem(
+            id: id, name: url.lastPathComponent, url: url, isFolder: true, size: nil,
+            modifiedAt: nil, etag: nil, isEncryptedBoundary: true))
+        continue
       } else if encrypted {
         if requireOrdinaryMetadata { throw OrdinaryPlacementError.encryptedTree }
         continue

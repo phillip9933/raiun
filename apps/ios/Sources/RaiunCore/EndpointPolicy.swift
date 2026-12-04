@@ -76,6 +76,24 @@ struct EndpointPolicy: Sendable {
     try refuseVault(url)
   }
 
+  /// Nested vault reads admit only the exact proved boundary and its
+  /// descendants. Ordinary paths continue to use `resource`.
+  func vaultFolderResource(
+    _ url: URL, in vaultRoot: URL, ordinarySpaceRoot: URL, allowRoot: Bool = true
+  ) throws {
+    try sameOrigin(vaultRoot)
+    try resource(vaultRoot.deletingLastPathComponent(), in: ordinarySpaceRoot)
+    try sameOrigin(url)
+    let rootParts = vaultRoot.cloudPathSegments
+    let itemParts = url.cloudPathSegments
+    guard itemParts.count >= rootParts.count + (allowRoot ? 0 : 1),
+      Self.exactSegments(Array(itemParts.prefix(rootParts.count)), rootParts)
+    else { throw CloudError.invalidEndpoint }
+    guard !itemParts.dropFirst(rootParts.count).contains(where: Self.isVaultName) else {
+      throw CloudError.vaultUnsupported
+    }
+  }
+
   func child(name: String, parent: URL, root: URL) throws -> URL {
     try Self.validateName(name)
     try resource(parent, in: root)
@@ -94,9 +112,13 @@ struct EndpointPolicy: Sendable {
   }
 
   func refuseVault(_ url: URL) throws {
-    guard !url.cloudPathSegments.contains(where: { $0.lowercased().hasSuffix(".vault") }) else {
+    guard !url.cloudPathSegments.contains(where: Self.isVaultName) else {
       throw CloudError.vaultUnsupported
     }
+  }
+
+  private static func isVaultName(_ name: String) -> Bool {
+    name.lowercased().hasSuffix(".vault")
   }
 
   /// Server path components are opaque. Swift's linguistic equality must not

@@ -113,6 +113,16 @@ struct BrowserView: View {
                 vaultBrowser = store.encryptedSpaceBrowser.start(in: store)
               }
               .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+              if let space = store.selectedSpace, let parent = store.breadcrumbs.last {
+                Button("Encrypted Folders", systemImage: "lock") {
+                  guard scenePhase == .active else { return }
+                  let folder = EncryptedSpaceBrowser.FolderParent(
+                    space: space, url: parent.url, id: parent.itemID)
+                  vaultBrowser = store.encryptedSpaceBrowser.start(in: store, folderParent: folder)
+                }
+                .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+                .accessibilityIdentifier("files.encrypted-folders")
+              }
             }
           #endif
           Button("Recents", systemImage: "clock") {

@@ -1,19 +1,77 @@
 import Foundation
 
+enum EncryptedReadScope: Sendable {
+  case space(EncryptedSpaceLocator)
+  case folder(EncryptedFolderLocator)
+
+  var rootItemID: String {
+    switch self {
+    case .space(let locator): locator.rootItemID
+    case .folder(let locator): locator.targetID
+    }
+  }
+
+  func requireAccount(_ account: CloudAccount) throws {
+    let owner = switch self {
+    case .space(let locator): (locator.accountID, locator.server)
+    case .folder(let locator): (locator.accountID, locator.server)
+    }
+    guard owner.0.utf8.elementsEqual(account.id.utf8),
+      owner.1.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    else { throw EncryptedSpaceProofError.staleLocator }
+  }
+
+  func hasSameIdentity(as other: Self) -> Bool {
+    func exact(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+    func exactURL(_ a: URL, _ b: URL) -> Bool { exact(a.absoluteString, b.absoluteString) }
+    switch (self, other) {
+    case (.space(let a), .space(let b)):
+      return exact(a.accountID, b.accountID) && exactURL(a.server, b.server) && exact(a.id, b.id)
+        && exact(a.rootItemID, b.rootItemID) && exactURL(a.advertisedRoot, b.advertisedRoot)
+    case (.folder(let a), .folder(let b)):
+      return exact(a.accountID, b.accountID) && exactURL(a.server, b.server)
+        && exact(a.space.id, b.space.id) && exact(a.space.rootItemID, b.space.rootItemID)
+        && exactURL(a.space.davRoot, b.space.davRoot)
+        && exact(a.parentID, b.parentID) && exactURL(a.parent, b.parent)
+        && exact(a.targetID, b.targetID) && exactURL(a.target, b.target)
+    default:
+      return false
+    }
+  }
+
+  func requireResource(
+    _ url: URL, policy: EndpointPolicy, allowRoot: Bool = true
+  ) throws {
+    switch self {
+    case .space(let locator):
+      try policy.resource(url, in: locator.advertisedRoot, allowRoot: allowRoot)
+    case .folder(let locator):
+      try policy.vaultFolderResource(
+        url, in: locator.target, ordinarySpaceRoot: locator.space.davRoot, allowRoot: allowRoot)
+    }
+  }
+}
+
 /// One root or a verified folder returned by the same vault's directory listing.
 public struct EncryptedDirectory: Sendable {
-  fileprivate let locator: EncryptedSpaceLocator
+  let scope: EncryptedReadScope
   fileprivate let url: URL
   fileprivate let lineage: [Data]
 
   public init(root proof: EncryptedSpaceRootProof) {
     self.init(
-      locator: proof.locator, url: proof.locator.advertisedRoot,
+      scope: .space(proof.locator), url: proof.locator.advertisedRoot,
       lineage: [Data(proof.davRootID.utf8)])
   }
 
-  fileprivate init(locator: EncryptedSpaceLocator, url: URL, lineage: [Data]) {
-    self.locator = locator
+  public init(root proof: EncryptedFolderRootProof) {
+    self.init(
+      scope: .folder(proof.locator), url: proof.locator.target,
+      lineage: [Data(proof.locator.targetID.utf8)])
+  }
+
+  fileprivate init(scope: EncryptedReadScope, url: URL, lineage: [Data]) {
+    self.scope = scope
     self.url = url
     self.lineage = lineage
   }
@@ -26,7 +84,7 @@ public struct EncryptedFile: Identifiable, Sendable {
     RcloneCryptFileFraming.headerSize + 2 * RcloneCryptFileFraming.ciphertextBlockSize)
 
   public let id: Data
-  let locator: EncryptedSpaceLocator
+  let scope: EncryptedReadScope
   let sessionEpoch: UUID
   let url: URL
   let ciphertextBytes: Int
@@ -34,7 +92,7 @@ public struct EncryptedFile: Identifiable, Sendable {
   let strongETag: String
 
   fileprivate init?(
-    id: Data, locator: EncryptedSpaceLocator, sessionEpoch: UUID, url: URL,
+    id: Data, scope: EncryptedReadScope, sessionEpoch: UUID, url: URL,
     ciphertextBytes: Int64, strongETag: String
   ) {
     guard ciphertextBytes <= Self.maximumCiphertextBytes, strongETag.utf8.count <= 1_024,
@@ -42,7 +100,7 @@ public struct EncryptedFile: Identifiable, Sendable {
         forCiphertextSize: ciphertextBytes), plaintextBytes > 0
     else { return nil }
     self.id = id
-    self.locator = locator
+    self.scope = scope
     self.sessionEpoch = sessionEpoch
     self.url = url
     self.ciphertextBytes = Int(ciphertextBytes)
@@ -82,13 +140,11 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     requireSession: @Sendable () async throws -> Void
   ) async throws -> [EncryptedDirectoryEntry] {
     try Task.checkCancellation()
-    let locator = directory.locator
-    guard locator.accountID.utf8.elementsEqual(account.id.utf8),
-      locator.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
-      (1...Self.maximumDepth).contains(directory.lineage.count)
+    try directory.scope.requireAccount(account)
+    guard (1...Self.maximumDepth).contains(directory.lineage.count)
     else { throw EncryptedSpaceProofError.staleLocator }
     let policy = try EndpointPolicy(server: account.server)
-    try policy.resource(directory.url, in: locator.advertisedRoot)
+    try directory.scope.requireResource(directory.url, policy: policy)
     try await requireSession()
     try Task.checkCancellation()
     var request = URLRequest(url: directory.url)
@@ -135,7 +191,7 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     var sawSelf = false
     var names = Set<Data>()
     var identifiers = Set(directory.lineage)
-    identifiers.insert(Data(directory.locator.rootItemID.utf8))
+    identifiers.insert(Data(directory.scope.rootItemID.utf8))
     var entries: [EncryptedDirectoryEntry] = []
     for node in xml.children {
       try Task.checkCancellation()
@@ -150,7 +206,7 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
       guard href.children.isEmpty, (1...16_384).contains(path.utf8.count),
         let url = URL(string: path, relativeTo: directory.url)?.absoluteURL
       else { throw CloudError.invalidResponse }
-      try policy.resource(url, in: directory.locator.advertisedRoot)
+      try directory.scope.requireResource(url, policy: policy)
       let resource = terminalSlashRemoved(url.absoluteString)
       let values = try EncryptedRootMetadata.values(node)
       let identity = try itemIdentity(values)
@@ -177,19 +233,18 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
       let child =
         folder
         ? EncryptedDirectory(
-          locator: directory.locator, url: url, lineage: directory.lineage + [identity])
+          scope: directory.scope, url: url, lineage: directory.lineage + [identity])
         : nil
       let length = try ciphertextLength(values, folder: folder)
       let reportedETag = try value("DAV:|getetag", in: values)
       let etag = try? OpenCloudClient.strongETag(reportedETag)
       let file: EncryptedFile?
+      let direct = directory.url.appendingPathComponent(name)
       if let length, let etag, let sessionEpoch,
-        let direct = try? policy.child(
-          name: name, parent: directory.url, root: directory.locator.advertisedRoot),
         direct.absoluteString.utf8.elementsEqual(url.absoluteString.utf8)
       {
         file = EncryptedFile(
-          id: identity, locator: directory.locator, sessionEpoch: sessionEpoch, url: direct,
+          id: identity, scope: directory.scope, sessionEpoch: sessionEpoch, url: direct,
           ciphertextBytes: length, strongETag: etag)
       } else {
         file = nil

@@ -43,7 +43,7 @@
         let fields = Dictionary(uniqueKeysWithValues: form.queryItems!.map { ($0.name, $0.value!) })
         let created = InternalSharingGrant(
           recipient: fields["shareWith"]!, kind: Int(fields["shareType"]!)!,
-          mask: Int(fields["permissions"]!)!, resource: fields["space"])
+          mask: Int(fields["permissions"]!)!, resource: fields["space"], folder: data.folder)
         grant = created
         return try ocs(row(created))
       }
@@ -122,8 +122,8 @@
     var refreshes = 0
     var refreshFails = false
 
-    init() throws {
-      let data = FavoritesHostData()
+    init(folder: Bool = false) throws {
+      let data = FavoritesHostData(folder: folder)
       self.data = data
       transport = InternalSharingFixtureTransport(data)
       let store = AppStore()
@@ -141,19 +141,19 @@
       try await ItemSharingClient(account: data.cloud, transport: transport).inspect(
         data.item, in: data.space, credential: .bearer("synthetic-only"))
     }
-    func create(_ recipient: ShareRecipient, _ context: RecipientSearchContext) async throws
-      -> InternalShareAcknowledgement
+    func create(_ recipient: ShareRecipient, _ permissions: Int, _ context: RecipientSearchContext)
+      async throws -> InternalShareAcknowledgement
     {
       try await InternalSharesClient(
         account: data.cloud, metadataTransport: transport, actionTransport: transport
       ).create(
-        recipient, permissions: 1, context: context, for: data.item, in: data.space,
+        recipient, permissions: permissions, context: context, for: data.item, in: data.space,
         credential: .bearer("synthetic-only"))
     }
     func services(
       search: (@MainActor (String) async throws -> RecipientSearchPage)? = nil,
       create: (
-        @MainActor (ShareRecipient, RecipientSearchContext) async throws
+        @MainActor (ShareRecipient, Int, RecipientSearchContext) async throws
           -> InternalShareAcknowledgement
       )? = nil,
       refresh: (@MainActor () async -> ItemSharingInspection?)? = nil
@@ -162,7 +162,7 @@
         current: { self.current },
         canBegin: { self.admitted && !self.model.busy },
         search: search ?? { try await self.search($0) },
-        create: create ?? { try await self.create($0, $1) },
+        create: create ?? { try await self.create($0, $1, $2) },
         revoke: {
           try await InternalSharesClient(
             account: self.data.cloud, metadataTransport: self.transport,

@@ -8,16 +8,20 @@
     @ObservedObject var model: EncryptedSpaceBrowser
     let presentation: EncryptedSpaceBrowser.Presentation
 
+    private var title: LocalizedStringKey {
+      presentation.isFolderInventory ? "Encrypted Folders" : "Encrypted Spaces"
+    }
+
     var body: some View {
       NavigationStack {
         Group {
           if scenePhase == .active {
             content
           } else {
-            Text("Encrypted Spaces closed")
+            Text("Vault closed")
           }
         }
-        .navigationTitle("Encrypted Spaces")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
@@ -39,17 +43,19 @@
     @ViewBuilder private var content: some View {
       switch model.state(for: presentation.id, in: store) {
       case .closed:
-        Text("Encrypted Spaces closed")
+        Text("Vault closed")
       case .loading:
-        ProgressView("Reading encrypted Space")
+        ProgressView("Reading vault")
       case .unavailable:
         VStack(spacing: 16) {
-          ContentUnavailableView("Encrypted Space unavailable", systemImage: "lock")
-          Button("Reload Spaces") { model.loadInventory(presentation.id, in: store) }
+          ContentUnavailableView("Vault unavailable", systemImage: "lock")
+          Button("Reload") { model.loadInventory(presentation.id, in: store) }
         }
       case .inventory(let rows):
         if rows.isEmpty {
-          ContentUnavailableView("No encrypted Spaces", systemImage: "lock")
+          let empty: LocalizedStringKey =
+            presentation.isFolderInventory ? "No encrypted folders" : "No encrypted Spaces"
+          ContentUnavailableView(empty, systemImage: "lock")
         } else {
           List(rows) { row in
             Button {
@@ -66,7 +72,8 @@
             get: { model.enteredPassword(for: presentation.id, in: store) },
             set: { model.editPassword($0, presentation: presentation.id, in: store) }),
           onUnlock: { model.unlock(presentation.id, in: store) },
-          onBack: { model.loadInventory(presentation.id, in: store) }
+          onBack: { model.loadInventory(presentation.id, in: store) },
+          backTitle: presentation.isFolderInventory ? "Back to encrypted folders" : "Back to Spaces"
         )
       case .directory(let rows, let nested):
         List {
@@ -123,6 +130,7 @@
     @Binding var password: String
     let onUnlock: () -> Void
     let onBack: () -> Void
+    var backTitle: LocalizedStringKey = "Back to Spaces"
 
     var body: some View {
       Form {
@@ -138,7 +146,7 @@
           if rejected { Text("The password or vault proof could not be verified.") }
           Button("Unlock", action: onUnlock).disabled(password.isEmpty)
         }
-        Button("Back to Spaces", action: onBack)
+        Button(backTitle, action: onBack)
       }
     }
   }

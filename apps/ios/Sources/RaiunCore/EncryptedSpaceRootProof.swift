@@ -52,7 +52,24 @@ public struct EncryptedSpaceRootProofClient: Sendable {
           current.advertisedRoot.absoluteString.utf8)
       }).count == 1
     else { throw EncryptedSpaceProofError.staleLocator }
-    var request = URLRequest(url: current.advertisedRoot)
+    let response = try await EncryptedRootMetadata.fetch(
+      at: current.advertisedRoot, credential: credential, transport: transport)
+    let proof = try EncryptedRootMetadata.parse(response.body, locator: current, policy: policy)
+    try Task.checkCancellation()
+    return EncryptedSpaceRootProof(
+      locator: current, davRootID: proof.davRootID, opaqueProof: proof.opaqueProof)
+  }
+}
+
+enum EncryptedRootMetadata {
+  static let maximumBytes = 64 * 1_024
+  private static let uuidBytes: Int64 = 36
+
+  static func fetch(
+    at url: URL, credential: AccessCredential, transport: any HTTPTransport
+  ) async throws -> HTTPResponse {
+    try Task.checkCancellation()
+    var request = URLRequest(url: url)
     request.httpMethod = "PROPFIND"
     request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
     request.setValue("0", forHTTPHeaderField: "Depth")
@@ -63,7 +80,7 @@ public struct EncryptedSpaceRootProofClient: Sendable {
     let response: HTTPResponse
     do {
       response = try await transport.send(
-        request, maximumResponseBytes: EncryptedRootMetadata.maximumBytes)
+        request, maximumResponseBytes: maximumBytes)
     } catch is CancellationError { throw CancellationError() } catch let error as URLError
       where error.code == .cancelled
     { throw CancellationError() } catch let error as CloudError { throw error } catch {
@@ -72,23 +89,33 @@ public struct EncryptedSpaceRootProofClient: Sendable {
     try Task.checkCancellation()
     guard response.status == 207 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
-    let proof = try EncryptedRootMetadata.parse(response.body, locator: current, policy: policy)
-    try Task.checkCancellation()
-    return EncryptedSpaceRootProof(
-      locator: current, davRootID: proof.davRootID, opaqueProof: proof.opaqueProof)
+    return response
   }
 
   private static let properties = """
     <?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:ocrclone="ocrclone"><d:prop><d:resourcetype/><oc:fileid/><ocrclone:integrity-id/></d:prop></d:propfind>
     """
-}
 
-enum EncryptedRootMetadata {
-  static let maximumBytes = 64 * 1_024
-  private static let uuidBytes: Int64 = 36
+  /// DAV collections may add one terminal slash without changing the captured URI.
+  static func sameCollection(_ lhs: URL, _ rhs: URL) -> Bool {
+    func identity(_ url: URL) -> Data {
+      let value = url.absoluteString
+      return Data((value.hasSuffix("/") ? String(value.dropLast()) : value).utf8)
+    }
+    return identity(lhs) == identity(rhs)
+  }
 
   static func parse(
     _ data: Data, locator: EncryptedSpaceLocator, policy: EndpointPolicy
+  ) throws -> (davRootID: String, opaqueProof: Data) {
+    try parse(
+      data, expectedURL: locator.advertisedRoot, expectedID: locator.rootItemID,
+      spaceIDForRootAlias: locator.id, policy: policy)
+  }
+
+  static func parse(
+    _ data: Data, expectedURL: URL, expectedID: String, spaceIDForRootAlias: String? = nil,
+    policy: EndpointPolicy
   ) throws -> (davRootID: String, opaqueProof: Data) {
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard !data.contains(0), let text = String(validating: data, as: UTF8.self) else {
@@ -120,15 +147,10 @@ enum EncryptedRootMetadata {
     let href = try response.only("href")
     let hrefText = href.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard href.children.isEmpty, !hrefText.isEmpty, href.text.utf8.count <= 16_384,
-      let url = URL(string: hrefText, relativeTo: locator.advertisedRoot)?.absoluteURL
+      let url = URL(string: hrefText, relativeTo: expectedURL)?.absoluteURL
     else { throw CloudError.invalidResponse }
     try policy.sameOrigin(url)
-    // A DAV collection may add one terminal slash, but no other URI spelling is substituted.
-    func identity(_ url: URL) -> Data {
-      let value = url.absoluteString
-      return Data((value.hasSuffix("/") ? String(value.dropLast()) : value).utf8)
-    }
-    guard identity(url) == identity(locator.advertisedRoot) else {
+    guard sameCollection(url, expectedURL) else {
       throw CloudError.invalidResponse
     }
     let properties = try values(response)
@@ -141,12 +163,11 @@ enum EncryptedRootMetadata {
     guard let id = properties["http://owncloud.org/ns|fileid"], id.children.isEmpty else {
       throw CloudError.invalidResponse
     }
-    let rootIDIsExact = id.text.utf8.elementsEqual(locator.rootItemID.utf8)
+    let rootIDIsExact = id.text.utf8.elementsEqual(expectedID.utf8)
     let rootIDIsAlias =
-      locator.id.utf8.elementsEqual(locator.rootItemID.utf8)
+      spaceIDForRootAlias?.utf8.elementsEqual(expectedID.utf8) == true
       && EndpointPolicy.matchesRepeatedDAVSpaceRootID(
-        id.text, graphRootID: locator.rootItemID,
-        rootPathComponent: locator.advertisedRoot.cloudPathSegments.last)
+        id.text, graphRootID: expectedID, rootPathComponent: expectedURL.cloudPathSegments.last)
     guard rootIDIsExact || rootIDIsAlias else { throw CloudError.invalidResponse }
     guard let token = properties["ocrclone|integrity-id"] else {
       throw EncryptedSpaceProofError.proofUnavailable

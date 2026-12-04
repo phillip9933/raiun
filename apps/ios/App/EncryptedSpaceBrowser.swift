@@ -8,6 +8,13 @@
   final class EncryptedSpaceBrowser: ObservableObject {
     struct Presentation: Identifiable, Sendable {
       let id: UUID
+      let isFolderInventory: Bool
+    }
+
+    struct FolderParent: Sendable {
+      let space: CloudSpace
+      let url: URL
+      let id: String
     }
 
     struct Row: Identifiable {
@@ -29,6 +36,27 @@
       let id: UUID
       let context: AccountSearchContext
       let lock: AppLockController.Admission
+      let folderParent: FolderParent?
+    }
+
+    private enum Locator {
+      case space(EncryptedSpaceLocator)
+      case folder(EncryptedFolderLocator)
+
+      var name: String {
+        switch self {
+        case .space(let locator): locator.name
+        case .folder(let locator): locator.target.lastPathComponent
+        }
+      }
+    }
+
+    private struct UnlockProof {
+      let name: String
+      let spaceID: String
+      let rootID: String
+      let opaqueProof: Data
+      let directory: EncryptedDirectory
     }
 
     private struct FolderRow {
@@ -40,15 +68,15 @@
     private struct Session {
       let owner: VaultCodecOwner
       let scope: VaultCodecScope
-      let locator: EncryptedSpaceLocator
+      let root: EncryptedDirectory
     }
 
     @Published private var phase: Phase = .closed
     @Published private var password = ""
     private var admission: Admission?
-    private var locatorRows: [UUID: EncryptedSpaceLocator] = [:]
+    private var locatorRows: [UUID: Locator] = [:]
     private var pendingPassword: VaultPasswordBuffer?
-    private var passwordProof: EncryptedSpaceRootProof?
+    private var passwordProof: UnlockProof?
     private var session: Session?
     private var directories: [EncryptedDirectory] = []
     private var folderRows: [FolderRow] = []
@@ -63,14 +91,14 @@
       admitted(id, in: store) == nil ? "" : password
     }
 
-    func start(in store: AppStore) -> Presentation? {
+    func start(in store: AppStore, folderParent: FolderParent? = nil) -> Presentation? {
       guard admission == nil, retirement == nil, !store.isUITest,
         let lock = try? store.appLock.captureAdmission(), let context = store.searchContext()
       else { return nil }
-      let permit = Admission(id: UUID(), context: context, lock: lock)
+      let permit = Admission(id: UUID(), context: context, lock: lock, folderParent: folderParent)
       admission = permit
       loadInventory(permit.id, in: store)
-      return Presentation(id: permit.id)
+      return Presentation(id: permit.id, isFolderInventory: folderParent != nil)
     }
 
     func loadInventory(_ id: UUID, in store: AppStore) {
@@ -82,8 +110,17 @@
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let locators = try await store.encryptedSpaces(context: permit.context) {
-            try require(permit, in: store)
+          let locators: [Locator]
+          if let parent = permit.folderParent {
+            let folders = try await store.encryptedFolders(parent, context: permit.context) {
+              try require(permit, in: store)
+            }
+            locators = folders.map(Locator.folder)
+          } else {
+            let spaces = try await store.encryptedSpaces(context: permit.context) {
+              try require(permit, in: store)
+            }
+            locators = spaces.map(Locator.space)
           }
           try require(permit, in: store)
           let rows = locators.map { locator in
@@ -107,12 +144,28 @@
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let proof = try await store.encryptedSpaceProof(locator, context: permit.context) {
-            try require(permit, in: store)
+          let proof: UnlockProof
+          switch locator {
+          case .space(let selected):
+            let current = try await store.encryptedSpaceProof(selected, context: permit.context) {
+              try require(permit, in: store)
+            }
+            proof = UnlockProof(
+              name: current.locator.name, spaceID: current.locator.id,
+              rootID: current.locator.rootItemID, opaqueProof: current.opaqueProof,
+              directory: EncryptedDirectory(root: current))
+          case .folder(let selected):
+            let current = try await store.encryptedFolderProof(selected, context: permit.context) {
+              try require(permit, in: store)
+            }
+            proof = UnlockProof(
+              name: locator.name, spaceID: current.locator.space.id,
+              rootID: current.locator.targetID, opaqueProof: current.opaqueProof,
+              directory: EncryptedDirectory(root: current))
           }
           try require(permit, in: store)
           passwordProof = proof
-          phase = .password(space: proof.locator.name, rejected: false)
+          phase = .password(space: proof.name, rejected: false)
         } catch {
           if canUse(permit, in: store) { phase = .unavailable }
         }
@@ -136,11 +189,11 @@
       pendingPassword = input
       clearPassword()
       passwordProof = nil
-      let locator = proof.locator
+      let account = permit.context.account
       let scope = VaultCodecScope(
-        accountID: locator.accountID, server: locator.server, spaceID: locator.id,
-        rootID: locator.rootItemID, epoch: permit.id)
-      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope, locator: locator)
+        accountID: account.id, server: account.server, spaceID: proof.spaceID,
+        rootID: proof.rootID, epoch: permit.id)
+      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope, root: proof.directory)
       session = active
       phase = .loading
       operation = Task { @MainActor in
@@ -155,13 +208,13 @@
           try await active.owner.unlock(
             password: bytes, proof: proof.opaqueProof, scope: active.scope)
           try require(permit, in: store)
-          try await browse([EncryptedDirectory(root: proof)], permit: permit, in: store)
+          try await browse([active.root], permit: permit, in: store)
         } catch VaultCodecError.wrongPasswordOrProof {
           await active.owner.seal()
           if canUse(permit, in: store) {
             session = nil
             passwordProof = proof
-            phase = .password(space: locator.name, rejected: true)
+            phase = .password(space: proof.name, rejected: true)
           }
         } catch {
           await failBrowse(permit, in: store)
@@ -194,7 +247,7 @@
         defer { finish(permit) }
         do {
           let ciphertext = try await store.encryptedFileCiphertext(
-            file, in: active.locator, context: permit.context, sessionEpoch: permit.id
+            file, in: active.root, context: permit.context, sessionEpoch: permit.id
           ) { try self.require(permit, in: store) }
           try require(permit, in: store)
           let text = try await active.owner.withDecodedContent(

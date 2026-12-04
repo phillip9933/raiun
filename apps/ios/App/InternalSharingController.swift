@@ -4,13 +4,14 @@ import RaiunCore
 
 /// Services own account-operation registration and recheck admission after
 /// credentials. canBegin excludes competing work; current stays true for the
-/// operation that already owns busy. create always grants READ (permissions=1).
+/// operation that already owns busy.
 @MainActor
 struct InternalSharingServices {
   let current: () -> Bool
   let canBegin: () -> Bool
   let search: (String) async throws -> RecipientSearchPage
-  let create: (ShareRecipient, RecipientSearchContext) async throws -> InternalShareAcknowledgement
+  let create: (ShareRecipient, Int, RecipientSearchContext) async throws
+    -> InternalShareAcknowledgement
   let revoke: (ItemShareRow) async throws -> InternalShareAcknowledgement
   let refresh: () async -> ItemSharingInspection?
 }
@@ -33,7 +34,7 @@ final class InternalSharingController: ObservableObject {
   private var mutationActive = false
 
   private enum ExpectedChange {
-    case created(String, ShareRecipient)
+    case created(String, ShareRecipient, permissions: Int)
     case revoked(String)
   }
   private var expected: ExpectedChange?
@@ -88,14 +89,15 @@ final class InternalSharingController: ObservableObject {
     selection = verified
   }
 
-  func create(using services: InternalSharingServices) {
-    guard let selection, let page, matches(page.context),
+  func create(permissions: Int, using services: InternalSharingServices) {
+    guard InternalSharesClient.allowsCreatePermissions(permissions, forFolder: context.item.isFolder),
+      let selection, let page, matches(page.context),
       selection.context.id == page.context.id,
       page.recipients.contains(where: { $0.key == selection.key })
     else { return }
     mutate(using: services) {
-      let acknowledgement = try await services.create(selection, page.context)
-      return .created(acknowledgement.shareID, selection)
+      let acknowledgement = try await services.create(selection, permissions, page.context)
+      return .created(acknowledgement.shareID, selection, permissions: permissions)
     }
   }
 
@@ -209,7 +211,7 @@ final class InternalSharingController: ObservableObject {
     }
     let verified: Bool
     switch expected {
-    case .created(let id, let recipient):
+    case .created(let id, let recipient, let permissions):
       let rows = inspection.rows.filter { equal($0.id, id) }
       verified =
         rows.count == 1
@@ -218,7 +220,7 @@ final class InternalSharingController: ObservableObject {
             && $0.association == .inspectedResource && $0.isFolder == context.item.isFolder
             && $0.resourceID.map { equal($0, context.item.id) } == true
             && $0.recipientID.map { equal($0, recipient.id) } == true
-            && $0.permissions == .recognizedBits(1)
+            && $0.permissions == .recognizedBits(permissions)
         }
       if verified {
         notice = "Sharing creation confirmed. Other server rules can still affect access."

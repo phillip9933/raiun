@@ -11,7 +11,7 @@
       try await h.selected()
       XCTAssertEqual(h.model.page?.status, .firstPageRefineSearch)
       XCTAssertTrue(h.model.notice?.contains("First page") == true)
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       XCTAssertTrue(h.model.busy)
       XCTAssertTrue(h.model.needsRefresh)
       XCTAssertNil(h.model.selection)
@@ -52,7 +52,7 @@
       XCTAssertFalse(h.model.busy)
       XCTAssertNil(h.model.page)
       h.model.select(try XCTUnwrap(verified.recipients.first))
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       var requests = await h.transport.recorded()
       XCTAssertFalse(requests.contains { $0.httpMethod == "POST" })
       try await h.selected()
@@ -62,20 +62,43 @@
       XCTAssertEqual(requests.filter { $0.url?.path.hasSuffix("/sharees") == true }.count, 2)
     }
 
-    func testVerifiedUserGroupAndUnicodeIdentitiesStayDistinct() async throws {
-      let h = try InternalSharingHarness()
+    func testVerifiedFolderGroupGrantPreservesPermissionBitsAndRecipientIdentity() async throws {
+      let h = try InternalSharingHarness(folder: true)
       try await h.selected()
       let recipients = try XCTUnwrap(h.model.page).recipients
       XCTAssertEqual(Set(recipients.map(\.key)).count, 4)
       let group = try XCTUnwrap(recipients.first { $0.kind == .group })
       h.model.select(group)
       XCTAssertEqual(h.model.selection?.kind, .group)
-      h.model.create(using: h.services())
+      h.model.create(permissions: 31, using: h.services())
       await h.model.drain()
       XCTAssertFalse(h.model.needsRefresh)
       let inspection = try await h.inspection()
       XCTAssertEqual(inspection.rows.first?.kind, .group)
       XCTAssertEqual(inspection.rows.first?.recipientID, "person")
+      XCTAssertEqual(inspection.rows.first?.permissions, .recognizedBits(31))
+      let requests = await h.transport.recorded()
+      let writes = requests.filter { $0.httpMethod == "POST" }
+      XCTAssertEqual(writes.count, 1)
+      let body = String(decoding: try XCTUnwrap(writes.first?.httpBody), as: UTF8.self)
+      XCTAssertTrue(body.split(separator: "&").contains("permissions=31"))
+    }
+
+    func testFileRejectsFolderOnlyBitsAndMasksWithoutReadBeforeStartingMutation() async throws {
+      let h = try InternalSharingHarness()
+      try await h.selected()
+      let selected = h.model.selection?.key
+      let initialRequests = await h.transport.recorded()
+      for invalid in [5, 9, 16, 33] {
+        h.model.create(permissions: invalid, using: h.services())
+        XCTAssertFalse(h.model.busy)
+        XCTAssertFalse(h.model.needsRefresh)
+        XCTAssertEqual(h.model.selection?.key, selected)
+      }
+      await h.model.drain()
+      let requests = await h.transport.recorded()
+      XCTAssertEqual(requests.count, initialRequests.count)
+      XCTAssertEqual(h.refreshes, 0)
     }
 
     func testClosingIdleRecipientSearchDropsSelectionAndRejectsItsOldPage() async throws {
@@ -87,7 +110,7 @@
       XCTAssertNil(h.model.page)
       XCTAssertNil(h.model.selection)
       h.model.select(recipient)
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       let requests = await h.transport.recorded()
       XCTAssertFalse(requests.contains { $0.httpMethod == "POST" })
     }
@@ -97,21 +120,22 @@
       let h = try InternalSharingHarness()
       try await h.selected()
       h.refreshFails = true
-      h.model.create(using: h.services())
+      h.model.create(permissions: 19, using: h.services())
       await h.model.drain()
       XCTAssertTrue(h.model.needsRefresh)
       XCTAssertTrue(h.model.notice?.contains("acknowledged") == true)
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       for grant in [
-        InternalSharingGrant(recipient: "other"), InternalSharingGrant(kind: 1),
-        InternalSharingGrant(mask: 3), InternalSharingGrant(resource: "other-resource"),
-        InternalSharingGrant(folder: true), InternalSharingGrant(id: "other-share"),
+        InternalSharingGrant(recipient: "other", mask: 19), InternalSharingGrant(kind: 1, mask: 19),
+        InternalSharingGrant(mask: 1), InternalSharingGrant(mask: 19, resource: "other-resource"),
+        InternalSharingGrant(mask: 19, folder: true),
+        InternalSharingGrant(id: "other-share", mask: 19),
       ] {
         await h.transport.setGrant(grant)
         h.model.observedRefresh(try await h.inspection())
         XCTAssertTrue(h.model.needsRefresh)
       }
-      await h.transport.setGrant(InternalSharingGrant())
+      await h.transport.setGrant(InternalSharingGrant(mask: 19))
       h.model.observedRefresh(try await h.inspection())
       XCTAssertFalse(h.model.needsRefresh)
       let requests = await h.transport.recorded()
@@ -122,7 +146,7 @@
       let h = try InternalSharingHarness()
       try await h.selected(Data([0]) + Data("é".utf8))
       h.refreshFails = true
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       await h.model.drain()
       await h.transport.setGrant(InternalSharingGrant(recipient: "e\u{301}"))
       h.model.observedRefresh(try await h.inspection())
@@ -168,19 +192,19 @@
       let h = try InternalSharingHarness()
       try await h.selected()
       var attempts = 0
-      let services = h.services(create: { _, _ in
+      let services = h.services(create: { _, _, _ in
         attempts += 1
         throw NSError(
           domain: "synthetic", code: 1,
           userInfo: [NSLocalizedDescriptionKey: "private-recipient-and-token"])
       })
-      h.model.create(using: services)
+      h.model.create(permissions: 1, using: services)
       await h.model.drain()
       XCTAssertEqual(attempts, 1)
       XCTAssertTrue(h.model.needsRefresh)
       XCTAssertTrue(h.model.notice?.contains("may have changed") == true)
       XCTAssertFalse(h.model.notice?.contains("private-recipient") == true)
-      h.model.create(using: services)
+      h.model.create(permissions: 1, using: services)
       h.model.search(using: services)
       XCTAssertEqual(attempts, 1)
       XCTAssertFalse(h.model.busy)
@@ -192,12 +216,12 @@
       let h = try InternalSharingHarness()
       try await h.selected()
       let gate = FavoritesGate<Bool>()
-      let services = h.services(create: { recipient, context in
-        let acknowledged = try await h.create(recipient, context)
+      let services = h.services(create: { recipient, permissions, context in
+        let acknowledged = try await h.create(recipient, permissions, context)
         _ = await gate.value()
         return acknowledged
       })
-      h.model.create(using: services)
+      h.model.create(permissions: 1, using: services)
       try await gate.entered()
       h.model.cancel()
       XCTAssertTrue(h.model.busy)
@@ -229,7 +253,7 @@
           _ = await gate.value()  // Deliberately finishes after cancellation.
           return checked
         })
-        h.model.create(using: services)
+        h.model.create(permissions: 1, using: services)
         try await gate.entered()
         XCTAssertTrue(h.model.notice?.contains("acknowledged") == true)
         if invalidate {
@@ -266,8 +290,8 @@
         if mutation {
           try await h.selected()
           h.model.create(
-            using: h.services(create: { recipient, context in
-              let ack = try await h.create(recipient, context)
+            permissions: 1, using: h.services(create: { recipient, permissions, context in
+              let ack = try await h.create(recipient, permissions, context)
               _ = await gate.value()
               return ack
             }))
@@ -318,12 +342,12 @@
       // canBegin now becomes false once busy is set; ongoing work must use current.
       try await h.selected()
       h.admitted = false
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       XCTAssertFalse(h.model.busy)
       requests = await h.transport.recorded()
       XCTAssertFalse(requests.contains { $0.httpMethod == "POST" })
       h.admitted = true
-      h.model.create(using: h.services())
+      h.model.create(permissions: 1, using: h.services())
       await h.model.drain()
       XCTAssertFalse(h.model.needsRefresh)
       requests = await h.transport.recorded()
