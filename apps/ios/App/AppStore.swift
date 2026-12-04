@@ -44,8 +44,8 @@ final class AppStore: ObservableObject {
     get { projectionIsCurrent ? folderValue : nil }
     set { folderValue = newValue }
   }
-  @Published private var breadcrumbsValue: [(name: String, url: URL)] = []
-  private(set) var breadcrumbs: [(name: String, url: URL)] {
+  @Published private var breadcrumbsValue: [(name: String, url: URL, itemID: String)] = []
+  private(set) var breadcrumbs: [(name: String, url: URL, itemID: String)] {
     get { projectionIsCurrent ? breadcrumbsValue : [] }
     set { breadcrumbsValue = newValue }
   }
@@ -77,7 +77,10 @@ final class AppStore: ObservableObject {
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
   private var generation = UUID() {
-    didSet { onlinePreview.browserContextChanged() }
+    didSet {
+      onlinePreview.browserContextChanged()
+      folderBackupRuns.cancel()
+    }
   }
   private var pickerStartupCleanupCompleted = false
   #if DEBUG
@@ -146,7 +149,7 @@ final class AppStore: ObservableObject {
       spaces = [space]
       selectedSpace = space
       folder = space.davRoot
-      breadcrumbs = [(space.name, space.davRoot)]
+      breadcrumbs = [(space.name, space.davRoot, space.rootItemID)]
       self.items = items
       guard appLock.accepts(admission), generation == target else { return }
       projectionAdmission = admission
@@ -349,7 +352,7 @@ final class AppStore: ObservableObject {
       spaces = [UITestFiles.space]
       selectedSpace = UITestFiles.space
       folder = UITestFiles.root
-      breadcrumbs = [(UITestFiles.space.name, UITestFiles.root)]
+      breadcrumbs = [(UITestFiles.space.name, UITestFiles.root, UITestFiles.space.rootItemID)]
       items = UITestFiles.items
       try appLock.require(admission)
       guard generation == target else { throw AppLockAccessError.unavailable }
@@ -464,7 +467,7 @@ final class AppStore: ObservableObject {
     guard contentIsReady, !recoveryRequired, spaces.contains(space) else { return }
     selectedSpace = space
     folder = space.davRoot
-    breadcrumbs = [(space.name, space.davRoot)]
+    breadcrumbs = [(space.name, space.davRoot, space.rootItemID)]
     items = []
     await refreshFolder()
   }
@@ -472,7 +475,7 @@ final class AppStore: ObservableObject {
   func openFolder(_ item: CloudItem) async {
     guard contentIsReady, !recoveryRequired, item.isFolder, items.contains(item) else { return }
     folder = item.url
-    breadcrumbs.append((item.name, item.url))
+    breadcrumbs.append((item.name, item.url, item.id))
     await refreshFolder()
   }
 
@@ -882,7 +885,7 @@ final class AppStore: ObservableObject {
     spaces.append(location.space)
     selectedSpace = location.space
     folder = location.parentFolder
-    breadcrumbs = location.breadcrumbs.map { ($0.name, $0.url) }
+    breadcrumbs = location.breadcrumbs.map { ($0.name, $0.url, $0.itemID) }
     items = location.parentItems
   }
 

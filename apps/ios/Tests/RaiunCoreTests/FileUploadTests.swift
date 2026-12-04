@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import RaiunCore
@@ -13,13 +14,14 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   let changeDuringPreflight: URL?
   let finish: Finish
   let progressValues: [FileUploadProgress]
+  let onPreflight: @Sendable () -> Void
   private var requests: [URLRequest] = []
   private var sourceURLs: [URL] = []
 
   init(
     headStatus: Int = 404, status: Int = 201, responseURL: URL? = nil,
     responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success,
-    progressValues: [FileUploadProgress] = []
+    progressValues: [FileUploadProgress] = [], onPreflight: @escaping @Sendable () -> Void = {}
   ) {
     self.headStatus = headStatus
     self.status = status
@@ -28,6 +30,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
     self.changeDuringPreflight = changeDuringPreflight
     self.finish = finish
     self.progressValues = progressValues
+    self.onPreflight = onPreflight
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
@@ -35,6 +38,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
     if let source = changeDuringPreflight {
       try Data("changed".utf8).write(to: source, options: .atomic)
     }
+    onPreflight()
     return HTTPResponse(status: headStatus, body: Data())
   }
 
@@ -108,6 +112,25 @@ final class FileUploadTests: XCTestCase {
     XCTAssertNil(requests[1].httpBodyStream)
     XCTAssertEqual(sources, [source.resolvingSymlinksInPath()])
     XCTAssertEqual(try Data(contentsOf: source), Data("abcdef".utf8))
+  }
+
+  func testRevocationDuringPreflightDoesNotStartPUT() async throws {
+    let source = try preparedSource()
+    let admitted = Mutex(true)
+    let fixture = UploadFixture(onPreflight: { admitted.withLock { $0 = false } })
+    do {
+      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+        request: request(), source: source,
+        checkAdmission: {
+          guard admitted.withLock({ $0 }) else { throw CancellationError() }
+        })
+      XCTFail("A revoked upload reached PUT")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    let (requests, sources) = await fixture.captured()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+    XCTAssertTrue(sources.isEmpty)
   }
 
   func testReplacementSendsOnlyStrongConditionalPutAndSupportsEmptyFiles() async throws {

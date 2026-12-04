@@ -123,6 +123,25 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertTrue(requests.isEmpty)
   }
 
+  func testBackupRefusesReplacementAtTheReviewedFolderURL() async throws {
+    let base = root.appendingPathComponent("Backup")
+    let target = base.appendingPathComponent("2026")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: root.path, id: "root", folder: true)])),
+      xml(multistatus([response(href: base.path, id: "replacement", folder: true)])),
+    ])
+    do {
+      try await OpenCloudClient(account: account, transport: transport).prepareBackupUploadFolder(
+        target, under: base, expectedBaseID: "reviewed", in: space, credential: credential)
+      XCTFail("A replaced destination folder reached backup creation")
+    } catch {
+      XCTAssertEqual(error as? CloudError, .invalidResponse)
+    }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "PROPFIND"])
+    XCTAssertEqual(requests.map(\.url), [root, base])
+  }
+
   func testDAVRejectsMissingSelfForeignHrefDuplicatesAndFailedResourceType() throws {
     let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
     let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)

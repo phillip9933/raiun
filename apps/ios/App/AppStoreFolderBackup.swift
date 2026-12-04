@@ -93,23 +93,29 @@ extension AppStore {
           return access
         })
       else { throw FolderBackupRunError.fileStopped }
-      let activeLibrary = library
-      await withTaskCancellationHandler {
-        await activeLibrary.waitForAccountTask(id)
-      } onCancel: {
-        Task { @MainActor in activeLibrary.cancel(id) }
-      }
+      let status = try await waitForBackupUpload(id, accountID: saved.id)
       _ = try currentBackupProfile(profile.id, session: session, revision: revision)
-      guard !library.pendingLocalRecoveryAccounts.contains(saved.id) else {
-        throw FolderBackupRunError.fileStopped
-      }
-      switch library.transfers.first(where: { $0.id == id })?.status {
+      switch status {
       case .completed: summary.uploaded += 1
       case .alreadyPresent: summary.alreadyPresent += 1
       default: throw FolderBackupRunError.fileStopped
       }
     }
     return summary
+  }
+
+  func waitForBackupUpload(_ id: String, accountID: String) async throws -> TransferEntry.Status {
+    let activeLibrary = library
+    await withTaskCancellationHandler {
+      await activeLibrary.waitForAccountTask(id)
+    } onCancel: {
+      Task { @MainActor in activeLibrary.cancel(id) }
+    }
+    try Task.checkCancellation()
+    guard !library.pendingLocalRecoveryAccounts.contains(accountID),
+      let entry = library.transfers.first(where: { $0.id == id && $0.accountID == accountID })
+    else { throw FolderBackupRunError.fileStopped }
+    return entry.status
   }
 
   private func currentBackupProfile(

@@ -303,7 +303,7 @@ public struct OpenCloudClient: Sendable {
   /// Rechecks the captured ordinary folder and its ancestors before admitting
   /// a generated scan. The checks do not hold a server-side directory lock.
   public func checkOrdinaryUploadFolder(
-    _ folder: URL, in space: CloudSpace, credential: AccessCredential
+    _ folder: URL, expectedID: String? = nil, in space: CloudSpace, credential: AccessCredential
   ) async throws {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(folder, in: space.davRoot)
@@ -311,19 +311,23 @@ public struct OpenCloudClient: Sendable {
     guard ancestors.count <= 32 else { throw CloudError.invalidEndpoint }
     var parent = space.davRoot
     try await requireFolder(
-      parent, space: space, credential: credential, requireOrdinaryMetadata: true)
-    for segment in ancestors {
+      parent, expectedID: ancestors.isEmpty ? expectedID : nil, space: space,
+      credential: credential, requireOrdinaryMetadata: true)
+    for (index, segment) in ancestors.enumerated() {
       try Task.checkCancellation()
       parent = try childURL(name: segment, parent: parent, in: space)
+      let folderID = index == ancestors.count - 1 ? expectedID : nil
       try await requireFolder(
-        parent, space: space, credential: credential, requireOrdinaryMetadata: true)
+        parent, expectedID: folderID, space: space, credential: credential,
+        requireOrdinaryMetadata: true)
     }
   }
 
   /// Creates only missing ordinary descendants of a previously chosen backup folder.
   /// Each newly created folder must admit a fresh DAV read before use.
   public func prepareBackupUploadFolder(
-    _ folder: URL, under base: URL, in space: CloudSpace, credential: AccessCredential
+    _ folder: URL, under base: URL, expectedBaseID: String? = nil, in space: CloudSpace,
+    credential: AccessCredential
   ) async throws {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(base, in: space.davRoot)
@@ -336,7 +340,8 @@ public struct OpenCloudClient: Sendable {
       }),
       targetComponents.count - space.davRoot.cloudPathSegments.count <= 32
     else { throw CloudError.invalidEndpoint }
-    try await checkOrdinaryUploadFolder(base, in: space, credential: credential)
+    try await checkOrdinaryUploadFolder(
+      base, expectedID: expectedBaseID, in: space, credential: credential)
     var parent = base
     for name in targetComponents.dropFirst(baseComponents.count) {
       let child = try childURL(name: name, parent: parent, in: space)
@@ -345,7 +350,9 @@ public struct OpenCloudClient: Sendable {
           child, space: space, credential: credential, requireOrdinaryMetadata: true)
       } catch CloudError.http(404) {
         try await requireFolder(
-          parent, space: space, credential: credential, requireOrdinaryMetadata: true)
+          parent, expectedID: parent == base ? expectedBaseID : nil, space: space,
+          credential: credential, requireOrdinaryMetadata: true)
+        try Task.checkCancellation()
         _ = try await execute(
           request(child, method: "MKCOL", credential: credential), expected: [201])
         try await requireFolder(
@@ -371,12 +378,16 @@ public struct OpenCloudClient: Sendable {
   }
 
   private func requireFolder(
-    _ url: URL, space: CloudSpace, credential: AccessCredential,
+    _ url: URL, expectedID: String? = nil, space: CloudSpace, credential: AccessCredential,
     requireOrdinaryMetadata: Bool = false
   ) async throws {
+    let rootID = url.cloudPathSegments == space.davRoot.cloudPathSegments ? space.rootItemID : nil
+    if let rootID, let expectedID, !rootID.utf8.elementsEqual(expectedID.utf8) {
+      throw CloudError.invalidResponse
+    }
     let items = try await listing(
       url, space: space, children: false,
-      expectedID: url.cloudPathSegments == space.davRoot.cloudPathSegments ? space.rootItemID : nil,
+      expectedID: rootID ?? expectedID,
       credential: credential, requireOrdinaryMetadata: requireOrdinaryMetadata)
     guard items.count == 1, items[0].isFolder else { throw CloudError.invalidResponse }
   }

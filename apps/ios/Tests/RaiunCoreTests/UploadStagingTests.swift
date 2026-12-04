@@ -10,9 +10,54 @@ private actor ImportProgress {
   func snapshot() -> [Int64] { values }
 }
 
+private actor CapturedStreamSink {
+  private var sink: (@Sendable (Data) throws -> Void)?
+  func retain(_ append: @escaping @Sendable (Data) throws -> Void) { sink = append }
+  func sendLater() throws {
+    let append = try XCTUnwrap(sink)
+    try append(Data([99]))
+  }
+}
+
 final class UploadStagingTests: XCTestCase {
   private let account = "11111111-1111-4111-8111-111111111111"
   private let otherAccount = "22222222-2222-4222-8222-222222222222"
+
+  func testStreamPublishesMeasuredLengthAndRejectsCallbacksAfterCommit() async throws {
+    let root = try workspace().appendingPathComponent("Uploads")
+    let staging = try UploadStaging(root: root)
+    let first = Data(repeating: 1, count: 130_000)
+    let second = Data([2, 3, 4])
+    let callbacks = CapturedStreamSink()
+    let file = try await staging.importStream(accountID: account, maximumBytes: 140_000) { emit in
+      try emit(first)
+      await callbacks.retain(emit)
+      try emit(second)
+    }
+    XCTAssertEqual(file.length, Int64(first.count + second.count))
+    XCTAssertEqual(try Data(contentsOf: file.url), first + second)
+    do {
+      try await callbacks.sendLater()
+      XCTFail("A stale callback wrote into a committed file")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    XCTAssertEqual(try Data(contentsOf: file.url), first + second)
+  }
+
+  func testStreamBudgetFailureCannotPublishEvenIfTheProducerIgnoresIt() async throws {
+    let root = try workspace().appendingPathComponent("Uploads")
+    let staging = try UploadStaging(root: root)
+    do {
+      _ = try await staging.importStream(accountID: account, maximumBytes: 70_000) { emit in
+        try? emit(Data(repeating: 1, count: 80_000))
+      }
+      XCTFail("An over-budget stream published a partial file")
+    } catch {
+      XCTAssertEqual(error as? UploadStagingError, .sizeLimit)
+    }
+    XCTAssertTrue(try entries(in: root.appendingPathComponent(account)).isEmpty)
+  }
 
   func testImportsBoundedChunksIntoOpaqueProtectedAccountFileWithoutChangingOriginal() async throws
   {

@@ -1,0 +1,275 @@
+import RaiunCore
+import SwiftUI
+
+@MainActor
+struct PhotoBackupReviewView: View {
+  let destination: OrdinaryFolderDestination
+  @ObservedObject var runs: FolderBackupRunCoordinator
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var reader = PhotoBackupMetadataReader()
+  @State private var access: PhotoBackupAccess = .notDetermined
+  @State private var from = Calendar.current.date(byAdding: .day, value: -6, to: .now) ?? .now
+  @State private var through = Date.now
+  @State private var calendar = Calendar.current
+  @State private var operation: Task<Void, Never>?
+  @State private var requestingPermission = false
+  @State private var generation = UUID()
+  @State private var closed = false
+  @State private var reviewed: PhotoBackupReview?
+  @State private var confirming = false
+  @State private var uploading: Task<FolderBackupSummary, Error>?
+  @State private var report: FolderBackupSummary?
+  @State private var failure: LocalizedStringKey?
+
+  private var destinationIsCurrent: Bool {
+    !closed && store.folderDestinationIsCurrent(destination)
+  }
+
+  private var current: Bool { destinationIsCurrent && scenePhase == .active }
+  private var idle: Bool { current && operation == nil && uploading == nil && !runs.running }
+  private var accessible: Bool { access == .full || access == .limited }
+  private var window: PhotoBackupDateWindow? {
+    PhotoBackupDateWindow(from: from, through: through, calendar: calendar)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if destinationIsCurrent && scenePhase == .active {
+          Section("Destination") {
+            Text(verbatim: destination.session.account.displayName)
+            Text(verbatim: destination.session.account.server.host ?? "")
+              .font(.caption)
+              .foregroundStyle(RaiunTheme.mutedText)
+            Text(verbatim: destination.space.name)
+            Text(verbatim: destination.folderName).font(.headline)
+          }
+          permissionSection
+          dateSection
+          if let reviewed { results(Summary(reviewed), canBackUp: !reviewed.candidates.isEmpty) }
+          if runs.running {
+            ProgressView("Backing up photos and videos…")
+            if let uploading { Button("Stop backup", role: .cancel) { uploading.cancel() } }
+          }
+          if let report {
+            Text("\(report.uploaded) files backed up")
+            Text("\(report.alreadyPresent) destinations already occupied")
+          }
+          if let failure { Text(failure).fixedSize(horizontal: false, vertical: true) }
+        }
+      }
+      .environment(\.calendar, calendar)
+      .environment(\.timeZone, calendar.timeZone)
+      .navigationTitle("Camera backup")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
+      }
+      .confirmationDialog(
+        "Back up the reviewed files?", isPresented: $confirming,
+        titleVisibility: .visible, presenting: reviewed
+      ) { review in
+        Button("Start backup") { startBackup(review) }
+        Button("Cancel", role: .cancel) {}
+      } message: { review in
+        Text("Copy \(review.candidates.count) original files to \(destination.folderName). Keep Raiun open during backup.")
+      }
+    }
+    .onAppear(perform: refreshAccess)
+    .onChange(of: from) { _, _ in invalidate() }
+    .onChange(of: through) { _, _ in invalidate() }
+    .onChange(of: destinationIsCurrent) { _, available in
+      if !available && !closed { close() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      switch phase {
+      case .active: refreshAccess()
+      case .inactive:
+        clearResult()
+        if !requestingPermission { invalidate() }
+      case .background: close()
+      @unknown default: close()
+      }
+    }
+    .onDisappear {
+      closed = true
+      invalidate()
+    }
+  }
+
+  private var permissionSection: some View {
+    Section("Photos access") {
+      switch access {
+      case .notDetermined:
+        Button("Allow Photos access", action: requestPermission).disabled(!idle)
+      case .full:
+        Text("Full access to visible photos and videos.")
+      case .limited:
+        Text("Limited access. Reviews use only the photos and videos you allowed.")
+      case .restricted:
+        Text("This device restricts Photos access.")
+      case .denied:
+        Text("Photos access is off for Raiun. You can change it in Settings.")
+      }
+      if requestingPermission { ProgressView("Waiting for Photos permission…") }
+    }
+  }
+
+  private var dateSection: some View {
+    Section {
+      DatePicker("From", selection: $from, in: ...Date.now, displayedComponents: .date)
+        .disabled(!idle)
+      DatePicker("Through", selection: $through, in: ...Date.now, displayedComponents: .date)
+        .disabled(!idle)
+      if window == nil { Text("Choose a range of 1 to 31 days in date order.") }
+      Button("Review photos and videos", action: review)
+        .disabled(!idle || !accessible || window == nil)
+      if operation != nil && !requestingPermission { ProgressView("Reviewing photo metadata…") }
+    } header: {
+      Text("Creation dates")
+    } footer: {
+      Text("Choose up to 31 days, then review the originals available on this device.")
+    }
+  }
+
+  private func results(_ summary: Summary, canBackUp: Bool) -> some View {
+    Section("Review results") {
+      if summary.examined == 0 { Text("No visible photos or videos in this date range.") }
+      LabeledContent("Photos", value: summary.photos.formatted())
+      LabeledContent("Videos", value: summary.videos.formatted())
+      LabeledContent("Live Photos", value: summary.livePhotos.formatted())
+      LabeledContent("Skipped items", value: summary.skipped.formatted())
+      Button("Back up now") { confirming = true }.disabled(!idle || !canBackUp)
+    }
+  }
+
+  private func refreshAccess() {
+    guard current else { return }
+    let refreshed = reader.statusWithoutPrompt()
+    if refreshed != access {
+      reviewed = nil
+      confirming = false
+      uploading?.cancel()
+    }
+    access = refreshed
+  }
+
+  private func requestPermission() {
+    guard idle, access == .notDetermined else { return }
+    clearResult()
+    let token = generation
+    requestingPermission = true
+    operation = Task {
+      defer {
+        requestingPermission = false
+        operation = nil
+        refreshAccess()
+      }
+      do {
+        let granted = try await reader.requestAuthorizationFromUserAction {
+          current && generation == token
+        }
+        guard current, generation == token else { return }
+        access = granted
+      } catch {
+        if current && generation == token && !Task.isCancelled {
+          failure = "Photos permission could not be checked. Try again."
+        }
+      }
+    }
+  }
+
+  private func review() {
+    guard idle, accessible, let window else { return }
+    clearResult()
+    let token = generation
+    operation = Task {
+      defer {
+        operation = nil
+        refreshAccess()
+      }
+      do {
+        let account = try store.folderBackupsAccount(destination.session)
+        let review = try await reader.reviewFromUserAction(
+          account: account, space: destination.space,
+          destination: destination.folder, window: window, timeZone: calendar.timeZone
+        ) {
+          current && generation == token
+        }
+        guard current, generation == token else { return }
+        reviewed = review
+      } catch {
+        guard current, generation == token, !Task.isCancelled else { return }
+        switch error as? PhotoBackupReviewError {
+        case .limit:
+          failure = "This range has too many photos, videos, or file components. Try fewer days."
+        case .destinationConflict:
+          failure = "Several files would use the same destination. Try fewer days."
+        default:
+          failure = "Photos or the destination could not be reviewed. Check access and try again."
+        }
+      }
+    }
+  }
+
+  private func startBackup(_ review: PhotoBackupReview) {
+    guard idle, accessible, review.access == access else { return }
+    clearResult()
+    do {
+      let work = try store.startPhotoBackup(review, destination: destination)
+      uploading = work
+      Task {
+        defer { uploading = nil }
+        do {
+          let result = try await work.value
+          if current { report = result }
+        } catch {
+          if current {
+            failure = "Backup stopped. Check Transfers and review the photos again before restarting."
+          }
+        }
+      }
+    } catch {
+      failure = "Backup could not start. Review the photos and destination again."
+    }
+  }
+
+  private func clearResult() {
+    reviewed = nil
+    confirming = false
+    report = nil
+    failure = nil
+  }
+
+  private func invalidate() {
+    generation = UUID()
+    operation?.cancel()
+    uploading?.cancel()
+    clearResult()
+  }
+
+  private func close() {
+    closed = true
+    invalidate()
+    dismiss()
+  }
+
+  private struct Summary {
+    let photos: Int
+    let videos: Int
+    let livePhotos: Int
+    let skipped: Int
+    let examined: Int
+
+    init(_ review: PhotoBackupReview) {
+      livePhotos = review.candidates.filter { $0.resource.kind == .pairedVideo }.count
+      photos = review.candidates.filter { $0.resource.kind == .photo }.count - livePhotos
+      videos = review.candidates.filter { $0.resource.kind == .video }.count
+      skipped = review.rejected.count
+      examined = review.examinedAssets
+    }
+  }
+}

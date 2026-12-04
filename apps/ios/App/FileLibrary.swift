@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import RaiunCore
+import UniformTypeIdentifiers
 
 struct TransferEntry: Codable, Identifiable, Sendable {
   enum Status: String, Codable, Sendable {
@@ -66,11 +67,27 @@ final class FileLibrary: ObservableObject {
     case file(URL)
     case generated(UploadBytes)
     case backup(FolderBackupFile, FolderBackupSource, CloudAccount)
+    case photoBackup(PhotoBackupReview.Candidate, PhotoBackupAccess, @Sendable () -> Bool)
     case incomingShare(ShareHandoffMetadata, ShareHandoffStore)
 
     var fileURL: URL? {
       if case .file(let url) = self { return url }
       return nil
+    }
+
+    var isBackup: Bool {
+      switch self {
+      case .backup, .photoBackup: true
+      default: false
+      }
+    }
+
+    var checkPhotoAdmission: @Sendable () throws -> Void {
+      guard case .photoBackup(_, let access, let current) = self else { return {} }
+      return {
+        do { try PhotoBackupOriginalReader.require(access, current: current) }
+        catch { throw CancellationError() }
+      }
     }
   }
   private var tasks: [String: ActiveTransfer] = [:]
@@ -329,6 +346,19 @@ final class FileLibrary: ObservableObject {
       condition: .createOnly, credential: credential, sourceFinished: {}, acknowledged: nil)
   }
 
+  func uploadPhotoBackup(
+    _ candidate: PhotoBackupReview.Candidate, access: PhotoBackupAccess, account: SavedAccount,
+    space: CloudSpace, current: @escaping @Sendable () -> Bool,
+    credential: @escaping @MainActor () async throws -> AccessCredential
+  ) -> String? {
+    let contentType = UTType(candidate.resource.typeIdentifier)?.preferredMIMEType
+    return enqueueUpload(
+      source: .photoBackup(candidate, access, current),
+      name: candidate.destination.lastPathComponent, destination: candidate.destination,
+      space: space, account: account, contentType: contentType ?? "application/octet-stream",
+      condition: .createOnly, credential: credential, sourceFinished: {}, acknowledged: nil)
+  }
+
   @discardableResult
   func upload(
     generated data: Data, maximumBytes: Int64, contentType: String,
@@ -424,6 +454,7 @@ final class FileLibrary: ObservableObject {
     var scopedAccess = false
     var sourceReleased = false
     var sourceCleanupFailed = false
+    let checkPhotoAdmission = source.checkPhotoAdmission
     func releaseSource() {
       guard !sourceReleased else { return }
       sourceReleased = true
@@ -454,17 +485,23 @@ final class FileLibrary: ObservableObject {
           data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes, progress: progress)
       case .backup(let entry, let source, let account):
         file = try await staging.importBackupFile(entry, from: source, account: account)
+      case .photoBackup(let candidate, let access, let current):
+        file = try await PhotoBackupOriginalReader().stage(
+          candidate, expectedAccess: access, accountID: entry.accountID, in: staging,
+          maximumBytes: 8 * 1_024 * 1_024 * 1_024, current: current)
       case .incomingShare(let item, let inbox):
         file = try await staging.importIncomingShare(item, from: inbox, accountID: entry.accountID)
       }
       prepared = file
       releaseSource()
       try requireAdmission(entry.accountID, admission: admission)
+      try checkPhotoAdmission()
       preparationProgress(
         id: entry.id, accountID: entry.accountID, admission: admission,
         copied: file.length, total: file.length)
       let authorization = try await credential()
       try requireAdmission(entry.accountID, admission: admission)
+      try checkPhotoAdmission()
       let request = try client.uploadRequest(
         to: entry.item.url, in: entry.space, length: file.length,
         contentType: contentType, condition: condition, credential: authorization)
@@ -475,7 +512,9 @@ final class FileLibrary: ObservableObject {
       progressValues[entry.id] = FileUploadProgress(sent: 0, total: file.length)
       try persistTransfers()
       submitted = true
-      _ = try await uploader.upload(request: request, source: file.url) { [weak self] progress in
+      _ = try await uploader.upload(
+        request: request, source: file.url, checkAdmission: checkPhotoAdmission
+      ) { [weak self] progress in
         await self?.recordUploadProgress(
           id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
       }
@@ -483,7 +522,7 @@ final class FileLibrary: ObservableObject {
       status = .completed
       try requireAdmission(entry.accountID, admission: admission)
     } catch {
-      if case .backup = source, submitted, error as? CloudError == .preconditionRequired {
+      if source.isBackup, submitted, error as? CloudError == .preconditionRequired {
         // FileUploader reports this only after an occupied create-only preflight.
         status = .alreadyPresent
       } else if status != .completed {

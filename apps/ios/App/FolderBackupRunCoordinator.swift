@@ -25,17 +25,23 @@ final class FolderBackupRunCoordinator: ObservableObject {
   private var task: Task<FolderBackupSummary, Error>?
 
   func start(
+    revoke: @escaping @Sendable () -> Void = {},
     _ operation: @escaping @MainActor () async throws -> FolderBackupSummary
   ) throws -> Task<FolderBackupSummary, Error> {
     try Task.checkCancellation()
     guard task == nil, !running else { throw FolderBackupRunError.busy }
     let work = Task {
       defer {
+        revoke()
         task = nil
         running = false
       }
       try Task.checkCancellation()
-      return try await operation()
+      return try await withTaskCancellationHandler {
+        try await operation()
+      } onCancel: {
+        revoke()
+      }
     }
     task = work
     running = true

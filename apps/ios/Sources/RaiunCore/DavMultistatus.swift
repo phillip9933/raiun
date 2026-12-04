@@ -155,7 +155,9 @@ enum DavMultistatus {
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
       if isSelf {
-        guard !foundSelf, folder || !children, expectedID == nil || id == expectedID else {
+        guard !foundSelf, folder || !children,
+          expectedID.map({ id.utf8.elementsEqual($0.utf8) }) ?? true
+        else {
           throw CloudError.invalidResponse
         }
         foundSelf = true

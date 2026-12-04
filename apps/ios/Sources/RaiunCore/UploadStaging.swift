@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 public struct StagedUploadFile: Hashable, Sendable {
   public let id: UUID
@@ -128,8 +129,31 @@ public struct UploadStaging: Sendable {
     }
   }
 
+  /// Stages a source such as an original photo resource whose length is known
+  /// only after reading it. The producer may call the sink from a system callback.
+  /// Emit ordered chunks and return after the final callback. Concurrent, late,
+  /// or over-budget callbacks cannot publish a staged file.
+  public func importStream(
+    accountID: String, maximumBytes: Int64,
+    produce: (@escaping @Sendable (Data) throws -> Void) async throws -> Void
+  ) async throws -> StagedUploadFile {
+    try Task.checkCancellation()
+    guard maximumBytes > 0 else { throw UploadStagingError.sizeLimit }
+    return try await stage(accountID: accountID, length: nil) { destination in
+      let sink = StreamSink(descriptor: destination, maximumBytes: maximumBytes)
+      defer { sink.close() }
+      try await withTaskCancellationHandler {
+        try await produce { try sink.append($0) }
+      } onCancel: {
+        sink.close()
+      }
+      try Task.checkCancellation()
+      try sink.finish()
+    }
+  }
+
   private func stage(
-    accountID: String, length: Int64, fill: (Int32) async throws -> Void
+    accountID: String, length: Int64?, fill: (Int32) async throws -> Void
   ) async throws -> StagedUploadFile {
     let account = try openAccount(accountID)
     defer { Darwin.close(account.descriptor) }
@@ -145,6 +169,13 @@ public struct UploadStaging: Sendable {
         account.url.appendingPathComponent(partial), descriptor: destinationFD, mode: 0o600)
       try await fill(destinationFD)
       try Task.checkCancellation()
+      var written = stat()
+      guard Darwin.fstat(destinationFD, &written) == 0, written.st_size >= 0 else {
+        throw UploadStagingError.localStorage
+      }
+      if let length, written.st_size != length {
+        throw UploadStagingError.sourceChanged
+      }
       guard Darwin.fsync(destinationFD) == 0 else { throw UploadStagingError.localStorage }
       let closeResult = Darwin.close(destinationFD)
       destinationFD = -1
@@ -158,7 +189,7 @@ public struct UploadStaging: Sendable {
       guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.localStorage }
       try Task.checkCancellation()
       return StagedUploadFile(
-        id: id, accountID: account.id, length: length,
+        id: id, accountID: account.id, length: written.st_size,
         url: account.url.appendingPathComponent(final))
     } catch {
       var failed = false
@@ -169,6 +200,68 @@ public struct UploadStaging: Sendable {
       do { try Self.unlink(partial, in: account.descriptor) } catch { failed = true }
       if failed { throw UploadStagingError.cleanupFailed }
       throw error
+    }
+  }
+
+  private final class StreamSink: Sendable {
+    private struct State {
+      var descriptor: Int32?
+      var bytes: Int64 = 0
+      var failure: UploadStagingError?
+      var receiving = false
+    }
+    private let state: Mutex<State>
+    private let maximumBytes: Int64
+
+    init(descriptor: Int32, maximumBytes: Int64) {
+      state = Mutex(State(descriptor: descriptor))
+      self.maximumBytes = maximumBytes
+    }
+
+    func append(_ data: Data) throws {
+      try state.withLock { state in
+        guard state.descriptor != nil else { throw CancellationError() }
+        if state.receiving {
+          state.failure = .sourceChanged
+          throw UploadStagingError.sourceChanged
+        }
+        state.receiving = true
+      }
+      defer { state.withLock { $0.receiving = false } }
+      try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        var offset = 0
+        repeat {
+          let count = min(UploadStaging.chunkBytes, bytes.count - offset)
+          try state.withLock { state in
+            if let failure = state.failure { throw failure }
+            guard let fd = state.descriptor else { throw CancellationError() }
+            guard Int64(count) <= maximumBytes - state.bytes else {
+              state.failure = .sizeLimit
+              throw UploadStagingError.sizeLimit
+            }
+            do {
+              try UploadStaging.write(
+                UnsafeRawBufferPointer(rebasing: bytes[offset..<(offset + count)]), to: fd)
+              state.bytes += Int64(count)
+            } catch {
+              state.failure = .localStorage
+              throw error
+            }
+          }
+          offset += count
+        } while offset < bytes.count
+      }
+    }
+
+    func close() { state.withLock { $0.descriptor = nil } }
+
+    func finish() throws {
+      try state.withLock { state in
+        if let failure = state.failure { throw failure }
+        guard state.descriptor != nil else { throw CancellationError() }
+        guard !state.receiving else { throw UploadStagingError.sourceChanged }
+        state.descriptor = nil
+      }
     }
   }
 

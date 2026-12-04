@@ -22,15 +22,18 @@ public struct PhotoBackupAsset: Sendable {
   public let media: PhotoBackupMedia
   public let livePhoto: Bool
   public let created: Date?
+  public let modified: Date?
   public let resources: [PhotoBackupResource]
   public init(
     identifier: String, media: PhotoBackupMedia, livePhoto: Bool = false, created: Date?,
+    modified: Date? = nil,
     resources: [PhotoBackupResource]
   ) {
     self.identifier = identifier
     self.media = media
     self.livePhoto = livePhoto
     self.created = created
+    self.modified = modified
     self.resources = resources
   }
 }
@@ -51,6 +54,8 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
   public struct Candidate: Sendable {
     public let assetIdentifier: String
     public let resource: PhotoBackupResource
+    public let created: Date?
+    public let modified: Date?
     public let destination: URL
     public let usesUndatedFolder: Bool
     /// PhotoKit exposes no public original resource size in this metadata path.
@@ -60,6 +65,7 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
   public let accountID: String
   public let server: URL
   public let space: CloudSpace
+  public let destination: URL
   public let candidates: [Candidate]
   public let rejected: [Rejected]
   public let examinedAssets: Int
@@ -147,13 +153,15 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
           throw PhotoBackupReviewError.destinationConflict
         }
         candidates.append(Candidate(
-          assetIdentifier: asset.identifier, resource: resource, destination: target,
+          assetIdentifier: asset.identifier, resource: resource, created: asset.created,
+          modified: asset.modified, destination: target,
           usesUndatedFolder: path.usesUndatedFolder))
       }
     }
     try Task.checkCancellation()
     return Self(
       access: access, accountID: account.id, server: account.server, space: space,
+      destination: destination,
       candidates: candidates, rejected: rejected, examinedAssets: assets.count)
   }
 

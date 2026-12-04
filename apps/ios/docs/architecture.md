@@ -92,8 +92,7 @@ create-only upload and Transfers state. Existing destinations are reported
 separately. Closing the screen or leaving the active scene requests cancellation
 and the app retains ownership until the actual work settles. A stopped run can
 leave earlier files or folders on the server. This source requires Swift,
-provider, live-server and device validation. Camera backup and scheduled
-execution remain pending.
+provider, live-server and device validation. Scheduled execution remains pending.
 
 An incoming Share handoff holds one ordinary file in an opaque, protected
 envelope under a dedicated App Group directory. The app enumerates metadata only
@@ -194,8 +193,13 @@ retry barrier. Ordinary preview behavior is unchanged; an obsolete handoff can
 cancel only its exact target ticket. Sample metadata fixtures cannot enter the
 content route or acquire bytes. Five new hosted boundary/lifetime cases are
 prepared but not executed. Native presentation, accessibility, physical/live
-acceptance, version restoration, deleted-file restoration and permanent deletion
-remain pending.
+acceptance and single-item permanent deletion validation remain pending.
+The reviewed OpenCloud 9 version COPY handler supplies neither an expected
+live ETag nor a conditional promotion operation. The trash MOVE handler's
+`Overwrite: F` check happens before the storage move. The POSIX backend can
+replace a late destination, and the decomposed backend does not offer a public
+commit-time source/destination identity contract. Both restores remain disabled
+pending server-enforced conditions.
 
 Item Activity uses the captured browser target to check account and item
 admission. It refreshes the ordinary Space, ancestor and item identity before
@@ -298,29 +302,30 @@ metadata. It prunes excluded directories and skips aliases, symbolic links
 and packages. The planner applies the Android exclusion syntax and date
 folder rules, with explicit bounds on matching and relative paths.
 
-The candidate checks that each planned file has a distinct destination and
-that a file and folder never share a planned path. The next execution
-step will verify current server folder identity and conditions before
-staging bytes or creating any destination. Camera source selection,
-upload execution, permission-revocation tests and system scheduling
-remain pending. See [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories).
+The planner checks that each planned file has a distinct destination and
+that a file and folder never share a planned path. The foreground run
+rechecks the ordinary Space and folder scope before submitting each file.
+Provider revocation and system scheduling remain pending.
+[Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
 
 ### Photo backup review
 
-`PhotoBackupMetadataReader` provides separate entry points for a permission
-request and a metadata review. A caller must pass current account, Space and
-foreground checks for each explicit user action. PhotoKit reports full and
-limited access separately. Limited review uses the current Photos selection.
-The app suppresses the automatic limited-access alert. No screen calls this
-reader yet.
+Files opens Camera backup for a current ordinary folder. Permission request,
+date-range review and confirmed backup are separate user actions. A review
+uses visible local-library metadata for a maximum of 31 days, 500 assets and
+16 resources per asset. Limited access uses the current Photos selection.
+Original photo, video and both Live Photo components use their creation month
+for destination planning. The review holds metadata in memory.
 
-`PhotoBackupReview` plans ordinary destinations from original resource names
-and creation dates. It includes both original components of a Live Photo
-or rejects that item. A review returns an error above 500 visible assets
-or 16 resources per asset. A review keeps metadata in memory only. It reads
-no media bytes, reports no byte count and performs no upload. A future run
-requires fresh Photos and destination checks. Native Photos validation
-remains pending.
+One retained foreground task verifies the account, Graph Space, ordinary DAV
+destination and reviewed base item ID. Each source is re-resolved by exact
+resource metadata and the reviewed creation and modification timestamps.
+PhotoKit reads one original at a time with network access disabled. An
+8 GiB per-file cap, protected staging and the create-only upload path bound
+the operation. Cancellation revokes admission before upload submission and
+retains cleanup ownership. A stopped run can leave created folders, completed
+files or one component of a Live Photo. Native Photos, live-server and
+physical acceptance, change tracking and scheduled execution remain pending.
 
 ### Server document apps
 
