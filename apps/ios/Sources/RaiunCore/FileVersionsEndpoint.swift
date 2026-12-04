@@ -26,6 +26,16 @@ struct FileVersionsEndpoint {
     return url
   }
 
+  func revisionURL(_ id: String) throws -> URL {
+    try Self.component(id)
+    let url = collection.appendingPathComponent(id)
+    try policy.sameOrigin(url)
+    guard Self.path(url) == Self.path(collection) + [Data(id.utf8)] else {
+      throw CloudError.invalidEndpoint
+    }
+    return url
+  }
+
   static func path(_ url: URL) -> [Data] { url.cloudPathSegments.map { Data($0.utf8) } }
 
   static func component(_ value: String) throws {

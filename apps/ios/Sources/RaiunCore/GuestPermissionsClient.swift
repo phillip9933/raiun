@@ -19,6 +19,14 @@ public struct GuestPermissionsClient: Sendable {
   public func list(for item: CloudItem, in space: CloudSpace, credential: AccessCredential)
     async throws -> GuestPermissionsListing
   {
+    let inspection = try await inspect(for: item, in: space, credential: credential)
+    return inspection.listing
+  }
+
+  // The create preflight needs the same response's action advertisement, not a second GET.
+  func inspect(for item: CloudItem, in space: CloudSpace, credential: AccessCredential)
+    async throws -> (listing: GuestPermissionsListing, response: HTTPResponse)
+  {
     try Task.checkCancellation()
     guard !account.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       account.id.utf8.count <= 4_096,
@@ -65,8 +73,9 @@ public struct GuestPermissionsClient: Sendable {
     try Task.checkCancellation()
     let parsed = try GuestPermissionsParser.parse(response)
     try Task.checkCancellation()
-    return GuestPermissionsListing(
+    let listing = GuestPermissionsListing(
       accountID: account.id, server: account.server, space: checked.space, item: checked.item,
       guests: parsed.guests, roles: parsed.roles)
+    return (listing, response)
   }
 }

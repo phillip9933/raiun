@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
   @EnvironmentObject private var store: AppStore
@@ -15,6 +16,12 @@ struct SettingsView: View {
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       SettingsAppearanceSection(appearance: $appearance)
       SettingsAboutSection()
+      if let settings = URL(string: UIApplication.openSettingsURLString) {
+        Section {
+          Link(destination: settings) { Label("Language", systemImage: "globe") }
+            .accessibilityIdentifier("settings.language")
+        }
+      }
     }
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")

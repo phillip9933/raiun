@@ -194,28 +194,32 @@ final class FileLibrary: ObservableObject {
   ) -> String? {
     enqueueUpload(
       source: .file(source), name: name, destination: destination, space: space, account: account,
-      contentType: "application/octet-stream", credential: credential,
-      sourceFinished: sourceFinished)
+      contentType: "application/octet-stream", condition: .createOnly,
+      credential: credential, sourceFinished: sourceFinished, acknowledged: nil)
   }
 
   @discardableResult
   func upload(
     generated data: Data, maximumBytes: Int64, contentType: String,
     name: String, destination: URL, space: CloudSpace, account: SavedAccount,
-    credential: @escaping @MainActor () async throws -> AccessCredential
+    condition: UploadCondition = .createOnly,
+    credential: @escaping @MainActor () async throws -> AccessCredential,
+    acknowledged: (@MainActor () -> Void)? = nil
   ) -> String? {
-    guard !data.isEmpty, Int64(data.count) <= maximumBytes else { return nil }
+    guard Int64(data.count) <= maximumBytes else { return nil }
     return enqueueUpload(
       source: .generated(UploadBytes(data: data, maximumBytes: maximumBytes)),
       name: name, destination: destination, space: space, account: account,
-      contentType: contentType, credential: credential, sourceFinished: {})
+      contentType: contentType, condition: condition, credential: credential, sourceFinished: {},
+      acknowledged: acknowledged)
   }
 
   private func enqueueUpload(
     source: UploadInput, name: String, destination: URL, space: CloudSpace,
-    account: SavedAccount, contentType: String,
+    account: SavedAccount, contentType: String, condition: UploadCondition,
     credential: @escaping @MainActor () async throws -> AccessCredential,
-    sourceFinished: @escaping @MainActor () throws -> Void
+    sourceFinished: @escaping @MainActor () throws -> Void,
+    acknowledged: (@MainActor () -> Void)?
   ) -> String? {
     guard admittedAccounts.contains(account.id) else { return nil }
     do {
@@ -260,9 +264,9 @@ final class FileLibrary: ObservableObject {
             refreshLocalRecoveryAccounts()
           }
           await runUpload(
-            source: source, entry: entry, client: client, staging: staging,
-            contentType: contentType,
-            credential: credential, sourceFinished: sourceFinished)
+            source: source, entry: entry, client: client, staging: staging, contentType: contentType,
+            condition: condition, credential: credential, sourceFinished: sourceFinished,
+            acknowledged: acknowledged)
         })
       return id
     } catch {
@@ -274,9 +278,10 @@ final class FileLibrary: ObservableObject {
 
   private func runUpload(
     source: UploadInput, entry: TransferEntry, client: OpenCloudClient, staging: UploadStaging,
-    contentType: String,
+    contentType: String, condition: UploadCondition,
     credential: @escaping @MainActor () async throws -> AccessCredential,
-    sourceFinished: @escaping @MainActor () throws -> Void
+    sourceFinished: @escaping @MainActor () throws -> Void,
+    acknowledged: (@MainActor () -> Void)?
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
@@ -321,7 +326,7 @@ final class FileLibrary: ObservableObject {
       try requireAdmission(entry.accountID)
       let request = try client.uploadRequest(
         to: entry.item.url, in: entry.space, length: file.length,
-        contentType: contentType, condition: .createOnly, credential: authorization)
+        contentType: contentType, condition: condition, credential: authorization)
       guard let index = transfers.firstIndex(where: { $0.id == entry.id }) else {
         throw CancellationError()
       }
@@ -359,6 +364,11 @@ final class FileLibrary: ObservableObject {
     }
     if sourceCleanupFailed { pendingSourceCleanupAccounts.insert(entry.accountID) }
     let historySaved = finish(id: entry.id, status: status, reportFailure: false)
+    if status == .completed && historySaved && admittedAccounts.contains(entry.accountID)
+      && !Task.isCancelled
+    {
+      acknowledged?()
+    }
     if !historySaved { pendingHistoryAccounts.insert(entry.accountID) }
     if cleanupFailed || sourceCleanupFailed || !historySaved {
       var issues: [String] = []
