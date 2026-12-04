@@ -126,19 +126,8 @@ public struct FileDownloader: Sendable {
     destination: URL,
     progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> URL {
-    guard let source = request.url, request.httpMethod == "GET", expectedLength >= 0,
-      request.httpBody == nil, request.httpBodyStream == nil,
-      request.value(forHTTPHeaderField: "Cookie") == nil,
-      request.value(forHTTPHeaderField: "Range") == nil,
-      let condition = request.value(forHTTPHeaderField: "If-Match"),
-      condition.utf8.elementsEqual(expectedETag.utf8),
-      request.value(forHTTPHeaderField: "Accept-Encoding") == "identity"
-    else {
-      throw FileDownloadError.invalidRequest
-    }
-    _ = try OpenCloudClient.strongETag(expectedETag)
-    let policy = try EndpointPolicy(server: source)
-    try policy.refuseVault(source)
+    let source = try Self.validateRequest(
+      request, expectedETag: expectedETag, expectedLength: expectedLength)
     try Task.checkCancellation()
     let staging = try DownloadStagingFile(destination: destination, expectedLength: expectedLength)
     do {
@@ -167,7 +156,26 @@ public struct FileDownloader: Sendable {
     }
   }
 
-  private static func validate(
+  static func validateRequest(
+    _ request: URLRequest, expectedETag: String, expectedLength: Int64
+  ) throws -> URL {
+    guard let source = request.url, request.httpMethod == "GET", expectedLength >= 0,
+      request.httpBody == nil, request.httpBodyStream == nil,
+      request.value(forHTTPHeaderField: "Cookie") == nil,
+      request.value(forHTTPHeaderField: "Range") == nil,
+      let condition = request.value(forHTTPHeaderField: "If-Match"),
+      condition.utf8.elementsEqual(expectedETag.utf8),
+      request.value(forHTTPHeaderField: "Accept-Encoding") == "identity"
+    else {
+      throw FileDownloadError.invalidRequest
+    }
+    _ = try OpenCloudClient.strongETag(expectedETag)
+    let policy = try EndpointPolicy(server: source)
+    try policy.refuseVault(source)
+    return source
+  }
+
+  static func validate(
     _ metadata: FileDownloadMetadata, source: URL,
     expectedETag: String, expectedLength: Int64
   ) throws {

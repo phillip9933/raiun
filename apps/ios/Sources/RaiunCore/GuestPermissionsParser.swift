@@ -18,10 +18,7 @@ enum GuestPermissionsParser {
         roleRows.count <= 64
       else { throw CloudError.invalidResponse }
       let roles = try roleRows.map { row -> GuestRole in
-        guard let id = row["id"] as? String, id.utf8.count == 36,
-          id.range(
-            of: "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
-            options: .regularExpression) != nil,
+        guard let id = row["id"] as? String, validRoleID(id),
           let name = row["displayName"] as? String, validText(name, maximum: 256)
         else { throw CloudError.invalidResponse }
         return GuestRole(id: id, name: name)
@@ -37,14 +34,13 @@ enum GuestPermissionsParser {
         // The server omits value for an empty permission collection. Role metadata is mandatory.
         rows = []
       }
-      let allowed = Set(roles.map(\.key))
-      let guests = try rows.compactMap { try guest($0, allowed: allowed) }
+      let guests = try rows.compactMap { try guest($0) }
       guard Set(guests.map(\.key)).count == guests.count else { throw CloudError.invalidResponse }
       return (guests, roles)
     } catch let error as CloudError { throw error } catch { throw CloudError.invalidResponse }
   }
 
-  private static func guest(_ row: [String: Any], allowed: Set<Data>) throws -> GuestPermission? {
+  private static func guest(_ row: [String: Any]) throws -> GuestPermission? {
     guard row["link"] == nil, let recipient = row["grantedToV2"] as? [String: Any],
       recipient["group"] == nil, let user = recipient["user"] as? [String: Any],
       let type = user["@libre.graph.userType"] as? String,
@@ -54,7 +50,7 @@ enum GuestPermissionsParser {
       let email = user["id"] as? String, validEmail(email),
       let roles = row["roles"] as? [String], !roles.isEmpty, roles.count <= 64,
       Set(roles.map { Data($0.utf8) }).count == roles.count,
-      roles.allSatisfy({ allowed.contains(Data($0.utf8)) })
+      roles.allSatisfy(validRoleID)
     else { throw CloudError.invalidResponse }
     do { _ = try GuestPermissionsEndpoint.segment(id) } catch { throw CloudError.invalidResponse }
     let expiry: String?
@@ -67,6 +63,13 @@ enum GuestPermissionsParser {
     return GuestPermission(id: id, email: email, roles: roles, expirationDateTime: expiry)
   }
 
+  private static func validRoleID(_ id: String) -> Bool {
+    id.utf8.count == 36
+      && id.range(
+        of: "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+        options: .regularExpression) != nil
+  }
+
   private static func validText(_ text: String, maximum: Int) -> Bool {
     !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf16.count <= maximum
       && !text.unicodeScalars.contains(where: {
@@ -74,7 +77,7 @@ enum GuestPermissionsParser {
       })
   }
 
-  private static func validEmail(_ value: String) -> Bool {
+  static func validEmail(_ value: String) -> Bool {
     let local = value.split(separator: "@", omittingEmptySubsequences: false).first ?? ""
     return validText(value, maximum: 254) && value.utf8.count <= 254
       && local.utf8.count <= 64 && !value.hasPrefix(".")
@@ -84,7 +87,7 @@ enum GuestPermissionsParser {
         options: .regularExpression) != nil
   }
 
-  private static func validExpiry(_ value: String) -> Bool {
+  static func validExpiry(_ value: String) -> Bool {
     guard validText(value, maximum: 64), value.utf8.count <= 64,
       value.range(
         of:
@@ -107,7 +110,7 @@ enum GuestPermissionsParser {
   }
 
   // Refuse pathological unknown metadata before Foundation allocates its JSON tree.
-  private static func checkNesting(_ body: Data) throws {
+  static func checkNesting(_ body: Data) throws {
     var quoted = false
     var escaped = false
     var depth = 0

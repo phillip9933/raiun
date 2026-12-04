@@ -64,7 +64,8 @@ struct LoginView: View {
         Section {
           Button(action: connect) {
             HStack {
-              Text(useAppPassword ? "Connect" : "Sign in with browser").fontWeight(.semibold)
+              (useAppPassword ? Text("Connect") : Text("Sign in with browser")).fontWeight(
+                .semibold)
               Spacer()
               if store.loading { ProgressView() } else { Image(systemName: "arrow.right") }
             }

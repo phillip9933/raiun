@@ -12,7 +12,7 @@ struct GuestPermissionsSection: View {
   var body: some View {
     Section {
       Text(
-        "Read-only inventory. Creating, changing and revoking guest invitations is not available in this app yet."
+        "Existing invitations are read-only. Changing and revoking them is not available in this app yet."
       )
       .font(.body).fixedSize(horizontal: false, vertical: true)
       .accessibilityIdentifier("sharing.guests-read-only")
@@ -69,8 +69,12 @@ struct GuestPermissionsSection: View {
         VStack(alignment: .leading, spacing: 6) {
           Text(verbatim: guest.email).font(.headline)
           ForEach(guest.roles, id: \.self) { role in
-            let name = listing.roles.first { Data($0.id.utf8) == Data(role.utf8) }?.name ?? "Role"
-            Text(verbatim: "\(name) (\(role))").font(.body)
+            let name = listing.roles.first { Data($0.id.utf8) == Data(role.utf8) }?.name
+            if let name {
+              Text(verbatim: name).font(.body)
+            } else {
+              Text("Role name unavailable").font(.body)
+            }
           }
           Text(verbatim: guest.expirationDateTime.map { "Expires: \($0)" } ?? "No expiry reported.")
             .font(.body)

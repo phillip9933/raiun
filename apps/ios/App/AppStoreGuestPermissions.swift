@@ -99,7 +99,8 @@ extension AppStore {
     let space = context.sharing.space
     let client = GuestPermissionsClient(account: guestCloudAccount(account))
     return GuestPermissionsServices(
-      context: context, current: { self.guestPermissionsContextIsCurrent(context) },
+      context: context,
+      current: { [weak self] in self?.guestPermissionsContextIsCurrent(context) == true },
       canBegin: { true }, invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
       list: {
         try await self.checkedGuestPermissions(

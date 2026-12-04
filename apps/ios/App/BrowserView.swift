@@ -15,10 +15,12 @@ struct BrowserView: View {
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
+  @State private var accountNotifications: AccountSearchContext?
   @State private var spaceTrash: TrashContext?
   @State private var itemSharing: ItemSharingContext?
   @State private var fileVersions: FileVersionsContext?
   @State private var itemActivity: FileActionsTarget?
+  @State private var textEditing: FileActionsTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -42,7 +44,7 @@ struct BrowserView: View {
       }
       content.scrollDismissesKeyboard(.interactively)
     }
-    .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
+    .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
     .onReceive(store.objectWillChange) { _ in actions.dismiss() }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { actions.dismiss() }
@@ -73,6 +75,11 @@ struct BrowserView: View {
           }
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.recents")
+          Button("Notifications", systemImage: "bell") {
+            accountNotifications = store.notificationsContext()
+          }
+          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+          .accessibilityIdentifier("files.notifications")
           FavoritesToolbarButton(model: store.favorites) {
             accountFavorites = store.searchContext()
           }
@@ -144,6 +151,9 @@ struct BrowserView: View {
     .sheet(item: $accountRecents) { context in
       RecentsView(context: context) { search = "" }
     }
+    .sheet(item: $accountNotifications) { context in
+      NotificationsView(context: context)
+    }
     .sheet(item: $spaceTrash) { context in
       TrashView(context: context)
     }
@@ -155,6 +165,9 @@ struct BrowserView: View {
     }
     .sheet(item: $itemActivity) { context in
       ItemActivitiesView(context: context)
+    }
+    .sheet(item: $textEditing) { context in
+      TextFileEditorView(target: context)
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -373,6 +386,19 @@ struct BrowserView: View {
           || item.isEncryptedBoundary
       )
       .accessibilityIdentifier("files.preview")
+    }
+    if !store.isUITest, (try? TextEditorDocument.validateEligibility(for: item)) != nil {
+      FileActionButton(
+        title: "Edit text", systemImage: "square.and.pencil", textOnly: textOnly,
+        beforeAction: beforeAction
+      ) {
+        guard let session = store.searchContext(), let space = store.selectedSpace else { return }
+        let target = FileActionsTarget(
+          session: session, space: space, folder: store.folder, item: item)
+        if scenePhase == .active && target.isCurrent(in: store) { textEditing = target }
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.edit-text")
     }
     FavoritesFileActions(
       item: item, model: store.favorites, textOnly: textOnly, beforeAction: beforeAction)
@@ -607,8 +633,7 @@ struct FileRow: View {
         .frame(width: 34).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name).font(.body).foregroundStyle(.primary)
-        Text(item.isFolder ? "Folder" : sizeLabel).font(.caption).foregroundStyle(
-          RaiunTheme.mutedText)
+        kindLabel.font(.caption).foregroundStyle(RaiunTheme.mutedText)
       }
       Spacer(minLength: 4)
       if item.isFolder {
@@ -617,8 +642,12 @@ struct FileRow: View {
       }
     }.padding(.vertical, 6)
   }
-  private var sizeLabel: String {
-    item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "File"
+  private var kindLabel: Text {
+    if item.isFolder { return Text("Folder") }
+    if let size = item.size {
+      return Text(verbatim: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+    }
+    return Text("File")
   }
   private var symbol: String {
     switch (item.name as NSString).pathExtension.lowercased() {

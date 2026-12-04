@@ -1,0 +1,262 @@
+import Foundation
+import RaiunCore
+import SwiftUI
+
+struct TextFileEditorView: View {
+  let target: FileActionsTarget
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var session: TextEditingSession?
+  @State private var draft: SavedTextDraft?
+  @State private var textBytes = Data()
+  @State private var inputRevision = UUID()
+  @State private var failure: String?
+  @State private var pendingAction: Confirmation?
+  @State private var attemptedLoad = false
+  @State private var resolvedOlderDraft = false
+
+  private enum Confirmation: String, Identifiable {
+    case close, useOlderDraft, discardDraft
+    var id: String { rawValue }
+  }
+
+  private var current: Bool { !store.isUITest && target.isCurrent(in: store) }
+  private var ready: Bool { current && scenePhase == .active }
+
+  private var needsDraftReview: Bool {
+    guard let session, let draft, !resolvedOlderDraft else { return false }
+    return !draft.baseETag.utf8.elementsEqual(session.document.baseETag.utf8)
+      || !draft.originalURL.absoluteString.utf8.elementsEqual(target.item.url.absoluteString.utf8)
+      || draft.hasUTF8BOM != session.document.hasUTF8BOM
+  }
+
+  private var unsaved: Bool {
+    guard let session, !needsDraftReview else { return false }
+    let previous = draft?.text ?? session.document.text
+    return Data(previous.utf8) != textBytes
+  }
+
+  private var editorText: Binding<String> {
+    Binding(
+      get: { String(decoding: textBytes, as: UTF8.self) },
+      set: { value in
+        guard ready, let session, !needsDraftReview else { return }
+        do {
+          _ = try session.document.replacingText(value)
+          let bytes = Data(value.utf8)
+          if bytes != textBytes {
+            textBytes = bytes
+            inputRevision = UUID()
+          }
+          failure = nil
+        } catch { failure = Self.userMessage(error) }
+      })
+  }
+
+  var body: some View {
+    NavigationStack {
+      VStack(alignment: .leading, spacing: 12) {
+        if ready {
+          Text(verbatim: target.item.name).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(verbatim: target.session.account.displayName + " · " + target.space.name)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(verbatim: target.session.account.server.host ?? "")
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .accessibilityLabel("Server: \(target.session.account.server.host ?? "")")
+          if needsDraftReview {
+            Text("The file changed after this draft was saved. The editor shows the current file.")
+              .fixedSize(horizontal: false, vertical: true)
+            Button("Use saved draft") { pendingAction = .useOlderDraft }
+          }
+          if session != nil {
+            TextEditor(text: editorText)
+              .font(.system(.body, design: .monospaced))
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+              .disabled(needsDraftReview)
+              .accessibilityLabel("File text")
+              .accessibilityIdentifier("text-editor.body")
+          } else if failure == nil {
+            ProgressView("Opening text file…")
+          }
+          if draft != nil {
+            Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
+          }
+          if let failure {
+            Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      .padding()
+      .navigationTitle("Edit text")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Close", action: requestClose)
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Save", action: save).disabled(!canSave)
+        }
+      }
+      .alert(item: $pendingAction) { confirmation in
+        switch confirmation {
+        case .close:
+          Alert(
+            title: Text("Keep this draft?"),
+            primaryButton: .default(Text("Keep draft"), action: keepAndClose),
+            secondaryButton: .destructive(Text("Discard unsaved edits"), action: close))
+        case .useOlderDraft:
+          Alert(
+            title: Text("Use the saved text?"),
+            message: Text(
+              "The draft will replace the text shown in the editor. Save will replace the current server version if it has not changed again."
+            ),
+            primaryButton: .default(Text("Use draft"), action: useOlderDraft),
+            secondaryButton: .cancel())
+        case .discardDraft:
+          Alert(
+            title: Text("Discard the saved draft?"),
+            message: Text("The editor will return to the current server text."),
+            primaryButton: .destructive(Text("Discard"), action: discardDraft),
+            secondaryButton: .cancel())
+        }
+      }
+    }
+    .interactiveDismissDisabled(unsaved)
+    .task(id: scenePhase) { await load() }
+    .task(id: inputRevision) {
+      guard ready, unsaved else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(450))
+        guard ready, unsaved else { return }
+        _ = try writeDraft()
+      } catch is CancellationError {
+        return
+      } catch {
+        if ready { failure = Self.userMessage(error) }
+      }
+    }
+    .onChange(of: current) { _, available in
+      if !available { close() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { suspend() }
+    }
+    .onDisappear { clear() }
+  }
+
+  private var canSave: Bool {
+    guard ready, let session, !needsDraftReview else { return false }
+    return textBytes != Data(session.document.text.utf8)
+  }
+
+  private func load() async {
+    guard ready, !attemptedLoad else { return }
+    attemptedLoad = true
+    do {
+      let loaded = try await store.textEditorSession(target)
+      try Task.checkCancellation()
+      guard ready else { return }
+      session = loaded
+      draft = loaded.saved
+      textBytes = Data(
+        (needsDraftReview ? loaded.document.text : draft?.text ?? loaded.document.text).utf8)
+    } catch is CancellationError {
+      return
+    } catch {
+      if ready { failure = Self.userMessage(error) }
+    }
+  }
+
+  private func writeDraft() throws -> TextEditorDocument {
+    guard let session, current, !needsDraftReview else {
+      throw TextEditingAdmissionError.unavailable
+    }
+    let value = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
+    if value.hasChanges {
+      draft = try store.saveTextDraft(value, session: session, revision: draft?.revision)
+    } else if let draft {
+      try store.discardTextDraft(draft, session: session)
+      self.draft = nil
+    }
+    return value
+  }
+
+  private func save() {
+    guard canSave, let session else { return }
+    do {
+      let value = try writeDraft()
+      guard let draft else { throw TextEditingAdmissionError.notQueued }
+      try store.queueTextSave(value, session: session, draft: draft)
+      close()
+    } catch { failure = Self.userMessage(error) }
+  }
+
+  private func requestClose() {
+    if unsaved { pendingAction = .close } else { close() }
+  }
+
+  private func keepAndClose() {
+    do {
+      _ = try writeDraft()
+      close()
+    } catch { failure = Self.userMessage(error) }
+  }
+
+  private func useOlderDraft() {
+    guard ready, let session, let draft else { return }
+    do {
+      _ = try session.document.replacingText(draft.text)
+      textBytes = Data(draft.text.utf8)
+      resolvedOlderDraft = true
+      failure = nil
+    } catch { failure = Self.userMessage(error) }
+  }
+
+  private func discardDraft() {
+    guard ready, let session, let draft else { return }
+    do {
+      try store.discardTextDraft(draft, session: session)
+      self.draft = nil
+      textBytes = Data(session.document.text.utf8)
+      inputRevision = UUID()
+      failure = nil
+    } catch { failure = Self.userMessage(error) }
+  }
+
+  private func suspend() {
+    if unsaved && current {
+      do { _ = try writeDraft() } catch {
+        store.library.message = "The editor closed before the latest draft changes could be saved."
+      }
+    }
+    close()
+  }
+
+  private func close() {
+    clear()
+    dismiss()
+  }
+
+  private func clear() {
+    textBytes = Data()
+    draft = nil
+    session = nil
+    failure = nil
+    pendingAction = nil
+  }
+
+  private static func userMessage(_ error: Error) -> String {
+    if let error = error as? TextDraftError { return error.localizedDescription }
+    if let error = error as? TextEditingAdmissionError { return error.localizedDescription }
+    if let error = error as? CloudError { return error.localizedDescription }
+    if let error = error as? FileDownloadError { return error.localizedDescription }
+    switch error as? TextEditorError {
+    case .oversized: return "The editor supports files up to 256 KiB."
+    case .binaryContent, .malformedUTF8: return "This file does not contain supported UTF-8 text."
+    default: return "This file could not be opened in the text editor."
+    }
+  }
+}

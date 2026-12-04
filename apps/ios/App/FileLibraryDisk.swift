@@ -42,6 +42,7 @@ enum FileLibraryDisk {
     // Repeat the durable tombstone before any other cleanup can fail.
     try FavoriteInventoryStore(root: root).removeAccount(accountID: accountID)
     try RecentFilesStore(root: root).removeAccount(accountID: accountID)
+    try TextDraftStore(library: root).removeAccount(accountID)
     try cleanupPreviews(accountID: accountID, root: root, removing: true)
     try OfflineCatalog(root: root.appendingPathComponent("Offline", isDirectory: true))
       .removeAccount(id: accountID)

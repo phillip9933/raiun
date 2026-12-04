@@ -1,0 +1,47 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun verwendet deine Kamera, um Dokumente zu scannen, die du hochladen möchtest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun uses your camera to scan documents that you choose to upload."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun usa la cámara para escanear los documentos que elijas subir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun utilise votre appareil photo pour numériser les documents que vous choisissez de téléverser."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunは、アップロードする書類をスキャンするためにカメラを使用します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun utiliza a câmara para digitalizar os documentos que escolher carregar."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

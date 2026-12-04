@@ -11,6 +11,7 @@ final class GuestPermissionsController: ObservableObject {
     let phase: Phase
     var listing: GuestPermissionsListing? = nil
     var failure: String? = nil
+    var mutationBoundary: UUID? = nil
   }
   @Published private var snapshot = Snapshot(epoch: UUID(), phase: .idle)
   // A reentrant notification must not overwrite the authoritative task/busy state.
@@ -33,9 +34,18 @@ final class GuestPermissionsController: ObservableObject {
     guard !invalidated, snapshot.epoch == epoch, current?() == true else { return nil }
     return snapshot.failure
   }
+  var completedRead: GuestInventoryObservation? {
+    guard phase == .loaded, let listing, let boundary = snapshot.mutationBoundary else {
+      return nil
+    }
+    return GuestInventoryObservation(
+      id: snapshot.epoch, mutationBoundary: boundary, listing: listing)
+  }
 
   @discardableResult
-  func load(using services: GuestPermissionsServices) -> Task<Void, Never>? {
+  func load(using services: GuestPermissionsServices, mutationBoundary: UUID? = nil) -> Task<
+    Void, Never
+  >? {
     guard !invalidated, task == nil, services.canBegin(), !Task.isCancelled else { return nil }
     guard services.current() else {
       invalidate()
@@ -60,7 +70,8 @@ final class GuestPermissionsController: ObservableObject {
         let result = try await services.list()
         guard self.accepts(ticket, services) else { return }
         guard services.context.accepts(result) else { throw CloudError.invalidResponse }
-        self.snapshot = Snapshot(epoch: ticket, phase: .loaded, listing: result)
+        self.snapshot = Snapshot(
+          epoch: ticket, phase: .loaded, listing: result, mutationBoundary: mutationBoundary)
       } catch {
         guard self.accepts(ticket, services) else { return }
         self.snapshot = Snapshot(epoch: ticket, phase: .failed, failure: Self.message(error))
