@@ -39,7 +39,9 @@ Every applicable screen needs loading, empty, error, success, disabled, cancella
 
 Enabled App Lock uses a visible **Actions** control for each file or folder.
 List rows place its icon-only button beside the primary item button, with
-separate accessible labels and minimum 44-point hit areas. Grid keeps the
+separate accessible labels and minimum 44-point hit areas. The list uses
+10-point vertical row insets so the file caption has room above the compact
+tab bar. Grid keeps the
 text disclosure below each tile. The native action panel expands below those
 controls inside the scrolling root; it does not open a UIKit context menu.
 Opening the disclosure scrolls that row

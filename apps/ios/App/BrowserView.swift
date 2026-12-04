@@ -293,6 +293,7 @@ struct BrowserView: View {
           if usesInlineActions {
             inlineActionsRow(item, compact: true)
               .id(Data(item.id.utf8))
+              .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
           } else {
             rowButton(item).contextMenu { itemActions(item) }
           }
