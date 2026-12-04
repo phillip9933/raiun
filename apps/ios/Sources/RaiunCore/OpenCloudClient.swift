@@ -457,9 +457,14 @@ public struct OpenCloudClient: Sendable {
     propfind.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
     propfind.httpBody = Data(Self.properties.utf8)
     let response = try await execute(propfind, expected: [207])
+    let graphRootID: String? = expectedID.flatMap { id in
+      id.utf8.elementsEqual(space.rootItemID.utf8) && id.utf8.elementsEqual(space.id.utf8)
+        ? id : nil
+    }
     return try DavMultistatus.parse(
       response.body, requested: url, root: space.davRoot, policy: policy,
-      children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata)
+      children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata,
+      graphRootID: graphRootID)
   }
 
   private func request(_ url: URL, method: String, credential: AccessCredential) throws

@@ -9,7 +9,7 @@ public struct EncryptedDirectory: Sendable {
   public init(root proof: EncryptedSpaceRootProof) {
     self.init(
       locator: proof.locator, url: proof.locator.advertisedRoot,
-      lineage: [Data(proof.locator.rootItemID.utf8)])
+      lineage: [Data(proof.davRootID.utf8)])
   }
 
   fileprivate init(locator: EncryptedSpaceLocator, url: URL, lineage: [Data]) {
@@ -135,6 +135,7 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     var sawSelf = false
     var names = Set<Data>()
     var identifiers = Set(directory.lineage)
+    identifiers.insert(Data(directory.locator.rootItemID.utf8))
     var entries: [EncryptedDirectoryEntry] = []
     for node in xml.children {
       try Task.checkCancellation()

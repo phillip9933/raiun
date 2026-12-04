@@ -97,7 +97,8 @@ enum DavMultistatus {
 
   static func parse(
     _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
-    children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false
+    children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false,
+    graphRootID: String? = nil
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
@@ -155,9 +156,13 @@ enum DavMultistatus {
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
       if isSelf {
-        guard !foundSelf, folder || !children,
-          expectedID.map({ id.utf8.elementsEqual($0.utf8) }) ?? true
-        else {
+        let exactID = expectedID.map { id.utf8.elementsEqual($0.utf8) } ?? true
+        let rootAlias =
+          !exactID && folder
+          && matchesGraphRootAlias(
+            id, graphRootID: graphRootID, requested: requestedParts, returned: parts,
+            root: root.cloudPathSegments)
+        guard !foundSelf, folder || !children, exactID || rootAlias else {
           throw CloudError.invalidResponse
         }
         foundSelf = true
@@ -182,6 +187,19 @@ enum DavMultistatus {
     }
     guard foundSelf else { throw CloudError.invalidResponse }
     return result
+  }
+
+  /// Graph omits the repeated opaque root ID. Reva's DAV fileid includes it.
+  private static func matchesGraphRootAlias(
+    _ id: String, graphRootID: String?, requested: [String], returned: [String], root: [String]
+  ) -> Bool {
+    guard let graphRootID,
+      requested.count == root.count, returned.count == root.count,
+      zip(requested, root).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) }),
+      zip(returned, root).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) })
+    else { return false }
+    return EndpointPolicy.matchesRepeatedDAVSpaceRootID(
+      id, graphRootID: graphRootID, rootPathComponent: root.last)
   }
 
   /// An absent marker must be explicitly reported as absent, not lost to an omitted

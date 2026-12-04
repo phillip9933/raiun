@@ -328,6 +328,44 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     XCTAssertEqual(sameRoot.opaqueProof, proof.opaqueProof)
   }
 
+  func testEncryptedRootProofKeepsTheExactDAVIdentityForDirectoryReads() async throws {
+    let graphID = "storage$vault"
+    let davID = "storage$vault!vault"
+    let root = EncryptedSpaceFixtures.account.server.appendingPathComponent("dav/spaces/" + graphID)
+    let locator = EncryptedSpaceFixtures.locator(id: graphID, rootID: graphID, url: root)
+    let graph = try EncryptedSpaceFixtures.page([
+      EncryptedSpaceFixtures.drive(id: graphID, rootID: graphID, url: root)
+    ])
+    let proof = try await client(
+      SearchFixtureTransport([
+        graph,
+        EncryptedSpaceFixtures.response(
+          EncryptedSpaceFixtures.xml(href: root.absoluteString, id: davID)),
+      ])
+    ).fetch(for: locator, credential: FileVersionsFixtures.credential)
+    XCTAssertEqual(proof.locator.rootItemID, graphID)
+    XCTAssertEqual(proof.davRootID, davID)
+    XCTAssertEqual(proof.opaqueProof, Data(EncryptedSpaceFixtures.token.utf8))
+
+    let rootRow = directoryRow(root, id: davID, folder: true)
+    let child = root.appendingPathComponent(String(repeating: "a", count: 26))
+    let transport = SearchFixtureTransport([
+      directoryResponse([rootRow, directoryRow(child, id: "child-file", folder: false)]),
+      directoryResponse([rootRow, directoryRow(child, id: graphID, folder: false)]),
+    ])
+    let directory = EncryptedDirectory(root: proof)
+    let browser = EncryptedSpaceDirectoryClient(
+      account: EncryptedSpaceFixtures.account, transport: transport)
+    let entries = try await browser.children(
+      of: directory, credential: FileVersionsFixtures.credential, requireSession: {})
+    XCTAssertEqual(entries.map(\.encodedName), [child.lastPathComponent])
+    do {
+      _ = try await browser.children(
+        of: directory, credential: FileVersionsFixtures.credential, requireSession: {})
+      XCTFail("The short Graph root identifier was reused as a child")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+  }
+
   func testChangedGraphClassificationRootIdentityAndAliasesNeverReachDAV() async throws {
     let changed = [
       [EncryptedSpaceFixtures.drive(encrypted: false)],

@@ -300,7 +300,10 @@ both Simulator architectures and ran a synthetic verified-session ownership
 test on macOS. The ordinary browser still excludes encrypted locations.
 Separate encrypted discovery uses an explicit Graph content type. A root
 proof reader refreshes current account, Space and root identity before one
-Depth 0 DAV request returns opaque proof bytes. The linked build verifies
+Depth 0 DAV request returns opaque proof bytes. At the exact Space root,
+Graph may omit the repeated opaque identifier that DAV returns. The client
+checks the full match or the one exact repeated-root form. Subsequent
+encrypted directory reads use the confirmed DAV identity. The linked build verifies
 the proof before it opens an encrypted Space session. The encrypted Space
 browser offers read-only navigation and bounded text preview.
 

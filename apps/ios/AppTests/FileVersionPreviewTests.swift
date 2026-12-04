@@ -63,7 +63,14 @@
       h.store.adoptUITest(account: h.account, space: h.space, items: [h.item], sampleMode: false)
       XCTAssertNil(owner.consume(store: h.store, active: true))
       XCTAssertFalse(owner.current(third))
-      let fourth = try owner.stage(selected, store: h.store, active: true)
+      XCTAssertThrowsError(try owner.stage(selected, store: h.store, active: true)) {
+        XCTAssertEqual($0 as? OnlinePreviewError, .unavailable)
+      }
+      let currentContext = try XCTUnwrap(h.store.fileVersionsContext(for: h.item))
+      let currentSelection = try FileVersionPreviewSelection(
+        context: currentContext, listing: h.listing(versions: [version()]), version: version())
+      let fourth = try owner.stage(currentSelection, store: h.store, active: true)
+      XCTAssertTrue(owner.current(fourth))
       owner.invalidatePending()
       XCTAssertNil(owner.consume(store: h.store, active: true))
       XCTAssertFalse(owner.current(fourth))

@@ -3,11 +3,13 @@ import Foundation
 /// Wire-validated root evidence, not an authenticated password proof or vault grant.
 public struct EncryptedSpaceRootProof: Sendable {
   public let locator: EncryptedSpaceLocator
+  let davRootID: String
   /// Exact Base64 UTF-8 property bytes. The future vault owner must authenticate them.
   public let opaqueProof: Data
 
-  fileprivate init(locator: EncryptedSpaceLocator, opaqueProof: Data) {
+  fileprivate init(locator: EncryptedSpaceLocator, davRootID: String, opaqueProof: Data) {
     self.locator = locator
+    self.davRootID = davRootID
     self.opaqueProof = opaqueProof
   }
 }
@@ -72,7 +74,8 @@ public struct EncryptedSpaceRootProofClient: Sendable {
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
     let proof = try EncryptedRootMetadata.parse(response.body, locator: current, policy: policy)
     try Task.checkCancellation()
-    return EncryptedSpaceRootProof(locator: current, opaqueProof: proof)
+    return EncryptedSpaceRootProof(
+      locator: current, davRootID: proof.davRootID, opaqueProof: proof.opaqueProof)
   }
 
   private static let properties = """
@@ -86,7 +89,7 @@ enum EncryptedRootMetadata {
 
   static func parse(
     _ data: Data, locator: EncryptedSpaceLocator, policy: EndpointPolicy
-  ) throws -> Data {
+  ) throws -> (davRootID: String, opaqueProof: Data) {
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard !data.contains(0), let text = String(validating: data, as: UTF8.self) else {
       throw CloudError.invalidResponse
@@ -135,9 +138,16 @@ enum EncryptedRootMetadata {
       collection.name == "collection", collection.namespace == "DAV:", collection.children.isEmpty
     else { throw CloudError.invalidResponse }
     try collection.requireWhitespace()
-    guard let id = properties["http://owncloud.org/ns|fileid"], id.children.isEmpty,
-      id.text.utf8.elementsEqual(locator.rootItemID.utf8)
-    else { throw CloudError.invalidResponse }
+    guard let id = properties["http://owncloud.org/ns|fileid"], id.children.isEmpty else {
+      throw CloudError.invalidResponse
+    }
+    let rootIDIsExact = id.text.utf8.elementsEqual(locator.rootItemID.utf8)
+    let rootIDIsAlias =
+      locator.id.utf8.elementsEqual(locator.rootItemID.utf8)
+      && EndpointPolicy.matchesRepeatedDAVSpaceRootID(
+        id.text, graphRootID: locator.rootItemID,
+        rootPathComponent: locator.advertisedRoot.cloudPathSegments.last)
+    guard rootIDIsExact || rootIDIsAlias else { throw CloudError.invalidResponse }
     guard let token = properties["ocrclone|integrity-id"] else {
       throw EncryptedSpaceProofError.proofUnavailable
     }
@@ -150,7 +160,7 @@ enum EncryptedRootMetadata {
       (try? RcloneCryptFileFraming.parseHeader(
         Data(ciphertext.prefix(RcloneCryptFileFraming.headerSize)))) != nil
     else { throw CloudError.invalidResponse }
-    return Data(token.text.utf8)
+    return (id.text, Data(token.text.utf8))
   }
 
   static func values(_ response: SearchXMLNode) throws -> [String: SearchXMLNode] {

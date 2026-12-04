@@ -53,6 +53,18 @@ struct EndpointPolicy: Sendable {
     try refuseVault(url)
   }
 
+  /// Use only after establishing the exact authenticated Graph Space and DAV root path.
+  static func matchesRepeatedDAVSpaceRootID(
+    _ id: String, graphRootID: String, rootPathComponent: String?
+  ) -> Bool {
+    guard !graphRootID.contains("!"),
+      rootPathComponent?.utf8.elementsEqual(graphRootID.utf8) == true
+    else { return false }
+    let parts = graphRootID.split(separator: "$", omittingEmptySubsequences: false)
+    guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return false }
+    return id.utf8.elementsEqual("\(graphRootID)!\(parts[1])".utf8)
+  }
+
   func resource(_ url: URL, in root: URL, allowRoot: Bool = true) throws {
     try davRoot(root)
     try sameOrigin(url)

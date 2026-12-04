@@ -84,6 +84,66 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
   }
 
+  func testOrdinarySpaceRootAcceptsOnlyTheDAVRepeatOfItsGraphRootID() async throws {
+    let graphID = "storage$space"
+    let davID = "storage$space!space"
+    let root = server.appendingPathComponent("dav/spaces/" + graphID)
+    let space = CloudSpace(id: graphID, name: "Personal", davRoot: root, rootItemID: graphID)
+    let selfRow = response(href: root.path + "/", id: davID, folder: true)
+    let note = response(href: root.path + "/Note.txt", id: "file", folder: false)
+    let transport = FixtureTransport([
+      SearchFixtures.spaces([space]), xml(multistatus([selfRow, note])),
+      xml(multistatus([selfRow])),
+    ])
+    let client = OpenCloudClient(account: account, transport: transport)
+
+    let discovered = try await client.listSpaces(credential: credential)
+    let ordinarySpace = try XCTUnwrap(discovered.first)
+    let children = try await client.children(in: ordinarySpace, credential: credential)
+    XCTAssertEqual(children.map(\.id), ["file"])
+    try await client.checkOrdinaryUploadFolder(root, in: ordinarySpace, credential: credential)
+
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PROPFIND", "PROPFIND"])
+    XCTAssertEqual(Array(requests.dropFirst().map(\.url)), [root, root])
+    XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Depth") }, [nil, "1", "0"])
+  }
+
+  func testDAVRootAliasCannotReplaceAnotherLocationOrAChildID() async throws {
+    let graphID = "storage$space"
+    let root = server.appendingPathComponent("dav/spaces/" + graphID)
+    let folder = root.appendingPathComponent("Folder")
+    let space = CloudSpace(id: graphID, name: "Personal", davRoot: root, rootItemID: graphID)
+    let invalidRootRows: [(String, CloudError)] = [
+      (response(href: root.path, id: "storage$space!other-space", folder: true), .invalidResponse),
+      (response(href: root.path, id: "other-storage$space!space", folder: true), .invalidResponse),
+      (
+        response(href: "/dav/spaces/storage$other-space", id: "storage$space!space", folder: true),
+        .invalidResponse
+      ),
+      (
+        response(href: root.path, id: "storage$space!space", folder: true, marker: "encrypted"),
+        .vaultUnsupported
+      ),
+    ]
+    for (row, expectedError) in invalidRootRows {
+      let transport = FixtureTransport([xml(multistatus([row]))])
+      do {
+        _ = try await OpenCloudClient(account: account, transport: transport)
+          .children(in: space, credential: credential)
+        XCTFail("An unrelated or encrypted collection matched the ordinary Space root")
+      } catch { XCTAssertEqual(error as? CloudError, expectedError) }
+    }
+
+    let child = response(href: folder.path, id: "storage$space!space", folder: true)
+    let transport = FixtureTransport([xml(multistatus([child]))])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport)
+        .verifiedFolderChildren(at: folder, expectedID: graphID, in: space, credential: credential)
+      XCTFail("A child matched an alias that is valid only at the Space root")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+  }
+
   func testSavedFolderListingRejectsADeviceLocalShortcutToAReplacedFolder() async throws {
     let folder = root.appendingPathComponent("Saved")
     let payload = multistatus([
