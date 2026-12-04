@@ -13,7 +13,6 @@ jobs:
     timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-      RAIUN_VAULT_SDK_DIR: ${{ runner.temp }}/RaiunVaultBridgeSDK
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-linked-evidence
     defaults:
       run:
@@ -28,8 +27,10 @@ jobs:
         run: |
           mkdir -p "$RAIUN_VAULT_EVIDENCE"
           git rev-parse HEAD HEAD:apps/ios > "$RAIUN_VAULT_EVIDENCE/source.txt"
-          rustup toolchain install 1.100.0 --profile minimal \
-            --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          printf 'RAIUN_VAULT_SDK_DIR=%s\n' "$RUNNER_TEMP/RaiunVaultBridgeSDK" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.100.0 \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
           cargo +1.100.0 fetch --locked --manifest-path VaultBridge/Cargo.toml
       - name: Prepare and verify the static Apple SDK and notices
         run: |
