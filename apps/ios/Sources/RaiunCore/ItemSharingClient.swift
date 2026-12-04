@@ -14,12 +14,16 @@ public struct ItemSharingClient: Sendable {
   }
 
   public func capabilities(credential: AccessCredential) async throws -> ItemSharingCapabilities {
+    let response = try await capabilityResponse(credential: credential)
+    return try ItemSharingParser.capabilities(response)
+  }
+
+  func capabilityResponse(credential: AccessCredential) async throws -> HTTPResponse {
     try Task.checkCancellation()
     guard !account.id.isEmpty else { throw CloudError.invalidEndpoint }
     let request = try request(
       path: "ocs/v1.php/cloud/capabilities", query: [], credential: credential)
-    let response = try await execute(request, maximumBytes: Self.maximumCapabilityBytes)
-    return try ItemSharingParser.capabilities(response)
+    return try await execute(request, maximumBytes: Self.maximumCapabilityBytes)
   }
 
   public func inspect(_ item: CloudItem, in space: CloudSpace, credential: AccessCredential)

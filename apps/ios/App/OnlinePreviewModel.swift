@@ -139,6 +139,11 @@ final class OnlinePreviewModel: ObservableObject {
     if let operationID, let library { await library.waitForAccountTask(operationID) }
   }
 
+  /// An obsolete UI handoff must never cancel a later unrelated preview.
+  func cancel(targetID: UUID) {
+    if ticket == targetID { cancel() }
+  }
+
   func cancel() {
     invalidated = true
     if let operationID { library?.cancel(operationID) }
@@ -281,6 +286,9 @@ final class OnlinePreviewModel: ObservableObject {
 
   private static func message(_ error: Error) -> String {
     if let error = error as? OnlinePreviewError { return error.localizedDescription }
+    if error is FileVersionContentError {
+      return "This version no longer matches the checked history. Refresh Version history and try again."
+    }
     if let error = error as? PreviewFilesError { return error.localizedDescription }
     if let error = error as? LocalPreviewError { return error.localizedDescription }
     if let error = error as? FileDownloadError { return error.localizedDescription }

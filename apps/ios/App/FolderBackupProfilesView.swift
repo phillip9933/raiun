@@ -1,0 +1,225 @@
+import RaiunCore
+import SwiftUI
+
+struct FolderBackupProfilesView: View {
+  let session: AccountSearchContext
+  @ObservedObject var runs: FolderBackupRunCoordinator
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var snapshot: SavedFolderBackupProfiles?
+  @State private var removal: FolderBackupProfile?
+  @State private var task: Task<Void, Never>?
+  @State private var inspected: Inspection?
+  @State private var approval: FolderBackupProfile?
+  @State private var uploading: Task<FolderBackupSummary, Error>?
+  @State private var summary: FolderBackupSummary?
+  @State private var failure: String?
+  @State private var exited = false
+
+  private struct Inspection {
+    let plan: FolderBackupPreparation
+    let revision: UUID
+  }
+
+  private var current: Bool {
+    !exited && (try? store.folderBackupsAccount(session)) != nil
+  }
+
+  private var ready: Bool {
+    current && scenePhase == .active && task == nil && uploading == nil && !runs.running
+  }
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if current {
+          Section {
+            Text(verbatim: session.account.displayName)
+            Text(verbatim: session.account.server.host ?? "")
+              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          }
+          if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
+          if task != nil {
+            ProgressView("Checking the selected folder…")
+            Button("Cancel check", role: .cancel) { task?.cancel() }
+          }
+          if runs.running {
+            ProgressView("Backing up files…")
+            if let uploading { Button("Stop backup", role: .cancel) { uploading.cancel() } }
+          }
+          if let summary {
+            Text("\(summary.uploaded) files backed up")
+            Text("\(summary.alreadyPresent) destinations already occupied")
+          }
+          if let snapshot {
+            if snapshot.profiles.isEmpty {
+              Text("Set up a folder backup from the Add menu in Files.")
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(snapshot.profiles) { profile in profileSection(profile) }
+          }
+        }
+      }
+      .navigationTitle("Folder backups")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
+        ToolbarItem(placement: .primaryAction) {
+          Button("Refresh", systemImage: "arrow.clockwise") { load() }.disabled(!ready)
+        }
+      }
+      .alert(item: $removal) { profile in
+        Alert(
+          title: Text("Remove backup profile?"),
+          message: Text("Raiun will forget the saved backup settings for \(profile.name)."),
+          primaryButton: .destructive(Text("Remove")) { remove(profile) },
+          secondaryButton: .cancel())
+      }
+      .confirmationDialog(
+        "Back up the reviewed files?",
+        isPresented: Binding(
+          get: { approval != nil }, set: { if !$0 { approval = nil } }),
+        titleVisibility: .visible, presenting: approval
+      ) { profile in
+        Button("Start backup") { startBackup(profile) }
+        Button("Cancel", role: .cancel) {}
+      } message: { profile in
+        Text(
+          "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are.")
+      }
+    }
+    .task(id: scenePhase) { if ready && snapshot == nil { load() } }
+    .onChange(of: current) { _, valid in if !valid && !exited { close() } }
+    .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
+    .onDisappear { invalidate() }
+  }
+
+  private func profileSection(_ profile: FolderBackupProfile) -> some View {
+    Section {
+      Text(verbatim: profile.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+      Text(verbatim: profile.space.name)
+      Text(verbatim: profile.destination.lastPathComponent)
+        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      if profile.paused {
+        Text("Paused").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      }
+      if let inspected, inspected.plan.profileID == profile.id {
+        Text("\(inspected.plan.candidates.count) files to back up")
+        Text("\(inspected.plan.excludedEntries) excluded entries")
+        Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
+        Button("Back up now") { approval = profile }
+          .disabled(!ready || inspected.plan.candidates.isEmpty)
+      }
+      Button("Review source files") { inspect(profile) }.disabled(!ready || profile.paused)
+      Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
+      Button("Remove profile", role: .destructive) { removal = profile }.disabled(!ready)
+    }
+  }
+
+  private func load() {
+    guard ready else { return }
+    inspected = nil
+    summary = nil
+    failure = nil
+    do { snapshot = try store.folderBackupProfiles(session: session) } catch {
+      snapshot = nil
+      failure = Self.message(error)
+    }
+  }
+
+  private func toggle(_ profile: FolderBackupProfile) {
+    guard ready, let snapshot else { return }
+    write(snapshot.profiles.map { $0.id == profile.id ? $0.withPaused(!profile.paused) : $0 },
+      expected: snapshot.revision)
+  }
+
+  private func remove(_ profile: FolderBackupProfile) {
+    guard ready, let snapshot else { return }
+    write(snapshot.profiles.filter { $0.id != profile.id }, expected: snapshot.revision)
+  }
+
+  private func write(_ values: [FolderBackupProfile], expected: UUID?) {
+    failure = nil
+    inspected = nil
+    summary = nil
+    do {
+      snapshot = try store.updateFolderBackupProfiles(
+        values, session: session, expectedRevision: expected)
+    } catch { failure = Self.message(error) }
+  }
+
+  private func inspect(_ profile: FolderBackupProfile) {
+    guard ready, let expected = snapshot?.revision, !profile.paused else { return }
+    failure = nil
+    inspected = nil
+    task = Task {
+      defer { task = nil }
+      do {
+        let account = try store.folderBackupsAccount(session)
+        let work = Task.detached(priority: .utility) {
+          try FolderBackupPreparation.inspect(profile, account: account)
+        }
+        let result = try await withTaskCancellationHandler {
+          try await work.value
+        } onCancel: { work.cancel() }
+        try Task.checkCancellation()
+        guard current, scenePhase == .active,
+          try store.folderBackupProfiles(session: session).revision == expected
+        else { throw FolderBackupProfileError.changed }
+        inspected = Inspection(plan: result, revision: expected)
+      } catch {
+        if current { failure = Self.message(error) }
+      }
+    }
+  }
+
+  private func startBackup(_ profile: FolderBackupProfile) {
+    guard ready, let inspected, inspected.plan.profileID == profile.id else { return }
+    failure = nil
+    summary = nil
+    do {
+      let active = try store.startFolderBackup(inspected.plan, session: session, revision: inspected.revision)
+      self.inspected = nil
+      uploading = active
+      Task {
+        defer { uploading = nil }
+        do {
+          let report = try await active.value
+          if current { summary = report }
+        } catch {
+          if current {
+            failure = error is CancellationError
+              ? "Backup stopped. Review Transfers before running it again." : Self.message(error)
+          }
+        }
+      }
+    } catch { failure = Self.message(error) }
+  }
+
+  private func close() {
+    invalidate()
+    dismiss()
+  }
+
+  private func invalidate() {
+    exited = true
+    task?.cancel()
+    uploading?.cancel()
+    snapshot = nil
+    inspected = nil
+    approval = nil
+    summary = nil
+    removal = nil
+    failure = nil
+  }
+
+  private static func message(_ error: Error) -> String {
+    if error is CancellationError { return "The folder check was cancelled." }
+    if let error = error as? FolderBackupSourceError { return error.localizedDescription }
+    if let error = error as? FolderBackupProfileError { return error.localizedDescription }
+    if let error = error as? FolderBackupPreparationError { return error.localizedDescription }
+    if let error = error as? FolderBackupRunError { return error.localizedDescription }
+    return "Raiun could not check this backup. Review its settings and try again."
+  }
+}

@@ -38,6 +38,11 @@ Cancel. Refresh distinguishes an empty inventory from an error. Scene or
 context loss clears the rows and detail path. Native capture, accessibility,
 live-server and device acceptance remain pending.
 
+The permanent delete control opens a separate native confirmation with the
+item, account and original location. For folders it also explains recursive
+deletion and version loss. After a request the screen reports acknowledged or
+uncertain results and requires a fresh check before another deletion.
+
 ### Item Activity
 
 The Activity action opens a native sheet for the selected ordinary file or
@@ -99,9 +104,18 @@ inactive rendering does not consume the first active idle load. Context loss or
 scene inactivity clears metadata and dismisses the sheet. There is no automatic
 retry from failure or cancellation.
 
-Restore and download are unavailable here. Revision identity is not a content
-URL, write authority or proof of an atomic ETag snapshot. The shorter disclosure
-preserves these limits. Historical maximum-text evidence shows a smaller notice,
+Revision identity is not a content URL, write authority or proof of an atomic
+ETag snapshot. Connected rows offer Preview only for a strong revision tag and
+known length within the existing temporary-preview cap. The history sheet closes
+before cancellable preview progress and native Quick Look presentation. Refresh
+or reopen history if the selected metadata no longer matches. The protected
+historical copy does not enter Offline, Transfers or Recents. Restore and saving
+historical copies remain unavailable. New hosted boundaries are prepared, not
+executed; actual sheet teardown, native presentation and accessibility remain
+pending.
+
+Metadata-only sample fixtures retain their shorter disclosure and have no
+content Preview route. Historical maximum-text evidence shows a smaller notice,
 but strict audits still fail; integrated captures, dark/maximum text, iPad,
 VoiceOver and live/physical acceptance remain pending. Ten native journeys retain
 the original strict `.all` checkpoints and functional checks.
@@ -110,7 +124,7 @@ the original strict `.all` checkpoints and functional checks.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.
 4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
-5. **Back up:** choose source and destination, set exclusions and schedule behavior, pause or resume, inspect queued work, and recover from permission or network failure. Explain that backup queues uploads and does not mirror deletions.
+5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. Settings shows the saved profiles and pause controls. Review the source counts and confirm a foreground run. Transfers shows uploaded, occupied and stopped destinations. Camera backup and scheduling remain pending.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
 
 Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.
@@ -150,8 +164,8 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The first string catalog covers 55 navigation, account, sign-in and
-file action labels in English, German, French, Spanish, European Portuguese
+choice. The catalog covers 80 navigation, account, sign-in, file action and
+status labels in English, German, French, Spanish, European Portuguese
 and Japanese. It reuses matching Android translations and localizes the
 camera permission explanation. Screen descriptions, status and error
 messages, native layouts and device behavior need further coverage.
