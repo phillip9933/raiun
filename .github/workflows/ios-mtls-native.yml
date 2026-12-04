@@ -44,6 +44,9 @@ jobs:
           simulator=
           server_pid=
           cleanup() {
+            if [[ -f "$scratch/server.log" ]]; then
+              sed -n '/^fixture /p' "$scratch/server.log" > "$EVIDENCE_DIR/fixture-startup.log"
+            fi
             if [[ -n "$server_pid" ]]; then
               kill "$server_pid" 2>/dev/null || true
               wait "$server_pid" 2>/dev/null || true
@@ -74,12 +77,15 @@ jobs:
           python3 scripts/native_tls_fixture.py serve "$scratch/keys" "$resources" \
             --openssl "${OPENSSL3:?Set the OpenSSL 3 executable}" > "$scratch/server.log" 2>&1 &
           server_pid=$!
-          for ((attempt=0; attempt<100; attempt++)); do
+          for ((attempt=0; attempt<200; attempt++)); do
             if grep -qx 'fixture ready' "$scratch/server.log"; then break; fi
             kill -0 "$server_pid" 2>/dev/null || break
             sleep 0.2
           done
-          grep -qx 'fixture ready' "$scratch/server.log"
+          if ! grep -qx 'fixture ready' "$scratch/server.log"; then
+            echo "Synthetic TLS listener did not report readiness"
+            exit 1
+          fi
           xcrun simctl keychain "$simulator" add-root-cert "$scratch/keys/trusted.cer"
           test_status=0
           (

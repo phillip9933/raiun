@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import secrets
 import socket
+import socketserver
 import ssl
 import subprocess
 import threading
@@ -96,7 +97,10 @@ class TLSListener(http.server.HTTPServer):
     def server_bind(self):
         if self.address_family == socket.AF_INET6:
             self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        super().server_bind()
+        # This fixture already knows its canonical TLS name. Avoid a reverse lookup at startup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "localhost"
+        self.server_port = self.server_address[1]
 
     @property
     def url(self):
@@ -151,6 +155,7 @@ def serve(keys, resources, executable):
     keys.mkdir(mode=0o700)
     resources = resources.resolve()
     passphrase = generate(keys, resources, executable)
+    print("fixture generated synthetic identities", flush=True)
     events = keys / "events.jsonl"
     lock = threading.Lock()
 
@@ -163,9 +168,11 @@ def serve(keys, resources, executable):
         routes = {}
         for name in ("origin", "redirect", "alternate", "untrusted"):
             v4 = stack.enter_context(TLSListener(name, keys, record, socket.AF_INET))
+            print(f"fixture bound IPv4 {name}", flush=True)
             v6 = stack.enter_context(
                 TLSListener(name, keys, record, socket.AF_INET6, v4.server_port)
             )
+            print(f"fixture bound IPv6 {name}", flush=True)
             listeners.extend((v4, v6))
             routes[name] = v4.url
         for listener in listeners:
@@ -229,7 +236,12 @@ def main():
     checker.add_argument("keys", type=Path)
     args = parser.parse_args()
     if args.command == "serve":
-        serve(args.keys.resolve(), args.resources, args.openssl)
+        try:
+            serve(args.keys.resolve(), args.resources, args.openssl)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            reason = error.errno if isinstance(error, OSError) else None
+            print(f"fixture startup error {type(error).__name__} {reason}", flush=True)
+            raise SystemExit(1)
     else:
         verify(args.keys)
 
