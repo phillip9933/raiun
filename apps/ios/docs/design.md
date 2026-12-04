@@ -87,12 +87,17 @@ revoking existing invitations remains pending.
 ### Scan a document
 
 Files → Add → Scan document shows the account, server, Space and folder.
-Choose multipage PDF or single-page JPEG. Review pages in the native camera,
-then confirm the filename and destination before tapping Upload. Cancel or
-Discard clears the scan before it enters Transfers. The confirmation controls
-stack at accessibility text sizes. This slice uses the current ordinary folder
-and leaves JPEG batches, changing the destination from the scanner and
-encrypted scans pending.
+Choose **PDF**, **JPEG**, or **JPEG batch**, then review the pages in the
+native camera. A batch shows the final file names, page count, total size
+and destination before **Upload all**. Select **Edit file name** to return to
+the name field and review the names again. During the upload, **Stop upload**
+stays in the footer. Each file then shows whether it was uploaded, its name
+was in use, it did not send, or its result is unknown.
+
+The controls stack at accessibility text sizes. This screen uses the current
+ordinary folder. Changing the destination here and scanning to encrypted
+folders remain pending. Native appearance and VoiceOver checks for the batch
+remain pending.
 
 ### Read-only Version history
 
@@ -174,7 +179,7 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The catalog covers 135 interface keys in English, German, French,
+choice. The catalog covers 165 interface keys in English, German, French,
 Spanish, European Portuguese and Japanese. These include the Camera backup
 and Share ingestion screens. Permission descriptions and the Share extension
 have separate localized catalogs. Native localized layouts and the rest of

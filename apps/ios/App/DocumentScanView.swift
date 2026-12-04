@@ -4,26 +4,51 @@ import RaiunCore
 import SwiftUI
 import VisionKit
 
+private struct ScanOwnerSceneKey: EnvironmentKey {
+  static let defaultValue: AppLockSceneState.ID? = nil
+}
+
+extension EnvironmentValues {
+  var scanOwnerScene: AppLockSceneState.ID? {
+    get { self[ScanOwnerSceneKey.self] }
+    set { self[ScanOwnerSceneKey.self] = newValue }
+  }
+}
+
 struct DocumentScanView: View {
   let destination: OrdinaryFolderDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.scenePhase) private var scenePhase
-  @State private var format: ScanFormat = .pdf
+  @Environment(\.scanOwnerScene) private var sceneID
+  @State private var format: CaptureFormat = .pdf
   @State private var name = ""
   @State private var capture: Capture?
   @State private var encoding: Task<Void, Never>?
   @State private var encoded: EncodedScan?
+  @State private var jpegPages: [Data]?
+  @State private var review: ScanBatchReview?
+  @State private var batch: ScanBatchUpload?
+  @State private var batchTask: Task<Void, Never>?
+  @State private var outcomes: [ScanBatchUpload.Outcome] = []
+  @State private var batchFinished = false
+  @State private var stopping = false
+  @State private var exited = false
   @State private var failure: String?
+
+  private enum CaptureFormat: Hashable {
+    case pdf, jpeg, jpegBatch
+  }
 
   private struct Capture: Identifiable {
     let id = UUID()
-    let format: ScanFormat
+    let format: CaptureFormat
   }
 
   private var current: Bool { store.folderDestinationIsCurrent(destination) }
-  private var ready: Bool { current && scenePhase == .active }
+  private var ready: Bool { current && scenePhase == .active && !exited }
+  private var canName: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   var body: some View {
     NavigationStack {
@@ -34,43 +59,13 @@ struct DocumentScanView: View {
           destinationRow("Space", value: destination.space.name)
           destinationRow("Folder", value: destination.folderName)
         }
-        Section {
-          Picker("Format", selection: $format) {
-            Text("PDF").tag(ScanFormat.pdf)
-            Text("JPEG").tag(ScanFormat.jpeg)
-          }
-          .disabled(encoded != nil || encoding != nil)
-          if format == .jpeg {
-            Text("JPEG uses one page. For more pages, use PDF.")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          if let encoded {
-            TextField("File name", text: $name)
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-            Text(verbatim: fileName(encoded))
-              .font(.body).fixedSize(horizontal: false, vertical: true)
-            Text(encoded.pageCount == 1 ? "1 page" : "\(encoded.pageCount) pages")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            Text(
-              ByteCountFormatter.string(
-                fromByteCount: Int64(encoded.data.count), countStyle: .file)
-            )
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            Button("Discard scan", role: .destructive) {
-              self.encoded = nil
-              failure = nil
-            }
-          } else if encoding != nil {
-            ProgressView("Preparing scan…")
-          } else {
-            Button("Open camera", systemImage: "camera", action: openCamera)
-              .disabled(!ready)
-          }
-          if let failure {
-            Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
-          }
+        if let review {
+          batchReview(review)
+        } else {
+          captureControls
+        }
+        if let failure {
+          Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
         }
       }
       .navigationTitle("Scan document")
@@ -89,6 +84,7 @@ struct DocumentScanView: View {
       )
       .ignoresSafeArea()
     }
+    .interactiveDismissDisabled(batchTask != nil)
     .onChange(of: current) { _, isCurrent in
       if !isCurrent { close() }
     }
@@ -102,24 +98,142 @@ struct DocumentScanView: View {
     }
   }
 
-  @ViewBuilder
-  private var footer: some View {
-    let cancel = Button("Cancel", role: .cancel, action: close).buttonStyle(.bordered)
-    let submit = Button("Upload", action: upload).buttonStyle(.borderedProminent)
-      .disabled(
-        !ready || encoded == nil || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    if textSize.isAccessibilitySize {
-      VStack {
-        submit
-        cancel
-      }.frame(maxWidth: .infinity)
-    } else {
-      HStack {
-        cancel
-        Spacer()
-        submit
+  private var captureControls: some View {
+    Section {
+      Picker("Format", selection: $format) {
+        Text("PDF").tag(CaptureFormat.pdf)
+        Text("JPEG").tag(CaptureFormat.jpeg)
+        Text("JPEG batch").tag(CaptureFormat.jpegBatch)
+      }
+      .disabled(encoded != nil || jpegPages != nil || encoding != nil)
+      if format == .jpeg {
+        Text("JPEG uses one page. For more pages, use PDF or JPEG batch.")
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let encoded {
+        scanName
+        Text(verbatim: fileName(encoded))
+          .font(.body).fixedSize(horizontal: false, vertical: true)
+        scanSize(pages: encoded.pageCount, bytes: encoded.data.count)
+        discardButton
+      } else if let jpegPages {
+        scanName
+        scanSize(pages: jpegPages.count, bytes: jpegPages.reduce(0) { $0 + $1.count })
+        discardButton
+      } else if encoding != nil {
+        ProgressView("Preparing scan…")
+      } else {
+        Button("Open camera", systemImage: "camera", action: openCamera)
+          .disabled(!ready)
       }
     }
+  }
+
+  private var scanName: some View {
+    let title: LocalizedStringKey = format == .jpegBatch ? "Base file name" : "File name"
+    return TextField(title, text: $name)
+      .textInputAutocapitalization(.never)
+      .autocorrectionDisabled()
+  }
+
+  private var discardButton: some View {
+    Button("Discard scan", role: .destructive) {
+      encoded = nil
+      jpegPages = nil
+      failure = nil
+    }
+  }
+
+  private func scanSize(pages: Int, bytes: Int) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if pages == 1 {
+        Text("1 page")
+      } else {
+        Text("\(pages) pages")
+      }
+      Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+    }
+    .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+  }
+
+  private func batchReview(_ review: ScanBatchReview) -> some View {
+    Section("JPEG files") {
+      if let jpegPages {
+        destinationRow("Base file name", value: review.baseName)
+        scanSize(pages: jpegPages.count, bytes: jpegPages.reduce(0) { $0 + $1.count })
+      }
+      if batchTask != nil {
+        ProgressView(stopping ? "Stopping upload…" : "Uploading JPEG files…")
+      }
+      ForEach(review.targets.indices, id: \.self) { index in
+        let target = review.targets[index]
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: target.name).fixedSize(horizontal: false, vertical: true)
+          if index < outcomes.count {
+            Text(outcomeLabel(outcomes[index])).font(.caption)
+          } else if batchFinished {
+            Text("Not sent").font(.caption)
+          }
+        }
+      }
+      if batchFinished && outcomes.contains(.unknown) {
+        Text("The server may have saved a file. Check Transfers and the destination.")
+      } else if batchFinished && outcomes.count < review.targets.count
+        && outcomes.contains(.uploaded)
+      {
+        Text("Check Transfers and the destination for the files that were sent.")
+      }
+      if !batchFinished && batchTask == nil {
+        Button("Edit file name") { self.review = nil }
+      }
+    }
+  }
+
+  private func outcomeLabel(_ outcome: ScanBatchUpload.Outcome) -> LocalizedStringKey {
+    switch outcome {
+    case .uploaded: "Uploaded"
+    case .occupied: "Name already in use"
+    case .notSent: "Stopped before sending"
+    case .unknown: "Result unknown"
+    }
+  }
+
+  @ViewBuilder
+  private var footer: some View {
+    if batchTask != nil {
+      Button("Stop upload", role: .destructive, action: stopBatch)
+        .buttonStyle(.bordered).disabled(stopping).frame(maxWidth: .infinity)
+    } else if batchFinished {
+      Button("Close", action: close).buttonStyle(.bordered).frame(maxWidth: .infinity)
+    } else {
+      let cancel = Button("Cancel", role: .cancel, action: close).buttonStyle(.bordered)
+      let submit = Button(submitLabel, action: upload).buttonStyle(.borderedProminent)
+        .disabled(!ready || (encoded == nil && jpegPages == nil) || !canName)
+      if textSize.isAccessibilitySize {
+        VStack {
+          submit
+          cancel
+        }.frame(maxWidth: .infinity)
+      } else {
+        ViewThatFits(in: .horizontal) {
+          HStack {
+            cancel
+            Spacer()
+            submit
+          }
+          VStack {
+            submit
+            cancel
+          }.frame(maxWidth: .infinity)
+        }
+      }
+    }
+  }
+
+  private var submitLabel: LocalizedStringKey {
+    if review != nil { return "Upload all" }
+    return jpegPages == nil ? "Upload" : "Review file names"
   }
 
   private func destinationRow(_ label: LocalizedStringKey, value: String) -> some View {
@@ -130,7 +244,7 @@ struct DocumentScanView: View {
   }
 
   private func openCamera() {
-    guard ready, capture == nil, encoding == nil, encoded == nil else { return }
+    guard ready, capture == nil, encoding == nil, encoded == nil, jpegPages == nil else { return }
     guard VNDocumentCameraViewController.isSupported else {
       failure = "Document scanning requires a supported iPhone or iPad camera."
       return
@@ -156,16 +270,23 @@ struct DocumentScanView: View {
     encoding = Task { @MainActor in
       defer { encoding = nil }
       do {
-        let result = try await ScanEncoder.encode(
-          format: request.format, pageCount: scan.pageCount,
-          pageAt: { scan.imageOfPage(at: $0) },
-          checkAdmission: {
-            guard ready else { throw CancellationError() }
-          })
-        try Task.checkCancellation()
-        guard ready else { return }
+        let checkAdmission: @MainActor () throws -> Void = {
+          guard ready else { throw CancellationError() }
+        }
+        if request.format == .jpegBatch {
+          let pages = try await ScanEncoder.encodeJPEGBatch(
+            pageCount: scan.pageCount, pageAt: { scan.imageOfPage(at: $0) },
+            checkAdmission: checkAdmission)
+          try checkAdmission()
+          jpegPages = pages
+        } else {
+          let result = try await ScanEncoder.encode(
+            format: request.format == .pdf ? .pdf : .jpeg, pageCount: scan.pageCount,
+            pageAt: { scan.imageOfPage(at: $0) }, checkAdmission: checkAdmission)
+          try checkAdmission()
+          encoded = result
+        }
         name = defaultFileName()
-        encoded = result
       } catch is CancellationError {
         return
       } catch let error as ScanEncodingError {
@@ -177,7 +298,22 @@ struct DocumentScanView: View {
   }
 
   private func upload() {
-    guard ready, let encoded else { return }
+    guard ready, batchTask == nil, !batchFinished, canName else { return }
+    failure = nil
+    if let jpegPages {
+      if let review {
+        startBatch(jpegPages, review: review)
+      } else {
+        do {
+          review = try store.reviewScanBatch(
+            baseName: name, count: jpegPages.count, destination: destination)
+        } catch {
+          failure = String(localized: "Choose a valid base file name and check the destination.")
+        }
+      }
+      return
+    }
+    guard let encoded else { return }
     do {
       try store.uploadScan(
         encoded, name: fileName(encoded), destination: destination)
@@ -187,6 +323,33 @@ struct DocumentScanView: View {
     } catch {
       failure = "The scan could not be queued. Check the destination and try again."
     }
+  }
+
+  private func startBatch(_ pages: [Data], review: ScanBatchReview) {
+    guard let sceneID,
+      let operation = try? store.beginScanBatch(
+        review, pages: pages, destination: destination, ownerScene: sceneID)
+    else {
+      failure = String(localized: "The batch could not start. Check the destination and Transfers.")
+      return
+    }
+    batch = operation
+    jpegPages = nil
+    batchTask = Task { @MainActor in
+      defer {
+        batch = nil
+        batchTask = nil
+      }
+      await store.uploadScanBatch(review, destination: destination, operation: operation) {
+        if ready && batch === operation { outcomes = $0 }
+      }
+      if ready && batch === operation { batchFinished = true }
+    }
+  }
+
+  private func stopBatch() {
+    stopping = true
+    batch?.stop()
   }
 
   private func fileName(_ scan: EncodedScan) -> String {
@@ -204,10 +367,17 @@ struct DocumentScanView: View {
     capture = nil
     encoding?.cancel()
     encoded = nil
+    jpegPages = nil
+    review = nil
+    outcomes = []
+    batch?.stop()
+    batch = nil
+    batchTask?.cancel()
     name = ""
   }
 
   private func close() {
+    exited = true
     discard()
     dismiss()
   }

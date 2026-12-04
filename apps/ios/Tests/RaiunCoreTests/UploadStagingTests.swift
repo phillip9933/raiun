@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import RaiunCore
@@ -17,6 +18,10 @@ private actor CapturedStreamSink {
     let append = try XCTUnwrap(sink)
     try append(Data([99]))
   }
+}
+
+private final class StagingAdmission: Sendable {
+  let admitted = Mutex(true)
 }
 
 final class UploadStagingTests: XCTestCase {
@@ -57,6 +62,58 @@ final class UploadStagingTests: XCTestCase {
       XCTAssertEqual(error as? UploadStagingError, .sizeLimit)
     }
     XCTAssertTrue(try entries(in: root.appendingPathComponent(account)).isEmpty)
+  }
+
+  func testCancelledStageRetriesOnlyItsOwnedNamesInTheOriginalDirectory() async throws {
+    let parent = try workspace()
+    let root = parent.appendingPathComponent("Uploads")
+    let directory = root.appendingPathComponent(account)
+    let staging = try UploadStaging(root: root)
+    let accountID = account
+    let sentinel = Data([99])
+    defer { _ = Darwin.chmod(directory.path, mode_t(0o700)) }
+    let operation = Task {
+      try await staging.importStream(accountID: accountID, maximumBytes: 1) { emit in
+        try emit(Data([1]))
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        let partial = try XCTUnwrap(names.first { $0.hasSuffix(".partial") })
+        let stem = String(partial.dropFirst().dropLast(".partial".count))
+        try sentinel.write(to: directory.appendingPathComponent(stem + ".upload"))
+        let result = Darwin.chmod(directory.path, mode_t(0o500))
+        guard result == 0 else { throw UploadStagingError.localStorage }
+        withUnsafeCurrentTask { $0?.cancel() }
+        try Task.checkCancellation()
+      }
+    }
+    let receipt: UploadStagingCleanupReceipt
+    do {
+      _ = try await operation.value
+      XCTFail("Cancelled input was published")
+      return
+    } catch let pending as UploadStagingCleanupReceipt {
+      receipt = pending
+    }
+    XCTAssertEqual(receipt.accountID, account)
+    XCTAssertFalse(receipt.published)
+    XCTAssertTrue(receipt.wasCancelled)
+    let stem = receipt.id.uuidString.lowercased()
+    let partial = "." + stem + ".partial"
+    let final = stem + ".upload"
+    XCTAssertEqual(try entries(in: directory), [partial, final])
+    XCTAssertThrowsError(try staging.retryCleanup(receipt)) {
+      XCTAssertEqual($0 as? UploadStagingError, .cleanupFailed)
+    }
+    let otherRoot = parent.appendingPathComponent("Other")
+    let other = try UploadStaging(root: otherRoot)
+    XCTAssertThrowsError(try other.retryCleanup(receipt)) {
+      XCTAssertEqual($0 as? UploadStagingError, .invalidPath)
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: otherRoot.path))
+    XCTAssertEqual(Darwin.chmod(directory.path, mode_t(0o700)), 0)
+    try staging.retryCleanup(receipt)
+    try staging.retryCleanup(receipt)
+    XCTAssertEqual(try entries(in: directory), [final])
+    XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(final)), sentinel)
   }
 
   func testImportsBoundedChunksIntoOpaqueProtectedAccountFileWithoutChangingOriginal() async throws
@@ -161,6 +218,34 @@ final class UploadStagingTests: XCTestCase {
       XCTFail("Cancelled input was published")
     } catch { XCTAssertTrue(error is CancellationError) }
     XCTAssertTrue(try entries(in: root.appendingPathComponent(account)).isEmpty)
+  }
+
+  func testInMemoryAdmissionRevocationStopsAfterFirstChunkAndKeepsOtherStage() async throws {
+    let root = try workspace().appendingPathComponent("Uploads")
+    let staging = try UploadStaging(root: root)
+    let prior = try await staging.importData(Data([5]), accountID: account, maximumBytes: 1)
+    let bytes = Data(repeating: 42, count: 150_000)
+    let admission = StagingAdmission()
+    let progress = ImportProgress()
+    do {
+      _ = try await staging.importData(
+        bytes, accountID: account, maximumBytes: 150_000,
+        checkAdmission: {
+          guard admission.admitted.withLock({ $0 }) else { throw CancellationError() }
+        },
+        progress: { copied, _ in
+          admission.admitted.withLock { $0 = false }
+          await progress.append(copied)
+        })
+      XCTFail("Revoked memory source was staged")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    let copied = await progress.snapshot()
+    XCTAssertEqual(copied, [65_536])
+    XCTAssertEqual(
+      try entries(in: prior.url.deletingLastPathComponent()), [prior.url.lastPathComponent])
+    XCTAssertEqual(try Data(contentsOf: prior.url), Data([5]))
   }
 
   func testInvalidAccountsRootAndExceededSizeBudgetNeverAdmitFile() async throws {

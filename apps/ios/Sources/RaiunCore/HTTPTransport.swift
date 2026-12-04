@@ -4,10 +4,13 @@ public struct HTTPResponse: Sendable {
   public let status: Int
   public let body: Data
   public let contentRange: String?
-  public init(status: Int, body: Data, contentRange: String? = nil) {
+  public let url: URL?
+
+  public init(status: Int, body: Data, contentRange: String? = nil, url: URL? = nil) {
     self.status = status
     self.body = body
     self.contentRange = contentRange
+    self.url = url
   }
 
   static func validateContentRange(_ value: String?) throws {
@@ -88,7 +91,7 @@ public struct URLSessionTransport: HTTPTransport {
         body.append(byte)
       }
       try Task.checkCancellation()
-      return HTTPResponse(status: http.statusCode, body: body, contentRange: contentRange)
+      return HTTPResponse(status: http.statusCode, body: body, contentRange: contentRange, url: http.url)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as CloudError {

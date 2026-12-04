@@ -6,21 +6,24 @@ This document uses the current Android README (1.7.0) and source as the feature 
 
 The combined source at `f78e8af` passed 571 core tests with Xcode 27.2.
 Both app builds stopped at the Saved Folders phrase, which used the wrong
-Swift interpolation. The correction uses Apple's application-name token
-and is included in the next exact preflight.
-[Core and compile run](https://github.com/phillip9933/raiun/actions/runs/47259456570) · [Corrected candidate](https://github.com/phillip9933/raiun/actions/runs/47261127473)
+Swift interpolation. The correction uses Apple's application-name token.
+The replacement compile and hosted SE run is pending.
+[Core and compile run](https://github.com/phillip9933/raiun/actions/runs/47259456570) · [Corrected candidate](https://github.com/phillip9933/raiun/actions/runs/47264138530)
 
 On the earlier `a042871` version, the iOS 27.2 SE lane passed unsigned
 device archive inspection and both maximum-text journeys. Ordinary UI
 and large-text failures and incomplete cases remain. The new Actions
-sheet has passed formatting and awaits native acceptance.
-[SE archive and native run](https://github.com/phillip9933/raiun/actions/runs/47246455723) · [Actions retest](https://github.com/phillip9933/raiun/actions/runs/47257131367)
+sheet passed formatting. The isolated draft needed an escaping dispatcher
+to compile. Verification of the repaired source is pending.
+[SE archive and native run](https://github.com/phillip9933/raiun/actions/runs/47246455723) · [Actions retest](https://github.com/phillip9933/raiun/actions/runs/47264222841)
 
 The Share extension was present in both unsigned iPhone Release builds at
-`e3b3658`. The separate linked vault candidate adds encrypted Space browsing
-and bounded UTF-8 previews. App Group delivery, vault runtime behavior and
-signed installation require additional verification.
-[Share builds](https://github.com/phillip9933/raiun/actions/runs/47251461329) · [Linked vault candidate](https://github.com/phillip9933/raiun/actions/runs/47260550317)
+`e3b3658`. Separate linked vault source `d5d36ee` passed 572 core cases,
+one linked-codec test on the iOS 26.5 simulator, and unsigned iPhone
+Release compilation. Link-map inspection verified all four vault symbols
+and the dependency notices in both native builds. Full vault journeys,
+App Group delivery and signed installation remain pending.
+[Share builds](https://github.com/phillip9933/raiun/actions/runs/47251461329) · [Linked vault build](https://github.com/phillip9933/raiun/actions/runs/47264107688)
 
 ## Earlier native matrices
 
@@ -111,11 +114,11 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Encrypted folders and Spaces: password unlock, optional biometric access, browsing, preview, editing, scanning, copy/move and management | `app` vault route; `core/crypto`, `core/security`, `core/sync`; `docs/ENCRYPTED-VAULTS-PLAN.md`, `docs/ENCRYPTED-SECURITY-REVIEW.md` | The isolated Apple bridge links Swift for iPhone arm64 and both Simulator architectures. The macOS owner smoke test verifies proof authentication, name decoding and sealing. Source includes encrypted Graph discovery, opaque root proof inspection and a ciphertext directory reader. The app still needs the native bridge, license resources, unlock, decoded browsing, file operations and physical acceptance. |
 | Encrypted offline access and prepared background transfers | `core/sync`; encrypted-vault docs | Pending — no implementation or tests verified. Durable background inputs are ciphertext; preparation and final verification require an admitted live unlock. Generic encrypted upload byte-offset resume remains disabled until durable conditional finalization is established. |
 | Folder and camera backup with date-based destinations, exclusions and pause controls | `feature/files`, `core/sync` | Source connects foreground folder backup with protected Files grants, dates, exclusions, pause controls, review and confirmed create-only upload. Camera backup adds a date-range review and confirmed foreground copy of locally available originals under full or limited Photos access. Live Photo components use separate transfers. Scheduling, change tracking and native, live and physical acceptance remain pending. |
-| PDF/JPEG scan to ordinary or encrypted locations | `feature/files`; pinned scanner artifact in `apps/android/third_party` | Native ordinary-folder capture, multipage PDF and single-page JPEG are connected in source through protected create-only upload. Simulator compilation/codec tests, physical camera/live upload, JPEG batches, destination changes in the scanner and encrypted scans remain pending. |
+| PDF/JPEG scan to ordinary or encrypted locations | `feature/files`; pinned scanner artifact in `apps/android/third_party` | Ordinary-folder capture, multipage PDF, single JPEG and a foreground batch of up to 20 JPEG files use protected create-only uploads in source. A batch requires a file name and destination review. It stops on a failed or uncertain transfer. Native and live batch acceptance, Android-style restart recovery, changing the destination in the scanner and encrypted scans remain pending. |
 | Android file picker/provider access and incoming shared-file workflows | `core:documentsprovider`, `feature/files`, `feature/shares` | iOS uses the native Files picker. Local source stages incoming shares privately, reviews the ordinary destination and queues an explicit upload. The Share extension target and App Group need signing and device acceptance. A Files provider for browsing server files from other apps remains pending. |
 | Video thumbnails, server notifications, Space membership and home-screen folder shortcuts | `feature/files`, `feature/spaces`, `app` | Source displays bounded server thumbnails in the Files list and grid, supports confirmed individual notification dismissal and lists project Space members. Files can set and open one saved folder per account. A generic App Shortcut requests the in-app prompt. Native shortcut verification and member management remain pending. |
 | In-app Android release checks and verified APK installation | Android `README.md`, `feature/settings`, `apps/android/docs/APP-UPDATES.md` | iOS distribution and updates are planned through TestFlight for beta and the App Store for release. A signed candidate and physical update acceptance remain pending. |
-| English, German, French, Spanish, European Portuguese and Japanese; independent app-language selection | Android `README.md`, `feature/settings`, Android localized resources | The iOS catalog covers 135 interface keys across all six languages, including Camera backup, Share ingestion and transfer controls. Permission texts and the Share extension use separate catalogs. Settings opens the native per-app language choice. The remaining translations and native localized layout and device acceptance remain pending. |
+| English, German, French, Spanish, European Portuguese and Japanese; independent app-language selection | Android `README.md`, `feature/settings`, Android localized resources | The iOS catalog covers 165 interface keys across all six languages, including Camera backup, Share ingestion, transfer controls and JPEG batches. Permission texts and the Share extension use separate catalogs. Settings opens the native per-app language choice. The remaining translations and native localized layout and device acceptance remain pending. |
 
 ## Parity status rules
 

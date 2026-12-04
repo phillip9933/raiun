@@ -8,7 +8,7 @@ struct FolderBackupProfilesView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var snapshot: SavedFolderBackupProfiles?
-  @State private var removal: FolderBackupProfile?
+  @State private var profileAction: ProfileAction?
   @State private var task: Task<Void, Never>?
   @State private var inspected: Inspection?
   @State private var approval: FolderBackupProfile?
@@ -20,6 +20,17 @@ struct FolderBackupProfilesView: View {
   private struct Inspection {
     let plan: FolderBackupPreparation
     let revision: UUID
+  }
+
+  private enum ProfileAction: Identifiable {
+    case remove(FolderBackupProfile)
+    case confirmDestination(FolderBackupProfile, OrdinaryFolderDestination, UUID)
+
+    var id: UUID {
+      switch self {
+      case .remove(let profile), .confirmDestination(let profile, _, _): profile.id
+      }
+    }
   }
 
   private var current: Bool {
@@ -69,12 +80,23 @@ struct FolderBackupProfilesView: View {
           Button("Refresh", systemImage: "arrow.clockwise") { load() }.disabled(!ready)
         }
       }
-      .alert(item: $removal) { profile in
-        Alert(
-          title: Text("Remove backup profile?"),
-          message: Text("Raiun will forget the saved backup settings for \(profile.name)."),
-          primaryButton: .destructive(Text("Remove")) { remove(profile) },
-          secondaryButton: .cancel())
+      .alert(item: $profileAction) { action in
+        switch action {
+        case .remove(let profile):
+          Alert(
+            title: Text("Remove backup profile?"),
+            message: Text("Raiun will forget the saved backup settings for \(profile.name)."),
+            primaryButton: .destructive(Text("Remove")) { remove(profile) },
+            secondaryButton: .cancel())
+        case .confirmDestination(let profile, let destination, let revision):
+          Alert(
+            title: Text("Confirm backup destination?"),
+            message: Text("Use the open folder \(destination.folderName) for \(profile.name)."),
+            primaryButton: .default(Text("Confirm")) {
+              confirmDestination(profile, destination: destination, revision: revision)
+            },
+            secondaryButton: .cancel())
+        }
       }
       .confirmationDialog(
         "Back up the reviewed files?",
@@ -105,6 +127,17 @@ struct FolderBackupProfilesView: View {
       if profile.paused {
         Text("Paused").font(.caption).foregroundStyle(RaiunTheme.mutedText)
       }
+      if let destination = store.backupConfirmationDestination(for: profile),
+        let revision = snapshot?.revision
+      {
+        Button("Confirm destination") {
+          profileAction = .confirmDestination(profile, destination, revision)
+        }
+        .disabled(!ready)
+      } else if profile.destinationItemID == nil {
+        Text("Open the backup destination in Files, then return here to confirm it.")
+          .fixedSize(horizontal: false, vertical: true)
+      }
       if let inspected, inspected.plan.profileID == profile.id {
         Text("\(inspected.plan.candidates.count) files to back up")
         Text("\(inspected.plan.excludedEntries) excluded entries")
@@ -112,9 +145,11 @@ struct FolderBackupProfilesView: View {
         Button("Back up now") { approval = profile }
           .disabled(!ready || inspected.plan.candidates.isEmpty)
       }
-      Button("Review source files") { inspect(profile) }.disabled(!ready || profile.paused)
+      Button("Review source files") { inspect(profile) }
+        .disabled(!ready || profile.paused || profile.destinationItemID == nil)
       Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
-      Button("Remove profile", role: .destructive) { removal = profile }.disabled(!ready)
+      Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
+        .disabled(!ready)
     }
   }
 
@@ -152,7 +187,9 @@ struct FolderBackupProfilesView: View {
   }
 
   private func inspect(_ profile: FolderBackupProfile) {
-    guard ready, let expected = snapshot?.revision, !profile.paused else { return }
+    guard ready, let expected = snapshot?.revision, !profile.paused,
+      profile.destinationItemID != nil
+    else { return }
     failure = nil
     inspected = nil
     task = Task {
@@ -172,6 +209,25 @@ struct FolderBackupProfilesView: View {
           try store.folderBackupProfiles(session: session).revision == expected
         else { throw FolderBackupProfileError.changed }
         inspected = Inspection(plan: result, revision: expected)
+      } catch {
+        if current { failure = Self.message(error) }
+      }
+    }
+  }
+
+  private func confirmDestination(
+    _ profile: FolderBackupProfile, destination: OrdinaryFolderDestination, revision: UUID
+  ) {
+    guard ready, snapshot?.revision == revision else { return }
+    failure = nil
+    inspected = nil
+    summary = nil
+    task = Task {
+      defer { task = nil }
+      do {
+        let updated = try await store.confirmFolderBackupDestination(
+          profile.id, destination: destination, expectedRevision: revision)
+        if current && scenePhase == .active { snapshot = updated }
       } catch {
         if current { failure = Self.message(error) }
       }
@@ -216,12 +272,15 @@ struct FolderBackupProfilesView: View {
     inspected = nil
     approval = nil
     summary = nil
-    removal = nil
+    profileAction = nil
     failure = nil
   }
 
   private static func message(_ error: Error) -> String {
     if error is CancellationError { return "The folder check was cancelled." }
+    if error as? FolderBackupProfileError == .destinationNeedsConfirmation {
+      return String(localized: "Confirm the backup destination in Files before running it.")
+    }
     if let error = error as? FolderBackupSourceError { return error.localizedDescription }
     if let error = error as? FolderBackupProfileError { return error.localizedDescription }
     if let error = error as? FolderBackupPreparationError { return error.localizedDescription }

@@ -52,7 +52,10 @@ final class AppStore: ObservableObject {
   @Published private var loadingValue: Bool = false
   private(set) var loading: Bool {
     get { projectionIsCurrent ? loadingValue : false }
-    set { loadingValue = newValue }
+    set {
+      if newValue { activeScanBatch?.stop() }
+      loadingValue = newValue
+    }
   }
   @Published private var messageValue: String?
   var message: String? {
@@ -73,6 +76,7 @@ final class AppStore: ObservableObject {
   let notificationDismissals = NotificationDismissalController()
   let trashPurges = TrashPurgeCoordinator()
   let folderBackupRuns = FolderBackupRunCoordinator()
+  var activeScanBatch: ScanBatchUpload?
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
@@ -80,6 +84,7 @@ final class AppStore: ObservableObject {
     didSet {
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
+      activeScanBatch?.stop()
     }
   }
   private var pickerStartupCleanupCompleted = false

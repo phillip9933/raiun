@@ -9,17 +9,25 @@ private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
   private var source: URL?
   private var bytes: Data?
   private let held: Bool
+  private let headStatus: @Sendable (URLRequest) async -> Int
+  private let putStatus: @Sendable (URLRequest) -> Int
   private let beforeAcknowledgement: @Sendable () throws -> Void
   private var releaseContinuation: CheckedContinuation<Void, Never>?
 
-  init(held: Bool = false, beforeAcknowledgement: @escaping @Sendable () throws -> Void = {}) {
+  init(
+    held: Bool = false, headStatus: @escaping @Sendable (URLRequest) async -> Int = { _ in 404 },
+    putStatus: @escaping @Sendable (URLRequest) -> Int = { _ in 201 },
+    beforeAcknowledgement: @escaping @Sendable () throws -> Void = {}
+  ) {
     self.held = held
+    self.headStatus = headStatus
+    self.putStatus = putStatus
     self.beforeAcknowledgement = beforeAcknowledgement
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
     requests.append(request)
-    return HTTPResponse(status: 404, body: Data())
+    return HTTPResponse(status: await headStatus(request), body: Data(), url: request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -30,7 +38,8 @@ private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
     bytes = try Data(contentsOf: source)
     if held { await withCheckedContinuation { releaseContinuation = $0 } }
     try beforeAcknowledgement()
-    return FileUploadResponse(url: try XCTUnwrap(request.url), status: 201, receivedBytes: 0)
+    return FileUploadResponse(
+      url: try XCTUnwrap(request.url), status: putStatus(request), receivedBytes: 0)
   }
 
   func reachedUpload() -> Bool { source != nil }
@@ -38,6 +47,23 @@ private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
   func release() {
     releaseContinuation?.resume()
     releaseContinuation = nil
+  }
+}
+
+private actor SecondScanHeadGate {
+  private var continuation: CheckedContinuation<Void, Never>?
+  private var released = false
+
+  func wait() async {
+    if !released { await withCheckedContinuation { continuation = $0 } }
+  }
+
+  func entered() -> Bool { continuation != nil }
+
+  func release() {
+    released = true
+    continuation?.resume()
+    continuation = nil
   }
 }
 
@@ -115,6 +141,25 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
+  func testOccupiedDestinationDoesNotSubmitPutOrReportAnUncertainUpload() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend(headStatus: { _ in 200 })
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let id = try XCTUnwrap(enqueue(library, source: source))
+    try await waitUntil { library.transfers.first?.status == .failed }
+
+    let (requests, privateSource, _) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+    XCTAssertNil(privateSource)
+    XCTAssertEqual(library.transfers.first?.id, id)
+    XCTAssertEqual(try readHistory(root).first?.uploadFailure, .occupiedDestination)
+    XCTAssertEqual(
+      library.message, String(localized: "A file with this name already exists in the destination."))
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
   func testImmediateCancellationTracksPreparationBeforeFirstAwaitAndReleasesSourceOnce()
     async throws
   {
@@ -172,6 +217,123 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "If-None-Match"), "*")
     XCTAssertEqual(bytes, content)
     XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(source).path))
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testReviewedScanNamesAreBoundedAndValidateEveryDestination() throws {
+    let client = OpenCloudClient(
+      account: CloudAccount(id: accountID, server: account().server, displayName: "Synthetic"))
+    let space = space()
+    let targets = try ScanBatchTarget.review(baseName: " Scan ", count: 3) {
+      try client.childURL(name: $0, parent: space.davRoot, in: space)
+    }
+    XCTAssertEqual(targets.map(\.name), ["Scan 01.jpg", "Scan 02.jpg", "Scan 03.jpg"])
+    for base in [" ", "../scan", String(repeating: "描", count: 85)] {
+      XCTAssertThrowsError(
+        try ScanBatchTarget.review(baseName: base, count: 2) {
+          try client.childURL(name: $0, parent: space.davRoot, in: space)
+        })
+    }
+    XCTAssertThrowsError(
+      try ScanBatchTarget.review(baseName: "Scan", count: 2) { _ in targets[0].url })
+    XCTAssertThrowsError(
+      try ScanBatchTarget.review(baseName: "Scan", count: 2) {
+        try client.childURL(
+          name: $0, parent: space.davRoot.appendingPathComponent("private.vault"), in: space)
+      })
+  }
+
+  func testScanBatchStopsAfterOccupiedOrUncertainSecondPage() async throws {
+    for occupied in [true, false] {
+      let root = try temporaryRoot()
+      let backend = LibraryUploadBackend(
+        headStatus: { request in
+          occupied && request.url?.lastPathComponent == "Scan 02.jpg" ? 200 : 404
+        },
+        putStatus: { request in request.url?.lastPathComponent == "Scan 02.jpg" ? 500 : 201 })
+      let library = makeLibrary(root, backend: backend)
+      library.admit(accountID)
+      let space = space()
+      let targets = try ScanBatchTarget.review(baseName: "Scan", count: 3) {
+        space.davRoot.appendingPathComponent($0)
+      }
+      let batch = ScanBatchUpload(pages: [Data([1]), Data([2]), Data([3])], library: library)
+      var outcomes: [ScanBatchUpload.Outcome] = []
+      XCTAssertTrue(library.transfers.isEmpty)
+      await batch.run(
+        targets: targets,
+        enqueue: { [lease = batch.lease] page, target, receipt in
+          library.upload(
+            generated: page, maximumBytes: 6, contentType: "image/jpeg", name: target.name,
+            destination: target.url, space: space, account: self.account(),
+            checkAdmission: { try lease.require() }, receipt: receipt,
+            credential: { .bearer("synthetic-token") })
+        }, didSettle: { outcomes = $0 })
+      XCTAssertEqual(outcomes, [.uploaded, occupied ? .occupied : .unknown])
+      let (requests, _, _) = await backend.snapshot()
+      XCTAssertEqual(
+        requests.compactMap { $0.url?.lastPathComponent },
+        occupied
+          ? ["Scan 01.jpg", "Scan 01.jpg", "Scan 02.jpg"]
+          : ["Scan 01.jpg", "Scan 01.jpg", "Scan 02.jpg", "Scan 02.jpg"])
+      XCTAssertTrue(
+        requests.filter { $0.httpMethod == "PUT" }
+          .allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") == "*" })
+      let history = try readHistory(root)
+      XCTAssertEqual(history.map(\.status), [.failed, .completed])
+      XCTAssertEqual(history.first?.uploadFailure, occupied ? .occupiedDestination : nil)
+      XCTAssertEqual(Set(library.transfers.map(\.id)).count, 2)
+      XCTAssertTrue(try stagedNames(root).isEmpty)
+    }
+  }
+
+  func testStoppingDuringSecondScanHEADWaitsForSettlementAndRefusesPUT() async throws {
+    let root = try temporaryRoot()
+    let gate = SecondScanHeadGate()
+    let backend = LibraryUploadBackend(headStatus: { request in
+      if request.url?.lastPathComponent == "Scan 02.jpg" { await gate.wait() }
+      return 404
+    })
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let space = space()
+    let targets = try ScanBatchTarget.review(baseName: "Scan", count: 3) {
+      space.davRoot.appendingPathComponent($0)
+    }
+    let batch = ScanBatchUpload(pages: [Data([1]), Data([2]), Data([3])], library: library)
+    let owner = account()
+    var outcomes: [ScanBatchUpload.Outcome] = []
+    var finished = false
+    let work = Task {
+      await batch.run(
+        targets: targets,
+        enqueue: { [lease = batch.lease] page, target, receipt in
+          library.upload(
+            generated: page, maximumBytes: 6, contentType: "image/jpeg", name: target.name,
+            destination: target.url, space: space, account: owner,
+            checkAdmission: { try lease.require() }, receipt: receipt,
+            credential: { .bearer("synthetic-token") })
+        }, didSettle: { outcomes = $0 })
+      finished = true
+    }
+    do {
+      try await waitUntil { await gate.entered() }
+    } catch {
+      batch.stop()
+      await gate.release()
+      await work.value
+      throw error
+    }
+    batch.stop()
+    XCTAssertEqual(outcomes, [.uploaded])
+    XCTAssertFalse(finished)
+    XCTAssertEqual(try stagedNames(root).count, 1)
+    await gate.release()
+    await work.value
+    XCTAssertEqual(outcomes, [.uploaded, .notSent])
+    let (requests, _, _) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT", "HEAD"])
+    XCTAssertEqual(try readHistory(root).map(\.status), [.cancelled, .completed])
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
