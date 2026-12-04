@@ -1,0 +1,40 @@
+name: Isolated SE full-hosted preview observation
+
+on:
+  push:
+    branches: [work/ios-preview-full-hosted-20261204]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios-preview-full-hosted.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-preview-full-hosted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: SE / iOS 27.2 / complete hosted suite
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      IOS_PREVIEW_ARTIFACTS: ${{ github.workspace }}/ios-preview-full-hosted
+    steps:
+      - name: Check out exact source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Observe full hosted order with real QuickLook callbacks
+        run: python3 -u apps/ios/scripts/preview_full_hosted_ci.py
+      - name: Preserve original results and observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-preview-full-hosted-${{ github.sha }}
+          path: ios-preview-full-hosted/
+          if-no-files-found: error
+          retention-days: 14
