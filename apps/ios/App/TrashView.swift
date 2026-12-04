@@ -95,7 +95,7 @@ struct TrashView: View {
               }
             } header: {
               Text("Deleted items when last checked")
-                .font(.headline).foregroundStyle(.primary)
+                .font(.headline).foregroundStyle(Color(uiColor: .label))
                 .fixedSize(horizontal: false, vertical: true)
             }
           }

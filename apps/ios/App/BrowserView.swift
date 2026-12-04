@@ -379,12 +379,12 @@ struct BrowserView: View {
     if FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
         title: "Version history", systemImage: "clock.arrow.circlepath", textOnly: textOnly,
+        identifier: "files.version-history",
         beforeAction: beforeAction
       ) {
         fileVersions = store.fileVersionsContext(for: item)
       }
       .disabled(store.fileVersionsContext(for: item) == nil)
-      .accessibilityIdentifier("files.version-history")
     }
     if !store.isUITest && !item.isEncryptedBoundary {
       FileActionButton(
