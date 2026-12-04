@@ -7,7 +7,10 @@ let package = Package(
     products: [.library(name: "RaiunCore", targets: ["RaiunCore"])],
     targets: [
         .target(name: "RaiunCore"),
-        .testTarget(name: "RaiunCoreTests", dependencies: ["RaiunCore"])
+        .testTarget(
+            name: "RaiunCoreTests", dependencies: ["RaiunCore"],
+            resources: [.copy("NativeTLSFixture")]
+        )
     ],
     swiftLanguageModes: [.v6]
 )

@@ -1,0 +1,224 @@
+"""Synthetic TLS 1.2 fixture for a task-owned iOS Simulator."""
+import argparse
+import hashlib
+import http.server
+import json
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import threading
+
+
+def openssl(directory, *args, executable):
+    subprocess.run(
+        [executable, *args], cwd=directory, check=True, capture_output=True,
+        timeout=15,
+    )
+
+
+def generate(keys, resources, executable):
+    def run(*args):
+        openssl(keys, *args, executable=executable)
+
+    for root in ("trusted", "untrusted"):
+        (keys / f"{root}.cnf").write_text(
+            "[req]\nprompt = no\ndistinguished_name = subject\nx509_extensions = ca\n"
+            f"[subject]\nCN = Raiun disposable {root} root\n"
+            "[ca]\nbasicConstraints = critical, CA:TRUE, pathlen:0\n"
+            "keyUsage = critical, keyCertSign, cRLSign\nsubjectKeyIdentifier = hash\n"
+        )
+        run(
+            "req", "-x509", "-new", "-newkey", "ec", "-pkeyopt",
+            "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", f"{root}.key",
+            "-out", f"{root}.pem", "-config", f"{root}.cnf", "-days", "2", "-sha256",
+        )
+    for name, root, purpose in (
+        ("origin", "trusted", "serverAuth"),
+        ("untrusted-origin", "untrusted", "serverAuth"),
+        ("client", "trusted", "clientAuth"),
+    ):
+        common_name = "localhost" if purpose == "serverAuth" else "Raiun disposable client"
+        (keys / f"{name}.ext").write_text(
+            f"basicConstraints = critical, CA:FALSE\n"
+            f"keyUsage = critical, digitalSignature\nextendedKeyUsage = {purpose}\n"
+            "subjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid:always\n"
+            + ("subjectAltName = DNS:localhost\n" if purpose == "serverAuth" else "")
+        )
+        run(
+            "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+            "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.csr",
+            "-subj", f"/CN={common_name}",
+        )
+        run(
+            "x509", "-req", "-in", f"{name}.csr", "-out", f"{name}.pem",
+            "-CA", f"{root}.pem", "-CAkey", f"{root}.key",
+            "-set_serial", f"0x{secrets.token_hex(16)}", "-days", "2", "-sha256",
+            "-extfile", f"{name}.ext",
+        )
+
+    passphrase = secrets.token_urlsafe(32)
+    (keys / "client-passphrase").write_text(passphrase + "\n")
+    run(
+        "pkcs12", "-export", "-in", "client.pem", "-inkey", "client.key",
+        "-out", str(resources / "client.p12"), "-passout", "file:client-passphrase",
+    )
+    run("x509", "-in", "trusted.pem", "-outform", "DER", "-out", "trusted.cer")
+    return passphrase
+
+
+class TLSListener(http.server.HTTPServer):
+    def __init__(self, name, keys, record):
+        self.name = name
+        self.record = record
+        self.redirect_to = None
+        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.tls.maximum_version = ssl.TLSVersion.TLSv1_2
+        self.tls.set_ciphers("ECDHE-ECDSA-AES128-GCM-SHA256")
+        self.tls.options |= ssl.OP_NO_TICKET
+        leaf = "untrusted-origin" if name == "untrusted" else "origin"
+        self.tls.load_cert_chain(keys / f"{leaf}.pem", keys / f"{leaf}.key")
+        self.tls.load_verify_locations(keys / "trusted.pem")
+        self.tls.verify_mode = ssl.CERT_OPTIONAL
+
+        # CPython's test hook observes failed handshakes as well as completed
+        # ones. Without it an early TLS error cannot prove no certificate arrived.
+        if not hasattr(self.tls, "_msg_callback"):
+            raise RuntimeError("Use a CPython build with the TLS message callback")
+        self.tls._msg_callback = self.observe_certificate
+        super().__init__(("127.0.0.1", 0), Handler)
+
+    @property
+    def url(self):
+        return f"https://localhost:{self.server_port}/"
+
+    def observe_certificate(self, _sock, direction, _version, content_type, message_type, data):
+        if direction == "read" and content_type == 22 and message_type == 11:
+            # TLS 1.2 Certificate: handshake header, 3-byte list length, entries.
+            if len(data) < 7 or int.from_bytes(data[4:7], "big") != len(data) - 7:
+                self.record(self.name, "certificate_decode_error")
+            else:
+                self.record(self.name, "certificate_message", nonempty=len(data) > 7)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        connection.settimeout(4)
+        self.record(self.name, "connection")
+        try:
+            return self.tls.wrap_socket(connection, server_side=True), address
+        except OSError as error:
+            connection.close()
+            self.record(self.name, "handshake_failed", reason=getattr(error, "reason", None))
+            raise
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.reply()
+
+    def do_GET(self):
+        self.reply()
+
+    def reply(self):
+        certificate = self.connection.getpeercert(binary_form=True)
+        self.server.record(
+            self.server.name, "request", method=self.command, path=self.path,
+            fingerprint=hashlib.sha256(certificate).hexdigest() if certificate else None,
+            reused=self.connection.session_reused,
+        )
+        self.send_response(302 if self.server.redirect_to else 200)
+        if self.server.redirect_to:
+            self.send_header("Location", self.server.redirect_to)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def log_message(self, *_args):
+        pass
+
+
+def serve(keys, resources, executable):
+    keys.mkdir(mode=0o700)
+    resources = resources.resolve()
+    passphrase = generate(keys, resources, executable)
+    events = keys / "events.jsonl"
+    lock = threading.Lock()
+
+    def record(listener, event, **details):
+        with lock, events.open("a") as stream:
+            stream.write(json.dumps({"listener": listener, "event": event, **details}) + "\n")
+
+    with (
+        TLSListener("origin", keys, record) as origin,
+        TLSListener("redirect", keys, record) as redirect,
+        TLSListener("alternate", keys, record) as alternate,
+        TLSListener("untrusted", keys, record) as untrusted,
+    ):
+        redirect.redirect_to = alternate.url
+        listeners = (origin, redirect, alternate, untrusted)
+        for listener in listeners:
+            threading.Thread(target=listener.serve_forever, daemon=True).start()
+        (resources / "fixture.json").write_text(json.dumps({
+            "origin": origin.url, "redirect": redirect.url, "untrusted": untrusted.url,
+            "passphrase": passphrase,
+        }))
+        print("fixture ready", flush=True)
+        threading.Event().wait(900)
+        for listener in listeners:
+            listener.shutdown()
+
+
+def verify(keys):
+    expected = hashlib.sha256(
+        ssl.PEM_cert_to_DER_cert((keys / "client.pem").read_text())
+    ).hexdigest()
+    events = [json.loads(line) for line in (keys / "events.jsonl").read_text().splitlines()]
+
+    def select(listener, event):
+        return [e for e in events if e["listener"] == listener and e["event"] == event]
+
+    def require(condition, message):
+        if not condition:
+            raise RuntimeError(message)
+
+    def requests(listener):
+        return [(e["method"], e["path"], e["fingerprint"], e["reused"])
+                for e in select(listener, "request")]
+
+    require(requests("origin") == [("HEAD", "/", expected, False), ("GET", "/", None, False)],
+            "Expected the selected identity only on HEAD and a fresh ordinary GET")
+    require([e["nonempty"] for e in select("origin", "certificate_message")] == [True, False],
+            "Expected the TLS observer to see both nonempty and empty Certificate messages")
+    require(requests("redirect") == [("HEAD", "/", expected, False)],
+            "Expected exactly one authenticated HEAD to the redirecting origin")
+    require(not any(e["listener"] == "alternate" for e in events),
+            "The alternate-port listener received a connection")
+    require(len(select("untrusted", "connection")) == 2
+            and len(select("untrusted", "handshake_failed")) == 2
+            and not requests("untrusted")
+            and not any(e["nonempty"] for e in select("untrusted", "certificate_message")),
+            "Expected both untrusted handshakes to fail without a nonempty client Certificate")
+    require(not any(e["event"] == "certificate_decode_error" for e in events),
+            "The TLS Certificate observer did not parse the handshake")
+    print("TLS server evidence passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    listener = subcommands.add_parser("serve")
+    listener.add_argument("keys", type=Path)
+    listener.add_argument("resources", type=Path)
+    listener.add_argument("--openssl", default="openssl")
+    checker = subcommands.add_parser("verify")
+    checker.add_argument("keys", type=Path)
+    args = parser.parse_args()
+    if args.command == "serve":
+        serve(args.keys.resolve(), args.resources, args.openssl)
+    else:
+        verify(args.keys)
+
+
+if __name__ == "__main__":
+    main()

@@ -51,7 +51,7 @@ public struct URLSessionTransport: HTTPTransport {
     }
   #endif
 
-  private func makeSession() -> URLSession {
+  static func ephemeralConfiguration() -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
@@ -60,6 +60,11 @@ public struct URLSessionTransport: HTTPTransport {
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     configuration.timeoutIntervalForRequest = 30
     configuration.timeoutIntervalForResource = 90
+    return configuration
+  }
+
+  private func makeSession() -> URLSession {
+    let configuration = Self.ephemeralConfiguration()
     #if DEBUG
       if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
     #endif
@@ -73,6 +78,12 @@ public struct URLSessionTransport: HTTPTransport {
     // Explicit invalidation releases URLSession's retained delegate and cancels an unread body.
     let session = makeSession()
     defer { session.invalidateAndCancel() }
+    return try await Self.receive(request, using: session, maximumResponseBytes: maximumResponseBytes)
+  }
+
+  static func receive(
+    _ request: URLRequest, using session: URLSession, maximumResponseBytes: Int
+  ) async throws -> HTTPResponse {
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else { throw CloudError.invalidResponse }
