@@ -14,3 +14,12 @@ The exact version and revision are recorded in [`Raiun.xcodeproj/project.xcworks
 The pinned package copies its upstream privacy manifests for the `AppAuth` and `AppAuthCore` targets. These manifests declare no tracking, collected-data types or required-reason API types. The app's complete privacy disclosures require separate review of its own behavior.
 
 The [maintainer's public security-advisory page](https://github.com/openid/AppAuth-iOS/security/advisories) showed no published advisories when reviewed on 28 November 2026. This was a public advisory review, not an automated vulnerability scan. Native dependency resolution, resource inclusion and compilation must be verified by the macOS build.
+
+## VaultBridge
+
+The linked development app uses the codec in `apps/desktop/crates/raiun-vault`.
+Its Apple SDK build uses the [locked VaultBridge dependencies](VaultBridge/Cargo.lock).
+The SDK manifest records the exact crate archives, Apple slices and toolchain.
+The app's `VaultBridgeNotices` directory contains the versioned dependency
+licenses, Rust library notices and the EME attribution from that SDK. The linked
+app preflight compares these bytes with the SDK manifest.

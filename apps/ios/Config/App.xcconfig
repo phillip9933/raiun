@@ -1,4 +1,5 @@
 #include "Base.xcconfig"
+#include "VaultLinked.xcconfig"
 // Provisional identity. Distribution requires owner-approved signing setup.
 PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios
 PRODUCT_NAME = Raiun

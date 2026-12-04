@@ -1,0 +1,118 @@
+name: iOS VaultBridge app preflight
+
+on:
+  push:
+    branches: [work/ios-vault-linked-20261204]
+
+permissions:
+  contents: read
+
+jobs:
+  linked-app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      RAIUN_VAULT_SDK_DIR: ${{ runner.temp }}/RaiunVaultBridgeSDK
+      RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-linked-evidence
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve the locked Rust build inputs
+        run: |
+          mkdir -p "$RAIUN_VAULT_EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$RAIUN_VAULT_EVIDENCE/source.txt"
+          rustup toolchain install 1.100.0 --profile minimal \
+            --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+          cargo +1.100.0 fetch --locked --manifest-path VaultBridge/Cargo.toml
+      - name: Prepare and verify the static Apple SDK and notices
+        run: |
+          python3 scripts/check_vault_bridge_apple.py --output "$RAIUN_VAULT_SDK_DIR" \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/vault-sdk.log"
+          cp "$RAIUN_VAULT_SDK_DIR/manifest.json" "$RAIUN_VAULT_EVIDENCE/vault-sdk-manifest.json"
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" > "$RUNNER_TEMP/vault-libraries.txt"
+          {
+            IFS= read -r device
+            IFS= read -r simulator
+          } < "$RUNNER_TEMP/vault-libraries.txt"
+          {
+            printf 'RAIUN_VAULT_DEVICE_LIBRARY=%s\n' "$device"
+            printf 'RAIUN_VAULT_SIMULATOR_LIBRARY=%s\n' "$simulator"
+          } >> "$GITHUB_ENV"
+      - name: Resolve the committed AppAuth package
+        id: resolve
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -resolvePackageDependencies \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
+      - name: Build the Vault-linked app and test targets for Simulator
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
+            build-for-testing 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-build.log"
+          link_map=$(find "$RUNNER_TEMP/RaiunSimulator" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
+            --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
+            --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
+      - name: Run the synthetic vault owner test in Simulator
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
+            -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+            test-without-building 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log"
+      - name: Build and inspect an unsigned Vault-linked iPhone Release
+        if: '!cancelled() && steps.resolve.outcome == ''success'''
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Release \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunDevice" \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
+            "RAIUN_VAULT_DEVICE_LIBRARY=$RAIUN_VAULT_DEVICE_LIBRARY" \
+            build 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/iphone-release.log"
+          link_map=$(find "$RUNNER_TEMP/RaiunDevice" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
+          export RAIUN_VAULT_APP="$RUNNER_TEMP/RaiunDevice/Build/Products/Release-iphoneos/Raiun.app"
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
+            --bundle "$RAIUN_VAULT_APP" --platform device --link-map "$link_map" \
+            > "$RAIUN_VAULT_EVIDENCE/iphone-link.json"
+          python3 - <<'PY' > "$RAIUN_VAULT_EVIDENCE/iphone-bundle.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, "scripts")
+          from ci import inspect_bundle
+
+          app = Path(os.environ["RAIUN_VAULT_APP"])
+          checkout = Path(os.environ["RUNNER_TEMP"], "RaiunPackages/checkouts/AppAuth-iOS")
+          print(json.dumps(inspect_bundle(app, checkout)))
+          PY
+      - name: Upload VaultBridge evidence without app or SDK binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-vault-linked-${{ github.sha }}
+          path: ios-vault-linked-evidence/
+          if-no-files-found: error
+          retention-days: 7

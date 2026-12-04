@@ -143,6 +143,9 @@ enum AppLockSceneHost {
       observe(UIScene.didDisconnectNotification, object: scene) { $0.disconnect() }
       observe(UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil) {
         $0.cover()
+        #if RAIUN_VAULT_LINKED
+          $0.container.store.encryptedSpaceBrowser.revoke()
+        #endif
         $0.container.store.appLock.protectedDataChanged(false)
         $0.reconcile()
       }
@@ -185,7 +188,12 @@ enum AppLockSceneHost {
     private func sceneEvent(_ state: AppLockSceneState.Activation) {
       guard !disconnected else { return }
       localState = state
-      if state != .active { cover() }
+      if state != .active {
+        cover()
+        #if RAIUN_VAULT_LINKED
+          container.store.encryptedSpaceBrowser.revoke()
+        #endif
+      }
       if let sceneID {
         container.store.appLock.sceneChanged(
           sceneID, to: state, at: ProcessInfo.processInfo.systemUptime)
@@ -627,6 +635,9 @@ enum AppLockSceneHost {
     private func disconnect() {
       guard !disconnected else { return }
       disconnected = true
+      #if RAIUN_VAULT_LINKED
+        container.store.encryptedSpaceBrowser.revoke()
+      #endif
       disposalRecheck?.cancel()
       disposalRecheck = nil
       if let sceneID {

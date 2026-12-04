@@ -380,3 +380,26 @@ only be consumed synchronously in the admitted app context.
 The system entry and browser save control are pending. See
 [`DEV-LIMIT(IOS-019)`](dev-limits.md#dev-limitios-019-saved-folder-shortcuts-have-no-system-entry)
 for the native entry and the validation scope.
+
+### Read-only encrypted Space browser
+
+The separately linked browser discovers encrypted Spaces for the selected
+account. It checks the exact Space root again before it asks for a vault
+password. The app passes the password to the local codec actor. The server
+receives only the account credential and requests for opaque DAV locations.
+The app uses validated directory handles for navigation and keeps decoded
+labels in the current presentation. It creates no plaintext cache or file.
+
+App Lock and the current account generation gate all work. Scene or account
+loss clears the presentation before request cancellation and actor disposal.
+The same rule applies when the user closes the sheet. A replacement
+presentation waits for the previous request and actor to retire. The secure
+field is cleared on submit or revocation. The mutable password copy is wiped
+if it has not reached the codec. SwiftUI text storage and retained rendering
+buffers do not have a guaranteed erasure contract.
+
+The browser reads names and kinds. It does not preview file contents. It
+uses no file-write, export, Offline, biometric or clipboard route. The root
+proof verifies the codec key for the observed vault token. Individual EME
+names and the observed server snapshot have no separate authenticity proof.
+See [`DEV-LIMIT(IOS-020)`](dev-limits.md#dev-limitios-020-read-only-encrypted-space-browser).

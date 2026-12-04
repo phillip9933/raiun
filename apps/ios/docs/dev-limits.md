@@ -209,3 +209,17 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   retry after unlock. Do not open a server folder from an intent handler.
 - Verify the minimum SDK, system presentation, foreground continuation and
   locked-device behavior on the native targets before exposing the entry.
+
+## DEV-LIMIT(IOS-020) Read-only encrypted Space browser
+
+- **Control** The Files menu, browser and hosted tests require
+  `RAIUN_VAULT_LINKED`. The ordinary app configuration does not define it.
+- **Scope** One process-local encrypted Space presentation and one codec
+  owner at a time. The app closes the presentation on App Lock, account or
+  browser-generation changes, scene inactivity, scene disconnect, device
+  protected-data loss or sheet close. An inactive secondary scene also
+  revokes the open vault.
+- **Verification** Hosted source tests cover sealed admission, sample account
+  refusal, revoke-before-drain and the stale-sheet callback. Native linked
+  compile, real encrypted fixtures in the app, secure keyboard, lock-cover
+  capture, physical backgrounding and live-server acceptance remain pending.

@@ -95,3 +95,56 @@ clang -std=c11 -Wall -Wextra -Werror -Iinclude tests/header_smoke.c \
 Linux host results do not validate an Apple target, Swift import, static linking,
 scene/account lifecycle, native key disposal, real server or physical device.
 Those integration and acceptance stages remain pending.
+
+The Apple ABI check builds the locked bridge for arm64 devices and arm64/x86_64
+simulators. It imports the C header into a small Swift library and links it
+against each built archive. The check also reads back the device and simulator
+slices of an XCFramework and records their hashes. The check exports the validated static libraries and build manifest to the
+explicit output directory.
+It exercises the [Rust iOS targets](https://doc.rust-lang.org/rustc/platform-support/apple-ios.html)
+and [Apple's XCFramework layout](https://developer.apple.com/documentation/xcode/creating-a-multi-platform-binary-framework-bundle).
+The App target and verified-session lifecycle are separate integration steps.
+
+`Swift/VaultCodecOwner.swift` supplies an actor-owned handle for one exact
+vault and epoch. Its Apple host smoke exercises the real synthetic proof and
+filename, then requires a scope mismatch and a sealed owner to refuse work.
+The app must still revoke its own account and scene admission before
+awaiting the owner, and recheck the epoch before publishing an unlock or
+decoded output. The smoke cannot establish these application boundaries.
+
+## Export the validated Apple SDK
+
+On the isolated macOS build host, use Python 3.11 or newer and Xcode 26.6.
+Install Rust 1.100.0 and its three iOS targets. Fetch the locked dependencies
+before the offline build.
+
+```sh
+rustup toolchain install 1.100.0 --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+(cd apps/ios/VaultBridge && cargo +1.100.0 fetch --locked)
+python3 apps/ios/scripts/check_vault_bridge_apple.py --output /tmp/raiun-vault-sdk
+```
+
+Run these commands from the repository root. Give `--output` a new directory
+under an existing directory outside the repository. Use a task-owned parent.
+The command refuses an existing output path and preserves it. It writes the
+manifest after all other files pass readback checks. Use only a completed
+export with a matching manifest.
+
+- `RaiunVaultBridge.xcframework` contains the static arm64 device slice and
+  the separate arm64/x86_64 Simulator slice.
+- `Notices-v1/` contains the exact registry license and copyright files,
+  the project license and notice, the EME MIT notice, and the matching
+  Rust toolchain library notices. Its index records the locked versions,
+  license expressions, registry checksums and file digests.
+- `manifest.json` records the source revision and input digests, Cargo and
+  Rust versions, Swift and Xcode versions, iOS SDK versions, slice hashes
+  and file digests. It records whether the inputs differ from the commit.
+
+The optional notices-only command works offline on a development host with
+the pinned Rust toolchain and a populated cache. Its toolchain texts come
+from that host. It produces no Apple linkage or build evidence.
+
+```sh
+python3 apps/ios/scripts/vault_bridge_notices.py --output /tmp/raiun-vault-notices
+```
