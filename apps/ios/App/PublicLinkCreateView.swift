@@ -91,13 +91,15 @@ struct PublicLinkCreateView: View {
     NavigationStack {
       Form {
         Section {
-          detail("Account", value: context.session.account.displayName)
-          detail(
-            "Server",
-            value: context.session.account.server.host
-              ?? context.session.account.server.absoluteString)
-          detail("Space", value: context.space.name)
-          detail("Item", value: context.item.name)
+          VStack(alignment: .leading, spacing: 8) {
+            detail("Account", value: context.session.account.displayName)
+            detail(
+              "Server",
+              value: context.session.account.server.host
+                ?? context.session.account.server.absoluteString)
+            detail("Space", value: context.space.name)
+            detail("Item", value: context.item.name)
+          }
         } header: {
           caption("Item")
         }
@@ -172,6 +174,15 @@ struct PublicLinkCreateView: View {
       .navigationTitle("Create public link")
       .navigationBarTitleDisplayMode(.inline)
       .scrollDismissesKeyboard(.interactively)
+      .safeAreaInset(edge: .bottom) {
+        Button("Create", action: submit)
+          .buttonStyle(PublicLinkSubmitStyle())
+          .disabled(busy || validationMessage != nil)
+          .accessibilityIdentifier("public-link-create.submit")
+          .padding(.horizontal)
+          .padding(.vertical, 8)
+          .background(Color(uiColor: .systemBackground))
+      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button {
@@ -181,18 +192,6 @@ struct PublicLinkCreateView: View {
           } label: {
             Text("Cancel").font(.body).fixedSize()
           }.accessibilityIdentifier("public-link-create.cancel")
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button {
-            submit()
-          } label: {
-            Text("Create").font(.body).fixedSize()
-              .foregroundStyle(
-                busy || validationMessage != nil ? RaiunTheme.mutedText : RaiunTheme.accent)
-          }
-          .buttonStyle(.plain)
-          .disabled(busy || validationMessage != nil)
-          .accessibilityIdentifier("public-link-create.submit")
         }
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
@@ -261,5 +260,24 @@ struct PublicLinkCreateView: View {
     password = ""
     focused = nil
     onCreate(draft)
+  }
+}
+
+private struct PublicLinkSubmitStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.body.weight(.semibold))
+      .foregroundStyle(Color(uiColor: isEnabled ? .systemBackground : .label))
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .background(Color(uiColor: isEnabled ? .label : .systemBackground), in: Capsule())
+      .overlay {
+        if !isEnabled { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 1) }
+      }
+      .contentShape(Capsule())
+      .opacity(configuration.isPressed ? 0.8 : 1)
   }
 }

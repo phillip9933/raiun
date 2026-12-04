@@ -27,6 +27,8 @@ intended internal testers separately from public App Store publication.
   or skipped checks visible in the handoff; an unsigned archive cannot be installed.
 - Register Raiun's approved app identity and configure signing and the intended
   TestFlight delivery. Confirm the archive's encryption-compliance answers.
+- For a candidate that embeds the Share extension, verify provisioning for
+  both bundle identifiers and their shared App Group before export.
 - Use a controlled OpenCloud account with ordinary test files and an empty test
   folder. Keep another test account available for account-isolation checks.
 - For browser login, the server's discovered iOS client must accept
@@ -73,9 +75,21 @@ Run these with disposable test data after the first pass:
   confirm unrelated shares remain unchanged. Simulator sharing uses an in-memory
   fixture and does not establish this live-server acceptance.
 
-Encrypted locations, backup, background sync, Files-provider integration, app
-lock, guest management and full localization remain outside this first candidate's
-implemented coverage. Do not use their absence as evidence that they passed.
+## Feature checks for builds that include them
+
+| Check | Expected result |
+| --- | --- |
+| App Lock and temporary preview | Enable App Lock with device authentication. Open a file, switch away, and return. The lock screen covers the previous contents and the preview requires fresh admission. |
+| Share from Files or Photos | Share one synthetic file to Raiun. Review it in Raiun, choose an ordinary folder and explicitly start upload. Cancelling the review causes no server write. |
+| Camera backup with limited access | Allow a small Photos selection containing a local photo or video. Review dates and confirm backup. Change the selection in Raiun’s system Settings. Reopen Camera backup and verify that it requires a fresh review. |
+| Foreground folder backup | Confirm a backup into an empty ordinary folder. Stop during a second run and check completed, occupied and stopped entries against actual server files. |
+| Transfer cancellation and clearing | Start work for two test accounts. Cancel the selected account’s active transfers. Clear eligible history after the work settles. Check that the other account, saved files and uploads with uncertain outcomes remain visible. |
+| Linked vault text preview | Open a dedicated encrypted Space with a small UTF-8 file. Preview it, then lock the app or change account. The preview closes and requires a fresh vault unlock. |
+| Saved Folders | Set a folder from its Files actions. Open it from the Files menu and from the system shortcut with Raiun ready. A locked or starting scene requires an explicit retry. |
+
+Record which optional features and entitlements the installed build includes.
+Background scheduling and cross-app Files browsing have separate platform and
+server requirements.
 
 ## Report a result
 

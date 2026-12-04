@@ -30,7 +30,8 @@ enum PhotoBackupResourceRequest {
     var cancel: Stop?
     defer { if gate.shouldCancelProvider() { cancel?() } }
     try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, Error>) in
         guard gate.install(continuation) else { return }
         do {
           try Task.checkCancellation()

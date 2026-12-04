@@ -9,7 +9,8 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
   func testOrderedSynchronousCallbacksAndLateCallbacksAreOneShot() async throws {
     let provider = FakeProvider()
     defer { provider.releaseCallbacks() }
-    try await PhotoBackupResourceRequest.run(current: { true }, sink: provider.write) { data, done in
+    try await PhotoBackupResourceRequest.run(current: { true }, sink: provider.write) {
+      data, done in
       let stop = provider.register(data, done)
       data(Data([1, 2]))
       data(Data([3]))

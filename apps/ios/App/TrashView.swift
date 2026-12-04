@@ -58,7 +58,7 @@ struct TrashView: View {
                 ? "Read-only list. Restore and permanent deletion are not available here."
                 : "Restore is not available. Permanent deletion is available in item details."
             )
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           if let status = purgeState.message {
             Section {
@@ -330,23 +330,34 @@ private struct TrashDetailsView: View {
         cancel: { if purgeSelection?.id == selection.id { purgeSelection = nil } })
     }
     .onChange(of: controller.phase) { _, phase in
-      if phase != .loaded { purgeSelection = nil; purgeFailure = nil }
+      if phase != .loaded {
+        purgeSelection = nil
+        purgeFailure = nil
+      }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { purgeSelection = nil; purgeFailure = nil }
+      if phase != .active {
+        purgeSelection = nil
+        purgeFailure = nil
+      }
     }
   }
 
   private func confirmPurge(_ selection: TrashPurgeSelection) {
     guard purgeSelection?.id == selection.id, scenePhase == .active, entry != nil,
       store.trashContextIsCurrent(context), !store.isUITest
-    else { purgeSelection = nil; return }
+    else {
+      purgeSelection = nil
+      return
+    }
     do {
-      try store.permanentlyDeleteTrash(selection.entry, listing: selection.listing, context: context)
+      try store.permanentlyDeleteTrash(
+        selection.entry, listing: selection.listing, context: context)
       purgeSelection = nil
     } catch {
       purgeSelection = nil
-      purgeFailure = (error as? AccountTrashPurgeError)?.localizedDescription
+      purgeFailure =
+        (error as? AccountTrashPurgeError)?.localizedDescription
         ?? (error as? AccountTrashError)?.localizedDescription
         ?? "Permanent deletion could not start. Refresh Deleted files before trying again."
     }

@@ -120,13 +120,23 @@ private struct ItemSharingContent: View {
               canBegin: !actionsUnavailable && !creatingLink && !creatingInternalShare
                 && revokingShare == nil && guestForm == nil,
               canManage: { guest in
-                guestWorkReady && !guests.busy && !guestCreate.busy && !guestManagement.busy && guestForm == nil
+                guestWorkReady && !guests.busy && !guestCreate.busy && !guestManagement.busy
+                  && guestForm == nil
                   && !guestCreate.needsRefresh(for: context.id)
-                  && guestManagement.canChoose(guest, id: context.id, readID: guests.completedRead?.id)
-              }, onEdit: { _ = guestManagement.open($0, id: context.id, readID: guests.completedRead?.id, revoking: false) },
-              onRevoke: { _ = guestManagement.open($0, id: context.id, readID: guests.completedRead?.id, revoking: true) },
+                  && guestManagement.canChoose(
+                    guest, id: context.id, readID: guests.completedRead?.id)
+              },
+              onEdit: {
+                _ = guestManagement.open(
+                  $0, id: context.id, readID: guests.completedRead?.id, revoking: false)
+              },
+              onRevoke: {
+                _ = guestManagement.open(
+                  $0, id: context.id, readID: guests.completedRead?.id, revoking: true)
+              },
               onLoad: loadGuestPermissions)
-            GuestPermissionManagementPanel(context: context, controller: guestManagement,
+            GuestPermissionManagementPanel(
+              context: context, controller: guestManagement,
               canBegin: { guestWorkReady && !guests.busy && !guestCreate.busy && guestForm == nil },
               onAccepted: clearGuestChoices)
             if inspection.capabilities.guestInvitationsEnabled { guestInvitationActions }
@@ -240,7 +250,9 @@ private struct ItemSharingContent: View {
       .onDisappear {
         // A child form can cover this sheet on compact layouts. It has no active
         // operation until explicit confirmation; account invalidation closes both views.
-        if !creatingLink && !creatingInternalShare && guestForm == nil && !guestManagement.hasForm(id: context.id) {
+        if !creatingLink && !creatingInternalShare && guestForm == nil
+          && !guestManagement.hasForm(id: context.id)
+        {
           links.invalidate()
           internalSharing.invalidate()
           guests.invalidate()
@@ -262,7 +274,8 @@ private struct ItemSharingContent: View {
   private var actionsUnavailable: Bool {
     !available || loading || links.busy || links.needsRefresh
       || internalSharing.busy || internalSharing.needsRefresh || guests.busy || guestCreate.busy
-      || guestForm != nil || guestManagement.busy || guestManagement.hasForm(id: context.id) || failure != nil
+      || guestForm != nil || guestManagement.busy || guestManagement.hasForm(id: context.id)
+      || failure != nil
   }
 
   private var linkServices: PublicLinkServices {
@@ -460,7 +473,9 @@ private struct ItemSharingContent: View {
   private var guestInvitationActions: some View {
     GuestInvitationActionsSection(
       notice: guestCreate.notice(for: context.id), busy: guestCreate.busy,
-      canInvite: guestWorkReady && !guests.busy && !guestManagement.busy && !guestManagement.hasForm(id: context.id) && !guestManagement.needsRefresh(id: context.id) && guestForm == nil
+      canInvite: guestWorkReady && !guests.busy && !guestManagement.busy
+        && !guestManagement.hasForm(id: context.id) && !guestManagement.needsRefresh(id: context.id)
+        && guestForm == nil
         && guestCreate.canInvite(presentationID: context.id, readID: guests.completedRead?.id),
       onInvite: {
         guard guestWorkReady, !guests.busy, !guestManagement.busy,
@@ -480,7 +495,11 @@ private struct ItemSharingContent: View {
     _ draft: GuestInvitationCreateDraft, form: GuestInvitationFormContext
   ) {
     let service = store.guestInvitationCreateServices(
-      context: form.source, canBegin: { guestWorkReady && !guests.busy && !guestManagement.busy && !guestManagement.needsRefresh(id: context.id) },
+      context: form.source,
+      canBegin: {
+        guestWorkReady && !guests.busy && !guestManagement.busy
+          && !guestManagement.needsRefresh(id: context.id)
+      },
       refresh: { await refreshGuestInventory(boundary: $0, ownMutation: true) })
     let accepted = guestCreate.send(draft, form: form, using: service) != nil
     closeGuestForm()

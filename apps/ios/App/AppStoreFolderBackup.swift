@@ -49,7 +49,8 @@ extension AppStore {
     let profile = FolderBackupProfile(
       name: name, source: source, space: space, destination: folder, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
-    try profiles.write(snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
+    try profiles.write(
+      snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
 
   func startFolderBackup(
@@ -64,7 +65,8 @@ extension AppStore {
   private func runFolderBackup(
     _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID
   ) async throws -> FolderBackupSummary {
-    let profile = try currentBackupProfile(preparation.profileID, session: session, revision: revision)
+    let profile = try currentBackupProfile(
+      preparation.profileID, session: session, revision: revision)
     let saved = session.account
     let client = makeClient(saved)
     let authorization = try await credential(saved)
@@ -77,21 +79,23 @@ extension AppStore {
     for candidate in preparation.candidates {
       _ = try currentBackupProfile(profile.id, session: session, revision: revision)
       let parent = candidate.destination.deletingLastPathComponent()
-      guard let id = library.uploadBackup(
-        candidate.source, from: profile.source, account: saved, destination: candidate.destination,
-        space: profile.space,
-        credential: { [weak self] in
-          guard let self else { throw CancellationError() }
-          _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
-          let access = try await self.credential(saved)
-          _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
-          try await self.network {
-            try await client.prepareBackupUploadFolder(
-              parent, under: profile.destination, in: profile.space, credential: access)
-          }
-          _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
-          return access
-        })
+      guard
+        let id = library.uploadBackup(
+          candidate.source, from: profile.source, account: saved,
+          destination: candidate.destination,
+          space: profile.space,
+          credential: { [weak self] in
+            guard let self else { throw CancellationError() }
+            _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
+            let access = try await self.credential(saved)
+            _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
+            try await self.network {
+              try await client.prepareBackupUploadFolder(
+                parent, under: profile.destination, in: profile.space, credential: access)
+            }
+            _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
+            return access
+          })
       else { throw FolderBackupRunError.fileStopped }
       let status = try await waitForBackupUpload(id, accountID: saved.id)
       _ = try currentBackupProfile(profile.id, session: session, revision: revision)

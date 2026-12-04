@@ -36,7 +36,8 @@ struct PhotoBackupOriginalReader: Sendable {
     options.includeHiddenAssets = false
     options.includeAssetSourceTypes = .typeUserLibrary
     options.fetchLimit = 2
-    let results = PHAsset.fetchAssets(withLocalIdentifiers: [candidate.assetIdentifier], options: options)
+    let results = PHAsset.fetchAssets(
+      withLocalIdentifiers: [candidate.assetIdentifier], options: options)
     guard results.count == 1 else { throw PhotoBackupResourceReadError.originalUnavailable }
     let asset = results.object(at: 0)
     guard asset.creationDate == candidate.created, asset.modificationDate == candidate.modified
@@ -44,7 +45,8 @@ struct PhotoBackupOriginalReader: Sendable {
     guard asset.localIdentifier.utf8.elementsEqual(candidate.assetIdentifier.utf8),
       asset.sourceType == .typeUserLibrary, !asset.isHidden,
       let type = originalType(for: candidate.resource.kind, asset: asset),
-      let name = candidate.resource.filename else {
+      let name = candidate.resource.filename
+    else {
       throw PhotoBackupResourceReadError.originalUnavailable
     }
     let resources = PHAssetResource.assetResources(for: asset)

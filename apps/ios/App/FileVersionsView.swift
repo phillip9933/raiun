@@ -39,7 +39,7 @@ struct FileVersionsView: View {
                 ? "Server metadata from the last check. Restore and download are unavailable here."
                 : "Server metadata from the last check. Preview opens a temporary copy. Restore is unavailable."
             )
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           if controller.phase == .loading {
             Section {

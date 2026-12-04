@@ -6,8 +6,9 @@ enum IncomingShareInbox {
   private static let groupIdentifier = "group.app.raiun.ios.share"
 
   static func existingDirectory() -> URL? {
-    guard let group = FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: groupIdentifier)
+    guard
+      let group = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: groupIdentifier)
     else { return nil }
     // Resolve only the system-provided container. ShareHandoffStore checks the child without following links.
     guard let canonicalPath = Darwin.realpath(group.path, nil) else { return nil }
@@ -59,11 +60,16 @@ struct IncomingSharesView: View {
               .fixedSize(horizontal: false, vertical: true)
           } else {
             ForEach(items, id: \.id) { file in
-              Button { selected = file } label: {
+              Button {
+                selected = file
+              } label: {
                 VStack(alignment: .leading, spacing: 4) {
                   Text(verbatim: file.filename).fixedSize(horizontal: false, vertical: true)
-                  Text(verbatim: ByteCountFormatter.string(fromByteCount: file.length, countStyle: .file))
-                    .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                  Text(
+                    verbatim: ByteCountFormatter.string(
+                      fromByteCount: file.length, countStyle: .file)
+                  )
+                  .font(.caption).foregroundStyle(RaiunTheme.mutedText)
                 }
                 .frame(minHeight: 44, alignment: .leading)
               }
@@ -105,7 +111,9 @@ struct IncomingSharesView: View {
     do {
       let (source, pending) = try await withTaskCancellationHandler {
         try await read.value
-      } onCancel: { read.cancel() }
+      } onCancel: {
+        read.cancel()
+      }
       guard !Task.isCancelled, current else { return }
       inbox = source
       items = pending

@@ -122,7 +122,8 @@ final class OpenCloudClientTests: XCTestCase {
     }
     let requests = await transport.recorded()
     XCTAssertEqual(
-      requests.map(\.httpMethod), ["PROPFIND", "PROPFIND", "PROPFIND", "PROPFIND", "MKCOL", "PROPFIND"])
+      requests.map(\.httpMethod),
+      ["PROPFIND", "PROPFIND", "PROPFIND", "PROPFIND", "MKCOL", "PROPFIND"])
     XCTAssertEqual(requests.map(\.url), [root, base, target, base, target, target])
   }
 

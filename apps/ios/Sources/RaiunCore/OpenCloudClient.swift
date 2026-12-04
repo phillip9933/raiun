@@ -281,7 +281,8 @@ public struct OpenCloudClient: Sendable {
     _ = try await checkedDownloadRequest(for: item, in: space, credential: credential)
     try await checkOrdinaryUploadFolder(
       item.url.deletingLastPathComponent(), in: space, credential: credential)
-    try await requireCurrent(item, space: space, credential: credential, requireOrdinaryMetadata: true)
+    try await requireCurrent(
+      item, space: space, credential: credential, requireOrdinaryMetadata: true)
     try Task.checkCancellation()
   }
 

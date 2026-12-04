@@ -16,7 +16,7 @@ final class ShareHandoffStoreTests: XCTestCase {
     XCTAssertEqual(pending.first?.filename, "研究 [draft].txt")
     XCTAssertEqual(pending.first?.length, 150_000)
     XCTAssertEqual(try Data(contentsOf: source), original)
-    try FileManager.default.removeItem(at: source) // Simulate callback return.
+    try FileManager.default.removeItem(at: source)  // Simulate callback return.
     let ready = root.appendingPathComponent(id.uuidString.lowercased() + ".ready")
     let attributes = try FileManager.default.attributesOfItem(atPath: ready.path)
     XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
@@ -78,10 +78,12 @@ final class ShareHandoffStoreTests: XCTestCase {
     let original = Data(repeating: 7, count: 100_000)
     try original.write(to: source)
     var checks = 0
-    XCTAssertThrowsError(try store.publish(source: source, filename: "File.txt") {
-      checks += 1
-      if checks == 3 { throw CancellationError() }
-    }) { XCTAssertTrue($0 is CancellationError) }
+    XCTAssertThrowsError(
+      try store.publish(source: source, filename: "File.txt") {
+        checks += 1
+        if checks == 3 { throw CancellationError() }
+      }
+    ) { XCTAssertTrue($0 is CancellationError) }
     XCTAssertEqual(try Data(contentsOf: source), original)
     XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
   }
@@ -94,15 +96,28 @@ final class ShareHandoffStoreTests: XCTestCase {
       let id = try store.publish(source: source, filename: "File.txt")
       var checks = 0
       var deliveries = 0
-      XCTAssertThrowsError(try store.consume(id, checkCancellation: {
-        checks += 1
-        if cancellation && checks == 3 { throw CancellationError() }
-      }) { _, _ in deliveries += 1; throw SyntheticFailure.stop })
+      XCTAssertThrowsError(
+        try store.consume(
+          id,
+          checkCancellation: {
+            checks += 1
+            if cancellation && checks == 3 { throw CancellationError() }
+          }
+        ) { _, _ in
+          deliveries += 1
+          throw SyntheticFailure.stop
+        })
       XCTAssertEqual(deliveries, cancellation ? 0 : 1)
-      XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(
-        id.uuidString.lowercased() + ".ready").path))
-      XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(
-        id.uuidString.lowercased() + ".claimed").path))
+      XCTAssertFalse(
+        FileManager.default.fileExists(
+          atPath: root.appendingPathComponent(
+            id.uuidString.lowercased() + ".ready"
+          ).path))
+      XCTAssertTrue(
+        FileManager.default.fileExists(
+          atPath: root.appendingPathComponent(
+            id.uuidString.lowercased() + ".claimed"
+          ).path))
       XCTAssertThrowsError(try store.consume(id) { _, _ in XCTFail("Quarantined claim replayed") })
     }
   }
@@ -111,7 +126,10 @@ final class ShareHandoffStoreTests: XCTestCase {
     let (base, root, store) = try workspace()
     let source = base.appendingPathComponent("source")
     try Data("private".utf8).write(to: source)
-    for name in ["", ".", "..", "a/b", "a\\b", "a\n", "Secret.vault", "%2f", String(repeating: "a", count: 256)] {
+    for name in [
+      "", ".", "..", "a/b", "a\\b", "a\n", "Secret.vault", "%2f",
+      String(repeating: "a", count: 256),
+    ] {
       XCTAssertThrowsError(try store.publish(source: source, filename: name))
     }
     let alias = base.appendingPathComponent("alias")
@@ -133,7 +151,8 @@ final class ShareHandoffStoreTests: XCTestCase {
     let source = base.appendingPathComponent("source")
     try Data().write(to: source)
     try FileManager.default.moveItem(at: root, to: base.appendingPathComponent("old-root"))
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+    try FileManager.default.createDirectory(
+      at: root, withIntermediateDirectories: false,
       attributes: [.posixPermissions: 0o700])
     XCTAssertThrowsError(try store.publish(source: source, filename: "File.txt"))
     XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
@@ -159,11 +178,13 @@ final class ShareHandoffStoreTests: XCTestCase {
     let id = try store.publish(source: source, filename: "File.txt")
     let claimed = root.appendingPathComponent(id.uuidString.lowercased() + ".claimed")
     let held = base.appendingPathComponent("held-original")
-    XCTAssertThrowsError(try store.consume(id) { _, _ in
-      XCTAssertThrowsError(try store.consume(id) { _, _ in XCTFail("Concurrent claim delivered") })
-      try FileManager.default.moveItem(at: claimed, to: held)
-      try Data("foreign".utf8).write(to: claimed)
-    })
+    XCTAssertThrowsError(
+      try store.consume(id) { _, _ in
+        XCTAssertThrowsError(
+          try store.consume(id) { _, _ in XCTFail("Concurrent claim delivered") })
+        try FileManager.default.moveItem(at: claimed, to: held)
+        try Data("foreign".utf8).write(to: claimed)
+      })
     XCTAssertEqual(try Data(contentsOf: claimed), Data("foreign".utf8))
     XCTAssertTrue(FileManager.default.fileExists(atPath: held.path))
   }
@@ -190,10 +211,11 @@ final class ShareHandoffStoreTests: XCTestCase {
     let source = base.appendingPathComponent("source")
     try Data(repeating: 1, count: 100_000).write(to: source)
     var checks = 0
-    XCTAssertThrowsError(try store.publish(source: source, filename: "File.txt") {
-      checks += 1
-      if checks == 3 { try Data(repeating: 2, count: 100_000).write(to: source) }
-    })
+    XCTAssertThrowsError(
+      try store.publish(source: source, filename: "File.txt") {
+        checks += 1
+        if checks == 3 { try Data(repeating: 2, count: 100_000).write(to: source) }
+      })
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
   }
@@ -209,7 +231,8 @@ final class ShareHandoffStoreTests: XCTestCase {
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     addTeardownBlock { try? FileManager.default.removeItem(at: base) }
     let root = base.appendingPathComponent("Handoff", isDirectory: true)
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+    try FileManager.default.createDirectory(
+      at: root, withIntermediateDirectories: false,
       attributes: [.posixPermissions: 0o700])
     return (base, root, try ShareHandoffStore(privateRoot: root))
   }

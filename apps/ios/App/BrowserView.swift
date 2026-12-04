@@ -232,11 +232,14 @@ struct BrowserView: View {
     .sheet(item: $itemSharing) { context in
       ItemSharingView(context: context)
     }
-    .sheet(item: $fileVersions, onDismiss: {
-      if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
-        store.previewVersion(selection) { versionPreview.current(selection.id) }
+    .sheet(
+      item: $fileVersions,
+      onDismiss: {
+        if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
+          store.previewVersion(selection) { versionPreview.current(selection.id) }
+        }
       }
-    }) { context in
+    ) { context in
       FileVersionsView(context: context) { selection in
         _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
       }
