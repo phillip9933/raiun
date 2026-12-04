@@ -51,6 +51,7 @@ enum ScanEncoder {
   static let maximumRenderedDimension = 2048
   static let maximumRenderedPixels = 64_000_000
   static let maximumOutputBytes = 32 * 1024 * 1024
+  static let maximumJPEGPageBytes = 6 * 1024 * 1024
   private static let pdfPointsPerPixel: CGFloat = 72.0 / 300.0
 
   /// The caller owns the page provider and current admission; neither is retained after return.
@@ -67,46 +68,90 @@ enum ScanEncoder {
     guard maximumBytes > 0, maximumBytes <= maximumOutputBytes else {
       throw ScanEncodingError.outputLimit
     }
-    let buffer = ScanOutputBuffer(maximumBytes: maximumBytes)
-    let consumer = try buffer.consumer()
-    if format == .pdf {
-      try await writePDF(
-        consumer: consumer, buffer: buffer, pageCount: pageCount,
-        pageAt: pageAt, checkAdmission: checkAdmission)
-    } else {
+    if format == .jpeg {
+      var pixels = 0
+      await Task.yield()
+      let data = try writeJPEG(
+        at: 0, maximumBytes: maximumBytes, pixels: &pixels, pageAt: pageAt,
+        checkAdmission: checkAdmission)
       await Task.yield()
       try checkCurrent(checkAdmission)
-      try autoreleasepool {
-        var pixels = 0
-        let image = try rasterPage(
-          at: 0, pixels: &pixels, pageAt: pageAt, checkAdmission: checkAdmission)
-        guard
-          let destination = CGImageDestinationCreateWithDataConsumer(
-            consumer, UTType.jpeg.identifier as CFString, 1, nil)
-        else {
-          try buffer.checkCapacity()
-          throw ScanEncodingError.encoding
-        }
-        try buffer.checkCapacity()
-        CGImageDestinationAddImage(
-          destination, image,
-          [kCGImageDestinationLossyCompressionQuality as String: 0.9] as CFDictionary)
-        let finished = CGImageDestinationFinalize(destination)
-        try buffer.checkCapacity()
-        guard finished else { throw ScanEncodingError.encoding }
-      }
+      return EncodedScan(data: data, format: .jpeg, pageCount: 1)
     }
+    let buffer = ScanOutputBuffer(maximumBytes: maximumBytes)
+    let consumer = try buffer.consumer()
+    try await writePDF(
+      consumer: consumer, buffer: buffer, pageCount: pageCount,
+      pageAt: pageAt, checkAdmission: checkAdmission)
     // Let pending scene/account revocations run before returning bytes to the caller.
     await Task.yield()
     try checkCurrent(checkAdmission)
     let data = try buffer.result()
-    if format == .pdf {
-      guard let provider = CGDataProvider(data: data as CFData),
-        let document = CGPDFDocument(provider), document.numberOfPages == pageCount
-      else { throw ScanEncodingError.encoding }
-    }
+    guard let provider = CGDataProvider(data: data as CFData),
+      let document = CGPDFDocument(provider), document.numberOfPages == pageCount
+    else { throw ScanEncodingError.encoding }
     try checkCurrent(checkAdmission)
     return EncodedScan(data: data, format: format, pageCount: pageCount)
+  }
+
+  @MainActor
+  static func encodeJPEGBatch(
+    pageCount: Int, maximumPageBytes: Int = maximumJPEGPageBytes,
+    maximumBatchBytes: Int = maximumOutputBytes,
+    pageAt: @MainActor (Int) throws -> UIImage,
+    checkAdmission: @MainActor () throws -> Void
+  ) async throws -> [Data] {
+    try checkCurrent(checkAdmission)
+    guard (1...maximumPageCount).contains(pageCount) else { throw ScanEncodingError.pageCount }
+    guard (1...maximumJPEGPageBytes).contains(maximumPageBytes),
+      (1...maximumOutputBytes).contains(maximumBatchBytes)
+    else { throw ScanEncodingError.outputLimit }
+    var pages: [Data] = []
+    var remainingBytes = maximumBatchBytes
+    var pixels = 0
+    for index in 0..<pageCount {
+      await Task.yield()
+      try checkCurrent(checkAdmission)
+      guard remainingBytes > 0 else { throw ScanEncodingError.outputTooLarge }
+      let page = try writeJPEG(
+        at: index, maximumBytes: min(maximumPageBytes, remainingBytes), pixels: &pixels,
+        pageAt: pageAt, checkAdmission: checkAdmission)
+      remainingBytes -= page.count
+      pages.append(page)
+    }
+    await Task.yield()
+    try checkCurrent(checkAdmission)
+    return pages
+  }
+
+  @MainActor
+  private static func writeJPEG(
+    at index: Int, maximumBytes: Int, pixels: inout Int,
+    pageAt: @MainActor (Int) throws -> UIImage,
+    checkAdmission: @MainActor () throws -> Void
+  ) throws -> Data {
+    try autoreleasepool {
+      let image = try rasterPage(
+        at: index, pixels: &pixels, pageAt: pageAt, checkAdmission: checkAdmission)
+      let buffer = ScanOutputBuffer(maximumBytes: maximumBytes)
+      let consumer = try buffer.consumer()
+      guard
+        let destination = CGImageDestinationCreateWithDataConsumer(
+          consumer, UTType.jpeg.identifier as CFString, 1, nil)
+      else {
+        try buffer.checkCapacity()
+        throw ScanEncodingError.encoding
+      }
+      try buffer.checkCapacity()
+      CGImageDestinationAddImage(
+        destination, image,
+        [kCGImageDestinationLossyCompressionQuality as String: 0.9] as CFDictionary)
+      let finished = CGImageDestinationFinalize(destination)
+      try buffer.checkCapacity()
+      guard finished else { throw ScanEncodingError.encoding }
+      try checkCurrent(checkAdmission)
+      return try buffer.result()
+    }
   }
 
   @MainActor

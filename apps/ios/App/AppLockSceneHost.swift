@@ -187,7 +187,10 @@ enum AppLockSceneHost {
       guard !disconnected else { return }
       if localState != state { shortcutSceneEpoch = UUID() }
       localState = state
-      if state != .active { cover() }
+      if state != .active {
+        stopOwnedScanBatch()
+        cover()
+      }
       if let sceneID {
         container.store.appLock.sceneChanged(
           sceneID, to: state, at: ProcessInfo.processInfo.systemUptime)
@@ -536,6 +539,7 @@ enum AppLockSceneHost {
         })
         .environmentObject(store).environmentObject(store.library)
         .environment(\.appLockSettingsActions, actions)
+        .environment(\.scanOwnerScene, sceneID)
         .tint(RaiunTheme.accent))
       content = host
       host.changed = { [weak self] in self?.reconcile() }
@@ -632,9 +636,17 @@ enum AppLockSceneHost {
       disconnect()
     }
 
+    private func stopOwnedScanBatch() {
+      guard let sceneID, let batch = container.store.activeScanBatch,
+        batch.ownerScene == sceneID
+      else { return }
+      batch.stop()
+    }
+
     private func disconnect() {
       guard !disconnected else { return }
       disconnected = true
+      stopOwnedScanBatch()
       disposalRecheck?.cancel()
       disposalRecheck = nil
       if let sceneID {

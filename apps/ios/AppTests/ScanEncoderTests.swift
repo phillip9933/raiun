@@ -76,6 +76,77 @@ final class ScanEncoderTests: XCTestCase {
     XCTAssertEqual(scan.pageCount, 2)
   }
 
+  func testJPEGBatchKeepsOrderAndRefusesEitherByteLimit() async throws {
+    let first = quadrants(width: 30, height: 40)
+    let second = quadrants(width: 50, height: 60)
+    let original = try XCTUnwrap(first.pngData())
+    let pages = try await ScanEncoder.encodeJPEGBatch(
+      pageCount: 2, pageAt: { $0 == 0 ? first : second }, checkAdmission: {})
+    XCTAssertEqual(try pages.map { try decodeJPEG($0).width }, [30, 50])
+    XCTAssertEqual(first.pngData(), original)
+    await expect(.outputTooLarge) {
+      try await ScanEncoder.encodeJPEGBatch(
+        pageCount: 2, maximumPageBytes: 1,
+        pageAt: { $0 == 0 ? first : second }, checkAdmission: {})
+    }
+    await expect(.outputTooLarge) {
+      try await ScanEncoder.encodeJPEGBatch(
+        pageCount: 2, maximumBatchBytes: pages[0].count + pages[1].count - 1,
+        pageAt: { $0 == 0 ? first : second }, checkAdmission: {})
+    }
+  }
+
+  func testJPEGBatchChecksCountAndRevocationBeforeRequestingAnotherPage() async {
+    for count in [0, ScanEncoder.maximumPageCount + 1] {
+      await expect(.pageCount) {
+        try await ScanEncoder.encodeJPEGBatch(
+          pageCount: count,
+          pageAt: { _ in
+            XCTFail("Page provider called for an invalid count")
+            return UIImage()
+          }, checkAdmission: {})
+      }
+    }
+    var requested: [Int] = []
+    do {
+      _ = try await ScanEncoder.encodeJPEGBatch(
+        pageCount: 3,
+        pageAt: { index in
+          requested.append(index)
+          return self.quadrants(width: 30, height: 40)
+        },
+        checkAdmission: {
+          if requested.count > 1 { throw CancellationError() }
+        })
+      XCTFail("Revoked scan returned a batch")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    XCTAssertEqual(requested, [0, 1])
+  }
+
+  func testJPEGBatchSharesTheRenderedBudgetAndRejectsMissingImages() async {
+    let image = quadrants(width: 2048, height: 2048)
+    var requested: [Int] = []
+    await expect(.pixelBudget) {
+      try await ScanEncoder.encodeJPEGBatch(
+        pageCount: ScanEncoder.maximumPageCount,
+        pageAt: { index in
+          requested.append(index)
+          return image
+        }, checkAdmission: {})
+    }
+    XCTAssertEqual(requested, Array(0..<16))
+    await expect(.pageUnavailable) {
+      try await ScanEncoder.encodeJPEGBatch(
+        pageCount: 2,
+        pageAt: { index in
+          if index == 1 { throw Denied.closed }
+          return image
+        }, checkAdmission: {})
+    }
+  }
+
   func testPageAndOutputAdmissionRefusesBeforeRequestingAnyImage() async {
     var calls = 0
     let provider: @MainActor (Int) throws -> UIImage = { _ in
@@ -245,8 +316,8 @@ final class ScanEncoderTests: XCTestCase {
     XCTAssertNotEqual(scan.data, originalData)
   }
 
-  private func expect(
-    _ expected: ScanEncodingError, operation: @MainActor () async throws -> EncodedScan
+  private func expect<Result>(
+    _ expected: ScanEncodingError, operation: @MainActor () async throws -> Result
   ) async {
     do {
       _ = try await operation()

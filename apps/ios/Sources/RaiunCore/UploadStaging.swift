@@ -19,6 +19,18 @@ public enum UploadStagingError: Error, Equatable, Sendable {
   case invalidPath, invalidSource, sourceChanged, sizeLimit, localStorage, cleanupFailed
 }
 
+/// Identifies the private names an interrupted staging operation may still own.
+public struct UploadStagingCleanupReceipt: Error, Hashable, Sendable {
+  public let id: UUID
+  public let accountID: String
+  /// True when the operation linked the final name before it failed.
+  public let published: Bool
+  public let wasCancelled: Bool
+  fileprivate let root: URL
+  fileprivate let accountDevice: dev_t
+  fileprivate let accountInode: ino_t
+}
+
 /// Copies caller-granted files into opaque account-owned upload sources. The caller
 /// holds its source access grant throughout import and does not modify the source.
 /// Keep returned files immutable until upload finishes. Serialize cleanup with imports
@@ -109,14 +121,18 @@ public struct UploadStaging: Sendable {
   /// Stages already encoded in-memory content without creating an intermediate source file.
   public func importData(
     _ data: Data, accountID: String, maximumBytes: Int64,
+    checkAdmission: @Sendable () throws -> Void = {},
     progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> StagedUploadFile {
     try Task.checkCancellation()
+    try checkAdmission()
     let length = Int64(data.count)
     guard length <= maximumBytes else { throw UploadStagingError.sizeLimit }
     return try await stage(accountID: accountID, length: length) { destination in
       var copied = 0
       while copied < data.count {
+        try Task.checkCancellation()
+        try checkAdmission()
         let count = min(Self.chunkBytes, data.count - copied)
         try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
           try Self.write(
@@ -126,6 +142,7 @@ public struct UploadStaging: Sendable {
         copied += count
         await progress(Int64(copied), length)
       }
+      try checkAdmission()
     }
   }
 
@@ -157,9 +174,12 @@ public struct UploadStaging: Sendable {
   ) async throws -> StagedUploadFile {
     let account = try openAccount(accountID)
     defer { Darwin.close(account.descriptor) }
+    var accountInfo = stat()
+    guard Darwin.fstat(account.descriptor, &accountInfo) == 0 else {
+      throw UploadStagingError.localStorage
+    }
     let id = UUID()
-    let partial = "." + id.uuidString.lowercased() + ".partial"
-    let final = id.uuidString.lowercased() + ".upload"
+    let (partial, final) = Self.stageNames(id)
     var destinationFD = Darwin.openat(
       account.descriptor, partial, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
     guard destinationFD >= 0 else { throw UploadStagingError.localStorage }
@@ -192,13 +212,17 @@ public struct UploadStaging: Sendable {
         id: id, accountID: account.id, length: written.st_size,
         url: account.url.appendingPathComponent(final))
     } catch {
-      var failed = false
-      if destinationFD >= 0, Darwin.close(destinationFD) != 0 { failed = true }
-      if published {
-        do { try Self.unlink(final, in: account.descriptor) } catch { failed = true }
+      let closeFailed = destinationFD >= 0 && Darwin.close(destinationFD) != 0
+      let receipt = UploadStagingCleanupReceipt(
+        id: id, accountID: account.id, published: published,
+        wasCancelled: error is CancellationError || Task.isCancelled, root: root,
+        accountDevice: accountInfo.st_dev, accountInode: accountInfo.st_ino)
+      do {
+        try Self.unlinkStage(receipt, in: account.descriptor)
+      } catch {
+        throw receipt
       }
-      do { try Self.unlink(partial, in: account.descriptor) } catch { failed = true }
-      if failed { throw UploadStagingError.cleanupFailed }
+      if closeFailed { throw UploadStagingError.cleanupFailed }
       throw error
     }
   }
@@ -275,6 +299,31 @@ public struct UploadStaging: Sendable {
     }
     try Self.unlink(name, in: account.descriptor)
     guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.localStorage }
+  }
+
+  /// Retries deletion in the original staging directory. Missing names are already clean.
+  public func retryCleanup(_ receipt: UploadStagingCleanupReceipt) throws {
+    guard receipt.root == root else { throw UploadStagingError.invalidPath }
+    guard
+      let parent = try Self.openExistingDirectory(
+        root.deletingLastPathComponent().path, in: AT_FDCWD)
+    else { return }
+    defer { Darwin.close(parent) }
+    guard let rootFD = try Self.openExistingDirectory(root.lastPathComponent, in: parent) else {
+      return
+    }
+    defer { Darwin.close(rootFD) }
+    guard let account = try Self.openExistingDirectory(receipt.accountID, in: rootFD) else {
+      return
+    }
+    defer { Darwin.close(account) }
+    var info = stat()
+    guard Darwin.fstat(account, &info) == 0 else { throw UploadStagingError.cleanupFailed }
+    guard info.st_dev == receipt.accountDevice, info.st_ino == receipt.accountInode else {
+      throw UploadStagingError.invalidPath
+    }
+    try Self.unlinkStage(receipt, in: account)
+    guard Darwin.fsync(account) == 0 else { throw UploadStagingError.cleanupFailed }
   }
 
   /// Startup: retain only IDs admitted by the caller's journal. Account removal: retain none.
@@ -481,6 +530,29 @@ public struct UploadStaging: Sendable {
     guard Darwin.unlinkat(directory, name, 0) == 0 || errno == ENOENT else {
       throw UploadStagingError.cleanupFailed
     }
+  }
+
+  private static func openExistingDirectory(_ name: String, in directory: Int32) throws -> Int32? {
+    let descriptor = Darwin.openat(directory, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if descriptor >= 0 { return descriptor }
+    if errno == ENOENT { return nil }
+    throw UploadStagingError.cleanupFailed
+  }
+
+  private static func stageNames(_ id: UUID) -> (partial: String, final: String) {
+    let stem = id.uuidString.lowercased()
+    return ("." + stem + ".partial", stem + ".upload")
+  }
+
+  private static func unlinkStage(
+    _ receipt: UploadStagingCleanupReceipt, in directory: Int32
+  ) throws {
+    let (partial, final) = stageNames(receipt.id)
+    var failed = false
+    for name in receipt.published ? [final, partial] : [partial] {
+      do { try unlink(name, in: directory) } catch { failed = true }
+    }
+    if failed { throw UploadStagingError.cleanupFailed }
   }
 
   private struct SourceFingerprint: Equatable {

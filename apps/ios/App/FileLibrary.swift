@@ -62,13 +62,24 @@ final class FileLibrary: ObservableObject {
     let admission: AppLockController.Admission
     let task: Task<Void, Never>
   }
+  private enum UploadCleanup {
+    case staged(StagedUploadFile)
+    case interrupted(UploadStagingCleanupReceipt)
+  }
   private final class UploadBytes {
     var data: Data?
     let maximumBytes: Int64
+    let checkAdmission: @Sendable () throws -> Void
+    let receipt: GeneratedUploadReceipt?
 
-    init(data: Data, maximumBytes: Int64) {
+    init(
+      data: Data, maximumBytes: Int64, checkAdmission: @escaping @Sendable () throws -> Void,
+      receipt: GeneratedUploadReceipt?
+    ) {
       self.data = data
       self.maximumBytes = maximumBytes
+      self.checkAdmission = checkAdmission
+      self.receipt = receipt
     }
   }
   private enum UploadInput {
@@ -90,7 +101,13 @@ final class FileLibrary: ObservableObject {
       }
     }
 
-    var checkPhotoAdmission: @Sendable () throws -> Void {
+    var generatedReceipt: GeneratedUploadReceipt? {
+      if case .generated(let bytes) = self { return bytes.receipt }
+      return nil
+    }
+
+    var checkUploadAdmission: @Sendable () throws -> Void {
+      if case .generated(let bytes) = self { return bytes.checkAdmission }
       guard case .photoBackup(_, let access, let current) = self else { return {} }
       return {
         do { try PhotoBackupOriginalReader.require(access, current: current) }
@@ -99,7 +116,7 @@ final class FileLibrary: ObservableObject {
     }
   }
   private var tasks: [String: ActiveTransfer] = [:]
-  private var failedUploadCopies: [String: [String: StagedUploadFile]] = [:]
+  private var failedUploadCopies: [String: [String: UploadCleanup]] = [:]
   private var pendingSourceCleanupAccounts = Set<String>()
   private var pendingHistoryAccounts = Set<String>()
   private var pendingDownloadCleanupAccounts = Set<String>()
@@ -372,12 +389,16 @@ final class FileLibrary: ObservableObject {
     generated data: Data, maximumBytes: Int64, contentType: String,
     name: String, destination: URL, space: CloudSpace, account: SavedAccount,
     condition: UploadCondition = .createOnly,
+    checkAdmission: @escaping @Sendable () throws -> Void = {},
+    receipt: GeneratedUploadReceipt? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     acknowledged: (@MainActor () -> Void)? = nil
   ) -> String? {
-    guard Int64(data.count) <= maximumBytes else { return nil }
+    guard Int64(data.count) <= maximumBytes, (try? checkAdmission()) != nil else { return nil }
     return enqueueUpload(
-      source: .generated(UploadBytes(data: data, maximumBytes: maximumBytes)),
+      source: .generated(
+        UploadBytes(
+          data: data, maximumBytes: maximumBytes, checkAdmission: checkAdmission, receipt: receipt)),
       name: name, destination: destination, space: space, account: account,
       contentType: contentType, condition: condition, credential: credential, sourceFinished: {},
       acknowledged: acknowledged)
@@ -463,7 +484,8 @@ final class FileLibrary: ObservableObject {
     var scopedAccess = false
     var sourceReleased = false
     var sourceCleanupFailed = false
-    let checkPhotoAdmission = source.checkPhotoAdmission
+    var cleanupFailed = false
+    let checkUploadAdmission = source.checkUploadAdmission
     func releaseSource() {
       guard !sourceReleased else { return }
       sourceReleased = true
@@ -491,7 +513,8 @@ final class FileLibrary: ObservableObject {
       case .generated(let bytes):
         guard let data = bytes.data else { throw UploadStagingError.invalidSource }
         file = try await staging.importData(
-          data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes, progress: progress)
+          data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes,
+          checkAdmission: checkUploadAdmission, progress: progress)
       case .backup(let entry, let source, let account):
         file = try await staging.importBackupFile(entry, from: source, account: account)
       case .photoBackup(let candidate, let access, let current):
@@ -504,13 +527,13 @@ final class FileLibrary: ObservableObject {
       prepared = file
       releaseSource()
       try requireAdmission(entry.accountID, admission: admission)
-      try checkPhotoAdmission()
+      try checkUploadAdmission()
       preparationProgress(
         id: entry.id, accountID: entry.accountID, admission: admission,
         copied: file.length, total: file.length)
       let authorization = try await credential()
       try requireAdmission(entry.accountID, admission: admission)
-      try checkPhotoAdmission()
+      try checkUploadAdmission()
       let request = try client.uploadRequest(
         to: entry.item.url, in: entry.space, length: file.length,
         contentType: contentType, condition: condition, credential: authorization)
@@ -521,7 +544,7 @@ final class FileLibrary: ObservableObject {
       progressValues[entry.id] = FileUploadProgress(sent: 0, total: file.length)
       try persistTransfers()
       _ = try await uploader.upload(
-        request: request, source: file.url, checkAdmission: checkPhotoAdmission,
+        request: request, source: file.url, checkAdmission: checkUploadAdmission,
         willSubmit: { submitted.withLock { $0 = true } }
       ) { [weak self] progress in
         await self?.recordUploadProgress(
@@ -532,6 +555,11 @@ final class FileLibrary: ObservableObject {
       try requireAdmission(entry.accountID, admission: admission)
     } catch {
       let mayHaveSubmitted = submitted.withLock { $0 }
+      let interrupted = error as? UploadStagingCleanupReceipt
+      if let interrupted {
+        failedUploadCopies[entry.accountID, default: [:]][entry.id] = .interrupted(interrupted)
+        cleanupFailed = true
+      }
       if !mayHaveSubmitted, error as? FileUploadError == .destinationOccupied,
         !Task.isCancelled
       {
@@ -541,7 +569,9 @@ final class FileLibrary: ObservableObject {
           message = String(localized: "A file with this name already exists in the destination.")
         }
       } else if status != .completed {
-        status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
+        let cancelled = Task.isCancelled || error is CancellationError
+          || interrupted?.wasCancelled == true
+        status = cancelled ? .cancelled : .failed
         if mayHaveSubmitted {
           message =
             "The upload stopped. The server may have saved the file. Check the destination before trying again."
@@ -552,12 +582,11 @@ final class FileLibrary: ObservableObject {
       }
     }
     releaseSource()
-    var cleanupFailed = false
     if let prepared {
       do { try staging.discard(prepared) } catch {
         cleanupFailed = true
         // Preserve the admitted account ID's spelling; staging uses a canonical UUID.
-        failedUploadCopies[entry.accountID, default: [:]][entry.id] = prepared
+        failedUploadCopies[entry.accountID, default: [:]][entry.id] = .staged(prepared)
       }
     }
     if sourceCleanupFailed { pendingSourceCleanupAccounts.insert(entry.accountID) }
@@ -580,6 +609,9 @@ final class FileLibrary: ObservableObject {
         + issues.joined(separator: " ")
         + " Unlock your device, then choose Retry local cleanup in Transfers."
     }
+    source.generatedReceipt?.settle(
+      status: status, occupied: uploadFailure == .occupiedDestination,
+      mayHaveWritten: submitted.withLock { $0 })
   }
 
   /// Retries only finished transfers' known failed leaves. Source owners must retry
@@ -622,9 +654,12 @@ final class FileLibrary: ObservableObject {
       do {
         let staging = try UploadStaging(
           root: root().appendingPathComponent("Uploads", isDirectory: true))
-        for (transferID, file) in copies where tasks[transferID] == nil {
+        for (transferID, copy) in copies where tasks[transferID] == nil {
           do {
-            try staging.discard(file)
+            switch copy {
+            case .staged(let file): try staging.discard(file)
+            case .interrupted(let receipt): try staging.retryCleanup(receipt)
+            }
             failedUploadCopies[accountID]?[transferID] = nil
           } catch { failed = true }
         }

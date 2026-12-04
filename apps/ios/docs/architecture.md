@@ -253,17 +253,28 @@ separately.
 
 ### Ordinary document scans
 
-Files captures the current account, Space and folder before opening Apple's
-document camera. The encoder limits page count, raster dimensions, rendered
-pixels and output bytes. PDF supports multiple pages. JPEG supports one page
-in this slice. Source images are redrawn before export. Encoded bytes stay in
-memory until the user taps Upload, then use the existing account-owned
-protected staging directory and conditional create-only transfer. Fresh DAV
-folder and ancestor checks precede the upload. The normal transfer history,
-cancellation and cleanup paths apply.
+Files records the current account, Space, folder and DAV folder ID before it
+opens Apple's document camera. The encoder redraws each page before export.
+Select PDF for one document, JPEG for one page, or JPEG batch for up to 20
+separate files. A JPEG batch has a 6 MiB limit for each file, a 32 MiB limit for
+all files, and a 64 MP limit for all rendered pages. These files stay in memory
+until the user reviews the ordered names and selects **Upload all**.
+
+The batch uses the ordinary protected, backup-excluded upload stage. It
+submits one file at a time and waits for that transfer and its local cleanup.
+The app checks the exact DAV folder ID and its ancestors before each transfer.
+It uses a create-only request. These checks depend on server support for the
+create condition and do not lock the folder. A revocable admission applies to
+staging and the HEAD and PUT checks. Stop, scene deactivation, a browser
+context change or App Lock stops the active transfer and clears unsent bytes.
+
+A confirmed upload stays in the destination. If a PUT can have reached the
+server, the result can be unknown. Check **Transfers** and the destination.
+The batch closes on loss of its context and has no background or restart
+resume.
 [Apple's native document camera](https://developer.apple.com/documentation/visionkit/vndocumentcameraviewcontroller)
-supplies capture and page review. Actual camera behavior, native encoding
-results, live upload and physical storage checks remain pending.
+supplies capture and page review. Native codec, camera, accessibility and live
+server acceptance for JPEG batches remain pending.
 
 ### Vault format
 
