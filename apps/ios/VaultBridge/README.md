@@ -184,6 +184,28 @@ development builds use the same generated folder and library build settings
 as the workflow.
 [Xcode build phases](https://developer.apple.com/documentation/xcode/customizing-the-build-phases-of-a-target)
 
+### Build the linked app for Simulator
+
+On a Mac with Apple silicon, run the following from the repository root after
+generating the SDK above. Use the same Xcode for both steps. The generated
+notices directory must be fresh for the SDK being used.
+
+```sh
+raiun_vault_sdk=/tmp/raiun-vault-sdk
+raiun_vault_libraries=$(python3 apps/ios/scripts/verify_linked_vault.py --sdk "$raiun_vault_sdk") &&
+  mkdir -p apps/ios/VaultBridge/Generated &&
+  test ! -e apps/ios/VaultBridge/Generated/VaultBridgeNotices &&
+  ditto "$raiun_vault_sdk/Notices-v1" apps/ios/VaultBridge/Generated/VaultBridgeNotices &&
+  xcodebuild -project apps/ios/Raiun.xcodeproj -scheme Raiun -configuration Debug \
+    -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+    "RAIUN_VAULT_SIMULATOR_LIBRARY=$(printf '%s\n' "$raiun_vault_libraries" | sed -n '2p')" \
+    build-for-testing
+```
+
+The same Simulator archive path can be set as `RAIUN_VAULT_SIMULATOR_LIBRARY`
+in the Raiun target's local Xcode build settings before selecting a Simulator
+and running the app. Keep local build setting changes out of source control.
+
 The optional notices-only command works offline on a development host with
 the pinned Rust toolchain and a populated cache. Its toolchain texts come
 from that host. It produces no Apple linkage or build evidence.

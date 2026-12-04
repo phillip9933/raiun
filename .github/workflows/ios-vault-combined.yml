@@ -79,6 +79,8 @@ jobs:
       - name: Run standalone core tests on macOS
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Build the Vault-linked app and test targets for Simulator
+        id: simulator
+        if: "!cancelled() && steps.resolve.outcome == 'success'"
         run: |
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
@@ -92,6 +94,7 @@ jobs:
             --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
             --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
       - name: Run vault and transfer tests in Simulator
+        if: "!cancelled() && steps.simulator.outcome == 'success'"
         run: |
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-${RAIUN_VAULT_IOS//./-}"
           xcrun simctl list runtimes -j > "$RAIUN_VAULT_EVIDENCE/runtimes.json"

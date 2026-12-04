@@ -376,10 +376,11 @@ final class SearchHydratorTests: XCTestCase {
     let encoded = try JSONEncoder().encode(saved)
     let text = String(decoding: encoded, as: UTF8.self)
     XCTAssertFalse(text.contains(owner.displayName))
-    XCTAssertFalse(text.contains(folder.name))
-    XCTAssertFalse(text.contains(space.name))
     let restored = try JSONDecoder().decode(SavedFolderShortcut.self, from: encoded)
     XCTAssertEqual(restored.id, saved.id)
+    XCTAssertEqual(restored.displayName, folder.name)
+    XCTAssertEqual(restored.spaceLabel, space.name)
+    XCTAssertEqual(restored.parentPath, "Parent")
     XCTAssertNotEqual(
       try SavedFolderShortcut(account: owner, space: space, folder: folder).id, saved.id)
 

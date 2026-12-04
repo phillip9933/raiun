@@ -14,11 +14,11 @@ These are repository configuration requirements, not evidence that the current s
 
 ## Open and run
 
-Open `Raiun.xcodeproj` in Xcode, select the `Raiun` scheme and an iOS 18 or later Simulator, then select **Run**. The app supports browser authorization and server username/app-password sign-in. Use a development server and synthetic data. Do not enter personal production credentials during development checks.
+For this Vault-linked checkout, [generate the Apple SDK and build the Simulator target](VaultBridge/README.md#build-the-linked-app-for-simulator). The launcher supports browser authorization and server username/app-password sign-in. Use a development server and synthetic data. Do not enter personal production credentials during development checks.
 
 ## Test and check
 
-From this directory, run the Swift package tests:
+From this directory, run the Swift package tests. They run without the generated Vault SDK:
 
 ```sh
 swift test
