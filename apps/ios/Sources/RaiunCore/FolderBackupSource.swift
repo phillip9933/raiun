@@ -44,7 +44,9 @@ public struct FolderBackupInventory: Sendable {
 /// component inventories metadata during a foreground operation. The caller
 /// owns the scene, uses protected storage for the serialized grant, and
 /// rechecks admission before publishing results or reading any file bytes.
-public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   static let maximumBookmarkBytes = 64 * 1_024
   static let maximumEntries = 10_000
   static let maximumDepth = 32
@@ -74,7 +76,8 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
         options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
       guard validBookmark(bookmark) else { throw FolderBackupSourceError.invalidBookmark }
       try Task.checkCancellation()
-      return FolderBackupSource(version: 1, accountID: account.id, server: account.server, bookmark: bookmark)
+      return FolderBackupSource(
+        version: 1, accountID: account.id, server: account.server, bookmark: bookmark)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as FolderBackupSourceError {
@@ -110,8 +113,9 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
         url.appendingPathComponent(name, isDirectory: false)
       }
       try Self.coordinatedRead(expected, failure: .sourceChanged) { coordinated in
-        guard expected.standardizedFileURL.path.utf8.elementsEqual(
-          coordinated.standardizedFileURL.path.utf8)
+        guard
+          expected.standardizedFileURL.path.utf8.elementsEqual(
+            coordinated.standardizedFileURL.path.utf8)
         else { throw FolderBackupSourceError.sourceChanged }
         try read(root, coordinated)
       }
@@ -184,12 +188,14 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
       throw FolderBackupSourceError.inventoryLimit
     }
     let failed = Mutex(false)
-    guard let enumerator = FileManager.default.enumerator(
-      at: directory, includingPropertiesForKeys: Array(keys),
-      options: [], errorHandler: { _, _ in
-        failed.withLock { $0 = true }
-        return false
-      })
+    guard
+      let enumerator = FileManager.default.enumerator(
+        at: directory, includingPropertiesForKeys: Array(keys),
+        options: [],
+        errorHandler: { _, _ in
+          failed.withLock { $0 = true }
+          return false
+        })
     else { throw FolderBackupSourceError.incompleteInventory }
     let prefix = directory.standardizedFileURL.pathComponents
     var files: [FolderBackupFile] = []
@@ -233,12 +239,14 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
       guard let size = values.fileSize, size >= 0 else {
         throw FolderBackupSourceError.incompleteInventory
       }
-      files.append(FolderBackupFile(
-        relativePath: relative, size: Int64(size), lastModified: values.contentModificationDate))
+      files.append(
+        FolderBackupFile(
+          relativePath: relative, size: Int64(size), lastModified: values.contentModificationDate))
     }
     try Task.checkCancellation()
     guard !failed.withLock({ $0 }) else { throw FolderBackupSourceError.incompleteInventory }
-    return FolderBackupInventory(files: files, excludedEntries: excluded, skippedSpecialEntries: special)
+    return FolderBackupInventory(
+      files: files, excludedEntries: excluded, skippedSpecialEntries: special)
   }
 
   private static func requireDirectory(_ directory: URL) throws {

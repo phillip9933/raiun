@@ -15,13 +15,18 @@
       XCTAssertThrowsError(
         try h.store.checkedTrashPurge(
           h.entry(), listing: h.listing(entries: [h.entry()]), context: context,
-          authorization: { XCTFail("Sample credentials requested"); return .bearer("synthetic") },
-          purge: { _ in await gate.value() })) {
+          authorization: {
+            XCTFail("Sample credentials requested")
+            return .bearer("synthetic")
+          },
+          purge: { _ in await gate.value() })
+      ) {
         XCTAssertEqual($0 as? AccountTrashError, .sampleAccount)
       }
       XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
-      XCTAssertThrowsError(try h.store.permanentlyDeleteTrash(
-        h.entry(), listing: h.listing(entries: [h.entry()]), context: context))
+      XCTAssertThrowsError(
+        try h.store.permanentlyDeleteTrash(
+          h.entry(), listing: h.listing(entries: [h.entry()]), context: context))
     }
 
     func testDismissedAuthorizationRetainsActualTaskAndBlocksReopenUntilFreshRead() async throws {
@@ -47,7 +52,9 @@
       XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
     }
 
-    func testAccountChangeAndLateAcknowledgementCannotReleasePendingTaskOrSilentlyRetry() async throws {
+    func testAccountChangeAndLateAcknowledgementCannotReleasePendingTaskOrSilentlyRetry()
+      async throws
+    {
       let h = TrashTestHarness()
       let old = try XCTUnwrap(h.store.trashContext())
       let gate = TrashTestGate<TrashPurgeAcknowledgement>()
@@ -87,7 +94,10 @@
       await (try Self.start(h, context: context)).value
       XCTAssertEqual(h.store.trashPurges.state(for: context), .confirmed)
       await inventory.release(h.listing())
-      do { _ = try await read.value; XCTFail("An earlier read cleared a later write") } catch {
+      do {
+        _ = try await read.value
+        XCTFail("An earlier read cleared a later write")
+      } catch {
         XCTAssertTrue(error is AccountTrashPurgeError)
       }
       XCTAssertEqual(h.store.trashPurges.state(for: context), .confirmed)
@@ -100,7 +110,8 @@
       let context = try XCTUnwrap(h.store.trashContext())
       let task = try h.store.checkedTrashPurge(
         h.entry(), listing: h.listing(entries: [h.entry()]), context: context,
-        authorization: { .bearer("synthetic") }, purge: { _ in throw TrashPurgeError.outcomeUncertain })
+        authorization: { .bearer("synthetic") },
+        purge: { _ in throw TrashPurgeError.outcomeUncertain })
       await task.value
       let foreign = h.listing(accountID: "foreign")
       do {
@@ -118,7 +129,8 @@
       XCTAssertThrowsError(try Self.start(h, context: context))
     }
 
-    func testSynchronousObserverCancellationBeforeTaskStartsNeverAcquiresCredentials() async throws {
+    func testSynchronousObserverCancellationBeforeTaskStartsNeverAcquiresCredentials() async throws
+    {
       let h = TrashTestHarness()
       let context = try XCTUnwrap(h.store.trashContext())
       let observation = h.store.trashPurges.$revision.dropFirst().sink { _ in
@@ -127,8 +139,14 @@
       let acknowledgement = Self.ack(h)
       let task = try h.store.checkedTrashPurge(
         h.entry(), listing: h.listing(entries: [h.entry()]), context: context,
-        authorization: { XCTFail("Cancelled first turn acquired credentials"); return .bearer("synthetic") },
-        purge: { _ in XCTFail("Cancelled first turn dispatched purge"); return acknowledgement })
+        authorization: {
+          XCTFail("Cancelled first turn acquired credentials")
+          return .bearer("synthetic")
+        },
+        purge: { _ in
+          XCTFail("Cancelled first turn dispatched purge")
+          return acknowledgement
+        })
       await task.value
       observation.cancel()
       XCTAssertEqual(h.store.trashPurges.state(for: context), .stopped)
@@ -152,14 +170,21 @@
       XCTAssertEqual(h.store.trashPurges.state(for: current), .confirmed)
     }
 
-    func testAdmittedServiceUsesRealCoreFreshInventoryAndExactDeleteBeforeReconciliation() async throws {
+    func testAdmittedServiceUsesRealCoreFreshInventoryAndExactDeleteBeforeReconciliation()
+      async throws
+    {
       let h = TrashTestHarness()
       let context = try XCTUnwrap(h.store.trashContext())
-      let graph = try JSONSerialization.data(withJSONObject: ["value": [[
-        "id": h.space.id, "name": h.space.name,
-        "root": ["id": h.space.rootItemID, "webDavUrl": h.space.davRoot.absoluteString],
-      ]]])
-      let xml = Data("""
+      let graph = try JSONSerialization.data(withJSONObject: [
+        "value": [
+          [
+            "id": h.space.id, "name": h.space.name,
+            "root": ["id": h.space.rootItemID, "webDavUrl": h.space.davRoot.absoluteString],
+          ]
+        ]
+      ])
+      let xml = Data(
+        """
         <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/spaces/trash-bin/storage/deleted</d:href><d:propstat><d:prop><d:resourcetype/><oc:trashbin-original-filename>Report.txt</oc:trashbin-original-filename></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
         """.utf8)
       let transport = TrashTestTransport([
@@ -199,7 +224,9 @@
       TrashPurgeAcknowledgement(accountID: h.account.id, spaceID: h.space.id, entryID: h.entry().id)
     }
 
-    private static func start(_ h: TrashTestHarness, context: TrashContext) throws -> Task<Void, Never> {
+    private static func start(_ h: TrashTestHarness, context: TrashContext) throws -> Task<
+      Void, Never
+    > {
       let acknowledgement = ack(h)
       return try h.store.checkedTrashPurge(
         h.entry(), listing: h.listing(entries: [h.entry()]), context: context,

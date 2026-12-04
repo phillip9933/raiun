@@ -19,8 +19,10 @@ struct TrashPurgeConfirmation: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
-          Text("This permanently deletes the selected item from Deleted files. It cannot be restored.")
-            .font(.body).fixedSize(horizontal: false, vertical: true)
+          Text(
+            "This permanently deletes the selected item from Deleted files. It cannot be restored."
+          )
+          .font(.body).fixedSize(horizontal: false, vertical: true)
           Text(
             selection.entry.isFolder
               ? "Every item inside this folder and all retained revisions will also be permanently deleted."

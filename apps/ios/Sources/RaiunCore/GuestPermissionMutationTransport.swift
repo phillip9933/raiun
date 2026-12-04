@@ -49,7 +49,8 @@ public struct GuestPermissionMutationTransport: HTTPTransport {
       if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
     #endif
     let session = URLSession(
-      configuration: configuration, delegate: RefuseGuestPermissionMutationRedirects(), delegateQueue: nil)
+      configuration: configuration, delegate: RefuseGuestPermissionMutationRedirects(),
+      delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     do {
       let (bytes, response) = try await session.bytes(for: request)

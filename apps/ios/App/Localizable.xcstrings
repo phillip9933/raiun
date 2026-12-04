@@ -4521,6 +4521,111 @@
           }
         }
       }
+    },
+    "Open Photos settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto-Einstellungen öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir ajustes de Fotos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les réglages de Photos"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真の設定を開く"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir as definições de Fotografias"
+          }
+        }
+      }
+    },
+    "Change your selection under Photos in Settings, then reopen Camera backup to review it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ändere die Auswahl in den Einstellungen unter „Fotos“. Öffne danach die Kamerasicherung erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia la selección en Fotos, en Ajustes. Después, vuelve a abrir la copia de seguridad de la cámara."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifiez la sélection dans Photos, dans Réglages. Rouvrez ensuite la sauvegarde de l’appareil photo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」の「写真」で選択を変更し、カメラバックアップを開き直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altere a seleção em Fotografias, nas Definições. Depois, volte a abrir a cópia de segurança da câmara."
+          }
+        }
+      }
+    },
+    "Open Settings and select Raiun, then Photos, to change your selection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne die Einstellungen und wähle „Raiun“ und danach „Fotos“, um die Auswahl zu ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Ajustes y selecciona Raiun y luego Fotos para cambiar la selección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez Réglages, puis sélectionnez Raiun et Photos pour modifier la sélection."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「設定」で「Raiun」を選び、「写真」で選択を変更してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra as Definições e selecione Raiun e, em seguida, Fotografias para alterar a seleção."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

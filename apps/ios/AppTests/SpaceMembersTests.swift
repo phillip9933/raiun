@@ -17,10 +17,12 @@
       let context = try XCTUnwrap(h.store.spaceMembersContext())
       do {
         _ = try await h.store.checkedSpaceMembers(
-          context: context, sceneIsActive: { true }, authorization: {
+          context: context, sceneIsActive: { true },
+          authorization: {
             XCTFail("Sample account acquired a credential")
             return .bearer("synthetic")
-          }, list: { _ in
+          },
+          list: { _ in
             XCTFail("Sample account entered network")
             throw CloudError.network
           })
@@ -71,19 +73,28 @@
         let work = Task {
           try await h.store.checkedSpaceMembers(
             context: context, sceneIsActive: { h.active },
-            authorization: { await gate.value() }, list: { _ in
+            authorization: { await gate.value() },
+            list: { _ in
               XCTFail("Retired authorization entered network")
               throw CloudError.network
             })
         }
         try await membersWait { await gate.entered() }
-        if changeScope { h.replace(space: h.makeSpace(rootID: "new-root")) }
-        else { h.active = false }
+        if changeScope {
+          h.replace(space: h.makeSpace(rootID: "new-root"))
+        } else {
+          h.active = false
+        }
         await gate.release(.bearer("synthetic"))
-        do { _ = try await work.value; XCTFail("Retired authorization returned") }
-        catch {
-          if changeScope { XCTAssertEqual(error as? SpaceMembersError, .unavailable) }
-          else { XCTAssertTrue(error is CancellationError) }
+        do {
+          _ = try await work.value
+          XCTFail("Retired authorization returned")
+        } catch {
+          if changeScope {
+            XCTAssertEqual(error as? SpaceMembersError, .unavailable)
+          } else {
+            XCTAssertTrue(error is CancellationError)
+          }
         }
       }
     }
@@ -105,13 +116,21 @@
             })
         }
         try await membersWait { await gate.entered() }
-        if changeScope { h.replace(space: h.makeSpace(rootID: "new-root")) }
-        else { h.active = false }
+        if changeScope {
+          h.replace(space: h.makeSpace(rootID: "new-root"))
+        } else {
+          h.active = false
+        }
         await gate.release(rows)
-        do { _ = try await work.value; XCTFail("Retired metadata returned") }
-        catch {
-          if changeScope { XCTAssertEqual(error as? SpaceMembersError, .unavailable) }
-          else { XCTAssertTrue(error is CancellationError) }
+        do {
+          _ = try await work.value
+          XCTFail("Retired metadata returned")
+        } catch {
+          if changeScope {
+            XCTAssertEqual(error as? SpaceMembersError, .unavailable)
+          } else {
+            XCTAssertTrue(error is CancellationError)
+          }
         }
       }
     }
@@ -122,16 +141,20 @@
       let work = Task {
         withUnsafeCurrentTask { $0?.cancel() }
         return try await h.store.checkedSpaceMembers(
-          context: context, sceneIsActive: { true }, authorization: {
+          context: context, sceneIsActive: { true },
+          authorization: {
             XCTFail("Cancelled read acquired credential")
             return .bearer("synthetic")
-          }, list: { _ in
+          },
+          list: { _ in
             XCTFail("Cancelled read entered network")
             throw CloudError.network
           })
       }
-      do { _ = try await work.value; XCTFail("Cancelled read returned metadata") }
-      catch { XCTAssertTrue(error is CancellationError) }
+      do {
+        _ = try await work.value
+        XCTFail("Cancelled read returned metadata")
+      } catch { XCTAssertTrue(error is CancellationError) }
     }
 
     func testReturnedAccountAndEverySpaceScopeFieldMustMatchBeforePublication() async throws {
@@ -185,11 +208,13 @@
       await old?.value
       XCTAssertEqual(model.phase, .loaded)
       XCTAssertTrue(try XCTUnwrap(model.listing).members.isEmpty)
-      await model.load(context: context, using: h.services {
-        throw NSError(
-          domain: "PrivateSynthetic", code: 1,
-          userInfo: [NSLocalizedDescriptionKey: "Do not expose response details"])
-      })?.value
+      await model.load(
+        context: context,
+        using: h.services {
+          throw NSError(
+            domain: "PrivateSynthetic", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Do not expose response details"])
+        })?.value
       XCTAssertEqual(model.phase, .failed)
       XCTAssertNil(model.listing)
       XCTAssertEqual(
@@ -219,10 +244,13 @@
       let observer = reentrant.objectWillChange.sink {
         if reentrant.phase == .loading { reentrant.invalidate() }
       }
-      XCTAssertNil(reentrant.load(context: context, using: h.services {
-        XCTFail("Synchronous closure during loading must prevent service work")
-        return h.listing()
-      }))
+      XCTAssertNil(
+        reentrant.load(
+          context: context,
+          using: h.services {
+            XCTFail("Synchronous closure during loading must prevent service work")
+            return h.listing()
+          }))
       XCTAssertEqual(reentrant.phase, .unavailable)
       observer.cancel()
     }
@@ -272,10 +300,12 @@
     private func assertRefused(_ h: MembersHarness, context: SpaceMembersContext) async throws {
       do {
         _ = try await h.store.checkedSpaceMembers(
-          context: context, sceneIsActive: { h.active }, authorization: {
+          context: context, sceneIsActive: { h.active },
+          authorization: {
             XCTFail("Invalid scope acquired a credential")
             return .bearer("synthetic")
-          }, list: { _ in
+          },
+          list: { _ in
             XCTFail("Invalid scope entered network")
             throw CloudError.network
           })

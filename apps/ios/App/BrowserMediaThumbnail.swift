@@ -11,7 +11,8 @@ struct BrowserThumbnailKey: Hashable, Sendable {
       target.session.account.id, target.session.account.server.absoluteString,
       target.space.id, target.space.rootItemID, target.space.davRoot.absoluteString,
       target.folder?.absoluteString, target.item.id, target.item.url.absoluteString,
-      target.item.name, target.item.etag, target.item.permissions, target.item.size.map(String.init),
+      target.item.name, target.item.etag, target.item.permissions,
+      target.item.size.map(String.init),
       target.item.modifiedAt.map { String($0.timeIntervalSinceReferenceDate.bitPattern) },
     ]
     identity = values.map { $0.map { Data($0.utf8) } }
@@ -156,7 +157,9 @@ extension AppStore {
     let credential = try await credential(saved)
     guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
     let (item, space) = (target.item, target.space)
-    let data = try await network { try await client.preview(for: item, in: space, credential: credential) }
+    let data = try await network {
+      try await client.preview(for: item, in: space, credential: credential)
+    }
     guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
     return data
   }

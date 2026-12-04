@@ -15,7 +15,9 @@ final class NotificationDismissalController: ObservableObject {
     let digest: Data
     init(_ context: AccountSearchContext) {
       var framed = Data()
-      for value in [context.account.id, context.account.server.absoluteString, context.account.username] {
+      for value in [
+        context.account.id, context.account.server.absoluteString, context.account.username,
+      ] {
         let bytes = Data(value.utf8)
         framed.append(contentsOf: "\(bytes.count):".utf8)
         framed.append(bytes)
@@ -49,12 +51,16 @@ final class NotificationDismissalController: ObservableObject {
   var busy: Bool { task != nil }
   func confirmation(id: UUID) -> Confirmation? {
     guard presentation?.id == id, presentation?.services.current() == true,
-      presentation?.id == id else { return nil }
+      presentation?.id == id
+    else { return nil }
     return selected
   }
 
   func present(id: UUID, using services: NotificationDismissalServices) {
-    guard services.current() else { close(id: id); return }
+    guard services.current() else {
+      close(id: id)
+      return
+    }
     guard presentation?.id != id else { return }
     if busy && !cancelRequested { cancelTask() }
     presentation = Presentation(id: id, services: services)
@@ -77,7 +83,10 @@ final class NotificationDismissalController: ObservableObject {
       observation = nil
       changed = true
     }
-    if owner == id && task != nil && !cancelRequested { cancelTask(); changed = true }
+    if owner == id && task != nil && !cancelRequested {
+      cancelTask()
+      changed = true
+    }
     if changed { revision = UUID() }
   }
 
@@ -106,7 +115,8 @@ final class NotificationDismissalController: ObservableObject {
           receipts[presentation.target.digest] = nil
           lastNotice = "The selected notification no longer appears in the latest inbox."
         } else {
-          lastNotice = "The selected notification still appears in the latest inbox. No repeat request was sent."
+          lastNotice =
+            "The selected notification still appears in the latest inbox. No repeat request was sent."
         }
       case .running: break
       }
@@ -126,7 +136,8 @@ final class NotificationDismissalController: ObservableObject {
 
   func choose(_ record: ServerNotification, id: UUID) {
     guard selected == nil, canSelect(record, id: id),
-      let fresh = records?.first(where: { $0.key == record.key }) else { return }
+      let fresh = records?.first(where: { $0.key == record.key })
+    else { return }
     selected = Confirmation(record: fresh)
     revision = UUID()
   }
@@ -159,16 +170,19 @@ final class NotificationDismissalController: ObservableObject {
       defer { self.finish(ticket) }
       do {
         try Task.checkCancellation()
-        guard self.running == ticket, self.presentation?.id == id, presentation.services.current() else {
+        guard self.running == ticket, self.presentation?.id == id, presentation.services.current()
+        else {
           throw CancellationError()
         }
         try Task.checkCancellation()
         try await presentation.services.dismiss(recordID)
         let stillCurrent = presentation.services.current()
-        self.receipts[target.digest]?.outcome = Task.isCancelled || !stillCurrent
-          || self.presentation?.id != id ? .uncertain : .acknowledged
+        self.receipts[target.digest]?.outcome =
+          Task.isCancelled || !stillCurrent
+            || self.presentation?.id != id ? .uncertain : .acknowledged
       } catch {
-        self.receipts[target.digest]?.outcome = (error as? ServerNotificationDismissalError) == .outcomeUncertain
+        self.receipts[target.digest]?.outcome =
+          (error as? ServerNotificationDismissalError) == .outcomeUncertain
           ? .uncertain : .notDispatched
       }
     }
@@ -193,19 +207,29 @@ final class NotificationDismissalController: ObservableObject {
   }
 
   func notice(id: UUID) -> String? {
-    guard let presentation, presentation.id == id, presentation.services.current() else { return nil }
+    guard let presentation, presentation.id == id, presentation.services.current() else {
+      return nil
+    }
     if busy && owner != id { return "A previous notification request is finishing." }
     guard let pending = receipts[presentation.target.digest] else {
       return receipts.count >= Self.maximumReceipts
         ? "The saved reconciliation limit is full. Check earlier accounts' Notifications before another dismissal."
         : lastNotice
     }
-    if busy { return cancelRequested ? "Cancellation requested. Waiting for the operation to finish…" : "Marking the selected notification as read…" }
+    if busy {
+      return cancelRequested
+        ? "Cancellation requested. Waiting for the operation to finish…"
+        : "Marking the selected notification as read…"
+    }
     if let lastNotice { return lastNotice }
     switch pending.outcome {
-    case .acknowledged: return "The server acknowledged dismissal. Refresh the inbox to check the result."
-    case .uncertain: return "Dismissal may have completed. Refresh the inbox to reconcile it before another change."
-    case .notDispatched: return "The operation ended before dismissal. Refresh the inbox before another change."
+    case .acknowledged:
+      return "The server acknowledged dismissal. Refresh the inbox to check the result."
+    case .uncertain:
+      return
+        "Dismissal may have completed. Refresh the inbox to reconcile it before another change."
+    case .notDispatched:
+      return "The operation ended before dismissal. Refresh the inbox before another change."
     case .running: return "Waiting for the operation to finish…"
     }
   }

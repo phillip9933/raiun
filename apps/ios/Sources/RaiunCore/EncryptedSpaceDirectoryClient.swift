@@ -134,7 +134,9 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
       else { throw CloudError.invalidResponse }
       if let reported = try value("http://owncloud.org/ns|name", in: values),
         !reported.utf8.elementsEqual(name.utf8)
-      { throw CloudError.invalidResponse }
+      {
+        throw CloudError.invalidResponse
+      }
       try rejectVaultMarker(values)
       let child =
         folder
@@ -200,7 +202,9 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
 
   private static func isEncodedName(_ name: String) -> Bool {
     (1...3_277).contains(name.utf8.count)
-      && name.utf8.allSatisfy { (48...57).contains($0) || (65...86).contains($0) || (97...118).contains($0) }
+      && name.utf8.allSatisfy {
+        (48...57).contains($0) || (65...86).contains($0) || (97...118).contains($0)
+      }
   }
 
   private static func terminalSlashRemoved(_ path: String) -> String {

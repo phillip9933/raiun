@@ -93,7 +93,9 @@ struct FolderBackupSetupView: View {
       do {
         let bookmark = try await withTaskCancellationHandler {
           try await capture.value
-        } onCancel: { capture.cancel() }
+        } onCancel: {
+          capture.cancel()
+        }
         try Task.checkCancellation()
         guard current else { return }
         source = bookmark

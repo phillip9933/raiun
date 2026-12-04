@@ -15,7 +15,8 @@ public struct GuestPermissionMutationClient: Sendable {
     self.account = account
     inventory = GuestPermissionsClient(
       account: account, transport: metadataTransport, permissionsTransport: permissionsTransport)
-    self.mutationTransport = mutationTransport ?? GuestPermissionMutationTransport(server: account.server)
+    self.mutationTransport =
+      mutationTransport ?? GuestPermissionMutationTransport(server: account.server)
     self.now = now
   }
 
@@ -47,7 +48,8 @@ public struct GuestPermissionMutationClient: Sendable {
     if let draft { try GuestPermissionMutationPolicy.validate(draft, now: now()) }
     let request = try GuestPermissionMutationPolicy.request(
       server: account.server, driveID: inspection.listing.space.id,
-      itemID: inspection.listing.item.id, permissionID: previous.id, draft: draft, credential: credential)
+      itemID: inspection.listing.item.id, permissionID: previous.id, draft: draft,
+      credential: credential)
     try Task.checkCancellation()
     do {
       let response = try await mutationTransport.send(

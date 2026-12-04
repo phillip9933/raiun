@@ -26,7 +26,8 @@ final class ServerDocumentAppsTests: XCTestCase {
       "https://cloud.example.test/install/web/?file_id=storage%21node%26A#/open")
 
     let requests = await transport.recorded()
-    XCTAssertEqual(requests.map(\.httpMethod),
+    XCTAssertEqual(
+      requests.map(\.httpMethod),
       ["GET", "GET", "GET", "GET", "GET", "PROPFIND", "PROPFIND", "PROPFIND", "POST"])
     for index in [1, 3] {
       let list = requests[index]
@@ -37,10 +38,13 @@ final class ServerDocumentAppsTests: XCTestCase {
     let grant = try XCTUnwrap(requests.last)
     XCTAssertEqual(grant.url?.path, "/install/app/open-with-web")
     XCTAssertNil(grant.url?.query)
-    XCTAssertEqual(grant.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
-    XCTAssertEqual(String(data: try XCTUnwrap(grant.httpBody), encoding: .utf8),
+    XCTAssertEqual(
+      grant.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
+    XCTAssertEqual(
+      String(data: try XCTUnwrap(grant.httpBody), encoding: .utf8),
       "file_id=storage%21node%26A&app_name=Office%20%26%20Docs")
-    XCTAssertEqual(grant.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
+    XCTAssertEqual(
+      grant.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
     XCTAssertTrue(requests.allSatisfy { $0.url?.host == "cloud.example.test" })
   }
 
@@ -52,7 +56,10 @@ final class ServerDocumentAppsTests: XCTestCase {
       (Self.capability(list: "https://foreign.example.test/app/list"), .invalidEndpoint),
       (Self.capability(open: "app/%2e%2e/app/open-with-web"), .invalidEndpoint),
       (Self.capability(open: "app/open-with-web?unverified=1"), .invalidEndpoint),
-      (Self.capability(open: "https://user@cloud.example.test/install/app/open-with-web"), .invalidEndpoint),
+      (
+        Self.capability(open: "https://user@cloud.example.test/install/app/open-with-web"),
+        .invalidEndpoint
+      ),
     ]
     for (capability, expected) in cases {
       let transport = SearchFixtureTransport([capability])
@@ -62,8 +69,11 @@ final class ServerDocumentAppsTests: XCTestCase {
           for: Fixture.item(), in: Fixture.space, credential: Fixture.credential)
         XCTFail("Unverified provider reached its registry")
       } catch {
-        if let expected { XCTAssertEqual(error as? CloudError, expected) }
-        else { XCTAssertEqual(error as? ServerDocumentAppError, .unsupported) }
+        if let expected {
+          XCTAssertEqual(error as? CloudError, expected)
+        } else {
+          XCTAssertEqual(error as? ServerDocumentAppError, .unsupported)
+        }
       }
       let recorded = await transport.recorded()
       XCTAssertEqual(recorded.count, 1)
@@ -154,7 +164,8 @@ final class ServerDocumentAppsTests: XCTestCase {
     let space = Fixture.space
     let credential = Fixture.credential
     let response = SearchFixtures.json(#"{"uri":"/install/web/#/open"}"#)
-    let responses = [Self.capability(), Self.registry(), Self.capability(), Self.registry()]
+    let responses =
+      [Self.capability(), Self.registry(), Self.capability(), Self.registry()]
       + Self.itemAdmission() + [response]
     for boundary in [5, 9] {
       let transport = SearchFixtureTransport(responses, cancelAtRequest: boundary)
@@ -168,8 +179,11 @@ final class ServerDocumentAppsTests: XCTestCase {
         _ = try await task.value
         XCTFail("Cancelled browser grant returned an address")
       } catch {
-        if boundary == 5 { XCTAssertTrue(error is CancellationError) }
-        else { XCTAssertEqual(error as? ServerDocumentAppError, .outcomeUncertain) }
+        if boundary == 5 {
+          XCTAssertTrue(error is CancellationError)
+        } else {
+          XCTAssertEqual(error as? ServerDocumentAppError, .outcomeUncertain)
+        }
       }
       let requests = await transport.recorded()
       XCTAssertEqual(requests.count, boundary)
@@ -181,15 +195,18 @@ final class ServerDocumentAppsTests: XCTestCase {
     list: String = "app/list", open: String = "app/open-with-web", enabled: Any = true
   ) -> HTTPResponse {
     let provider = ["enabled": enabled, "apps_url": list, "open_web_url": open]
-    let object = ["ocs": [
-      "meta": ["statuscode": 100],
-      "data": ["capabilities": ["files": ["app_providers": [provider]]]],
-    ] as [String: Any]]
+    let object = [
+      "ocs": [
+        "meta": ["statuscode": 100],
+        "data": ["capabilities": ["files": ["app_providers": [provider]]]],
+      ] as [String: Any]
+    ]
     return HTTPResponse(status: 200, body: try! JSONSerialization.data(withJSONObject: object))
   }
 
   private static func registry(provider: String = "Office & Docs") -> HTTPResponse {
-    SearchFixtures.json("""
+    SearchFixtures.json(
+      """
       {"mime-types":[{"mime_type":"text/plain","ext":"txt","default_application":"\(provider)",
         "app_providers":[{"name":"\(provider)","icon":"https://external.example.test/icon"}]},
         {"mime_type":"application/pdf","ext":"pdf","app_providers":[{"name":"PDF"}]}]}
@@ -202,7 +219,9 @@ final class ServerDocumentAppsTests: XCTestCase {
       size: nil, modifiedAt: nil, etag: nil)
     let rootRow = Fixture.sourceRow(root)
     let fileRow = Fixture.sourceRow(Fixture.item())
-    let strictRoot = exactRootMarkers ? rootRow
+    let strictRoot =
+      exactRootMarkers
+      ? rootRow
       : rootRow.replacingOccurrences(of: "<v:integrity-id></v:integrity-id>", with: "")
     return Fixture.metadata()
       + [SearchFixtures.report([strictRoot]), SearchFixtures.report([fileRow])]

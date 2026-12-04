@@ -41,7 +41,8 @@ enum GuestPermissionMutationResponse {
     let row = try object(response)
     guard row["value"] == nil else { throw CloudError.invalidResponse }
     let converted: [String: Any] = [
-      "value": [row], "@libre.graph.permissions.roles.allowedValues":
+      "value": [row],
+      "@libre.graph.permissions.roles.allowedValues":
         listing.roles.map { ["id": $0.id, "displayName": $0.name] },
     ]
     let body = try JSONSerialization.data(withJSONObject: converted)

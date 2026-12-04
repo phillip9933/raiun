@@ -18,7 +18,8 @@ enum ServerDocumentAppWire {
   private static let unreserved = CharacterSet(
     charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-  static func endpoints(_ response: HTTPResponse, server: URL) throws -> ServerDocumentAppEndpoints {
+  static func endpoints(_ response: HTTPResponse, server: URL) throws -> ServerDocumentAppEndpoints
+  {
     let envelope = try ItemSharingParser.envelope(
       response, maximumBytes: ItemSharingClient.maximumCapabilityBytes)
     guard let data = envelope["data"] as? [String: Any],
@@ -62,7 +63,8 @@ enum ServerDocumentAppWire {
       try Task.checkCancellation()
       let mediaType = row.mediaType.lowercased()
       guard mediaType.utf8.count <= 255,
-        mediaType.range(of: "^[a-z0-9!#$&^_.+\\-]+/[a-z0-9!#$&^_.+\\-]+$", options: .regularExpression)
+        mediaType.range(
+          of: "^[a-z0-9!#$&^_.+\\-]+/[a-z0-9!#$&^_.+\\-]+$", options: .regularExpression)
           != nil,
         mediaTypes.insert(mediaType).inserted, row.providers.count <= 100
       else { throw CloudError.invalidResponse }
@@ -84,11 +86,12 @@ enum ServerDocumentAppWire {
       let extensionMatches =
         !suffix.isEmpty && (registeredSuffix == suffix || registeredSuffix == "." + suffix)
       guard mediaType == localType || (localType == nil && extensionMatches) else { continue }
-      matching.append(contentsOf: names.map { name in
-        ServerDocumentApp(
-          name: name, mediaType: mediaType,
-          isDefault: row.defaultApplication?.utf8.elementsEqual(name.utf8) == true)
-      })
+      matching.append(
+        contentsOf: names.map { name in
+          ServerDocumentApp(
+            name: name, mediaType: mediaType,
+            isDefault: row.defaultApplication?.utf8.elementsEqual(name.utf8) == true)
+        })
     }
     if Set(matching.map(\.mediaType)).count > 1 { throw CloudError.invalidResponse }
     return matching
@@ -128,12 +131,15 @@ enum ServerDocumentAppWire {
       })
   }
 
-  private static func endpoint(_ value: String, path: String, policy: EndpointPolicy) throws -> URL {
+  private static func endpoint(_ value: String, path: String, policy: EndpointPolicy) throws -> URL
+  {
     let url = try resolve(value, server: policy.server)
     try policy.sameOrigin(url)
     let expected = policy.server.appendingPathComponent(path)
-    guard let actualPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-      let expectedPath = URLComponents(url: expected, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+    guard
+      let actualPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+      let expectedPath = URLComponents(url: expected, resolvingAgainstBaseURL: false)?
+        .percentEncodedPath,
       actualPath.utf8.elementsEqual(expectedPath.utf8)
     else { throw CloudError.invalidEndpoint }
     return url
@@ -144,7 +150,8 @@ enum ServerDocumentAppWire {
       value == value.trimmingCharacters(in: .whitespacesAndNewlines),
       let supplied = URLComponents(string: value),
       var pathOnly = URLComponents(url: server, resolvingAgainstBaseURL: false),
-      let base = URL(string: server.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/"),
+      let base = URL(
+        string: server.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/"),
       let url = URL(string: value, relativeTo: base)?.absoluteURL
     else { throw CloudError.invalidEndpoint }
     let path = supplied.percentEncodedPath

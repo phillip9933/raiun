@@ -29,15 +29,18 @@ struct AppLockSettingsSection: View {
       if let saved = access.confirmedSettings {
         let proposed = draft ?? saved
         Toggle(
-          "Require device authentication", isOn: Binding(
+          "Require device authentication",
+          isOn: Binding(
             get: { proposed.enabled },
             set: { enabled in
               draft = AppLockPreferences(
-                enabled: enabled, backgroundDelay: enabled ? proposed.backgroundDelay : saved.backgroundDelay)
+                enabled: enabled,
+                backgroundDelay: enabled ? proposed.backgroundDelay : saved.backgroundDelay)
               needsActiveScene = false
-            }))
-          .accessibilityIdentifier("settings.app-lock.enabled")
-          .disabled(access.settingsChangeInProgress)
+            })
+        )
+        .accessibilityIdentifier("settings.app-lock.enabled")
+        .disabled(access.settingsChangeInProgress)
         if proposed.enabled {
           Picker(
             "Lock after leaving Raiun",

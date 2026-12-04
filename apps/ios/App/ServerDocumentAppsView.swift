@@ -24,14 +24,16 @@ struct ServerDocumentAppsView: View {
           Section {
             Text(verbatim: target.item.name).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: target.session.account.displayName).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: target.session.account.displayName).fixedSize(
+              horizontal: false, vertical: true)
             Text(verbatim: target.session.account.server.host ?? "")
               .font(.caption).foregroundStyle(RaiunTheme.mutedText)
             Text(verbatim: target.space.name).fixedSize(horizontal: false, vertical: true)
           }
           if task != nil {
             if failure == nil {
-              ProgressView(selection == nil ? "Checking document apps…" : "Preparing browser session…")
+              ProgressView(
+                selection == nil ? "Checking document apps…" : "Preparing browser session…")
               Button("Cancel", role: .cancel) { cancel() }
             } else {
               ProgressView("Finishing cancellation…")
@@ -42,8 +44,10 @@ struct ServerDocumentAppsView: View {
             Section {
               Text(verbatim: selection.name).font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-              Text("Your browser will open the current server file. The server controls editing access.")
-                .fixedSize(horizontal: false, vertical: true)
+              Text(
+                "Your browser will open the current server file. The server controls editing access."
+              )
+              .fixedSize(horizontal: false, vertical: true)
               Button("Open in browser") { prepare(selection) }
                 .accessibilityIdentifier("document-apps.open")
               Button("Choose a different app") { self.selection = nil }
@@ -56,13 +60,17 @@ struct ServerDocumentAppsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(catalog.choices) { app in
-              Button { selection = app } label: {
+              Button {
+                selection = app
+              } label: {
                 Label {
                   VStack(alignment: .leading) {
                     Text(verbatim: app.name).fixedSize(horizontal: false, vertical: true)
                     if app.isDefault { Text("Server default").font(.caption) }
                   }
-                } icon: { Image(systemName: "safari") }
+                } icon: {
+                  Image(systemName: "safari")
+                }
               }
             }
           }
@@ -112,7 +120,9 @@ struct ServerDocumentAppsView: View {
     task = Task {
       defer { if ticket == attempt { task = nil } }
       do {
-        let address = try await store.serverDocumentBrowserURL(app, catalog: catalog, target: target) {
+        let address = try await store.serverDocumentBrowserURL(
+          app, catalog: catalog, target: target
+        ) {
           admitted(attempt)
         }
         guard admitted(attempt) else { return }
@@ -144,7 +154,8 @@ struct ServerDocumentAppsView: View {
     task?.cancel()
     catalog = nil
     selection = nil
-    failure = grantWasRequested
+    failure =
+      grantWasRequested
       ? ServerDocumentAppError.outcomeUncertain.localizedDescription
       : "The check was cancelled. Refresh to check server apps again."
   }

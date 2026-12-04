@@ -34,7 +34,9 @@ enum GuestPermissionMutationPolicy {
     return body
   }
 
-  static func endpoint(server: URL, driveID: String, itemID: String, permissionID: String) throws -> URL {
+  static func endpoint(server: URL, driveID: String, itemID: String, permissionID: String) throws
+    -> URL
+  {
     let collection = try GuestPermissionsEndpoint(server: server, driveID: driveID, itemID: itemID)
     guard var parts = URLComponents(url: collection.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
@@ -49,7 +51,8 @@ enum GuestPermissionMutationPolicy {
     draft: GuestPermissionUpdateDraft?, credential: AccessCredential
   ) throws -> URLRequest {
     var request = URLRequest(
-      url: try endpoint(server: server, driveID: driveID, itemID: itemID, permissionID: permissionID))
+      url: try endpoint(
+        server: server, driveID: driveID, itemID: itemID, permissionID: permissionID))
     request.httpMethod = draft == nil ? "DELETE" : "PATCH"
     request.httpShouldHandleCookies = false
     if let draft {
@@ -66,9 +69,11 @@ enum GuestPermissionMutationPolicy {
   }
 
   static func admit(_ request: URLRequest, server: URL) throws {
-    guard let method = request.httpMethod, ["PATCH", "DELETE"].contains(method), request.httpBodyStream == nil,
+    guard let method = request.httpMethod, ["PATCH", "DELETE"].contains(method),
+      request.httpBodyStream == nil,
       let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-      let tail = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).last,
+      let tail = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
+        .last,
       let permissionID = String(tail).removingPercentEncoding,
       try GuestPermissionsEndpoint.segment(permissionID) == String(tail)
     else { throw CloudError.invalidEndpoint }
@@ -95,10 +100,17 @@ enum GuestPermissionMutationPolicy {
         let roles = object["roles"] as? [String], roles.count == 1
       else { throw CloudError.invalidEndpoint }
       let expiry: String?
-      if object["expirationDateTime"] is NSNull { expiry = nil }
-      else if let value = object["expirationDateTime"] as? String { expiry = value }
-      else { throw CloudError.invalidEndpoint }
-      guard try payload(GuestPermissionUpdateDraft(roleID: roles[0], expirationDateTime: expiry)) == body else {
+      if object["expirationDateTime"] is NSNull {
+        expiry = nil
+      } else if let value = object["expirationDateTime"] as? String {
+        expiry = value
+      } else {
+        throw CloudError.invalidEndpoint
+      }
+      guard
+        try payload(GuestPermissionUpdateDraft(roleID: roles[0], expirationDateTime: expiry))
+          == body
+      else {
         throw CloudError.invalidEndpoint
       }
     } catch { throw CloudError.invalidEndpoint }

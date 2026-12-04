@@ -287,7 +287,8 @@ final class OnlinePreviewModel: ObservableObject {
   private static func message(_ error: Error) -> String {
     if let error = error as? OnlinePreviewError { return error.localizedDescription }
     if error is FileVersionContentError {
-      return "This version no longer matches the checked history. Refresh Version history and try again."
+      return
+        "This version no longer matches the checked history. Refresh Version history and try again."
     }
     if let error = error as? PreviewFilesError { return error.localizedDescription }
     if let error = error as? LocalPreviewError { return error.localizedDescription }

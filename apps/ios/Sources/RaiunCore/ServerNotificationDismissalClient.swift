@@ -1,7 +1,9 @@
 import Foundation
 
 /// Explicit chosen IDs bound to the account which displayed them. This is not account authorization.
-public struct ServerNotificationDismissalSelection: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct ServerNotificationDismissalSelection: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let accountID: String
   public let server: URL
   public let ids: [String]
@@ -16,7 +18,9 @@ public struct ServerNotificationDismissalSelection: Sendable, CustomStringConver
 }
 
 /// A DELETE acknowledgement, not a refreshed inbox or a change to the underlying share/resource.
-public struct ServerNotificationDismissalReceipt: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct ServerNotificationDismissalReceipt: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let accountID: String
   public let server: URL
   public let ids: [String]
@@ -29,8 +33,10 @@ public enum ServerNotificationDismissalError: Error, Equatable, Sendable, Locali
   public var requiresRefresh: Bool { self == .staleSelection || self == .outcomeUncertain }
   public var errorDescription: String? {
     switch self {
-    case .invalidSelection: "Select known inbox notifications for this account. Global notices cannot be dismissed here."
-    case .staleSelection: "The notification selection changed. Refresh the inbox before dismissing it."
+    case .invalidSelection:
+      "Select known inbox notifications for this account. Global notices cannot be dismissed here."
+    case .staleSelection:
+      "The notification selection changed. Refresh the inbox before dismissing it."
     case .outcomeUncertain:
       "Dismissal could not be confirmed. Refresh and reconcile the inbox before another attempt."
     }
@@ -49,7 +55,8 @@ public struct ServerNotificationDismissalClient: Sendable {
   ) {
     self.account = account
     inbox = ServerNotificationsClient(account: account, transport: inboxTransport)
-    self.dismissalTransport = dismissalTransport ?? ServerNotificationDismissalTransport(server: account.server)
+    self.dismissalTransport =
+      dismissalTransport ?? ServerNotificationDismissalTransport(server: account.server)
   }
 
   public func dismiss(

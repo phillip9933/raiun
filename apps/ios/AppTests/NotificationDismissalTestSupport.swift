@@ -8,13 +8,16 @@
   final class NotificationDismissalHarness {
     let store = AppStore()
     let account = SavedAccount(
-      id: "notifications-test", server: URL(string: "https://notifications.example.invalid/install")!,
+      id: "notifications-test",
+      server: URL(string: "https://notifications.example.invalid/install")!,
       username: "fixture", displayName: "Synthetic account")
     var active = true
     var authorizations = 0
     let changes = PassthroughSubject<Void, Never>()
     var space: CloudSpace {
-      CloudSpace(id: "space", name: "Personal", davRoot: account.server.appendingPathComponent("dav/spaces/root"), rootItemID: "root")
+      CloudSpace(
+        id: "space", name: "Personal",
+        davRoot: account.server.appendingPathComponent("dav/spaces/root"), rootItemID: "root")
     }
     init(sample: Bool = false) {
       store.adoptUITest(account: account, space: space, items: [], sampleMode: sample)
@@ -22,7 +25,10 @@
     var context: AccountSearchContext { store.notificationsContext()! }
     var row: ServerNotification { Self.rows(["selected"])[0] }
     func changeAccount() {
-      store.adoptUITest(account: SavedAccount(id: "other", server: account.server, username: "other", displayName: "Other"), space: space, items: [], sampleMode: false)
+      store.adoptUITest(
+        account: SavedAccount(
+          id: "other", server: account.server, username: "other", displayName: "Other"),
+        space: space, items: [], sampleMode: false)
     }
     func services(
       context: AccountSearchContext? = nil,
@@ -40,9 +46,12 @@
           recordedAt: Date(timeIntervalSince1970: 10), isShare: true)
       }
     }
-    func client(_ transport: NotificationDismissalTestTransport) -> ServerNotificationDismissalClient {
+    func client(_ transport: NotificationDismissalTestTransport)
+      -> ServerNotificationDismissalClient
+    {
       ServerNotificationDismissalClient(
-        account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName),
+        account: CloudAccount(
+          id: account.id, server: account.server, displayName: account.displayName),
         inboxTransport: transport, dismissalTransport: transport)
     }
   }
@@ -53,7 +62,9 @@
       requests.append(request)
       if request.httpMethod == "DELETE" { return HTTPResponse(status: 200, body: Data()) }
       guard request.httpMethod == "GET" else { throw CloudError.invalidResponse }
-      let body = Data("{\"ocs\":{\"meta\":{\"statuscode\":200},\"data\":[{\"notification_id\":\"selected\",\"datetime\":\"2026-10-03T12:00:00Z\"}]}}".utf8)
+      let body = Data(
+        "{\"ocs\":{\"meta\":{\"statuscode\":200},\"data\":[{\"notification_id\":\"selected\",\"datetime\":\"2026-10-03T12:00:00Z\"}]}}"
+          .utf8)
       return HTTPResponse(status: 200, body: body)
     }
     func methods() -> [String?] { requests.map(\.httpMethod) }

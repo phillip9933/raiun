@@ -22,11 +22,14 @@ enum ServerNotificationDismissalPolicy {
       Set(ids.map { Data($0.utf8) }).count == ids.count
     else { throw ServerNotificationDismissalError.invalidSelection }
     let body = try JSONSerialization.data(withJSONObject: ["ids": ids], options: .sortedKeys)
-    guard body.count <= maximumRequestBytes else { throw ServerNotificationDismissalError.invalidSelection }
+    guard body.count <= maximumRequestBytes else {
+      throw ServerNotificationDismissalError.invalidSelection
+    }
     return body
   }
 
-  static func request(server: URL, ids: [String], credential: AccessCredential) throws -> URLRequest {
+  static func request(server: URL, ids: [String], credential: AccessCredential) throws -> URLRequest
+  {
     var request = URLRequest(url: try endpoint(server: server))
     request.httpMethod = "DELETE"
     request.httpShouldHandleCookies = false
@@ -62,7 +65,9 @@ enum ServerNotificationDismissalPolicy {
     let headers: Set<String> = [
       "authorization", "ocs-apirequest", "accept", "content-type", "cache-control", "x-request-id",
     ]
-    guard request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true else {
+    guard
+      request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
+    else {
       throw CloudError.invalidEndpoint
     }
     do {
@@ -83,11 +88,16 @@ enum ServerNotificationDismissalPolicy {
     var depth = 0
     for byte in body {
       if quoted {
-        if escaped { escaped = false }
-        else if byte == 92 { escaped = true }
-        else if byte == 34 { quoted = false }
-      } else if byte == 34 { quoted = true }
-      else if byte == 123 || byte == 91 {
+        if escaped {
+          escaped = false
+        } else if byte == 92 {
+          escaped = true
+        } else if byte == 34 {
+          quoted = false
+        }
+      } else if byte == 34 {
+        quoted = true
+      } else if byte == 123 || byte == 91 {
         depth += 1
         guard depth <= 2 else { throw CloudError.invalidEndpoint }
       } else if byte == 125 || byte == 93 {

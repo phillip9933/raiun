@@ -22,8 +22,9 @@ final class FolderBackupProfileStoreTests: XCTestCase {
       XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
     }
     XCTAssertEqual(try store.read(for: first).profiles.map(\.paused), [true])
-    XCTAssertTrue(try library.appendingPathComponent("FolderBackups", isDirectory: true)
-      .resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    XCTAssertTrue(
+      try library.appendingPathComponent("FolderBackups", isDirectory: true)
+        .resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     try store.removeAccount(first.id)
     try store.removeAccount(first.id)
     XCTAssertTrue(try store.read(for: first).profiles.isEmpty)
@@ -73,13 +74,16 @@ final class FolderBackupProfileStoreTests: XCTestCase {
           lastModified: Date(timeIntervalSince1970: 1_767_225_600)),
         FolderBackupFile(relativePath: ["notes.txt"], size: 0, lastModified: nil),
       ], excludedEntries: 3, skippedSpecialEntries: 1)
-    let preparation = try FolderBackupPreparation.plan(inventory, profile: profile, account: account)
+    let preparation = try FolderBackupPreparation.plan(
+      inventory, profile: profile, account: account)
     XCTAssertEqual(preparation.profileID, profile.id)
     XCTAssertEqual(preparation.excludedEntries, 3)
     XCTAssertEqual(preparation.skippedSpecialEntries, 1)
-    XCTAssertEqual(preparation.candidates.map(\.destination.path), [
-      folder.path + "/2026/01/Camera/夏.jpg", folder.path + "/Undated/notes.txt",
-    ])
+    XCTAssertEqual(
+      preparation.candidates.map(\.destination.path),
+      [
+        folder.path + "/2026/01/Camera/夏.jpg", folder.path + "/Undated/notes.txt",
+      ])
     XCTAssertEqual(preparation.candidates.map(\.usesUndatedFolder), [false, true])
   }
 
@@ -87,10 +91,13 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     let account = account()
     let profile = try profile(for: account, dateOrganization: "NONE")
     let plain = FolderBackupFile(relativePath: ["archive"], size: 1, lastModified: nil)
-    let nested = FolderBackupFile(relativePath: ["archive", "file.txt"], size: 1, lastModified: nil)
+    let nested = FolderBackupFile(
+      relativePath: ["archive", "file.txt"], size: 1, lastModified: nil)
     for items in [[plain, nested], [nested, plain], [plain, plain]] {
       let input = FolderBackupInventory(files: items, excludedEntries: 0, skippedSpecialEntries: 0)
-      XCTAssertThrowsError(try FolderBackupPreparation.plan(input, profile: profile, account: account)) {
+      XCTAssertThrowsError(
+        try FolderBackupPreparation.plan(input, profile: profile, account: account)
+      ) {
         XCTAssertEqual($0 as? FolderBackupPreparationError, .destinationConflict)
       }
     }
@@ -126,7 +133,8 @@ final class FolderBackupProfileStoreTests: XCTestCase {
       let server: URL
       let bookmark = Data([1])
     }
-    let bytes = try JSONEncoder().encode(SyntheticBookmark(accountID: account.id, server: account.server))
+    let bytes = try JSONEncoder().encode(
+      SyntheticBookmark(accountID: account.id, server: account.server))
     let source = try JSONDecoder().decode(FolderBackupSource.self, from: bytes)
     return FolderBackupProfile(
       id: id, name: "Synthetic folder", source: source, space: SearchFixtures.space,

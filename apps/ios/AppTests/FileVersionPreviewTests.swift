@@ -111,10 +111,14 @@
         if scopeChange {
           h.store.publishRelocationItems(
             [h.file(etag: "\"changed\"")], generation: h.store.contextGeneration)
-        } else { authority.current = false }
+        } else {
+          authority.current = false
+        }
         await gate.release(plan)
-        do { _ = try await work.value; XCTFail("Retired HEAD readiness returned a GET") }
-        catch { XCTAssertEqual(error as? OnlinePreviewError, .unavailable) }
+        do {
+          _ = try await work.value
+          XCTFail("Retired HEAD readiness returned a GET")
+        } catch { XCTAssertEqual(error as? OnlinePreviewError, .unavailable) }
       }
     }
 
@@ -197,10 +201,17 @@
       let cloud = CloudAccount(
         id: account.id, server: account.server, displayName: account.displayName)
       let graph = HTTPResponse(
-        status: 200, body: try JSONSerialization.data(withJSONObject: [
-          "value": [["id": context.space.id, "name": context.space.name,
-                     "root": ["id": context.space.rootItemID,
-                              "webDavUrl": context.space.davRoot.absoluteString]]]
+        status: 200,
+        body: try JSONSerialization.data(withJSONObject: [
+          "value": [
+            [
+              "id": context.space.id, "name": context.space.name,
+              "root": [
+                "id": context.space.rootItemID,
+                "webDavUrl": context.space.davRoot.absoluteString,
+              ],
+            ]
+          ]
         ]))
       func row(_ url: String, id: String, folder: Bool, length: Int64, tag: String) -> String {
         """
@@ -212,10 +223,13 @@
         """
       }
       func response(_ rows: String) -> HTTPResponse {
-        HTTPResponse(status: 207, body: Data("""
-          <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
-          \(rows)</d:multistatus>
-          """.utf8))
+        HTTPResponse(
+          status: 207,
+          body: Data(
+            """
+            <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
+            \(rows)</d:multistatus>
+            """.utf8))
       }
       let parent = row(
         context.space.davRoot.absoluteString, id: context.space.rootItemID,
@@ -230,8 +244,9 @@
         inventoryTransport: HistoricalPreviewInventory([
           graph, response(parent + file), response(history),
         ]),
-        headTransport: HistoricalPreviewHead())
-        .prepare(selected.version, from: selected.listing, credential: .bearer("synthetic"))
+        headTransport: HistoricalPreviewHead()
+      )
+      .prepare(selected.version, from: selected.listing, credential: .bearer("synthetic"))
     }
   }
 
@@ -254,7 +269,8 @@
       consume: @Sendable (Data) async throws -> Void
     ) async throws {
       try await validate(
-        FileDownloadMetadata(url: request.url!, status: 200,
+        FileDownloadMetadata(
+          url: request.url!, status: 200,
           headers: ["ETag": "\"older\"", "Content-Length": "2"]))
     }
   }
@@ -273,7 +289,8 @@
       consume: @Sendable (Data) async throws -> Void
     ) async throws {
       try await validate(
-        FileDownloadMetadata(url: request.url!, status: 200,
+        FileDownloadMetadata(
+          url: request.url!, status: 200,
           headers: ["ETag": "\"older\"", "Content-Length": "2"]))
       started = true
       await withCheckedContinuation { continuation = $0 }

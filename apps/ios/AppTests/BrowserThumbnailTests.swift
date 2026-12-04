@@ -52,10 +52,12 @@ final class BrowserThumbnailTests: XCTestCase {
     let bytes = try png()
     await thumbnails.load(first, current: { true }, read: { bytes })
     XCTAssertNotNil(thumbnails.images[first])
-    await thumbnails.load(newer, current: { false }, read: {
-      XCTFail("An obsolete item attempted to load a thumbnail")
-      return bytes
-    })
+    await thumbnails.load(
+      newer, current: { false },
+      read: {
+        XCTFail("An obsolete item attempted to load a thumbnail")
+        return bytes
+      })
     XCTAssertNil(thumbnails.images[newer])
     thumbnails.invalidate()
     XCTAssertNil(thumbnails.images[first])
@@ -64,13 +66,15 @@ final class BrowserThumbnailTests: XCTestCase {
   private func key(id: String) -> BrowserThumbnailKey {
     let server = URL(string: "https://example.test/install")!
     let root = server.appendingPathComponent("dav/spaces/example")
-    let account = SavedAccount(id: "account", server: server, username: "fixture", displayName: "Example")
+    let account = SavedAccount(
+      id: "account", server: server, username: "fixture", displayName: "Example")
     let session = AccountSearchContext(account: account, generation: UUID())
     let space = CloudSpace(id: "space", name: "Example", davRoot: root, rootItemID: "root")
     let item = CloudItem(
       id: id, name: "photo.png", url: root.appendingPathComponent("photo.png"),
       isFolder: false, size: 80, modifiedAt: nil, etag: "\"v1\"")
-    return BrowserThumbnailKey(FileActionsTarget(session: session, space: space, folder: root, item: item))
+    return BrowserThumbnailKey(
+      FileActionsTarget(session: session, space: space, folder: root, item: item))
   }
 
   private func png() throws -> Data {

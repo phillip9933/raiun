@@ -18,7 +18,8 @@ struct ShareFileAttachment {
     // and PDF providers can vend ordinary file representations without a URL.
     let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
     let fileBacked = types.contains(where: { $0.conforms(to: .fileURL) })
-    guard !types.contains(where: {
+    guard
+      !types.contains(where: {
         ($0.conforms(to: .url) && !$0.conforms(to: .fileURL))
           || $0.conforms(to: .directory) || $0.conforms(to: .package)
       }),
@@ -113,8 +114,9 @@ final class ShareFilePublication: Sendable {
   }
 
   private static func openStore() throws -> ShareHandoffStore {
-    guard let container = FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: appGroupIdentifier)
     else { throw ShareHandoffError.unavailable }
 
     // Resolve only the system-provided container. ShareHandoffStore verifies the child

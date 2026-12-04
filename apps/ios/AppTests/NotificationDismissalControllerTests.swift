@@ -11,10 +11,12 @@
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let id = UUID()
-      model.present(id: id, using: h.services { selected in
-        XCTAssertEqual(selected, "selected")
-        h.authorizations += 1
-      })
+      model.present(
+        id: id,
+        using: h.services { selected in
+          XCTAssertEqual(selected, "selected")
+          h.authorizations += 1
+        })
       XCTAssertFalse(model.canSelect(h.row, id: id))
       model.observed([h.row], id: id, boundary: model.inventoryBoundary)
       XCTAssertTrue(model.canSelect(h.row, id: id))
@@ -43,7 +45,9 @@
       model.close(id: id)
     }
 
-    func testDismissedNoncooperativeWriteHoldsBusyAndOldReadCannotReconcileAfterReopen() async throws {
+    func testDismissedNoncooperativeWriteHoldsBusyAndOldReadCannotReconcileAfterReopen()
+      async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let gate = NotificationDismissalGate<Bool>()
@@ -82,14 +86,18 @@
       model.close(id: newID)
     }
 
-    func testUncertainFailureNeedsExplicitPostTerminalAbsenceAndNeverRefreshesOrRetriesItself() async throws {
+    func testUncertainFailureNeedsExplicitPostTerminalAbsenceAndNeverRefreshesOrRetriesItself()
+      async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let id = UUID()
-      model.present(id: id, using: h.services { _ in
-        h.authorizations += 1
-        throw ServerNotificationDismissalError.outcomeUncertain
-      })
+      model.present(
+        id: id,
+        using: h.services { _ in
+          h.authorizations += 1
+          throw ServerNotificationDismissalError.outcomeUncertain
+        })
       model.observed([h.row], id: id, boundary: model.inventoryBoundary)
       model.choose(h.row, id: id)
       let selected = try XCTUnwrap(model.confirmation(id: id))
@@ -103,7 +111,9 @@
       model.close(id: id)
     }
 
-    func testSynchronousCloseBeforeTaskStartsCancelsWithoutServiceAndStillNeedsFreshRead() async throws {
+    func testSynchronousCloseBeforeTaskStartsCancelsWithoutServiceAndStillNeedsFreshRead()
+      async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let id = UUID()
@@ -127,7 +137,9 @@
       model.close(id: fresh)
     }
 
-    func testSourceInvalidationAndRefreshClearConfirmationSynchronouslyWithoutAutoSend() async throws {
+    func testSourceInvalidationAndRefreshClearConfirmationSynchronouslyWithoutAutoSend()
+      async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let id = UUID()
@@ -146,16 +158,23 @@
       XCTAssertEqual(h.authorizations, 0)
     }
 
-    func testSettledReceiptIsScopedToExactAccountAndPreservedWhenAnotherAccountWrites() async throws {
+    func testSettledReceiptIsScopedToExactAccountAndPreservedWhenAnotherAccountWrites() async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       let first = h.context
       let alternatives = [
-        SavedAccount(id: "other", server: h.account.server, username: h.account.username, displayName: "Other"),
-        SavedAccount(id: h.account.id, server: URL(string: "https://other.example.invalid/install")!, username: h.account.username, displayName: "Other"),
-        SavedAccount(id: h.account.id, server: h.account.server, username: "other", displayName: "Other"),
+        SavedAccount(
+          id: "other", server: h.account.server, username: h.account.username, displayName: "Other"),
+        SavedAccount(
+          id: h.account.id, server: URL(string: "https://other.example.invalid/install")!,
+          username: h.account.username, displayName: "Other"),
+        SavedAccount(
+          id: h.account.id, server: h.account.server, username: "other", displayName: "Other"),
       ]
-      for context in [first] + alternatives.map({ AccountSearchContext(account: $0, generation: UUID()) }) {
+      for context in [first]
+        + alternatives.map({ AccountSearchContext(account: $0, generation: UUID()) })
+      {
         let id = UUID()
         model.present(id: id, using: h.services(context: context))
         model.observed([h.row], id: id, boundary: model.inventoryBoundary)
@@ -167,21 +186,29 @@
         model.close(id: id)
       }
       let id = UUID()
-      let renamed = SavedAccount(id: h.account.id, server: h.account.server, username: h.account.username, displayName: "Renamed")
-      model.present(id: id, using: h.services(context: AccountSearchContext(account: renamed, generation: UUID())))
+      let renamed = SavedAccount(
+        id: h.account.id, server: h.account.server, username: h.account.username,
+        displayName: "Renamed")
+      model.present(
+        id: id,
+        using: h.services(context: AccountSearchContext(account: renamed, generation: UUID())))
       model.observed([h.row], id: id, boundary: model.inventoryBoundary)
       XCTAssertFalse(model.canSelect(h.row, id: id))
       XCTAssertTrue(model.notice(id: id)?.contains("still appears") == true)
       model.close(id: id)
     }
 
-    func testFullReceiptCapacityRefusesNewWriteWithoutEvictionAndAllowsExistingReconciliation() async throws {
+    func testFullReceiptCapacityRefusesNewWriteWithoutEvictionAndAllowsExistingReconciliation()
+      async throws
+    {
       let h = NotificationDismissalHarness()
       let model = h.store.notificationDismissals
       var contexts: [AccountSearchContext] = []
       for index in 0..<NotificationDismissalController.maximumReceipts {
-        let context = AccountSearchContext(account: SavedAccount(
-          id: "account-\(index)", server: h.account.server, username: "fixture", displayName: "Synthetic"), generation: UUID())
+        let context = AccountSearchContext(
+          account: SavedAccount(
+            id: "account-\(index)", server: h.account.server, username: "fixture",
+            displayName: "Synthetic"), generation: UUID())
         contexts.append(context)
         let id = UUID()
         model.present(id: id, using: h.services(context: context))
@@ -215,9 +242,10 @@
       let observer = reader.objectWillChange.sink {
         if reader.phase == .loaded { reader.invalidate() }
       }
-      let task = reader.load(using: NotificationsServices(
-        current: { h.active }, invalidations: h.changes.eraseToAnyPublisher(), list: { [h.row] }
-      ), onLoaded: { _ in h.authorizations += 1 })
+      let task = reader.load(
+        using: NotificationsServices(
+          current: { h.active }, invalidations: h.changes.eraseToAnyPublisher(), list: { [h.row] }
+        ), onLoaded: { _ in h.authorizations += 1 })
       await task?.value
       observer.cancel()
       XCTAssertEqual(reader.phase, .unavailable)

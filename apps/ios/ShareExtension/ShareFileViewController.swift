@@ -93,8 +93,9 @@ final class ShareFileViewController: UIViewController {
       forTypeIdentifier: attachment.contentIdentifier
     ) { [weak self] temporaryFile, error in
       // The provider can delete the URL when this callback returns. Only the outcome crosses actors.
-      guard let result = job.publishFromCallback(
-        temporaryFile: temporaryFile, providerFailed: error != nil, suggestedName: suggestedName)
+      guard
+        let result = job.publishFromCallback(
+          temporaryFile: temporaryFile, providerFailed: error != nil, suggestedName: suggestedName)
       else { return }
       Task { @MainActor [weak self] in self?.finish(result) }
     }
@@ -152,7 +153,8 @@ final class ShareFileViewController: UIViewController {
     case .invalidFile: message = String(localized: "Raiun could not use this file.")
     case .unavailable: message = String(localized: "Raiun could not save the file on this device.")
     case .uncertain:
-      message = String(localized: "Saving could not be confirmed. Check Raiun before sharing again.")
+      message = String(
+        localized: "Saving could not be confirmed. Check Raiun before sharing again.")
     }
     report(message)
   }

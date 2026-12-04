@@ -1,5 +1,6 @@
 import RaiunCore
 import SwiftUI
+import UIKit
 
 @MainActor
 struct PhotoBackupReviewView: View {
@@ -8,6 +9,7 @@ struct PhotoBackupReviewView: View {
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
   @State private var reader = PhotoBackupMetadataReader()
   @State private var access: PhotoBackupAccess = .notDetermined
@@ -16,6 +18,7 @@ struct PhotoBackupReviewView: View {
   @State private var calendar = Calendar.current
   @State private var operation: Task<Void, Never>?
   @State private var requestingPermission = false
+  @State private var openingPhotosSettings = false
   @State private var generation = UUID()
   @State private var closed = false
   @State private var reviewed: PhotoBackupReview?
@@ -29,7 +32,9 @@ struct PhotoBackupReviewView: View {
   }
 
   private var current: Bool { destinationIsCurrent && scenePhase == .active }
-  private var idle: Bool { current && operation == nil && uploading == nil && !runs.running }
+  private var idle: Bool {
+    current && operation == nil && uploading == nil && !runs.running && !openingPhotosSettings
+  }
   private var accessible: Bool { access == .full || access == .limited }
   private var window: PhotoBackupDateWindow? {
     PhotoBackupDateWindow(from: from, through: through, calendar: calendar)
@@ -89,7 +94,7 @@ struct PhotoBackupReviewView: View {
       case .active: refreshAccess()
       case .inactive:
         clearResult()
-        if !requestingPermission { invalidate() }
+        if !requestingPermission && !openingPhotosSettings { invalidate() }
       case .background: close()
       @unknown default: close()
       }
@@ -109,6 +114,10 @@ struct PhotoBackupReviewView: View {
         Text("Full access to visible photos and videos.")
       case .limited:
         Text("Limited access. Reviews use only the photos and videos you allowed.")
+        Button("Open Photos settings", action: openPhotosSettings).disabled(!idle)
+        Text("Change your selection under Photos in Settings, then reopen Camera backup to review it.")
+          .font(.caption)
+          .foregroundStyle(RaiunTheme.mutedText)
       case .restricted:
         Text("This device restricts Photos access.")
       case .denied:
@@ -155,6 +164,34 @@ struct PhotoBackupReviewView: View {
       uploading?.cancel()
     }
     access = refreshed
+  }
+
+  private func openPhotosSettings() {
+    guard idle, access == .limited else { return }
+    guard reader.statusWithoutPrompt() == .limited else {
+      refreshAccess()
+      return
+    }
+    guard let settings = URL(string: UIApplication.openSettingsURLString) else {
+      failure = "Open Settings and select Raiun, then Photos, to change your selection."
+      return
+    }
+
+    invalidate()
+    openingPhotosSettings = true
+    let token = generation
+    Task {
+      let accepted = await withCheckedContinuation { continuation in
+        openURL(settings) { continuation.resume(returning: $0) }
+      }
+      guard !closed, generation == token else { return }
+      openingPhotosSettings = false
+      if accepted || !destinationIsCurrent {
+        close()
+      } else if current {
+        failure = "Open Settings and select Raiun, then Photos, to change your selection."
+      }
+    }
   }
 
   private func requestPermission() {
@@ -216,7 +253,7 @@ struct PhotoBackupReviewView: View {
   }
 
   private func startBackup(_ review: PhotoBackupReview) {
-    guard idle, accessible, review.access == access else { return }
+    guard idle, accessible, reviewed?.id == review.id, review.access == access else { return }
     clearResult()
     do {
       let work = try store.startPhotoBackup(review, destination: destination)
@@ -246,6 +283,7 @@ struct PhotoBackupReviewView: View {
 
   private func invalidate() {
     generation = UUID()
+    openingPhotosSettings = false
     operation?.cancel()
     uploading?.cancel()
     clearResult()
