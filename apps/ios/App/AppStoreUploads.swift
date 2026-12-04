@@ -92,6 +92,35 @@ extension AppStore {
       })
     guard identifier != nil else { throw UploadAdmissionError.notQueued }
   }
+
+  func uploadIncomingShare(
+    _ item: ShareHandoffMetadata, from inbox: ShareHandoffStore,
+    destination: OrdinaryFolderDestination
+  ) throws {
+    guard folderDestinationIsCurrent(destination) else {
+      throw UploadAdmissionError.destinationChanged
+    }
+    let account = destination.session.account
+    let client = makeClient(account)
+    let (folder, space) = (destination.folder, destination.space)
+    let url = try client.childURL(
+      name: item.filename, parent: folder, in: space)
+    let queued = library.uploadIncomingShare(
+      item, from: inbox, account: account, destination: url, space: space,
+      credential: { [weak self] in
+        guard let self, self.folderDestinationIsCurrent(destination) else {
+          throw CancellationError()
+        }
+        let authorization = try await self.credential(account)
+        guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
+        try await self.network {
+          try await client.checkOrdinaryUploadFolder(folder, in: space, credential: authorization)
+        }
+        guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
+        return authorization
+      })
+    guard queued != nil else { throw UploadAdmissionError.notQueued }
+  }
 }
 
 private enum UploadAdmissionError: LocalizedError {

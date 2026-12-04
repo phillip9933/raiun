@@ -41,6 +41,47 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun liest Informationen zu Fotos und Videos, wenn du eine Fotosicherung prüfst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun reads information about photos and videos when you review a photo backup."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun lee información sobre tus fotos y vídeos cuando revisas una copia de seguridad de fotos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun lit les informations de vos photos et vidéos lorsque vous vérifiez une sauvegarde de photos."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunは、写真のバックアップを確認するときに、写真やビデオの情報を読み取ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun lê informações sobre as suas fotografias e vídeos quando revê uma cópia de segurança de fotografias."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

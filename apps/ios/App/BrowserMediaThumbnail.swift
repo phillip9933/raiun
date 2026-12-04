@@ -1,0 +1,163 @@
+import RaiunCore
+import SwiftUI
+
+struct BrowserThumbnailKey: Hashable, Sendable {
+  let generation: UUID
+  let identity: [Data?]
+
+  init(_ target: FileActionsTarget) {
+    generation = target.session.generation
+    let values: [String?] = [
+      target.session.account.id, target.session.account.server.absoluteString,
+      target.space.id, target.space.rootItemID, target.space.davRoot.absoluteString,
+      target.folder?.absoluteString, target.item.id, target.item.url.absoluteString,
+      target.item.name, target.item.etag, target.item.permissions, target.item.size.map(String.init),
+      target.item.modifiedAt.map { String($0.timeIntervalSinceReferenceDate.bitPattern) },
+    ]
+    identity = values.map { $0.map { Data($0.utf8) } }
+  }
+}
+
+@MainActor
+final class BrowserThumbnails: ObservableObject {
+  @Published private(set) var images: [BrowserThumbnailKey: CGImage] = [:]
+  @Published private(set) var revision = UUID()
+  private var orderedKeys: [BrowserThumbnailKey] = []
+  private var requested: [BrowserThumbnailKey: UUID] = [:]
+  private var active = 0
+  private struct Waiting {
+    let id: UUID
+    let continuation: CheckedContinuation<Bool, Never>
+  }
+  private var waiting: [Waiting] = []
+
+  func invalidate() {
+    let cancelled = waiting
+    waiting.removeAll()
+    images.removeAll()
+    orderedKeys.removeAll()
+    requested.removeAll()
+    revision = UUID()
+    for wait in cancelled { wait.continuation.resume(returning: false) }
+  }
+
+  func load(
+    _ key: BrowserThumbnailKey, current: @MainActor () -> Bool,
+    read: @MainActor () async throws -> Data?
+  ) async {
+    guard current(), images[key] == nil, requested[key] == nil else { return }
+    let expected = revision
+    requested[key] = expected
+    defer { if requested[key] == expected { requested[key] = nil } }
+    guard await acquire() else { return }
+    defer { release() }
+    guard !Task.isCancelled, revision == expected, current() else { return }
+    do {
+      guard let data = try await read(), !Task.isCancelled, revision == expected, current(),
+        let thumbnail = FileThumbnailImage.decode(data)
+      else { return }
+      if orderedKeys.count == 16 { images[orderedKeys.removeFirst()] = nil }
+      orderedKeys.append(key)
+      images[key] = thumbnail
+    } catch {
+      // An unavailable server thumbnail leaves the existing file glyph visible.
+    }
+  }
+
+  private func acquire() async -> Bool {
+    guard !Task.isCancelled else { return false }
+    if active < 3 {
+      active += 1
+      return true
+    }
+    guard waiting.count < 24 else { return false }
+    let id = UUID()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        if Task.isCancelled {
+          continuation.resume(returning: false)
+        } else {
+          waiting.append(Waiting(id: id, continuation: continuation))
+        }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.cancelWaiting(id) }
+    }
+  }
+
+  private func release() {
+    if waiting.isEmpty {
+      active -= 1
+    } else {
+      waiting.removeFirst().continuation.resume(returning: true)
+    }
+  }
+
+  private func cancelWaiting(_ id: UUID) {
+    guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+    waiting.remove(at: index).continuation.resume(returning: false)
+  }
+}
+
+struct BrowserMediaThumbnail<Glyph: View>: View {
+  let item: CloudItem
+  @ObservedObject var thumbnails: BrowserThumbnails
+  let width: CGFloat
+  let height: CGFloat
+  @ViewBuilder let glyph: () -> Glyph
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+
+  private struct Request: Hashable {
+    let key: BrowserThumbnailKey
+    let revision: UUID
+  }
+
+  var body: some View {
+    let target = scenePhase == .active ? store.thumbnailTarget(for: item) : nil
+    let key = target.map(BrowserThumbnailKey.init)
+    let request = key.map { Request(key: $0, revision: thumbnails.revision) }
+    Group {
+      if let key, let preview = thumbnails.images[key] {
+        Image(uiImage: UIImage(cgImage: preview))
+          .resizable()
+          .scaledToFill()
+          .frame(width: width, height: height)
+          .clipShape(.rect(cornerRadius: 4))
+      } else {
+        glyph()
+      }
+    }
+    .accessibilityHidden(true)
+    .task(id: request) {
+      guard let key, let target else { return }
+      await thumbnails.load(
+        key, current: { scenePhase == .active && target.isCurrent(in: store) },
+        read: { try await store.loadThumbnail(for: target) })
+    }
+  }
+}
+
+extension AppStore {
+  func thumbnailTarget(for item: CloudItem) -> FileActionsTarget? {
+    guard !isUITest, FileThumbnailClient.supports(item), let session = searchContext(),
+      let space = selectedSpace
+    else { return nil }
+    let target = FileActionsTarget(session: session, space: space, folder: folder, item: item)
+    return target.isCurrent(in: self) ? target : nil
+  }
+
+  func loadThumbnail(for target: FileActionsTarget) async throws -> Data? {
+    guard !isUITest, !Task.isCancelled, target.isCurrent(in: self) else {
+      throw CancellationError()
+    }
+    let saved = target.session.account
+    let client = FileThumbnailClient(account: makeClient(saved).account)
+    let credential = try await credential(saved)
+    guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
+    let (item, space) = (target.item, target.space)
+    let data = try await network { try await client.preview(for: item, in: space, credential: credential) }
+    guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
+    return data
+  }
+}

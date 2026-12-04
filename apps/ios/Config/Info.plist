@@ -19,6 +19,10 @@
     </array>
     <key>NSCameraUsageDescription</key>
     <string>Raiun uses your camera to scan documents that you choose to upload.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Raiun reads information about photos and videos when you review a photo backup.</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+    <true/>
     <key>UIPrefersShowingLanguageSettings</key>
     <true/>
 </dict>

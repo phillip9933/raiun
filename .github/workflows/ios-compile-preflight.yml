@@ -9,13 +9,20 @@ permissions:
 
 jobs:
   compile:
-    runs-on: macos-26
+    name: Compile with Xcode ${{ matrix.xcode }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, xcode: '16.4'}
+          - {runner: macos-26, xcode: '26.6'}
     timeout-minutes: 25
     defaults:
       run:
         working-directory: apps/ios
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       EVIDENCE: ${{ github.workspace }}/ios-compile-evidence
     steps:
       - name: Check out source without stored credentials
@@ -75,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-compile-${{ github.sha }}
+          name: raiun-ios-compile-${{ matrix.xcode }}-${{ github.sha }}
           path: ios-compile-evidence/
           if-no-files-found: error
           retention-days: 7
