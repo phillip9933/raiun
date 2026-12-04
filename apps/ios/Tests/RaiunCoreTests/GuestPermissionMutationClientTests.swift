@@ -172,8 +172,9 @@ final class GuestPermissionMutationClientTests: XCTestCase {
     let (requests, _) = await transport.recorded()
     XCTAssertEqual(requests.count, 4)
     let roles = [GuestCreateFixtures.viewer, GuestCreateFixtures.editor]
-    let reversed = GuestCreateFixtureTransport(GuestMutationFixtures.metadata(listing:
-      GuestMutationFixtures.listing(rows: [GuestPermissionsFixtures.guest(extra: ["roles": Array(roles.reversed())])]))))
+    let reversedRow = GuestPermissionsFixtures.guest(extra: ["roles": Array(roles.reversed())])
+    let reversed = GuestCreateFixtureTransport(
+      GuestMutationFixtures.metadata(listing: GuestMutationFixtures.listing(rows: [reversedRow])))
     do {
       _ = try await GuestMutationFixtures.client(reversed).revoke(
         GuestMutationFixtures.expected(extra: ["roles": roles]), for: FileVersionsFixtures.item(),

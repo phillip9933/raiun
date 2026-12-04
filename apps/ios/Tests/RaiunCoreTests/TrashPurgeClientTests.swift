@@ -178,12 +178,14 @@ final class TrashPurgeClientTests: XCTestCase {
 
   func testCancellationBeforeDispatchIsLocalButAfterDispatchRequiresExplicitFreshRead() async throws {
     let captured = try Self.capture()
+    let entry = try XCTUnwrap(captured.entries.first)
+    let credential = TrashFixtures.credential
     for cancelAt in 0...3 {
       let transport = SearchFixtureTransport(Self.replies(), cancelAtRequest: cancelAt)
-      let task = Task {
+      let client = Self.client(transport)
+      let task = Task { @Sendable in
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await Self.client(transport).permanentlyDelete(
-          captured.entries[0], from: captured, credential: TrashFixtures.credential)
+        return try await client.permanentlyDelete(entry, from: captured, credential: credential)
       }
       do {
         _ = try await task.value

@@ -112,12 +112,12 @@ struct GuestInvitationCreateView: View {
         TextField(
           "guest@example.com", text: Binding(get: { model.email }, set: { model.setEmail($0) })
         )
-          .font(.body).fixedSize(horizontal: false, vertical: true).frame(minHeight: lineMinimum)
-          .keyboardType(.emailAddress).textContentType(.emailAddress)
-          .textInputAutocapitalization(.never).autocorrectionDisabled()
-          .submitLabel(.done).focused($emailFocused).onSubmit { emailFocused = false }
-          .accessibilityLabel("Guest email")
-          .accessibilityIdentifier("guest-invitation.email")
+        .font(.body).fixedSize(horizontal: false, vertical: true).frame(minHeight: lineMinimum)
+        .keyboardType(.emailAddress).textContentType(.emailAddress)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .submitLabel(.done).focused($emailFocused).onSubmit { emailFocused = false }
+        .accessibilityLabel("Guest email")
+        .accessibilityIdentifier("guest-invitation.email")
       }
       Picker("Role", selection: Binding(get: { model.roleID }, set: { model.setRole($0) })) {
         Text("Choose a role").tag("")
@@ -129,7 +129,7 @@ struct GuestInvitationCreateView: View {
         "Set an expiry",
         isOn: Binding(get: { model.usesExpiry }, set: { model.setUsesExpiry($0) })
       )
-        .accessibilityIdentifier("guest-invitation.set-expiry")
+      .accessibilityIdentifier("guest-invitation.set-expiry")
       if model.usesExpiry {
         DatePicker(
           "Expires (UTC)",
