@@ -1,0 +1,22 @@
+[package]
+name = "raiun-ios-vault-bridge"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "AGPL-3.0-only"
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+raiun-vault = { path = "../../desktop/crates/raiun-vault" }
+zeroize = "=1.9.1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

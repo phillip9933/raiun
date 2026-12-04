@@ -123,7 +123,10 @@ def inspect_bundle(bundle, checkout):
     code = [path.read_bytes() for path in binaries]
     markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
                b"RaiunSearchUITestTransport-v1", b"RaiunSettingsProbe: geometry-write-failed",
-               b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1")
+               b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1",
+               b"--ui-file-versions", b"RaiunFileVersionsUITestTransport-v1",
+               b"--ui-trash-inventory", b"RaiunTrashUITestTransport-v1",
+               b"RaiunTrashViewHostedTest-v1")
     for marker in markers:
         if any(marker in content for content in code) != debug:
             raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")
@@ -134,6 +137,13 @@ def inspect_bundle(bundle, checkout):
     }
     with (bundle / "Info.plist").open("rb") as info_file:
         info = plistlib.load(info_file)
+    with (APP_ROOT / "Config/Info.plist").open("rb") as source_file:
+        camera_purpose = plistlib.load(source_file).get("NSCameraUsageDescription")
+    if not isinstance(camera_purpose, str) or not camera_purpose.strip():
+        raise ValueError("Document scanning requires a camera usage description")
+    if info.get("NSCameraUsageDescription") != camera_purpose:
+        raise ValueError("Compiled camera usage description differs from source")
+    evidence["camera_usage_description"] = camera_purpose
     document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
     if any(info.get(key, False) is not False for key in document_keys):
         raise ValueError("Normal app builds must not expose their Documents directory")

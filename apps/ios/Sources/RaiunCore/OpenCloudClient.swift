@@ -255,6 +255,26 @@ public struct OpenCloudClient: Sendable {
     return upload
   }
 
+  /// Rechecks the captured ordinary folder and its ancestors before admitting
+  /// a generated scan. The checks do not hold a server-side directory lock.
+  public func checkOrdinaryUploadFolder(
+    _ folder: URL, in space: CloudSpace, credential: AccessCredential
+  ) async throws {
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.resource(folder, in: space.davRoot)
+    let ancestors = folder.cloudPathSegments.dropFirst(space.davRoot.cloudPathSegments.count)
+    guard ancestors.count <= 32 else { throw CloudError.invalidEndpoint }
+    var parent = space.davRoot
+    try await requireFolder(
+      parent, space: space, credential: credential, requireOrdinaryMetadata: true)
+    for segment in ancestors {
+      try Task.checkCancellation()
+      parent = try childURL(name: segment, parent: parent, in: space)
+      try await requireFolder(
+        parent, space: space, credential: credential, requireOrdinaryMetadata: true)
+    }
+  }
+
   private func requireCurrent(
     _ item: CloudItem, space: CloudSpace, credential: AccessCredential,
     requireOrdinaryMetadata: Bool = false

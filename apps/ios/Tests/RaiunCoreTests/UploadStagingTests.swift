@@ -70,6 +70,54 @@ final class UploadStagingTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
   }
 
+  func testInMemoryImportPreservesBytesAndSharesProtectedCleanup() async throws {
+    let parent = try workspace()
+    let root = parent.appendingPathComponent("Uploads")
+    let staging = try UploadStaging(root: root)
+    let content = Data((0..<150_000).map { UInt8(truncatingIfNeeded: $0) })
+    let progress = ImportProgress()
+    let file = try await staging.importData(content, accountID: account, maximumBytes: 150_000) {
+      copied, total in
+      XCTAssertEqual(total, 150_000)
+      await progress.append(copied)
+    }
+    let values = await progress.snapshot()
+    XCTAssertEqual(values, [65_536, 131_072, 150_000])
+    XCTAssertEqual(file.length, 150_000)
+    XCTAssertEqual(try Data(contentsOf: file.url), content)
+    XCTAssertEqual(try entries(in: parent), ["Uploads"])
+    let attributes = try FileManager.default.attributesOfItem(atPath: file.url.path)
+    XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    #if os(iOS)
+      XCTAssertEqual(attributes[.protectionKey] as? String, FileProtectionType.complete.rawValue)
+    #endif
+    try staging.discard(file)
+    XCTAssertTrue(try entries(in: root.appendingPathComponent(account)).isEmpty)
+  }
+
+  func testInMemoryImportRejectsLimitAndCancellationWithoutPublishing() async throws {
+    let parent = try workspace()
+    let root = parent.appendingPathComponent("Uploads")
+    let staging = try UploadStaging(root: root)
+    let content = Data(repeating: 0xbc, count: 100_000)
+    do {
+      _ = try await staging.importData(content, accountID: account, maximumBytes: 99_999)
+      XCTFail("Oversized input was admitted")
+    } catch { XCTAssertEqual(error as? UploadStagingError, .sizeLimit) }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    let accountID = account
+    let operation = Task {
+      try await staging.importData(
+        content, accountID: accountID, maximumBytes: 100_000,
+        progress: { _, _ in withUnsafeCurrentTask { $0?.cancel() } })
+    }
+    do {
+      _ = try await operation.value
+      XCTFail("Cancelled input was published")
+    } catch { XCTAssertTrue(error is CancellationError) }
+    XCTAssertTrue(try entries(in: root.appendingPathComponent(account)).isEmpty)
+  }
+
   func testInvalidAccountsRootAndExceededSizeBudgetNeverAdmitFile() async throws {
     let parent = try workspace()
     let source = parent.appendingPathComponent("source")

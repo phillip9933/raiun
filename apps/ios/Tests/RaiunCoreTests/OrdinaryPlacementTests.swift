@@ -93,6 +93,34 @@ final class OrdinaryPlacementTests: XCTestCase {
       requests.last?.value(forHTTPHeaderField: "Destination"), destination.absoluteString)
   }
 
+  func testScanDestinationChecksEveryAncestorAndRefusesEncryptedParents() async throws {
+    let root = destinationSpace.davRoot
+    let first = root.appendingPathComponent("Documents")
+    let final = first.appendingPathComponent("Scans")
+    let parentEntry = entry(first, id: "documents", folder: true)
+    let rootEntry = entry(root, id: destinationSpace.rootItemID, folder: true)
+    let accepted = PlacementTransport([
+      xml([rootEntry]), xml([parentEntry]), xml([entry(final, id: "scans", folder: true)]),
+    ])
+    let client = OpenCloudClient(account: account, transport: accepted)
+    try await client.checkOrdinaryUploadFolder(final, in: destinationSpace, credential: credential)
+    let requests = await accepted.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), Array(repeating: "PROPFIND", count: 3))
+    XCTAssertEqual(requests.compactMap(\.url), [root, first, final])
+    XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Depth") }, ["0", "0", "0"])
+
+    let encrypted = parentEntry.replacingOccurrences(
+      of: "<v:integrity-id></v:integrity-id>", with: "<v:integrity-id>encrypted</v:integrity-id>")
+    let rejected = PlacementTransport([xml([rootEntry]), xml([encrypted])])
+    do {
+      try await OpenCloudClient(account: account, transport: rejected)
+        .checkOrdinaryUploadFolder(final, in: destinationSpace, credential: credential)
+      XCTFail("A folder below an encrypted parent was admitted")
+    } catch { XCTAssertEqual(error as? CloudError, .vaultUnsupported) }
+    let stopped = await rejected.recorded()
+    XCTAssertEqual(stopped.compactMap(\.url), [root, first])
+  }
+
   func testUnsafeEndpointsRootsVaultsAndFolderDescendantsAreRefusedBeforeRequests() async throws {
     let folder = item(folder: true)
     let cases: [(CloudItem, URL, CloudSpace)] = [

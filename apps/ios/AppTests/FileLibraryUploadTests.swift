@@ -145,6 +145,36 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
+  func testGeneratedUploadKeepsCreateOnlyConditionsAndDiscardsProtectedCopy() async throws {
+    let root = try temporaryRoot()
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    let content = Data("synthetic-generated-content".utf8)
+    let destination = space().davRoot.appendingPathComponent("scan.pdf")
+    func enqueue(limit: Int64) -> String? {
+      library.upload(
+        generated: content, maximumBytes: limit, contentType: "application/pdf",
+        name: "scan.pdf", destination: destination, space: space(), account: account(),
+        credential: { .bearer("synthetic-token") })
+    }
+    XCTAssertNil(enqueue(limit: Int64(content.count)))
+    library.admit(accountID)
+    XCTAssertNil(enqueue(limit: Int64(content.count) - 1))
+    let id = try XCTUnwrap(enqueue(limit: Int64(content.count)))
+    XCTAssertEqual(try readHistory(root).first?.status, .preparing)
+    try await waitUntil {
+      library.transfers.first(where: { $0.id == id })?.status == .completed
+    }
+    let (requests, source, bytes) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT"])
+    XCTAssertEqual(requests.last?.url, destination)
+    XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Content-Type"), "application/pdf")
+    XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "If-None-Match"), "*")
+    XCTAssertEqual(bytes, content)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(source).path))
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
   func testRemovalAwaitsBlockedCredentialEvenAfterHistoryReconciliationAndRefusesLateToken()
     async throws
   {

@@ -33,6 +33,7 @@ final class SharingJourneyTests: XCTestCase {
     let error = app.staticTexts["sharing.error"]
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
+    XCTAssertFalse(app.buttons["Try again"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["sharing.empty"].exists)
     XCTAssertFalse(app.staticTexts["No shares reported for this item."].exists)
     XCTAssertFalse(app.staticTexts["Reported shares"].exists)

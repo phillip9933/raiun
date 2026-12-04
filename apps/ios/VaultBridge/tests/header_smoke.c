@@ -1,0 +1,23 @@
+#include "raiun_vault_bridge.h"
+#include <assert.h>
+#include <stddef.h>
+
+int main(void) {
+    RaiunVaultSession *session = NULL;
+    uint8_t password[] = {'p', 'o', 't', 'a', 't', 'o'};
+    const uint8_t bad_proof[] = "not-base64";
+    assert(raiun_vault_unlock(password, (uint32_t)sizeof(password), bad_proof,
+                             (uint32_t)sizeof(bad_proof) - 1, &session)
+           == RAIUN_VAULT_VERIFICATION_FAILED);
+    for (uint32_t i = 0; i < sizeof(password); ++i) {
+        assert(password[i] == 0);
+    }
+    assert(session == NULL);
+    uint32_t written = 99;
+    assert(raiun_vault_decode_name(NULL, NULL, 0, NULL, 0, &written)
+           == RAIUN_VAULT_INVALID_ARGUMENT);
+    assert(written == 0);
+    assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
+    assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
+    return 0;
+}

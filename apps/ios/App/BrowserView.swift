@@ -3,20 +3,26 @@ import SwiftUI
 
 struct BrowserView: View {
   @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
   @State private var search = ""
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
+  @State private var scanDestination: ScanDestination?
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
+  @State private var spaceTrash: TrashContext?
   @State private var itemSharing: ItemSharingContext?
+  @State private var fileVersions: FileVersionsContext?
+  @State private var itemActivity: FileActionsTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
+  @State private var actions = FileActionsPresentation()
   @FocusState private var searchFocused: Bool
 
   private var visibleItems: [CloudItem] {
@@ -37,6 +43,11 @@ struct BrowserView: View {
       content.scrollDismissesKeyboard(.interactively)
     }
     .navigationTitle(store.breadcrumbs.last?.name ?? "Files")
+    .onReceive(store.objectWillChange) { _ in actions.dismiss() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { actions.dismiss() }
+    }
+    .onDisappear { actions.dismiss() }
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
@@ -66,6 +77,11 @@ struct BrowserView: View {
             accountFavorites = store.searchContext()
           }
           if store.selectedSpace != nil {
+            Button("Deleted files", systemImage: "trash") {
+              spaceTrash = store.trashContext()
+            }
+            .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+            .accessibilityIdentifier("files.deleted-files")
             Button(
               grid ? "List view" : "Grid view",
               systemImage: grid ? "list.bullet" : "square.grid.2x2"
@@ -90,6 +106,11 @@ struct BrowserView: View {
               uploadDestination = UploadDestination(
                 account: account, space: space, folder: store.folder)
             }
+            if !store.isUITest {
+              Button("Scan document", systemImage: "doc.viewfinder") {
+                scanDestination = store.scanDestination()
+              }
+            }
           }
           .disabled(
             (store.isUITest && !UploadPickerUITestMode.enabled) || store.loading
@@ -106,12 +127,20 @@ struct BrowserView: View {
         await store.refreshFolder()
       }
     }
+    .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
+      FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
+        itemActions(target.item) { action in
+          actions.select(target.id, in: store, active: scenePhase == .active, action: action)
+        }
+      }
+    }
     .sheet(isPresented: $addAccount) { LoginView() }
     .sheet(item: $detail) { ItemDetailsView(item: $0) }
     .sheet(item: $pendingRename) { target in
       RenameItemView(target: target) { search = "" }
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+    .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .sheet(item: $accountSearch) { context in
       SearchView(context: context) { search = "" }
@@ -122,8 +151,17 @@ struct BrowserView: View {
     .sheet(item: $accountRecents) { context in
       RecentsView(context: context) { search = "" }
     }
+    .sheet(item: $spaceTrash) { context in
+      TrashView(context: context)
+    }
     .sheet(item: $itemSharing) { context in
       ItemSharingView(context: context)
+    }
+    .sheet(item: $fileVersions) { context in
+      FileVersionsView(context: context)
+    }
+    .sheet(item: $itemActivity) { context in
+      ItemActivitiesView(context: context)
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -224,22 +262,27 @@ struct BrowserView: View {
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
           ForEach(visibleItems) { item in
-            Button {
-              activate(item)
-            } label: {
-              VStack(spacing: 10) {
-                Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-                  .font(.system(size: 40)).foregroundStyle(
-                    item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
-                Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
-              }.frame(maxWidth: .infinity, minHeight: 140)
-                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            VStack(spacing: 0) {
+              Button {
+                activate(item)
+              } label: {
+                VStack(spacing: 10) {
+                  Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+                    .font(.system(size: 40)).foregroundStyle(
+                      item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+                  Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
+                }.frame(maxWidth: .infinity, minHeight: 140)
+                  .background(.background, in: RoundedRectangle(cornerRadius: 14))
+              }
+              .buttonStyle(.plain)
+              .accessibilityIdentifier("files.item.\(item.id)")
+              .contextMenu { itemActions(item) }
+              itemActionsButton(item)
             }
-            .accessibilityIdentifier("files.item.\(item.id)")
-            .contextMenu { itemActions(item) }
           }
         }.padding()
       }.background(Color(.systemGroupedBackground))
+        .accessibilityIdentifier("files.grid")
     } else {
       List {
         folderSearch
@@ -253,12 +296,18 @@ struct BrowserView: View {
           .listRowSeparator(.hidden)
         }
         ForEach(visibleItems) { item in
-          Button {
-            activate(item)
-          } label: {
-            FileRow(item: item)
+          HStack(spacing: 8) {
+            Button {
+              activate(item)
+            } label: {
+              FileRow(item: item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("files.item.\(item.id)")
+            itemActionsButton(item)
           }
-          .accessibilityIdentifier("files.item.\(item.id)")
           .contextMenu { itemActions(item) }
         }
       }.listStyle(.plain)
@@ -266,53 +315,115 @@ struct BrowserView: View {
     }
   }
 
-  @ViewBuilder private func itemActions(_ item: CloudItem) -> some View {
-    Button("Sharing", systemImage: "person.2") {
+  private func itemActionsButton(_ item: CloudItem) -> some View {
+    Button {
+      actions.open(item, in: store, active: scenePhase == .active)
+    } label: {
+      Label("Actions", systemImage: "ellipsis.circle")
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel(Text("Actions for \(item.name)"))
+    .accessibilityIdentifier("files.actions.\(item.id)")
+  }
+
+  private var actionsSheetTarget: Binding<FileActionsTarget?> {
+    let presentedID = actions.target?.id
+    return Binding(
+      get: { actions.target },
+      set: { target in
+        if target == nil, let presentedID { actions.dismiss(presentedID) }
+      })
+  }
+
+  private func finishFileAction() {
+    // Destination sheets and alerts can be presented after the Actions sheet has closed.
+    let action = actions.takeSelection(in: store, active: scenePhase == .active)
+    action?()
+  }
+
+  @ViewBuilder private func itemActions(
+    _ item: CloudItem, dispatch: @escaping FileActionDispatch = { action in action() }
+  ) -> some View {
+    FileActionButton(
+      title: "Sharing", systemImage: "person.2", dispatch: dispatch
+    ) {
       itemSharing = store.sharingContext(for: item)
     }
     .disabled(
       store.loading || store.recoveryRequired || store.recoveryInProgress
         || item.isEncryptedBoundary)
     if !item.isFolder {
-      Button("Preview", systemImage: "eye") { store.preview(item) }
-        .disabled(
-          store.loading || store.recoveryRequired || store.recoveryInProgress
-            || item.isEncryptedBoundary
-        )
-        .accessibilityIdentifier("files.preview")
+      FileActionButton(
+        title: "Preview", systemImage: "eye", dispatch: dispatch
+      ) { store.preview(item) }
+      .disabled(
+        store.loading || store.recoveryRequired || store.recoveryInProgress
+          || item.isEncryptedBoundary
+      )
+      .accessibilityIdentifier("files.preview")
     }
-    FavoritesFileActions(item: item, model: store.favorites)
-    Button {
+    FavoritesFileActions(item: item, model: store.favorites, dispatch: dispatch)
+    if FileVersionsContext.ordinaryVersion(item) {
+      FileActionButton(
+        title: "Version history", systemImage: "clock.arrow.circlepath",
+        identifier: "files.version-history", dispatch: dispatch
+      ) {
+        fileVersions = store.fileVersionsContext(for: item)
+      }
+      .disabled(store.fileVersionsContext(for: item) == nil)
+    }
+    if !store.isUITest && !item.isEncryptedBoundary {
+      FileActionButton(
+        title: "Activity", systemImage: "clock", dispatch: dispatch
+      ) {
+        guard let session = store.searchContext(), let space = store.selectedSpace else { return }
+        let target = FileActionsTarget(
+          session: session, space: space, folder: store.folder, item: item)
+        if scenePhase == .active && target.isCurrent(in: store) { itemActivity = target }
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.activity")
+    }
+    FileActionButton(
+      title: "Details", systemImage: "info.circle", dispatch: dispatch
+    ) {
       detail = item
-    } label: {
-      Label("Details", systemImage: "info.circle")
     }
-    Button {
+    FileActionButton(
+      title: "Rename", systemImage: "pencil", dispatch: dispatch
+    ) {
       guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
       pendingRename = RenameTarget(
         item: item, account: account, space: space, folder: store.folder)
-    } label: {
-      Label("Rename", systemImage: "pencil")
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
-    Button("Copy", systemImage: "doc.on.doc") {
+    FileActionButton(
+      title: "Copy", systemImage: "doc.on.doc", dispatch: dispatch
+    ) {
       relocation = store.relocationTarget(item: item, operation: .copy)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
-    Button("Move", systemImage: "folder") {
+    FileActionButton(
+      title: "Move", systemImage: "folder", dispatch: dispatch
+    ) {
       relocation = store.relocationTarget(item: item, operation: .move)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
     if !store.isUITest {
       if !item.isFolder {
-        Button("Save offline", systemImage: "arrow.down.circle") {
+        FileActionButton(
+          title: "Save offline", systemImage: "arrow.down.circle", dispatch: dispatch
+        ) {
           Task { await store.download(item) }
         }
       }
-      Button(role: .destructive) {
+      FileActionButton(
+        title: "Delete", systemImage: "trash", role: .destructive, dispatch: dispatch
+      ) {
         pendingDelete = item
-      } label: {
-        Label("Delete", systemImage: "trash")
       }
     }
   }

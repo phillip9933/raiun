@@ -54,6 +54,42 @@ public struct UploadStaging: Sendable {
     defer { Darwin.close(sourceFD) }
     let original = try SourceFingerprint(descriptor: sourceFD, path: input)
     guard original.length <= maximumBytes else { throw UploadStagingError.sizeLimit }
+    return try await stage(accountID: accountID, length: original.length) { destination in
+      try await Self.copy(
+        source: sourceFD, destination: destination, expectedLength: original.length,
+        progress: progress)
+      guard try SourceFingerprint(descriptor: sourceFD, path: input) == original else {
+        throw UploadStagingError.sourceChanged
+      }
+    }
+  }
+
+  /// Stages already encoded in-memory content without creating an intermediate source file.
+  public func importData(
+    _ data: Data, accountID: String, maximumBytes: Int64,
+    progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
+  ) async throws -> StagedUploadFile {
+    try Task.checkCancellation()
+    let length = Int64(data.count)
+    guard length <= maximumBytes else { throw UploadStagingError.sizeLimit }
+    return try await stage(accountID: accountID, length: length) { destination in
+      var copied = 0
+      while copied < data.count {
+        let count = min(Self.chunkBytes, data.count - copied)
+        try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+          try Self.write(
+            UnsafeRawBufferPointer(rebasing: bytes[copied..<(copied + count)]),
+            to: destination)
+        }
+        copied += count
+        await progress(Int64(copied), length)
+      }
+    }
+  }
+
+  private func stage(
+    accountID: String, length: Int64, fill: (Int32) async throws -> Void
+  ) async throws -> StagedUploadFile {
     let account = try openAccount(accountID)
     defer { Darwin.close(account.descriptor) }
     let id = UUID()
@@ -66,12 +102,7 @@ public struct UploadStaging: Sendable {
     do {
       try Self.protect(
         account.url.appendingPathComponent(partial), descriptor: destinationFD, mode: 0o600)
-      try await Self.copy(
-        source: sourceFD, destination: destinationFD, expectedLength: original.length,
-        progress: progress)
-      guard try SourceFingerprint(descriptor: sourceFD, path: input) == original else {
-        throw UploadStagingError.sourceChanged
-      }
+      try await fill(destinationFD)
       try Task.checkCancellation()
       guard Darwin.fsync(destinationFD) == 0 else { throw UploadStagingError.localStorage }
       let closeResult = Darwin.close(destinationFD)
@@ -86,7 +117,7 @@ public struct UploadStaging: Sendable {
       guard Darwin.fsync(account.descriptor) == 0 else { throw UploadStagingError.localStorage }
       try Task.checkCancellation()
       return StagedUploadFile(
-        id: id, accountID: account.id, length: original.length,
+        id: id, accountID: account.id, length: length,
         url: account.url.appendingPathComponent(final))
     } catch {
       var failed = false
@@ -226,20 +257,25 @@ public struct UploadStaging: Sendable {
       }
       if count == 0 { break }
       guard Int64(count) <= expectedLength - copied else { throw UploadStagingError.sourceChanged }
-      var written = 0
-      while written < count {
-        try Task.checkCancellation()
-        let result = buffer.withUnsafeBytes {
-          Darwin.write(destination, $0.baseAddress!.advanced(by: written), count - written)
-        }
-        if result < 0, errno == EINTR { continue }
-        guard result > 0 else { throw UploadStagingError.localStorage }
-        written += result
+      try buffer.withUnsafeBytes { bytes in
+        try write(UnsafeRawBufferPointer(rebasing: bytes[..<count]), to: destination)
       }
       copied += Int64(count)
       await progress(copied, expectedLength)
     }
     guard copied == expectedLength else { throw UploadStagingError.sourceChanged }
+  }
+
+  private static func write(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {
+    guard let base = bytes.baseAddress else { return }
+    var written = 0
+    while written < bytes.count {
+      try Task.checkCancellation()
+      let result = Darwin.write(descriptor, base.advanced(by: written), bytes.count - written)
+      if result < 0, errno == EINTR { continue }
+      guard result > 0 else { throw UploadStagingError.localStorage }
+      written += result
+    }
   }
 
   private static func validateLocalURL(_ url: URL) throws {

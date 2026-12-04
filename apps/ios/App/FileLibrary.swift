@@ -34,6 +34,24 @@ final class FileLibrary: ObservableObject {
     let accountID: String
     let task: Task<Void, Never>
   }
+  private final class UploadBytes {
+    var data: Data?
+    let maximumBytes: Int64
+
+    init(data: Data, maximumBytes: Int64) {
+      self.data = data
+      self.maximumBytes = maximumBytes
+    }
+  }
+  private enum UploadInput {
+    case file(URL)
+    case generated(UploadBytes)
+
+    var fileURL: URL? {
+      if case .file(let url) = self { return url }
+      return nil
+    }
+  }
   private var tasks: [String: ActiveTransfer] = [:]
   private var failedUploadCopies: [String: [String: StagedUploadFile]] = [:]
   private var pendingSourceCleanupAccounts = Set<String>()
@@ -174,6 +192,31 @@ final class FileLibrary: ObservableObject {
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void = {}
   ) -> String? {
+    enqueueUpload(
+      source: .file(source), name: name, destination: destination, space: space, account: account,
+      contentType: "application/octet-stream", credential: credential,
+      sourceFinished: sourceFinished)
+  }
+
+  @discardableResult
+  func upload(
+    generated data: Data, maximumBytes: Int64, contentType: String,
+    name: String, destination: URL, space: CloudSpace, account: SavedAccount,
+    credential: @escaping @MainActor () async throws -> AccessCredential
+  ) -> String? {
+    guard !data.isEmpty, Int64(data.count) <= maximumBytes else { return nil }
+    return enqueueUpload(
+      source: .generated(UploadBytes(data: data, maximumBytes: maximumBytes)),
+      name: name, destination: destination, space: space, account: account,
+      contentType: contentType, credential: credential, sourceFinished: {})
+  }
+
+  private func enqueueUpload(
+    source: UploadInput, name: String, destination: URL, space: CloudSpace,
+    account: SavedAccount, contentType: String,
+    credential: @escaping @MainActor () async throws -> AccessCredential,
+    sourceFinished: @escaping @MainActor () throws -> Void
+  ) -> String? {
     guard admittedAccounts.contains(account.id) else { return nil }
     do {
       let client = OpenCloudClient(
@@ -218,6 +261,7 @@ final class FileLibrary: ObservableObject {
           }
           await runUpload(
             source: source, entry: entry, client: client, staging: staging,
+            contentType: contentType,
             credential: credential, sourceFinished: sourceFinished)
         })
       return id
@@ -229,7 +273,8 @@ final class FileLibrary: ObservableObject {
   }
 
   private func runUpload(
-    source: URL, entry: TransferEntry, client: OpenCloudClient, staging: UploadStaging,
+    source: UploadInput, entry: TransferEntry, client: OpenCloudClient, staging: UploadStaging,
+    contentType: String,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void
   ) async {
@@ -242,22 +287,30 @@ final class FileLibrary: ObservableObject {
     func releaseSource() {
       guard !sourceReleased else { return }
       sourceReleased = true
-      if scopedAccess {
-        source.stopAccessingSecurityScopedResource()
+      if scopedAccess, let file = source.fileURL {
+        file.stopAccessingSecurityScopedResource()
         scopedAccess = false
       }
+      if case .generated(let bytes) = source { bytes.data = nil }
       do { try sourceFinished() } catch { sourceCleanupFailed = true }
     }
     do {
       try requireAdmission(entry.accountID)
-      // Private picker copies need no grant; a false return does not mean access was denied.
-      scopedAccess = source.startAccessingSecurityScopedResource()
-      let file = try await staging.importFile(
-        from: source, accountID: entry.accountID, maximumBytes: .max
-      ) {
-        [weak self] copied, total in
+      let progress: @Sendable (Int64, Int64) async -> Void = { [weak self] copied, total in
         await self?.preparationProgress(
           id: entry.id, accountID: entry.accountID, copied: copied, total: total)
+      }
+      let file: StagedUploadFile
+      switch source {
+      case .file(let url):
+        // Private picker copies need no grant; false does not mean access was denied.
+        scopedAccess = url.startAccessingSecurityScopedResource()
+        file = try await staging.importFile(
+          from: url, accountID: entry.accountID, maximumBytes: .max, progress: progress)
+      case .generated(let bytes):
+        guard let data = bytes.data else { throw UploadStagingError.invalidSource }
+        file = try await staging.importData(
+          data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes, progress: progress)
       }
       prepared = file
       releaseSource()
@@ -268,7 +321,7 @@ final class FileLibrary: ObservableObject {
       try requireAdmission(entry.accountID)
       let request = try client.uploadRequest(
         to: entry.item.url, in: entry.space, length: file.length,
-        contentType: "application/octet-stream", condition: .createOnly, credential: authorization)
+        contentType: contentType, condition: .createOnly, credential: authorization)
       guard let index = transfers.firstIndex(where: { $0.id == entry.id }) else {
         throw CancellationError()
       }
