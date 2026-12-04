@@ -23,8 +23,19 @@ struct SettingsView: View {
       SettingsAboutSection()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Section {
-          Link(destination: settings) { Label("Language", systemImage: "globe") }
-            .accessibilityIdentifier("settings.language")
+          Link(destination: settings) {
+            Label {
+              Text("Language")
+                .font(.body)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+              Image(systemName: "globe")
+                .foregroundStyle(RaiunTheme.accent)
+                .accessibilityHidden(true)
+            }
+          }
+          .accessibilityIdentifier("settings.language")
         }
       }
       if !store.isUITest {
@@ -37,6 +48,7 @@ struct SettingsView: View {
     }
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
+    .opaqueNavigationBarOnModernIOS()
     .sheet(isPresented: $addAccount) { LoginView() }
     .sheet(item: $editingAccent) { account in
       AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in

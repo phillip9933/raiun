@@ -35,6 +35,13 @@ enum TrashMultistatus {
     var paths = Set<[Data]>()
     var identities = Set<Data>()
     var entries: [TrashEntry] = []
+    // OpenCloud 9 emits UTC timestamps using Go's time.RFC1123Z.
+    let rfc1123Dates = DateFormatter()
+    rfc1123Dates.locale = Locale(identifier: "en_US_POSIX")
+    rfc1123Dates.calendar = Calendar(identifier: .gregorian)
+    rfc1123Dates.timeZone = TimeZone(secondsFromGMT: 0)
+    rfc1123Dates.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+    rfc1123Dates.isLenient = false
     for response in document.children {
       try Task.checkCancellation()
       try response.requireWhitespace()
@@ -83,7 +90,8 @@ enum TrashMultistatus {
       entries.append(
         TrashEntry(
           accountID: endpoint.account.id, spaceID: endpoint.space.id, id: id, name: name,
-          originalPath: path, isFolder: folder, deletedAt: date.flatMap(deletedDate), size: size,
+          originalPath: path, isFolder: folder,
+          deletedAt: date.flatMap { deletedDate($0, rfc1123: rfc1123Dates) }, size: size,
           encryption: encrypted ? .encrypted : .unknown))
       guard entries.count <= maximumEntries else { throw TrashInventoryError.listingTooLarge }
     }
@@ -123,10 +131,16 @@ enum TrashMultistatus {
     return value
   }
 
-  private static func deletedDate(_ value: String) -> Date? {
+  private static func deletedDate(_ value: String, rfc1123: DateFormatter) -> Date? {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    if let date = formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value) {
+      return date
+    }
+    guard let date = rfc1123.date(from: value),
+      rfc1123.string(from: date).utf8.elementsEqual(value.utf8)
+    else { return nil }
+    return date
   }
 }
 

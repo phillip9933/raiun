@@ -56,6 +56,41 @@ final class TrashMultistatusTests: XCTestCase {
     XCTAssertTrue(rows.allSatisfy({ $0.encryption == .unknown }))
   }
 
+  func testTaggedOpenCloudUTCTimestampAndExistingISO8601Formats() throws {
+    let timestamps = [
+      "Tue, 08 Sep 2026 10:15:30 +0000",
+      "2026-09-08T10:15:30Z",
+      "2026-09-08T10:15:30.500Z",
+    ]
+    let rows = try TrashFixtures.parse(
+      timestamps.enumerated().map { index, value in
+        TrashFixtures.row(
+          TrashFixtures.bin + "/date-\(index)",
+          metadata: "<oc:trashbin-delete-datetime>\(value)</oc:trashbin-delete-datetime>")
+      })
+    let expected = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-08T10:15:30Z"))
+    XCTAssertEqual(rows.map(\.deletedAt), [expected, expected, expected.addingTimeInterval(0.5)])
+  }
+
+  func testMissingAndNoncanonicalOpenCloudTimestampsRemainUnknown() throws {
+    let timestamps = [
+      "Mon, 08 Sep 2026 10:15:30 +0000",
+      "Tue, 8 Sep 2026 10:15:30 +0000",
+      "Thu, 31 Sep 2026 10:15:30 +0000",
+      "Tue, 08 Sep 2026 10:15:30 +0100",
+      "Tue, 08 Sep 2026 10:15:30 +0000 trailing",
+      "",
+    ]
+    let rows = try TrashFixtures.parse(
+      [TrashFixtures.row()] + timestamps.enumerated().map { index, value in
+        TrashFixtures.row(
+          TrashFixtures.bin + "/date-\(index)",
+          metadata: "<oc:trashbin-delete-datetime>\(value)</oc:trashbin-delete-datetime>")
+      })
+    XCTAssertEqual(rows.count, timestamps.count + 1)
+    XCTAssertTrue(rows.allSatisfy { $0.deletedAt == nil })
+  }
+
   func testInvalidFileLengthFallsBackToIndependentlyParsedAggregateSize() throws {
     for invalid in ["bad-size", "-1", "9223372036854775808"] {
       let rows = try TrashFixtures.parse([
