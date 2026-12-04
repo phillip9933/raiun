@@ -386,6 +386,76 @@
         }
       }
     },
+    "Clear transfers": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übertragungen leeren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpiar transferencias"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les transferts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送履歴を消去"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar transferências"
+          }
+        }
+      }
+    },
+    "Clear transfers?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übertragungen leeren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Limpiar las transferencias?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les transferts ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送履歴を消去しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar as transferências?"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -1047,6 +1117,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ficheiros"
+          }
+        }
+      }
+    },
+    "Finish local cleanup before clearing transfers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe die lokale Bereinigung ab, bevor du die Übertragungen leerst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completa la limpieza local antes de limpiar las transferencias."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez le nettoyage local avant d’effacer les transferts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送履歴を消去する前に、ローカルのクリーンアップを完了してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conclua a limpeza local antes de limpar as transferências."
+          }
+        }
+      }
+    },
+    "Finish or stop the backup before clearing transfers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beende oder stoppe die Sicherung, bevor du die Übertragungen leerst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finaliza o detén la copia de seguridad antes de limpiar las transferencias."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez ou arrêtez la sauvegarde avant d’effacer les transferts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送履歴を消去する前に、バックアップを完了するか停止してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conclua ou interrompa a cópia de segurança antes de limpar as transferências."
           }
         }
       }
@@ -2451,6 +2591,41 @@
         }
       }
     },
+    "Transfer history could not be cleared. Unlock your device and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Übertragungsverlauf konnte nicht gelöscht werden. Entsperre dein Gerät und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo borrar el historial de transferencias. Desbloquea el dispositivo y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’effacer l’historique des transferts. Déverrouillez votre appareil et réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送履歴を消去できませんでした。端末のロックを解除して再試行してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível limpar o histórico de transferências. Desbloqueie o dispositivo e tente novamente."
+          }
+        }
+      }
+    },
     "Transfers": {
       "extractionState": "manual",
       "localizations": {
@@ -3256,6 +3431,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cópia de segurança da câmara"
+          }
+        }
+      }
+    },
+    "Cancel active transfers": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laufende Übertragungen abbrechen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar transferencias activas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler les transferts en cours"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中の転送をキャンセル"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar transferências ativas"
+          }
+        }
+      }
+    },
+    "Cancel active transfers?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laufende Übertragungen abbrechen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cancelar las transferencias activas?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler les transferts en cours ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進行中の転送をキャンセルしますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar as transferências ativas?"
           }
         }
       }
@@ -4207,6 +4452,41 @@
         }
       }
     },
+    "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laufende Übertragungen für dieses Konto abbrechen und abgeschlossene Einträge aus dem Verlauf entfernen? Uploads mit unklarem Ergebnis und Einträge, die geprüft werden müssen, bleiben sichtbar. Gespeicherte Dateien bleiben verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Detener las transferencias activas de esta cuenta y eliminar del historial las entradas finalizadas? Las subidas con resultados inciertos y las entradas que requieren atención seguirán visibles. Los archivos guardados seguirán disponibles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter les transferts en cours de ce compte et retirer les entrées terminées de l’historique ? Les envois au résultat incertain et les entrées qui nécessitent une intervention restent visibles. Les fichiers enregistrés restent disponibles."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアカウントで進行中の転送を停止し、完了した項目を履歴から削除しますか？結果が不明なアップロードと確認が必要な項目は引き続き表示されます。保存済みのファイルはそのまま利用できます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interromper as transferências ativas desta conta e remover do histórico as entradas concluídas? Os envios com resultados incertos e as entradas que requerem atenção continuam visíveis. Os ficheiros guardados continuam disponíveis."
+          }
+        }
+      }
+    },
     "Stop backup": {
       "extractionState": "manual",
       "localizations": {
@@ -4308,6 +4588,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este intervalo contém demasiadas fotografias, vídeos ou componentes de ficheiros. Experimente reduzir o número de dias."
+          }
+        }
+      }
+    },
+    "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dadurch werden laufende Uploads und Downloads für das ausgewählte Konto abgebrochen. Möglicherweise hat der Server eine hochgeladene Datei bereits gespeichert. Prüfe den Zielordner, bevor du es erneut versuchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto detiene las subidas y descargas en curso de la cuenta seleccionada. Es posible que el servidor ya haya guardado un archivo subido. Comprueba el destino antes de volver a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette action arrête les envois et les téléchargements en cours pour le compte sélectionné. Le serveur a peut-être déjà enregistré un fichier envoyé. Vérifiez son emplacement avant de réessayer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したアカウントで進行中のアップロードとダウンロードを停止します。アップロードしたファイルがすでにサーバーに保存されている場合があります。再試行する前に保存先を確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto interrompe os envios e as transferências em curso da conta selecionada. O servidor pode já ter guardado um ficheiro enviado. Verifique o destino antes de tentar novamente."
           }
         }
       }

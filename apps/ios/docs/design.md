@@ -12,6 +12,15 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, read-only version history, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
 
+In **Transfers**, **Cancel active transfers** opens a confirmation when the
+selected account has uploads or downloads in progress. The confirmation warns
+that the server may have saved an upload. The action keeps the transfer history
+so users can check each result. **Clear transfers** asks for separate confirmation.
+It waits for the selected account's captured transfers to stop, then removes
+eligible history. Uncertain uploads and entries that need attention stay visible.
+A running backup or pending local cleanup prevents the clear. Native layout
+and accessibility checks remain pending.
+
 Planned screen groups from Android source:
 
 - Sign-in, account list, account details, and server-connection settings.
@@ -165,7 +174,7 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The catalog covers 126 interface keys in English, German, French,
+choice. The catalog covers 135 interface keys in English, German, French,
 Spanish, European Portuguese and Japanese. These include the Camera backup
 and Share ingestion screens. Permission descriptions and the Share extension
 have separate localized catalogs. Native localized layouts and the rest of
