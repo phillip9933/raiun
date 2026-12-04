@@ -31,11 +31,25 @@ extension AppStore {
     let savedAccount = context.account
     return FavoritesServices(
       disk: disk,
-      authorization: { try await self.credential(savedAccount) },
-      snapshot: { try await FavoriteInventoryClient(account: account).snapshot(credential: $0) },
-      resolve: { try await SearchHydrator(account: account).resolve($0, credential: $1) },
-      action: {
-        try await FavoritesClient(account: account).setFavorite($0, for: $1, in: $2, credential: $3)
+      authorization: {
+        try self.requireFavorites(context)
+        return try await self.credential(savedAccount)
+      },
+      snapshot: { credential in
+        try await self.checkedSearchResult(context: context) {
+          try await FavoriteInventoryClient(account: account).snapshot(credential: credential)
+        }
+      },
+      resolve: { locator, credential in
+        try await self.checkedSearchResult(context: context) {
+          try await SearchHydrator(account: account).resolve(locator, credential: credential)
+        }
+      },
+      action: { desired, item, space, credential in
+        try await self.checkedSearchResult(context: context) {
+          try await FavoritesClient(account: account).setFavorite(
+            desired, for: item, in: space, credential: credential)
+        }
       })
   }
 }

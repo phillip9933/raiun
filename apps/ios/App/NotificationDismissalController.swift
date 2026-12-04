@@ -187,6 +187,11 @@ final class NotificationDismissalController: ObservableObject {
 
   func drain() async { await task?.value }
 
+  func sealPresentation() {
+    if let id = presentation?.id { close(id: id) }
+    if let owner { close(id: owner) }
+  }
+
   func notice(id: UUID) -> String? {
     guard let presentation, presentation.id == id, presentation.services.current() else { return nil }
     if busy && owner != id { return "A previous notification request is finishing." }

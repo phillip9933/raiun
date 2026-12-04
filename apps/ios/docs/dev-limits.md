@@ -168,3 +168,24 @@ The paired Debug fixture writes up to 256 validated fixed stage names to `Librar
 ## Incomplete features
 
 Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move and sharing actions, online-preview renderer/lifecycle acceptance, text editing, permission updates, guest invitation management, encrypted vaults, backup, background work and Files-provider integration remain pending. The internal-sharing account/controller integration passed hosted tests at `98009d5`; native UI and live-server acceptance remain incomplete. See [PARITY.md](PARITY.md) for current build and test results. These are partial capabilities, not release-ready substitutes. Keep unavailable actions clear and do not describe request builders as completed end-to-end behavior.
+
+## DEV-LIMIT(IOS-014): Debug App Lock adapter fixtures
+
+- **Location:** `DeviceAuthentication.swift`, `AppLockPreferences.swift` and their hosted tests.
+- **Control:** Authentication/storage test drivers and private-root failure seams exist only inside `#if DEBUG`. Release uses the native device-owner authentication context and protected canonical preference store. No durable authentication grant is stored.
+- **Scope:** Synthetic success/cancel/error, stale completion, read/write/uncertain-write checks are policy evidence. Physical Face ID/passcode, protected-data and system prompt behavior remain pending.
+- **Integration:** Focused tested source34765d9 is retained; PR99 combined source has not run.
+
+## DEV-LIMIT(IOS-015): Debug App Lock controller/service fixtures
+
+- **Location:** `AppLockController.swift`, `AccountStorage.swift`, `AppStore.swift`, `FileLibrary.swift` and hosted tests.
+- **Control:** Hosted-ready adoption, synthetic account reads and isolated Library/setting roots remain Debug-only. Production starts sealed, validates settings, and uses the same current epoch for credentials, requests, account tasks and content publication. No UI enable/lock-policy bypass is introduced.
+- **Purpose:** Preserve singleflight bootstrap, exact origin/auth purpose, seal/drain/preparation, uncertainty reconciliation, late result refusal and truthful cleanup receipts. PR99 generated uploads and masked account-color projection now follow the same authority. Three new integration regressions are prepared, not executed.
+- **Status:** Open. Focused hosted/unsigned validation does not establish combined-source or physical acceptance. No isolated validation workflow/helper is imported.
+
+## DEV-LIMIT(IOS-017): Paired Debug App Lock root journeys
+
+- **Location:** `AppLockUITestFixture.swift`, exact guarded AppStore/RaiunApp/scene-host selections and `AppLockJourneyTests.swift`.
+- **Control:** Exactly one paired `--ui-testing --ui-app-lock <enabled-success|enabled-cancel-then-success|disabled>` request selects private canonical settings and a controlled auth driver. Invalid/conflicting requests stay sealed. No Keychain or live network fallback; ordinary sample fixture admission remains separate. All fixture branches are Debug-only.
+- **Observer:** The opt-in fixed cover-reason/rejection-stage observer is bounded/deduplicated and admits only the paired enabled-success fixture. It records no user strings, IDs, paths or raw frames. `--ui-app-lock`/`RaiunAppLockUITestFixture-v1` and `--ui-observe-app-lock-cover`/`RaiunAppLockCoverObservation-v2` are required in Debug and absent in Release by main bundle inspection.
+- **Evidence.** All five focused SE journeys passed at `34765d9`. The combined source retains their original assertions and strict `.all` audits. The Settings activation route is connected in source. Combined native tests, actual authentication and physical privacy snapshots remain pending.

@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import RaiunCore
 
@@ -21,12 +22,19 @@ final class TrashPurgeCoordinator: ObservableObject {
   }
 
   struct Scope: Hashable, Sendable {
-    let bytes: [Data]
+    let digest: Data
     init(_ context: TrashContext) {
-      bytes = [
+      let values = [
         context.session.account.id, context.session.account.server.absoluteString,
         context.space.id, context.space.rootItemID, context.space.davRoot.absoluteString,
-      ].map { Data($0.utf8) }
+      ]
+      var hasher = SHA256()
+      for value in values {
+        let bytes = Data(value.utf8)
+        hasher.update(data: Data("\(bytes.count):".utf8))
+        hasher.update(data: bytes)
+      }
+      digest = Data(hasher.finalize())
     }
   }
 
@@ -118,6 +126,12 @@ final class TrashPurgeCoordinator: ObservableObject {
     guard let active, active.contextID == context.id else { return }
     cancel(active.id)
   }
+
+  func cancelActive() {
+    if let active { cancel(active.id) }
+  }
+
+  func drain() async { await active?.task?.value }
 
   private func cancel(_ id: UUID) {
     guard let active, active.id == id, !active.cancelled else { return }

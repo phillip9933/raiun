@@ -142,12 +142,12 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
   private static func coordinatedRead<Value: Sendable>(
     _ url: URL, failure: FolderBackupSourceError, read: @escaping @Sendable (URL) throws -> Value
   ) throws -> Value {
-    let result = Mutex<Result<Value, any Error>?>(nil)
+    let result = CoordinatedResult<Value>()
     var coordinationError: NSError?
     NSFileCoordinator(filePresenter: nil).coordinate(
       readingItemAt: url, options: .withoutChanges, error: &coordinationError
     ) { coordinated in
-      result.withLock { output in
+      result.value.withLock { output in
         output = Result {
           try Task.checkCancellation()
           return try read(coordinated)
@@ -155,10 +155,14 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible, Cu
       }
     }
     try Task.checkCancellation()
-    guard coordinationError == nil, let value = result.withLock({ $0 }) else {
+    guard coordinationError == nil, let value = result.value.withLock({ $0 }) else {
       throw failure
     }
     return try value.get()
+  }
+
+  private final class CoordinatedResult<Value: Sendable>: Sendable {
+    let value = Mutex<Result<Value, any Error>?>(nil)
   }
 
   func validateBinding(for account: CloudAccount) throws {

@@ -2,7 +2,13 @@ import SwiftUI
 
 @main
 struct RaiunApp: App {
-  @StateObject private var store = AppStore()
+  #if DEBUG
+    // DEV-LIMIT(IOS-017): Only the exact paired mode selects a private lock fixture.
+    @StateObject private var store = AppLockUITestFixture.makeRequestedStore() ?? AppStore()
+  #else
+    @StateObject private var store = AppStore()
+  #endif
+  @State private var sceneHosts = AppLockSceneHost.Owner()
   @AppStorage("appearance") private var appearance = "system"
 
   var body: some Scene {
@@ -12,13 +18,7 @@ struct RaiunApp: App {
         .environmentObject(store.library)
         .tint(RaiunTheme.accent)
         .preferredColorScheme(preferredScheme)
-        .task {
-          #if DEBUG
-            if AccessibilityProbeView.Mode.requested != nil { return }
-          #endif
-          await store.restore()
-        }
-        .onOpenURL { store.oauthCoordinator.resume(url: $0) }
+        .onOpenURL { store.resumeOAuth(url: $0) }
     }
   }
 
@@ -27,10 +27,12 @@ struct RaiunApp: App {
       if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {
-        RootView()
+        AppLockRootView(store: store, owner: sceneHosts, preferredScheme: preferredScheme)
+          .ignoresSafeArea()
       }
     #else
-      RootView()
+      AppLockRootView(store: store, owner: sceneHosts, preferredScheme: preferredScheme)
+        .ignoresSafeArea()
     #endif
   }
 

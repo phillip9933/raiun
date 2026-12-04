@@ -109,7 +109,9 @@ struct GuestInvitationCreateView: View {
     Section {
       VStack(alignment: .leading, spacing: 4) {
         caption("Guest email")
-        TextField("guest@example.com", text: Binding(get: { model.email }, set: model.setEmail))
+        TextField(
+          "guest@example.com", text: Binding(get: { model.email }, set: { model.setEmail($0) })
+        )
           .font(.body).fixedSize(horizontal: false, vertical: true).frame(minHeight: lineMinimum)
           .keyboardType(.emailAddress).textContentType(.emailAddress)
           .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -117,17 +119,21 @@ struct GuestInvitationCreateView: View {
           .accessibilityLabel("Guest email")
           .accessibilityIdentifier("guest-invitation.email")
       }
-      Picker("Role", selection: Binding(get: { model.roleID }, set: model.setRole)) {
+      Picker("Role", selection: Binding(get: { model.roleID }, set: { model.setRole($0) })) {
         Text("Choose a role").tag("")
         ForEach(context.roles, id: \.key) { role in
           Text(verbatim: "\(role.name) (\(role.id))").tag(role.id)
         }
       }.accessibilityIdentifier("guest-invitation.role")
-      Toggle("Set an expiry", isOn: Binding(get: { model.usesExpiry }, set: model.setUsesExpiry))
+      Toggle(
+        "Set an expiry",
+        isOn: Binding(get: { model.usesExpiry }, set: { model.setUsesExpiry($0) })
+      )
         .accessibilityIdentifier("guest-invitation.set-expiry")
       if model.usesExpiry {
         DatePicker(
-          "Expires (UTC)", selection: Binding(get: { model.expiry }, set: model.setExpiry),
+          "Expires (UTC)",
+          selection: Binding<Date>(get: { model.expiry }, set: { model.setExpiry($0) }),
           displayedComponents: [.date, .hourAndMinute]
         )
         .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)

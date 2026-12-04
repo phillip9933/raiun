@@ -504,3 +504,21 @@ a floating Add button. iOS uses the platform toolbar, navigation stack and
 item context actions. The Android dark Settings render covers more settings;
 the iOS comparison covers the implemented account and appearance sections.
 Compact SE and physical VoiceOver review remain pending.
+
+### App Lock integration scope
+
+The integrated lock surface uses the existing native Unlock, Retry and recovery
+presentation, with an opaque per-scene privacy cover while protected content is
+unavailable or its old native graph is retiring. Device authentication permits
+system passcode fallback. Settings lets the user choose whether to enable App
+Lock and select the delay after leaving Raiun. Saving requires authentication
+from the active scene that opened Settings. Native multiple-scene, privacy,
+VoiceOver and physical authentication checks remain pending for the combined
+source.
+
+Enabled Files use in-root expandable Actions with a compact primary/list sibling
+and a separate grid footer. They retain all PR99 choices and the focused10pt list
+insets that kept captions clear of the compact native tab bar. Ordinary disabled
+mode keeps its existing visible Actions dialog and long press. No font scaling,
+strict audit, action assertion or time allowance is changed. The focused source's
+five SE journeys passed; combined native layout/accessibility remains pending.

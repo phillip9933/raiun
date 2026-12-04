@@ -30,7 +30,8 @@ enum RelocationError: LocalizedError {
 
 extension AppStore {
   func relocationTarget(item: CloudItem, operation: RelocationOperation) -> RelocationTarget? {
-    guard !loading, !recoveryRequired, !recoveryInProgress, !item.isEncryptedBoundary,
+    guard contentIsReady, !loading, !recoveryRequired, !recoveryInProgress,
+      !item.isEncryptedBoundary,
       let account = selectedAccount, accounts.contains(account),
       let space = selectedSpace, spaces.contains(space), items.contains(item)
     else { return nil }
@@ -40,7 +41,8 @@ extension AppStore {
   }
 
   func relocationContextIsCurrent(_ target: RelocationTarget) -> Bool {
-    !recoveryRequired && !recoveryInProgress && contextGeneration == target.generation
+    contentIsReady && !recoveryRequired && !recoveryInProgress
+      && contextGeneration == target.generation
       && selectedAccount == target.account && accounts.contains(target.account)
       && selectedSpace == target.space && spaces.contains(target.space) && folder == target.folder
   }

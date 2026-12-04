@@ -5,18 +5,67 @@ import UIKit
 
 @MainActor
 final class AppStore: ObservableObject {
-  @Published private(set) var accounts: [SavedAccount] = []
-  @Published private(set) var selectedAccount: SavedAccount?
-  @Published private(set) var accountAccents: [String: AccountAccent] = [:]
-  @Published private(set) var spaces: [CloudSpace] = []
-  @Published private(set) var selectedSpace: CloudSpace?
-  @Published private(set) var items: [CloudItem] = []
-  @Published private(set) var folder: URL?
-  @Published private(set) var breadcrumbs: [(name: String, url: URL)] = []
-  @Published private(set) var loading = false
-  @Published var message: String?
+  private var projectionAdmission: AppLockController.Admission?
+  private var projectionIsCurrent: Bool {
+    projectionAdmission.map { appLock.accepts($0) } ?? false
+  }
+  @Published private var accountsValue: [SavedAccount] = []
+  private(set) var accounts: [SavedAccount] {
+    get { projectionIsCurrent ? accountsValue : [] }
+    set { accountsValue = newValue }
+  }
+  @Published private var selectedAccountValue: SavedAccount? = nil
+  private(set) var selectedAccount: SavedAccount? {
+    get { projectionIsCurrent ? selectedAccountValue : nil }
+    set { selectedAccountValue = newValue }
+  }
+  @Published private var accountAccentsValue: [String: AccountAccent] = [:]
+  private(set) var accountAccents: [String: AccountAccent] {
+    get { projectionIsCurrent ? accountAccentsValue : [:] }
+    set { accountAccentsValue = newValue }
+  }
+  @Published private var spacesValue: [CloudSpace] = []
+  private(set) var spaces: [CloudSpace] {
+    get { projectionIsCurrent ? spacesValue : [] }
+    set { spacesValue = newValue }
+  }
+  @Published private var selectedSpaceValue: CloudSpace? = nil
+  private(set) var selectedSpace: CloudSpace? {
+    get { projectionIsCurrent ? selectedSpaceValue : nil }
+    set { selectedSpaceValue = newValue }
+  }
+  @Published private var itemsValue: [CloudItem] = []
+  private(set) var items: [CloudItem] {
+    get { projectionIsCurrent ? itemsValue : [] }
+    set { itemsValue = newValue }
+  }
+  @Published private var folderValue: URL? = nil
+  private(set) var folder: URL? {
+    get { projectionIsCurrent ? folderValue : nil }
+    set { folderValue = newValue }
+  }
+  @Published private var breadcrumbsValue: [(name: String, url: URL)] = []
+  private(set) var breadcrumbs: [(name: String, url: URL)] {
+    get { projectionIsCurrent ? breadcrumbsValue : [] }
+    set { breadcrumbsValue = newValue }
+  }
+  @Published private var loadingValue: Bool = false
+  private(set) var loading: Bool {
+    get { projectionIsCurrent ? loadingValue : false }
+    set { loadingValue = newValue }
+  }
+  @Published private var messageValue: String?
+  var message: String? {
+    get {
+      if projectionIsCurrent { return messageValue }
+      return recoveryRequired
+        ? "Protected app data could not be opened. Unlock your device and retry recovery." : nil
+    }
+    set { messageValue = projectionIsCurrent ? newValue : nil }
+  }
   @Published private(set) var recoveryRequired = false
   @Published private(set) var recoveryInProgress = false
+  let appLock: AppLockController
   let library: FileLibrary
   let favorites = FavoritesModel()
   let recents = RecentsModel()
@@ -30,22 +79,65 @@ final class AppStore: ObservableObject {
   private var generation = UUID() {
     didSet { onlinePreview.browserContextChanged() }
   }
-  private var didRestore = false
   private var pickerStartupCleanupCompleted = false
-  private var requestCancellations: [UUID: @Sendable () -> Void] = [:]
+  #if DEBUG
+    private var fixturesInstalled = false
+    private var refusesAppLockUITestBootstrap = false
+    private(set) var appLockUITestFixture: AppLockUITestFixture?
+  #endif
+  private struct RequestLifetime {
+    let cancel: @Sendable () -> Void
+    let wait: @Sendable () async -> Void
+  }
+  private var requestCancellations: [UUID: RequestLifetime] = [:]
+  private var restoration: Task<Void, Never>?
+  private var preparedAccounts: [SavedAccount]?
+  private var preparedAccents: (values: [String: AccountAccent], failure: String?)?
   private var oauthSessions: [String: OAuthSession] = [:]
   let oauthCoordinator = OAuthCoordinator()
   private(set) var isUITest = false
 
-  init() { library = FileLibrary() }
+  init() {
+    let access = AppLockController()
+    appLock = access
+    library = FileLibrary(access: access)
+    access.attach(self)
+  }
 
   #if DEBUG
     // DEV-LIMIT(IOS-013): Isolated native-test storage; absent from Release.
-    init(testLibrary: FileLibrary) { library = testLibrary }
+    private var testAccounts: (@MainActor () throws -> [SavedAccount])?
+
+    init(
+      testLibrary: FileLibrary, testAccounts: (@MainActor () throws -> [SavedAccount])? = nil,
+      appLockUITestFixture: AppLockUITestFixture? = nil
+    ) {
+      library = testLibrary
+      appLock = testLibrary.accessController
+      self.testAccounts = testAccounts
+      self.appLockUITestFixture = appLockUITestFixture
+      if testAccounts != nil { isUITest = true }
+      appLock.attach(self)
+    }
+
+    static func refusingAppLockUITestFixture() -> AppStore {
+      let store = AppStore()
+      store.refusesAppLockUITestBootstrap = true
+      store.isUITest = true
+      return store
+    }
 
     func adoptUITest(
       account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
     ) {
+      guard !refusesAppLockUITestBootstrap, appLockUITestFixture == nil,
+        !AppLockUITestFixture.hasRequest(in: ProcessInfo.processInfo.arguments),
+        appLock.adoptHostedFixtureIfFresh()
+      else { return }
+      guard let admission = try? appLock.captureAdmission() else { return }
+      projectionAdmission = nil
+      let target = UUID()
+      generation = target
       invalidateRecentsAdmission()
       favorites.cancel(clear: true)
       if let sampleMode { isUITest = sampleMode }
@@ -56,71 +148,237 @@ final class AppStore: ObservableObject {
       folder = space.davRoot
       breadcrumbs = [(space.name, space.davRoot)]
       self.items = items
+      guard appLock.accepts(admission), generation == target else { return }
+      projectionAdmission = admission
+      objectWillChange.send()
     }
   #endif
 
+  /// Scene lifetimes may end without cancelling this one process-owned bootstrap.
+  @discardableResult
+  func startRestorationIfNeeded() -> Task<Void, Never> {
+    if let restoration { return restoration }
+    let task = Task { @MainActor [self] in await restore() }
+    restoration = task
+    return task
+  }
+
   func restore() async {
-    guard !didRestore else { return }
-    didRestore = true
-    await drainRecents()
     #if DEBUG
+      // DEV-LIMIT(IOS-017): Lock UI fixtures must never use ready-disabled sample adoption.
+      guard !refusesAppLockUITestBootstrap else { return }
+      if appLockUITestFixture != nil {
+        await appLock.bootstrap()
+        return
+      }
+      guard !AppLockUITestFixture.hasRequest(in: ProcessInfo.processInfo.arguments) else { return }
       // DEV-LIMIT(IOS-001): Synthetic accounts exist only in explicit Debug UI tests.
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+        guard !fixturesInstalled else { return }
+        guard appLock.adoptHostedFixtureIfFresh() else { return }
         isUITest = true
+        fixturesInstalled = true
         installUITestFixtures()
         return
       }
     #endif
-    do {
-      if !pickerStartupCleanupCompleted {
-        try UploadPickerCopies.shared.cleanupAll()
-        pickerStartupCleanupCompleted = true
-      }
-      accounts = try storage.read()
-      try library.restore(accounts: accounts)
-      loadAccountAccents()
-      if let first = accounts.first { await selectAccount(first) }
-    } catch {
-      invalidateRecentsAdmission()
-      recoveryRequired = true
-      message = "Saved accounts could not be opened. Unlock your device and try again."
-    }
+    await appLock.bootstrap()
   }
 
   func setAccountAccent(_ accent: AccountAccent?, for account: SavedAccount) throws {
-    guard !isUITest, !recoveryRequired, !recoveryInProgress, accounts.contains(account) else {
+    let admission = try appLock.captureAdmission()
+    guard contentIsReady, !isUITest, !recoveryRequired, !recoveryInProgress,
+      accounts.contains(account)
+    else {
       throw LocalStorageError.unavailable
     }
+    try appLock.require(admission)
     try storage.accountAccentStorage().write(accent, for: account.id)
+    try appLock.require(admission)
     accountAccents[account.id] = accent
   }
 
-  private func loadAccountAccents() {
-    accountAccents = [:]
-    guard !accounts.isEmpty else { return }
+  private func prepareAccountAccents(
+    _ accounts: [SavedAccount], preparation: AppLockController.Preparation
+  ) throws -> (values: [String: AccountAccent], failure: String?) {
+    try appLock.requirePreparation(preparation)
+    #if DEBUG
+      if testAccounts != nil || appLockUITestFixture != nil { return ([:], nil) }
+    #endif
+    guard !accounts.isEmpty else { return ([:], nil) }
+    var values: [String: AccountAccent] = [:]
+    var failure: String?
     do {
       let preferences = try storage.accountAccentStorage()
       for account in accounts {
-        do { accountAccents[account.id] = try preferences.read(for: account.id) } catch {
-          message = "An account color could not be read. Open Account color to choose it again."
+        try appLock.requirePreparation(preparation)
+        do { values[account.id] = try preferences.read(for: account.id) } catch {
+          failure = "An account color could not be read. Open Account color to choose it again."
         }
       }
+    } catch let error as AppLockAccessError {
+      throw error
     } catch {
-      message = "Account colors could not be read. Unlock your device and try again."
+      failure = "Account colors could not be read. Unlock your device and try again."
     }
+    try appLock.requirePreparation(preparation)
+    return (values, failure)
   }
 
   func retryRecovery() async {
     guard !recoveryInProgress else { return }
     recoveryInProgress = true
     defer { recoveryInProgress = false }
-    didRestore = false
+    await appLock.retryPreparation()
+  }
+
+  /// Close every ordinary admission before joining any asynchronous work.
+  func sealForAppLock() -> Task<Void, Never> {
+    projectionAdmission = nil
+    generation = UUID()
+    preparedAccounts = nil
+    preparedAccents = nil
+    invalidateRecentsAdmission()
+    favorites.cancel(clear: true)
+    cancelRequests()
+    let requests = Array(requestCancellations.values)
+    cancelScopedFeatureWork()
+    oauthCoordinator.cancel()
+    for session in oauthSessions.values { session.invalidate() }
+    oauthSessions.removeAll()
+    let files = library.sealForAppLock()
+    accounts = []
+    accountAccents = [:]
+    selectedAccount = nil
+    spaces = []
+    selectedSpace = nil
+    items = []
+    folder = nil
+    breadcrumbs = []
+    loading = false
+    message = nil
+    return Task { @MainActor [self] in
+      for request in requests { await request.wait() }
+      await files.wait()
+      await drainFavorites()
+      await drainRecents()
+      await drainScopedFeatureWork()
+    }
+  }
+
+  func prepareForAppLock(preparation: AppLockController.Preparation) throws {
+    try appLock.requirePreparation(preparation)
+    let restored: [SavedAccount]
+    #if DEBUG
+      if let testAccounts {
+        restored = try testAccounts()
+      } else {
+        restored = try prepareSavedAccounts()
+      }
+    #else
+      restored = try prepareSavedAccounts()
+    #endif
+    try appLock.requirePreparation(preparation)
+    guard !onlinePreview.cleanupRequired else { throw AppLockAccessError.recoveryRequired }
+    for account in restored {
+      try library.retryLocalCleanupForAppLock(
+        accountID: account.id, preparation: preparation,
+        sourceCleanup: { try UploadPickerCopies.shared.retryFailed(accountID: account.id) })
+    }
+    try library.prepareForAppLock(accounts: restored, preparation: preparation)
+    preparedAccents = try prepareAccountAccents(restored, preparation: preparation)
+    try appLock.requirePreparation(preparation)
+    preparedAccounts = restored
+  }
+
+  private func prepareSavedAccounts() throws -> [SavedAccount] {
+    if !pickerStartupCleanupCompleted {
+      try UploadPickerCopies.shared.cleanupAll()
+      pickerStartupCleanupCompleted = true
+    }
+    let receipt = try storage.readWithRemovalReceipt()
+    for accountID in receipt.completedRemovalIDs {
+      library.forgetRemovedAccount(accountID)
+      onlinePreview.forgetRemovedAccount(accountID)
+    }
+    return receipt.accounts
+  }
+
+  func publishForAppLock(admission: AppLockController.Admission) throws {
+    try appLock.require(admission)
+    guard let preparedAccounts else { throw AppLockAccessError.unavailable }
+    try library.publishForAppLock(admission: admission)
+    try appLock.require(admission)
+    projectionAdmission = nil
+    generation = UUID()
+    accounts = preparedAccounts
+    accountAccents = preparedAccents?.values ?? [:]
+    selectedAccount = nil
+    spaces = []
+    selectedSpace = nil
+    items = []
+    folder = nil
+    breadcrumbs = []
+    loading = false
+    messageValue = preparedAccents?.failure
     recoveryRequired = false
-    await restore()
+    try appLock.require(admission)
+    #if DEBUG
+      if appLockUITestFixture != nil {
+        try installAppLockUITestScope(preparedAccounts, admission: admission)
+      }
+    #endif
+    self.preparedAccounts = nil
+    preparedAccents = nil
+    projectionAdmission = admission
+    objectWillChange.send()
+  }
+
+  #if DEBUG
+    private func installAppLockUITestScope(
+      _ prepared: [SavedAccount], admission: AppLockController.Admission
+    ) throws {
+      try appLock.require(admission)
+      guard !refusesAppLockUITestBootstrap, appLockUITestFixture != nil, isUITest,
+        prepared == [UITestFiles.account],
+        prepared[0].server.absoluteString.utf8.elementsEqual(UITestFiles.server.absoluteString.utf8)
+      else { throw AppLockAccessError.unavailable }
+      let target = generation
+      library.selectAccount(UITestFiles.account.id)
+      selectedAccount = UITestFiles.account
+      spaces = [UITestFiles.space]
+      selectedSpace = UITestFiles.space
+      folder = UITestFiles.root
+      breadcrumbs = [(UITestFiles.space.name, UITestFiles.root)]
+      items = UITestFiles.items
+      try appLock.require(admission)
+      guard generation == target else { throw AppLockAccessError.unavailable }
+    }
+  #endif
+
+  func browseAfterAppLock(admission: AppLockController.Admission) async {
+    guard appLock.accepts(admission), let first = accounts.first else { return }
+    #if DEBUG
+      if testAccounts != nil { return }
+    #endif
+    await selectAccount(first)
+  }
+
+  var contentIsReady: Bool { projectionIsCurrent }
+
+  func reportAppLockPreparationFailure() {
+    recoveryRequired = true
+    message = "Protected app data could not be opened. Unlock your device and retry recovery."
+  }
+
+  @discardableResult
+  func resumeOAuth(url: URL) -> Bool {
+    guard contentIsReady else { return false }
+    return oauthCoordinator.resume(url: url)
   }
 
   func connect(server: String, username: String, password: String) async -> Bool {
-    guard !loading, !recoveryRequired, !isUITest else { return false }
+    guard contentIsReady, !loading, !recoveryRequired, !isUITest else { return false }
     guard let url = URL(string: server.trimmingCharacters(in: .whitespacesAndNewlines)),
       url.scheme?.lowercased() == "https", url.host != nil, url.user == nil,
       url.password == nil, url.query == nil, url.fragment == nil,
@@ -133,7 +391,7 @@ final class AppStore: ObservableObject {
     favorites.cancel()
     let epoch = UUID()
     generation = epoch
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     let account = SavedAccount(
       id: UUID().uuidString, server: url,
       username: username, displayName: username)
@@ -143,7 +401,7 @@ final class AppStore: ObservableObject {
         try await client.listSpaces(credential: .basic(username: username, password: password))
       }
       try Task.checkCancellation()
-      guard generation == epoch else { return false }
+      guard contentIsReady, generation == epoch else { return false }
       try storage.savePassword(password, accountID: account.id)
       do { try storage.write(accounts + [account]) } catch {
         try storage.removePassword(accountID: account.id)
@@ -161,13 +419,13 @@ final class AppStore: ObservableObject {
       folder = nil
       return true
     } catch {
-      if generation == epoch { message = userMessage(error) }
+      if contentIsReady, generation == epoch { message = userMessage(error) }
       return false
     }
   }
 
   func selectAccount(_ account: SavedAccount) async {
-    guard !recoveryRequired, accounts.contains(account) else { return }
+    guard contentIsReady, !recoveryRequired, accounts.contains(account) else { return }
     if !recentsAccountMatchesSelected(account) { invalidateRecentsAdmission() }
     favorites.cancel(clear: true)
     cancelRequests()
@@ -184,23 +442,26 @@ final class AppStore: ObservableObject {
   }
 
   func refreshSpaces() async {
-    guard !isUITest, let account = selectedAccount else { return }
+    guard contentIsReady, !isUITest, let account = selectedAccount else { return }
+    guard let admission = try? appLock.captureAdmission() else { return }
     favorites.cancel()
     let epoch = UUID()
     generation = epoch
     loading = true
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
       let credential = try await credential(account)
+      try appLock.require(admission)
+      guard generation == epoch, selectedAccount == account else { return }
       let result = try await network { try await client.listSpaces(credential: credential) }
-      guard generation == epoch else { return }
+      guard contentIsReady, generation == epoch else { return }
       spaces = result
-    } catch { if generation == epoch { message = userMessage(error) } }
+    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
   }
 
   func selectSpace(_ space: CloudSpace) async {
-    guard !recoveryRequired, spaces.contains(space) else { return }
+    guard contentIsReady, !recoveryRequired, spaces.contains(space) else { return }
     selectedSpace = space
     folder = space.davRoot
     breadcrumbs = [(space.name, space.davRoot)]
@@ -209,13 +470,14 @@ final class AppStore: ObservableObject {
   }
 
   func openFolder(_ item: CloudItem) async {
-    guard !recoveryRequired, item.isFolder, items.contains(item) else { return }
+    guard contentIsReady, !recoveryRequired, item.isFolder, items.contains(item) else { return }
     folder = item.url
     breadcrumbs.append((item.name, item.url))
     await refreshFolder()
   }
 
   func goBack() async {
+    guard contentIsReady else { return }
     favorites.cancel()
     guard breadcrumbs.count > 1 else {
       generation = UUID()
@@ -232,62 +494,79 @@ final class AppStore: ObservableObject {
   }
 
   func refreshFolder() async {
-    guard !isUITest, let account = selectedAccount, let space = selectedSpace else { return }
+    guard contentIsReady, !isUITest, let account = selectedAccount, let space = selectedSpace else {
+      return
+    }
+    guard let admission = try? appLock.captureAdmission() else { return }
     favorites.cancel()
     let epoch = UUID()
     generation = epoch
     let requestedFolder = folder
     loading = true
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
       let credential = try await credential(account)
+      try appLock.require(admission)
+      guard generation == epoch, selectedAccount == account else { return }
       let result = try await network {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
-      guard generation == epoch, selectedSpace?.id == space.id, folder == requestedFolder else {
+      guard contentIsReady, generation == epoch, selectedSpace?.id == space.id,
+        folder == requestedFolder
+      else {
         return
       }
       items = result
-    } catch { if generation == epoch { message = userMessage(error) } }
+    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
   }
 
   func createFolder(name: String) async {
-    guard !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else {
+    guard contentIsReady, !isUITest, !loading, let account = selectedAccount,
+      let space = selectedSpace
+    else {
       return
     }
+    guard let admission = try? appLock.captureAdmission() else { return }
     let epoch = generation
     let requestedFolder = folder
     loading = true
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
       let credential = try await credential(account)
+      try appLock.require(admission)
+      guard generation == epoch, selectedAccount == account else { return }
       try await network {
         try await client.createFolder(
           name: name, in: space, parent: requestedFolder, credential: credential)
       }
-      guard generation == epoch, folder == requestedFolder else { return }
+      guard contentIsReady, generation == epoch, folder == requestedFolder else { return }
       await refreshFolder()
-    } catch { if generation == epoch { message = userMessage(error) } }
+    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
   }
 
   func remove(_ item: CloudItem) async {
-    guard items.contains(item), !recoveryRequired else { return }
-    guard !isUITest, !loading, let account = selectedAccount, let space = selectedSpace else {
+    guard contentIsReady, items.contains(item), !recoveryRequired else { return }
+    guard contentIsReady, !isUITest, !loading, let account = selectedAccount,
+      let space = selectedSpace
+    else {
       return
     }
+    guard let admission = try? appLock.captureAdmission() else { return }
     let epoch = generation
     let requestedFolder = folder
     loading = true
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     do {
       let client = makeClient(account)
       let credential = try await credential(account)
+      try appLock.require(admission)
+      guard generation == epoch, selectedAccount == account else { return }
       try await network { try await client.delete(item: item, in: space, credential: credential) }
-      guard generation == epoch, folder == requestedFolder else { return }
+      guard contentIsReady, generation == epoch, folder == requestedFolder else { return }
       await refreshFolder()
-    } catch { if generation == epoch { message = userMessage(error) } }
+    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
   }
 
   func rename(_ item: CloudItem, name: String) async throws {
@@ -296,7 +575,7 @@ final class AppStore: ObservableObject {
       var errorDescription: String? { message }
     }
     try Task.checkCancellation()
-    guard !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
+    guard contentIsReady, !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
       let account = selectedAccount, accounts.contains(account),
       let space = selectedSpace, spaces.contains(space), items.contains(item)
     else {
@@ -306,14 +585,14 @@ final class AppStore: ObservableObject {
     let epoch = generation
     let requestedFolder = folder
     loading = true
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     let client = makeClient(account)
     let credential: AccessCredential
     do {
       _ = try client.childURL(name: name, parent: item.url.deletingLastPathComponent(), in: space)
       credential = try await self.credential(account)
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+      guard contentIsReady, generation == epoch, !recoveryRequired, !recoveryInProgress,
         selectedAccount == account, accounts.contains(account), selectedSpace == space,
         folder == requestedFolder, items.contains(item)
       else { throw CancellationError() }
@@ -321,7 +600,7 @@ final class AppStore: ObservableObject {
         try await client.rename(item: item, name: name, in: space, credential: credential)
       }
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+      guard contentIsReady, generation == epoch, !recoveryRequired, !recoveryInProgress,
         selectedAccount == account, accounts.contains(account), selectedSpace == space,
         folder == requestedFolder
       else { throw CancellationError() }
@@ -334,13 +613,13 @@ final class AppStore: ObservableObject {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired, !recoveryInProgress,
+      guard contentIsReady, generation == epoch, !recoveryRequired, !recoveryInProgress,
         selectedAccount == account, accounts.contains(account), selectedSpace == space,
         folder == requestedFolder
       else { throw CancellationError() }
       items = refreshed
     } catch is CancellationError { throw CancellationError() } catch {
-      if generation == epoch, selectedAccount == account, selectedSpace == space,
+      if contentIsReady, generation == epoch, selectedAccount == account, selectedSpace == space,
         folder == requestedFolder, !recoveryRequired
       {
         message =
@@ -350,11 +629,33 @@ final class AppStore: ObservableObject {
   }
 
   func removeAccount(_ account: SavedAccount) async {
-    guard !isUITest, !recoveryInProgress, accounts.contains(account) else { return }
+    guard contentIsReady, !isUITest, !recoveryInProgress, accounts.contains(account),
+      let admission = try? appLock.captureAdmission()
+    else { return }
+    let id = UUID()
+    let task = Task { @MainActor [self] in
+      await removeAccountTransaction(account, admission: admission, requestID: id)
+    }
+    requestCancellations[id] = RequestLifetime(
+      cancel: { task.cancel() }, wait: { await task.value })
+    defer { requestCancellations[id] = nil }
+    await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  private func removeAccountTransaction(
+    _ account: SavedAccount, admission: AppLockController.Admission, requestID: UUID
+  ) async {
+    guard appLock.accepts(admission), !Task.isCancelled,
+      !recoveryInProgress, accounts.contains(account)
+    else { return }
     invalidateRecentsAdmission()
     recoveryInProgress = true
     defer { recoveryInProgress = false }
-    cancelRequests()
+    cancelRequests(except: requestID)
     oauthCoordinator.cancel()
     oauthSessions.removeValue(forKey: account.id)?.invalidate()
     generation = UUID()
@@ -368,34 +669,50 @@ final class AppStore: ObservableObject {
     accounts = []
     recoveryRequired = true
     favorites.cancel(clear: true)
-    await library.cancelAll(accountID: account.id)
+    cancelScopedFeatureWork()
     do {
+      await library.cancelAll(accountID: account.id)
       await drainFavorites()
       await drainRecents()
-      accounts = try storage.remove(accountID: account.id)
+      await drainScopedFeatureWork()
+      try appLock.require(admission)
+      let remaining = try storage.remove(accountID: account.id)
       accountAccents.removeValue(forKey: account.id)
       library.forgetRemovedAccount(account.id)
       onlinePreview.forgetRemovedAccount(account.id)
+      try appLock.require(admission)
+      accounts = remaining
+      try appLock.require(admission)
       recoveryRequired = false
       if let first = accounts.first { await selectAccount(first) }
     } catch {
-      recoveryRequired = true
-      message = "Account removal could not finish. Unlock your device, then retry account recovery."
+      if appLock.accepts(admission) {
+        recoveryRequired = true
+        message =
+          "Account removal could not finish. Unlock your device, then retry account recovery."
+      }
     }
   }
 
   func download(_ item: CloudItem) async {
-    guard !isUITest, !recoveryRequired, items.contains(item),
+    guard contentIsReady, !isUITest, !recoveryRequired, items.contains(item),
       let account = selectedAccount, let space = selectedSpace
     else { return }
+    guard let admission = try? appLock.captureAdmission() else { return }
+    let epoch = generation
     do {
+      let authorization = try await credential(account)
+      try appLock.require(admission)
+      guard generation == epoch, selectedAccount == account, selectedSpace == space else { return }
       let request = try makeClient(account).downloadRequest(
-        for: item, in: space, credential: try await credential(account))
+        for: item, in: space, credential: authorization)
       guard !recoveryRequired, selectedAccount == account, selectedSpace == space,
         items.contains(item)
       else { return }
       library.download(item: item, space: space, account: account, request: request)
-    } catch { message = userMessage(error) }
+    } catch {
+      if appLock.accepts(admission), generation == epoch { message = userMessage(error) }
+    }
   }
 
   func makeClient(_ account: SavedAccount) -> OpenCloudClient {
@@ -405,7 +722,22 @@ final class AppStore: ObservableObject {
   }
 
   func credential(_ account: SavedAccount) async throws -> AccessCredential {
-    guard !recoveryRequired, accounts.contains(account), selectedAccount == account else {
+    let expected = generation
+    let credential = try await registeredOperation { admission in
+      try await self.credentialTransaction(account, admission: admission)
+    }
+    guard contentIsReady, generation == expected, !recoveryRequired, !recoveryInProgress,
+      selectedAccount == account, accounts.contains(account)
+    else { throw CancellationError() }
+    return credential
+  }
+
+  private func credentialTransaction(
+    _ account: SavedAccount, admission: AppLockController.Admission
+  ) async throws -> AccessCredential {
+    try appLock.require(admission)
+    guard !isUITest, !recoveryRequired, accounts.contains(account), selectedAccount == account
+    else {
       throw LocalStorageError.credentialUnavailable
     }
     guard account.oauth != nil else {
@@ -419,10 +751,17 @@ final class AppStore: ObservableObject {
       session = existing
     } else {
       let storage = storage
+      let access = appLock
       session = try OAuthSession(
         archive: storage.oauthArchive(account: account), binding: binding,
-        prepareForUse: { try storage.beginOAuthUse(account: account) },
-        persist: { try storage.updateOAuthArchive($0, account: account) })
+        prepareForUse: {
+          try access.require(admission)
+          try storage.beginOAuthUse(account: account)
+        },
+        persist: {
+          try access.require(admission)
+          try storage.updateOAuthArchive($0, account: account)
+        })
       oauthSessions[account.id] = session
     }
     let token: String
@@ -432,9 +771,10 @@ final class AppStore: ObservableObject {
       throw OAuthSessionError.busy
     } catch {
       session.invalidate()
-      oauthSessions[account.id] = nil
+      if oauthSessions[account.id] === session { oauthSessions[account.id] = nil }
       throw error
     }
+    try appLock.require(admission)
     guard !recoveryRequired, generation == epoch, selectedAccount == account,
       accounts.contains(account)
     else { throw CancellationError() }
@@ -445,7 +785,21 @@ final class AppStore: ObservableObject {
     server: String, administratorClientID: String?,
     presenting: UIViewController
   ) async -> Bool {
-    guard !loading, !recoveryRequired, !isUITest else { return false }
+    do {
+      return try await registeredOperation { admission in
+        await self.connectWithBrowserTransaction(
+          server: server, administratorClientID: administratorClientID,
+          presenting: presenting, admission: admission)
+      }
+    } catch { return false }
+  }
+
+  private func connectWithBrowserTransaction(
+    server: String, administratorClientID: String?, presenting: UIViewController,
+    admission: AppLockController.Admission
+  ) async -> Bool {
+    guard appLock.accepts(admission) else { return false }
+    guard contentIsReady, !loading, !recoveryRequired, !isUITest else { return false }
     guard let url = URL(string: server.trimmingCharacters(in: .whitespacesAndNewlines)) else {
       message = "Enter your HTTPS server address."
       return false
@@ -454,18 +808,22 @@ final class AppStore: ObservableObject {
     favorites.cancel()
     let epoch = UUID()
     generation = epoch
-    defer { if generation == epoch { loading = false } }
+    defer { if contentIsReady, generation == epoch { loading = false } }
     do {
       let configuration = try await network {
         try await OIDCDiscovery().discover(
           server: url, administratorClientID: administratorClientID)
       }
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       let result = try await oauthCoordinator.signIn(
         configuration: configuration, presenting: presenting)
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       let binding = OAuthSessionBinding(
         accountID: result.accountID, server: result.server,
         issuer: result.issuer, clientID: result.clientID,
@@ -480,7 +838,9 @@ final class AppStore: ObservableObject {
         try await client.listSpaces(credential: .bearer(result.accessToken))
       }
       try Task.checkCancellation()
-      guard generation == epoch, !recoveryRequired else { throw CancellationError() }
+      guard contentIsReady, generation == epoch, !recoveryRequired else {
+        throw CancellationError()
+      }
       try storage.insertOAuthArchive(archive, account: account)
       do { try storage.write(accounts + [account]) } catch {
         try storage.removeOAuthArchive(accountID: account.id)
@@ -498,7 +858,9 @@ final class AppStore: ObservableObject {
       folder = nil
       return true
     } catch {
-      if generation == epoch, !(error is CancellationError) { message = userMessage(error) }
+      if contentIsReady, generation == epoch, !(error is CancellationError) {
+        message = userMessage(error)
+      }
       return false
     }
   }
@@ -526,7 +888,7 @@ final class AppStore: ObservableObject {
 
   func beginRelocation(generation expected: UUID) throws {
     try Task.checkCancellation()
-    guard generation == expected, !loading else { throw CancellationError() }
+    guard contentIsReady, generation == expected, !loading else { throw CancellationError() }
     loading = true
   }
 
@@ -535,26 +897,56 @@ final class AppStore: ObservableObject {
   }
 
   func publishRelocationItems(_ result: [CloudItem], generation expected: UUID) {
-    if generation == expected { items = result }
+    if contentIsReady, generation == expected { items = result }
   }
 
   func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value)
     async throws -> Value
   {
+    try await registeredOperation { _ in try await operation() }
+  }
+
+  /// The outer native-auth continuation and inner request stay owned until actual return.
+  private func registeredOperation<Value: Sendable>(
+    _ operation: @escaping @MainActor @Sendable (AppLockController.Admission) async throws -> Value
+  ) async throws -> Value {
+    let admission = try appLock.captureAdmission()
+    let access = appLock
     let id = UUID()
-    let task = Task { try await operation() }
-    requestCancellations[id] = { task.cancel() }
+    let task = Task {
+      try access.require(admission)
+      return try await operation(admission)
+    }
+    requestCancellations[id] = RequestLifetime(
+      cancel: { task.cancel() }, wait: { _ = try? await task.value })
     defer { requestCancellations[id] = nil }
-    return try await withTaskCancellationHandler {
+    let value = try await withTaskCancellationHandler {
       try await task.value
     } onCancel: {
       task.cancel()
     }
+    try appLock.require(admission)
+    return value
   }
 
-  private func cancelRequests() {
-    for cancel in requestCancellations.values { cancel() }
-    requestCancellations.removeAll()
+  private func cancelRequests(except excluded: UUID? = nil) {
+    for (id, lifetime) in requestCancellations where id != excluded { lifetime.cancel() }
+    // Cancelled cooperative or noncooperative work stays joinable until its real terminal return.
+  }
+
+  private func cancelScopedFeatureWork() {
+    guestInvitations.cancel()
+    guestInvitations.management.cancel()
+    notificationDismissals.sealPresentation()
+    trashPurges.cancelActive()
+    folderBackupRuns.cancel()
+  }
+
+  private func drainScopedFeatureWork() async {
+    await guestInvitations.drain()
+    await notificationDismissals.drain()
+    await trashPurges.drain()
+    await folderBackupRuns.drain()
   }
 
   private func userMessage(_ error: Error) -> String {

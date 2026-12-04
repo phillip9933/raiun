@@ -20,6 +20,7 @@ struct FileActionButton: View {
   let systemImage: String
   var role: ButtonRole? = nil
   var textOnly = false
+  var inline = false
   var identifier: String? = nil
   var beforeAction: @MainActor () -> Bool = { true }
   let action: @MainActor () -> Void
@@ -36,7 +37,13 @@ struct FileActionButton: View {
       let button = Button(role: role) {
         select()
       } label: {
-        Label(title, systemImage: systemImage)
+        if inline {
+          Label(title, systemImage: systemImage)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        } else {
+          Label(title, systemImage: systemImage)
+        }
       }
       if let identifier {
         button.accessibilityIdentifier(identifier)
@@ -52,11 +59,14 @@ struct FileActionButton: View {
   }
 }
 
+@MainActor
 struct FavoritesFileActions: View {
   let item: CloudItem
   @ObservedObject var model: FavoritesModel
   var textOnly = false
+  var inline = false
   var beforeAction: @MainActor () -> Bool = { true }
+  var isCurrent: @MainActor () -> Bool = { true }
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
@@ -72,11 +82,14 @@ struct FavoritesFileActions: View {
   private func action(_ desired: Bool) -> some View {
     FileActionButton(
       title: desired ? "Add to Favorites" : "Remove from Favorites",
-      systemImage: desired ? "star" : "star.slash", textOnly: textOnly,
+      systemImage: desired ? "star" : "star.slash", textOnly: textOnly, inline: inline,
       beforeAction: beforeAction
     ) {
       guard let context = store.searchContext() else { return }
-      Task { await store.setFavorite(desired, item: item, context: context) }
+      Task {
+        guard isCurrent() else { return }
+        await store.setFavorite(desired, item: item, context: context)
+      }
     }
     .disabled(
       model.busy || store.isUITest || store.loading || store.recoveryRequired

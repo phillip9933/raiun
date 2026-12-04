@@ -22,17 +22,26 @@ enum FolderBackupRunError: LocalizedError {
 @MainActor
 final class FolderBackupRunCoordinator: ObservableObject {
   @Published private(set) var running = false
+  private var task: Task<FolderBackupSummary, Error>?
 
   func start(
     _ operation: @escaping @MainActor () async throws -> FolderBackupSummary
   ) throws -> Task<FolderBackupSummary, Error> {
     try Task.checkCancellation()
-    guard !running else { throw FolderBackupRunError.busy }
-    running = true
-    return Task {
-      defer { running = false }
+    guard task == nil, !running else { throw FolderBackupRunError.busy }
+    let work = Task {
+      defer {
+        task = nil
+        running = false
+      }
       try Task.checkCancellation()
       return try await operation()
     }
+    task = work
+    running = true
+    return work
   }
+
+  func cancel() { task?.cancel() }
+  func drain() async { _ = try? await task?.value }
 }

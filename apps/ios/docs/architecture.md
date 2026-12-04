@@ -36,6 +36,46 @@ UI matrix and four incomplete SE journeys.
 - Actions recheck account, item and navigation context around asynchronous work. Destructive and sharing actions use fresh resource identity and strong ETags where supported. After-send cancellation may leave server state changed; uncertain mutations are not automatically retried.
 - Current ordinary-file transfer, preview and mutation paths refuse vault boundaries. Vault unlock and encrypted offline access remain pending.
 
+## App Lock integration candidate
+
+The tested focused App Lock source at `34765d9` is being integrated into PR99
+`719b9e2`. Its policy, protected settings, native device authentication,
+origin-bound settings transactions and native scene privacy/lifetime owner are
+retained. A valid disabled policy preserves ordinary lifecycle/OAuth behavior;
+unreadable settings remain sealed. Settings now submits an explicit change
+through the current UIKit scene host and native device authentication. The
+controller remains the only owner of admission and persistence. Focused SE,
+hosted and unsigned results cover the earlier focused source. The combined
+screens and physical authentication still require acceptance.
+
+A single controller revokes admission before Store/Library publication, drains
+registered requests and account tasks, then validates protected preparation
+before exposing a fresh epoch. This includes foreground folder backup and
+the in-flight guest, notification and permanent-delete actions. Native
+per-scene cover and exact owned-modal
+retirement remain required; no overlay-only access claim is made. Account colors
+now use the same masked projection and protected preparation as account metadata.
+Color removal precedes the account-removal receipt. Private cosmetic read errors
+retain the existing readable warning rather than substituting policy defaults.
+
+PR99 Scan/text generated uploads retain their existing media/type/conditional
+write behavior. Their file/data enqueue paths share the same captured lock
+admission, cancellation, progress and terminal history; an old epoch cannot invoke
+an acknowledgement that clears a text draft. Text/Activity, notifications,
+version history and Trash targets inherit current account/Space/root/generation
+checks through Search context and centralized credential/request admission.
+Their existing scene-loss clearing remains; native retirement disposes their
+old presentation graph before replacement. New integration cases cover these
+captured scopes and generated upload refusal/drain; they have not run.
+
+When enabled, file actions use the focused in-root compact list/grid panel and
+its exact permit-bound target. The complete PR99 action list remains available,
+including text editing, Activity and version history. Disabled-mode visible
+Actions dialogs and context menus retain their prior routes. Main binary
+inspection unions the lock fixture/observer Debug-positive and Release-negative
+markers; isolated workflows/runners are not imported. Combined compiler,
+hosted/native, strict audits, unsigned Release and physical checks remain pending.
+
 ## Files, transfers and previews
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.

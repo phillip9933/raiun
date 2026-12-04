@@ -3,6 +3,7 @@ import UIKit
 
 struct SettingsView: View {
   @EnvironmentObject private var store: AppStore
+  @Environment(\.appLockSettingsActions) private var appLockSettingsActions
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
@@ -16,6 +17,9 @@ struct SettingsView: View {
         onEditAccent: { editingAccent = $0 },
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       SettingsAppearanceSection(appearance: $appearance)
+      if let appLockSettingsActions, !store.isUITest {
+        AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
+      }
       SettingsAboutSection()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Section {

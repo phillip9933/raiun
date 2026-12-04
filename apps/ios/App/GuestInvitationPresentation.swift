@@ -17,7 +17,7 @@ struct GuestInvitationFormContext: Identifiable {
 }
 
 /// A memory-only target digest; no recipient, filename or URL is exposed by this key.
-struct GuestInvitationTarget: Equatable, Sendable {
+struct GuestInvitationTarget: Hashable, Sendable {
   private let digest: Data
   init(_ source: GuestPermissionsContext) {
     let item = source.sharing

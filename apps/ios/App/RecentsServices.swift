@@ -24,8 +24,31 @@ extension AppStore {
     }
     let cloud = CloudAccount(
       id: account.id, server: account.server, displayName: account.displayName)
+    let admission = try appLock.captureAdmission()
     return RecentsServices(
-      disk: disk, authorization: { try await self.credential(account) },
-      resolve: { try await SearchHydrator(account: cloud).resolve($0, credential: $1) })
+      disk: disk,
+      authorization: {
+        try self.appLock.require(admission)
+        try self.requireRecentsAccount(account)
+        return try await self.credential(account)
+      },
+      resolve: { locator, credential in
+        try await self.resolveRecent(
+          locator, credential: credential, cloud: cloud, account: account, admission: admission)
+      })
+  }
+
+  private func resolveRecent(
+    _ locator: RecentFileLocator, credential: AccessCredential, cloud: CloudAccount,
+    account: SavedAccount, admission: AppLockController.Admission
+  ) async throws -> SearchLocation {
+    try appLock.require(admission)
+    try requireRecentsAccount(account)
+    let result = try await network {
+      try await SearchHydrator(account: cloud).resolve(locator, credential: credential)
+    }
+    try appLock.require(admission)
+    try requireRecentsAccount(account)
+    return result
   }
 }

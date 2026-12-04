@@ -5,7 +5,7 @@ extension AppStore {
   func recentContext() -> AccountSearchContext? { searchContext() }
 
   func recentsAccountMatchesSelected(_ account: SavedAccount) -> Bool {
-    guard let selected = selectedAccount else { return false }
+    guard contentIsReady, let selected = selectedAccount else { return false }
     return selected == account && selected.id.utf8.elementsEqual(account.id.utf8)
       && selected.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
   }
@@ -13,7 +13,7 @@ extension AppStore {
   /// Preview admission is account-scoped, independent of Files navigation.
   func requireRecentsAccount(_ account: SavedAccount, ticket: UUID? = nil) throws {
     try Task.checkCancellation()
-    guard !recoveryRequired, !recoveryInProgress, accounts.contains(account),
+    guard contentIsReady, !recoveryRequired, !recoveryInProgress, accounts.contains(account),
       recentsAccountMatchesSelected(account),
       ticket.map({ recents.isCurrent($0, account: account) }) ?? true
     else { throw AccountRecentsError.unavailable }
