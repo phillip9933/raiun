@@ -38,17 +38,23 @@ public struct OpenCloudClient: Sendable {
       }
       if root.deleted?.state == "trashed" { return nil }
       try policy.davRoot(root.webDavUrl)
-      return CloudSpace(id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id)
+      return CloudSpace(
+        id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id)
     }
   }
 
-  public func listEncryptedSpaces(credential: AccessCredential) async throws -> [EncryptedSpaceLocator] {
-    try await listGraphSpaces(credential: credential, requireCompleteResponse: true) { drive, policy in
+  public func listEncryptedSpaces(credential: AccessCredential) async throws
+    -> [EncryptedSpaceLocator]
+  {
+    try await listGraphSpaces(credential: credential, requireCompleteResponse: true) {
+      drive, policy in
       guard drive.isVault else { return nil }
-      guard let root = drive.root, [account.id, drive.id, drive.name, root.id].allSatisfy({
-        !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 4_096
-          && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
-      }), root.webDavUrl.absoluteString.utf8.count <= 16_384 else { throw CloudError.invalidResponse }
+      guard let root = drive.root,
+        [account.id, drive.id, drive.name, root.id].allSatisfy({
+          !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 4_096
+            && !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        }), root.webDavUrl.absoluteString.utf8.count <= 16_384
+      else { throw CloudError.invalidResponse }
       if root.deleted?.state == "trashed" { return nil }
       try policy.davRoot(root.webDavUrl)
       return EncryptedSpaceLocator(

@@ -18,7 +18,8 @@ struct GuestInvitationCreateView: View {
   init(
     context: GuestInvitationFormContext, controller: GuestInvitationCreateController,
     model: GuestInvitationFormModel? = nil,
-    current: @escaping @MainActor () -> Bool, onSend: @escaping @MainActor (GuestInvitationCreateDraft) -> Void,
+    current: @escaping @MainActor () -> Bool,
+    onSend: @escaping @MainActor (GuestInvitationCreateDraft) -> Void,
     onCancel: @escaping @MainActor () -> Void
   ) {
     self.context = context
@@ -44,22 +45,30 @@ struct GuestInvitationCreateView: View {
               detail("Email", review.draft.email)
               detail("Role", "\(review.role.name) (\(review.role.id))")
               detail("Expiry", review.draft.expirationDateTime ?? "No expiry requested")
-              Text("Send an invitation email for this item. The recipient uses the server’s web client.")
-                .font(.body).fixedSize(horizontal: false, vertical: true)
+              Text(
+                "Send an invitation email for this item. The recipient uses the server’s web client."
+              )
+              .font(.body).fixedSize(horizontal: false, vertical: true)
               Button("Edit invitation") { model.edit() }
                 .font(.body).frame(minHeight: 44)
-            } header: { caption("Review invitation") }
+            } header: {
+              caption("Review invitation")
+            }
           } else {
             editor
           }
           Section {
-            Text("Server rules can apply an expiry when none is requested. Email delivery is not confirmed in this app.")
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            Text(
+              "Server rules can apply an expiry when none is requested. Email delivery is not confirmed in this app."
+            )
+            .font(.body).fixedSize(horizontal: false, vertical: true)
           }
         } else {
-          Text("This invitation form is no longer current. Cancel and open it again from a fresh guest inventory.")
-            .font(.body).fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("guest-invitation.unavailable")
+          Text(
+            "This invitation form is no longer current. Cancel and open it again from a fresh guest inventory."
+          )
+          .font(.body).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("guest-invitation.unavailable")
         }
       }
       .font(.body)
@@ -86,8 +95,14 @@ struct GuestInvitationCreateView: View {
       detail("Space", context.source.sharing.space.name)
       detail("Item", context.source.sharing.item.name)
       let rootCount = context.source.sharing.space.davRoot.pathComponents.count
-      detail("Location", "/" + context.source.sharing.item.url.pathComponents.dropFirst(rootCount).joined(separator: "/"))
-    } header: { caption("Invitation target") }
+      detail(
+        "Location",
+        "/"
+          + context.source.sharing.item.url.pathComponents.dropFirst(rootCount).joined(
+            separator: "/"))
+    } header: {
+      caption("Invitation target")
+    }
   }
 
   private var editor: some View {
@@ -111,24 +126,32 @@ struct GuestInvitationCreateView: View {
       Toggle("Set an expiry", isOn: Binding(get: { model.usesExpiry }, set: model.setUsesExpiry))
         .accessibilityIdentifier("guest-invitation.set-expiry")
       if model.usesExpiry {
-        DatePicker("Expires (UTC)", selection: Binding(get: { model.expiry }, set: model.setExpiry), displayedComponents: [.date, .hourAndMinute])
-          .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
-          .accessibilityIdentifier("guest-invitation.expiry")
+        DatePicker(
+          "Expires (UTC)", selection: Binding(get: { model.expiry }, set: model.setExpiry),
+          displayedComponents: [.date, .hourAndMinute]
+        )
+        .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
+        .accessibilityIdentifier("guest-invitation.expiry")
         detail("Exact expiry", model.expiryString ?? "")
       }
-      if (!model.email.isEmpty || !model.roleID.isEmpty) && model.draft(roles: context.roles) == nil {
+      if (!model.email.isEmpty || !model.roleID.isEmpty) && model.draft(roles: context.roles) == nil
+      {
         Text(GuestInvitationCreateError.invalidDraft.localizedDescription)
           .font(.body).fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("guest-invitation.validation")
       }
-    } header: { caption("Recipient and access") }
+    } header: {
+      caption("Recipient and access")
+    }
   }
 
   private var actions: some View {
     VStack(spacing: 8) {
       if let review = model.review {
         Button {
-          guard available, let draft = model.consume(review.id, roles: context.roles) else { return }
+          guard available, let draft = model.consume(review.id, roles: context.roles) else {
+            return
+          }
           emailFocused = false
           onSend(draft)
         } label: {
@@ -155,18 +178,27 @@ struct GuestInvitationCreateView: View {
         .disabled(!available || model.draft(roles: context.roles) == nil)
         .accessibilityIdentifier("guest-invitation.review")
       }
-      Button("Cancel", role: .cancel) { clear(); onCancel() }
-        .font(.body).frame(maxWidth: .infinity, minHeight: 44)
-        .accessibilityIdentifier("guest-invitation.cancel")
+      Button("Cancel", role: .cancel) {
+        clear()
+        onCancel()
+      }
+      .font(.body).frame(maxWidth: .infinity, minHeight: 44)
+      .accessibilityIdentifier("guest-invitation.cancel")
     }.padding().background(.bar)
   }
   private func detail(_ label: String, _ value: String) -> some View {
-    LabeledContent { Text(verbatim: value).fixedSize(horizontal: false, vertical: true) }
-      label: { Text(verbatim: label).foregroundStyle(RaiunTheme.mutedText) }
+    LabeledContent {
+      Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
+    } label: {
+      Text(verbatim: label).foregroundStyle(RaiunTheme.mutedText)
+    }
   }
   private func caption(_ text: String) -> some View {
     Text(verbatim: text).font(.caption).foregroundStyle(RaiunTheme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
   }
-  private func clear() { emailFocused = false; model.clear() }
+  private func clear() {
+    emailFocused = false
+    model.clear()
+  }
 }

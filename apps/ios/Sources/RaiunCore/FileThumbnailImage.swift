@@ -13,8 +13,11 @@ public enum FileThumbnailImage {
       CGImageSourceGetStatus(context) == .statusComplete,
       CGImageSourceGetCount(context) == 1,
       let rawType = CGImageSourceGetType(context),
-      [UTType.jpeg.identifier, UTType.png.identifier, UTType.heic.identifier, UTType.webP.identifier]
-        .contains(rawType as String),
+      [
+        UTType.jpeg.identifier, UTType.png.identifier, UTType.heic.identifier,
+        UTType.webP.identifier,
+      ]
+      .contains(rawType as String),
       let metadata = CGImageSourceCopyPropertiesAtIndex(context, 0, nil) as? [CFString: Any],
       let width = metadata[kCGImagePropertyPixelWidth] as? Int,
       let height = metadata[kCGImagePropertyPixelHeight] as? Int,

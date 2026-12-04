@@ -53,9 +53,13 @@ enum SpaceMembersParser {
         throw CloudError.invalidResponse
       }
       roles = parsed
-    } else { roles = nil }
+    } else {
+      roles = nil
+    }
     let actions: [String]?
-    if let value = root[actionsKey] { actions = try strings(value, maximum: 256) } else {
+    if let value = root[actionsKey] {
+      actions = try strings(value, maximum: 256)
+    } else {
       actions = nil
     }
     let rows: [[String: Any]]
@@ -112,7 +116,9 @@ enum SpaceMembersParser {
         throw CloudError.invalidResponse
       }
       name = text
-    } else { name = identityID }
+    } else {
+      name = identityID
+    }
     return SpaceMember(id: id, identityID: identityID, name: name, kind: kind, roles: roles)
   }
 
@@ -140,10 +146,16 @@ enum SpaceMembersParser {
     var escaped = false
     for byte in response.body {
       if quoted {
-        if escaped { escaped = false } else if byte == 92 { escaped = true } else if byte == 34 {
+        if escaped {
+          escaped = false
+        } else if byte == 92 {
+          escaped = true
+        } else if byte == 34 {
           quoted = false
         }
-      } else if byte == 34 { quoted = true } else if byte == 123 || byte == 91 {
+      } else if byte == 34 {
+        quoted = true
+      } else if byte == 123 || byte == 91 {
         depth += 1
         containers += 1
         guard depth <= 32, containers <= 20_000 else { throw CloudError.invalidResponse }

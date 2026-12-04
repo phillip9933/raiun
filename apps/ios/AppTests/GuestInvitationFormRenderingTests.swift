@@ -18,11 +18,17 @@
     required init?(coder: NSCoder) { return nil }
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
-      if !announced { announced = true; appeared.fulfill() }
+      if !announced {
+        announced = true
+        appeared.fulfill()
+      }
     }
     override func viewDidLayoutSubviews() {
       super.viewDidLayoutSubviews()
-      if let layout, view.window != nil { self.layout = nil; layout.fulfill() }
+      if let layout, view.window != nil {
+        self.layout = nil
+        layout.fulfill()
+      }
     }
     func awaitLayout(_ expectation: XCTestExpectation) {
       layout = expectation
@@ -34,7 +40,9 @@
   /// Synthetic native form renders, not full Sharing/input/audit or background acceptance.
   @MainActor
   final class GuestInvitationFormRenderingTests: XCTestCase {
-    func testReviewAndAdmissionClosedNativeRendersClearRecipientWithoutSendingInLightAndDark() async throws {
+    func testReviewAndAdmissionClosedNativeRendersClearRecipientWithoutSendingInLightAndDark()
+      async throws
+    {
       for (theme, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
         let h = try GuestInvitationAppHarness()
         let form = try await h.form()
@@ -43,12 +51,19 @@
         model.setRole(h.draft.roleID)
         model.prepareReview(roles: form.roles)
         let effects = GuestInvitationAppEffects()
-        let view = GuestInvitationCreateView(context: form, controller: h.model, model: model,
-          current: { effects.currentChecks += 1; return true }, onSend: { _ in
+        let view = GuestInvitationCreateView(
+          context: form, controller: h.model, model: model,
+          current: {
+            effects.currentChecks += 1
+            return true
+          },
+          onSend: { _ in
             effects.creates += 1
             XCTFail("Mount/review/close must never send an invitation")
-          }, onCancel: {}).environmentObject(h.store).tint(RaiunTheme.accent)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+          }, onCancel: {}
+        ).environmentObject(h.store).tint(RaiunTheme.accent)
+        let scene = try XCTUnwrap(
+          UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         XCTAssertEqual(scene.activationState, .foregroundActive)
         let previousKey = scene.windows.first { $0.isKeyWindow }
         let appeared = expectation(description: "Form appeared")
@@ -60,7 +75,11 @@
         host.view.backgroundColor = .systemBackground
         window.rootViewController = host
         window.makeKeyAndVisible()
-        defer { window.isHidden = true; window.rootViewController = nil; previousKey?.makeKey() }
+        defer {
+          window.isHidden = true
+          window.rootViewController = nil
+          previousKey?.makeKey()
+        }
         let mounted = await XCTWaiter().fulfillment(of: [appeared], timeout: 5)
         XCTAssertEqual(mounted, .completed)
         try await layout(host, name: "review")
@@ -69,7 +88,8 @@
         capture(host, name: "guest-invitation-review-\(theme)", scene: scene)
         let cleared = expectation(description: "Closed admission clears private form fields")
         let observer = model.objectWillChange.sink {
-          if model.email.isEmpty && model.roleID.isEmpty && model.review == nil && !effects.cleared {
+          if model.email.isEmpty && model.roleID.isEmpty && model.review == nil && !effects.cleared
+          {
             effects.cleared = true
             cleared.fulfill()
           }
@@ -109,7 +129,10 @@
       capture.name = name
       capture.lifetime = .keepAlways
       add(capture)
-      let scope = XCTAttachment(string: "Synthetic native Guest invitation form; no send, sockets or credentials. OS \(UIDevice.current.systemVersion), style \(host.traitCollection.userInterfaceStyle.rawValue), native category \(host.traitCollection.preferredContentSizeCategory.rawValue), native scene activation \(scene.activationState.rawValue). No scene override. Admission-close render is not a real background journey or strict .all/VoiceOver acceptance.")
+      let scope = XCTAttachment(
+        string:
+          "Synthetic native Guest invitation form; no send, sockets or credentials. OS \(UIDevice.current.systemVersion), style \(host.traitCollection.userInterfaceStyle.rawValue), native category \(host.traitCollection.preferredContentSizeCategory.rawValue), native scene activation \(scene.activationState.rawValue). No scene override. Admission-close render is not a real background journey or strict .all/VoiceOver acceptance."
+      )
       scope.name = "\(name)-scope"
       scope.lifetime = .keepAlways
       add(scope)

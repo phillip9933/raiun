@@ -25,10 +25,12 @@ extension AppStore {
     try requireTextEditingTarget(target)
     let account = target.session.account
     let scope = try TextDraftScope(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName),
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName),
       space: target.space, item: target.item)
     let reader = TextEditorReader(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let credential = try await self.credential(account)
     try requireTextEditingTarget(target)
     let (item, space) = (target.item, target.space)
@@ -69,7 +71,8 @@ extension AppStore {
     let scope = session.scope
     let revision = draft.revision
     let client = makeClient(account)
-    let mimeType = UTType(filenameExtension: target.item.url.pathExtension)?.preferredMIMEType
+    let mimeType =
+      UTType(filenameExtension: target.item.url.pathExtension)?.preferredMIMEType
       ?? "text/plain"
     let identifier = library.upload(
       generated: document.encodedBytes, maximumBytes: Int64(TextEditorDocument.maximumBytes),

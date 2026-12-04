@@ -5,7 +5,8 @@ import XCTest
 
 private actor RevisionHeadTransport: FileDownloadTransport {
   enum Step: Sendable {
-    case metadata(FileDownloadMetadata), body, cancelTask, cancelledURL
+    case metadata(FileDownloadMetadata)
+    case body, cancelTask, cancelledURL
     case ignoredInvalidMetadata(FileDownloadMetadata)
   }
   private let steps: [Step]
@@ -28,7 +29,7 @@ private actor RevisionHeadTransport: FileDownloadTransport {
       case .ignoredInvalidMetadata(let response):
         do {
           try await validate(response)
-        } catch { /* Deliberately ignores a validation refusal. */ }
+        } catch { /* Deliberately ignores a validation refusal. */  }
       }
     }
   }
@@ -232,7 +233,8 @@ final class FileVersionContentTests: XCTestCase {
 
   func testCancelledFreshInventoryDoesNotReachHEAD() async throws {
     let inventory = SearchFixtureTransport(
-      FileVersionsFixtures.metadata() + [FileVersionsFixtures.response([row()])], cancelAtRequest: 3)
+      FileVersionsFixtures.metadata() + [FileVersionsFixtures.response([row()])], cancelAtRequest: 3
+    )
     let head = RevisionHeadTransport([])
     let operationClient = client(inventory, head)
     let selection = version()
@@ -251,7 +253,9 @@ final class FileVersionContentTests: XCTestCase {
 
   func testSelectionMustBelongToTheCapturedAccountAndInventoryBeforeAnyRequest() async throws {
     let selection = version()
-    for listing in [captured(selection, accountID: "another-account"), captured(version(id: "other"))] {
+    for listing in [
+      captured(selection, accountID: "another-account"), captured(version(id: "other")),
+    ] {
       let inventory = SearchFixtureTransport([])
       let head = RevisionHeadTransport([])
       do {

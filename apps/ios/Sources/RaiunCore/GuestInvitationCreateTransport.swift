@@ -49,7 +49,8 @@ public struct GuestInvitationCreateTransport: HTTPTransport {
       if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
     #endif
     let session = URLSession(
-      configuration: configuration, delegate: RefuseGuestInvitationCreateRedirects(), delegateQueue: nil)
+      configuration: configuration, delegate: RefuseGuestInvitationCreateRedirects(),
+      delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     do {
       let (bytes, response) = try await session.bytes(for: request)

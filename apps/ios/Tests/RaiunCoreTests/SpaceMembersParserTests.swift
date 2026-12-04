@@ -10,7 +10,8 @@ enum SpaceMembersFixtures {
   static let server = URL(string: "https://members.example.test/install")!
   static let account = CloudAccount(id: "account", server: server, displayName: "Synthetic")
   static let space = CloudSpace(
-    id: "space!root", name: "Captured", davRoot: server.appendingPathComponent("dav/spaces/project"),
+    id: "space!root", name: "Captured",
+    davRoot: server.appendingPathComponent("dav/spaces/project"),
     rootItemID: "root")
 
   static func response(_ object: [String: Any]) throws -> HTTPResponse {
@@ -44,7 +45,9 @@ final class SpaceMembersParserTests: XCTestCase {
     var user = SpaceMembersFixtures.member()
     user["roles"] = ["existing-manager-role"]
     let result = try SpaceMembersParser.permissions(
-      SpaceMembersFixtures.permissions([user, SpaceMembersFixtures.member(id: "group", group: true)]))
+      SpaceMembersFixtures.permissions([
+        user, SpaceMembersFixtures.member(id: "group", group: true),
+      ]))
     XCTAssertEqual(result.members.count, 2)
     XCTAssertEqual(result.members[0].kind, .user)
     XCTAssertEqual(result.members[1].kind, .group)
@@ -98,7 +101,8 @@ final class SpaceMembersParserTests: XCTestCase {
       [SpaceMembersFixtures.roleKey: [], "@odata.deltaLink": "opaque"],
     ]
     for object in objects {
-      XCTAssertThrowsError(try SpaceMembersParser.permissions(SpaceMembersFixtures.response(object)))
+      XCTAssertThrowsError(
+        try SpaceMembersParser.permissions(SpaceMembersFixtures.response(object)))
     }
   }
 
@@ -110,7 +114,10 @@ final class SpaceMembersParserTests: XCTestCase {
       ["id": "grant", "roles": [true], "grantedToV2": ["group": ["id": "group"]]],
       ["id": "grant", "roles": ["role", "role"], "grantedToV2": ["user": ["id": "user"]]],
       ["id": "grant", "roles": ["role"], "grantedToV2": ["user": ["id": "\n"]]],
-      ["id": "grant", "roles": ["role"], "grantedToV2": ["user": ["id": "u", "displayName": false]]],
+      [
+        "id": "grant", "roles": ["role"],
+        "grantedToV2": ["user": ["id": "u", "displayName": false]],
+      ],
     ]
     for row in rows {
       XCTAssertThrowsError(

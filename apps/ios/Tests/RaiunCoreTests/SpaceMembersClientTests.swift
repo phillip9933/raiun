@@ -72,7 +72,8 @@ final class SpaceMembersClientTests: XCTestCase {
     }
   }
 
-  func testChangedRootIdentityPathEncryptedDeletedAndMissingSelectionStopAtDiscovery() async throws {
+  func testChangedRootIdentityPathEncryptedDeletedAndMissingSelectionStopAtDiscovery() async throws
+  {
     let fixture = SpaceMembersFixtures.self
     var wrongID = fixture.drive()
     wrongID["root"] = ["id": "other", "webDavUrl": fixture.space.davRoot.absoluteString]
@@ -80,14 +81,16 @@ final class SpaceMembersClientTests: XCTestCase {
     wrongPath["root"] = ["id": "root", "webDavUrl": "https://foreign.invalid/dav/spaces/project"]
     var deleted = fixture.drive()
     deleted["root"] = [
-      "id": "root", "webDavUrl": fixture.space.davRoot.absoluteString, "deleted": ["state": "trashed"],
+      "id": "root", "webDavUrl": fixture.space.davRoot.absoluteString,
+      "deleted": ["state": "trashed"],
     ]
     var encrypted = fixture.drive()
     encrypted["@libre.graph.contentType"] = "application/vnd.opencloud.vault"
     var missingType = fixture.drive()
     missingType.removeValue(forKey: "driveType")
     let selections = [
-      [wrongID], [wrongPath], [deleted], [encrypted], [missingType], [], [fixture.drive(id: "other")],
+      [wrongID], [wrongPath], [deleted], [encrypted], [missingType], [],
+      [fixture.drive(id: "other")],
     ]
     for rows in selections {
       let transport = SpaceMembersRecordingTransport([try fixture.response(["value": rows])])
@@ -130,7 +133,8 @@ final class SpaceMembersClientTests: XCTestCase {
         davRoot: URL(string: "https://foreign.invalid/dav/spaces/p")!, rootItemID: "root"),
       CloudSpace(
         id: "drive", name: "Vault",
-        davRoot: fixture.server.appendingPathComponent("dav/spaces/secret.vault"), rootItemID: "root"),
+        davRoot: fixture.server.appendingPathComponent("dav/spaces/secret.vault"),
+        rootItemID: "root"),
     ]
     for space in spaces {
       let transport = SpaceMembersRecordingTransport([])
@@ -146,9 +150,10 @@ final class SpaceMembersClientTests: XCTestCase {
   func testCancellationBeforeAndAfterEachAwaitCannotReturnInventory() async throws {
     let fixture = SpaceMembersFixtures.self
     for cancelAt in 0...2 {
-      let transport = SpaceMembersRecordingTransport([
-        try fixture.response(["value": [fixture.drive()]]), try fixture.permissions(),
-      ], cancelAt: cancelAt)
+      let transport = SpaceMembersRecordingTransport(
+        [
+          try fixture.response(["value": [fixture.drive()]]), try fixture.permissions(),
+        ], cancelAt: cancelAt)
       let task = Task {
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
         return try await Self.client(transport).list(
@@ -191,7 +196,8 @@ final class SpaceMembersClientTests: XCTestCase {
     request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
     XCTAssertEqual(
       request.url?.absoluteString,
-      "https://members.example.test/install/graph/v1beta1/drives/drive%2Fa%3Fb%23c%25%C3%BC/root/permissions")
+      "https://members.example.test/install/graph/v1beta1/drives/drive%2Fa%3Fb%23c%25%C3%BC/root/permissions"
+    )
     XCTAssertNoThrow(try SpaceMembersEndpoint.admit(request, server: fixture.server))
     XCTAssertThrowsError(try EndpointPolicy.validate(try XCTUnwrap(request.url)))
     var variants: [URLRequest] = []
@@ -227,7 +233,8 @@ final class SpaceMembersClientTests: XCTestCase {
     let fixture = SpaceMembersFixtures.self
     for response in [
       HTTPResponse(status: 302, body: Data()), HTTPResponse(status: 403, body: Data()),
-      HTTPResponse(status: 200, body: Data(repeating: 32, count: SpaceMembersParser.maximumBytes + 1)),
+      HTTPResponse(
+        status: 200, body: Data(repeating: 32, count: SpaceMembersParser.maximumBytes + 1)),
       HTTPResponse(status: 200, body: Data("{}".utf8), contentRange: "bytes 0-1/2"),
     ] {
       let transport = SpaceMembersRecordingTransport([

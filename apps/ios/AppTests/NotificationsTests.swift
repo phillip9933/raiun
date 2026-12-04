@@ -51,7 +51,8 @@
             authorization: {
               h.authorized = true
               return .bearer("synthetic-notification-test")
-            }, list: { _ in
+            },
+            list: { _ in
               XCTFail("Unavailable context reached network")
               return []
             })
@@ -59,7 +60,9 @@
         } catch {
           if captured.id == context.id {
             XCTAssertTrue(error is CancellationError)
-          } else { XCTAssertEqual(error as? AccountNotificationsError, .unavailable) }
+          } else {
+            XCTAssertEqual(error as? AccountNotificationsError, .unavailable)
+          }
         }
       }
       XCTAssertFalse(h.authorized)
@@ -86,8 +89,11 @@
           _ = try await work.value
           XCTFail("A retired credential must not start a request")
         } catch {
-          if changeAccount { XCTAssertEqual(error as? AccountNotificationsError, .unavailable) }
-          else { XCTAssertTrue(error is CancellationError) }
+          if changeAccount {
+            XCTAssertEqual(error as? AccountNotificationsError, .unavailable)
+          } else {
+            XCTAssertTrue(error is CancellationError)
+          }
         }
         let entered = await network.hasEntered()
         XCTAssertFalse(entered)
@@ -117,8 +123,11 @@
           _ = try await work.value
           XCTFail("A retired request must not return metadata")
         } catch {
-          if changeAccount { XCTAssertEqual(error as? AccountNotificationsError, .unavailable) }
-          else { XCTAssertTrue(error is CancellationError) }
+          if changeAccount {
+            XCTAssertEqual(error as? AccountNotificationsError, .unavailable)
+          } else {
+            XCTAssertTrue(error is CancellationError)
+          }
         }
       }
     }
@@ -164,11 +173,12 @@
       await refresh?.value
       XCTAssertEqual(model.phase, .loaded)
       XCTAssertTrue(model.records.isEmpty)
-      let failure = model.load(using: h.services {
-        throw NSError(
-          domain: "SyntheticPrivateError", code: 1,
-          userInfo: [NSLocalizedDescriptionKey: "Do not expose this server detail"])
-      })
+      let failure = model.load(
+        using: h.services {
+          throw NSError(
+            domain: "SyntheticPrivateError", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Do not expose this server detail"])
+        })
       await failure?.value
       XCTAssertEqual(model.phase, .failed)
       XCTAssertTrue(model.records.isEmpty)
@@ -185,10 +195,12 @@
       addTeardownBlock { await gate.release([]) }
       let old = model.load(using: h.services { await gate.value() })
       try await notificationsWait { await gate.hasEntered() }
-      XCTAssertNil(model.load(using: h.services {
-        XCTFail("Duplicate read entered service")
-        return []
-      }))
+      XCTAssertNil(
+        model.load(
+          using: h.services {
+            XCTFail("Duplicate read entered service")
+            return []
+          }))
       model.cancel()
       XCTAssertEqual(model.phase, .cancelled)
       XCTAssertTrue(model.records.isEmpty)
@@ -227,10 +239,11 @@
       model.enterActiveScene()
       let gate = NotificationsTestGate<Bool>()
       addTeardownBlock { await gate.release(false) }
-      let old = model.load(using: h.services {
-        _ = await gate.value()
-        throw CloudError.http(403)
-      })
+      let old = model.load(
+        using: h.services {
+          _ = await gate.value()
+          throw CloudError.http(403)
+        })
       try await notificationsWait { await gate.hasEntered() }
       model.invalidate()
       await gate.release(true)
@@ -254,10 +267,13 @@
         let observer = model.objectWillChange.sink {
           if model.phase == invalidationPhase { model.invalidate() }
         }
-        let work = model.load(using: h.services {
-          if invalidationPhase == .loading { XCTFail("Loading observer already closed this read") }
-          return h.rows
-        })
+        let work = model.load(
+          using: h.services {
+            if invalidationPhase == .loading {
+              XCTFail("Loading observer already closed this read")
+            }
+            return h.rows
+          })
         if invalidationPhase == .loading { XCTAssertNil(work) }
         await work?.value
         XCTAssertEqual(model.phase, .unavailable)
@@ -284,9 +300,11 @@
         rootItemID: "root")
     }
     var rows: [ServerNotification] {
-      [ServerNotification(
-        id: "notification", subject: "Subject <plain>", message: "Message {plain}",
-        recordedAt: Date(timeIntervalSince1970: 10), isShare: true)]
+      [
+        ServerNotification(
+          id: "notification", subject: "Subject <plain>", message: "Message {plain}",
+          recordedAt: Date(timeIntervalSince1970: 10), isShare: true)
+      ]
     }
     init(sample: Bool = false) {
       store.adoptUITest(account: account, space: space, items: [], sampleMode: sample)

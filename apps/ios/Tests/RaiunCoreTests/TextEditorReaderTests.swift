@@ -5,7 +5,9 @@ import XCTest
 
 private actor TextBodyTransport: FileDownloadTransport {
   enum Step: Sendable {
-    case metadata(FileDownloadMetadata), chunk(Data), cancelTask, cancelledURL
+    case metadata(FileDownloadMetadata)
+    case chunk(Data)
+    case cancelTask, cancelledURL
     case ignoredInvalidMetadata(FileDownloadMetadata)
   }
   private let steps: [Step]
@@ -29,7 +31,7 @@ private actor TextBodyTransport: FileDownloadTransport {
       case .cancelTask: withUnsafeCurrentTask { $0?.cancel() }
       case .cancelledURL: throw URLError(.cancelled)
       case .ignoredInvalidMetadata(let response):
-        do { try await validate(response) } catch { /* Deliberately misbehaving adapter. */ }
+        do { try await validate(response) } catch { /* Deliberately misbehaving adapter. */  }
       }
     }
   }
@@ -152,7 +154,9 @@ final class TextEditorReaderTests: XCTestCase {
   }
 
   func testShortExcessAndBeyondCeilingChunksCannotPublish() async throws {
-    let lengths = [(3, 2), (3, 4), (TextEditorDocument.maximumBytes, TextEditorDocument.maximumBytes + 1)]
+    let lengths = [
+      (3, 2), (3, 4), (TextEditorDocument.maximumBytes, TextEditorDocument.maximumBytes + 1),
+    ]
     for (length, count) in lengths {
       let item = item(size: Int64(length))
       let metadata = SearchFixtureTransport(FileVersionsFixtures.metadata(current: item))

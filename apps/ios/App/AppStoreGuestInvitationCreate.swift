@@ -21,7 +21,8 @@ extension AppStore {
     let space = context.sharing.space
     let client = GuestInvitationCreateClient(account: account)
     return GuestInvitationCreateServices(
-      context: context, current: { [weak self] in self?.guestPermissionsContextIsCurrent(context) == true },
+      context: context,
+      current: { [weak self] in self?.guestPermissionsContextIsCurrent(context) == true },
       canBegin: canBegin,
       create: { draft in
         try await self.checkedGuestInvitationCreate(
@@ -52,18 +53,22 @@ extension AppStore {
       try requireGuestInvitationContext(context)
       throw error
     }
-    guard context.accepts(receipt, draft: draft), let match = GuestInvitationReceiptMatch(receipt) else {
+    guard context.accepts(receipt, draft: draft), let match = GuestInvitationReceiptMatch(receipt)
+    else {
       throw GuestInvitationCreateError.outcomeUncertain
     }
     do { try requireGuestInvitationContext(context) } catch {
       // Preserve only a nonsecret reconciliation receipt, never old-account display data.
-      throw GuestInvitationLateAcknowledgement(target: GuestInvitationTarget(context), receipt: match)
+      throw GuestInvitationLateAcknowledgement(
+        target: GuestInvitationTarget(context), receipt: match)
     }
     return receipt
   }
 
   private func requireGuestInvitationContext(_ context: GuestPermissionsContext) throws {
     try Task.checkCancellation()
-    guard guestPermissionsContextIsCurrent(context) else { throw AccountGuestPermissionsError.unavailable }
+    guard guestPermissionsContextIsCurrent(context) else {
+      throw AccountGuestPermissionsError.unavailable
+    }
   }
 }

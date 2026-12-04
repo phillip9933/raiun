@@ -24,8 +24,10 @@ struct GuestInvitationActionsSection: View {
       }
       .disabled(!canInvite)
       .accessibilityIdentifier("sharing.guest-invitation-create")
-      Text("First check a fresh guest inventory, then review the recipient, access and expiry. Nothing is sent until you choose Send invitation.")
-        .font(.body).fixedSize(horizontal: false, vertical: true)
+      Text(
+        "First check a fresh guest inventory, then review the recipient, access and expiry. Nothing is sent until you choose Send invitation."
+      )
+      .font(.body).fixedSize(horizontal: false, vertical: true)
     } header: {
       Text("Send an invitation").font(.caption).foregroundStyle(RaiunTheme.mutedText)
         .fixedSize(horizontal: false, vertical: true)

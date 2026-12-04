@@ -42,7 +42,8 @@ enum GuestCreateFixtures {
   static let editor = "2d00ce52-1fc2-4dbc-8b95-a73b73395f5a"
   static let expiry = "2027-02-01T12:00:00Z"
   static var draft: GuestInvitationCreateDraft {
-    GuestInvitationCreateDraft(email: "Guest@Example.TEST", roleID: viewer, expirationDateTime: expiry)
+    GuestInvitationCreateDraft(
+      email: "Guest@Example.TEST", roleID: viewer, expirationDateTime: expiry)
   }
   static let actionKey = "@libre.graph.permissions.actions.allowedValues"
   static let createAction = "libre.graph/driveItem/permissions/create"

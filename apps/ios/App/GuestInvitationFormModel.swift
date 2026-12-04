@@ -13,17 +13,35 @@ final class GuestInvitationFormModel: ObservableObject {
   private(set) var email = ""
   private(set) var roleID = ""
   private(set) var usesExpiry = false
-  private(set) var expiry = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60 + 86_400)
+  private(set) var expiry = Date(
+    timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60 + 86_400)
   private(set) var review: Review?
 
-  func setEmail(_ value: String) { review = nil; email = value; revision = UUID() }
-  func setRole(_ value: String) { review = nil; roleID = value; revision = UUID() }
-  func setUsesExpiry(_ value: Bool) { review = nil; usesExpiry = value; revision = UUID() }
-  func setExpiry(_ value: Date) { review = nil; expiry = value; revision = UUID() }
+  func setEmail(_ value: String) {
+    review = nil
+    email = value
+    revision = UUID()
+  }
+  func setRole(_ value: String) {
+    review = nil
+    roleID = value
+    revision = UUID()
+  }
+  func setUsesExpiry(_ value: Bool) {
+    review = nil
+    usesExpiry = value
+    revision = UUID()
+  }
+  func setExpiry(_ value: Date) {
+    review = nil
+    expiry = value
+    revision = UUID()
+  }
 
   func draft(roles: [GuestRole], now: Date = Date()) -> GuestInvitationCreateDraft? {
     guard roles.contains(where: { $0.id.utf8.elementsEqual(roleID.utf8) }) else { return nil }
-    let draft = GuestInvitationCreateDraft(email: email, roleID: roleID, expirationDateTime: expiryString)
+    let draft = GuestInvitationCreateDraft(
+      email: email, roleID: roleID, expirationDateTime: expiryString)
     guard (try? draft.validate(now: now)) != nil else { return nil }
     return draft
   }
@@ -44,19 +62,24 @@ final class GuestInvitationFormModel: ObservableObject {
     clear()
     return result
   }
-  func edit() { review = nil; revision = UUID() }
+  func edit() {
+    review = nil
+    revision = UUID()
+  }
   func clear() {
     review = nil
     email = ""
     roleID = ""
     usesExpiry = false
-    expiry = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60 + 86_400)
+    expiry = Date(
+      timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60 + 86_400)
     revision = UUID()
   }
   var expiryString: String? {
     guard usesExpiry else { return nil }
     let formatter = ISO8601DateFormatter()
     formatter.timeZone = TimeZone(secondsFromGMT: 0)
-    return formatter.string(from: Date(timeIntervalSince1970: expiry.timeIntervalSince1970.rounded(.down)))
+    return formatter.string(
+      from: Date(timeIntervalSince1970: expiry.timeIntervalSince1970.rounded(.down)))
   }
 }

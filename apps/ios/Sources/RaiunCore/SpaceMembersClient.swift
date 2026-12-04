@@ -38,7 +38,8 @@ public struct SpaceMembersClient: Sendable {
   ) {
     self.account = account
     self.metadataTransport = metadataTransport
-    self.permissionsTransport = permissionsTransport ?? SpaceMembersTransport(server: account.server)
+    self.permissionsTransport =
+      permissionsTransport ?? SpaceMembersTransport(server: account.server)
   }
 
   public func list(in space: CloudSpace, credential: AccessCredential) async throws

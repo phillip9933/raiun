@@ -6,7 +6,9 @@ import RaiunCore
 @MainActor
 final class GuestInvitationCreateController: ObservableObject {
   private enum Outcome {
-    case checking, cancelled, uncertain, failed(String), acknowledged(GuestInvitationReceiptMatch)
+    case checking, cancelled, uncertain
+    case failed(String)
+    case acknowledged(GuestInvitationReceiptMatch)
   }
   private struct Pending {
     let target: GuestInvitationTarget
@@ -36,7 +38,10 @@ final class GuestInvitationCreateController: ObservableObject {
 
   func present(using services: GuestPermissionsServices) {
     let id = services.context.sharing.id
-    guard services.current() else { close(presentationID: id); return }
+    guard services.current() else {
+      close(presentationID: id)
+      return
+    }
     guard presentation?.id != id else { return }
     if busy && !cancelRequested { requestCancellation() }
     presentation = Presentation(source: services.context, current: services.current)
@@ -88,19 +93,24 @@ final class GuestInvitationCreateController: ObservableObject {
   }
 
   func notice(for presentationID: UUID) -> String? {
-    guard let presentation, presentation.id == presentationID, presentation.current() else { return nil }
+    guard let presentation, presentation.id == presentationID, presentation.current() else {
+      return nil
+    }
     guard let pending else { return lastNotice }
     guard pending.target == presentation.target else {
-      return busy ? "A previous guest invitation request is finishing."
+      return busy
+        ? "A previous guest invitation request is finishing."
         : "Check a fresh inventory for this item before sending an invitation."
     }
     switch pending.outcome {
     case .checking: return "Sending the invitation…"
-    case .cancelled: return "The request was cancelled. Refresh guest invitations before another send."
+    case .cancelled:
+      return "The request was cancelled. Refresh guest invitations before another send."
     case .uncertain: return GuestInvitationCreateError.outcomeUncertain.localizedDescription
     case .failed(let message): return message + " Refresh guest invitations before another send."
     case .acknowledged:
-      return "The server acknowledged the invitation. Its record must be confirmed in a fresh inventory before another send."
+      return
+        "The server acknowledged the invitation. Its record must be confirmed in a fresh inventory before another send."
     }
   }
 
@@ -180,7 +190,9 @@ final class GuestInvitationCreateController: ObservableObject {
     do {
       let receipt = try await services.create(draft)
       markSettled(ticket)
-      guard form.source.accepts(receipt, draft: draft), let match = GuestInvitationReceiptMatch(receipt) else {
+      guard form.source.accepts(receipt, draft: draft),
+        let match = GuestInvitationReceiptMatch(receipt)
+      else {
         throw GuestInvitationCreateError.outcomeUncertain
       }
       pending?.outcome = .acknowledged(match)
@@ -214,12 +226,21 @@ final class GuestInvitationCreateController: ObservableObject {
     else { return }
     if let pending, pending.target == presentation.target {
       if case .acknowledged(let match) = pending.outcome {
-        guard match.matches(read.listing) else { verified = nil; revision = UUID(); return }
+        guard match.matches(read.listing) else {
+          verified = nil
+          revision = UUID()
+          return
+        }
         lastNotice = "The invitation record is confirmed. Email delivery is not confirmed here."
       } else if case .uncertain = pending.outcome {
-        lastNotice = "Inventory refreshed. The earlier invitation remains unconfirmed. Review these records before another invitation."
-      } else { lastNotice = nil }
-    } else { lastNotice = nil }
+        lastNotice =
+          "Inventory refreshed. The earlier invitation remains unconfirmed. Review these records before another invitation."
+      } else {
+        lastNotice = nil
+      }
+    } else {
+      lastNotice = nil
+    }
     // A different target retires the previous receipt only after its own fresh inventory.
     pending = nil
     verified = read

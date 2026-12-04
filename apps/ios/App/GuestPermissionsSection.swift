@@ -11,9 +11,11 @@ struct GuestPermissionsSection: View {
 
   var body: some View {
     Section {
-      Text("Existing invitations are read-only. Changing and revoking them is not available in this app yet.")
-        .font(.body).fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("sharing.guests-read-only")
+      Text(
+        "Existing invitations are read-only. Changing and revoking them is not available in this app yet."
+      )
+      .font(.body).fixedSize(horizontal: false, vertical: true)
+      .accessibilityIdentifier("sharing.guests-read-only")
       if !supported {
         Text("Guest invitations are unavailable or disabled on this server.")
           .font(.body).fixedSize(horizontal: false, vertical: true)

@@ -180,7 +180,7 @@ enum ServerNotificationsParser {
       else { throw CloudError.invalidResponse }
       var labels: [String: String] = [:]
       for (key, field) in [
-        "user": Label.displayname, "resource": .name, "space": .name, "virus": .name
+        "user": Label.displayname, "resource": .name, "space": .name, "virus": .name,
       ] {
         guard let codingKey = Key(stringValue: key), container.contains(codingKey)
         else { continue }

@@ -264,7 +264,8 @@ final class FileLibrary: ObservableObject {
             refreshLocalRecoveryAccounts()
           }
           await runUpload(
-            source: source, entry: entry, client: client, staging: staging, contentType: contentType,
+            source: source, entry: entry, client: client, staging: staging,
+            contentType: contentType,
             condition: condition, credential: credential, sourceFinished: sourceFinished,
             acknowledged: acknowledged)
         })
