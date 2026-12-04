@@ -111,6 +111,33 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     }
   }
 
+  func testLegacyDestinationCanBeConfirmedWithoutLosingBackupSettings() throws {
+    let (_, store) = try fixture()
+    let account = account()
+    let legacy = try profile(for: account)
+    let old = try store.write([legacy], for: account, expectedRevision: nil)
+    let restored = try XCTUnwrap(store.read(for: account).profiles.first)
+    XCTAssertNil(restored.destinationItemID)
+    XCTAssertThrowsError(try FolderBackupPreparation.inspect(restored, account: account)) {
+      XCTAssertEqual($0 as? FolderBackupProfileError, .destinationNeedsConfirmation)
+    }
+    let confirmed = restored.confirmingDestination(itemID: "confirmed-folder").withPaused(true)
+    let saved = try store.write([confirmed], for: account, expectedRevision: old.revision)
+    let updated = try XCTUnwrap(saved.profiles.first)
+    XCTAssertEqual(updated.destinationItemID, "confirmed-folder")
+    XCTAssertEqual(updated.destination, restored.destination)
+    XCTAssertEqual(updated.id, restored.id)
+    XCTAssertEqual(updated.exclusions, restored.exclusions)
+    XCTAssertTrue(updated.paused)
+    XCTAssertThrowsError(
+      try store.write(
+        [updated.confirmingDestination(itemID: "")], for: account, expectedRevision: saved.revision)
+    ) {
+      XCTAssertEqual($0 as? FolderBackupProfileError, .invalidProfile)
+    }
+    XCTAssertEqual(try store.read(for: account).revision, saved.revision)
+  }
+
   private func account() -> CloudAccount {
     CloudAccount(
       id: UUID().uuidString, server: SearchFixtures.server, displayName: "Synthetic")

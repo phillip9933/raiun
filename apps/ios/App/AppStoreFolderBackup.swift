@@ -40,23 +40,65 @@ extension AppStore {
     let authorization = try await credential(saved)
     try requireBackupDestination(destination)
     let client = makeClient(saved)
-    let (folder, space) = (destination.folder, destination.space)
+    let (folder, space, itemID) = (destination.folder, destination.space, destination.folderItemID)
     try await network {
-      try await client.checkOrdinaryUploadFolder(folder, in: space, credential: authorization)
+      try await client.checkOrdinaryUploadFolder(
+        folder, expectedID: itemID, in: space, credential: authorization)
     }
     try requireBackupDestination(destination)
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let profile = FolderBackupProfile(
-      name: name, source: source, space: space, destination: folder, exclusions: exclusions,
+      name: name, source: source, space: space, destination: folder,
+      destinationItemID: itemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
     try profiles.write(
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
 
+  func backupConfirmationDestination(for profile: FolderBackupProfile) -> OrdinaryFolderDestination? {
+    guard let destination = folderDestination(), folderDestinationIsCurrent(destination),
+      FileVersionsContext.sameSpace(destination.space, profile.space),
+      FileVersionsContext.sameURL(destination.folder, profile.destination),
+      profile.destinationItemID?.utf8.elementsEqual(destination.folderItemID.utf8) != true
+    else { return nil }
+    return destination
+  }
+
+  func confirmFolderBackupDestination(
+    _ profileID: UUID, destination: OrdinaryFolderDestination, expectedRevision: UUID
+  ) async throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    try requireBackupDestination(destination)
+    let snapshot = try folderBackupProfiles(session: destination.session)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID }),
+      FileVersionsContext.sameSpace(destination.space, profile.space),
+      FileVersionsContext.sameURL(destination.folder, profile.destination)
+    else { throw FolderBackupProfileError.changed }
+    let saved = destination.session.account
+    let access = try await credential(saved)
+    try requireBackupDestination(destination)
+    let client = makeClient(saved)
+    let (folder, space, itemID) = (destination.folder, destination.space, destination.folderItemID)
+    try await network {
+      try await client.checkOrdinaryUploadFolder(
+        folder, expectedID: itemID, in: space, credential: access)
+    }
+    try requireBackupDestination(destination)
+    return try updateFolderBackupProfiles(
+      snapshot.profiles.map {
+        $0.id == profileID ? $0.confirmingDestination(itemID: itemID) : $0
+      }, session: destination.session, expectedRevision: expectedRevision)
+  }
+
   func startFolderBackup(
     _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID
   ) throws -> Task<FolderBackupSummary, Error> {
-    _ = try currentBackupProfile(preparation.profileID, session: session, revision: revision)
+    let profile = try currentBackupProfile(
+      preparation.profileID, session: session, revision: revision)
+    guard profile.destinationItemID != nil else {
+      throw FolderBackupProfileError.destinationNeedsConfirmation
+    }
     return try folderBackupRuns.start {
       try await self.runFolderBackup(preparation, session: session, revision: revision)
     }
@@ -67,6 +109,9 @@ extension AppStore {
   ) async throws -> FolderBackupSummary {
     let profile = try currentBackupProfile(
       preparation.profileID, session: session, revision: revision)
+    guard let destinationItemID = profile.destinationItemID else {
+      throw FolderBackupProfileError.destinationNeedsConfirmation
+    }
     let saved = session.account
     let client = makeClient(saved)
     let authorization = try await credential(saved)
@@ -74,6 +119,12 @@ extension AppStore {
     let freshSpaces = try await network { try await client.listSpaces(credential: authorization) }
     guard freshSpaces.contains(where: { FileVersionsContext.sameSpace($0, profile.space) }) else {
       throw FolderBackupRunError.destinationChanged
+    }
+    _ = try currentBackupProfile(profile.id, session: session, revision: revision)
+    try await network {
+      try await client.checkOrdinaryUploadFolder(
+        profile.destination, expectedID: destinationItemID, in: profile.space,
+        credential: authorization)
     }
     var summary = FolderBackupSummary()
     for candidate in preparation.candidates {
@@ -91,7 +142,8 @@ extension AppStore {
             _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
             try await self.network {
               try await client.prepareBackupUploadFolder(
-                parent, under: profile.destination, in: profile.space, credential: access)
+                parent, under: profile.destination, expectedBaseID: destinationItemID,
+                in: profile.space, credential: access)
             }
             _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
             return access

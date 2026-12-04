@@ -2,12 +2,13 @@ import CryptoKit
 import Foundation
 
 public enum FolderBackupProfileError: Error, Equatable, LocalizedError, Sendable {
-  case invalidProfile, changed, storage
+  case invalidProfile, changed, destinationNeedsConfirmation, storage
 
   public var errorDescription: String? {
     switch self {
     case .invalidProfile: "The backup settings could not be read. Open the backup to check them."
     case .changed: "The backup settings changed. Reopen them before saving."
+    case .destinationNeedsConfirmation: "Confirm the backup destination in Files before running it."
     case .storage: "The backup settings could not be saved. Unlock Raiun and check device storage."
     }
   }
@@ -21,6 +22,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public let source: FolderBackupSource
   public let space: CloudSpace
   public let destination: URL
+  public let destinationItemID: String?
   public let exclusions: String
   public let dateOrganization: String
   public let timeZoneIdentifier: String
@@ -28,7 +30,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
 
   public init(
     id: UUID = UUID(), name: String, source: FolderBackupSource, space: CloudSpace,
-    destination: URL, exclusions: String, dateOrganization: String, timeZoneIdentifier: String,
+    destination: URL, destinationItemID: String? = nil, exclusions: String,
+    dateOrganization: String, timeZoneIdentifier: String,
     paused: Bool = false
   ) {
     self.id = id
@@ -36,6 +39,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     self.source = source
     self.space = space
     self.destination = destination
+    self.destinationItemID = destinationItemID
     self.exclusions = exclusions
     self.dateOrganization = dateOrganization
     self.timeZoneIdentifier = timeZoneIdentifier
@@ -45,14 +49,22 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public func withPaused(_ value: Bool) -> Self {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
-      exclusions: exclusions, dateOrganization: dateOrganization,
+      destinationItemID: destinationItemID, exclusions: exclusions, dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, paused: value)
+  }
+
+  public func confirmingDestination(itemID: String) -> Self {
+    Self(
+      id: id, name: name, source: source, space: space, destination: destination,
+      destinationItemID: itemID, exclusions: exclusions, dateOrganization: dateOrganization,
+      timeZoneIdentifier: timeZoneIdentifier, paused: paused)
   }
 
   func validate(for account: CloudAccount) throws {
     do {
       guard Self.label(name, maximum: 255), Self.label(space.id, maximum: 4_096),
         Self.label(space.rootItemID, maximum: 4_096), Self.label(space.name, maximum: 4_096),
+        destinationItemID.map({ Self.label($0, maximum: 4_096) }) ?? true,
         destination.absoluteString.utf8.count <= 16_384,
         space.davRoot.absoluteString.utf8.count <= 16_384,
         timeZoneIdentifier.utf8.count <= 128,

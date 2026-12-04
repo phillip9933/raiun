@@ -31,6 +31,9 @@ public struct FolderBackupPreparation: Sendable {
   ) throws -> FolderBackupPreparation {
     try Task.checkCancellation()
     guard !profile.paused else { throw FolderBackupPreparationError.paused }
+    guard profile.destinationItemID != nil else {
+      throw FolderBackupProfileError.destinationNeedsConfirmation
+    }
     try profile.validate(for: account)
     let rules = try BackupExclusions(patterns: profile.exclusions)
     let inventory = try profile.source.inventory(account: account) { path, directory in
