@@ -1,7 +1,9 @@
 import Foundation
 
 /// Explicit sender input. This candidate accepts optional whole-second UTC expiry only.
-public struct GuestInvitationCreateDraft: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct GuestInvitationCreateDraft: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let email: String
   public let roleID: String
   public let expirationDateTime: String?
@@ -19,7 +21,9 @@ public struct GuestInvitationCreateDraft: Sendable, CustomStringConvertible, Cus
 }
 
 /// A request-bound acknowledgement, not proof of mail delivery or a refreshed inventory.
-public struct GuestInvitationCreateReceipt: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct GuestInvitationCreateReceipt: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let accountID: String
   public let server: URL
   public let space: CloudSpace

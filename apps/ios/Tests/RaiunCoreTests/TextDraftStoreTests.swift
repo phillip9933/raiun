@@ -101,7 +101,9 @@ final class TextDraftStoreTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: unrelated), corrupted)
   }
 
-  private func target(_ id: String, itemID: String = "text-id", etag: String = "\"v1\"") throws -> TextDraftScope {
+  private func target(_ id: String, itemID: String = "text-id", etag: String = "\"v1\"") throws
+    -> TextDraftScope
+  {
     let root = server.appendingPathComponent("dav/spaces/personal")
     return try TextDraftScope(
       account: CloudAccount(id: id, server: server, displayName: "Synthetic"),
@@ -112,7 +114,8 @@ final class TextDraftStoreTests: XCTestCase {
   }
 
   private func original(_ scope: TextDraftScope) throws -> TextEditorDocument {
-    try TextEditorDocument(item: scope.item, bytes: Data([0xef, 0xbb, 0xbf, 0x78]), verifiedETag: "\"v1\"")
+    try TextEditorDocument(
+      item: scope.item, bytes: Data([0xef, 0xbb, 0xbf, 0x78]), verifiedETag: "\"v1\"")
   }
 
   private func temporaryLibrary() throws -> URL {

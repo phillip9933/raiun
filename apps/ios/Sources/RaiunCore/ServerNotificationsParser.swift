@@ -158,8 +158,13 @@ enum ServerNotificationsParser {
     let objectType: String?
     let parameters: Parameters?
     enum CodingKeys: String, CodingKey {
-      case notificationID = "notification_id", subject, message, messageRich, datetime
-      case objectType = "object_type", parameters = "messageRichParameters"
+      case notificationID = "notification_id"
+      case subject
+      case message
+      case messageRich
+      case datetime
+      case objectType = "object_type"
+      case parameters = "messageRichParameters"
     }
   }
 
@@ -180,7 +185,7 @@ enum ServerNotificationsParser {
       else { throw CloudError.invalidResponse }
       var labels: [String: String] = [:]
       for (key, field) in [
-        "user": Label.displayname, "resource": .name, "space": .name, "virus": .name
+        "user": Label.displayname, "resource": .name, "space": .name, "virus": .name,
       ] {
         guard let codingKey = Key(stringValue: key), container.contains(codingKey)
         else { continue }

@@ -21,9 +21,11 @@ final class FileThumbnailTests: XCTestCase {
     let url = try XCTUnwrap(read.url)
     let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
     XCTAssertEqual(url.path, asset.url.path)
-    XCTAssertEqual(components.percentEncodedQuery, "preview=1&x=128&y=128&a=1&scalingup=0&c=e%26%2B")
+    XCTAssertEqual(
+      components.percentEncodedQuery, "preview=1&x=128&y=128&a=1&scalingup=0&c=e%26%2B")
     XCTAssertEqual(read.httpMethod, "GET")
-    XCTAssertEqual(read.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
+    XCTAssertEqual(
+      read.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-versions-token")
     XCTAssertNil(read.httpBody)
     XCTAssertEqual(bounds, [2_097_152])
   }
@@ -87,7 +89,8 @@ final class FileThumbnailTests: XCTestCase {
     name: String = "video.mp4", url: URL? = nil, encrypted: Bool = false, folder: Bool = false
   ) -> CloudItem {
     CloudItem(
-      id: "storage!synthetic", name: name, url: url ?? FileVersionsFixtures.space.davRoot.appendingPathComponent(name),
+      id: "storage!synthetic", name: name,
+      url: url ?? FileVersionsFixtures.space.davRoot.appendingPathComponent(name),
       isFolder: folder, size: folder ? nil : 12, modifiedAt: nil, etag: "\"e&+\"",
       isEncryptedBoundary: encrypted)
   }
@@ -96,7 +99,8 @@ final class FileThumbnailTests: XCTestCase {
     let context = try XCTUnwrap(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     let image = try XCTUnwrap(context.makeImage())
     let bytes = NSMutableData()
     let destination = try XCTUnwrap(

@@ -27,7 +27,8 @@ public struct TextDraftScope: Sendable {
       account.server.absoluteString.utf8.count <= 16_384
     else { throw TextDraftError.invalidScope }
     do {
-      try EndpointPolicy(server: account.server).resource(item.url, in: space.davRoot, allowRoot: false)
+      try EndpointPolicy(server: account.server).resource(
+        item.url, in: space.davRoot, allowRoot: false)
     } catch { throw TextDraftError.invalidScope }
     accountID = account.id
     server = account.server
@@ -108,7 +109,8 @@ public final class TextDraftStore {
     let current = try load(scope)
     guard current?.revision == expectedRevision else { throw TextDraftError.changed }
     guard document.hasChanges, document.item == scope.item,
-      same(document.item.id, scope.item.id), same(document.item.url.absoluteString, scope.item.url.absoluteString),
+      same(document.item.id, scope.item.id),
+      same(document.item.url.absoluteString, scope.item.url.absoluteString),
       scope.item.etag.map({ same($0, document.baseETag) }) == true
     else { throw TextDraftError.invalidScope }
     let record = Record(
@@ -129,7 +131,8 @@ public final class TextDraftStore {
       let bytes = try JSONEncoder().encode(record)
       guard bytes.count <= Self.maximumRecordBytes else { throw TextDraftError.invalidRecord }
       #if os(iOS)
-        try bytes.write(to: leaf(scope, in: directory), options: [.atomic, .completeFileProtection])
+        try bytes.write(
+          to: leaf(scope, in: directory), options: [.atomic, .completeFileProtection])
       #else
         try bytes.write(to: leaf(scope, in: directory), options: [.atomic])
       #endif
@@ -158,7 +161,8 @@ public final class TextDraftStore {
   }
 
   private func leaf(_ scope: TextDraftScope, in directory: URL) -> URL {
-    let identity = [scope.server.absoluteString, scope.space.id, scope.item.id].joined(separator: "\0")
+    let identity = [scope.server.absoluteString, scope.space.id, scope.item.id].joined(
+      separator: "\0")
     return directory.appendingPathComponent(digest(identity) + ".json")
   }
 
@@ -168,7 +172,8 @@ public final class TextDraftStore {
 
   private func validate(_ record: Record, scope: TextDraftScope) throws {
     guard record.version == 1, same(record.accountID, scope.accountID),
-      same(record.server.absoluteString, scope.server.absoluteString), same(record.spaceID, scope.space.id),
+      same(record.server.absoluteString, scope.server.absoluteString),
+      same(record.spaceID, scope.space.id),
       same(record.itemID, scope.item.id), record.originalURL.absoluteString.utf8.count <= 16_384,
       record.text.utf8.count + (record.hasUTF8BOM ? 3 : 0) <= TextEditorDocument.maximumBytes
     else { throw TextDraftError.invalidRecord }
@@ -182,7 +187,9 @@ public final class TextDraftStore {
 
   private func exists(_ url: URL, isDirectory: Bool) throws -> Bool {
     do {
-      let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
+      let values = try url.resourceValues(forKeys: [
+        .isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey,
+      ])
       guard values.isSymbolicLink == false,
         isDirectory ? values.isDirectory == true : values.isRegularFile == true
       else { throw TextDraftError.invalidRecord }

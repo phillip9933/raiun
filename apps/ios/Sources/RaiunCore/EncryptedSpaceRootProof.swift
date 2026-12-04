@@ -46,7 +46,8 @@ public struct EncryptedSpaceRootProofClient: Sendable {
       current.advertisedRoot.absoluteString.utf8.elementsEqual(
         locator.advertisedRoot.absoluteString.utf8),
       spaces.filter({
-        $0.advertisedRoot.absoluteString.utf8.elementsEqual(current.advertisedRoot.absoluteString.utf8)
+        $0.advertisedRoot.absoluteString.utf8.elementsEqual(
+          current.advertisedRoot.absoluteString.utf8)
       }).count == 1
     else { throw EncryptedSpaceProofError.staleLocator }
     var request = URLRequest(url: current.advertisedRoot)
@@ -108,9 +109,11 @@ private enum EncryptedRootMetadata {
       response.name == "response", response.namespace == "DAV:"
     else { throw CloudError.invalidResponse }
     try response.requireWhitespace()
-    guard response.children.allSatisfy({
-      $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
-    }) else { throw CloudError.invalidResponse }
+    guard
+      response.children.allSatisfy({
+        $0.namespace == "DAV:" && ["href", "status", "propstat"].contains($0.name)
+      })
+    else { throw CloudError.invalidResponse }
     let href = try response.only("href")
     let hrefText = href.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard href.children.isEmpty, !hrefText.isEmpty, href.text.utf8.count <= 16_384,
@@ -122,7 +125,9 @@ private enum EncryptedRootMetadata {
       let value = url.absoluteString
       return Data((value.hasSuffix("/") ? String(value.dropLast()) : value).utf8)
     }
-    guard identity(url) == identity(locator.advertisedRoot) else { throw CloudError.invalidResponse }
+    guard identity(url) == identity(locator.advertisedRoot) else {
+      throw CloudError.invalidResponse
+    }
     let properties = try values(response)
     guard let type = properties["DAV:|resourcetype"] else { throw CloudError.invalidResponse }
     try type.requireWhitespace()
@@ -138,8 +143,10 @@ private enum EncryptedRootMetadata {
     }
     // Web and Android encrypt a 36-byte UUID. File shape cannot authenticate its contents.
     guard token.children.isEmpty, (1...256).contains(token.text.utf8.count),
-      let ciphertext = Data(base64Encoded: token.text), ciphertext.base64EncodedString() == token.text,
-      (try? RcloneCryptFileFraming.plaintextSize(forCiphertextSize: Int64(ciphertext.count))) == uuidBytes,
+      let ciphertext = Data(base64Encoded: token.text),
+      ciphertext.base64EncodedString() == token.text,
+      (try? RcloneCryptFileFraming.plaintextSize(forCiphertextSize: Int64(ciphertext.count)))
+        == uuidBytes,
       (try? RcloneCryptFileFraming.parseHeader(
         Data(ciphertext.prefix(RcloneCryptFileFraming.headerSize)))) != nil
     else { throw CloudError.invalidResponse }

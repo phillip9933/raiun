@@ -86,7 +86,8 @@ final class ServerNotificationsClientTests: XCTestCase {
   }
 
   func testOpaqueStringAndExactNumericIDsStayDistinctWithoutUnicodeNormalization() throws {
-    let values = try parse("""
+    let values = try parse(
+      """
       {"ocs":{"meta":{"statuscode":"200"},"data":[
       {"notification_id":18446744073709551615,"datetime":"2026-10-03T12:00:00Z"},
       {"notification_id":9007199254740993,"datetime":"2026-10-03T12:00:00Z"},
@@ -102,10 +103,12 @@ final class ServerNotificationsClientTests: XCTestCase {
     XCTAssertThrowsError(
       try ServerNotificationsParser.parse(response([row(id: 42), row(id: "42")])))
     for id in ["true", "-1", "1.5", "18446744073709551616", "null", "{}"] {
-      XCTAssertThrowsError(try parse("""
-        {"ocs":{"meta":{"statuscode":200},"data":[
-        {"notification_id":\(id),"datetime":"2026-10-03T12:00:00Z"}]}}
-        """))
+      XCTAssertThrowsError(
+        try parse(
+          """
+          {"ocs":{"meta":{"statuscode":200},"data":[
+          {"notification_id":\(id),"datetime":"2026-10-03T12:00:00Z"}]}}
+          """))
     }
   }
 
@@ -126,7 +129,7 @@ final class ServerNotificationsClientTests: XCTestCase {
 
   func testRowTextParameterAndExpansionBoundsRefuseMalformedOrOversizedMetadata() throws {
     for field in [
-      "notification_id", "subject", "message", "messageRich", "object_type", "datetime"
+      "notification_id", "subject", "message", "messageRich", "object_type", "datetime",
     ] {
       var invalid = row(id: "bad")
       invalid[field] = ["not": "text"]
@@ -239,8 +242,10 @@ final class ServerNotificationsClientTests: XCTestCase {
   }
 
   private func row(id: Any, time: String = "2026-10-03T12:00:00Z") -> [String: Any] {
-    ["notification_id": id, "subject": "New share", "message": "A message",
-      "datetime": time, "object_type": "share"]
+    [
+      "notification_id": id, "subject": "New share", "message": "A message",
+      "datetime": time, "object_type": "share",
+    ]
   }
 
   private func response(_ rows: [[String: Any]]) throws -> HTTPResponse {

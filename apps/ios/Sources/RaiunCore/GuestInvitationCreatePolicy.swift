@@ -42,7 +42,8 @@ enum GuestInvitationCreatePolicy {
     guard var parts = URLComponents(url: metadata.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
     }
-    parts.percentEncodedPath = String(parts.percentEncodedPath.dropLast("permissions".count)) + "invite"
+    parts.percentEncodedPath =
+      String(parts.percentEncodedPath.dropLast("permissions".count)) + "invite"
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     return url
   }
@@ -74,7 +75,8 @@ enum GuestInvitationCreatePolicy {
       parts.percentEncodedPath.hasSuffix("/invite")
     else { throw CloudError.invalidEndpoint }
     // Delegate the exact installation/origin/opaque-ID/header rules to the unchanged GET policy.
-    parts.percentEncodedPath = String(parts.percentEncodedPath.dropLast("invite".count)) + "permissions"
+    parts.percentEncodedPath =
+      String(parts.percentEncodedPath.dropLast("invite".count)) + "permissions"
     var metadata = request
     metadata.url = parts.url
     metadata.httpMethod = "GET"
@@ -93,8 +95,11 @@ enum GuestInvitationCreatePolicy {
       if let value = object["expirationDateTime"] {
         guard let text = value as? String else { throw CloudError.invalidEndpoint }
         expiry = text
-      } else { expiry = nil }
-      let draft = GuestInvitationCreateDraft(email: email, roleID: roles[0], expirationDateTime: expiry)
+      } else {
+        expiry = nil
+      }
+      let draft = GuestInvitationCreateDraft(
+        email: email, roleID: roles[0], expirationDateTime: expiry)
       // Exact canonical bytes also refuse duplicate JSON keys and alternate payload shapes.
       guard try payload(draft) == body else { throw CloudError.invalidEndpoint }
     } catch { throw CloudError.invalidEndpoint }

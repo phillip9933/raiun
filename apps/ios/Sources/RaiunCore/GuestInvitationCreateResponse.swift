@@ -17,14 +17,17 @@ enum GuestInvitationCreateResponse {
           })
       }), Set(actions.map { Data($0.utf8) }).count == actions.count
     else { throw CloudError.invalidResponse }
-    guard actions.contains(where: {
-      $0.utf8.elementsEqual("libre.graph/driveItem/permissions/create".utf8)
-    }), listing.roles.contains(where: { $0.id.utf8.elementsEqual(draft.roleID.utf8) })
+    guard
+      actions.contains(where: {
+        $0.utf8.elementsEqual("libre.graph/driveItem/permissions/create".utf8)
+      }), listing.roles.contains(where: { $0.id.utf8.elementsEqual(draft.roleID.utf8) })
     else { throw GuestInvitationCreateError.notAllowed }
     let canonicalEmail = draft.email.lowercased()
-    guard !listing.guests.contains(where: {
-      $0.email.lowercased().utf8.elementsEqual(canonicalEmail.utf8)
-    }) else { throw GuestInvitationCreateError.alreadyInvited }
+    guard
+      !listing.guests.contains(where: {
+        $0.email.lowercased().utf8.elementsEqual(canonicalEmail.utf8)
+      })
+    else { throw GuestInvitationCreateError.alreadyInvited }
   }
 
   static func created(

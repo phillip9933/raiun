@@ -102,7 +102,8 @@ public struct FileVersionContentClient: Sendable {
   }
 
   private static func sameRevision(_ lhs: RemoteFileVersion, _ rhs: RemoteFileVersion) -> Bool {
-    lhs.id.utf8.elementsEqual(rhs.id.utf8) && lhs.size == rhs.size && lhs.modifiedAt == rhs.modifiedAt
+    lhs.id.utf8.elementsEqual(rhs.id.utf8) && lhs.size == rhs.size
+      && lhs.modifiedAt == rhs.modifiedAt
       && lhs.etag.map({ Data($0.utf8) }) == rhs.etag.map({ Data($0.utf8) })
   }
 }

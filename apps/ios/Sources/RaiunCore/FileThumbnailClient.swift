@@ -39,7 +39,8 @@ public struct FileThumbnailClient: Sendable {
       URLQueryItem(name: "a", value: "1"),
       URLQueryItem(name: "scalingup", value: "0"),
     ]
-    let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    let unreserved = CharacterSet(
+      charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     if let version = try? OpenCloudClient.strongETag(item.etag),
       let encoded = String(version.dropFirst().dropLast()).addingPercentEncoding(
         withAllowedCharacters: unreserved)

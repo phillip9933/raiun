@@ -161,7 +161,8 @@ struct TextFileEditorView: View {
       guard ready else { return }
       session = loaded
       draft = loaded.saved
-      textBytes = Data((needsDraftReview ? loaded.document.text : draft?.text ?? loaded.document.text).utf8)
+      textBytes = Data(
+        (needsDraftReview ? loaded.document.text : draft?.text ?? loaded.document.text).utf8)
     } catch is CancellationError {
       return
     } catch {
@@ -170,7 +171,9 @@ struct TextFileEditorView: View {
   }
 
   private func writeDraft() throws -> TextEditorDocument {
-    guard let session, current, !needsDraftReview else { throw TextEditingAdmissionError.unavailable }
+    guard let session, current, !needsDraftReview else {
+      throw TextEditingAdmissionError.unavailable
+    }
     let value = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
     if value.hasChanges {
       draft = try store.saveTextDraft(value, session: session, revision: draft?.revision)

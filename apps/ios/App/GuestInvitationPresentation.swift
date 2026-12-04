@@ -22,8 +22,10 @@ struct GuestInvitationTarget: Equatable, Sendable {
   init(_ source: GuestPermissionsContext) {
     let item = source.sharing
     let account = item.session.account
-    let fields = [account.id, account.server.absoluteString, account.username,
-      item.space.id, item.space.rootItemID, item.item.id, item.item.isFolder ? "folder" : "file"]
+    let fields = [
+      account.id, account.server.absoluteString, account.username,
+      item.space.id, item.space.rootItemID, item.item.id, item.item.isFolder ? "folder" : "file",
+    ]
     var bytes = Data()
     for field in fields {
       let value = Data(field.utf8)
@@ -56,7 +58,9 @@ struct GuestInvitationReceiptMatch: Sendable {
 }
 
 /// A known server acknowledgement whose source can no longer publish private result data.
-struct GuestInvitationLateAcknowledgement: Error, CustomStringConvertible, CustomDebugStringConvertible {
+struct GuestInvitationLateAcknowledgement: Error, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   let target: GuestInvitationTarget
   let receipt: GuestInvitationReceiptMatch
   var description: String { "GuestInvitationLateAcknowledgement(<redacted>)" }

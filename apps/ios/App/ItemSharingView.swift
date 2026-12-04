@@ -142,7 +142,9 @@ private struct ItemSharingContent: View {
       }
       .task(id: "\(retryCount):\(available)") { _ = await load() }
       .refreshable {
-        if available && !loading && !links.busy && !internalSharing.busy && !guests.busy && !guestCreate.busy && guestForm == nil {
+        if available && !loading && !links.busy && !internalSharing.busy && !guests.busy
+          && !guestCreate.busy && guestForm == nil
+        {
           _ = await load()
         }
       }
@@ -156,10 +158,14 @@ private struct ItemSharingContent: View {
             }, onCancel: { creatingLink = false })
         }
       }
-      .sheet(item: Binding(get: { guestForm }, set: { value in
-        if let previous = guestForm, value == nil { guestCreate.dismissForm(previous.id) }
-        guestForm = value
-      })) { form in
+      .sheet(
+        item: Binding(
+          get: { guestForm },
+          set: { value in
+            if let previous = guestForm, value == nil { guestCreate.dismissForm(previous.id) }
+            guestForm = value
+          })
+      ) { form in
         GuestInvitationCreateView(
           context: form, controller: guestCreate,
           current: {
@@ -255,7 +261,10 @@ private struct ItemSharingContent: View {
   private var internalServices: InternalSharingServices {
     InternalSharingServices(
       current: { store.sharingContextIsCurrent(context) },
-      canBegin: { !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy && !guestCreate.busy },
+      canBegin: {
+        !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy
+          && !guestCreate.busy
+      },
       search: { try await store.searchShareRecipients(query: $0, context: context) },
       create: { recipient, selectionContext in
         try await store.createInternalShare(
@@ -395,19 +404,26 @@ private struct ItemSharingContent: View {
     }
   }
 
-  private func refreshGuestInventory(boundary: UUID, ownMutation: Bool = false) async -> GuestInventoryObservation? {
+  private func refreshGuestInventory(boundary: UUID, ownMutation: Bool = false) async
+    -> GuestInventoryObservation?
+  {
     guard let captured = store.guestPermissionsContext(for: context) else {
       guests.invalidate()
       return nil
     }
     let service = store.guestPermissionsServices(context: captured)
-    let work = guests.load(using: GuestPermissionsServices(
-      context: captured, current: service.current,
-      canBegin: {
-        guestWorkReady && guestForm == nil && (ownMutation || !guestCreate.busy)
-      }, invalidations: service.invalidations, list: service.list), mutationBoundary: boundary)
+    let work = guests.load(
+      using: GuestPermissionsServices(
+        context: captured, current: service.current,
+        canBegin: {
+          guestWorkReady && guestForm == nil && (ownMutation || !guestCreate.busy)
+        }, invalidations: service.invalidations, list: service.list), mutationBoundary: boundary)
     guard let work else { return nil }
-    await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+    await withTaskCancellationHandler {
+      await work.value
+    } onCancel: {
+      work.cancel()
+    }
     return guests.completedRead
   }
 
@@ -424,11 +440,18 @@ private struct ItemSharingContent: View {
         && guestCreate.canInvite(presentationID: context.id, readID: guests.completedRead?.id),
       onInvite: {
         guard guestWorkReady, !guests.busy, guestForm == nil else { return }
-        guestForm = guestCreate.openForm(presentationID: context.id, readID: guests.completedRead?.id)
-      }, onCancel: { guestCreate.cancel(); guests.cancel() })
+        guestForm = guestCreate.openForm(
+          presentationID: context.id, readID: guests.completedRead?.id)
+      },
+      onCancel: {
+        guestCreate.cancel()
+        guests.cancel()
+      })
   }
 
-  private func sendGuestInvitation(_ draft: GuestInvitationCreateDraft, form: GuestInvitationFormContext) {
+  private func sendGuestInvitation(
+    _ draft: GuestInvitationCreateDraft, form: GuestInvitationFormContext
+  ) {
     let service = store.guestInvitationCreateServices(
       context: form.source, canBegin: { guestWorkReady && !guests.busy },
       refresh: { await refreshGuestInventory(boundary: $0, ownMutation: true) })

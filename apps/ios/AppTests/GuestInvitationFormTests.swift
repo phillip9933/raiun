@@ -7,7 +7,9 @@
 
   @MainActor
   final class GuestInvitationFormTests: XCTestCase {
-    private var roles: [GuestRole] { [GuestRole(id: GuestInvitationAppHarness.role, name: "Can view")] }
+    private var roles: [GuestRole] {
+      [GuestRole(id: GuestInvitationAppHarness.role, name: "Can view")]
+    }
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
     func testReviewPreservesExactChoiceAndOneShotConsumptionClearsPrivateFields() throws {

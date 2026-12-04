@@ -3,7 +3,7 @@ import Foundation
 import RaiunCore
 
 @MainActor
-final class NotificationsController: ObservableObject {
+final class NotificationsController: @preconcurrency ObservableObject {
   enum Phase: Equatable { case idle, loading, loaded, cancelled, failed, unavailable }
   let objectWillChange = ObservableObjectPublisher()
   private(set) var phase: Phase = .idle

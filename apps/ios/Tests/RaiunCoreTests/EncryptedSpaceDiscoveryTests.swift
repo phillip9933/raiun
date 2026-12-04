@@ -47,23 +47,28 @@ private enum EncryptedSpaceFixtures {
       """
   }
 
-  static func response(_ xml: String) -> HTTPResponse { HTTPResponse(status: 207, body: Data(xml.utf8)) }
+  static func response(_ xml: String) -> HTTPResponse {
+    HTTPResponse(status: 207, body: Data(xml.utf8))
+  }
 }
 
 final class EncryptedSpaceDiscoveryTests: XCTestCase {
   func testMixedGraphInventoryKeepsOrdinaryAndEncryptedSpacesSeparate() async throws {
     let payload = try EncryptedSpaceFixtures.page([
-      EncryptedSpaceFixtures.drive(id: "ordinary", name: "Plain", url: FileVersionsFixtures.space.davRoot,
+      EncryptedSpaceFixtures.drive(
+        id: "ordinary", name: "Plain", url: FileVersionsFixtures.space.davRoot,
         encrypted: false),
       EncryptedSpaceFixtures.drive(), EncryptedSpaceFixtures.drive(id: "deleted", trashed: true),
     ])
     let ordinary = try await OpenCloudClient(
-      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload]))
-      .listSpaces(credential: FileVersionsFixtures.credential)
+      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload])
+    )
+    .listSpaces(credential: FileVersionsFixtures.credential)
     XCTAssertEqual(ordinary.map(\.id), ["ordinary"])
     let vaults = try await OpenCloudClient(
-      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload]))
-      .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
+      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload])
+    )
+    .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
     XCTAssertEqual(vaults.map(\.id), ["vault"])
     XCTAssertEqual(vaults.first?.accountID, EncryptedSpaceFixtures.account.id)
     XCTAssertEqual(vaults.first?.advertisedRoot, EncryptedSpaceFixtures.root)
@@ -71,16 +76,21 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
 
   func testRootlessVaultStillExcludedFromOrdinaryButCannotBecomeEncryptedLocator() async throws {
     let payload = try EncryptedSpaceFixtures.page([
-      ["id": "vault", "name": "Encrypted", "@libre.graph.contentType": "application/vnd.opencloud.vault"]
+      [
+        "id": "vault", "name": "Encrypted",
+        "@libre.graph.contentType": "application/vnd.opencloud.vault",
+      ]
     ])
     let ordinary = try await OpenCloudClient(
-      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload]))
-      .listSpaces(credential: FileVersionsFixtures.credential)
+      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload])
+    )
+    .listSpaces(credential: FileVersionsFixtures.credential)
     XCTAssertTrue(ordinary.isEmpty)
     do {
       _ = try await OpenCloudClient(
-        account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload]))
-        .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
+        account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([payload])
+      )
+      .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
       XCTFail("Rootless vault acquired a locator")
     } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
   }
@@ -94,17 +104,23 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
       badMarker, badRoot,
       EncryptedSpaceFixtures.drive(name: " "), EncryptedSpaceFixtures.drive(rootID: ""),
       EncryptedSpaceFixtures.drive(name: "line\nbreak"),
-      EncryptedSpaceFixtures.drive(url: URL(string: "https://foreign.example.test/dav/spaces/root")!),
-      EncryptedSpaceFixtures.drive(url: EncryptedSpaceFixtures.root.appendingPathComponent("nested")),
-      EncryptedSpaceFixtures.drive(url: EncryptedSpaceFixtures.root.deletingLastPathComponent()
-        .appendingPathComponent("folder.vault")),
-      EncryptedSpaceFixtures.drive(url: EncryptedSpaceFixtures.root.deletingLastPathComponent()
-        .appendingPathComponent(String(repeating: "a", count: 16_384))),
+      EncryptedSpaceFixtures.drive(
+        url: URL(string: "https://foreign.example.test/dav/spaces/root")!),
+      EncryptedSpaceFixtures.drive(
+        url: EncryptedSpaceFixtures.root.appendingPathComponent("nested")),
+      EncryptedSpaceFixtures.drive(
+        url: EncryptedSpaceFixtures.root.deletingLastPathComponent()
+          .appendingPathComponent("folder.vault")),
+      EncryptedSpaceFixtures.drive(
+        url: EncryptedSpaceFixtures.root.deletingLastPathComponent()
+          .appendingPathComponent(String(repeating: "a", count: 16_384))),
     ]
     for row in invalid {
-      let transport = SearchFixtureTransport([try EncryptedSpaceFixtures.page([
-        EncryptedSpaceFixtures.drive(id: "valid"), row,
-      ])])
+      let transport = SearchFixtureTransport([
+        try EncryptedSpaceFixtures.page([
+          EncryptedSpaceFixtures.drive(id: "valid"), row,
+        ])
+      ])
       do {
         _ = try await OpenCloudClient(account: EncryptedSpaceFixtures.account, transport: transport)
           .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
@@ -118,8 +134,9 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     let second = try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()])
     let transport = SearchFixtureTransport([first, second])
     let result = try await OpenCloudClient(
-      account: EncryptedSpaceFixtures.account, transport: transport)
-      .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
+      account: EncryptedSpaceFixtures.account, transport: transport
+    )
+    .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
     XCTAssertEqual(result.map(\.id), ["vault"])
     let requests = await transport.recorded()
     XCTAssertEqual(requests.count, 2)
@@ -133,15 +150,18 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     ] {
       do {
         _ = try await OpenCloudClient(
-          account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport(pages))
-          .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
+          account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport(pages)
+        )
+        .listEncryptedSpaces(credential: FileVersionsFixtures.credential)
         XCTFail("Incomplete or ambiguous inventory accepted")
       } catch { XCTAssertTrue(error is CloudError) }
     }
   }
 
   func testForeignAndDifferentRoutePaginationNeverReceivesCredentials() async throws {
-    for next in ["https://foreign.example.test/install/graph/v1.0/me/drives", "/install/dav/spaces/x"] {
+    for next in [
+      "https://foreign.example.test/install/graph/v1.0/me/drives", "/install/dav/spaces/x",
+    ] {
       let transport = SearchFixtureTransport([try EncryptedSpaceFixtures.page([], next: next)])
       do {
         _ = try await OpenCloudClient(account: EncryptedSpaceFixtures.account, transport: transport)
@@ -153,7 +173,8 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     }
   }
 
-  func testDepthZeroRootProofRequiresFreshClassificationAndReturnsOnlyOpaqueEvidence() async throws {
+  func testDepthZeroRootProofRequiresFreshClassificationAndReturnsOnlyOpaqueEvidence() async throws
+  {
     let transport = SearchFixtureTransport([
       try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
       EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
@@ -187,8 +208,10 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
       [EncryptedSpaceFixtures.drive(encrypted: false)],
       [EncryptedSpaceFixtures.drive(rootID: "replacement")],
       [EncryptedSpaceFixtures.drive(name: "Renamed")],
-      [EncryptedSpaceFixtures.drive(
-        url: URL(string: EncryptedSpaceFixtures.root.absoluteString + "/")!)],
+      [
+        EncryptedSpaceFixtures.drive(
+          url: URL(string: EncryptedSpaceFixtures.root.absoluteString + "/")!)
+      ],
       [EncryptedSpaceFixtures.drive(), EncryptedSpaceFixtures.drive(id: "alias")],
     ]
     for rows in changed {
@@ -219,9 +242,11 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     let valid = EncryptedSpaceFixtures.xml()
     let invalid = [
       EncryptedSpaceFixtures.xml(href: " "),
-      EncryptedSpaceFixtures.xml(href: EncryptedSpaceFixtures.root.appendingPathComponent("child").absoluteString),
+      EncryptedSpaceFixtures.xml(
+        href: EncryptedSpaceFixtures.root.appendingPathComponent("child").absoluteString),
       EncryptedSpaceFixtures.xml(href: "https://foreign.example.test/install/dav/spaces/encrypted"),
-      EncryptedSpaceFixtures.xml(id: "replacement"), EncryptedSpaceFixtures.xml(status: "403 Forbidden"),
+      EncryptedSpaceFixtures.xml(id: "replacement"),
+      EncryptedSpaceFixtures.xml(status: "403 Forbidden"),
       valid.replacingOccurrences(of: "<d:collection/>", with: ""),
       EncryptedSpaceFixtures.xml(duplicate: true),
       EncryptedSpaceFixtures.xml(extra: "<v:integrity-id>duplicate</v:integrity-id>"),
@@ -231,7 +256,8 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     ]
     for xml in invalid {
       let transport = SearchFixtureTransport([
-        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]), EncryptedSpaceFixtures.response(xml),
+        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
+        EncryptedSpaceFixtures.response(xml),
       ])
       do {
         _ = try await client(transport).fetch(
@@ -242,8 +268,10 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
   }
 
   func testMalformedMissingOversizedAndPartialProofsFailClosed() async throws {
-    let invalid = ["", "not base64", String(repeating: "A", count: 257),
-      Data(repeating: 0, count: 84).base64EncodedString(), "UkNMT05FAAA="]
+    let invalid = [
+      "", "not base64", String(repeating: "A", count: 257),
+      Data(repeating: 0, count: 84).base64EncodedString(), "UkNMT05FAAA=",
+    ]
     for token in invalid {
       let transport = SearchFixtureTransport([
         try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
@@ -256,10 +284,14 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
       } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
     }
     let missing = EncryptedSpaceFixtures.xml()
-      .replacingOccurrences(of: "<v:integrity-id>\(EncryptedSpaceFixtures.token)</v:integrity-id>", with: "")
-      .replacingOccurrences(of: "</d:response>", with: """
-        <d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>
-        """)
+      .replacingOccurrences(
+        of: "<v:integrity-id>\(EncryptedSpaceFixtures.token)</v:integrity-id>", with: ""
+      )
+      .replacingOccurrences(
+        of: "</d:response>",
+        with: """
+          <d:propstat><d:prop><v:integrity-id/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>
+          """)
     let missingTransport = SearchFixtureTransport([
       try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
       EncryptedSpaceFixtures.response(missing),
@@ -271,7 +303,8 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
     } catch { XCTAssertEqual(error as? EncryptedSpaceProofError, .proofUnavailable) }
     for response in [
       HTTPResponse(status: 207, body: Data(repeating: 32, count: 65_537)),
-      HTTPResponse(status: 207, body: Data(EncryptedSpaceFixtures.xml().utf8), contentRange: "bytes 0-1/2"),
+      HTTPResponse(
+        status: 207, body: Data(EncryptedSpaceFixtures.xml().utf8), contentRange: "bytes 0-1/2"),
       HTTPResponse(status: 302, body: Data()),
     ] {
       let transport = SearchFixtureTransport([
@@ -312,10 +345,11 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
 
   func testCancellationDuringGraphOrRootReadNeverPublishesProof() async throws {
     for point in [1, 2] {
-      let transport = SearchFixtureTransport([
-        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
-        EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
-      ], cancelAtRequest: point)
+      let transport = SearchFixtureTransport(
+        [
+          try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
+          EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
+        ], cancelAtRequest: point)
       let reader = client(transport)
       let locator = EncryptedSpaceFixtures.locator()
       let task = Task {
@@ -339,8 +373,10 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
         .children(in: space, credential: FileVersionsFixtures.credential)
       XCTFail("Ordinary DAV accepted a vault marker")
     } catch { XCTAssertEqual(error as? CloudError, .vaultUnsupported) }
-    XCTAssertThrowsError(try EndpointPolicy(server: EncryptedSpaceFixtures.account.server).davRoot(
-      EncryptedSpaceFixtures.root.deletingLastPathComponent().appendingPathComponent("folder.vault")))
+    XCTAssertThrowsError(
+      try EndpointPolicy(server: EncryptedSpaceFixtures.account.server).davRoot(
+        EncryptedSpaceFixtures.root.deletingLastPathComponent().appendingPathComponent(
+          "folder.vault")))
   }
 
   private func client(_ transport: SearchFixtureTransport) -> EncryptedSpaceRootProofClient {
