@@ -8,7 +8,7 @@ struct ItemSharingContext: Identifiable {
   let space: CloudSpace
 }
 
-enum AccountSharingError: LocalizedError {
+enum AccountSharingError: LocalizedError, Equatable {
   case unavailable, sampleAccount
   var errorDescription: String? {
     switch self {

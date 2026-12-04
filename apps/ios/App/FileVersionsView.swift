@@ -21,16 +21,16 @@ struct FileVersionsView: View {
       List {
         if available {
           Section {
-            Text(verbatim: context.item.name).font(.headline)
-              .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: context.session.account.displayName).font(.body)
-              .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: context.session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityLabel("Server: \(context.session.account.server.host ?? "")")
-            Text(verbatim: "Space: \(controller.listing?.space.name ?? context.space.name)")
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+              Text(verbatim: context.item.name).font(.headline)
+              Text(verbatim: context.session.account.displayName).font(.body)
+              Text(verbatim: context.session.account.server.host ?? "")
+                .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                .accessibilityLabel("Server: \(context.session.account.server.host ?? "")")
+              Text(verbatim: "Space: \(controller.listing?.space.name ?? context.space.name)")
+                .font(.body)
+            }
+            .fixedSize(horizontal: false, vertical: true)
           }
           Section {
             Text("Server metadata from the last check. Restore and download are unavailable here.")

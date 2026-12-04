@@ -208,7 +208,7 @@ final class ScanEncoderTests: XCTestCase {
 
   func testJPEGReencodingDoesNotCopyOriginalGPSOrDescriptions() async throws {
     // A synthetic 8×8 JPEG with GPS coordinates, an EXIF comment, and TIFF Artist (tag 315).
-    // Keep the fixture bytes fixed because the platform JPEG writer can drop the Artist tag.
+    // ImageIO may omit the ASCII tags on read. Check the source payloads directly.
     let originalData = try XCTUnwrap(
       Data(
         base64Encoded: """
@@ -224,11 +224,10 @@ final class ScanEncoderTests: XCTestCase {
           4eLj5OXm5+jp6vHy8/T19vf4+fr/2gAIAQEAAD8AK//Z
           """, options: .ignoreUnknownCharacters))
     let artist = Data("synthetic owner".utf8)
+    let comment = Data("synthetic private comment".utf8)
     let properties = try jpegProperties(originalData)
     XCTAssertNotNil(properties[kCGImagePropertyGPSDictionary as String])
-    XCTAssertNotNil(
-      (properties[kCGImagePropertyExifDictionary as String] as? [String: Any])?[
-        kCGImagePropertyExifUserComment as String])
+    XCTAssertNotNil(originalData.range(of: comment))
     XCTAssertNotNil(originalData.range(of: artist))
     let page = try XCTUnwrap(UIImage(data: originalData))
     let scan = try await ScanEncoder.encode(
@@ -242,6 +241,7 @@ final class ScanEncoderTests: XCTestCase {
       (result[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[
         kCGImagePropertyTIFFArtist as String])
     XCTAssertNil(scan.data.range(of: artist))
+    XCTAssertNil(scan.data.range(of: comment))
     XCTAssertNotEqual(scan.data, originalData)
   }
 

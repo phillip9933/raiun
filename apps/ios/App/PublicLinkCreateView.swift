@@ -197,6 +197,7 @@ struct PublicLinkCreateView: View {
         ToolbarItemGroup(placement: .keyboard) {
           Spacer()
           Button("Done") { focused = nil }
+            .accessibilityIdentifier("public-link-create.keyboard-done")
         }
       }
       .onChange(of: context.id) { _, _ in

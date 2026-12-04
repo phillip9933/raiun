@@ -327,8 +327,12 @@ final class PublicLinksJourneyTests: XCTestCase {
     // Name's Return moves focus to the real native secure field.
     capture(app, stage: "password-focused-before-typing")
     secret.typeText(password)
-    capture(app, stage: "password-typed-before-return")
-    secret.typeText("\n")
+    capture(app, stage: "password-typed-before-done")
+    // Use the native keyboard toolbar to end editing without sending another secure input event.
+    let done = app.buttons["public-link-create.keyboard-done"]
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    XCTAssertTrue(done.isHittable)
+    done.tap()
     waitAbsent(app.keyboards.firstMatch)
   }
 

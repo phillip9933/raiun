@@ -46,8 +46,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertTrue(grid.isHittable)
     grid.tap()
     try requireGridMenuDismissed(app, stage: "grid-actions")
-    let original = try openActionsDialog(app, grid: true)
-    try dismissActionsDialog(app)
+    let original = try openActionsSheet(app, grid: true)
+    try dismissActionsSheet(app)
     XCTAssertFalse(app.navigationBars["Version history"].exists)
     let item = app.buttons["files.item.project-plan"]
     try revealFile(item, app: app, grid: true)
@@ -61,64 +61,15 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func dismissActionsDialog(_ app: XCUIApplication) throws {
+  private func dismissActionsSheet(_ app: XCUIApplication) throws {
     let cancel = app.buttons["files.actions.cancel"]
-    let dismissRegions = app.otherElements.matching(identifier: "PopoverDismissRegion")
-    if dismissRegions.count > 0 {
-      let popovers = app.popovers
-      guard dismissRegions.count == 1, popovers.count == 1 else {
-        capture(app, stage: "actions-dismissal-ambiguous")
-        XCTFail("Native Actions dismissal must have one popover and dismiss region.")
-        throw JourneyError.unavailable
-      }
-      let region = dismissRegions.element(boundBy: 0)
-      let popover = popovers.element(boundBy: 0)
-      XCTAssertTrue(app.sheets["Actions"].exists)
-      XCTAssertTrue(region.isEnabled)
-      XCTAssertTrue(region.isHittable)
-      let bounds = app.frame.intersection(region.frame)
-      let popup = popover.frame
-      guard
-        [
-          bounds.minX, bounds.minY, bounds.width, bounds.height,
-          popup.minX, popup.minY, popup.width, popup.height,
-        ].allSatisfy({ $0.isFinite }),
-        bounds.width > 32, bounds.height > 32, popup.width > 0, popup.height > 0
-      else {
-        XCTFail("Native Actions dismissal geometry must be finite and visible.")
-        throw JourneyError.unavailable
-      }
-      // Keep the one gesture inside the observed backdrop and away from the popover edge.
-      let inset = bounds.insetBy(dx: 16, dy: 16)
-      let candidates = [
-        CGPoint(x: inset.maxX, y: inset.midY), CGPoint(x: inset.minX, y: inset.midY),
-        CGPoint(x: inset.midX, y: inset.minY), CGPoint(x: inset.midX, y: inset.maxY),
-      ]
-      guard
-        let point = candidates.first(where: {
-          bounds.contains($0) && !popup.insetBy(dx: -8, dy: -8).contains($0)
-        })
-      else {
-        capture(app, stage: "actions-dismissal-no-outside-point")
-        XCTFail("No bounded point outside the observed Actions popover is available.")
-        throw JourneyError.unavailable
-      }
-      let origin = app.coordinate(withNormalizedOffset: .zero)
-      origin.withOffset(CGVector(dx: point.x - app.frame.minX, dy: point.y - app.frame.minY)).tap()
-      XCTAssertTrue(region.waitForNonExistence(timeout: 5))
-      XCTAssertEqual(app.popovers.count, 0)
-      XCTAssertFalse(cancel.exists)
-      XCTAssertFalse(app.sheets["Actions"].exists)
-      return
-    }
-    // Action-sheet platforms retain their explicit native Cancel control and original guards.
     XCTAssertTrue(cancel.waitForExistence(timeout: 5))
     XCTAssertEqual(app.buttons.matching(identifier: "files.actions.cancel").count, 1)
     XCTAssertTrue(cancel.isEnabled)
     XCTAssertTrue(cancel.isHittable)
     cancel.tap()
     XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
-    XCTAssertFalse(app.sheets["Actions"].exists)
+    XCTAssertTrue(app.navigationBars["Actions"].waitForNonExistence(timeout: 5))
   }
 
   @MainActor
@@ -275,7 +226,7 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func openActionsDialog(_ app: XCUIApplication, grid: Bool = false) throws -> String {
+  private func openActionsSheet(_ app: XCUIApplication, grid: Bool = false) throws -> String {
     let item = app.buttons["files.item.project-plan"]
     try revealFile(item, app: app, grid: grid)
     let original = item.label
@@ -285,10 +236,9 @@ final class FileVersionsJourneyTests: XCTestCase {
     if grid { try revealFile(menu, app: app, grid: true, geometryOnly: true) }
     let nativeButtons = menu.descendants(matching: .button)
     let nativeCount = nativeButtons.count
-    let nativeButton = nativeButtons.firstMatch
+    let nativeButton = nativeButtons.element(boundBy: 0)
     capture(app, stage: "visible-actions-before-hittability")
-    let tabs = app.tabBars.firstMatch
-    let tabFrame = tabs.exists ? tabs.frame : .null
+    let tabFrame = app.tabBars.count == 1 ? app.tabBars.element.frame : .null
     let menuFrame = menu.frame
     let nativeFrame = nativeCount == 1 ? nativeButton.frame : .null
     let targetState = XCTAttachment(
@@ -325,20 +275,48 @@ final class FileVersionsJourneyTests: XCTestCase {
       throw JourneyError.unavailable
     }
     menu.tap()
-    capture(app, stage: "visible-actions-dialog-before-action-guard")
+    let page = app.navigationBars["Actions"]
+    XCTAssertTrue(page.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.navigationBars.matching(identifier: "Actions").count, 1)
+    capture(app, stage: "visible-actions-sheet-before-action-guard")
     return original
   }
 
   @MainActor
   private func openUsingActions(_ app: XCUIApplication, grid: Bool = false) throws -> String {
-    let original = try openActionsDialog(app, grid: grid)
+    let original = try openActionsSheet(app, grid: grid)
+    let options = app.scrollViews["files.actions.options"]
+    XCTAssertTrue(options.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.scrollViews.matching(identifier: "files.actions.options").count, 1)
+    let matches = app.buttons.matching(identifier: "files.version-history")
     let action = app.buttons["files.version-history"]
-    XCTAssertTrue(action.waitForExistence(timeout: 5))
+    let page = app.navigationBars["Actions"]
+    for attempt in 0...4 {
+      guard matches.count <= 1 else {
+        capture(app, stage: "visible-actions-duplicate-history")
+        XCTFail("Actions must expose one Version history button.")
+        throw JourneyError.unavailable
+      }
+      let usable = options.frame.intersection(app.frame)
+      if action.exists && action.isHittable && usable.contains(action.frame)
+        && action.frame.minY >= page.frame.maxY
+      {
+        break
+      }
+      if attempt < 4 { options.swipeUp() }
+    }
+    XCTAssertEqual(matches.count, 1)
+    let namedButtons = options.buttons.matching(
+      NSPredicate(format: "label == %@", "Version history"))
+    XCTAssertEqual(namedButtons.count, 1)
     XCTAssertTrue(action.isEnabled)
     XCTAssertTrue(action.isHittable)
+    XCTAssertTrue(options.frame.intersection(app.frame).contains(action.frame))
+    XCTAssertGreaterThanOrEqual(action.frame.minY, page.frame.maxY)
     XCTAssertFalse(app.staticTexts["preview.error"].exists)
-    capture(app, stage: "visible-actions-menu")
+    capture(app, stage: "visible-actions-sheet")
     action.tap()
+    XCTAssertTrue(page.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.navigationBars["Version history"].waitForExistence(timeout: 5))
     capture(app, stage: "opened-before-close-guard")
     XCTAssertTrue(app.buttons["file-versions.close"].isHittable)

@@ -71,6 +71,10 @@ struct TrashView: View {
               .accessibilityIdentifier("trash.cancelled")
           } else if let listing = controller.listing {
             Section {
+              Text("Deleted items when last checked")
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
               if listing.entries.isEmpty {
                 Text("No deleted files were reported when this Space was checked.")
                   .fixedSize(horizontal: false, vertical: true)
@@ -93,10 +97,6 @@ struct TrashView: View {
                   }
                 }
               }
-            } header: {
-              Text("Deleted items when last checked")
-                .font(.headline).foregroundStyle(Color(uiColor: .label))
-                .fixedSize(horizontal: false, vertical: true)
             }
           }
         } else {
@@ -110,6 +110,7 @@ struct TrashView: View {
         if path.isEmpty { TrashCloseButton(action: close) }
       }
       .navigationTitle("Deleted files")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
@@ -218,13 +219,13 @@ private struct TrashScopeSection: View {
 
   var body: some View {
     Section {
-      Text(verbatim: context.session.account.displayName).font(.headline)
-        .fixedSize(horizontal: false, vertical: true)
-      Text(verbatim: "Server: \(context.session.account.server.host ?? "")")
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-        .fixedSize(horizontal: false, vertical: true)
-      Text(verbatim: "Space: \(checkedSpace?.name ?? context.space.name)")
-        .font(.body).fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(verbatim: context.session.account.displayName).font(.headline)
+        Text(verbatim: "Server: \(context.session.account.server.host ?? "")")
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Text(verbatim: "Space: \(checkedSpace?.name ?? context.space.name)").font(.body)
+      }
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 }

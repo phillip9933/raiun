@@ -9,7 +9,7 @@ struct ItemSharingView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var inspection: ItemSharingInspection?
   @State private var loading = false
-  @State private var failure: String?
+  @State private var failure: (message: String, canRetry: Bool)?
   @State private var retryCount = 0
   @State private var requestID = UUID()
   @StateObject private var links = PublicLinksController()
@@ -46,14 +46,16 @@ struct ItemSharingView: View {
             Section {
               HStack(alignment: .firstTextBaseline) {
                 Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-                Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+                Text(failure.message).font(.body).fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("sharing.error")
               }
-              Button {
-                retryCount += 1
-              } label: {
-                Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
-              }.disabled(loading || links.busy || internalSharing.busy)
+              if failure.canRetry {
+                Button {
+                  retryCount += 1
+                } label: {
+                  Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
+                }.disabled(loading || links.busy || internalSharing.busy)
+              }
             }
           }
           if let inspection {
@@ -337,17 +339,19 @@ struct ItemSharingView: View {
     } catch {
       guard !Task.isCancelled, available, requestID == ticket else { return nil }
       if let known = error as? AccountSharingError {
-        failure = known.localizedDescription
+        failure = (known.localizedDescription, known != .sampleAccount)
       } else if let known = error as? ItemSharingError {
-        failure = known.localizedDescription
+        failure = (known.localizedDescription, true)
       } else if let known = error as? CloudError {
-        failure = known.localizedDescription
+        failure = (known.localizedDescription, true)
       } else if let known = error as? OAuthSessionError {
-        failure = known.localizedDescription
+        failure = (known.localizedDescription, true)
       } else if error is SearchHydrationError {
-        failure = "This item changed. Refresh its folder and try again."
+        failure = ("This item changed. Refresh its folder and try again.", true)
       } else {
-        failure = "Sharing could not be checked. Check your connection and sign-in, then try again."
+        failure = (
+          "Sharing could not be checked. Check your connection and sign-in, then try again.", true
+        )
       }
     }
     return nil
