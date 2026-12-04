@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class BrowserThumbnailTests: XCTestCase {
-  private final class SuspendedReads {
+  @MainActor private final class SuspendedReads {
     var started = 0
     var continuations: [CheckedContinuation<Data?, Never>] = []
 
