@@ -26,10 +26,12 @@ final class PhotoBackupReviewTests: XCTestCase {
     XCTAssertEqual(review.examinedAssets, 1)
     XCTAssertTrue(review.rejected.isEmpty)
     XCTAssertEqual(review.candidates.map(\.resource.kind), [.photo, .pairedVideo])
-    XCTAssertEqual(review.candidates.map(\.destination.path), [
-      "/dav/spaces/id/backup/Undated/original.jpg",
-      "/dav/spaces/id/backup/Undated/original.mov",
-    ])
+    XCTAssertEqual(
+      review.candidates.map(\.destination.path),
+      [
+        "/dav/spaces/id/backup/Undated/original.jpg",
+        "/dav/spaces/id/backup/Undated/original.mov",
+      ])
     XCTAssertTrue(review.candidates.allSatisfy { $0.knownByteCount == nil && $0.usesUndatedFolder })
     XCTAssertFalse(String(reflecting: review).contains("original.jpg"))
   }

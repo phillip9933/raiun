@@ -78,7 +78,10 @@ final class GuestInvitationCreateController: ObservableObject {
     revision = UUID()
   }
 
-  func drain() async { await task?.value; await management.drain() }
+  func drain() async {
+    await task?.value
+    await management.drain()
+  }
 
   func dismissForm(_ id: UUID) {
     guard formID == id else { return }

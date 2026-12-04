@@ -10,13 +10,16 @@ enum GuestMutationFixtures {
     GuestPermissionUpdateDraft(roleID: GuestCreateFixtures.editor, expirationDateTime: nil)
   }
   static var roles: [[String: Any]] {
-    GuestPermissionsFixtures.roles + [["id": GuestCreateFixtures.editor, "displayName": "Can edit"]]
+    GuestPermissionsFixtures.roles + [
+      ["id": GuestCreateFixtures.editor, "displayName": "Can edit"]
+    ]
   }
 
   static func expected(extra: [String: Any] = [:]) throws -> GuestPermission {
     try GuestPermissionsParser.parse(
-      GuestPermissionsFixtures.response(rows: [GuestPermissionsFixtures.guest(extra: extra)]))
-      .guests[0]
+      GuestPermissionsFixtures.response(rows: [GuestPermissionsFixtures.guest(extra: extra)])
+    )
+    .guests[0]
   }
 
   static func listing(
@@ -46,6 +49,7 @@ enum GuestMutationFixtures {
   static func client(_ transport: GuestCreateFixtureTransport) -> GuestPermissionMutationClient {
     GuestPermissionMutationClient(
       account: FileVersionsFixtures.account, metadataTransport: transport,
-      permissionsTransport: transport, mutationTransport: transport, now: { GuestCreateFixtures.now })
+      permissionsTransport: transport, mutationTransport: transport,
+      now: { GuestCreateFixtures.now })
   }
 }

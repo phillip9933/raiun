@@ -8,7 +8,8 @@ final class BackupExclusionsTests: XCTestCase {
     let exclusions = try BackupExclusions(patterns: "*.tmp\ncache/")
     XCTAssertTrue(try exclusions.excludes(relativePath: "folder/file.tmp", isDirectory: false))
     XCTAssertFalse(try exclusions.excludes(relativePath: "folder/file.TMP", isDirectory: false))
-    XCTAssertTrue(try exclusions.excludes(relativePath: "a/cache/deep/photo.jpg", isDirectory: false))
+    XCTAssertTrue(
+      try exclusions.excludes(relativePath: "a/cache/deep/photo.jpg", isDirectory: false))
     XCTAssertFalse(try exclusions.excludes(relativePath: "a/cache", isDirectory: false))
     XCTAssertTrue(try exclusions.excludes(relativePath: "a/cache", isDirectory: true))
   }
@@ -28,12 +29,15 @@ final class BackupExclusionsTests: XCTestCase {
   func testAndroidLiteralThumbnailAndExcludedAncestors() throws {
     let exclusions = try BackupExclusions(patterns: "private/\n.thumbnail")
     XCTAssertTrue(try exclusions.excludes(relativePath: "private", isDirectory: true))
-    XCTAssertTrue(try exclusions.excludes(relativePath: "private/deep/file.jpg", isDirectory: false))
+    XCTAssertTrue(
+      try exclusions.excludes(relativePath: "private/deep/file.jpg", isDirectory: false))
     XCTAssertFalse(try exclusions.excludes(relativePath: "private", isDirectory: false))
-    XCTAssertTrue(try exclusions.excludes(relativePath: "nested/.thumbnail/x.jpg", isDirectory: false))
+    XCTAssertTrue(
+      try exclusions.excludes(relativePath: "nested/.thumbnail/x.jpg", isDirectory: false))
     XCTAssertTrue(try exclusions.excludes(relativePath: "nested/.thumbnail", isDirectory: false))
     XCTAssertFalse(try exclusions.excludes(relativePath: "nested/.THUMBNAIL", isDirectory: true))
-    XCTAssertFalse(try BackupExclusions(patterns: "").excludes(relativePath: "a", isDirectory: false))
+    XCTAssertFalse(
+      try BackupExclusions(patterns: "").excludes(relativePath: "a", isDirectory: false))
   }
 
   func testRulesHaveNoCommentNegationOrCharacterClassSyntaxAndKeepLiteralSpaces() throws {
@@ -76,8 +80,10 @@ final class BackupExclusionsTests: XCTestCase {
   func testAndroidManyStarsFixtureAndExplicitWorkRefusal() throws {
     let rule = String(repeating: "*a", count: 80) + "b"
     let path = String(repeating: "a", count: 4_000)
-    XCTAssertFalse(try BackupExclusions(patterns: rule).excludes(relativePath: path, isDirectory: false))
-    let expensive = try BackupExclusions(patterns: Array(repeating: rule, count: 10).joined(separator: "\n"))
+    XCTAssertFalse(
+      try BackupExclusions(patterns: rule).excludes(relativePath: path, isDirectory: false))
+    let expensive = try BackupExclusions(
+      patterns: Array(repeating: rule, count: 10).joined(separator: "\n"))
     XCTAssertThrowsError(try expensive.excludes(relativePath: path, isDirectory: false)) {
       XCTAssertEqual($0 as? BackupPlanningError, .matchingLimitExceeded)
     }
@@ -210,7 +216,8 @@ final class BackupDestinationPlannerTests: XCTestCase {
     for count in [63, 64] {
       let make = {
         try BackupDestinationPlanner.plan(
-          destinationPath: "", relativeParent: Array(repeating: "a", count: count).joined(separator: "/"),
+          destinationPath: "",
+          relativeParent: Array(repeating: "a", count: count).joined(separator: "/"),
           filename: "file.jpg", epochMilliseconds: nil, timeZone: Self.utc)
       }
       if count == 63 { XCTAssertNoThrow(try make()) } else { XCTAssertThrowsError(try make()) }
@@ -219,7 +226,8 @@ final class BackupDestinationPlannerTests: XCTestCase {
     for length in [16, 17] {
       let make = {
         try BackupDestinationPlanner.plan(
-          destinationPath: "", relativeParent: parent, filename: String(repeating: "b", count: length),
+          destinationPath: "", relativeParent: parent,
+          filename: String(repeating: "b", count: length),
           epochMilliseconds: nil, timeZone: Self.utc)
       }
       if length == 16 { XCTAssertNoThrow(try make()) } else { XCTAssertThrowsError(try make()) }

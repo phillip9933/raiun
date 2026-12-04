@@ -61,6 +61,7 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
     /// PhotoKit exposes no public original resource size in this metadata path.
     public var knownByteCount: Int64? { nil }
   }
+  public let id = UUID()
   public let access: PhotoBackupAccess
   public let accountID: String
   public let server: URL

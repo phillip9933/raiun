@@ -165,7 +165,7 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The catalog covers 123 interface keys in English, German, French,
+choice. The catalog covers 126 interface keys in English, German, French,
 Spanish, European Portuguese and Japanese. These include the Camera backup
 and Share ingestion screens. Permission descriptions and the Share extension
 have separate localized catalogs. Native localized layouts and the rest of

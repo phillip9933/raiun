@@ -3,7 +3,9 @@ import Foundation
 
 public enum ShareHandoffError: Error, Equatable, Sendable {
   case invalidRoot, invalidSource, invalidName, sizeLimit, changedFile, unavailable, storage
-  case publicationUncertain(UUID), claimedOrUncertain(UUID), cleanupRequired(UUID)
+  case publicationUncertain(UUID)
+  case claimedOrUncertain(UUID)
+  case cleanupRequired(UUID)
 }
 
 public struct ShareHandoffMetadata: Sendable {
@@ -116,7 +118,8 @@ public struct ShareHandoffStore: Sendable {
     let id = UUID()
     let partial = "." + id.uuidString.lowercased() + ".partial"
     let ready = leaf(id, phase: "ready")
-    var output = Darwin.openat(directory, partial, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+    var output = Darwin.openat(
+      directory, partial, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
     guard output >= 0 else { throw ShareHandoffError.storage }
     var info = stat()
     guard Darwin.fstat(output, &info) == 0 else {
@@ -132,10 +135,12 @@ public struct ShareHandoffStore: Sendable {
       let metadata = try JSONEncoder().encode(record)
       guard metadata.count <= 2_048 else { throw ShareHandoffError.invalidName }
       let count = UInt32(metadata.count)
-      try Self.write(Self.magic + Data([
-        UInt8(truncatingIfNeeded: count >> 24), UInt8(truncatingIfNeeded: count >> 16),
-        UInt8(truncatingIfNeeded: count >> 8), UInt8(truncatingIfNeeded: count),
-      ]) + metadata, to: output, check: checkCancellation)
+      try Self.write(
+        Self.magic
+          + Data([
+            UInt8(truncatingIfNeeded: count >> 24), UInt8(truncatingIfNeeded: count >> 16),
+            UInt8(truncatingIfNeeded: count >> 8), UInt8(truncatingIfNeeded: count),
+          ]) + metadata, to: output, check: checkCancellation)
       try Self.stream(input, length: original.size, check: checkCancellation) { bytes in
         try Self.write(bytes, to: output, check: checkCancellation)
       }
@@ -148,7 +153,8 @@ public struct ShareHandoffStore: Sendable {
       guard closed == 0 else { throw ShareHandoffError.storage }
       try checkCancellation()
       try verifyRoot(directory)
-      guard Darwin.renameatx_np(directory, partial, directory, ready, UInt32(RENAME_EXCL)) == 0 else {
+      guard Darwin.renameatx_np(directory, partial, directory, ready, UInt32(RENAME_EXCL)) == 0
+      else {
         throw ShareHandoffError.storage
       }
       published = true
@@ -211,7 +217,10 @@ public struct ShareHandoffStore: Sendable {
     guard snapshot.identity == before.identity, snapshot.size == before.size,
       snapshot.modified == before.modified, snapshot.modifiedNanos == before.modifiedNanos
     else { throw ShareHandoffError.changedFile }
-    if metadata.length == 0 { try checkCancellation(); try receive(metadata, Data()) }
+    if metadata.length == 0 {
+      try checkCancellation()
+      try receive(metadata, Data())
+    }
     try Self.stream(input, length: metadata.length, check: checkCancellation) {
       try receive(metadata, $0)
     }
@@ -238,7 +247,12 @@ public struct ShareHandoffStore: Sendable {
     guard Darwin.fsync(directory) == 0 else { throw ShareHandoffError.cleanupRequired(id) }
   }
 
-  private struct Record: Codable { let version: Int; let id: UUID; let filename: String; let length: Int64 }
+  private struct Record: Codable {
+    let version: Int
+    let id: UUID
+    let filename: String
+    let length: Int64
+  }
 
   private static func readRecord(_ id: UUID, from input: Int32, size: Int64) throws
     -> ShareHandoffMetadata
@@ -249,8 +263,9 @@ public struct ShareHandoffStore: Sendable {
     let count = header.suffix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
     guard count > 0, count <= 2_048 else { throw ShareHandoffError.invalidSource }
     let record: Record
-    do { record = try JSONDecoder().decode(Record.self, from: read(input, count: Int(count))) }
-    catch { throw ShareHandoffError.invalidSource }
+    do {
+      record = try JSONDecoder().decode(Record.self, from: read(input, count: Int(count)))
+    } catch { throw ShareHandoffError.invalidSource }
     try name(record.filename)
     guard record.version == 1, record.id == id, record.length >= 0,
       record.length <= maximumPayloadBytes, size == 12 + Int64(count) + record.length
@@ -260,7 +275,10 @@ public struct ShareHandoffStore: Sendable {
   fileprivate struct Identity: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
-    init(_ info: stat) { device = info.st_dev; inode = info.st_ino }
+    init(_ info: stat) {
+      device = info.st_dev
+      inode = info.st_ino
+    }
   }
   fileprivate struct Fingerprint: Equatable, Sendable {
     let identity: Identity
@@ -270,16 +288,27 @@ public struct ShareHandoffStore: Sendable {
     let changed: Int
     let changedNanos: Int
     init(_ info: stat) {
-      identity = Identity(info); size = info.st_size
-      modified = info.st_mtimespec.tv_sec; modifiedNanos = info.st_mtimespec.tv_nsec
-      changed = info.st_ctimespec.tv_sec; changedNanos = info.st_ctimespec.tv_nsec
+      identity = Identity(info)
+      size = info.st_size
+      modified = info.st_mtimespec.tv_sec
+      modifiedNanos = info.st_mtimespec.tv_nsec
+      changed = info.st_ctimespec.tv_sec
+      changedNanos = info.st_ctimespec.tv_nsec
     }
   }
 
-  private func leaf(_ id: UUID, phase: String) -> String { id.uuidString.lowercased() + "." + phase }
+  private func leaf(_ id: UUID, phase: String) -> String {
+    id.uuidString.lowercased() + "." + phase
+  }
   private func openRoot() throws -> Int32 {
     let descriptor = try Self.directory(root)
-    do { try verifyRoot(descriptor); return descriptor } catch { Darwin.close(descriptor); throw error }
+    do {
+      try verifyRoot(descriptor)
+      return descriptor
+    } catch {
+      Darwin.close(descriptor)
+      throw error
+    }
   }
   private func verifyRoot(_ descriptor: Int32) throws {
     var info = stat()
@@ -301,13 +330,16 @@ public struct ShareHandoffStore: Sendable {
     return current
   }
   private static func local(_ url: URL) throws {
-    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil, url.password == nil,
+    guard url.isFileURL, url.query == nil, url.fragment == nil, url.user == nil,
+      url.password == nil,
       url.host == nil || url.host == "" || url.host == "localhost",
       !url.path.utf8.contains(0), !url.pathComponents.contains("..")
     else { throw ShareHandoffError.invalidSource }
   }
   private static func name(_ value: String) throws {
-    guard value.utf16.count <= 255, value.utf8.count <= 1_024 else { throw ShareHandoffError.invalidName }
+    guard value.utf16.count <= 255, value.utf8.count <= 1_024 else {
+      throw ShareHandoffError.invalidName
+    }
     do { try EndpointPolicy.validateName(value) } catch { throw ShareHandoffError.invalidName }
   }
   private static func protect(_ url: URL, descriptor: Int32, mode: mode_t) throws {
@@ -326,8 +358,9 @@ public struct ShareHandoffStore: Sendable {
     else { throw ShareHandoffError.storage }
     #if os(iOS)
       let attributes: [FileAttributeKey: Any]
-      do { attributes = try FileManager.default.attributesOfItem(atPath: path) }
-      catch { throw ShareHandoffError.storage }
+      do { attributes = try FileManager.default.attributesOfItem(atPath: path) } catch {
+        throw ShareHandoffError.storage
+      }
       guard attributes[.protectionKey] as? String == FileProtectionType.complete.rawValue else {
         throw ShareHandoffError.storage
       }
@@ -388,7 +421,9 @@ public struct ShareHandoffStore: Sendable {
     var offset = 0
     while offset < data.count {
       try check()
-      let put = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress!.advanced(by: offset), data.count - offset) }
+      let put = data.withUnsafeBytes {
+        Darwin.write(fd, $0.baseAddress!.advanced(by: offset), data.count - offset)
+      }
       if put < 0, errno == EINTR { continue }
       guard put > 0 else { throw ShareHandoffError.storage }
       offset += put

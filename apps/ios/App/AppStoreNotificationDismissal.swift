@@ -21,7 +21,8 @@ extension AppStore {
     return NotificationDismissalServices(
       context: context,
       current: { [weak self] in
-        self?.notificationsContextIsCurrent(context) == true && sceneIsActive() && self?.isUITest == false
+        self?.notificationsContextIsCurrent(context) == true && sceneIsActive()
+          && self?.isUITest == false
       }, invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
       dismiss: { [weak self] id in
         guard let self else { throw AccountNotificationsError.unavailable }
@@ -30,7 +31,8 @@ extension AppStore {
           authorization: { try await self.credential(saved) },
           dismiss: { credential in
             try await client.dismiss(
-              ServerNotificationDismissalSelection(account: account, ids: [id]), credential: credential)
+              ServerNotificationDismissalSelection(account: account, ids: [id]),
+              credential: credential)
           })
       })
   }
@@ -38,7 +40,8 @@ extension AppStore {
   func checkedNotificationDismissal(
     _ id: String, context: AccountSearchContext, sceneIsActive: @MainActor () -> Bool,
     authorization: @MainActor () async throws -> AccessCredential,
-    dismiss: @escaping @Sendable (AccessCredential) async throws -> ServerNotificationDismissalReceipt
+    dismiss: @escaping @Sendable (AccessCredential) async throws ->
+      ServerNotificationDismissalReceipt
   ) async throws {
     try requireNotificationDismissal(context, sceneIsActive: sceneIsActive)
     try NotificationDismissalController.validateID(id)
@@ -68,7 +71,9 @@ extension AppStore {
     _ context: AccountSearchContext, sceneIsActive: @MainActor () -> Bool
   ) throws {
     try Task.checkCancellation()
-    guard notificationsContextIsCurrent(context) else { throw AccountNotificationsError.unavailable }
+    guard notificationsContextIsCurrent(context) else {
+      throw AccountNotificationsError.unavailable
+    }
     guard !isUITest else { throw AccountNotificationsError.sampleAccount }
     guard sceneIsActive() else { throw CancellationError() }
   }

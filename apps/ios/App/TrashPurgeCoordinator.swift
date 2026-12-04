@@ -13,7 +13,8 @@ final class TrashPurgeCoordinator: ObservableObject {
       switch self {
       case .ready: nil
       case .running: "Permanent deletion is in progress. Closing this screen does not undo it."
-      case .confirmed: "The server confirmed permanent deletion. Refresh Deleted files to check this Space."
+      case .confirmed:
+        "The server confirmed permanent deletion. Refresh Deleted files to check this Space."
       case .uncertain:
         "Permanent deletion could not be confirmed. Refresh Deleted files before deciding on a new action."
       case .stopped: "Deletion was stopped. Refresh Deleted files before choosing an item again."
@@ -43,7 +44,10 @@ final class TrashPurgeCoordinator: ObservableObject {
     let debt: UUID?
   }
 
-  private struct Debt { let id: UUID; var state: State }
+  private struct Debt {
+    let id: UUID
+    var state: State
+  }
   @MainActor
   private final class Attempt {
     let id = UUID()
@@ -53,7 +57,10 @@ final class TrashPurgeCoordinator: ObservableObject {
     var actionStarted = false
     var task: Task<Void, Never>?
     var observation: AnyCancellable?
-    init(_ context: TrashContext) { contextID = context.id; scope = Scope(context) }
+    init(_ context: TrashContext) {
+      contextID = context.id
+      scope = Scope(context)
+    }
   }
 
   @Published private(set) var revision = UUID()

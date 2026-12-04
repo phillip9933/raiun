@@ -98,14 +98,20 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
         selfRow, directoryRow(child, id: "one", folder: false),
         directoryRow(root.appendingPathComponent(name.uppercased()), id: "two", folder: false),
       ],
-      [selfRow, directoryRow(root.appendingPathComponent(name + "/" + name), id: "grandchild", folder: false)],
       [
         selfRow,
-        directoryRow(URL(string: "https://other.example.test/dav/spaces/encrypted/\(name)")!,
+        directoryRow(
+          root.appendingPathComponent(name + "/" + name), id: "grandchild", folder: false),
+      ],
+      [
+        selfRow,
+        directoryRow(
+          URL(string: "https://other.example.test/dav/spaces/encrypted/\(name)")!,
           id: "foreign", folder: false),
       ],
       [
-        selfRow, directoryRow(
+        selfRow,
+        directoryRow(
           child, id: "nested", folder: true, marker: EncryptedSpaceFixtures.token),
       ],
     ]
@@ -144,7 +150,8 @@ final class EncryptedSpaceDiscoveryTests: XCTestCase {
 
   private func encryptedRoot() async throws -> EncryptedDirectory {
     let proof = try await EncryptedSpaceRootProofClient(
-      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([
+      account: EncryptedSpaceFixtures.account,
+      transport: SearchFixtureTransport([
         try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
         EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
       ])

@@ -1,7 +1,9 @@
 import Foundation
 
 /// Both fields are explicit: nil expiry requests removal, not retention.
-public struct GuestPermissionUpdateDraft: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct GuestPermissionUpdateDraft: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public let roleID: String
   public let expirationDateTime: String?
 
@@ -18,7 +20,9 @@ public struct GuestPermissionUpdateDraft: Sendable, CustomStringConvertible, Cus
 }
 
 /// A request acknowledgement. Revocation still needs a fresh inventory to confirm absence.
-public struct GuestPermissionMutationReceipt: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct GuestPermissionMutationReceipt: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
   public enum Action: Sendable { case update, revoke }
   public let accountID: String
   public let server: URL

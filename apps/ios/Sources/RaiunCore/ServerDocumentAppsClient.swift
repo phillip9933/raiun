@@ -51,7 +51,8 @@ public struct ServerDocumentAppsClient: Sendable {
     guard !account.id.isEmpty, !item.isFolder, !item.isEncryptedBoundary,
       ServerDocumentAppWire.validLabel(item.id, maximum: 4_096)
     else { throw CloudError.invalidEndpoint }
-    try EndpointPolicy(server: account.server).resource(item.url, in: space.davRoot, allowRoot: false)
+    try EndpointPolicy(server: account.server).resource(
+      item.url, in: space.davRoot, allowRoot: false)
     let capability = try await ItemSharingClient(account: account, transport: transport)
       .capabilityResponse(credential: credential)
     let endpoints = try ServerDocumentAppWire.endpoints(capability, server: account.server)
@@ -69,7 +70,8 @@ public struct ServerDocumentAppsClient: Sendable {
   /// The server chooses view or edit permissions. App callers own scene,
   /// account, explicit user confirmation and immediate handoff.
   public func prepareBrowserOpen(
-    _ choice: ServerDocumentApp, from captured: ServerDocumentAppCatalog, credential: AccessCredential
+    _ choice: ServerDocumentApp, from captured: ServerDocumentAppCatalog,
+    credential: AccessCredential
   ) async throws -> URL {
     try Task.checkCancellation()
     guard captured.accountID.utf8.elementsEqual(account.id.utf8),

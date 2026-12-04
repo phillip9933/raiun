@@ -132,7 +132,8 @@ enum SpaceMemberLabels {
   static func roles(_ member: SpaceMember, in listing: SpaceMembersListing) -> [String] {
     var seen = Set<Data>()
     return member.roles.compactMap { id in
-      let name = listing.allowedRoles?.first(where: { $0.id.utf8.elementsEqual(id.utf8) })?.name
+      let name =
+        listing.allowedRoles?.first(where: { $0.id.utf8.elementsEqual(id.utf8) })?.name
         ?? "Role name unavailable"
       return seen.insert(Data(name.utf8)).inserted ? name : nil
     }

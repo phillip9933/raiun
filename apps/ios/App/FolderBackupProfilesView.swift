@@ -86,7 +86,8 @@ struct FolderBackupProfilesView: View {
         Button("Cancel", role: .cancel) {}
       } message: { profile in
         Text(
-          "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are.")
+          "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are."
+        )
       }
     }
     .task(id: scenePhase) { if ready && snapshot == nil { load() } }
@@ -130,7 +131,8 @@ struct FolderBackupProfilesView: View {
 
   private func toggle(_ profile: FolderBackupProfile) {
     guard ready, let snapshot else { return }
-    write(snapshot.profiles.map { $0.id == profile.id ? $0.withPaused(!profile.paused) : $0 },
+    write(
+      snapshot.profiles.map { $0.id == profile.id ? $0.withPaused(!profile.paused) : $0 },
       expected: snapshot.revision)
   }
 
@@ -162,7 +164,9 @@ struct FolderBackupProfilesView: View {
         }
         let result = try await withTaskCancellationHandler {
           try await work.value
-        } onCancel: { work.cancel() }
+        } onCancel: {
+          work.cancel()
+        }
         try Task.checkCancellation()
         guard current, scenePhase == .active,
           try store.folderBackupProfiles(session: session).revision == expected
@@ -179,7 +183,8 @@ struct FolderBackupProfilesView: View {
     failure = nil
     summary = nil
     do {
-      let active = try store.startFolderBackup(inspected.plan, session: session, revision: inspected.revision)
+      let active = try store.startFolderBackup(
+        inspected.plan, session: session, revision: inspected.revision)
       self.inspected = nil
       uploading = active
       Task {
@@ -189,7 +194,8 @@ struct FolderBackupProfilesView: View {
           if current { summary = report }
         } catch {
           if current {
-            failure = error is CancellationError
+            failure =
+              error is CancellationError
               ? "Backup stopped. Review Transfers before running it again." : Self.message(error)
           }
         }

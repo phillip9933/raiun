@@ -22,11 +22,13 @@ final class FolderBackupSourceTests: XCTestCase {
     }
     XCTAssertEqual(inventory.excludedEntries, 1)
     XCTAssertEqual(inventory.skippedSpecialEntries, 1)
-    XCTAssertEqual(inventory.files.map(\.relativePath).sorted { $0.joined() < $1.joined() },
+    XCTAssertEqual(
+      inventory.files.map(\.relativePath).sorted { $0.joined() < $1.joined() },
       [["notes.txt"], ["日本語", "empty.txt"]])
     XCTAssertEqual(inventory.files.map(\.size).sorted(), [0, 3])
     XCTAssertTrue(FileManager.default.fileExists(atPath: link.path))
-    XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("outside.txt").path))
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: outside.appendingPathComponent("outside.txt").path))
   }
 
   func testBoundsAndUnusableDestinationNameRefuseTheEntireInventory() throws {
@@ -49,10 +51,12 @@ final class FolderBackupSourceTests: XCTestCase {
     let (root, outside) = try directories()
     let alias = root.appendingPathComponent("alias")
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: outside)
-    XCTAssertThrowsError(try FolderBackupSource.scan(alias) { _, _ in
-      XCTFail("An external folder alias was enumerated")
-      return false
-    }) {
+    XCTAssertThrowsError(
+      try FolderBackupSource.scan(alias) { _, _ in
+        XCTFail("An external folder alias was enumerated")
+        return false
+      }
+    ) {
       XCTAssertEqual($0 as? FolderBackupSourceError, .invalidFolder)
     }
     XCTAssertThrowsError(
@@ -63,7 +67,8 @@ final class FolderBackupSourceTests: XCTestCase {
   }
 
   func testIncompatibleSerializedBookmarkIsRefusedBeforeResolvingProviderPath() throws {
-    let payload = try JSONEncoder().encode(BookmarkFixture(version: 1, accountID: "different-account"))
+    let payload = try JSONEncoder().encode(
+      BookmarkFixture(version: 1, accountID: "different-account"))
     let source = try JSONDecoder().decode(FolderBackupSource.self, from: payload)
     XCTAssertEqual(source.description, "FolderBackupSource(<private>)")
     XCTAssertThrowsError(try source.inventory(account: SearchFixtures.account) { _, _ in false }) {

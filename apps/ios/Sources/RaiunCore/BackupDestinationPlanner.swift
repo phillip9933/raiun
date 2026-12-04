@@ -30,8 +30,13 @@ public enum BackupDestinationPlanner {
       let pieces = try parseTemplate(template)
       if let epochMilliseconds, epochMilliseconds > 0 {
         dateParts = try format(pieces, epochMilliseconds: epochMilliseconds, timeZone: timeZone)
-      } else { dateParts = ["Undated"]; undated = true }
-    } else if dateOrganization != "NONE" { throw BackupPlanningError.invalidDateTemplate }
+      } else {
+        dateParts = ["Undated"]
+        undated = true
+      }
+    } else if dateOrganization != "NONE" {
+      throw BackupPlanningError.invalidDateTemplate
+    }
     let parent = destination + dateParts + source
     _ = try BackupPathGrammar.segments((parent + names).joined(separator: "/"), displayRoot: false)
     return BackupPlannedFile(parentSegments: parent, filename: filename, usesUndatedFolder: undated)
@@ -71,10 +76,13 @@ public enum BackupDestinationPlanner {
         if let scalar = UnicodeScalar(unit) {
           switch scalar.properties.generalCategory {
           case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter,
-            .otherLetter, .decimalNumber: allowedLiteral = true
+            .otherLetter, .decimalNumber:
+            allowedLiteral = true
           default: allowedLiteral = [32, 46, 47, 95, 45].contains(unit)
           }
-        } else { allowedLiteral = false }
+        } else {
+          allowedLiteral = false
+        }
         guard allowedLiteral else { throw BackupPlanningError.invalidDateTemplate }
         literal.append(unit)
         index += 1
@@ -89,7 +97,9 @@ public enum BackupDestinationPlanner {
     _ pieces: [Piece], epochMilliseconds: Int64, timeZone: TimeZone
   ) throws -> [String] {
     // Java Instant supports larger years; this portable tranche deliberately bounds Gregorian output.
-    guard epochMilliseconds <= 253_402_300_799_999 else { throw BackupPlanningError.unsupportedDate }
+    guard epochMilliseconds <= 253_402_300_799_999 else {
+      throw BackupPlanningError.unsupportedDate
+    }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = timeZone
     let date = Date(timeIntervalSince1970: Double(epochMilliseconds) / 1_000)

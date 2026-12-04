@@ -396,9 +396,16 @@ final class SearchHydratorTests: XCTestCase {
       [discovery(), listing(parents), listing([parentRow])],
       [discovery(), listing(parents), listing([parentRow, row(url, id: "other", folder: true)])],
       [discovery(), listing(parents), listing([parentRow, row(url, id: folder.id)])],
-      [discovery(), listing([rootRow(), row(parent, id: "parent", folder: true, encrypted: true)])],
-      [discovery([CloudSpace(
-        id: space.id, name: space.name, davRoot: space.davRoot, rootItemID: "new-root")])],
+      [
+        discovery(),
+        listing([rootRow(), row(parent, id: "parent", folder: true, encrypted: true)]),
+      ],
+      [
+        discovery([
+          CloudSpace(
+            id: space.id, name: space.name, davRoot: space.davRoot, rootItemID: "new-root")
+        ])
+      ],
     ]
     for responses in rejected {
       let transport = HydrationTransport(responses)
@@ -418,7 +425,8 @@ final class SearchHydratorTests: XCTestCase {
     let mismatches = [
       CloudAccount(id: UUID().uuidString, server: server, displayName: owner.displayName),
       CloudAccount(
-        id: owner.id, server: server.appendingPathComponent("subpath"), displayName: owner.displayName),
+        id: owner.id, server: server.appendingPathComponent("subpath"),
+        displayName: owner.displayName),
     ]
     for other in mismatches {
       let transport = HydrationTransport([])

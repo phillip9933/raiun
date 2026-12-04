@@ -74,8 +74,9 @@ public struct FolderBackupPreparation: Sendable {
       guard !folders.contains(key), files.insert(key).inserted else {
         throw FolderBackupPreparationError.destinationConflict
       }
-      candidates.append(Candidate(
-        source: source, destination: destination, usesUndatedFolder: planned.usesUndatedFolder))
+      candidates.append(
+        Candidate(
+          source: source, destination: destination, usesUndatedFolder: planned.usesUndatedFolder))
     }
     try Task.checkCancellation()
     return FolderBackupPreparation(

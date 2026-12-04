@@ -32,7 +32,7 @@ struct SpaceMembersView: View {
             Text(
               "Members and assigned role names from the last check. Membership cannot be changed here."
             )
-              .font(.body).fixedSize(horizontal: false, vertical: true)
+            .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           switch controller.phase {
           case .idle:

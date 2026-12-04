@@ -1,12 +1,16 @@
 import Foundation
 
 public enum BackupPlanningError: Error, Equatable, Sendable {
-  case invalidRules, invalidRelativePath, invalidDateTemplate, unsupportedDate, matchingLimitExceeded
+  case invalidRules, invalidRelativePath, invalidDateTemplate, unsupportedDate,
+    matchingLimitExceeded
 }
 
 /// Android-compatible case-sensitive UTF-16 glob rules. This performs no traversal.
 public struct BackupExclusions: Sendable {
-  private enum Token: Sendable { case unit(UInt16), star, globstar, globstarDirectory }
+  private enum Token: Sendable {
+    case unit(UInt16)
+    case star, globstar, globstarDirectory
+  }
   private struct Rule: Sendable {
     let tokens: [Token]
     let basename: Bool
@@ -30,7 +34,8 @@ public struct BackupExclusions: Sendable {
       guard !body.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
         throw BackupPlanningError.invalidRules
       }
-      return Rule(tokens: Self.tokenize(body), basename: !body.contains("/"), directoryOnly: directoryOnly)
+      return Rule(
+        tokens: Self.tokenize(body), basename: !body.contains("/"), directoryOnly: directoryOnly)
     }
   }
 
@@ -67,9 +72,18 @@ public struct BackupExclusions: Sendable {
           if index + 2 < units.count, units[index + 2] == 47 {
             result.append(.globstarDirectory)
             index += 3
-          } else { result.append(.globstar); index += 2 }
-        } else { result.append(.star); index += 1 }
-      } else { result.append(.unit(units[index])); index += 1 }
+          } else {
+            result.append(.globstar)
+            index += 2
+          }
+        } else {
+          result.append(.star)
+          index += 1
+        }
+      } else {
+        result.append(.unit(units[index]))
+        index += 1
+      }
     }
     return result
   }
@@ -84,7 +98,8 @@ public struct BackupExclusions: Sendable {
         for at in stride(from: path.count, through: 0, by: -1) {
           let crossesSlash: Bool
           if case .globstar = token { crossesSlash = true } else { crossesSlash = false }
-          result[at] = suffix[at]
+          result[at] =
+            suffix[at]
             || (at < path.count && (crossesSlash || path[at] != 47) && result[at + 1])
         }
       case .globstarDirectory:
@@ -129,7 +144,9 @@ enum BackupPathGrammar {
       throw BackupPlanningError.invalidRelativePath
     }
     for part in parts {
-      guard part.utf16.count <= componentLimit else { throw BackupPlanningError.invalidRelativePath }
+      guard part.utf16.count <= componentLimit else {
+        throw BackupPlanningError.invalidRelativePath
+      }
       do { try EndpointPolicy.validateName(part) } catch CloudError.vaultUnsupported {
         guard allowVaultName else { throw BackupPlanningError.invalidRelativePath }
       } catch { throw BackupPlanningError.invalidRelativePath }

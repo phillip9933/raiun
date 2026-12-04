@@ -17,6 +17,7 @@ jobs:
         include:
           - {runner: macos-15, xcode: '16.4'}
           - {runner: macos-26, xcode: '26.6'}
+          - {runner: xcode-27, xcode: '27.2'}
     timeout-minutes: 25
     defaults:
       run:

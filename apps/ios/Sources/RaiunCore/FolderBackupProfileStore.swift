@@ -53,14 +53,17 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     do {
       guard Self.label(name, maximum: 255), Self.label(space.id, maximum: 4_096),
         Self.label(space.rootItemID, maximum: 4_096), Self.label(space.name, maximum: 4_096),
-        destination.absoluteString.utf8.count <= 16_384, space.davRoot.absoluteString.utf8.count <= 16_384,
-        timeZoneIdentifier.utf8.count <= 128, let timeZone = TimeZone(identifier: timeZoneIdentifier)
+        destination.absoluteString.utf8.count <= 16_384,
+        space.davRoot.absoluteString.utf8.count <= 16_384,
+        timeZoneIdentifier.utf8.count <= 128,
+        let timeZone = TimeZone(identifier: timeZoneIdentifier)
       else { throw FolderBackupProfileError.invalidProfile }
       try source.validateBinding(for: account)
       try EndpointPolicy(server: account.server).resource(destination, in: space.davRoot)
       _ = try BackupExclusions(patterns: exclusions)
       _ = try BackupDestinationPlanner.plan(
-        destinationPath: "", relativeParent: "", filename: "file", dateOrganization: dateOrganization,
+        destinationPath: "", relativeParent: "", filename: "file",
+        dateOrganization: dateOrganization,
         epochMilliseconds: 1_767_225_600_000, timeZone: timeZone)
     } catch { throw FolderBackupProfileError.invalidProfile }
   }

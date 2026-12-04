@@ -28,13 +28,15 @@ final class SpaceProjectDiscoveryTests: XCTestCase {
     let response = HTTPResponse(
       status: 200, body: try JSONSerialization.data(withJSONObject: ["value": rows]))
     let spaces = try await OpenCloudClient(
-      account: account, transport: SearchFixtureTransport([response]))
-      .listSpaces(credential: .bearer("synthetic"))
+      account: account, transport: SearchFixtureTransport([response])
+    )
+    .listSpaces(credential: .bearer("synthetic"))
     XCTAssertEqual(spaces.count, 8)
     XCTAssertEqual(spaces.map(\.isProject), [true, false, false, nil, nil, nil, nil, nil])
     let encrypted = try await OpenCloudClient(
-      account: account, transport: SearchFixtureTransport([response]))
-      .listEncryptedSpaces(credential: .bearer("synthetic"))
+      account: account, transport: SearchFixtureTransport([response])
+    )
+    .listEncryptedSpaces(credential: .bearer("synthetic"))
     XCTAssertEqual(encrypted.map(\.id), ["vault"])
   }
 

@@ -35,11 +35,15 @@ struct GuestPermissionDesiredState {
 }
 
 extension GuestPermissionsContext {
-  func accepts(_ receipt: GuestPermissionMutationReceipt, expected: GuestPermission, draft: GuestPermissionUpdateDraft?) -> Bool {
+  func accepts(
+    _ receipt: GuestPermissionMutationReceipt, expected: GuestPermission,
+    draft: GuestPermissionUpdateDraft?
+  ) -> Bool {
     guard Self.equal(receipt.accountID, sharing.session.account.id),
       Self.sameURL(receipt.server, sharing.session.account.server),
       Self.sameSpace(receipt.space, sharing.space), Self.equal(receipt.item.id, sharing.item.id),
-      Self.sameURL(receipt.item.url, sharing.item.url), receipt.item.isFolder == sharing.item.isFolder,
+      Self.sameURL(receipt.item.url, sharing.item.url),
+      receipt.item.isFolder == sharing.item.isFolder,
       !receipt.item.isEncryptedBoundary,
       Self.sameGuest(receipt.previous, expected)
     else { return false }
@@ -47,7 +51,8 @@ extension GuestPermissionsContext {
       guard case .update = receipt.action, let updated = receipt.updated else { return false }
       return updated.key == expected.key && Self.equal(updated.email, expected.email)
         && updated.roles.count == 1 && Self.equal(updated.roles[0], draft.roleID)
-        && updated.expirationDateTime.map { Data($0.utf8) } == draft.expirationDateTime.map { Data($0.utf8) }
+        && updated.expirationDateTime.map { Data($0.utf8) }
+          == draft.expirationDateTime.map { Data($0.utf8) }
     }
     guard case .revoke = receipt.action else { return false }
     return receipt.updated == nil

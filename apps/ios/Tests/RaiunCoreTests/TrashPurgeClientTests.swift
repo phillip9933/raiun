@@ -35,7 +35,8 @@ final class TrashPurgeClientTests: XCTestCase {
       "https://cloud.example.test/install/dav/spaces/trash-bin/storage-id/trash-id")
     XCTAssertNil(request.httpBody)
     XCTAssertFalse(request.httpShouldHandleCookies)
-    XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-trash-token")
+    XCTAssertEqual(
+      request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-trash-token")
     XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
     for header in ["Destination", "Overwrite", "Depth", "Purge", "If-Match"] {
       XCTAssertNil(request.value(forHTTPHeaderField: header))
@@ -68,7 +69,8 @@ final class TrashPurgeClientTests: XCTestCase {
       XCTAssertTrue(requests.isEmpty)
     }
     for changed in [Self.entry(entry, accountID: "other"), Self.entry(entry, spaceID: "other")] {
-      let captured = TrashListing(accountID: valid.accountID, space: valid.space, entries: [changed])
+      let captured = TrashListing(
+        accountID: valid.accountID, space: valid.space, entries: [changed])
       let transport = SearchFixtureTransport([])
       do {
         _ = try await Self.client(transport).permanentlyDelete(
@@ -163,7 +165,8 @@ final class TrashPurgeClientTests: XCTestCase {
   func testUnknownAndKnownEncryptedFileAndFolderPurgeIsExactAndNeverDecryptsContent() async throws {
     for folder in [false, true] {
       for encrypted in [false, true] {
-        let row = TrashFixtures.row(folder: folder, name: encrypted ? "Archive.vault" : "report.pdf")
+        let row = TrashFixtures.row(
+          folder: folder, name: encrypted ? "Archive.vault" : "report.pdf")
         let captured = try Self.capture(row: row)
         XCTAssertEqual(captured.entries[0].encryption, encrypted ? .encrypted : .unknown)
         let transport = SearchFixtureTransport(Self.replies(row: row))
@@ -176,7 +179,8 @@ final class TrashPurgeClientTests: XCTestCase {
     }
   }
 
-  func testCancellationBeforeDispatchIsLocalButAfterDispatchRequiresExplicitFreshRead() async throws {
+  func testCancellationBeforeDispatchIsLocalButAfterDispatchRequiresExplicitFreshRead() async throws
+  {
     let captured = try Self.capture()
     let entry = try XCTUnwrap(captured.entries.first)
     let credential = TrashFixtures.credential
@@ -191,7 +195,9 @@ final class TrashPurgeClientTests: XCTestCase {
         _ = try await task.value
         XCTFail("Cancellation returned a purge acknowledgement")
       } catch {
-        if cancelAt == 3 { XCTAssertEqual(error as? TrashPurgeError, .outcomeUncertain) } else {
+        if cancelAt == 3 {
+          XCTAssertEqual(error as? TrashPurgeError, .outcomeUncertain)
+        } else {
           XCTAssertTrue(error is CancellationError)
         }
       }
@@ -200,9 +206,12 @@ final class TrashPurgeClientTests: XCTestCase {
     }
   }
 
-  func testEveryUnexpectedPostDispatchResponseIsUncertainWithoutRetryOrImplicitRefresh() async throws {
+  func testEveryUnexpectedPostDispatchResponseIsUncertainWithoutRetryOrImplicitRefresh()
+    async throws
+  {
     let captured = try Self.capture()
-    let responses = [200, 207, 302, 403, 409, 500].map { HTTPResponse(status: $0, body: Data()) }
+    let responses =
+      [200, 207, 302, 403, 409, 500].map { HTTPResponse(status: $0, body: Data()) }
       + [
         HTTPResponse(status: 204, body: Data("unexpected".utf8)),
         HTTPResponse(status: 204, body: Data(), contentRange: "bytes 0-0/1"),
@@ -259,7 +268,8 @@ final class TrashPurgeClientTests: XCTestCase {
   }
 
   private static func replies(
-    row: String = TrashFixtures.row(), action: HTTPResponse = HTTPResponse(status: 204, body: Data())
+    row: String = TrashFixtures.row(),
+    action: HTTPResponse = HTTPResponse(status: 204, body: Data())
   ) -> [HTTPResponse] {
     [SearchFixtures.spaces([TrashFixtures.space]), TrashFixtures.response([row]), action]
   }
