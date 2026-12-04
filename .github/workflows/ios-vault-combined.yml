@@ -121,6 +121,11 @@ jobs:
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
             -only-testing:RaiunAppTests/FolderShortcutStoreTests \
+            -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \
+            -only-testing:RaiunAppTests/AccountGuestPermissionMutationTests \
+            -only-testing:RaiunAppTests/AccountNotificationDismissalTests \
+            -only-testing:RaiunAppTests/FileVersionPreviewTests \
+            -only-testing:RaiunAppTests/AppStoreAppLockTests \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \

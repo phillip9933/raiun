@@ -930,8 +930,19 @@ final class AppStore: ObservableObject {
     try await registeredOperation { _ in try await operation() }
   }
 
+  /// A completed write may need reconciliation when its result can no longer be published.
+  func networkMutation<Receipt: Sendable>(
+    _ operation: @escaping @Sendable () async throws -> Receipt,
+    onRetired: @MainActor (Receipt) -> any Error
+  ) async throws -> Receipt {
+    try await registeredOperation(onRetired: { receipt, _ in onRetired(receipt) }) { _ in
+      try await operation()
+    }
+  }
+
   /// The outer native-auth continuation and inner request stay owned until actual return.
   private func registeredOperation<Value: Sendable>(
+    onRetired: @MainActor (Value, any Error) -> any Error = { _, error in error },
     _ operation: @escaping @MainActor @Sendable (AppLockController.Admission) async throws -> Value
   ) async throws -> Value {
     let admission = try appLock.captureAdmission()
@@ -949,7 +960,7 @@ final class AppStore: ObservableObject {
     } onCancel: {
       task.cancel()
     }
-    try appLock.require(admission)
+    do { try appLock.require(admission) } catch { throw onRetired(value, error) }
     return value
   }
 

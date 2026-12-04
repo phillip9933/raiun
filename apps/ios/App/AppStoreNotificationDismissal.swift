@@ -52,7 +52,11 @@ extension AppStore {
     }
     try requireNotificationDismissal(context, sceneIsActive: sceneIsActive)
     let receipt: ServerNotificationDismissalReceipt
-    do { receipt = try await network { try await dismiss(credential) } } catch {
+    do {
+      receipt = try await networkMutation {
+        try await dismiss(credential)
+      } onRetired: { _ in ServerNotificationDismissalError.outcomeUncertain }
+    } catch {
       if (error as? ServerNotificationDismissalError) == .outcomeUncertain { throw error }
       try requireNotificationDismissal(context, sceneIsActive: sceneIsActive)
       throw error

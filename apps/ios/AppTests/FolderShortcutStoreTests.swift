@@ -33,8 +33,8 @@ final class FolderShortcutStoreTests: XCTestCase {
     let folder = CloudItem(
       id: "folder", name: "Folder", url: space.davRoot.appendingPathComponent("Folder"),
       isFolder: true, size: nil, modifiedAt: nil, etag: nil)
-    let store = FolderShortcutStore()
-    defer { try? store.remove(accountID: account.id) }
+    let store = makeKeychainStore()
+    defer { XCTAssertNoThrow(try store.remove(accountID: account.id), "Fixture cleanup") }
 
     let old = try SavedFolderShortcut(account: account, space: space, folder: folder)
     try store.save(old, account: account)
@@ -60,8 +60,8 @@ final class FolderShortcutStoreTests: XCTestCase {
     let space = CloudSpace(
       id: "space", name: "Personal", davRoot: server.appendingPathComponent("dav/spaces/space"),
       rootItemID: "root")
-    let store = FolderShortcutStore()
-    defer { try? store.remove(accountID: account.id) }
+    let store = makeKeychainStore()
+    defer { XCTAssertNoThrow(try store.remove(accountID: account.id), "Fixture cleanup") }
     func record(_ name: String) throws -> SavedFolderShortcut {
       try SavedFolderShortcut(
         account: account, space: space,
@@ -80,16 +80,45 @@ final class FolderShortcutStoreTests: XCTestCase {
       kSecAttrAccount: account.id, kSecAttrSynchronizable: false,
       kSecValueData: oldData, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
     ]
-    XCTAssertEqual(SecItemAdd(attributes as CFDictionary, nil), errSecSuccess)
+    let legacyStatus = SecItemAdd(attributes as CFDictionary, nil)
+    guard legacyStatus == errSecSuccess else {
+      XCTFail("Legacy fixture SecItemAdd returned OSStatus \(legacyStatus).")
+      return
+    }
     XCTAssertEqual(try store.all(account: account).map(\.displayName), ["Old folder"])
 
     let other = try record("New folder")
     try store.save(other, account: account)
+    let foreign = CloudAccount(id: UUID().uuidString, server: server, displayName: "Other account")
+    XCTAssertThrowsError(try store.read(id: legacy.id, account: foreign)) {
+      XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
+    }
+    XCTAssertThrowsError(try store.save(legacy, account: foreign)) {
+      XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
+    }
+    XCTAssertThrowsError(try store.remove(id: legacy.id, account: foreign)) {
+      XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
+    }
     XCTAssertEqual(try store.all(account: account).map(\.id), [other.id, legacy.id])
     XCTAssertEqual(try store.read(id: other.id, account: account).spaceLabel, "Personal")
     XCTAssertEqual(try store.remove(id: legacy.id, account: account).map(\.id), [other.id])
-    XCTAssertThrowsError(try store.read(id: legacy.id, account: account))
+    XCTAssertThrowsError(try store.read(id: legacy.id, account: account)) {
+      XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
+    }
     XCTAssertTrue(try store.remove(id: other.id, account: account).isEmpty)
     XCTAssertTrue(try store.all(account: account).isEmpty)
+  }
+
+  @MainActor
+  private func makeKeychainStore(
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> FolderShortcutStore {
+    #if DEBUG
+      return FolderShortcutStore(reportKeychainFailure: { operation, status in
+        XCTFail("\(operation) returned OSStatus \(status).", file: file, line: line)
+      })
+    #else
+      return FolderShortcutStore()
+    #endif
   }
 }

@@ -47,22 +47,40 @@ extension AppStore {
     try requireGuestInvitationContext(context)
     try draft.validate()
     let receipt: GuestInvitationCreateReceipt
-    do { receipt = try await network { try await create(credential) } } catch {
-      // This core error means POST may have succeeded. A context change cannot hide it.
-      if (error as? GuestInvitationCreateError) == .outcomeUncertain { throw error }
+    do {
+      receipt = try await networkMutation {
+        try await create(credential)
+      } onRetired: { receipt in
+        guestInvitationReconciliationError(receipt, context: context, draft: draft)
+      }
+    } catch {
+      // A context change cannot hide an acknowledgement or an uncertain POST.
+      if error is GuestInvitationLateAcknowledgement
+        || (error as? GuestInvitationCreateError) == .outcomeUncertain
+      {
+        throw error
+      }
       try requireGuestInvitationContext(context)
       throw error
     }
-    guard context.accepts(receipt, draft: draft), let match = GuestInvitationReceiptMatch(receipt)
-    else {
+    guard context.accepts(receipt, draft: draft) else {
       throw GuestInvitationCreateError.outcomeUncertain
     }
     do { try requireGuestInvitationContext(context) } catch {
-      // Preserve only a nonsecret reconciliation receipt, never old-account display data.
-      throw GuestInvitationLateAcknowledgement(
-        target: GuestInvitationTarget(context), receipt: match)
+      throw guestInvitationReconciliationError(receipt, context: context, draft: draft)
     }
     return receipt
+  }
+
+  private func guestInvitationReconciliationError(
+    _ receipt: GuestInvitationCreateReceipt, context: GuestPermissionsContext,
+    draft: GuestInvitationCreateDraft
+  ) -> any Error {
+    guard context.accepts(receipt, draft: draft), let match = GuestInvitationReceiptMatch(receipt)
+    else { return GuestInvitationCreateError.outcomeUncertain }
+    // Preserve only a nonsecret reconciliation receipt, never old-account display data.
+    return GuestInvitationLateAcknowledgement(
+      target: GuestInvitationTarget(context), receipt: match)
   }
 
   private func requireGuestInvitationContext(_ context: GuestPermissionsContext) throws {

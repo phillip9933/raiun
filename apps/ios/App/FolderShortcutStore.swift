@@ -8,6 +8,10 @@ struct FolderShortcutStore {
   private static let maximumBytes = 96 * 1_024
   private static let maximumRecords = 16
 
+  #if DEBUG
+    var reportKeychainFailure: ((String, OSStatus) -> Void)? = nil
+  #endif
+
   func read(id: UUID, account: CloudAccount) throws -> SavedFolderShortcut {
     guard let record = try all(account: account).first(where: { $0.id == id }) else {
       throw FolderShortcutError.unavailable
@@ -22,7 +26,10 @@ struct FolderShortcutStore {
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status == errSecItemNotFound { return [] }
-    guard status == errSecSuccess, let bytes = result as? Data,
+    guard status == errSecSuccess else {
+      throw keychainFailure("SecItemCopyMatching", status: status)
+    }
+    guard let bytes = result as? Data,
       (1...Self.maximumBytes).contains(bytes.count)
     else { throw FolderShortcutError.storage }
     let decoder = JSONDecoder()
@@ -71,18 +78,28 @@ struct FolderShortcutStore {
     ]
     let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecSuccess { return }
-    guard status == errSecItemNotFound else { throw FolderShortcutError.storage }
+    guard status == errSecItemNotFound else {
+      throw keychainFailure("SecItemUpdate", status: status)
+    }
     query.merge(values) { _, value in value }
-    guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else {
-      throw FolderShortcutError.storage
+    let insertStatus = SecItemAdd(query as CFDictionary, nil)
+    guard insertStatus == errSecSuccess else {
+      throw keychainFailure("SecItemAdd", status: insertStatus)
     }
   }
 
   func remove(accountID: String) throws {
     let status = SecItemDelete(try query(accountID: accountID) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw FolderShortcutError.storage
+      throw keychainFailure("SecItemDelete", status: status)
     }
+  }
+
+  private func keychainFailure(_ operation: String, status: OSStatus) -> FolderShortcutError {
+    #if DEBUG
+      reportKeychainFailure?(operation, status)
+    #endif
+    return .storage
   }
 
   private func query(accountID: String) throws -> [CFString: Any] {
