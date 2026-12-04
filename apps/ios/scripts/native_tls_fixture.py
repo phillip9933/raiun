@@ -1,10 +1,12 @@
 """Synthetic TLS 1.2 fixture for a task-owned iOS Simulator."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import http.server
 import json
 from pathlib import Path
 import secrets
+import socket
 import ssl
 import subprocess
 import threading
@@ -68,10 +70,11 @@ def generate(keys, resources, executable):
 
 
 class TLSListener(http.server.HTTPServer):
-    def __init__(self, name, keys, record):
+    def __init__(self, name, keys, record, family, port=0):
         self.name = name
         self.record = record
         self.redirect_to = None
+        self.address_family = family
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
         self.tls.maximum_version = ssl.TLSVersion.TLSv1_2
@@ -87,7 +90,13 @@ class TLSListener(http.server.HTTPServer):
         if not hasattr(self.tls, "_msg_callback"):
             raise RuntimeError("Use a CPython build with the TLS message callback")
         self.tls._msg_callback = self.observe_certificate
-        super().__init__(("127.0.0.1", 0), Handler)
+        address = "::1" if family == socket.AF_INET6 else "127.0.0.1"
+        super().__init__((address, port), Handler)
+
+    def server_bind(self):
+        if self.address_family == socket.AF_INET6:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        super().server_bind()
 
     @property
     def url(self):
@@ -149,18 +158,23 @@ def serve(keys, resources, executable):
         with lock, events.open("a") as stream:
             stream.write(json.dumps({"listener": listener, "event": event, **details}) + "\n")
 
-    with (
-        TLSListener("origin", keys, record) as origin,
-        TLSListener("redirect", keys, record) as redirect,
-        TLSListener("alternate", keys, record) as alternate,
-        TLSListener("untrusted", keys, record) as untrusted,
-    ):
-        redirect.redirect_to = alternate.url
-        listeners = (origin, redirect, alternate, untrusted)
+    with ExitStack() as stack:
+        listeners = []
+        routes = {}
+        for name in ("origin", "redirect", "alternate", "untrusted"):
+            v4 = stack.enter_context(TLSListener(name, keys, record, socket.AF_INET))
+            v6 = stack.enter_context(
+                TLSListener(name, keys, record, socket.AF_INET6, v4.server_port)
+            )
+            listeners.extend((v4, v6))
+            routes[name] = v4.url
         for listener in listeners:
+            if listener.name == "redirect":
+                listener.redirect_to = routes["alternate"]
             threading.Thread(target=listener.serve_forever, daemon=True).start()
         (resources / "fixture.json").write_text(json.dumps({
-            "origin": origin.url, "redirect": redirect.url, "untrusted": untrusted.url,
+            "origin": routes["origin"], "redirect": routes["redirect"],
+            "untrusted": routes["untrusted"],
             "passphrase": passphrase,
         }))
         print("fixture ready", flush=True)
