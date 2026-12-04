@@ -8,7 +8,7 @@ import XCTest
 final class ServerDocumentAppsAdmissionTests: XCTestCase {
   func testSampleModeAndChangedIdentityCannotAdmitTheBrowserHandoff() throws {
     let fixture = Fixture()
-    let store = AppStore(testLibrary: FileLibrary())
+    let store = AppStore()
     store.adoptUITest(account: fixture.account, space: fixture.space, items: [fixture.item],
       sampleMode: true)
     XCTAssertNil(store.serverDocumentAppsTarget(for: fixture.item))
@@ -23,7 +23,7 @@ final class ServerDocumentAppsAdmissionTests: XCTestCase {
 
   func testInactivePresentationCannotAcquireCredentials() async throws {
     let fixture = Fixture()
-    let store = AppStore(testLibrary: FileLibrary())
+    let store = AppStore()
     store.adoptUITest(account: fixture.account, space: fixture.space, items: [fixture.item],
       sampleMode: false)
     let target = try XCTUnwrap(store.serverDocumentAppsTarget(for: fixture.item))

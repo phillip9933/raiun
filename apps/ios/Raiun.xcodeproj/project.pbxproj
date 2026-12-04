@@ -18,6 +18,7 @@
 		A50000000000000000000019 /* Share privacy manifest in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000018; };
 		A5000000000000000000001C /* Share strings in Resources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000001B; };
 		A60000000000000000000001 /* VaultCodecOwner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000002; };
+		A60000000000000000000003 /* VaultBridgeNotices in Resources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000004; };
 /* End PBXBuildFile section */
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000003 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A10000000000000000000005; remoteInfo = Raiun; };
@@ -54,6 +55,7 @@
 		A50000000000000000000018 /* Share privacy manifest */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A5000000000000000000001B /* Share strings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A60000000000000000000002 /* VaultCodecOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBridge/Swift/VaultCodecOwner.swift; sourceTree = SOURCE_ROOT; };
+		A60000000000000000000004 /* VaultBridgeNotices */ = {isa = PBXFileReference; lastKnownFileType = folder; path = VaultBridge/Generated/VaultBridgeNotices; sourceTree = SOURCE_ROOT; };
 		A5000000000000000000000B /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -77,7 +79,7 @@
 		A10000000000000000000005 /* Raiun */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A10000000000000000000012;
-			buildPhases = (A10000000000000000000013, A1000000000000000000000D, A10000000000000000000014, A50000000000000000000010, A60000000000000000000003,);
+			buildPhases = (A10000000000000000000013, A1000000000000000000000D, A10000000000000000000014, A50000000000000000000010,);
 			buildRules = ();
 			dependencies = (A50000000000000000000012,);
 			fileSystemSynchronizedGroups = (A1000000000000000000000B,);
@@ -145,24 +147,11 @@
 		};
 /* End PBXProject section */
 /* Begin PBXResourcesBuildPhase section */
-		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000003, A30000000000000000000007,); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000003, A30000000000000000000007, A60000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000018 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A2000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A5000000000000000000001A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000019, A5000000000000000000001C,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
-/* Begin PBXShellScriptBuildPhase section */
-		A60000000000000000000003 /* Copy VaultBridge notices */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = ();
-			inputPaths = ("$(RAIUN_VAULT_SDK_DIR)/Notices-v1", "$(RAIUN_VAULT_SDK_DIR)/manifest.json",);
-			name = "Copy VaultBridge notices";
-			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/VaultBridgeNotices",);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -eu\n/usr/bin/ditto \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A60000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000017 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

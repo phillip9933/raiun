@@ -38,6 +38,9 @@ jobs:
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/vault-sdk.log"
           cp "$RAIUN_VAULT_SDK_DIR/manifest.json" "$RAIUN_VAULT_EVIDENCE/vault-sdk-manifest.json"
           python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" > "$RUNNER_TEMP/vault-libraries.txt"
+          mkdir -p VaultBridge/Generated
+          test ! -e VaultBridge/Generated/VaultBridgeNotices
+          /usr/bin/ditto "$RAIUN_VAULT_SDK_DIR/Notices-v1" VaultBridge/Generated/VaultBridgeNotices
           {
             IFS= read -r device
             IFS= read -r simulator
@@ -60,7 +63,6 @@ jobs:
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
-            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             build-for-testing 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-build.log"
           link_map=$(find "$RUNNER_TEMP/RaiunSimulator" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
@@ -74,7 +76,6 @@ jobs:
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
             -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
-            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -88,7 +89,6 @@ jobs:
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunDevice" \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
-            "RAIUN_VAULT_SDK_DIR=$RAIUN_VAULT_SDK_DIR" \
             "RAIUN_VAULT_DEVICE_LIBRARY=$RAIUN_VAULT_DEVICE_LIBRARY" \
             build 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/iphone-release.log"
           link_map=$(find "$RUNNER_TEMP/RaiunDevice" -type f -name 'Raiun-LinkMap-arm64.txt' -print)

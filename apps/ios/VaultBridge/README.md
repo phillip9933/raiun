@@ -1,9 +1,9 @@
 # Verified vault codec bridge
 
-This independent Rust static library reuses `apps/desktop/crates/raiun-vault`
-by path. It is not linked to the iOS app. It adds no crypto algorithm,
-network operation, filesystem entry point, credential access or vault routing.
-Its three C functions are declared in `include/raiun_vault_bridge.h`.
+This Rust static library reuses `apps/desktop/crates/raiun-vault`.
+The linked iOS development target uses its three C functions for password
+verification, name decoding and session disposal. The Swift app owns network
+and storage access. The bridge interface is in `include/raiun_vault_bridge.h`.
 
 `raiun_vault_unlock` derives the existing rclone-compatible keys with
 `VaultCipher::from_password`, then requires `verify_and_unlock` to authenticate
@@ -140,6 +140,15 @@ export with a matching manifest.
 - `manifest.json` records the source revision and input digests, Cargo and
   Rust versions, Swift and Xcode versions, iOS SDK versions, slice hashes
   and file digests. It records whether the inputs differ from the commit.
+
+The linked workflow verifies the SDK manifest before staging its notices at
+`VaultBridge/Generated/VaultBridgeNotices`, relative to the iOS project.
+Xcode's Copy Bundle Resources phase packages that folder. The post-build
+check compares each bundled notice with the SDK manifest and verifies that
+the link map identifies the vault archive and C entry points. Local linked
+development builds use the same generated folder and library build settings
+as the workflow.
+[Xcode build phases](https://developer.apple.com/documentation/xcode/customizing-the-build-phases-of-a-target)
 
 The optional notices-only command works offline on a development host with
 the pinned Rust toolchain and a populated cache. Its toolchain texts come
