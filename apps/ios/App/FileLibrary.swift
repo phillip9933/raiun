@@ -4,7 +4,7 @@ import RaiunCore
 
 struct TransferEntry: Codable, Identifiable, Sendable {
   enum Status: String, Codable, Sendable {
-    case preparing, uploading, downloading, completed, failed, cancelled, interrupted
+    case preparing, uploading, downloading, completed, alreadyPresent, failed, cancelled, interrupted
 
     var isActive: Bool { self == .preparing || self == .uploading || self == .downloading }
   }
@@ -46,6 +46,7 @@ final class FileLibrary: ObservableObject {
   private enum UploadInput {
     case file(URL)
     case generated(UploadBytes)
+    case backup(FolderBackupFile, FolderBackupSource, CloudAccount)
 
     var fileURL: URL? {
       if case .file(let url) = self { return url }
@@ -198,6 +199,19 @@ final class FileLibrary: ObservableObject {
       credential: credential, sourceFinished: sourceFinished, acknowledged: nil)
   }
 
+  func uploadBackup(
+    _ file: FolderBackupFile, from source: FolderBackupSource, account: SavedAccount,
+    destination: URL, space: CloudSpace,
+    credential: @escaping @MainActor () async throws -> AccessCredential
+  ) -> String? {
+    let cloud = CloudAccount(id: account.id, server: account.server, displayName: account.displayName)
+    guard let name = file.relativePath.last else { return nil }
+    return enqueueUpload(
+      source: .backup(file, source, cloud), name: name, destination: destination, space: space,
+      account: account, contentType: "application/octet-stream", condition: .createOnly,
+      credential: credential, sourceFinished: {}, acknowledged: nil)
+  }
+
   @discardableResult
   func upload(
     generated data: Data, maximumBytes: Int64, contentType: String,
@@ -317,6 +331,8 @@ final class FileLibrary: ObservableObject {
         guard let data = bytes.data else { throw UploadStagingError.invalidSource }
         file = try await staging.importData(
           data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes, progress: progress)
+      case .backup(let entry, let source, let account):
+        file = try await staging.importBackupFile(entry, from: source, account: account)
       }
       prepared = file
       releaseSource()
@@ -343,7 +359,10 @@ final class FileLibrary: ObservableObject {
       status = .completed
       try requireAdmission(entry.accountID)
     } catch {
-      if status != .completed {
+      if case .backup = source, submitted, error as? CloudError == .preconditionRequired {
+        // FileUploader reports this only after an occupied create-only preflight.
+        status = .alreadyPresent
+      } else if status != .completed {
         status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
         if submitted {
           message =

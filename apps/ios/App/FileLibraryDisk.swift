@@ -43,6 +43,7 @@ enum FileLibraryDisk {
     try FavoriteInventoryStore(root: root).removeAccount(accountID: accountID)
     try RecentFilesStore(root: root).removeAccount(accountID: accountID)
     try TextDraftStore(library: root).removeAccount(accountID)
+    try FolderBackupProfileStore(library: root).removeAccount(accountID)
     try cleanupPreviews(accountID: accountID, root: root, removing: true)
     try OfflineCatalog(root: root.appendingPathComponent("Offline", isDirectory: true))
       .removeAccount(id: accountID)

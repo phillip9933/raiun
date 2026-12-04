@@ -10,6 +10,7 @@ struct TrashView: View {
   @StateObject private var controller: TrashController
   @State private var path: [Data] = []
   @State private var openingFailure: String?
+  @State private var purgeState: TrashPurgeCoordinator.State = .ready
   #if DEBUG
     private let testServices: (@MainActor () throws -> TrashServices)?
     private let initialTaskObserved: (@MainActor (ScenePhase) -> Void)?
@@ -52,8 +53,18 @@ struct TrashView: View {
         if available {
           TrashScopeSection(context: context, checkedSpace: controller.listing?.space)
           Section {
-            Text("Read-only list. Restore and permanent deletion are not available here.")
+            Text(
+              store.isUITest
+                ? "Read-only list. Restore and permanent deletion are not available here."
+                : "Restore is not available. Permanent deletion is available in item details."
+            )
               .font(.body).fixedSize(horizontal: false, vertical: true)
+          }
+          if let status = purgeState.message {
+            Section {
+              Text(verbatim: status).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("trash.purge-status")
+            }
           }
           if controller.phase == .loading {
             Section {
@@ -66,7 +77,7 @@ struct TrashView: View {
               Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("trash.error")
             }
-          } else if controller.phase == .cancelled {
+          } else if controller.phase == .cancelled && purgeState == .ready {
             Text("Loading cancelled. Use Refresh to check again.")
               .accessibilityIdentifier("trash.cancelled")
           } else if let listing = controller.listing {
@@ -95,7 +106,7 @@ struct TrashView: View {
               }
             } header: {
               Text("Deleted items when last checked")
-                .font(.headline).foregroundStyle(.primary)
+                .font(.headline).foregroundStyle(Color(uiColor: .label))
                 .fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -113,12 +124,19 @@ struct TrashView: View {
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
-            .disabled(!available || controller.phase == .loading)
+            .disabled(!available || controller.phase == .loading || purgeState == .running)
             .accessibilityIdentifier("trash.refresh")
         }
       }
       .navigationDestination(for: Data.self) { identity in
         TrashDetailsView(context: context, identity: identity, controller: controller, close: close)
+      }
+    }
+    .onReceive(store.trashPurges.$revision) { _ in
+      purgeState = store.trashPurges.state(for: context)
+      if purgeState != .ready {
+        path.removeAll()
+        controller.cancel()
       }
     }
     .task(id: scenePhase) {
@@ -149,7 +167,7 @@ struct TrashView: View {
   }
 
   private func refresh() {
-    guard available, controller.phase != .loading else { return }
+    guard available, controller.phase != .loading, purgeState != .running else { return }
     path.removeAll()
     openingFailure = nil
     do {
@@ -181,6 +199,7 @@ struct TrashView: View {
   }
 
   private func invalidate() {
+    store.trashPurges.cancel(context: context)
     controller.invalidate()
     openingFailure = nil
     path.removeAll()
@@ -236,6 +255,8 @@ private struct TrashDetailsView: View {
   let close: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
+  @State private var purgeSelection: TrashPurgeSelection?
+  @State private var purgeFailure: String?
 
   private var entry: TrashEntry? {
     guard scenePhase == .active, controller.phase == .loaded,
@@ -274,6 +295,21 @@ private struct TrashDetailsView: View {
             "These are server-reported details. The original location is not a restore destination."
           )
           .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          if !store.isUITest, let listing = controller.listing {
+            Button(role: .destructive) {
+              guard store.trashPurges.state(for: context) == .ready else { return }
+              purgeFailure = nil
+              purgeSelection = TrashPurgeSelection(context: context, listing: listing, entry: entry)
+            } label: {
+              Label("Delete permanently…", systemImage: "trash")
+                .foregroundStyle(Color(uiColor: .label))
+                .frame(minHeight: 48)
+            }.disabled(store.trashPurges.state(for: context) != .ready)
+              .accessibilityIdentifier("trash.purge-open")
+          }
+          if let purgeFailure {
+            Text(verbatim: purgeFailure).fixedSize(horizontal: false, vertical: true)
+          }
         } else {
           Text(AccountTrashError.unavailable.localizedDescription)
             .accessibilityIdentifier("trash.detail-unavailable")
@@ -285,6 +321,34 @@ private struct TrashDetailsView: View {
     .accessibilityIdentifier("trash.details")
     .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .navigationTitle("Deleted item")
+    .sheet(item: $purgeSelection) { selection in
+      TrashPurgeConfirmation(
+        selection: selection,
+        available: entry != nil && store.trashPurges.state(for: context) == .ready,
+        confirm: { confirmPurge(selection) },
+        cancel: { if purgeSelection?.id == selection.id { purgeSelection = nil } })
+    }
+    .onChange(of: controller.phase) { _, phase in
+      if phase != .loaded { purgeSelection = nil; purgeFailure = nil }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { purgeSelection = nil; purgeFailure = nil }
+    }
+  }
+
+  private func confirmPurge(_ selection: TrashPurgeSelection) {
+    guard purgeSelection?.id == selection.id, scenePhase == .active, entry != nil,
+      store.trashContextIsCurrent(context), !store.isUITest
+    else { purgeSelection = nil; return }
+    do {
+      try store.permanentlyDeleteTrash(selection.entry, listing: selection.listing, context: context)
+      purgeSelection = nil
+    } catch {
+      purgeSelection = nil
+      purgeFailure = (error as? AccountTrashPurgeError)?.localizedDescription
+        ?? (error as? AccountTrashError)?.localizedDescription
+        ?? "Permanent deletion could not start. Refresh Deleted files before trying again."
+    }
   }
 
   private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {

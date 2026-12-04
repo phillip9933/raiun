@@ -20,17 +20,28 @@ struct FileActionButton: View {
   let systemImage: String
   var role: ButtonRole? = nil
   var textOnly = false
+  var identifier: String? = nil
   var beforeAction: @MainActor () -> Bool = { true }
   let action: @MainActor () -> Void
 
   var body: some View {
     if textOnly {
-      Button(title, role: role) { select() }
+      let button = Button(title, role: role) { select() }
+      if let identifier {
+        button.accessibilityIdentifier(identifier)
+      } else {
+        button
+      }
     } else {
-      Button(role: role) {
+      let button = Button(role: role) {
         select()
       } label: {
         Label(title, systemImage: systemImage)
+      }
+      if let identifier {
+        button.accessibilityIdentifier(identifier)
+      } else {
+        button
       }
     }
   }
