@@ -21,7 +21,7 @@
 
     func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
       methods.append(request.httpMethod!)
-      return HTTPResponse(status: 404, body: Data())
+      return HTTPResponse(status: 404, body: Data(), url: request.url)
     }
 
     func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)

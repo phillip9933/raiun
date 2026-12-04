@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import RaiunCore
+import Synchronization
 import UniformTypeIdentifiers
 
 struct TransferEntry: Codable, Identifiable, Sendable {
@@ -10,6 +11,7 @@ struct TransferEntry: Codable, Identifiable, Sendable {
     var isActive: Bool { self == .preparing || self == .uploading || self == .downloading }
   }
   enum Direction: String, Codable, Sendable { case download, upload }
+  enum UploadFailure: String, Codable, Sendable { case occupiedDestination }
   let id: String
   let accountID: String
   let item: CloudItem
@@ -19,6 +21,7 @@ struct TransferEntry: Codable, Identifiable, Sendable {
   var received: Int64
   var direction: Direction? = nil
   var totalBytes: Int64? = nil
+  var uploadFailure: UploadFailure? = nil
 
   var transferDirection: Direction { direction ?? .download }
 
@@ -455,7 +458,8 @@ final class FileLibrary: ObservableObject {
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
-    var submitted = false
+    var uploadFailure: TransferEntry.UploadFailure?
+    let submitted = Mutex(false)
     var scopedAccess = false
     var sourceReleased = false
     var sourceCleanupFailed = false
@@ -516,9 +520,9 @@ final class FileLibrary: ObservableObject {
       history[index].status = .uploading
       progressValues[entry.id] = FileUploadProgress(sent: 0, total: file.length)
       try persistTransfers()
-      submitted = true
       _ = try await uploader.upload(
-        request: request, source: file.url, checkAdmission: checkPhotoAdmission
+        request: request, source: file.url, checkAdmission: checkPhotoAdmission,
+        willSubmit: { submitted.withLock { $0 = true } }
       ) { [weak self] progress in
         await self?.recordUploadProgress(
           id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
@@ -527,12 +531,18 @@ final class FileLibrary: ObservableObject {
       status = .completed
       try requireAdmission(entry.accountID, admission: admission)
     } catch {
-      if source.isBackup, submitted, error as? CloudError == .preconditionRequired {
-        // FileUploader reports this only after an occupied create-only preflight.
-        status = .alreadyPresent
+      let mayHaveSubmitted = submitted.withLock { $0 }
+      if !mayHaveSubmitted, error as? FileUploadError == .destinationOccupied,
+        !Task.isCancelled
+      {
+        status = source.isBackup ? .alreadyPresent : .failed
+        if !source.isBackup {
+          uploadFailure = .occupiedDestination
+          message = String(localized: "A file with this name already exists in the destination.")
+        }
       } else if status != .completed {
         status = Task.isCancelled || error is CancellationError ? .cancelled : .failed
-        if submitted {
+        if mayHaveSubmitted {
           message =
             "The upload stopped. The server may have saved the file. Check the destination before trying again."
         } else if status == .failed {
@@ -551,7 +561,8 @@ final class FileLibrary: ObservableObject {
       }
     }
     if sourceCleanupFailed { pendingSourceCleanupAccounts.insert(entry.accountID) }
-    let historySaved = finish(id: entry.id, status: status, reportFailure: false)
+    let historySaved = finish(
+      id: entry.id, status: status, uploadFailure: uploadFailure, reportFailure: false)
     if status == .completed && historySaved && accessController.accepts(admission)
       && admittedAccounts.contains(entry.accountID) && !Task.isCancelled
     {
@@ -832,11 +843,14 @@ final class FileLibrary: ObservableObject {
   }
 
   @discardableResult
-  private func finish(id: String, status: TransferEntry.Status, reportFailure: Bool = true) -> Bool
-  {
+  private func finish(
+    id: String, status: TransferEntry.Status, uploadFailure: TransferEntry.UploadFailure? = nil,
+    reportFailure: Bool = true
+  ) -> Bool {
     progressValues[id] = nil
     guard let index = history.firstIndex(where: { $0.id == id }) else { return true }
     history[index].status = status
+    history[index].uploadFailure = uploadFailure
     do {
       try persistTransfers()
       return true

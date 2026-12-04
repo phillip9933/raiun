@@ -36,6 +36,7 @@ extension FileUploadTransport {
 
 public enum FileUploadError: Error, Equatable, Sendable, LocalizedError {
   case invalidRequest, invalidResponse, invalidSource, sourceChanged, sizeMismatch
+  case destinationOccupied
 
   public var errorDescription: String? {
     switch self {
@@ -44,6 +45,7 @@ public enum FileUploadError: Error, Equatable, Sendable, LocalizedError {
     case .invalidSource: "Prepare a private regular file before uploading."
     case .sourceChanged: "The source file changed. Check the server before trying again."
     case .sizeMismatch: "The source file size does not match the upload."
+    case .destinationOccupied: "A file with this name already exists in the destination."
     }
   }
 }
@@ -69,6 +71,7 @@ public struct FileUploader: Sendable {
   public func upload(
     request: URLRequest, source: URL,
     checkAdmission: @Sendable () throws -> Void = {},
+    willSubmit: @Sendable () -> Void = {},
     progress: @escaping @Sendable (FileUploadProgress) async -> Void = { _ in }
   ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
@@ -85,19 +88,25 @@ public struct FileUploader: Sendable {
         head.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let response = try await preflight.send(
           head, maximumResponseBytes: Self.maximumResponseBytes)
+        guard let responseURL = response.url,
+          responseURL.absoluteString.utf8.elementsEqual(validated.destination.absoluteString.utf8),
+          response.contentRange == nil
+        else { throw FileUploadError.invalidResponse }
         guard response.body.count <= Self.maximumResponseBytes else {
           throw CloudError.responseTooLarge
         }
         try Task.checkCancellation()
         try checkAdmission()
         guard response.status == 404 else {
-          if (200..<300).contains(response.status) { throw CloudError.preconditionRequired }
+          if [200, 204].contains(response.status) { throw FileUploadError.destinationOccupied }
           throw CloudError.http(response.status)
         }
       }
       try original.verify()
       try Task.checkCancellation()
       try checkAdmission()
+      // Record that the PUT may be submitted before calling the transport.
+      willSubmit()
       let response = try await transport.upload(
         request, from: original.url, maximumResponseBytes: Self.maximumResponseBytes,
         progress: progress)

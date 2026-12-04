@@ -9,17 +9,22 @@ private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
   private var source: URL?
   private var bytes: Data?
   private let held: Bool
+  private let headStatus: Int
   private let beforeAcknowledgement: @Sendable () throws -> Void
   private var releaseContinuation: CheckedContinuation<Void, Never>?
 
-  init(held: Bool = false, beforeAcknowledgement: @escaping @Sendable () throws -> Void = {}) {
+  init(
+    held: Bool = false, headStatus: Int = 404,
+    beforeAcknowledgement: @escaping @Sendable () throws -> Void = {}
+  ) {
     self.held = held
+    self.headStatus = headStatus
     self.beforeAcknowledgement = beforeAcknowledgement
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
     requests.append(request)
-    return HTTPResponse(status: 404, body: Data())
+    return HTTPResponse(status: headStatus, body: Data(), url: request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -112,6 +117,25 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertEqual(try readHistory(root).first?.status, .completed)
     XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
     XCTAssertEqual(sourceCalls, 1)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testOccupiedDestinationDoesNotSubmitPutOrReportAnUncertainUpload() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend(headStatus: 200)
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let id = try XCTUnwrap(enqueue(library, source: source))
+    try await waitUntil { library.transfers.first?.status == .failed }
+
+    let (requests, privateSource, _) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+    XCTAssertNil(privateSource)
+    XCTAssertEqual(library.transfers.first?.id, id)
+    XCTAssertEqual(try readHistory(root).first?.uploadFailure, .occupiedDestination)
+    XCTAssertEqual(
+      library.message, String(localized: "A file with this name already exists in the destination."))
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 

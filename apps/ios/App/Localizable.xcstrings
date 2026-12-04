@@ -1,6 +1,41 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A file with this name already exists in the destination.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am Ziel ist bereits eine Datei mit diesem Namen vorhanden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existe un archivo con este nombre en el destino."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier portant ce nom existe déjà dans le dossier de destination."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存先に同じ名前のファイルがすでにあります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe um ficheiro com este nome no destino."
+          }
+        }
+      }
+    },
     "About": {
       "extractionState": "manual",
       "localizations": {

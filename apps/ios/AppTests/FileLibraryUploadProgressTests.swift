@@ -10,7 +10,7 @@ private actor HeldUploadProgressBackend: FileUploadTransport, HTTPTransport {
   private var response: CheckedContinuation<Void, Never>?
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
-    HTTPResponse(status: 404, body: Data())
+    HTTPResponse(status: 404, body: Data(), url: request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)

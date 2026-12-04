@@ -8,6 +8,7 @@ import XCTest
 private actor UploadFixture: FileUploadTransport, HTTPTransport {
   enum Finish: Sendable { case success, cancelled, networkFailure, replaceSource }
   let headStatus: Int
+  let headURL: URL?
   let status: Int
   let responseURL: URL?
   let responseBytes: Int
@@ -19,11 +20,12 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   private var sourceURLs: [URL] = []
 
   init(
-    headStatus: Int = 404, status: Int = 201, responseURL: URL? = nil,
+    headStatus: Int = 404, headURL: URL? = nil, status: Int = 201, responseURL: URL? = nil,
     responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success,
     progressValues: [FileUploadProgress] = [], onPreflight: @escaping @Sendable () -> Void = {}
   ) {
     self.headStatus = headStatus
+    self.headURL = headURL
     self.status = status
     self.responseURL = responseURL
     self.responseBytes = responseBytes
@@ -39,7 +41,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
       try Data("changed".utf8).write(to: source, options: .atomic)
     }
     onPreflight()
-    return HTTPResponse(status: headStatus, body: Data())
+    return HTTPResponse(status: headStatus, body: Data(), url: headURL ?? request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -149,7 +151,7 @@ final class FileUploadTests: XCTestCase {
   }
 
   func testExistingOrUncertainPreflightNeverSendsSource() async throws {
-    for status in [200, 204, 301, 401, 403, 405, 500] {
+    for status in [200, 204, 206, 207, 301, 401, 403, 405, 500] {
       let source = try preparedSource()
       let fixture = UploadFixture(headStatus: status)
       do {
@@ -157,14 +159,36 @@ final class FileUploadTests: XCTestCase {
           request: request(), source: source)
         XCTFail("Non-404 preflight admitted an upload")
       } catch {
-        XCTAssertEqual(
-          error as? CloudError,
-          (200..<300).contains(status) ? .preconditionRequired : .http(status))
+        if [200, 204].contains(status) {
+          XCTAssertEqual(error as? FileUploadError, .destinationOccupied)
+        } else {
+          XCTAssertEqual(error as? CloudError, .http(status))
+        }
       }
       let (requests, sources) = await fixture.captured()
       XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
       XCTAssertTrue(sources.isEmpty)
       XCTAssertEqual(try Data(contentsOf: source), Data("abcdef".utf8))
+    }
+  }
+
+  func testForeignPreflightResponseCannotEstablishAbsenceOrOccupancy() async throws {
+    let source = try preparedSource()
+    let anotherItem = root.appendingPathComponent("different.txt")
+    for status in [200, 404] {
+      let fixture = UploadFixture(headStatus: status, headURL: anotherItem)
+      let submitted = Mutex(false)
+      do {
+        _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+          request: request(), source: source, willSubmit: { submitted.withLock { $0 = true } })
+        XCTFail("A response for a different file was accepted")
+      } catch {
+        XCTAssertEqual(error as? FileUploadError, .invalidResponse)
+      }
+      let (requests, sources) = await fixture.captured()
+      XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+      XCTAssertTrue(sources.isEmpty)
+      XCTAssertFalse(submitted.withLock { $0 })
     }
   }
 
@@ -254,9 +278,10 @@ final class FileUploadTests: XCTestCase {
     ] {
       let source = try preparedSource()
       let fixture = UploadFixture(status: status, finish: finish)
+      let submitted = Mutex(false)
       do {
         _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
-          request: request(), source: source)
+          request: request(), source: source, willSubmit: { submitted.withLock { $0 = true } })
         XCTFail("Failed upload succeeded")
       } catch {
         switch finish {
@@ -267,6 +292,7 @@ final class FileUploadTests: XCTestCase {
       }
       let (requests, _) = await fixture.captured()
       XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT"])
+      XCTAssertTrue(submitted.withLock { $0 })
       XCTAssertEqual(try Data(contentsOf: source), Data("abcdef".utf8))
     }
   }

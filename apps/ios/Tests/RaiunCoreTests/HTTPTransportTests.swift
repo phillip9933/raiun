@@ -94,6 +94,7 @@
       let transport = URLSessionTransport(testProtocolClass: AdapterURLProtocol.self)
       let response = try await transport.send(URLRequest(url: first), maximumResponseBytes: 32)
       XCTAssertEqual(response.status, 200)
+      XCTAssertEqual(response.url, first)
       XCTAssertEqual(response.body, Data("first".utf8))
       let next = try await transport.send(URLRequest(url: second), maximumResponseBytes: 32)
       XCTAssertEqual(next.body, Data("second".utf8))
