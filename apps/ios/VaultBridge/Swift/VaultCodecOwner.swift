@@ -12,7 +12,26 @@ struct VaultCodecScope: Equatable, Sendable {
 }
 
 enum VaultCodecError: Error, Equatable, Sendable {
-  case unavailable, wrongPasswordOrProof, invalidName, invalidInput, internalFailure
+  case unavailable, wrongPasswordOrProof, invalidName, invalidContent, invalidInput, internalFailure
+}
+
+/// A synchronous borrowed view. Any copy of its individual bytes belongs to the consumer.
+struct VaultContentBytes: ~Copyable {
+  private let bytes: UnsafeRawBufferPointer
+
+  fileprivate init(_ bytes: UnsafeRawBufferPointer) { self.bytes = bytes }
+
+  var count: Int { bytes.count }
+  subscript(index: Int) -> UInt8 { bytes[index] }
+
+  func plainText() throws -> String {
+    guard bytes.allSatisfy({ $0 >= 32 || $0 == 9 || $0 == 10 || $0 == 13 }),
+      let text = String(bytes: bytes, encoding: .utf8)
+    else {
+      throw VaultCodecError.invalidContent
+    }
+    return text
+  }
 }
 
 /// One owner serves one admitted epoch. The app still owns server, vault-root
@@ -69,6 +88,37 @@ actor VaultCodecOwner {
     return validName
   }
 
+  /// Decode the complete object using a trusted length from the admitted metadata.
+  /// The consumer runs synchronously on this actor after authentication and cancellation checks.
+  /// Keep it short. The app must separately recheck account and scene admission before publication.
+  func withDecodedContent<Output: Sendable>(
+    _ ciphertext: Data, expectedPlaintextLength: Int, scope: VaultCodecScope,
+    consume: @Sendable (borrowing VaultContentBytes) throws -> Output
+  ) throws -> Output {
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard (1...131_072).contains(expectedPlaintextLength), (1...131_136).contains(ciphertext.count)
+    else { throw VaultCodecError.invalidInput }
+
+    var result = [UInt8](repeating: 0, count: expectedPlaintextLength)
+    defer { Self.wipe(&result) }
+    var written: UInt32 = 0
+    let status = ciphertext.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
+      result.withUnsafeMutableBufferPointer { output in
+        raiun_vault_decode_content(
+          pointer, input.bindMemory(to: UInt8.self).baseAddress, UInt32(input.count),
+          UInt32(expectedPlaintextLength), output.baseAddress, UInt32(output.count), &written)
+      }
+    }
+    try checkStatus(status)
+    try require(scope)
+    guard Int(written) == expectedPlaintextLength else { throw VaultCodecError.internalFailure }
+    return try result.withUnsafeBytes { bytes in
+      let content = VaultContentBytes(bytes)
+      return try consume(content)
+    }
+  }
+
   /// Synchronous C operations are serialized by this actor. Sealing one epoch
   /// permanently invalidates its owner and drops the unique handle.
   func seal() {
@@ -87,6 +137,7 @@ actor VaultCodecOwner {
     case 1: throw VaultCodecError.invalidInput
     case 2: throw VaultCodecError.wrongPasswordOrProof
     case 3: throw VaultCodecError.invalidName
+    case 6: throw VaultCodecError.invalidContent
     default: throw VaultCodecError.internalFailure
     }
   }

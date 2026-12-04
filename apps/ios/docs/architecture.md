@@ -273,9 +273,9 @@ both Simulator architectures and ran a synthetic verified-session ownership
 test on macOS. The ordinary browser still excludes encrypted locations.
 Separate encrypted discovery uses an explicit Graph content type. A root
 proof reader refreshes current account, Space and root identity before one
-Depth 0 DAV request returns opaque proof bytes. The bridge must still verify
-those bytes before providing any app session. App integration, content
-decoding, encrypted browsing and vault mutations remain pending.
+Depth 0 DAV request returns opaque proof bytes. The linked build verifies
+the proof before it opens an encrypted Space session. The encrypted Space
+browser has no mutation action.
 
 ### Space membership
 
@@ -398,8 +398,25 @@ field is cleared on submit or revocation. The mutable password copy is wiped
 if it has not reached the codec. SwiftUI text storage and retained rendering
 buffers do not have a guaranteed erasure contract.
 
-The browser reads names and kinds. It does not preview file contents. It
+The browser reads names and kinds. The codec bridge can decode a complete
+nonempty ciphertext object up to 128 KiB of plaintext. It needs the expected
+length from admitted object metadata and verifies each rclone block before
+supplying a temporary byte view through the actor. The bridge clears its
+plaintext buffers after use. Tapping an eligible `.txt` file decodes UTF-8
+into a literal on-screen preview after a fresh admission check. The view
+holds the decoded string for its presentation lifetime. The browser
 uses no file-write, export, Offline, biometric or clipboard route. The root
 proof verifies the codec key for the observed vault token. Individual EME
 names and the observed server snapshot have no separate authenticity proof.
 See [`DEV-LIMIT(IOS-020)`](dev-limits.md#dev-limitios-020-read-only-encrypted-space-browser).
+
+#### Bounded ciphertext transport
+
+RaiunCore can keep a direct child's opaque file ID, path, strong ETag and
+expected length in a handle for one vault epoch. The content client uses an
+in-memory conditional GET for this path. It limits the object to 131,136
+ciphertext bytes and checks the exact response URL, ETag and length before it
+returns the bytes. It checks caller admission before the GET, while reading
+and before it returns. The ETag identifies the version at the requested path
+under the server's HTTP contract. The codec must authenticate the content
+before the app uses it.

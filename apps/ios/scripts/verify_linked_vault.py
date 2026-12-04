@@ -46,7 +46,10 @@ def inspect_bundle(bundle, sdk, manifest, link_map, platform):
     if not expected or tree_hashes(bundle / "VaultBridgeNotices") != expected:
         raise ValueError("The linked app is missing approved VaultBridge notice bytes")
     mapping = link_map.read_text(encoding="utf-8", errors="strict")
-    symbols = ["_raiun_vault_unlock", "_raiun_vault_decode_name", "_raiun_vault_close"]
+    symbols = [
+        "_raiun_vault_unlock", "_raiun_vault_decode_name", "_raiun_vault_decode_content",
+        "_raiun_vault_close",
+    ]
     if str(selected) not in mapping or not all(symbol in mapping for symbol in symbols):
         raise ValueError("The linked app does not identify the chosen SDK and vault entry points")
     return {"platform": platform, "archive": str(selected.relative_to(sdk)),

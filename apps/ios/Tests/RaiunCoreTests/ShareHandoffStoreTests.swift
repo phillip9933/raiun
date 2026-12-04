@@ -200,7 +200,11 @@ final class ShareHandoffStoreTests: XCTestCase {
 
   private enum SyntheticFailure: Error { case stop }
   private func workspace() throws -> (URL, URL, ShareHandoffStore) {
-    let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+    // Foundation may strip /private and reintroduce the /var symlink on Darwin.
+    let temporaryDirectory = FileManager.default.temporaryDirectory
+    let canonicalPath = try XCTUnwrap(Darwin.realpath(temporaryDirectory.path, nil))
+    defer { free(canonicalPath) }
+    let base = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     addTeardownBlock { try? FileManager.default.removeItem(at: base) }

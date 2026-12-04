@@ -41,7 +41,7 @@
       case .closed:
         Text("Encrypted Spaces closed")
       case .loading:
-        ProgressView("Checking encrypted Space")
+        ProgressView("Reading encrypted Space")
       case .unavailable:
         VStack(spacing: 16) {
           ContentUnavailableView("Encrypted Space unavailable", systemImage: "lock")
@@ -92,10 +92,35 @@
               } label: {
                 Label { Text(verbatim: row.name) } icon: { Image(systemName: "folder") }
               }
+            } else if row.canPreview {
+              Button {
+                model.preview(row.id, presentation: presentation.id, in: store)
+              } label: {
+                Label { Text(verbatim: row.name) } icon: { Image(systemName: "doc.text") }
+              }
             } else {
               Label { Text(verbatim: row.name) } icon: { Image(systemName: "doc") }
             }
           }
+        }
+      case .preview(let name, let text):
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
+            if let text {
+              Text(verbatim: text)
+            } else {
+              Text("This encrypted text file could not be previewed.")
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding()
+        }
+        .safeAreaInset(edge: .bottom) {
+          Button("Back to folder") { model.closePreview(presentation.id, in: store) }
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
       }
     }

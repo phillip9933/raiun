@@ -15,11 +15,13 @@
       let id: UUID
       let name: String
       let isFolder: Bool
+      var canPreview = false
     }
 
     enum Phase {
       case closed, loading, inventory([Row]), password(space: String, rejected: Bool)
       case directory([Row], nested: Bool)
+      case preview(name: String, text: String?)
       case unavailable
     }
 
@@ -32,11 +34,13 @@
     private struct FolderRow {
       let row: Row
       let directory: EncryptedDirectory?
+      let file: EncryptedFile?
     }
 
     private struct Session {
       let owner: VaultCodecOwner
       let scope: VaultCodecScope
+      let locator: EncryptedSpaceLocator
     }
 
     @Published private var phase: Phase = .closed
@@ -136,7 +140,7 @@
       let scope = VaultCodecScope(
         accountID: locator.accountID, server: locator.server, spaceID: locator.id,
         rootID: locator.rootItemID, epoch: permit.id)
-      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope)
+      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope, locator: locator)
       session = active
       phase = .loading
       operation = Task { @MainActor in
@@ -176,6 +180,40 @@
       guard let permit = admitted(id, in: store), case .directory = phase, directories.count > 1
       else { return }
       move(to: Array(directories.dropLast()), permit: permit, in: store)
+    }
+
+    func preview(_ row: UUID, presentation: UUID, in store: AppStore) {
+      guard let permit = admitted(presentation, in: store), operation == nil,
+        case .directory = phase, let active = session,
+        let entry = folderRows.first(where: { $0.row.id == row }), entry.row.canPreview,
+        let file = entry.file
+      else { return }
+      let name = entry.row.name
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let ciphertext = try await store.encryptedFileCiphertext(
+            file, in: active.locator, context: permit.context, sessionEpoch: permit.id
+          ) { try self.require(permit, in: store) }
+          try require(permit, in: store)
+          let text = try await active.owner.withDecodedContent(
+            ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
+            scope: active.scope
+          ) { (content: borrowing VaultContentBytes) in
+            try content.plainText()
+          }
+          try require(permit, in: store)
+          phase = .preview(name: name, text: text)
+        } catch {
+          if canUse(permit, in: store) { phase = .preview(name: name, text: nil) }
+        }
+      }
+    }
+
+    func closePreview(_ id: UUID, in store: AppStore) {
+      guard admitted(id, in: store) != nil, case .preview = phase else { return }
+      phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
     }
 
     func revoke(_ id: UUID? = nil) {
@@ -223,7 +261,9 @@
     ) async throws {
       try require(permit, in: store)
       guard let directory = route.last, let active = session else { throw CancellationError() }
-      let entries = try await store.encryptedSpaceChildren(directory, context: permit.context) {
+      let entries = try await store.encryptedSpaceChildren(
+        directory, context: permit.context, sessionEpoch: permit.id
+      ) {
         try self.require(permit, in: store)
       }
       var rows: [FolderRow] = []
@@ -231,8 +271,10 @@
         try require(permit, in: store)
         let name = try await active.owner.decodeName(entry.encodedName, scope: active.scope)
         try require(permit, in: store)
-        let row = Row(id: UUID(), name: name, isFolder: entry.folder != nil)
-        rows.append(FolderRow(row: row, directory: entry.folder))
+        let canPreview = entry.file != nil && name.lowercased().hasSuffix(".txt")
+        let row = Row(
+          id: UUID(), name: name, isFolder: entry.folder != nil, canPreview: canPreview)
+        rows.append(FolderRow(row: row, directory: entry.folder, file: entry.file))
       }
       try require(permit, in: store)
       directories = route

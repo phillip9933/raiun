@@ -19,6 +19,21 @@ final class LinkedVaultOwnerTests: XCTestCase {
     try await owner.unlock(password: Array("potato".utf8), proof: proof, scope: scope)
     let name = try await owner.decodeName(encodedName, scope: scope)
     XCTAssertEqual(name, "école.txt")
+    let ciphertext = try XCTUnwrap(
+      Data(base64Encoded: "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgAlU4bLsueJe1FZKue3sKTlQ=="))
+    let firstByte = try await owner.withDecodedContent(
+      ciphertext, expectedPlaintextLength: 1, scope: scope
+    ) { (content: borrowing VaultContentBytes) in
+      content[0]
+    }
+    XCTAssertEqual(firstByte, 7)
+    do {
+      _ = try await owner.withDecodedContent(ciphertext, expectedPlaintextLength: 1, scope: scope) {
+        (content: borrowing VaultContentBytes) in
+        try content.plainText()
+      }
+      XCTFail("Binary fixture was accepted as a text preview")
+    } catch VaultCodecError.invalidContent {}
     do {
       _ = try await owner.decodeName(encodedName, scope: replacement)
       XCTFail("A replacement epoch used the original codec")
@@ -27,6 +42,12 @@ final class LinkedVaultOwnerTests: XCTestCase {
     do {
       _ = try await owner.decodeName(encodedName, scope: scope)
       XCTFail("A sealed owner decoded data")
+    } catch VaultCodecError.unavailable {}
+    do {
+      try await owner.withDecodedContent(ciphertext, expectedPlaintextLength: 1, scope: scope) { _ in
+        XCTFail("A sealed owner returned decrypted content")
+      }
+      XCTFail("A sealed owner admitted content decoding")
     } catch VaultCodecError.unavailable {}
   }
 }

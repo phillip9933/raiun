@@ -17,6 +17,13 @@ int main(void) {
     assert(raiun_vault_decode_name(NULL, NULL, 0, NULL, 0, &written)
            == RAIUN_VAULT_INVALID_ARGUMENT);
     assert(written == 0);
+    uint8_t output[] = {0xa5, 0xa5};
+    written = 99;
+    assert(raiun_vault_decode_content(NULL, NULL, 0, 1, output,
+                                     (uint32_t)sizeof(output), &written)
+           == RAIUN_VAULT_INVALID_ARGUMENT);
+    assert(written == 0);
+    assert(output[0] == 0 && output[1] == 0);
     assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
     assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
     return 0;

@@ -3,7 +3,7 @@ import XCTest
 
 @testable import RaiunCore
 
-private enum EncryptedSpaceFixtures {
+enum EncryptedSpaceFixtures {
   static let account = FileVersionsFixtures.account
   static let root = account.server.appendingPathComponent("dav/spaces/encrypted")
   static let token =

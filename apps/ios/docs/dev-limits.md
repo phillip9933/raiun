@@ -219,7 +219,16 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   browser-generation changes, scene inactivity, scene disconnect, device
   protected-data loss or sheet close. An inactive secondary scene also
   revokes the open vault.
+- **Text preview** An eligible `.txt` file opens a read-only UTF-8 preview
+  inside the admitted vault browser. It fetches one complete nonempty object
+  up to 128 KiB of plaintext, verifies the version, exact length and all
+  authenticated blocks, and rechecks admission before display. The view
+  clears its text on close or revocation.
 - **Verification** Hosted source tests cover sealed admission, sample account
   refusal, revoke-before-drain and the stale-sheet callback. Native linked
   compile, real encrypted fixtures in the app, secure keyboard, lock-cover
   capture, physical backgrounding and live-server acceptance remain pending.
+- **Content transport** The candidate content client accepts epoch-bound,
+  directly listed files with a strong ETag and an encoded length that fits
+  the 128 KiB plaintext preview limit. The client returns ciphertext in
+  memory for the separate authenticated decoder.

@@ -2,6 +2,7 @@
 
 use raiun_vault::{VaultCipher, VerifiedVaultSession};
 use std::{
+    mem::MaybeUninit,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr, slice, str,
 };
@@ -13,10 +14,18 @@ const VERIFICATION_FAILED: i32 = 2;
 const INVALID_NAME: i32 = 3;
 const BUFFER_TOO_SMALL: i32 = 4;
 const INTERNAL_ERROR: i32 = 5;
+const INVALID_CONTENT: i32 = 6;
 const MAX_PASSWORD_BYTES: u32 = 4096;
 const MAX_TOKEN_BYTES: u32 = 256;
 const MAX_ENCRYPTED_NAME_BYTES: u32 = 3277;
 const MAX_NAME_BYTES: u32 = 255;
+const CONTENT_HEADER_BYTES: u32 = 32;
+const CONTENT_BLOCK_BYTES: u32 = 65_536;
+const CONTENT_TAG_BYTES: u32 = 16;
+// DEV-LIMIT(IOS-020): bounded in-memory decoding for the candidate preview path.
+const MAX_PLAINTEXT_BYTES: u32 = 2 * CONTENT_BLOCK_BYTES;
+const MAX_CIPHERTEXT_BYTES: u32 =
+    CONTENT_HEADER_BYTES + MAX_PLAINTEXT_BYTES + 2 * CONTENT_TAG_BYTES;
 
 /// Opaque to C. Only successful authenticated unlock can construct this handle.
 pub struct RaiunVaultSession {
@@ -144,6 +153,74 @@ pub unsafe extern "C" fn raiun_vault_decode_name(
         // SAFETY: capacity was checked and output is disjoint from the temporary UTF-8 bytes.
         unsafe {
             ptr::copy_nonoverlapping(name.as_ptr(), output, name.len());
+        }
+        Ok(())
+    })
+}
+
+/// Decode a complete nonempty rclone file after it passes every authentication check.
+///
+/// # Safety
+/// The session must be live and exclusively serialized by its owner. The admitted input
+/// and output ranges, session and aligned written slot must be live and disjoint.
+/// The output may be uninitialized. The caller must wipe successful plaintext after use.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn raiun_vault_decode_content(
+    session: *const RaiunVaultSession,
+    encrypted: *const u8,
+    encrypted_len: u32,
+    expected_plaintext_len: u32,
+    output: *mut u8,
+    output_capacity: u32,
+    written: *mut u32,
+) -> i32 {
+    let output_admitted = !output.is_null() && (1..=MAX_PLAINTEXT_BYTES).contains(&output_capacity);
+    if output_admitted {
+        // SAFETY: the caller supplies the exclusive range. Its initial bytes need not be initialized.
+        let output_bytes = unsafe {
+            slice::from_raw_parts_mut(output.cast::<MaybeUninit<u8>>(), output_capacity as usize)
+        };
+        output_bytes.zeroize();
+    }
+    if written.is_null() {
+        return INVALID_ARGUMENT;
+    }
+    // SAFETY: the caller supplies a disjoint aligned writable length slot.
+    unsafe { *written = 0 };
+    status(|| {
+        if !output_admitted
+            || session.is_null()
+            || encrypted.is_null()
+            || encrypted_len > MAX_CIPHERTEXT_BYTES
+            || !(1..=MAX_PLAINTEXT_BYTES).contains(&expected_plaintext_len)
+        {
+            return Err(INVALID_ARGUMENT);
+        }
+
+        let blocks = expected_plaintext_len.div_ceil(CONTENT_BLOCK_BYTES);
+        let expected_encrypted_len =
+            CONTENT_HEADER_BYTES + expected_plaintext_len + blocks * CONTENT_TAG_BYTES;
+        if encrypted_len != expected_encrypted_len {
+            return Err(INVALID_CONTENT);
+        }
+        if expected_plaintext_len > output_capacity {
+            return Err(BUFFER_TOO_SMALL);
+        }
+
+        // SAFETY: lengths are bounded and the caller supplies a live readable range and session.
+        let mut encrypted = unsafe { slice::from_raw_parts(encrypted, encrypted_len as usize) };
+        let session = unsafe { &*session };
+        let expected_len = u64::from(expected_plaintext_len);
+        let plaintext = session
+            .session
+            .decrypt_file_to_bytes(&mut encrypted, expected_len, expected_len)
+            .map_err(|_| INVALID_CONTENT)?;
+
+        // SAFETY: the complete authenticated output fits the disjoint caller range. Publication
+        // starts only after full verification, and no fallible work follows the copy.
+        unsafe {
+            ptr::copy_nonoverlapping(plaintext.as_ptr(), output, plaintext.len());
+            *written = expected_plaintext_len;
         }
         Ok(())
     })

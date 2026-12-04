@@ -19,12 +19,45 @@ public struct EncryptedDirectory: Sendable {
   }
 }
 
+/// A listed file's opaque identity, bound to the vault epoch that admitted the listing.
+public struct EncryptedFile: Identifiable, Sendable {
+  // DEV-LIMIT(IOS-020): keep the transport cap equal to the bounded codec's cap.
+  private static let maximumCiphertextBytes = Int64(
+    RcloneCryptFileFraming.headerSize + 2 * RcloneCryptFileFraming.ciphertextBlockSize)
+
+  public let id: Data
+  let locator: EncryptedSpaceLocator
+  let sessionEpoch: UUID
+  let url: URL
+  let ciphertextBytes: Int
+  let expectedPlaintextBytes: Int
+  let strongETag: String
+
+  fileprivate init?(
+    id: Data, locator: EncryptedSpaceLocator, sessionEpoch: UUID, url: URL,
+    ciphertextBytes: Int64, strongETag: String
+  ) {
+    guard ciphertextBytes <= Self.maximumCiphertextBytes, strongETag.utf8.count <= 1_024,
+      let plaintextBytes = try? RcloneCryptFileFraming.plaintextSize(
+        forCiphertextSize: ciphertextBytes), plaintextBytes > 0
+    else { return nil }
+    self.id = id
+    self.locator = locator
+    self.sessionEpoch = sessionEpoch
+    self.url = url
+    self.ciphertextBytes = Int(ciphertextBytes)
+    self.expectedPlaintextBytes = Int(plaintextBytes)
+    self.strongETag = strongETag
+  }
+}
+
 /// The presentation layer must decode the name with the exact current vault
 /// owner before displaying it. This type cannot become an ordinary CloudItem.
 public struct EncryptedDirectoryEntry: Identifiable, Sendable {
   public let id: Data
   public let encodedName: String
   public let folder: EncryptedDirectory?
+  public let file: EncryptedFile?
   public let ciphertextBytes: Int64?
   public let strongETag: String?
 }
@@ -43,8 +76,9 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     self.transport = transport
   }
 
+  /// Supply the current vault epoch to admit file handles from this listing.
   public func children(
-    of directory: EncryptedDirectory, credential: AccessCredential,
+    of directory: EncryptedDirectory, credential: AccessCredential, sessionEpoch: UUID? = nil,
     requireSession: @Sendable () async throws -> Void
   ) async throws -> [EncryptedDirectoryEntry] {
     try Task.checkCancellation()
@@ -80,14 +114,15 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     try await requireSession()
     guard response.status == 207 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
-    let entries = try Self.parse(response.body, directory: directory, policy: policy)
+    let entries = try Self.parse(
+      response.body, directory: directory, policy: policy, sessionEpoch: sessionEpoch)
     try await requireSession()
     try Task.checkCancellation()
     return entries
   }
 
   private static func parse(
-    _ data: Data, directory: EncryptedDirectory, policy: EndpointPolicy
+    _ data: Data, directory: EncryptedDirectory, policy: EndpointPolicy, sessionEpoch: UUID?
   ) throws -> [EncryptedDirectoryEntry] {
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
     let requested = terminalSlashRemoved(directory.url.absoluteString)
@@ -142,11 +177,24 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
           locator: directory.locator, url: url, lineage: directory.lineage + [identity])
         : nil
       let length = try ciphertextLength(values, folder: folder)
-      let etag = try value("DAV:|getetag", in: values)
+      let reportedETag = try value("DAV:|getetag", in: values)
+      let etag = try? OpenCloudClient.strongETag(reportedETag)
+      let file: EncryptedFile?
+      if let length, let etag, let sessionEpoch,
+        let direct = try? policy.child(
+          name: name, parent: directory.url, root: directory.locator.advertisedRoot),
+        direct.absoluteString.utf8.elementsEqual(url.absoluteString.utf8)
+      {
+        file = EncryptedFile(
+          id: identity, locator: directory.locator, sessionEpoch: sessionEpoch, url: direct,
+          ciphertextBytes: length, strongETag: etag)
+      } else {
+        file = nil
+      }
       entries.append(
         EncryptedDirectoryEntry(
-          id: identity, encodedName: name, folder: child, ciphertextBytes: length,
-          strongETag: try? OpenCloudClient.strongETag(etag)))
+          id: identity, encodedName: name, folder: child, file: file,
+          ciphertextBytes: length, strongETag: etag))
     }
     guard sawSelf else { throw CloudError.invalidResponse }
     return entries

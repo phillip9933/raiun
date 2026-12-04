@@ -100,7 +100,7 @@ final class OpenCloudClientTests: XCTestCase {
         target, under: base, in: space, credential: credential)
       XCTFail("Newly created directory bypassed the fresh ordinary metadata check")
     } catch {
-      XCTAssertEqual(error as? OrdinaryPlacementError, .encryptedTree)
+      XCTAssertEqual(error as? CloudError, .vaultUnsupported)
     }
     let requests = await transport.recorded()
     XCTAssertEqual(

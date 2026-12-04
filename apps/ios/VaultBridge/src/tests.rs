@@ -294,3 +294,127 @@ fn close_consumes_owned_slot_once_and_failed_unlock_does_not_overwrite_live_owne
     // SAFETY: repeated closure of the now-null owning slot does not reuse the old pointer.
     assert_eq!(unsafe { raiun_vault_close(&mut session.0) }, OK);
 }
+
+const EMPTY_FILE: &[u8] =
+    include_bytes!("../../../desktop/crates/raiun-vault/tests/fixtures/rclone-0.bin");
+const ONE_BYTE: &[u8] =
+    include_bytes!("../../../desktop/crates/raiun-vault/tests/fixtures/rclone-1.bin");
+const TWO_BLOCKS: &[u8] =
+    include_bytes!("../../../desktop/crates/raiun-vault/tests/fixtures/web-65537.bin");
+
+fn decode_content(
+    session: &Owned,
+    encrypted: &[u8],
+    expected_len: u32,
+    output: &mut [u8],
+    written: &mut u32,
+) -> i32 {
+    // SAFETY: the live session, input, output and length slot are disjoint and valid.
+    unsafe {
+        raiun_vault_decode_content(
+            session.0,
+            encrypted.as_ptr(),
+            encrypted.len() as u32,
+            expected_len,
+            output.as_mut_ptr(),
+            output.len() as u32,
+            written,
+        )
+    }
+}
+
+#[test]
+fn authenticates_whole_rclone_and_web_content_before_copying() {
+    let session = unlocked();
+    for (encrypted, length) in [(ONE_BYTE, 1usize), (TWO_BLOCKS, 65_537)] {
+        let mut output = vec![0xa5; length + 1];
+        let mut written = 99;
+        assert_eq!(
+            decode_content(
+                &session,
+                encrypted,
+                length as u32,
+                &mut output,
+                &mut written
+            ),
+            OK
+        );
+        assert_eq!(written as usize, length);
+        assert!(
+            output[..length]
+                .iter()
+                .enumerate()
+                .all(|(index, byte)| *byte == (index * 31 + 7) as u8)
+        );
+        assert_eq!(output[length], 0);
+        output.zeroize();
+        assert!(output.iter().all(|byte| *byte == 0));
+    }
+}
+
+#[test]
+fn corrupt_or_incomplete_content_clears_all_output() {
+    let session = unlocked();
+    let mut corrupt_header = TWO_BLOCKS.to_vec();
+    corrupt_header[0] ^= 1;
+    let mut corrupt_final_block = TWO_BLOCKS.to_vec();
+    *corrupt_final_block.last_mut().unwrap() ^= 1;
+    let mut appended = TWO_BLOCKS.to_vec();
+    appended.push(0);
+    for input in [
+        corrupt_header.as_slice(),
+        corrupt_final_block.as_slice(),
+        appended.as_slice(),
+        &TWO_BLOCKS[..TWO_BLOCKS.len() - 1],
+        &TWO_BLOCKS[..TWO_BLOCKS.len() - 17],
+    ] {
+        let mut output = vec![0xa5; 65_538];
+        let mut written = 99;
+        assert_eq!(
+            decode_content(&session, input, 65_537, &mut output, &mut written),
+            INVALID_CONTENT
+        );
+        assert_eq!(written, 0);
+        assert!(output.iter().all(|byte| *byte == 0));
+    }
+}
+
+#[test]
+fn content_bounds_clear_only_admitted_output() {
+    let session = unlocked();
+    for (input, expected_len, capacity, error) in [
+        (EMPTY_FILE, 0, 2, INVALID_ARGUMENT),
+        (ONE_BYTE, MAX_PLAINTEXT_BYTES + 1, 2, INVALID_ARGUMENT),
+        (ONE_BYTE, 2, 2, INVALID_CONTENT),
+        (TWO_BLOCKS, 65_537, 2, BUFFER_TOO_SMALL),
+        (ONE_BYTE, 1, 0, INVALID_ARGUMENT),
+        (ONE_BYTE, 1, MAX_PLAINTEXT_BYTES + 1, INVALID_ARGUMENT),
+        (
+            &[0; MAX_CIPHERTEXT_BYTES as usize + 1][..],
+            1,
+            2,
+            INVALID_ARGUMENT,
+        ),
+    ] {
+        let mut output = vec![0xa5; capacity as usize + 1];
+        let mut written = 99;
+        assert_eq!(
+            decode_content(
+                &session,
+                input,
+                expected_len,
+                &mut output[..capacity as usize],
+                &mut written,
+            ),
+            error
+        );
+        assert_eq!(written, 0);
+        let cleared = if capacity <= MAX_PLAINTEXT_BYTES {
+            capacity as usize
+        } else {
+            0
+        };
+        assert!(output[..cleared].iter().all(|byte| *byte == 0));
+        assert!(output[cleared..].iter().all(|byte| *byte == 0xa5));
+    }
+}
