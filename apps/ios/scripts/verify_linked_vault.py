@@ -2,11 +2,18 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 
 from vault_bridge_notices import tree_hashes
+
+
+VAULT_SYMBOLS = (
+    b"_raiun_vault_unlock", b"_raiun_vault_decode_name",
+    b"_raiun_vault_decode_content", b"_raiun_vault_close",
+)
 
 
 def libraries(sdk, manifest):
@@ -37,6 +44,29 @@ def libraries(sdk, manifest):
     return result
 
 
+def verify_link_map(mapping, archive):
+    # Link maps can contain arbitrary bytes from literals in other object files.
+    _, _, tail = mapping.partition(b"\n# Object files:")
+    objects, _, symbols = tail.partition(b"\n# Symbols:")
+    live_symbols = symbols.split(b"\n# Dead Stripped Symbols:", 1)[0]
+    prefix = os.fsencode(archive) + b"("
+    members = {
+        entry[1] for entry in re.finditer(rb"^\[\s*(\d+)\] ([^\r\n]+)$", objects, re.MULTILINE)
+        if entry[2].startswith(prefix) and entry[2].endswith(b")")
+    }
+    linked = {
+        entry[2]
+        for entry in re.finditer(
+            rb"^0x[0-9A-Fa-f]+[ \t]+0x[0-9A-Fa-f]+[ \t]+\[\s*(\d+)\] ([^\r\n]+)$",
+            live_symbols, re.MULTILINE,
+        )
+        if entry[1] in members
+    }
+    if not set(VAULT_SYMBOLS).issubset(linked):
+        raise ValueError("The selected SDK archive does not define the live vault entry points")
+    return [name.decode("ascii") for name in VAULT_SYMBOLS]
+
+
 def inspect_bundle(bundle, sdk, manifest, link_map, platform):
     selected = libraries(sdk, manifest)[platform]
     expected = {
@@ -45,13 +75,7 @@ def inspect_bundle(bundle, sdk, manifest, link_map, platform):
     }
     if not expected or tree_hashes(bundle / "VaultBridgeNotices") != expected:
         raise ValueError("The linked app is missing approved VaultBridge notice bytes")
-    mapping = link_map.read_text(encoding="utf-8", errors="strict")
-    symbols = [
-        "_raiun_vault_unlock", "_raiun_vault_decode_name", "_raiun_vault_decode_content",
-        "_raiun_vault_close",
-    ]
-    if str(selected) not in mapping or not all(symbol in mapping for symbol in symbols):
-        raise ValueError("The linked app does not identify the chosen SDK and vault entry points")
+    symbols = verify_link_map(link_map.read_bytes(), selected)
     return {"platform": platform, "archive": str(selected.relative_to(sdk)),
             "notices": len(expected), "vault_symbols": symbols}
 

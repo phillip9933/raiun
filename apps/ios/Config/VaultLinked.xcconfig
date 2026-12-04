@@ -4,5 +4,7 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RAIUN_VAULT_LINKED
 RAIUN_VAULT_LIBRARY[sdk=iphoneos*] = $(RAIUN_VAULT_DEVICE_LIBRARY)
 RAIUN_VAULT_LIBRARY[sdk=iphonesimulator*] = $(RAIUN_VAULT_SIMULATOR_LIBRARY)
 OTHER_LDFLAGS = $(inherited) "$(RAIUN_VAULT_LIBRARY)" -framework Security
+// The linked test app uses one executable and one link map for its vault code.
+ENABLE_DEBUG_DYLIB = NO
 LD_GENERATE_MAP_FILE = YES
 LD_MAP_FILE_PATH = $(TARGET_TEMP_DIR)/Raiun-LinkMap-$(CURRENT_ARCH).txt
