@@ -127,7 +127,8 @@ struct GuestInvitationCreateView: View {
         .accessibilityIdentifier("guest-invitation.set-expiry")
       if model.usesExpiry {
         DatePicker(
-          "Expires (UTC)", selection: Binding(get: { model.expiry }, set: model.setExpiry),
+          "Expires (UTC)",
+          selection: Binding<Date>(get: { model.expiry }, set: { model.setExpiry($0) }),
           displayedComponents: [.date, .hourAndMinute]
         )
         .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
