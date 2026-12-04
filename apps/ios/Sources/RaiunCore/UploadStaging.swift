@@ -121,8 +121,18 @@ public struct UploadStaging: Sendable {
   /// Stages already encoded in-memory content without creating an intermediate source file.
   public func importData(
     _ data: Data, accountID: String, maximumBytes: Int64,
-    checkAdmission: @Sendable () throws -> Void = {},
     progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
+  ) async throws -> StagedUploadFile {
+    try await importData(
+      data, accountID: accountID, maximumBytes: maximumBytes,
+      checkAdmission: {}, progress: progress)
+  }
+
+  /// Rechecks the caller's admission at each boundary of a guarded in-memory import.
+  public func importData(
+    _ data: Data, accountID: String, maximumBytes: Int64,
+    checkAdmission: @Sendable () throws -> Void,
+    progress: @escaping @Sendable (Int64, Int64) async -> Void
   ) async throws -> StagedUploadFile {
     try Task.checkCancellation()
     try checkAdmission()
