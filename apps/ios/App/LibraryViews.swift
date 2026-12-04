@@ -62,6 +62,36 @@ struct OfflineView: View {
 struct TransfersView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var pendingCancellation: CancellationScope?
+  @State private var historyClearTask: Task<Void, Never>?
+
+  private enum BulkAction: Equatable {
+    case cancel, clear
+
+    var label: LocalizedStringKey {
+      switch self {
+      case .cancel: "Cancel active transfers"
+      case .clear: "Clear transfers"
+      }
+    }
+
+    var title: LocalizedStringKey {
+      switch self {
+      case .cancel: "Cancel active transfers?"
+      case .clear: "Clear transfers?"
+      }
+    }
+  }
+
+  private struct CancellationScope {
+    let id = UUID()
+    let action: BulkAction
+    let accountID: String
+    let generation: UUID
+    let admission: AppLockController.Admission
+  }
+
   private var entries: [TransferEntry] {
     library.transfers.filter { $0.accountID == store.selectedAccount?.id }
   }
@@ -126,6 +156,100 @@ struct TransfersView: View {
       }
     }
     .navigationTitle("Transfers").accessibilityIdentifier("screen.transfers")
+    .toolbar {
+      ToolbarItem(placement: .topBarTrailing) {
+        if entries.contains(where: { $0.status.isActive }) {
+          Button("Cancel active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
+            .accessibilityIdentifier("transfers.cancel-active")
+        }
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        if entries.contains(where: { $0.status.isActive || $0.canClearHistory }) {
+          Button("Clear transfers", systemImage: "trash") { confirm(.clear) }
+            .disabled(historyClearTask != nil)
+            .accessibilityIdentifier("transfers.clear")
+        }
+      }
+    }
+    .onChange(of: store.contextGeneration) { _, _ in clearPresentation() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { clearPresentation() }
+    }
+    .onDisappear { clearPresentation() }
+    .confirmationDialog(
+      pendingCancellation?.action.title ?? "Cancel active transfers?",
+      isPresented: Binding(
+        get: { pendingCancellation != nil }, set: { if !$0 { pendingCancellation = nil } }),
+      titleVisibility: .visible,
+      presenting: pendingCancellation
+    ) { scope in
+      Button(scope.action.label, role: .destructive) { perform(scope) }
+    } message: { scope in
+      switch scope.action {
+      case .cancel:
+        Text(
+          "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again."
+        )
+      case .clear:
+        Text(
+          "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available."
+        )
+      }
+    }
+  }
+
+  private func confirm(_ action: BulkAction) {
+    guard scenePhase == .active, store.contentIsReady, !store.recoveryRequired,
+      !store.recoveryInProgress, let account = store.selectedAccount,
+      let admission = try? store.appLock.captureAdmission()
+    else { return }
+    if action == .clear, !canClear(accountID: account.id) { return }
+    pendingCancellation = CancellationScope(
+      action: action, accountID: account.id, generation: store.contextGeneration, admission: admission)
+  }
+
+  private func perform(_ scope: CancellationScope) {
+    guard pendingCancellation?.id == scope.id, scenePhase == .active, contextIsCurrent(scope)
+    else { return }
+    pendingCancellation = nil
+    switch scope.action {
+    case .cancel:
+      library.cancelActiveTransfers(accountID: scope.accountID, admission: scope.admission)
+    case .clear:
+      guard historyClearTask == nil, canClear(accountID: scope.accountID),
+        let request = library.captureHistoryClear(accountID: scope.accountID, admission: scope.admission)
+      else { return }
+      historyClearTask = Task {
+        await library.clearHistory(request) {
+          contextIsCurrent(scope) && !store.folderBackupRuns.running
+        }
+        if !Task.isCancelled { historyClearTask = nil }
+      }
+    }
+  }
+
+  private func contextIsCurrent(_ scope: CancellationScope) -> Bool {
+    store.contentIsReady && !store.recoveryRequired && !store.recoveryInProgress
+      && store.contextGeneration == scope.generation && store.selectedAccount?.id == scope.accountID
+      && store.appLock.accepts(scope.admission)
+  }
+
+  private func canClear(accountID: String) -> Bool {
+    if store.folderBackupRuns.running {
+      library.message = String(localized: "Finish or stop the backup before clearing transfers.")
+      return false
+    }
+    if library.pendingLocalRecoveryAccounts.contains(accountID) {
+      library.message = String(localized: "Finish local cleanup before clearing transfers.")
+      return false
+    }
+    return true
+  }
+
+  private func clearPresentation() {
+    pendingCancellation = nil
+    historyClearTask?.cancel()
+    historyClearTask = nil
   }
 
   private func byteSummary(_ entry: TransferEntry) -> String {

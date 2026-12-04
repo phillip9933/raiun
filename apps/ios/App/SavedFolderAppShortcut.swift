@@ -25,7 +25,7 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
       intent: OpenSavedFoldersIntent(),
-      phrases: ["Open saved folders in \(\.applicationName)"],
+      phrases: ["Open saved folders in \(.applicationName)"],
       shortTitle: "Saved Folders",
       systemImageName: "folder")
   }

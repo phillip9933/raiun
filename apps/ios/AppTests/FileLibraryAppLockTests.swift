@@ -162,6 +162,113 @@
       }
     }
 
+    func testCancelActiveTransfersKeepsOtherAccountAndNonTransferWork() async throws {
+      let root = try temporaryRoot()
+      let source = try sourceFile(root)
+      let upload = SealedLibraryUpload()
+      let download = SealedLibraryDownload(held: false)
+      let library = FileLibrary(
+        storageRoot: root, uploader: FileUploader(transport: upload, preflight: upload),
+        downloader: FileDownloader(transport: download))
+      cleanup(library, upload: upload, download: download)
+      try library.restore(accounts: [account(accountA), account(accountB)])
+
+      library.selectAccount(accountA)
+      let admission = try library.accessController.captureAdmission()
+      let uploadID = try XCTUnwrap(enqueue(library, source: source))
+      library.selectAccount(accountB)
+      library.cancelActiveTransfers(accountID: accountA, admission: admission)
+      await library.waitForAccountTask(uploadID)
+
+      library.selectAccount(accountA)
+      let nextUploadID = try XCTUnwrap(enqueue(library, source: source))
+      library.download(
+        item: item(), space: space(), account: account(accountA), request: try request())
+      let downloadID = try XCTUnwrap(
+        library.transfers.first(where: { $0.transferDirection == .download })?.id)
+      let otherID = try XCTUnwrap(
+        library.upload(
+          source: source, name: "other.txt",
+          destination: space().davRoot.appendingPathComponent("other.txt"),
+          space: space(), account: account(accountB), credential: { .bearer("synthetic") }))
+      let localWork = SealedLibraryState()
+      let localID = try XCTUnwrap(
+        library.enqueueAccountTask(accountID: accountA) { localWork.calls += 1 })
+
+      library.cancelActiveTransfers(accountID: accountA, admission: admission)
+      await library.waitForAccountTask(nextUploadID)
+      await library.waitForAccountTask(downloadID)
+      await library.waitForAccountTask(otherID)
+      await library.waitForAccountTask(localID)
+
+      let history = Dictionary(uniqueKeysWithValues: library.transfers.map { ($0.id, $0.status) })
+      XCTAssertEqual(history[uploadID], .completed)
+      XCTAssertEqual(history[nextUploadID], .cancelled)
+      XCTAssertEqual(history[downloadID], .cancelled)
+      XCTAssertEqual(history[otherID], .completed)
+      XCTAssertTrue(library.isAccountAdmitted(accountA))
+      XCTAssertEqual(localWork.calls, 1)
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    }
+
+    func testClearTransfersDrainsCapturedWorkAndCommitsOnlySafeHistory() async throws {
+      let root = try temporaryRoot()
+      let source = try sourceFile(root)
+      let upload = SealedLibraryUpload()
+      let download = SealedLibraryDownload(held: false)
+      let library = FileLibrary(
+        storageRoot: root, uploader: FileUploader(transport: upload, preflight: upload),
+        downloader: FileDownloader(transport: download))
+      cleanup(library, upload: upload, download: download)
+      let historyURL = root.appendingPathComponent("transfers.json")
+      let completed = TransferEntry(
+        id: UUID().uuidString, accountID: accountA, item: item(), space: space(),
+        startedAt: Date(), status: .completed, received: 4)
+      let otherAccount = TransferEntry(
+        id: UUID().uuidString, accountID: accountB, item: item(), space: space(),
+        startedAt: Date(), status: .completed, received: 4)
+      try JSONEncoder().encode([completed, otherAccount]).write(to: historyURL)
+      try library.restore(accounts: [account(accountA), account(accountB)])
+      library.selectAccount(accountA)
+      let admission = try library.accessController.captureAdmission()
+      let sourceOwner = SealedLibraryState()
+      let stoppedUpload = try XCTUnwrap(
+        enqueue(library, source: source, sourceFinished: { sourceOwner.calls += 1 }))
+      library.download(
+        item: item(), space: space(), account: account(accountA), request: try request())
+      let stoppedDownload = try XCTUnwrap(library.transfers.first?.id)
+      let clear = try XCTUnwrap(
+        library.captureHistoryClear(accountID: accountA, admission: admission))
+
+      let newUpload = try XCTUnwrap(enqueue(library, source: source, name: "new.txt"))
+      await library.clearHistory(clear) { true }
+      XCTAssertEqual(sourceOwner.calls, 1)
+      XCTAssertFalse(library.transfers.contains { $0.id == stoppedDownload })
+      XCTAssertFalse(library.transfers.contains { $0.id == completed.id })
+      XCTAssertEqual(library.transfers.first(where: { $0.id == stoppedUpload })?.status, .cancelled)
+      XCTAssertEqual(library.transfers.first(where: { $0.id == otherAccount.id })?.status, .completed)
+      await library.waitForAccountTask(newUpload)
+      XCTAssertEqual(library.transfers.first(where: { $0.id == newUpload })?.status, .completed)
+      XCTAssertTrue(library.offline.isEmpty)
+
+      let retry = try XCTUnwrap(
+        library.captureHistoryClear(accountID: accountA, admission: admission))
+      let moved = root.appendingPathComponent("saved-transfers.json")
+      try FileManager.default.moveItem(at: historyURL, to: moved)
+      try FileManager.default.createDirectory(at: historyURL, withIntermediateDirectories: false)
+      await library.clearHistory(retry) { true }
+      XCTAssertTrue(library.transfers.contains { $0.id == newUpload })
+      XCTAssertNotNil(library.message)
+      try FileManager.default.removeItem(at: historyURL)
+      try FileManager.default.moveItem(at: moved, to: historyURL)
+
+      await library.clearHistory(retry) { true }
+      let persisted = try JSONDecoder().decode(
+        [TransferEntry].self, from: Data(contentsOf: historyURL))
+      XCTAssertEqual(Set(persisted.map(\.id)), Set([otherAccount.id, stoppedUpload]))
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    }
+
     func testInitialLocalCleanupCannotOverwriteUnreadSavedHistory() throws {
       let root = try temporaryRoot()
       let entry = TransferEntry(
@@ -524,15 +631,15 @@
     }
 
     private func enqueue(
-      _ library: FileLibrary, source: URL,
+      _ library: FileLibrary, source: URL, name: String = "uploaded.txt",
       credential: @escaping @MainActor () async throws -> AccessCredential = {
         .bearer("synthetic")
       },
       sourceFinished: @escaping @MainActor () throws -> Void = {}
     ) -> String? {
       library.upload(
-        source: source, name: "uploaded.txt",
-        destination: space().davRoot.appendingPathComponent("uploaded.txt"),
+        source: source, name: name,
+        destination: space().davRoot.appendingPathComponent(name),
         space: space(), account: account(accountA), credential: credential,
         sourceFinished: sourceFinished)
     }

@@ -21,6 +21,11 @@ struct TransferEntry: Codable, Identifiable, Sendable {
   var totalBytes: Int64? = nil
 
   var transferDirection: Direction { direction ?? .download }
+
+  var canClearHistory: Bool {
+    status == .completed || status == .alreadyPresent
+      || (status == .cancelled && transferDirection == .download)
+  }
 }
 
 /// Serializes catalog changes on the main actor. Credentials are never queued on disk.
@@ -721,6 +726,65 @@ final class FileLibrary: ObservableObject {
 
   func cancel(_ id: String) { tasks[id]?.task.cancel() }
 
+  func cancelActiveTransfers(accountID: String, admission: AppLockController.Admission) {
+    guard accountID == activeAccountID, isAccountAdmitted(accountID),
+      accessController.accepts(admission)
+    else { return }
+    for entry in history where entry.accountID == accountID && entry.status.isActive {
+      guard tasks[entry.id]?.accountID == accountID else { continue }
+      cancel(entry.id)
+    }
+  }
+
+  struct HistoryClear {
+    fileprivate let accountID: String
+    fileprivate let admission: AppLockController.Admission
+    fileprivate let records: Set<String>
+    fileprivate let active: [Task<Void, Never>]
+  }
+
+  func captureHistoryClear(
+    accountID: String, admission: AppLockController.Admission
+  ) -> HistoryClear? {
+    guard accountID == activeAccountID, isAccountAdmitted(accountID),
+      accessController.accepts(admission), !recoveryAccounts.contains(accountID)
+    else { return nil }
+    let entries = history.filter { $0.accountID == accountID }
+    guard entries.contains(where: { $0.status.isActive || $0.canClearHistory }) else { return nil }
+    let active = entries.filter { $0.status.isActive }.compactMap { entry -> Task<Void, Never>? in
+      guard let work = tasks[entry.id], work.accountID == accountID else { return nil }
+      return work.task
+    }
+    return HistoryClear(
+      accountID: accountID, admission: admission, records: Set(entries.map(\.id)),
+      active: active)
+  }
+
+  func clearHistory(
+    _ request: HistoryClear, contextIsCurrent: @MainActor () -> Bool
+  ) async {
+    func canClear() -> Bool {
+      !Task.isCancelled && request.accountID == activeAccountID && isAccountAdmitted(request.accountID)
+        && accessController.accepts(request.admission)
+        && !recoveryAccounts.contains(request.accountID) && contextIsCurrent()
+    }
+    guard canClear() else { return }
+    for task in request.active { task.cancel() }
+    for task in request.active { await task.value }
+    guard canClear() else { return }
+
+    let remaining = history.filter { entry in
+      // A stopped upload may have reached the server. Preserve its destination and status.
+      entry.accountID != request.accountID || !request.records.contains(entry.id)
+        || !entry.canClearHistory
+    }
+    guard remaining.count != history.count else { return }
+    do { try persistTransfers(replacing: remaining) } catch {
+      message = String(
+        localized: "Transfer history could not be cleared. Unlock your device and try again.")
+    }
+  }
+
   func cancelAll(accountID: String) async {
     admittedAccounts.remove(accountID)
     for entry in history where entry.accountID == accountID { progressValues[entry.id] = nil }
@@ -787,10 +851,11 @@ final class FileLibrary: ObservableObject {
     }
   }
 
-  private func persistTransfers() throws {
-    try JSONEncoder().encode(history).write(
+  private func persistTransfers(replacing replacement: [TransferEntry]? = nil) throws {
+    try JSONEncoder().encode(replacement ?? history).write(
       to: root().appendingPathComponent("transfers.json"),
       options: [.atomic, .completeFileProtection])
+    if let replacement { history = replacement }
     pendingHistoryAccounts.removeAll()
     refreshLocalRecoveryAccounts()
   }
