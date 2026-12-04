@@ -3,11 +3,28 @@ import Photos
 import RaiunCore
 import UniformTypeIdentifiers
 
+struct PhotoBackupDateWindow: Equatable, Sendable {
+  let interval: DateInterval
+
+  init?(from firstDay: Date, through lastDay: Date, calendar: Calendar) {
+    let start = calendar.startOfDay(for: firstDay)
+    let last = calendar.startOfDay(for: lastDay)
+    guard start <= last,
+      let end = calendar.date(byAdding: .day, value: 1, to: last),
+      let limit = calendar.date(byAdding: .day, value: Self.maximumDays, to: start),
+      calendar.startOfDay(for: end) <= calendar.startOfDay(for: limit)
+    else { return nil }
+    interval = DateInterval(start: start, end: calendar.startOfDay(for: end))
+  }
+
+  static let maximumDays = 31
+}
+
 @MainActor
 struct PhotoBackupMetadataServices {
   let status: () -> PhotoBackupAccess
   let request: @MainActor () async -> Void
-  let fetch: () throws -> [PhotoBackupAsset]
+  let fetch: @Sendable (PhotoBackupDateWindow, PhotoBackupAccess) throws -> [PhotoBackupAsset]
 
   static var live: Self {
     Self(
@@ -15,61 +32,61 @@ struct PhotoBackupMetadataServices {
       request: {
         _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
       },
-      fetch: {
-        let options = PHFetchOptions()
-        options.fetchLimit = PhotoBackupReview.maximumAssets + 1
-        options.includeHiddenAssets = false
-        options.predicate = NSPredicate(
-          format: "mediaType == %d OR mediaType == %d",
-          PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
-        let fetched = PHAsset.fetchAssets(with: options)
-        guard fetched.count <= PhotoBackupReview.maximumAssets else {
-          throw PhotoBackupReviewError.limit
-        }
-        var assets: [PhotoBackupAsset] = []
-        for index in 0..<fetched.count {
-          try Task.checkCancellation()
-          let asset = fetched.object(at: index)
-          let resources = PHAssetResource.assetResources(for: asset)
-          guard resources.count <= PhotoBackupReview.maximumResourcesPerAsset else {
-            throw PhotoBackupReviewError.limit
-          }
-          assets.append(PhotoBackupAsset(
-            identifier: asset.localIdentifier, media: asset.mediaType == .video ? .video : .photo,
-            livePhoto: asset.mediaSubtypes.contains(.photoLive), created: asset.creationDate,
-            resources: resources.map {
-              let kind: PhotoBackupResourceKind
-              switch $0.type {
-              case .photo: kind = .photo
-              case .video: kind = .video
-              case .pairedVideo: kind = .pairedVideo
-              default: kind = .other
-              }
-              return PhotoBackupResource(
-                kind: kind, filename: filename($0), typeIdentifier: typeIdentifier($0))
-            }))
-        }
-        return assets
-      }
+      fetch: { window, access in try Self.fetch(window, expectedAccess: access) }
     )
   }
 
-  private static func filename(_ resource: PHAssetResource) -> String? {
-    // Earlier Xcode SDKs do not declare the replacement property.
-    #if compiler(>=6.4)
-      if #available(iOS 27.0, *) { return resource.filename }
-    #endif
-    return resource.originalFilename
+  private nonisolated static func fetch(
+    _ window: PhotoBackupDateWindow, expectedAccess: PhotoBackupAccess
+  ) throws -> [PhotoBackupAsset] {
+    try Task.checkCancellation()
+    guard (expectedAccess == .full || expectedAccess == .limited),
+      access(PHPhotoLibrary.authorizationStatus(for: .readWrite)) == expectedAccess
+    else { throw PhotoBackupReviewError.permission }
+    let options = PHFetchOptions()
+    options.fetchLimit = PhotoBackupReview.maximumAssets + 1
+    options.includeHiddenAssets = false
+    options.includeAssetSourceTypes = .typeUserLibrary
+    options.predicate = NSPredicate(
+      format: "creationDate >= %@ AND creationDate < %@ AND (mediaType == %d OR mediaType == %d)",
+      window.interval.start as NSDate, window.interval.end as NSDate,
+      PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+    let fetched = PHAsset.fetchAssets(with: options)
+    guard fetched.count <= PhotoBackupReview.maximumAssets else {
+      throw PhotoBackupReviewError.limit
+    }
+    var assets: [PhotoBackupAsset] = []
+    for index in 0..<fetched.count {
+      try Task.checkCancellation()
+      let asset = fetched.object(at: index)
+      guard let created = asset.creationDate,
+        created >= window.interval.start, created < window.interval.end
+      else { throw PhotoBackupReviewError.invalidMetadata }
+      let resources = PHAssetResource.assetResources(for: asset)
+      guard resources.count <= PhotoBackupReview.maximumResourcesPerAsset else {
+        throw PhotoBackupReviewError.limit
+      }
+      assets.append(PhotoBackupAsset(
+        identifier: asset.localIdentifier, media: asset.mediaType == .video ? .video : .photo,
+        livePhoto: asset.mediaSubtypes.contains(.photoLive), created: created,
+        modified: asset.modificationDate,
+        resources: resources.map {
+          let kind: PhotoBackupResourceKind
+          switch $0.type {
+          case .photo: kind = .photo
+          case .video: kind = .video
+          case .pairedVideo: kind = .pairedVideo
+          default: kind = .other
+          }
+          return PhotoBackupResource(
+            kind: kind, filename: PhotoBackupResourceMetadata.filename($0),
+            typeIdentifier: PhotoBackupResourceMetadata.typeIdentifier($0))
+        }))
+    }
+    return assets
   }
 
-  private static func typeIdentifier(_ resource: PHAssetResource) -> String {
-    #if compiler(>=6.2)
-      if #available(iOS 26.0, *) { return resource.contentType.identifier }
-    #endif
-    return resource.uniformTypeIdentifier
-  }
-
-  private static func access(_ status: PHAuthorizationStatus) -> PhotoBackupAccess {
+  private nonisolated static func access(_ status: PHAuthorizationStatus) -> PhotoBackupAccess {
     switch status {
     case .authorized: .full
     case .limited: .limited
@@ -81,12 +98,38 @@ struct PhotoBackupMetadataServices {
   }
 }
 
+enum PhotoBackupResourceMetadata {
+  static func filename(_ resource: PHAssetResource) -> String? {
+    #if compiler(>=6.4)
+      if #available(iOS 27.0, *) {
+        resource.filename
+      } else {
+        resource.originalFilename
+      }
+    #else
+      resource.originalFilename
+    #endif
+  }
+
+  static func typeIdentifier(_ resource: PHAssetResource) -> String {
+    #if compiler(>=6.2)
+      if #available(iOS 26.0, *) {
+        resource.contentType.identifier
+      } else {
+        resource.uniformTypeIdentifier
+      }
+    #else
+      resource.uniformTypeIdentifier
+    #endif
+  }
+}
+
 /// No initializer/startup work. Call only from explicit user review controls.
 @MainActor
 final class PhotoBackupMetadataReader {
   enum Failure: Error { case unavailable, busy }
   private let services: PhotoBackupMetadataServices
-  private var requesting = false
+  private var working = false
   init(services: PhotoBackupMetadataServices = .live) { self.services = services }
 
   func statusWithoutPrompt() -> PhotoBackupAccess { services.status() }
@@ -97,9 +140,9 @@ final class PhotoBackupMetadataReader {
     -> PhotoBackupAccess
   {
     try require(current)
-    guard !requesting else { throw Failure.busy }
-    requesting = true
-    defer { requesting = false }
+    guard !working else { throw Failure.busy }
+    working = true
+    defer { working = false }
     let status = services.status()
     guard status == .notDetermined else { return status }
     await services.request()
@@ -108,19 +151,27 @@ final class PhotoBackupMetadataReader {
   }
 
   func reviewFromUserAction(
-    account: CloudAccount, space: CloudSpace, destination: URL, dateOrganization: String,
+    account: CloudAccount, space: CloudSpace, destination: URL, window: PhotoBackupDateWindow,
     timeZone: TimeZone, current: @MainActor () -> Bool
-  ) throws -> PhotoBackupReview {
+  ) async throws -> PhotoBackupReview {
     try require(current)
-    guard !requesting else { throw Failure.busy }
+    guard !working else { throw Failure.busy }
     let access = services.status()
     guard access == .limited || access == .full else { throw PhotoBackupReviewError.permission }
-    let assets = try services.fetch()
-    try require(current)
-    guard services.status() == access else { throw Failure.unavailable }
-    let result = try PhotoBackupReview.plan(
-      assets, access: access, account: account, space: space, destination: destination,
-      dateOrganization: dateOrganization, timeZone: timeZone)
+    working = true
+    defer { working = false }
+    let fetch = services.fetch
+    let task = Task.detached(priority: .utility) {
+      let assets = try fetch(window, access)
+      return try PhotoBackupReview.plan(
+        assets, access: access, account: account, space: space, destination: destination,
+        timeZone: timeZone)
+    }
+    let result = try await withTaskCancellationHandler {
+      try await task.value
+    } onCancel: {
+      task.cancel()
+    }
     try require(current)
     guard services.status() == access else { throw Failure.unavailable }
     return result

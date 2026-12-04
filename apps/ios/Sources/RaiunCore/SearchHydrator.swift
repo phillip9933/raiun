@@ -3,6 +3,7 @@ import Foundation
 public struct SearchBreadcrumb: Hashable, Sendable {
   public let name: String
   public let url: URL
+  public let itemID: String
 }
 
 /// A verified normal browser location, not permission to act without the caller's
@@ -120,7 +121,7 @@ public struct SearchHydrator: Sendable {
     try policy.resource(url, in: space.davRoot, allowRoot: false)
 
     var parent = space.davRoot
-    var breadcrumbs = [SearchBreadcrumb(name: space.name, url: parent)]
+    var breadcrumbs = [SearchBreadcrumb(name: space.name, url: parent, itemID: space.rootItemID)]
     var parentItems = try await client.children(in: space, folder: parent, credential: credential)
     try Task.checkCancellation()
     for component in relative.dropLast() {
@@ -130,7 +131,7 @@ public struct SearchHydrator: Sendable {
       guard folder.isFolder else { throw SearchHydrationError.staleResource }
       guard !folder.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
       parent = folder.url
-      breadcrumbs.append(SearchBreadcrumb(name: folder.name, url: parent))
+      breadcrumbs.append(SearchBreadcrumb(name: folder.name, url: parent, itemID: folder.id))
       parentItems = try await client.children(in: space, folder: parent, credential: credential)
       try Task.checkCancellation()
     }

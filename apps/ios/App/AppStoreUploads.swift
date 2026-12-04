@@ -7,6 +7,7 @@ struct OrdinaryFolderDestination: Identifiable {
   let space: CloudSpace
   let folder: URL
   let folderName: String
+  let folderItemID: String
 }
 
 extension AppStore {
@@ -49,7 +50,8 @@ extension AppStore {
       breadcrumb.url.absoluteString.utf8.elementsEqual(folder.absoluteString.utf8)
     else { return nil }
     return OrdinaryFolderDestination(
-      session: session, space: space, folder: folder, folderName: breadcrumb.name)
+      session: session, space: space, folder: folder, folderName: breadcrumb.name,
+      folderItemID: breadcrumb.itemID)
   }
 
   func folderDestinationIsCurrent(_ destination: OrdinaryFolderDestination) -> Bool {
@@ -61,6 +63,7 @@ extension AppStore {
       && selectedSpace.map({ $0 == space && FileVersionsContext.sameSpace($0, space) }) == true
       && spaces.contains(where: { $0 == space && FileVersionsContext.sameSpace($0, space) })
       && folder?.absoluteString.utf8.elementsEqual(destination.folder.absoluteString.utf8) == true
+      && breadcrumbs.last?.itemID.utf8.elementsEqual(destination.folderItemID.utf8) == true
   }
 
   func uploadScan(

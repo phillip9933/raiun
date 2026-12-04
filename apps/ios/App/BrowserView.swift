@@ -12,6 +12,7 @@ struct BrowserView: View {
   @State private var uploadDestination: UploadDestination?
   @State private var scanDestination: OrdinaryFolderDestination?
   @State private var backupDestination: OrdinaryFolderDestination?
+  @State private var photoBackupDestination: OrdinaryFolderDestination?
   @State private var incomingShareDestination: OrdinaryFolderDestination?
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
@@ -151,6 +152,11 @@ struct BrowserView: View {
               Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
                 backupDestination = store.folderDestination()
               }
+              Button("Review camera backup", systemImage: "photo.on.rectangle") {
+                guard scenePhase == .active else { return }
+                photoBackupDestination = store.folderDestination()
+              }
+              .disabled(store.folderDestination() == nil)
               if IncomingShareInbox.existingDirectory() != nil {
                 Button("Shared with Raiun", systemImage: "tray.and.arrow.up") {
                   incomingShareDestination = store.folderDestination()
@@ -181,6 +187,9 @@ struct BrowserView: View {
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
     .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
+    .sheet(item: $photoBackupDestination) { destination in
+      PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
+    }
     .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .sheet(item: $accountSearch) { context in

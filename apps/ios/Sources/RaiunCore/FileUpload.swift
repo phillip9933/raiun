@@ -68,12 +68,14 @@ public struct FileUploader: Sendable {
 
   public func upload(
     request: URLRequest, source: URL,
+    checkAdmission: @Sendable () throws -> Void = {},
     progress: @escaping @Sendable (FileUploadProgress) async -> Void = { _ in }
   ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
     do {
       try Task.checkCancellation()
+      try checkAdmission()
       if validated.createOnly {
         var head = request
         head.httpMethod = "HEAD"
@@ -87,6 +89,7 @@ public struct FileUploader: Sendable {
           throw CloudError.responseTooLarge
         }
         try Task.checkCancellation()
+        try checkAdmission()
         guard response.status == 404 else {
           if (200..<300).contains(response.status) { throw CloudError.preconditionRequired }
           throw CloudError.http(response.status)
@@ -94,6 +97,7 @@ public struct FileUploader: Sendable {
       }
       try original.verify()
       try Task.checkCancellation()
+      try checkAdmission()
       let response = try await transport.upload(
         request, from: original.url, maximumResponseBytes: Self.maximumResponseBytes,
         progress: progress)
