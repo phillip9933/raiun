@@ -22,6 +22,27 @@
   // is mutex-protected; instances contain no additional mutable state.
   final class FavoriteActionProtocol: URLProtocol, @unchecked Sendable {
     static let state = Mutex(FavoriteProtocolState())
+
+    static func submittedBody(_ request: URLRequest) throws -> Data? {
+      let limit = 1_024
+      if let body = request.httpBody {
+        guard body.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
+        return body
+      }
+      guard let stream = request.httpBodyStream else { return nil }
+      stream.open()
+      defer { stream.close() }
+      var buffer = [UInt8](repeating: 0, count: limit + 1)
+      var body = Data()
+      while true {
+        let count = stream.read(&buffer, maxLength: limit + 1)
+        guard count >= 0 else { throw URLError(.cannotDecodeContentData) }
+        guard body.count + count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
+        if count == 0 { return body }
+        body.append(contentsOf: buffer.prefix(count))
+      }
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 

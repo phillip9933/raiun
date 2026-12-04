@@ -1,3 +1,4 @@
+import Darwin
 import RaiunCore
 import SwiftUI
 
@@ -8,7 +9,10 @@ enum IncomingShareInbox {
     guard let group = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: groupIdentifier)
     else { return nil }
-    let root = group.resolvingSymlinksInPath()
+    // Resolve only the system-provided container. ShareHandoffStore checks the child without following links.
+    guard let canonicalPath = Darwin.realpath(group.path, nil) else { return nil }
+    defer { free(canonicalPath) }
+    let root = URL(fileURLWithPath: String(cString: canonicalPath), isDirectory: true)
       .appendingPathComponent("IncomingFiles", isDirectory: true)
     var directory = ObjCBool(false)
     guard FileManager.default.fileExists(atPath: root.path, isDirectory: &directory),
