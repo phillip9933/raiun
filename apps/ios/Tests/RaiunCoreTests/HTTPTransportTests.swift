@@ -119,6 +119,21 @@
       } catch { XCTAssertEqual(error as? CloudError, .responseTooLarge) }
     }
 
+    func testHeadCanAdvertiseALargeFileWithoutReceivingItsBody() async throws {
+      let url = fixtureURL()
+      install(
+        url,
+        reply: .body(
+          status: 200, headers: ["Content-Length": "1048576"], data: Data(), finish: true))
+      var request = URLRequest(url: url)
+      request.httpMethod = "HEAD"
+      let response = try await URLSessionTransport(testProtocolClass: AdapterURLProtocol.self)
+        .send(request, maximumResponseBytes: 32)
+      XCTAssertEqual(response.status, 200)
+      XCTAssertEqual(response.url, url)
+      XCTAssertTrue(response.body.isEmpty)
+    }
+
     func testRealAdapterExposesOnlyCaseInsensitiveBoundedContentRange() async throws {
       let url = fixtureURL()
       install(

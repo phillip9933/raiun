@@ -9,6 +9,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   enum Finish: Sendable { case success, cancelled, networkFailure, replaceSource }
   let headStatus: Int
   let headURL: URL?
+  let headBody: Data
   let status: Int
   let responseURL: URL?
   let responseBytes: Int
@@ -20,12 +21,14 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   private var sourceURLs: [URL] = []
 
   init(
-    headStatus: Int = 404, headURL: URL? = nil, status: Int = 201, responseURL: URL? = nil,
+    headStatus: Int = 404, headURL: URL? = nil, headBody: Data = Data(),
+    status: Int = 201, responseURL: URL? = nil,
     responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success,
     progressValues: [FileUploadProgress] = [], onPreflight: @escaping @Sendable () -> Void = {}
   ) {
     self.headStatus = headStatus
     self.headURL = headURL
+    self.headBody = headBody
     self.status = status
     self.responseURL = responseURL
     self.responseBytes = responseBytes
@@ -41,7 +44,7 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
       try Data("changed".utf8).write(to: source, options: .atomic)
     }
     onPreflight()
-    return HTTPResponse(status: headStatus, body: Data(), url: headURL ?? request.url)
+    return HTTPResponse(status: headStatus, body: headBody, url: headURL ?? request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -190,6 +193,21 @@ final class FileUploadTests: XCTestCase {
       XCTAssertTrue(sources.isEmpty)
       XCTAssertFalse(submitted.withLock { $0 })
     }
+  }
+
+  func testNonemptyHeadCannotAuthorizeThePut() async throws {
+    let source = try preparedSource()
+    let fixture = UploadFixture(headBody: Data("unexpected".utf8))
+    do {
+      _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+        request: request(), source: source)
+      XCTFail("A malformed preflight admitted a PUT")
+    } catch {
+      XCTAssertEqual(error as? FileUploadError, .invalidResponse)
+    }
+    let (requests, sources) = await fixture.captured()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+    XCTAssertTrue(sources.isEmpty)
   }
 
   func testInvalidConditionsBodiesAndDestinationsAreRejectedBeforeNetwork() async throws {

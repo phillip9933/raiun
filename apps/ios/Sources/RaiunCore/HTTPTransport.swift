@@ -81,7 +81,8 @@ public struct URLSessionTransport: HTTPTransport {
       guard let http = response as? HTTPURLResponse else { throw CloudError.invalidResponse }
       let contentRange = http.value(forHTTPHeaderField: "Content-Range")
       try HTTPResponse.validateContentRange(contentRange)
-      guard response.expectedContentLength <= Int64(maximumResponseBytes) else {
+      // HEAD can advertise the length of the representation a GET would receive.
+      if request.httpMethod != "HEAD", response.expectedContentLength > Int64(maximumResponseBytes) {
         throw CloudError.responseTooLarge
       }
       var body = Data()

@@ -539,7 +539,7 @@ enum AppLockSceneHost {
         })
         .environmentObject(store).environmentObject(store.library)
         .environment(\.appLockSettingsActions, actions)
-        .environment(\.scanOwnerScene, sceneID)
+        .environment(\.raiunSceneID, sceneID)
         .tint(RaiunTheme.accent))
       content = host
       host.changed = { [weak self] in self?.reconcile() }

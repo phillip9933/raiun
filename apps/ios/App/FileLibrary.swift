@@ -126,15 +126,18 @@ final class FileLibrary: ObservableObject {
   private let storageRoot: URL?
   private let uploader: FileUploader
   private let downloader: FileDownloader
+  private let transferContinuation: ActiveTransferContinuation
 
   init(
     access: AppLockController, storageRoot: URL? = nil,
-    uploader: FileUploader = FileUploader(), downloader: FileDownloader = FileDownloader()
+    uploader: FileUploader = FileUploader(), downloader: FileDownloader = FileDownloader(),
+    transferContinuation: ActiveTransferContinuation = ActiveTransferContinuation()
   ) {
     accessController = access
     self.storageRoot = storageRoot
     self.uploader = uploader
     self.downloader = downloader
+    self.transferContinuation = transferContinuation
   }
 
   #if DEBUG
@@ -162,6 +165,7 @@ final class FileLibrary: ObservableObject {
     activeAccountID = nil
     let work = tasks.values.map(\.task)
     for task in work { task.cancel() }
+    transferContinuation.endAll()
     progressValues.removeAll()
     visibleOffline = []
     visibleMessage = nil
@@ -338,13 +342,15 @@ final class FileLibrary: ObservableObject {
   @discardableResult
   func upload(
     source: URL, name: String, destination: URL, space: CloudSpace, account: SavedAccount,
+    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void = {}
   ) -> String? {
     enqueueUpload(
       source: .file(source), name: name, destination: destination, space: space, account: account,
       contentType: "application/octet-stream", condition: .createOnly,
-      credential: credential, sourceFinished: sourceFinished, acknowledged: nil)
+      credential: credential, sourceFinished: sourceFinished, acknowledged: nil,
+      manualUploadIsCurrent: manualUploadIsCurrent)
   }
 
   func uploadBackup(
@@ -409,7 +415,8 @@ final class FileLibrary: ObservableObject {
     account: SavedAccount, contentType: String, condition: UploadCondition,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void,
-    acknowledged: (@MainActor () -> Void)?
+    acknowledged: (@MainActor () -> Void)?,
+    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled
@@ -452,6 +459,7 @@ final class FileLibrary: ObservableObject {
         accountID: account.id, admission: admission,
         task: Task {
           defer {
+            transferContinuation.end(id)
             tasks[id] = nil
             refreshLocalRecoveryAccounts()
           }
@@ -459,7 +467,7 @@ final class FileLibrary: ObservableObject {
             source: source, entry: entry, admission: admission, client: client, staging: staging,
             contentType: contentType,
             condition: condition, credential: credential, sourceFinished: sourceFinished,
-            acknowledged: acknowledged)
+            acknowledged: acknowledged, manualUploadIsCurrent: manualUploadIsCurrent)
         })
       return id
     } catch {
@@ -475,7 +483,8 @@ final class FileLibrary: ObservableObject {
     contentType: String, condition: UploadCondition,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void,
-    acknowledged: (@MainActor () -> Void)?
+    acknowledged: (@MainActor () -> Void)?,
+    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)?
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
@@ -498,6 +507,7 @@ final class FileLibrary: ObservableObject {
     }
     do {
       try requireAdmission(entry.accountID, admission: admission)
+      guard manualUploadIsCurrent?() != false else { throw CancellationError() }
       let progress: @Sendable (Int64, Int64) async -> Void = { [weak self] copied, total in
         await self?.preparationProgress(
           id: entry.id, accountID: entry.accountID, admission: admission, copied: copied,
@@ -543,9 +553,23 @@ final class FileLibrary: ObservableObject {
       history[index].status = .uploading
       progressValues[entry.id] = FileUploadProgress(sent: 0, total: file.length)
       try persistTransfers()
+      let start: FileUploadStart?
+      if let manualUploadIsCurrent {
+        guard manualUploadIsCurrent() else { throw CancellationError() }
+        start = { [self] in
+          try requireAdmission(entry.accountID, admission: admission)
+          guard manualUploadIsCurrent(), let task = tasks[entry.id]?.task, !task.isCancelled
+          else { throw CancellationError() }
+          if accessController.confirmedSettings?.enabled == false {
+            try transferContinuation.begin(entry.id) { task.cancel() }
+          }
+        }
+      } else {
+        start = nil
+      }
       _ = try await uploader.upload(
         request: request, source: file.url, checkAdmission: checkUploadAdmission,
-        willSubmit: { submitted.withLock { $0 = true } }
+        willSubmit: { submitted.withLock { $0 = true } }, start: start
       ) { [weak self] progress in
         await self?.recordUploadProgress(
           id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)

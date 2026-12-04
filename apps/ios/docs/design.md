@@ -179,7 +179,7 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The catalog covers 165 interface keys in English, German, French,
+choice. The catalog covers 175 interface keys in English, German, French,
 Spanish, European Portuguese and Japanese. These include the Camera backup
 and Share ingestion screens. Permission descriptions and the Share extension
 have separate localized catalogs. Native localized layouts and the rest of
@@ -239,7 +239,7 @@ Run 46196813794 supplies actual iPhone and iPad captures, including iOS 26.5’s
 
 ## Upload confirmation and native checks — 29 November 2026
 
-Files now offers Add → Upload file. Confirmation shows account, server, Space and folder before opening the native single-file copy picker. A file name can be edited before admission; existing destinations are refused rather than silently overwritten. Preparation reports copied bytes. The integrated foreground-progress path reports body bytes sent and a percentage in Transfers from the native upload delegate. At 100% sent, the row says Waiting for server confirmation; only the validated response marks the upload complete. Empty bodies keep an indeterminate indicator rather than a fabricated percentage. Cancellation remains available. Keep-open guidance is explicit because background transfer is not implemented. Failed cleanup retains an exact private-copy receipt and exposes a retry action, including after account removal. Provider originals are not removed. Run `46645428400` compiled this path and passed three core progress/dispatch cases plus two hosted queue/lifetime cases per lane. Real-network callback delivery, live progress appearance and accessibility remain unverified; physical provider and live-server acceptance remain pending.
+Files now offers Add → Upload file. Confirmation shows account, server, Space and folder before opening the native single-file copy picker. A file name can be edited before admission; existing destinations are refused rather than silently overwritten. Preparation reports copied bytes. The integrated foreground-progress path reports body bytes sent and a percentage in Transfers from the native upload delegate. At 100% sent, the row says Waiting for server confirmation; only the validated response marks the upload complete. Empty bodies keep an indeterminate indicator rather than a fabricated percentage. Cancellation remains available. Keep Raiun open to prepare the file and check the destination. When App Lock is off, iOS can give an active picker upload a short time to finish after Raiun leaves the foreground. Keep Raiun open for a long upload. Failed cleanup retains an exact private-copy receipt and exposes a retry action, including after account removal. Provider originals are not removed. Run `46645428400` compiled this path and passed three core progress/dispatch cases plus two hosted queue/lifetime cases per lane. Real-network callback delivery, live progress appearance and accessibility remain unverified; physical provider and live-server acceptance remain pending.
 
 At `c3eb012`, rename edit/cancel and search keyboard dismissal passed on iOS 18.5 phone/tablet and iOS 26.5 phone. Large-text Files navigation/auditing passed on iOS 26.5. iOS 18.5 Dynamic Type audits and Settings contrast remain failed; simple reference screens narrow the investigation but do not waive product requirements. Native captures and reports are retained in run `46199532507`.
 

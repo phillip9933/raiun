@@ -631,13 +631,15 @@ struct BrowserView: View {
     }
     if showSavedFolder != nil && !store.isUITest && item.isFolder && !item.isEncryptedBoundary {
       FileActionButton(
-        title: "Set saved folder", systemImage: "folder.badge.plus",
+        title: "Save folder", systemImage: "folder.badge.plus",
         inline: fullWidth, dispatch: dispatch
       ) {
         guard scenePhase == .active, current() else { return }
         do {
           _ = try store.saveFolderShortcut(item)
           store.message = String(localized: "Saved folder updated.")
+        } catch FolderShortcutError.limitReached {
+          store.message = String(localized: "Remove a saved folder before adding another.")
         } catch {
           store.message = String(localized: "Could not save this folder.")
         }

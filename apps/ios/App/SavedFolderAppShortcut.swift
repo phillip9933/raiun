@@ -4,7 +4,7 @@ import Foundation
 
 struct OpenSavedFoldersIntent: AppIntent {
   static let title: LocalizedStringResource = "Open Saved Folders"
-  static let description = IntentDescription("Open the saved folder prompt in Raiun.")
+  static let description = IntentDescription("Open the Saved Folders list in Raiun.")
   @available(*, deprecated)
   static var openAppWhenRun: Bool { true }
   #if compiler(>=6.2)
@@ -31,7 +31,7 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
   }
 }
 
-/// A prompt signal, delivered synchronously. No request waits for unlock or account restoration.
+/// A list request delivered synchronously to an admitted scene.
 @MainActor
 final class SavedFolderShortcutRequest {
   static let requests = PassthroughSubject<SavedFolderShortcutRequest, Never>()

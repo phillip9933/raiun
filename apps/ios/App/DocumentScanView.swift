@@ -4,24 +4,13 @@ import RaiunCore
 import SwiftUI
 import VisionKit
 
-private struct ScanOwnerSceneKey: EnvironmentKey {
-  static let defaultValue: AppLockSceneState.ID? = nil
-}
-
-extension EnvironmentValues {
-  var scanOwnerScene: AppLockSceneState.ID? {
-    get { self[ScanOwnerSceneKey.self] }
-    set { self[ScanOwnerSceneKey.self] = newValue }
-  }
-}
-
 struct DocumentScanView: View {
   let destination: OrdinaryFolderDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.scanOwnerScene) private var sceneID
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var format: CaptureFormat = .pdf
   @State private var name = ""
   @State private var capture: Capture?

@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct UploadDestination: Identifiable {
+struct UploadDestination: Identifiable, Sendable {
   let id = UUID()
   let account: SavedAccount
   let space: CloudSpace
@@ -29,6 +29,7 @@ struct UploadItemView: View {
   let destination: UploadDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.raiunSceneID) private var sceneID
   @StateObject private var selection = UploadSelection()
   @ObservedObject private var copies = UploadPickerCopies.shared
   @State private var pickerPresented = false
@@ -188,7 +189,9 @@ struct UploadItemView: View {
     guard contextAvailable, !selection.closed, validationMessage == nil, let copy = selection.copy
     else { return }
     do {
-      try store.upload(source: copy.url, name: name, destination: destination) {
+      try store.upload(
+        source: copy.url, name: name, destination: destination, ownerScene: sceneID
+      ) {
         try UploadPickerCopies.shared.release(copy)
       }
       selection.handedOff = true

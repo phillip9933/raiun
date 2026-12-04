@@ -108,6 +108,27 @@
       XCTAssertEqual(try Data(contentsOf: source), Data("synthetic file".utf8))
     }
 
+    func testNativeUploadChecksAdmissionBeforeResumingTask() async throws {
+      let url = fixtureURL()
+      install(url, reply: .body(status: 201, headers: [:], chunks: [], finish: true))
+      let source = try preparedSource()
+      let request = request(url)
+      let transport = adapter()
+      do {
+        _ = try await transport.upload(
+          request, from: source, maximumResponseBytes: 8,
+          start: { throw CancellationError() }, progress: { _ in })
+        XCTFail("A refused start reached the server.")
+      } catch { XCTAssertTrue(error is CancellationError) }
+      XCTAssertTrue(requests(to: url).isEmpty)
+
+      let response = try await transport.upload(
+        request, from: source, maximumResponseBytes: 8,
+        start: { XCTAssertTrue(self.requests(to: url).isEmpty) }, progress: { _ in })
+      XCTAssertEqual(response.status, 201)
+      XCTAssertEqual(requests(to: url).count, 1)
+    }
+
     func testNativeUploadAdapterRejectsDeclaredResponseOverflow() async throws {
       let url = fixtureURL()
       // No body is delivered: this must fail the declared-length check, rather
