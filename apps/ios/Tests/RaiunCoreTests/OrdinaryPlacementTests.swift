@@ -121,6 +121,25 @@ final class OrdinaryPlacementTests: XCTestCase {
     XCTAssertEqual(stopped.compactMap(\.url), [root, first])
   }
 
+  func testScanDestinationRejectsSamePathReplacementWithDifferentFolderID() async throws {
+    let space = destinationSpace
+    let folder = space.davRoot.appendingPathComponent("Scans")
+    let transport = PlacementTransport([
+      xml([entry(space.davRoot, id: space.rootItemID, folder: true)]),
+      xml([entry(folder, id: "replacement-folder", folder: true)]),
+    ])
+    do {
+      try await OpenCloudClient(account: account, transport: transport).checkOrdinaryUploadFolder(
+        folder, expectedID: "reviewed-folder", in: space, credential: credential)
+      XCTFail("A folder that replaced the reviewed destination was admitted")
+    } catch {
+      XCTAssertEqual(error as? CloudError, .invalidResponse)
+    }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "PROPFIND"])
+    XCTAssertEqual(requests.compactMap(\.url), [space.davRoot, folder])
+  }
+
   func testUnsafeEndpointsRootsVaultsAndFolderDescendantsAreRefusedBeforeRequests() async throws {
     let folder = item(folder: true)
     let cases: [(CloudItem, URL, CloudSpace)] = [

@@ -66,9 +66,11 @@ extension AppStore {
       && breadcrumbs.last?.itemID.utf8.elementsEqual(destination.folderItemID.utf8) == true
   }
 
+  /// Returns the queued transfer identifier. Creation is confirmed by the transfer history.
+  @discardableResult
   func uploadScan(
     _ scan: EncodedScan, name: String, destination: OrdinaryFolderDestination
-  ) throws {
+  ) throws -> String {
     guard folderDestinationIsCurrent(destination) else {
       throw UploadAdmissionError.destinationChanged
     }
@@ -89,11 +91,13 @@ extension AppStore {
         let authorization = try await self.credential(account)
         guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
         try await client.checkOrdinaryUploadFolder(
-          destination.folder, in: destination.space, credential: authorization)
+          destination.folder, expectedID: destination.folderItemID, in: destination.space,
+          credential: authorization)
         guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
         return authorization
       })
-    guard identifier != nil else { throw UploadAdmissionError.notQueued }
+    guard let identifier else { throw UploadAdmissionError.notQueued }
+    return identifier
   }
 
   func uploadIncomingShare(
