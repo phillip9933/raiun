@@ -14,6 +14,9 @@ public struct FileUploadResponse: Sendable {
   }
 }
 
+/// Runs on the main actor immediately before the transport submits the PUT.
+public typealias FileUploadStart = @MainActor @Sendable () throws -> Void
+
 /// Upload adapters stream from the file and enforce the response limit while receiving it.
 public protocol FileUploadTransport: Sendable {
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -23,6 +26,11 @@ public protocol FileUploadTransport: Sendable {
     _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
     progress: @escaping @Sendable (FileUploadProgress) async -> Void
   ) async throws -> FileUploadResponse
+
+  func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse
 }
 
 extension FileUploadTransport {
@@ -31,6 +39,15 @@ extension FileUploadTransport {
     progress: @escaping @Sendable (FileUploadProgress) async -> Void
   ) async throws -> FileUploadResponse {
     try await upload(request, from: source, maximumResponseBytes: maximumResponseBytes)
+  }
+
+  public func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
+    guard start == nil else { throw FileUploadError.invalidRequest }
+    return try await upload(
+      request, from: source, maximumResponseBytes: maximumResponseBytes, progress: progress)
   }
 }
 
@@ -70,8 +87,9 @@ public struct FileUploader: Sendable {
 
   public func upload(
     request: URLRequest, source: URL,
-    checkAdmission: @Sendable () throws -> Void = {},
-    willSubmit: @Sendable () -> Void = {},
+    checkAdmission: @escaping @Sendable () throws -> Void = {},
+    willSubmit: @escaping @Sendable () -> Void = {},
+    start: FileUploadStart? = nil,
     progress: @escaping @Sendable (FileUploadProgress) async -> Void = { _ in }
   ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
@@ -95,6 +113,7 @@ public struct FileUploader: Sendable {
         guard response.body.count <= Self.maximumResponseBytes else {
           throw CloudError.responseTooLarge
         }
+        guard response.body.isEmpty else { throw FileUploadError.invalidResponse }
         try Task.checkCancellation()
         try checkAdmission()
         guard response.status == 404 else {
@@ -105,11 +124,22 @@ public struct FileUploader: Sendable {
       try original.verify()
       try Task.checkCancellation()
       try checkAdmission()
-      // Record that the PUT may be submitted before calling the transport.
-      willSubmit()
+      let checkedStart: FileUploadStart?
+      if let start {
+        checkedStart = {
+          try checkAdmission()
+          try start()
+          try Task.checkCancellation()
+          willSubmit()
+        }
+      } else {
+        // Record that the PUT may be submitted before calling the transport.
+        willSubmit()
+        checkedStart = nil
+      }
       let response = try await transport.upload(
         request, from: original.url, maximumResponseBytes: Self.maximumResponseBytes,
-        progress: progress)
+        start: checkedStart, progress: progress)
       try Task.checkCancellation()
       try original.verify()
       try validated.validate(response, maximumResponseBytes: Self.maximumResponseBytes)
@@ -259,6 +289,15 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
     progress: @escaping @Sendable (FileUploadProgress) async -> Void
   ) async throws -> FileUploadResponse {
+    try await upload(
+      request, from: source, maximumResponseBytes: maximumResponseBytes,
+      start: nil, progress: progress)
+  }
+
+  public func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
     guard maximumResponseBytes > 0 else { throw FileUploadError.invalidRequest }
@@ -296,6 +335,11 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     }
     let response = try await withTaskCancellationHandler {
       try Task.checkCancellation()
+      if let start {
+        return try await Self.submit(
+          session: session, request: request, source: original.url, delegate: delegate,
+          start: start)
+      }
       return try await withCheckedThrowingContinuation { continuation in
         delegate.start(
           session.uploadTask(with: request, fromFile: original.url), continuation: continuation)
@@ -311,6 +355,23 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     try original.verify()
     try validated.validate(response, maximumResponseBytes: maximumResponseBytes)
     return response
+  }
+
+  @MainActor
+  private static func submit(
+    session: URLSession, request: URLRequest, source: URL, delegate: UploadDelegate,
+    start: FileUploadStart
+  ) async throws -> FileUploadResponse {
+    try await withCheckedThrowingContinuation { continuation in
+      do {
+        try Task.checkCancellation()
+        try start()
+        delegate.start(
+          session.uploadTask(with: request, fromFile: source), continuation: continuation)
+      } catch {
+        continuation.resume(throwing: error)
+      }
+    }
   }
 }
 

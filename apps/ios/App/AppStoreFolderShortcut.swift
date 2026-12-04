@@ -20,13 +20,14 @@ extension AppStore {
     return record.id
   }
 
-  func savedFolderID(context: AccountSearchContext) throws -> UUID? {
-    try Task.checkCancellation()
-    _ = try appLock.captureAdmission()
-    guard !isUITest, searchContextIsCurrent(context), !loading else {
-      throw FolderShortcutError.unavailable
-    }
-    return try FolderShortcutStore().current(account: folderShortcutAccount(context))?.id
+  func savedFolders(context: AccountSearchContext) throws -> [SavedFolderShortcut] {
+    try requireSavedFolders(context)
+    return try FolderShortcutStore().all(account: folderShortcutAccount(context))
+  }
+
+  func removeSavedFolder(_ id: UUID, context: AccountSearchContext) throws -> [SavedFolderShortcut] {
+    try requireSavedFolders(context)
+    return try FolderShortcutStore().remove(id: id, account: folderShortcutAccount(context))
   }
 
   /// An in-app caller may consume the verified location synchronously. The
@@ -54,9 +55,17 @@ extension AppStore {
     }
     try appLock.require(permit)
     guard searchContextIsCurrent(context), !loading else { throw FolderShortcutError.unavailable }
-    // A user can replace the saved shortcut while the network checks suspend.
+    // The saved shortcut can be replaced or removed while the network checks suspend.
     _ = try records.read(id: id, account: account)
     try use(location, children)
+  }
+
+  private func requireSavedFolders(_ context: AccountSearchContext) throws {
+    try Task.checkCancellation()
+    _ = try appLock.captureAdmission()
+    guard !isUITest, searchContextIsCurrent(context), !loading else {
+      throw FolderShortcutError.unavailable
+    }
   }
 
   private func folderShortcutContext() throws -> AccountSearchContext {

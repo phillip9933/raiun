@@ -1,5 +1,6 @@
 import Foundation
 import RaiunCore
+import Security
 import XCTest
 
 @testable import Raiun
@@ -50,5 +51,45 @@ final class FolderShortcutStoreTests: XCTestCase {
     XCTAssertThrowsError(try store.read(id: replacement.id, account: account)) {
       XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
     }
+  }
+
+  @MainActor
+  func testLegacySlotMigratesToMultipleFoldersAndOnlySelectedRemoval() throws {
+    let server = URL(string: "https://shortcut.example.test")!
+    let account = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
+    let space = CloudSpace(
+      id: "space", name: "Personal", davRoot: server.appendingPathComponent("dav/spaces/space"),
+      rootItemID: "root")
+    let store = FolderShortcutStore()
+    defer { try? store.remove(accountID: account.id) }
+    func record(_ name: String) throws -> SavedFolderShortcut {
+      try SavedFolderShortcut(
+        account: account, space: space,
+        folder: CloudItem(
+          id: "id-\(name)", name: name, url: space.davRoot.appendingPathComponent(name),
+          isFolder: true, size: nil, modifiedAt: nil, etag: nil))
+    }
+    let legacy = try record("Old folder")
+    let raw = try JSONEncoder().encode(legacy)
+    var oldFields = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+    oldFields["folderLabel"] = nil
+    oldFields["spaceLabel"] = nil
+    let oldData = try JSONSerialization.data(withJSONObject: oldFields)
+    let attributes: [CFString: Any] = [
+      kSecClass: kSecClassGenericPassword, kSecAttrService: "app.raiun.ios.folder-shortcut",
+      kSecAttrAccount: account.id, kSecAttrSynchronizable: false,
+      kSecValueData: oldData, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    XCTAssertEqual(SecItemAdd(attributes as CFDictionary, nil), errSecSuccess)
+    XCTAssertEqual(try store.all(account: account).map(\.displayName), ["Old folder"])
+
+    let other = try record("New folder")
+    try store.save(other, account: account)
+    XCTAssertEqual(try store.all(account: account).map(\.id), [other.id, legacy.id])
+    XCTAssertEqual(try store.read(id: other.id, account: account).spaceLabel, "Personal")
+    XCTAssertEqual(try store.remove(id: legacy.id, account: account).map(\.id), [other.id])
+    XCTAssertThrowsError(try store.read(id: legacy.id, account: account))
+    XCTAssertTrue(try store.remove(id: other.id, account: account).isEmpty)
+    XCTAssertTrue(try store.all(account: account).isEmpty)
   }
 }

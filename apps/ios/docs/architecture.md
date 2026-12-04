@@ -21,7 +21,7 @@ UI matrix and four incomplete SE journeys.
 | --- | --- | --- |
 | SwiftUI app and screens | `App/` | Account and Space browsing, search, favorites, recents, preview, uploads, public links and settings. |
 | Account state and credentials | `App/AppStore.swift`, `App/AccountStorage.swift`, `App/OAuthSession.swift` | Account admission, Keychain credentials, OIDC session binding and journaled removal. |
-| File lifecycle | `App/FileLibrary.swift`, `App/UploadPickerCopies.swift`, `App/LocalPreviewPresenter.swift` | Foreground transfers, offline catalog, private picker copies and online/local preview lifetime. |
+| File lifecycle | `App/FileLibrary.swift`, `App/ActiveTransferContinuation.swift`, `App/UploadPickerCopies.swift`, `App/LocalPreviewPresenter.swift` | Foreground transfer admission, limited picker upload continuation, offline catalog and private file lifetimes. |
 | Shared Swift contracts | `Sources/RaiunCore/` | OpenCloud protocols, transport and URL policy; transfer staging; search, favorites, recents, sharing and storage contracts. |
 | Test targets | `Tests/RaiunCoreTests/`, `AppTests/`, `UITests/` | Protocol, persistence, app lifecycle and native interaction checks. CI execution status is recorded in PARITY.md. |
 
@@ -79,6 +79,17 @@ hosted/native, strict audits, unsigned Release and physical checks remain pendin
 ## Files, transfers and previews
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.
+
+Picker uploads prepare their protected copy and check the destination without
+a background assertion. The native adapter rechecks the originating scene,
+protected data, account and destination on the main actor before it submits the
+PUT. When App Lock is off, submitted picker uploads share one UIKit assertion.
+iOS can grant a short period to finish the active request. Expiration cancels
+the associated transfers and ends the assertion synchronously. App Lock sealing
+and protected-data loss still revoke admission and cancel transfers. If the
+server result is uncertain, Transfers retains the existing instruction to check
+the destination. The assertion adds no storage or credential access. New work,
+automatic restart and separate background sessions are outside this path.
 
 Folder backup saves a Files directory grant and settings in the account's
 protected, backup-excluded data. Review enumerates bounded relative paths and
@@ -379,29 +390,30 @@ See [platform support](PLATFORM-SUPPORT.md) for Apple review, background schedul
 
 ### Saved folder shortcuts
 
-`AppStoreFolderShortcut.swift` holds the entry points for an explicit save and
-an admitted replay. Each connected account has one private Keychain slot. An
-update replaces the record with a new random UUID and makes the old UUID
-unusable. The Keychain item is local to the device and available only while
-the device is unlocked. The account-removal journal deletes the item.
+`AppStoreFolderShortcut.swift` holds the entry points for explicit saves and
+admitted replay. Each account has one private Keychain slot with up to 16
+folders. Saving the same exact folder replaces its record with a fresh UUID.
+Removing one record invalidates only its UUID. The device-local store reads
+older single-folder records and preserves them during the next edit. The
+account-removal journal deletes the entire slot.
 
 The private record holds the exact account and server, Space and root
-identifiers, and folder URL and identifier. It omits display names and
-credentials. Replay requires the active account and the current App Lock
+identifiers, and folder URL and identifier. It also stores a bounded label for
+the in-app list. Replay requires the active account and the current App Lock
 admission. The app rechecks both after credential access and network work.
 The existing search hydrator performs fresh Space discovery and checks
 ordinary DAV ancestors and final folder identity. A deleted, moved,
 replaced or encrypted folder is unavailable. The verified location can
 only be consumed synchronously in the admitted app context.
 
-Files provides **Set saved folder** in the folder actions and **Saved Folders**
+Files provides **Save folder** in the folder actions and **Saved Folders**
 in the **View and history** menu. The App Shortcut opens Raiun and requests
-the same confirmation in an already admitted scene. The action has static
+the same private list in an already admitted scene. The action has static
 metadata, no parameters, and no data in its result. If the scene is locked,
 busy, or still starting, use **Saved Folders** in Files after it is ready.
 The app does not retain the system request.
 
-When the user confirms, the replay checks the selected account, scene epoch,
+When the user selects a folder, the replay checks the selected account, scene epoch,
 App Lock admission, and exact saved folder. The final DAV listing checks the
 folder's own identifier in the same response as its children. The app installs
 the verified folder and selects Files only after these checks succeed.

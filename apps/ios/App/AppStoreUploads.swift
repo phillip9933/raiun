@@ -1,5 +1,6 @@
 import Foundation
 import RaiunCore
+import UIKit
 
 struct OrdinaryFolderDestination: Identifiable {
   let id = UUID()
@@ -13,15 +14,24 @@ struct OrdinaryFolderDestination: Identifiable {
 extension AppStore {
   func upload(
     source: URL, name: String, destination: UploadDestination,
+    ownerScene: AppLockSceneState.ID? = nil,
     sourceFinished: @escaping @MainActor () throws -> Void
   ) throws {
     let admission = try appLock.captureAdmission()
-    guard contextGeneration == destination.generation,
-      !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
-      accounts.contains(destination.account), selectedAccount == destination.account,
-      spaces.contains(destination.space), selectedSpace == destination.space,
-      folder == destination.folder
-    else { throw UploadAdmissionError.destinationChanged }
+    guard let ownerScene else { throw UploadAdmissionError.destinationChanged }
+    let isCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
+      guard let self else { return false }
+      return UIApplication.shared.applicationState == .active
+        && UIApplication.shared.isProtectedDataAvailable
+        && self.appLock.sceneIsActive(ownerScene)
+        && self.appLock.accepts(admission) && self.contextGeneration == destination.generation
+        && !self.isUITest && !self.loading && !self.recoveryRequired && !self.recoveryInProgress
+        && self.accounts.contains(destination.account)
+        && self.selectedAccount == destination.account
+        && self.spaces.contains(destination.space) && self.selectedSpace == destination.space
+        && self.folder == destination.folder
+    }
+    guard isCurrent() else { throw UploadAdmissionError.destinationChanged }
     let client = makeClient(destination.account)
     let url = try client.childURL(
       name: name, parent: destination.folder ?? destination.space.davRoot,
@@ -29,15 +39,12 @@ extension AppStore {
     let account = destination.account
     let identifier = library.upload(
       source: source, name: name, destination: url, space: destination.space, account: account,
+      manualUploadIsCurrent: isCurrent,
       credential: { [weak self] in
-        guard let self, self.appLock.accepts(admission),
-          self.contextGeneration == destination.generation,
-          !self.recoveryRequired, !self.recoveryInProgress,
-          self.accounts.contains(account), self.selectedAccount == account
-        else { throw CancellationError() }
+        guard let self, isCurrent() else { throw CancellationError() }
         let credential = try await self.credential(account)
         try self.appLock.require(admission)
-        guard self.contextGeneration == destination.generation else { throw CancellationError() }
+        guard isCurrent() else { throw CancellationError() }
         return credential
       },
       sourceFinished: sourceFinished)

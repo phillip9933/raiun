@@ -80,7 +80,9 @@ struct PhotoBackupReviewView: View {
         Button("Start backup") { startBackup(review) }
         Button("Cancel", role: .cancel) {}
       } message: { review in
-        Text("Copy \(review.candidates.count) original files to \(destination.folderName). Keep Raiun open during backup.")
+        Text(
+          "Copy \(review.candidates.count) original files to \(destination.folderName). Keep Raiun open during backup."
+        )
       }
     }
     .onAppear(perform: refreshAccess)
@@ -115,9 +117,11 @@ struct PhotoBackupReviewView: View {
       case .limited:
         Text("Limited access. Reviews use only the photos and videos you allowed.")
         Button("Open Photos settings", action: openPhotosSettings).disabled(!idle)
-        Text("Change your selection under Photos in Settings, then reopen Camera backup to review it.")
-          .font(.caption)
-          .foregroundStyle(RaiunTheme.mutedText)
+        Text(
+          "Change your selection under Photos in Settings, then reopen Camera backup to review it."
+        )
+        .font(.caption)
+        .foregroundStyle(RaiunTheme.mutedText)
       case .restricted:
         Text("This device restricts Photos access.")
       case .denied:
@@ -265,7 +269,8 @@ struct PhotoBackupReviewView: View {
           if current { report = result }
         } catch {
           if current {
-            failure = "Backup stopped. Check Transfers and review the photos again before restarting."
+            failure =
+              "Backup stopped. Check Transfers and review the photos again before restarting."
           }
         }
       }

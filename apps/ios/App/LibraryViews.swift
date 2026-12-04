@@ -205,7 +205,8 @@ struct TransfersView: View {
     else { return }
     if action == .clear, !canClear(accountID: account.id) { return }
     pendingCancellation = CancellationScope(
-      action: action, accountID: account.id, generation: store.contextGeneration, admission: admission)
+      action: action, accountID: account.id, generation: store.contextGeneration,
+      admission: admission)
   }
 
   private func perform(_ scope: CancellationScope) {
@@ -217,7 +218,8 @@ struct TransfersView: View {
       library.cancelActiveTransfers(accountID: scope.accountID, admission: scope.admission)
     case .clear:
       guard historyClearTask == nil, canClear(accountID: scope.accountID),
-        let request = library.captureHistoryClear(accountID: scope.accountID, admission: scope.admission)
+        let request = library.captureHistoryClear(
+          accountID: scope.accountID, admission: scope.admission)
       else { return }
       historyClearTask = Task {
         await library.clearHistory(request) {

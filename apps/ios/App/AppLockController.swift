@@ -243,6 +243,10 @@ final class AppLockController: ObservableObject {
     }
   }
 
+  func sceneIsActive(_ scene: AppLockSceneState.ID) -> Bool {
+    scenes.state(of: scene) == .active
+  }
+
   /// Synchronous inputs only; attaching native scene observers is a separate integration.
   func registerScene(
     state: AppLockSceneState.Activation, at time: TimeInterval

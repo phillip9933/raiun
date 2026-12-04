@@ -57,10 +57,11 @@ intended internal testers separately from public App Store publication.
 
 Run these with disposable test data after the first pass:
 
-- Start an upload/download, leave the app, then return. Repeat with network loss
-  and app termination. Transfers are currently foreground-only; interrupted work
-  must not be reported as complete and automatic background continuation is not
-  promised. Check the server before retrying an operation with an uncertain result.
+- Start an upload or download, leave the app, then return. Repeat with network
+  loss and app termination. For a build with picker upload continuation, leave
+  during both preparation and an active upload. Check that preparation does
+  not begin an upload in the background, and compare any completion or
+  expiration with the server before retrying an uncertain result.
 - While a preview is open, switch away and return, lock/unlock the phone, then
   close the preview. Record any blank viewer, stale content or cleanup error.
   Physical protected-storage behavior requires these device observations; the
@@ -82,10 +83,11 @@ Run these with disposable test data after the first pass:
 | App Lock and temporary preview | Enable App Lock with device authentication. Open a file, switch away, and return. The lock screen covers the previous contents and the preview requires fresh admission. |
 | Share from Files or Photos | Share one synthetic file to Raiun. Review it in Raiun, choose an ordinary folder and explicitly start upload. Cancelling the review causes no server write. |
 | Camera backup with limited access | Allow a small Photos selection containing a local photo or video. Review dates and confirm backup. Change the selection in Raiun’s system Settings. Reopen Camera backup and verify that it requires a fresh review. |
-| Foreground folder backup | Confirm a backup into an empty ordinary folder. Stop during a second run and check completed, occupied and stopped entries against actual server files. |
+| Foreground folder backup | Confirm a backup into an empty ordinary folder. Stop during a second run and check completed, occupied and stopped entries against actual server files. On a disposable profile, replace its destination folder at the same path and check that Raiun asks you to confirm the new folder before writing. |
+| Multi-page JPEG scan | Scan three test pages and review all three filenames. Start the batch with the second name already present. Verify that the first page uploads, the second is shown as occupied, and the third is unsent. Repeat with Stop and check the files and Transfers. |
 | Transfer cancellation and clearing | Start work for two test accounts. Cancel the selected account’s active transfers. Clear eligible history after the work settles. Check that the other account, saved files and uploads with uncertain outcomes remain visible. |
 | Linked vault text preview | Open a dedicated encrypted Space with a small UTF-8 file. Preview it, then lock the app or change account. The preview closes and requires a fresh vault unlock. |
-| Saved Folders | Set a folder from its Files actions. Open it from the Files menu and from the system shortcut with Raiun ready. A locked or starting scene requires an explicit retry. |
+| Saved Folders | Save two folders from their Files actions. Open either folder from the Files menu and from the system shortcut with Raiun ready. Remove one shortcut and check that the other and the original server folders remain available. A locked or starting scene requires an explicit retry. |
 
 Record which optional features and entitlements the installed build includes.
 Background scheduling and cross-app Files browsing have separate platform and

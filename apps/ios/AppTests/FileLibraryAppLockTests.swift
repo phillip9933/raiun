@@ -246,7 +246,8 @@
       XCTAssertFalse(library.transfers.contains { $0.id == stoppedDownload })
       XCTAssertFalse(library.transfers.contains { $0.id == completed.id })
       XCTAssertEqual(library.transfers.first(where: { $0.id == stoppedUpload })?.status, .cancelled)
-      XCTAssertEqual(library.transfers.first(where: { $0.id == otherAccount.id })?.status, .completed)
+      XCTAssertEqual(
+        library.transfers.first(where: { $0.id == otherAccount.id })?.status, .completed)
       await library.waitForAccountTask(newUpload)
       XCTAssertEqual(library.transfers.first(where: { $0.id == newUpload })?.status, .completed)
       XCTAssertTrue(library.offline.isEmpty)

@@ -10,10 +10,19 @@ private struct AppLockSettingsActionsKey: EnvironmentKey {
   static let defaultValue: AppLockSettingsActions? = nil
 }
 
+private struct RaiunSceneIDKey: EnvironmentKey {
+  static let defaultValue: AppLockSceneState.ID? = nil
+}
+
 extension EnvironmentValues {
   var appLockSettingsActions: AppLockSettingsActions? {
     get { self[AppLockSettingsActionsKey.self] }
     set { self[AppLockSettingsActionsKey.self] = newValue }
+  }
+
+  var raiunSceneID: AppLockSceneState.ID? {
+    get { self[RaiunSceneIDKey.self] }
+    set { self[RaiunSceneIDKey.self] = newValue }
   }
 }
 

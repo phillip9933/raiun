@@ -94,7 +94,9 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
     var folders = Set<Data>()
     var candidates: [Candidate] = []
     var rejected: [Rejected] = []
-    for asset in assets.sorted(by: { $0.identifier.utf8.lexicographicallyPrecedes($1.identifier.utf8) }) {
+    for asset in assets.sorted(by: {
+      $0.identifier.utf8.lexicographicallyPrecedes($1.identifier.utf8)
+    }) {
       try Task.checkCancellation()
       guard asset.resources.count <= maximumResourcesPerAsset else {
         throw PhotoBackupReviewError.limit
@@ -135,7 +137,9 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
           throw PhotoBackupReviewError.invalidMetadata
         }
         milliseconds = value
-      } else { milliseconds = nil }
+      } else {
+        milliseconds = nil
+      }
       for (resource, filename) in zip(selected, names) {
         let path = try BackupDestinationPlanner.plan(
           destinationPath: "", relativeParent: "", filename: filename,
@@ -153,10 +157,11 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
         guard !folders.contains(key), files.insert(key).inserted else {
           throw PhotoBackupReviewError.destinationConflict
         }
-        candidates.append(Candidate(
-          assetIdentifier: asset.identifier, resource: resource, created: asset.created,
-          modified: asset.modified, destination: target,
-          usesUndatedFolder: path.usesUndatedFolder))
+        candidates.append(
+          Candidate(
+            assetIdentifier: asset.identifier, resource: resource, created: asset.created,
+            modified: asset.modified, destination: target,
+            usesUndatedFolder: path.usesUndatedFolder))
       }
     }
     try Task.checkCancellation()

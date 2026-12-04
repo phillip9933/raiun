@@ -9,11 +9,26 @@ permissions:
 
 jobs:
   linked-app:
-    runs-on: macos-26
+    name: Linked VaultBridge with Xcode ${{ matrix.xcode }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            xcode: '26.6'
+            device: iPhone 17 Pro
+            ios: '26.5'
+          - runner: xcode-27
+            xcode: '27.2'
+            device: iPhone SE (3rd generation)
+            ios: '27.2'
     timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
+      RAIUN_VAULT_DEVICE: ${{ matrix.device }}
+      RAIUN_VAULT_IOS: ${{ matrix.ios }}
     defaults:
       run:
         working-directory: apps/ios
@@ -27,6 +42,7 @@ jobs:
         run: |
           mkdir -p "$RAIUN_VAULT_EVIDENCE"
           git rev-parse HEAD HEAD:apps/ios > "$RAIUN_VAULT_EVIDENCE/source.txt"
+          xcodebuild -version > "$RAIUN_VAULT_EVIDENCE/toolchain.txt"
           printf 'RAIUN_VAULT_SDK_DIR=%s\n' "$RUNNER_TEMP/RaiunVaultBridgeSDK" >> "$GITHUB_ENV"
           rustup toolchain install 1.100.0 --profile minimal
           rustup target add --toolchain 1.100.0 \
@@ -73,12 +89,29 @@ jobs:
             --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
       - name: Run vault and transfer tests in Simulator
         run: |
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${RAIUN_VAULT_IOS//./-}"
+          xcrun simctl list runtimes -j > "$RAIUN_VAULT_EVIDENCE/runtimes.json"
+          jq -e --arg runtime "$runtime" \
+            'any(.runtimes[]; .identifier == $runtime and .isAvailable)' \
+            "$RAIUN_VAULT_EVIDENCE/runtimes.json" >/dev/null
+          xcrun simctl list devicetypes -j > "$RAIUN_VAULT_EVIDENCE/device-types.json"
+          device=$(jq -er --arg device "$RAIUN_VAULT_DEVICE" \
+            '.devicetypes[] | select(.name == $device) | .identifier' \
+            "$RAIUN_VAULT_EVIDENCE/device-types.json")
+          simulator=$(xcrun simctl create "Raiun linked vault tests" "$device" "$runtime")
+          cleanup() {
+            xcrun simctl shutdown "$simulator" 2>/dev/null || true
+            xcrun simctl delete "$simulator"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
           result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
           test_status=0
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5' \
+            -destination "platform=iOS Simulator,id=$simulator" \
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
@@ -86,6 +119,8 @@ jobs:
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
+            -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
+            -only-testing:RaiunAppTests/FolderShortcutStoreTests \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
@@ -130,7 +165,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-vault-combined-${{ github.sha }}
+          name: raiun-ios-vault-combined-${{ matrix.xcode }}-${{ github.sha }}
           path: ios-vault-combined-evidence/
           if-no-files-found: error
           retention-days: 7

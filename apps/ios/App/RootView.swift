@@ -1,4 +1,5 @@
 import Foundation
+import RaiunCore
 import SwiftUI
 
 struct RootView: View {
@@ -9,16 +10,25 @@ struct RootView: View {
   @EnvironmentObject private var library: FileLibrary
   @ObservedObject private var pickerCopies = UploadPickerCopies.shared
   @State private var folderPrompt: SavedFolderPrompt?
-  @State private var showingFolderPrompt = false
-  @State private var folderToOpen: SavedFolderPrompt?
+  @State private var folderToOpen: SavedFolderSelection?
   @State private var filesRequest: UUID?
+
+  private struct SavedFolderScene {
+    let sceneEpoch: UUID
+    let context: AccountSearchContext
+    let admission: AppLockController.Admission
+  }
 
   private struct SavedFolderPrompt: Identifiable {
     let id = UUID()
-    let sceneEpoch: UUID
+    let scene: SavedFolderScene
+    let records: [SavedFolderShortcut]
+  }
+
+  private struct SavedFolderSelection: Identifiable {
+    let id = UUID()
+    let scene: SavedFolderScene
     let folderID: UUID
-    let context: AccountSearchContext
-    let admission: AppLockController.Admission
   }
 
   init(admittedShortcutScene: @escaping @MainActor () -> UUID? = { nil }) {
@@ -62,17 +72,22 @@ struct RootView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearFolderShortcut() }
     }
-    .alert("Saved Folders", isPresented: $showingFolderPrompt, presenting: folderPrompt) { prompt in
-      Button("Open saved folder") {
-        guard admittedShortcutScene() == prompt.sceneEpoch,
-          store.appLock.accepts(prompt.admission),
-          store.searchContextIsCurrent(prompt.context)
-        else { return }
-        folderToOpen = prompt
-      }
-      Button("Cancel", role: .cancel) { folderPrompt = nil }
-    } message: { _ in
-      Text("Open the saved folder for the current account?")
+    .sheet(item: $folderPrompt) { prompt in
+      SavedFoldersView(
+        records: prompt.records,
+        open: { folderID in
+          guard folderPrompt?.id == prompt.id, savedFolderSceneIsCurrent(prompt.scene) else {
+            return
+          }
+          folderToOpen = SavedFolderSelection(scene: prompt.scene, folderID: folderID)
+          folderPrompt = nil
+        },
+        remove: { folderID in
+          guard folderPrompt?.id == prompt.id, savedFolderSceneIsCurrent(prompt.scene) else {
+            throw FolderShortcutError.unavailable
+          }
+          return try store.removeSavedFolder(folderID, context: prompt.scene.context)
+        })
     }
     .background(
       LocalPreviewAnchor(presenter: store.localPreview)
@@ -112,51 +127,46 @@ struct RootView: View {
   }
 
   private func showSavedFolders(_ request: SavedFolderShortcutRequest? = nil) {
-    guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), !showingFolderPrompt,
+    guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), folderPrompt == nil,
       folderToOpen == nil, store.message == nil, library.message == nil,
       let context = store.searchContext(), let admission = try? store.appLock.captureAdmission(),
       request?.claim() ?? true
     else { return }
     do {
-      guard let folderID = try store.savedFolderID(context: context) else {
-        store.message = String(localized: "Set a saved folder from its actions in Files.")
-        return
-      }
       folderPrompt = SavedFolderPrompt(
-        sceneEpoch: sceneEpoch, folderID: folderID, context: context, admission: admission)
-      showingFolderPrompt = true
+        scene: SavedFolderScene(sceneEpoch: sceneEpoch, context: context, admission: admission),
+        records: try store.savedFolders(context: context))
     } catch {
-      store.message = String(localized: "Could not read the saved folder.")
+      store.message = String(localized: "Could not read saved folders.")
     }
   }
 
   private func clearFolderShortcut() {
-    showingFolderPrompt = false
     folderPrompt = nil
     folderToOpen = nil
   }
 
-  private func openSavedFolder(_ prompt: SavedFolderPrompt) async {
+  private func savedFolderSceneIsCurrent(_ scene: SavedFolderScene) -> Bool {
+    scenePhase == .active && admittedShortcutScene() == scene.sceneEpoch
+      && store.appLock.accepts(scene.admission) && store.searchContextIsCurrent(scene.context)
+  }
+
+  private func openSavedFolder(_ selection: SavedFolderSelection) async {
     defer {
-      if folderToOpen?.id == prompt.id { clearFolderShortcut() }
+      if folderToOpen?.id == selection.id { clearFolderShortcut() }
     }
+    let scene = selection.scene
     do {
-      try store.appLock.require(prompt.admission)
-      guard admittedShortcutScene() == prompt.sceneEpoch, folderToOpen?.id == prompt.id
-      else { return }
-      try await store.withSavedFolderShortcut(prompt.folderID, context: prompt.context) {
+      guard savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id else { return }
+      try await store.withSavedFolderShortcut(selection.folderID, context: scene.context) {
         location, children in
-        guard admittedShortcutScene() == prompt.sceneEpoch, folderToOpen?.id == prompt.id
-        else { return }
-        try store.appLock.require(prompt.admission)
+        guard savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id else { return }
         try store.installSearchLocation(
-          location, context: prompt.context, verifiedFolderChildren: children)
+          location, context: scene.context, verifiedFolderChildren: children)
         filesRequest = UUID()
       }
     } catch {
-      if !Task.isCancelled, admittedShortcutScene() == prompt.sceneEpoch,
-        store.appLock.accepts(prompt.admission),
-        store.searchContextIsCurrent(prompt.context), folderToOpen?.id == prompt.id
+      if !Task.isCancelled, savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id
       {
         store.message = String(localized: "The saved folder is unavailable.")
       }

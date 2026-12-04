@@ -1,0 +1,210 @@
+#if DEBUG
+  import Foundation
+  import RaiunCore
+  import UIKit
+  import XCTest
+
+  @testable import Raiun
+
+  @MainActor
+  private final class AssertionDriver {
+    var expirations: [ActiveTransferContinuation.Expiration] = []
+    var ended: [UIBackgroundTaskIdentifier] = []
+    var ownerScene: AppLockSceneState.ID?
+
+    func makeContinuation() -> ActiveTransferContinuation {
+      ActiveTransferContinuation(
+        driver: .init(
+          begin: { [self] expiration in
+            expirations.append(expiration)
+            return UIBackgroundTaskIdentifier(rawValue: expirations.count)
+          },
+          end: { [self] identifier in ended.append(identifier) }))
+    }
+  }
+
+  private actor HeldManualUpload: FileUploadTransport, HTTPTransport {
+    private let holdHead: Bool
+    private(set) var methods: [String] = []
+    private var held: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    init(holdHead: Bool) {
+      self.holdHead = holdHead
+    }
+
+    func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+      methods.append("HEAD")
+      if holdHead { await hold() }
+      return HTTPResponse(status: 404, body: Data(), url: request.url)
+    }
+
+    func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
+      async throws -> FileUploadResponse
+    {
+      XCTFail("Manual upload must use the guarded start.")
+      throw CancellationError()
+    }
+
+    func upload(
+      _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+      start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+    ) async throws -> FileUploadResponse {
+      let start = try XCTUnwrap(start)
+      try await start()
+      methods.append("PUT")
+      if !holdHead { await hold() }
+      return FileUploadResponse(url: try XCTUnwrap(request.url), status: 201, receivedBytes: 0)
+    }
+
+    private func hold() async {
+      guard !released else { return }
+      await withCheckedContinuation { held = $0 }
+    }
+
+    func release() {
+      released = true
+      held?.resume()
+      held = nil
+    }
+  }
+
+  @MainActor
+  final class ActiveTransferContinuationTests: XCTestCase {
+    func testLastParticipantEndsAssertionAndStaleExpirationCannotCancelNextTransfer() throws {
+      let driver = AssertionDriver()
+      let continuation = driver.makeContinuation()
+      var cancelled: [String] = []
+      try continuation.begin("first") { cancelled.append("first") }
+      try continuation.begin("second") { cancelled.append("second") }
+      XCTAssertEqual(driver.expirations.count, 1)
+      continuation.end("first")
+      XCTAssertTrue(driver.ended.isEmpty)
+      continuation.end("second")
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+
+      try continuation.begin("third") { cancelled.append("third") }
+      driver.expirations[0]()
+      XCTAssertTrue(cancelled.isEmpty)
+      driver.expirations[1]()
+      XCTAssertEqual(cancelled, ["third"])
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1), .init(rawValue: 2)])
+      continuation.end("third")
+      XCTAssertEqual(driver.ended.count, 2)
+    }
+
+    func testExpirationCancelsSubmittedTransferAndPreservesUncertainResult() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, source) = try enqueue(driver, holdHead: false)
+      try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
+      XCTAssertEqual(driver.expirations.count, 1)
+      let expire = try XCTUnwrap(driver.expirations.first)
+      driver.foreground = false
+      expire()
+      XCTAssertEqual(
+        driver.ended, [.init(rawValue: 1)], "Expiration ends the assertion synchronously.")
+      await backend.release()
+      await library.waitForAccountTask(id)
+      XCTAssertEqual(library.transfers.first?.status, .cancelled)
+      XCTAssertEqual(library.transfers.first?.canClearHistory, false)
+      XCTAssertTrue(library.message?.contains("server may have saved") == true)
+      XCTAssertTrue(library.uploadProgress.isEmpty)
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+      XCTAssertEqual(driver.ended.count, 1)
+      let methods = await backend.methods
+      XCTAssertEqual(methods, ["HEAD", "PUT"])
+    }
+
+    func testAppLockSealCancelsTransferAndEndsAssertionBeforeDrain() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, _, _) = try enqueue(driver, holdHead: false)
+      try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
+      let expire = try XCTUnwrap(driver.expirations.first)
+      library.accessController.lock()
+      let drain = library.sealForAppLock()
+
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      XCTAssertTrue(library.transfers.isEmpty)
+      expire()
+      await backend.release()
+      await drain.wait()
+
+      XCTAssertEqual(driver.ended.count, 1)
+      let methods = await backend.methods
+      XCTAssertEqual(methods, ["HEAD", "PUT"])
+    }
+
+    func testOwnerSceneLosingForegroundDuringPreflightNeverStartsPUTOrAssertion() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, _) = try enqueue(driver, holdHead: true)
+      try await waitUntil { await backend.methods == ["HEAD"] }
+      XCTAssertTrue(driver.expirations.isEmpty)
+      let scene = try XCTUnwrap(driver.ownerScene)
+      let access = library.accessController
+      let time = ProcessInfo.processInfo.systemUptime
+      let otherScene = access.registerScene(state: .active, at: time)
+      access.sceneChanged(scene, to: .inactive, at: time)
+      XCTAssertTrue(access.sceneIsActive(otherScene))
+      XCTAssertFalse(access.sceneIsActive(scene))
+      await backend.release()
+      await library.waitForAccountTask(id)
+
+      XCTAssertTrue(driver.expirations.isEmpty)
+      XCTAssertTrue(driver.ended.isEmpty)
+      XCTAssertEqual(library.transfers.first?.status, .cancelled)
+      XCTAssertNil(library.message)
+      let methods = await backend.methods
+      XCTAssertEqual(methods, ["HEAD"])
+    }
+
+    private func enqueue(
+      _ driver: AssertionDriver, holdHead: Bool
+    ) throws -> (FileLibrary, HeldManualUpload, String, URL) {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        .resolvingSymlinksInPath().standardizedFileURL
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      let source = root.appendingPathComponent("synthetic.txt")
+      try Data("data".utf8).write(to: source)
+      let server = URL(string: "https://cloud.example.invalid")!
+      let account = SavedAccount(
+        id: "11111111-1111-4111-8111-111111111111", server: server,
+        username: "synthetic", displayName: "Synthetic")
+      let space = CloudSpace(
+        id: "personal", name: "Personal",
+        davRoot: server.appendingPathComponent("dav/spaces/personal", isDirectory: true),
+        rootItemID: "root")
+      let backend = HeldManualUpload(holdHead: holdHead)
+      let access = AppLockController.hostedReadyDisabled()
+      let scene = access.registerScene(state: .active, at: ProcessInfo.processInfo.systemUptime)
+      driver.ownerScene = scene
+      let library = FileLibrary(
+        access: access, storageRoot: root,
+        uploader: FileUploader(transport: backend, preflight: backend),
+        transferContinuation: driver.makeContinuation())
+      addTeardownBlock {
+        await backend.release()
+        await library.cancelAll(accountID: account.id)
+        try FileManager.default.removeItem(at: root)
+      }
+      library.admit(account.id)
+      let id = try XCTUnwrap(
+        library.upload(
+          source: source, name: "uploaded.txt",
+          destination: space.davRoot.appendingPathComponent("uploaded.txt"), space: space,
+          account: account, manualUploadIsCurrent: { access.sceneIsActive(scene) },
+          credential: { .bearer("synthetic-only") }))
+      return (library, backend, id, source)
+    }
+
+    private func waitUntil(_ predicate: @MainActor () async -> Bool) async throws {
+      let deadline = ContinuousClock.now + .seconds(5)
+      while !(await predicate()) {
+        guard ContinuousClock.now < deadline else {
+          XCTFail("Synthetic upload did not reach the expected state.")
+          throw URLError(.timedOut)
+        }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
+  }
+#endif
