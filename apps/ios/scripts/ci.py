@@ -93,6 +93,7 @@ def inspect_bundle(bundle, checkout):
         "PrivacyInfo.xcprivacy": APP_ROOT / "App/PrivacyInfo.xcprivacy",
         "AppAuth_AppAuth.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuth/Resources/PrivacyInfo.xcprivacy",
         "AppAuth_AppAuthCore.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuthCore/Resources/PrivacyInfo.xcprivacy",
+        "PlugIns/RaiunShareExtension.appex/PrivacyInfo.xcprivacy": APP_ROOT / "ShareExtension/PrivacyInfo.xcprivacy",
     }
     evidence = {"bundle": str(bundle), "privacy_manifests": [], "notices": []}
     for relative, source in manifests.items():
@@ -140,12 +141,20 @@ def inspect_bundle(bundle, checkout):
     with (bundle / "Info.plist").open("rb") as info_file:
         info = plistlib.load(info_file)
     with (APP_ROOT / "Config/Info.plist").open("rb") as source_file:
-        camera_purpose = plistlib.load(source_file).get("NSCameraUsageDescription")
+        source_info = plistlib.load(source_file)
+    camera_purpose = source_info.get("NSCameraUsageDescription")
     if not isinstance(camera_purpose, str) or not camera_purpose.strip():
         raise ValueError("Document scanning requires a camera usage description")
     if info.get("NSCameraUsageDescription") != camera_purpose:
         raise ValueError("Compiled camera usage description differs from source")
     evidence["camera_usage_description"] = camera_purpose
+    photos_purpose = source_info.get("NSPhotoLibraryUsageDescription")
+    if not isinstance(photos_purpose, str) or not photos_purpose.strip():
+        raise ValueError("Photos backup review requires a photo library usage description")
+    if info.get("NSPhotoLibraryUsageDescription") != photos_purpose:
+        raise ValueError("Compiled photo library usage description differs from source")
+    evidence["photos_usage_description"] = photos_purpose
+    evidence["share_extension"] = inspect_share_extension(bundle, info)
     document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
     if any(info.get(key, False) is not False for key in document_keys):
         raise ValueError("Normal app builds must not expose their Documents directory")
@@ -155,6 +164,28 @@ def inspect_bundle(bundle, checkout):
         raise ValueError("Compiled app is missing the Raiun AppIcon configuration")
     evidence["app_icon"] = primary_icon
     return evidence
+
+
+def inspect_share_extension(bundle, app_info):
+    path = bundle / "PlugIns/RaiunShareExtension.appex"
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError("The built app is missing the Share extension")
+    with (APP_ROOT / "ShareExtension/Info.plist").open("rb") as original:
+        expected = plistlib.load(original)["NSExtension"]
+    expected["NSExtensionPrincipalClass"] = "RaiunShareExtension.ShareFileViewController"
+    with (path / "Info.plist").open("rb") as built:
+        info = plistlib.load(built)
+    if (info.get("CFBundleIdentifier") != "app.raiun.ios.share"
+            or info.get("CFBundlePackageType") != "XPC!"
+            or info.get("NSExtension") != expected
+            or any(info.get(key) != app_info.get(key) for key in (
+                "CFBundleShortVersionString", "CFBundleVersion", "CFBundleSupportedPlatforms"))):
+        raise ValueError("The built Share extension identity or activation differs from source")
+    executable = path / "RaiunShareExtension"
+    if executable.is_symlink() or not executable.is_file() or not executable.stat().st_size:
+        raise ValueError("The built Share extension is missing its executable")
+    return {"bundle_identifier": info["CFBundleIdentifier"],
+            "extension_point": expected["NSExtensionPointIdentifier"]}
 
 
 def main():

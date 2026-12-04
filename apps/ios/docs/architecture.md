@@ -100,8 +100,10 @@ envelope under a dedicated App Group directory. The app enumerates metadata only
 while the user reviews a current ordinary destination. Confirmation claims the
 exact envelope. The foreground queue publishes its protected account copy
 before retiring the handoff, then uses the usual create-only upload. Interrupted
-claims stay quarantined. The proposed App Group and Share target still require
-Xcode integration, entitlement provisioning and physical acceptance.
+claims stay quarantined. The Xcode host embeds the Share extension, and both
+targets declare its dedicated App Group. GitHub checks the compiled extension
+identity, activation and privacy manifest. App Group provisioning and physical
+acceptance remain pending.
 
 The integrated foreground upload-progress path uses `URLSessionTaskDelegate.didSendBodyData`
 for sent-body counts. The known immutable source length bounds each count.
