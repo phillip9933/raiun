@@ -119,15 +119,16 @@ final class ServerNotificationDismissalClientTests: XCTestCase {
   }
 
   func testCancellationAtEachBoundaryRefusesKnownOrUncertainOutcomeWithoutRetry() async throws {
+    let selected = NotificationDismissalFixtures.selection(["42"])
+    let credential = NotificationDismissalFixtures.credential
     for cancelAt in 0...2 {
       let transport = SearchFixtureTransport([
         try NotificationDismissalFixtures.inbox(["42"]), HTTPResponse(status: 200, body: Data()),
       ], cancelAtRequest: cancelAt)
       let client = NotificationDismissalFixtures.client(transport)
-      let task = Task {
+      let task = Task { @Sendable in
         if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await client.dismiss(NotificationDismissalFixtures.selection(["42"]),
-          credential: NotificationDismissalFixtures.credential)
+        return try await client.dismiss(selected, credential: credential)
       }
       do { _ = try await task.value; XCTFail("Cancelled dismissal returned a receipt") }
       catch {

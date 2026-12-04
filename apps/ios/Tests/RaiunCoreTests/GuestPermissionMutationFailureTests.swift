@@ -96,6 +96,10 @@ final class GuestPermissionMutationFailureTests: XCTestCase {
   }
 
   func testCancellationBeforeDispatchIsKnownButEveryEnteredMutationFailureIsUncertain() async throws {
+    let item = FileVersionsFixtures.item()
+    let space = FileVersionsFixtures.space
+    let credential = FileVersionsFixtures.credential
+    let draft = GuestMutationFixtures.draft
     for update in [true, false] {
       for cancelAt in 0...5 {
         let transport = GuestCreateFixtureTransport(
@@ -103,15 +107,13 @@ final class GuestPermissionMutationFailureTests: XCTestCase {
           cancelAt: cancelAt)
         let client = GuestMutationFixtures.client(transport)
         let expected = try GuestMutationFixtures.expected()
-        let task = Task {
+        let task = Task { @Sendable in
           if cancelAt == 0 { withUnsafeCurrentTask { $0?.cancel() } }
           if update {
-            return try await client.update(expected, to: GuestMutationFixtures.draft,
-              for: FileVersionsFixtures.item(), in: FileVersionsFixtures.space,
-              credential: FileVersionsFixtures.credential)
+            return try await client.update(
+              expected, to: draft, for: item, in: space, credential: credential)
           }
-          return try await client.revoke(expected, for: FileVersionsFixtures.item(),
-            in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+          return try await client.revoke(expected, for: item, in: space, credential: credential)
         }
         do { _ = try await task.value; XCTFail("Cancelled mutation returned a receipt") }
         catch {
