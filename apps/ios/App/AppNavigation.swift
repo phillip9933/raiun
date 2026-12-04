@@ -8,6 +8,7 @@ struct AppNavigation<
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @State private var selection: Destination? = .files
   @State private var columnVisibility = NavigationSplitViewVisibility.all
+  private let filesRequest: UUID?
   private let files: FilesContent
   private let offline: OfflineContent
   private let transfers: TransfersContent
@@ -18,11 +19,13 @@ struct AppNavigation<
   }
 
   init(
+    filesRequest: UUID? = nil,
     @ViewBuilder files: () -> FilesContent,
     @ViewBuilder offline: () -> OfflineContent,
     @ViewBuilder transfers: () -> TransfersContent,
     @ViewBuilder settings: () -> SettingsContent
   ) {
+    self.filesRequest = filesRequest
     self.files = files()
     self.offline = offline()
     self.transfers = transfers()
@@ -30,6 +33,11 @@ struct AppNavigation<
   }
 
   var body: some View {
+    navigation
+      .onChange(of: filesRequest) { _, _ in selection = .files }
+  }
+
+  @ViewBuilder private var navigation: some View {
     if UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular {
       NavigationSplitView(columnVisibility: $columnVisibility) {
         List(selection: $selection) {
@@ -58,14 +66,18 @@ struct AppNavigation<
       }
       .navigationSplitViewStyle(.balanced)
     } else {
-      TabView {
+      TabView(selection: $selection) {
         NavigationStack { files }
+          .tag(Optional(Destination.files))
           .tabItem { Label("Files", systemImage: "folder") }
         NavigationStack { offline }
+          .tag(Optional(Destination.offline))
           .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
         NavigationStack { transfers }
+          .tag(Optional(Destination.transfers))
           .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
         NavigationStack { settings }
+          .tag(Optional(Destination.settings))
           .tabItem { Label("Settings", systemImage: "gearshape") }
       }
     }

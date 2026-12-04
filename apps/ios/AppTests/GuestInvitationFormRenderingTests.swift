@@ -46,14 +46,18 @@
       for (theme, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
         let h = try GuestInvitationAppHarness()
         let form = try await h.form()
+        XCTAssertTrue(h.model.formIsCurrent(form))
+        XCTAssertTrue(h.store.guestPermissionsContextIsCurrent(form.source))
         let model = GuestInvitationFormModel()
         model.setEmail(h.draft.email)
         model.setRole(h.draft.roleID)
         model.prepareReview(roles: form.roles)
         let effects = GuestInvitationAppEffects()
+        let admitted = expectation(description: "\(theme) form reached SwiftUI admission")
         let view = GuestInvitationCreateView(
           context: form, controller: h.model, model: model,
           current: {
+            if effects.currentChecks == 0 { admitted.fulfill() }
             effects.currentChecks += 1
             return true
           },
@@ -61,7 +65,11 @@
             effects.creates += 1
             XCTFail("Mount/review/close must never send an invitation")
           }, onCancel: {}
-        ).environmentObject(h.store).tint(RaiunTheme.accent)
+        )
+        .environmentObject(h.store)
+        // The standalone UIKit host does not provide the application's SwiftUI Scene.
+        .environment(\.scenePhase, .active)
+        .tint(RaiunTheme.accent)
         let scene = try XCTUnwrap(
           UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         XCTAssertEqual(scene.activationState, .foregroundActive)
@@ -82,6 +90,8 @@
         }
         let mounted = await XCTWaiter().fulfillment(of: [appeared], timeout: 5)
         XCTAssertEqual(mounted, .completed)
+        let rendered = await XCTWaiter().fulfillment(of: [admitted], timeout: 5)
+        XCTAssertEqual(rendered, .completed)
         try await layout(host, name: "review")
         XCTAssertGreaterThan(effects.currentChecks, 0)
         XCTAssertNotNil(model.review)
@@ -95,6 +105,7 @@
           }
         }
         h.model.close(presentationID: h.source.sharing.id)
+        XCTAssertFalse(h.model.formIsCurrent(form))
         let closed = await XCTWaiter().fulfillment(of: [cleared], timeout: 5)
         observer.cancel()
         XCTAssertEqual(closed, .completed)
@@ -131,7 +142,7 @@
       add(capture)
       let scope = XCTAttachment(
         string:
-          "Synthetic native Guest invitation form; no send, sockets or credentials. OS \(UIDevice.current.systemVersion), style \(host.traitCollection.userInterfaceStyle.rawValue), native category \(host.traitCollection.preferredContentSizeCategory.rawValue), native scene activation \(scene.activationState.rawValue). No scene override. Admission-close render is not a real background journey or strict .all/VoiceOver acceptance."
+          "Synthetic native Guest invitation form; no send, sockets or credentials. OS \(UIDevice.current.systemVersion), style \(host.traitCollection.userInterfaceStyle.rawValue), native category \(host.traitCollection.preferredContentSizeCategory.rawValue), native scene activation \(scene.activationState.rawValue). The hosted SwiftUI phase is fixed to active. Closure comes from the real application controller. Physical lifecycle and accessibility acceptance are outside this capture."
       )
       scope.name = "\(name)-scope"
       scope.lifetime = .keepAlways

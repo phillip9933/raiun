@@ -68,6 +68,7 @@ enum AppLockSceneHost {
     private var sceneID: AppLockSceneState.ID?
     private var epoch: UUID
     private var localState: AppLockSceneState.Activation
+    private var shortcutSceneEpoch = UUID()
     private var content: HostingRoot?
     private var admitted: HostingRoot?
     #if DEBUG
@@ -184,6 +185,7 @@ enum AppLockSceneHost {
 
     private func sceneEvent(_ state: AppLockSceneState.Activation) {
       guard !disconnected else { return }
+      if localState != state { shortcutSceneEpoch = UUID() }
       localState = state
       if state != .active { cover() }
       if let sceneID {
@@ -526,7 +528,13 @@ enum AppLockSceneHost {
           store.appLock.cancelSettingsChange(requestID, from: sceneID)
         })
       host.rootView = AnyView(
-        RootView().environmentObject(store).environmentObject(store.library)
+        RootView(admittedShortcutScene: { [weak self, weak host] in
+          guard let self, let host, self.admitted === host,
+            self.presentationIsCurrent(host), self.privacy.isHidden
+          else { return nil }
+          return self.shortcutSceneEpoch
+        })
+          .environmentObject(store).environmentObject(store.library)
           .environment(\.appLockSettingsActions, actions)
           .tint(RaiunTheme.accent))
       content = host

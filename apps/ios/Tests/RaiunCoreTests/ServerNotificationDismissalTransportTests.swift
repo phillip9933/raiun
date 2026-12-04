@@ -19,7 +19,9 @@
       let received = FavoriteActionProtocol.state.withLock { $0.requests.filter { $0.url == request.url } }
       XCTAssertEqual(received.count, 2)
       XCTAssertEqual(received.first?.httpMethod, "DELETE")
-      XCTAssertEqual(received.first?.httpBody, request.httpBody)
+      for sent in received {
+        XCTAssertEqual(try FavoriteActionProtocol.submittedBody(sent), request.httpBody)
+      }
       XCTAssertNil(received.last?.value(forHTTPHeaderField: "Cookie"))
       XCTAssertEqual(received.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
       XCTAssertEqual(received.first?.value(forHTTPHeaderField: "OCS-APIRequest"), "true")

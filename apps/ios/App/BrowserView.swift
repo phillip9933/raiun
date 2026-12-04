@@ -2,6 +2,8 @@ import RaiunCore
 import SwiftUI
 
 struct BrowserView: View {
+  private let showSavedFolder: (@MainActor () -> Void)?
+
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @State private var search = ""
@@ -35,6 +37,10 @@ struct BrowserView: View {
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
 
+  init(showSavedFolder: (@MainActor () -> Void)? = nil) {
+    self.showSavedFolder = showSavedFolder
+  }
+
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
   private var visibleItems: [CloudItem] {
@@ -57,6 +63,9 @@ struct BrowserView: View {
     }
     .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
     .onReceive(store.objectWillChange) { _ in actions.dismiss() }
+    .onChange(of: usesInlineActions) { _, inline in
+      if inline { actions.dismiss() }
+    }
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
@@ -104,6 +113,11 @@ struct BrowserView: View {
           }
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.notifications")
+          if let showSavedFolder, !store.isUITest {
+            Button("Saved Folders", systemImage: "folder") { showSavedFolder() }
+              .disabled(store.searchContext() == nil)
+              .accessibilityIdentifier("files.saved-folders")
+          }
           FavoritesToolbarButton(model: store.favorites) {
             accountFavorites = store.searchContext()
           }
@@ -177,6 +191,11 @@ struct BrowserView: View {
         await store.refreshSpaces()
       } else {
         await store.refreshFolder()
+      }
+    }
+    .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
+      FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
+        itemActions(target.item, presentation: target)
       }
     }
     .sheet(isPresented: $addAccount) { LoginView() }
@@ -512,8 +531,8 @@ struct BrowserView: View {
   }
 
   private func itemActionsButton(_ item: CloudItem) -> some View {
-    let target = actions.target
-    return Button {
+    Button {
+      guard !usesInlineActions else { return }
       actions.open(item, in: store, active: scenePhase == .active)
     } label: {
       Label("Actions", systemImage: "ellipsis.circle")
@@ -524,51 +543,49 @@ struct BrowserView: View {
     .buttonStyle(.borderless)
     .accessibilityLabel(Text("Actions for \(item.name)"))
     .accessibilityIdentifier("files.actions.\(item.id)")
-    .confirmationDialog(
-      "Actions",
-      isPresented: Binding(
-        get: {
-          target.map { $0.matches(item) && actions.target?.id == $0.id } == true
-            && actions.isCurrent(in: store, active: scenePhase == .active)
-        },
-        set: { shown in
-          if !shown, let target { actions.dismiss(target.id) }
-        }),
-      titleVisibility: .visible, presenting: target
-    ) { presented in
-      if presented.matches(item) {
-        itemActions(presented.item, presentation: presented)
-        Button("Cancel", role: .cancel) { actions.dismiss(presented.id) }
-          .accessibilityIdentifier("files.actions.cancel")
-      }
-    } message: { presented in
-      Text(verbatim: presented.item.name)
-    }
+  }
+
+  private var actionsSheetTarget: Binding<FileActionsTarget?> {
+    let presentedID = actions.target?.id
+    return Binding(
+      get: { usesInlineActions ? nil : actions.target },
+      set: { target in
+        if target == nil, let presentedID { actions.dismiss(presentedID) }
+      })
+  }
+
+  private func finishFileAction() {
+    // Destination sheets and alerts can be presented after the Actions sheet has closed.
+    let action = actions.takeSelection(
+      in: store, active: scenePhase == .active && !usesInlineActions)
+    action?()
   }
 
   @ViewBuilder private func itemActions(
     _ item: CloudItem, presentation: FileActionsTarget? = nil,
     target: AppLockFileActionTarget? = nil
   ) -> some View {
-    let textOnly = presentation != nil
-    let inline = target != nil
+    let fullWidth = target != nil || presentation != nil
     let current: @MainActor () -> Bool = {
       if let target { return target.isCurrent(in: store, active: scenePhase == .active) }
-      return presentation?.isCurrent(in: store) ?? true
-    }
-    let beforeAction: @MainActor () -> Bool = {
-      if let target {
-        return inlineActions.consume(target.id, in: store, active: scenePhase == .active)
-      }
       guard let presentation else { return true }
-      guard actions.consume(presentation.id, in: store, active: scenePhase == .active) else {
-        return false
+      return scenePhase == .active && !usesInlineActions && presentation.isCurrent(in: store)
+    }
+    let dispatch: FileActionDispatch = { action in
+      if let target {
+        guard inlineActions.consume(target.id, in: store, active: scenePhase == .active) else {
+          return
+        }
+      } else if let presentation {
+        guard !usesInlineActions else { return }
+        actions.select(presentation.id, in: store, active: scenePhase == .active, action: action)
+        return
       }
-      return scenePhase == .active && presentation.isCurrent(in: store)
+      action()
     }
     FileActionButton(
-      title: "Sharing", systemImage: "person.2", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      title: "Sharing", systemImage: "person.2", inline: fullWidth,
+      dispatch: dispatch
     ) {
       itemSharing = store.sharingContext(for: item)
     }
@@ -577,8 +594,8 @@ struct BrowserView: View {
         || item.isEncryptedBoundary)
     if !item.isFolder {
       FileActionButton(
-        title: "Preview", systemImage: "eye", textOnly: textOnly, inline: inline,
-        beforeAction: beforeAction
+        title: "Preview", systemImage: "eye", inline: fullWidth,
+        dispatch: dispatch
       ) { store.preview(item) }
       .disabled(
         store.loading || store.recoveryRequired || store.recoveryInProgress
@@ -588,8 +605,8 @@ struct BrowserView: View {
     }
     if !store.isUITest && FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
-        title: "Open in web app", systemImage: "safari", textOnly: textOnly, inline: inline,
-        beforeAction: beforeAction
+        title: "Open in web app", systemImage: "safari", inline: fullWidth,
+        dispatch: dispatch
       ) {
         if scenePhase == .active { documentApps = store.serverDocumentAppsTarget(for: item) }
       }
@@ -598,8 +615,8 @@ struct BrowserView: View {
     }
     if !store.isUITest, (try? TextEditorDocument.validateEligibility(for: item)) != nil {
       FileActionButton(
-        title: "Edit text", systemImage: "square.and.pencil", textOnly: textOnly, inline: inline,
-        beforeAction: beforeAction
+        title: "Edit text", systemImage: "square.and.pencil", inline: fullWidth,
+        dispatch: dispatch
       ) {
         guard let session = store.searchContext(), let space = store.selectedSpace else { return }
         let target = FileActionsTarget(
@@ -609,14 +626,30 @@ struct BrowserView: View {
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.edit-text")
     }
+    if showSavedFolder != nil && !store.isUITest && item.isFolder && !item.isEncryptedBoundary {
+      FileActionButton(
+        title: "Set saved folder", systemImage: "folder.badge.plus",
+        inline: fullWidth, dispatch: dispatch
+      ) {
+        guard scenePhase == .active, current() else { return }
+        do {
+          _ = try store.saveFolderShortcut(item)
+          store.message = String(localized: "Saved folder updated.")
+        } catch {
+          store.message = String(localized: "Could not save this folder.")
+        }
+      }
+      .disabled(store.searchContext() == nil)
+      .accessibilityIdentifier("files.set-saved-folder")
+    }
     FavoritesFileActions(
-      item: item, model: store.favorites, textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction, isCurrent: current)
+      item: item, model: store.favorites, inline: fullWidth,
+      dispatch: dispatch, isCurrent: current)
     if FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
-        title: "Version history", systemImage: "clock.arrow.circlepath", textOnly: textOnly,
-        inline: inline, identifier: "files.version-history",
-        beforeAction: beforeAction
+        title: "Version history", systemImage: "clock.arrow.circlepath",
+        inline: fullWidth, identifier: "files.version-history",
+        dispatch: dispatch
       ) {
         fileVersions = store.fileVersionsContext(for: item)
       }
@@ -624,7 +657,7 @@ struct BrowserView: View {
     }
     if !store.isUITest && !item.isEncryptedBoundary {
       FileActionButton(
-        title: "Activity", systemImage: "clock", textOnly: textOnly, inline: inline, beforeAction: beforeAction
+        title: "Activity", systemImage: "clock", inline: fullWidth, dispatch: dispatch
       ) {
         guard let session = store.searchContext(), let space = store.selectedSpace else { return }
         let target = FileActionsTarget(
@@ -635,14 +668,14 @@ struct BrowserView: View {
       .accessibilityIdentifier("files.activity")
     }
     FileActionButton(
-      title: "Details", systemImage: "info.circle", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      title: "Details", systemImage: "info.circle", inline: fullWidth,
+      dispatch: dispatch
     ) {
       detail = item
     }
     FileActionButton(
-      title: "Rename", systemImage: "pencil", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      title: "Rename", systemImage: "pencil", inline: fullWidth,
+      dispatch: dispatch
     ) {
       guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
       pendingRename = RenameTarget(
@@ -650,15 +683,15 @@ struct BrowserView: View {
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
     FileActionButton(
-      title: "Copy", systemImage: "doc.on.doc", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      title: "Copy", systemImage: "doc.on.doc", inline: fullWidth,
+      dispatch: dispatch
     ) {
       relocation = store.relocationTarget(item: item, operation: .copy)
     }
     .disabled(store.loading || store.recoveryRequired || item.isEncryptedBoundary)
     FileActionButton(
-      title: "Move", systemImage: "folder", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      title: "Move", systemImage: "folder", inline: fullWidth,
+      dispatch: dispatch
     ) {
       relocation = store.relocationTarget(item: item, operation: .move)
     }
@@ -666,8 +699,8 @@ struct BrowserView: View {
     if !store.isUITest {
       if !item.isFolder {
         FileActionButton(
-          title: "Save offline", systemImage: "arrow.down.circle", textOnly: textOnly, inline: inline,
-          beforeAction: beforeAction
+          title: "Save offline", systemImage: "arrow.down.circle", inline: fullWidth,
+          dispatch: dispatch
         ) {
           Task {
             guard current() else { return }
@@ -676,8 +709,8 @@ struct BrowserView: View {
         }
       }
       FileActionButton(
-        title: "Delete", systemImage: "trash", role: .destructive, textOnly: textOnly, inline: inline,
-        beforeAction: beforeAction
+        title: "Delete", systemImage: "trash", role: .destructive, inline: fullWidth,
+        dispatch: dispatch
       ) {
         pendingDelete = item
       }

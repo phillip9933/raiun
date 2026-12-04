@@ -13,49 +13,68 @@ struct FavoritesToolbarButton: View {
   }
 }
 
-/// Dialogs require a real Text label; context menus retain their existing icons.
+typealias FileActionDispatch = @MainActor (@escaping @MainActor () -> Void) -> Void
 @MainActor
 struct FileActionButton: View {
   let title: LocalizedStringKey
   let systemImage: String
   var role: ButtonRole? = nil
-  var textOnly = false
   var inline = false
   var identifier: String? = nil
-  var beforeAction: @MainActor () -> Bool = { true }
+  let dispatch: FileActionDispatch
   let action: @MainActor () -> Void
 
   var body: some View {
-    if textOnly {
-      let button = Button(title, role: role) { select() }
-      if let identifier {
-        button.accessibilityIdentifier(identifier)
+    let button = Button(role: role) {
+      dispatch(action)
+    } label: {
+      if inline {
+        Label(title, systemImage: systemImage)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       } else {
-        button
-      }
-    } else {
-      let button = Button(role: role) {
-        select()
-      } label: {
-        if inline {
-          Label(title, systemImage: systemImage)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        } else {
-          Label(title, systemImage: systemImage)
-        }
-      }
-      if let identifier {
-        button.accessibilityIdentifier(identifier)
-      } else {
-        button
+        Label(title, systemImage: systemImage)
       }
     }
+    if let identifier {
+      button.accessibilityIdentifier(identifier)
+    } else {
+      button
+    }
   }
+}
 
-  private func select() {
-    guard beforeAction() else { return }
-    action()
+@MainActor
+struct FileActionsSheet<Actions: View>: View {
+  let itemName: String
+  let cancel: () -> Void
+  @ViewBuilder let actions: () -> Actions
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: itemName)
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+          actions()
+            .buttonStyle(.borderless)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+      }
+      .accessibilityIdentifier("files.actions.options")
+      .navigationTitle("Actions")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel", role: .cancel, action: cancel)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("files.actions.cancel")
+        }
+      }
+      .accessibilityAction(.escape) { cancel() }
+    }
   }
 }
 
@@ -63,9 +82,8 @@ struct FileActionButton: View {
 struct FavoritesFileActions: View {
   let item: CloudItem
   @ObservedObject var model: FavoritesModel
-  var textOnly = false
   var inline = false
-  var beforeAction: @MainActor () -> Bool = { true }
+  let dispatch: FileActionDispatch
   var isCurrent: @MainActor () -> Bool = { true }
   @EnvironmentObject private var store: AppStore
 
@@ -82,8 +100,8 @@ struct FavoritesFileActions: View {
   private func action(_ desired: Bool) -> some View {
     FileActionButton(
       title: desired ? "Add to Favorites" : "Remove from Favorites",
-      systemImage: desired ? "star" : "star.slash", textOnly: textOnly, inline: inline,
-      beforeAction: beforeAction
+      systemImage: desired ? "star" : "star.slash", inline: inline,
+      dispatch: dispatch
     ) {
       guard let context = store.searchContext() else { return }
       Task {

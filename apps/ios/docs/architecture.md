@@ -70,8 +70,8 @@ captured scopes and generated upload refusal/drain; they have not run.
 
 When enabled, file actions use the focused in-root compact list/grid panel and
 its exact permit-bound target. The complete PR99 action list remains available,
-including text editing, Activity and version history. Disabled-mode visible
-Actions dialogs and context menus retain their prior routes. Main binary
+including text editing, Activity and version history. When App Lock is off, the visible
+Actions button opens a scrollable native sheet. Context menus remain available. Main binary
 inspection unions the lock fixture/observer Debug-positive and Release-negative
 markers; isolated workflows/runners are not imported. Combined compiler,
 hosted/native, strict audits, unsigned Release and physical checks remain pending.
@@ -145,8 +145,9 @@ metadata. Its controller clears old rows on refresh and rejects context loss or
 late completion. Initial inactive rendering waits for active, current, idle
 admission before loading. `FileActionsPresentation` captures exact byte identity
 and the current browser generation; it is presentation state, not service
-authority. Store publication, scene loss and dismissal clear it. Each dialog
-selection consumes and rechecks that exact target before the existing action.
+authority. Cancel, store publication and scene loss discard the target.
+Selection consumes the target. After the Actions sheet closes, the app checks
+the target again before running the action.
 Context menus retain their original routes and icons.
 
 The paired Debug fixture uses the real client/parsers with fixed Graph/DAV
@@ -365,7 +366,7 @@ Account removal first blocks new work, cancels and awaits account tasks, then st
 See [platform support](PLATFORM-SUPPORT.md) for Apple review, background scheduling, signing and submission requirements. See [development limits](dev-limits.md) for Debug-only fixtures and unfinished capabilities.
 
 
-### Saved folder shortcut foundation
+### Saved folder shortcuts
 
 `AppStoreFolderShortcut.swift` holds the entry points for an explicit save and
 an admitted replay. Each connected account has one private Keychain slot. An
@@ -382,6 +383,16 @@ ordinary DAV ancestors and final folder identity. A deleted, moved,
 replaced or encrypted folder is unavailable. The verified location can
 only be consumed synchronously in the admitted app context.
 
-The system entry and browser save control are pending. See
-[`DEV-LIMIT(IOS-019)`](dev-limits.md#dev-limitios-019-saved-folder-shortcuts-have-no-system-entry)
-for the native entry and the validation scope.
+Files provides **Set saved folder** in the folder actions and **Saved Folders**
+in the **View and history** menu. The App Shortcut opens Raiun and requests
+the same confirmation in an already admitted scene. The action has static
+metadata, no parameters, and no data in its result. If the scene is locked,
+busy, or still starting, use **Saved Folders** in Files after it is ready.
+The app does not retain the system request.
+
+When the user confirms, the replay checks the selected account, scene epoch,
+App Lock admission, and exact saved folder. The final DAV listing checks the
+folder's own identifier in the same response as its children. The app installs
+the verified folder and selects Files only after these checks succeed.
+
+See [shortcut limits](dev-limits.md#dev-limitios-019-saved-folder-shortcut-requires-an-admitted-scene).

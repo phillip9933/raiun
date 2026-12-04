@@ -115,12 +115,15 @@
     func testServiceFactoryDoesNotRetainStoreWhileWaitingForPresentation() throws {
       let account = SavedAccount(id: "fixture", server: URL(string: "https://notifications.example.invalid")!, username: "fixture", displayName: "Synthetic")
       let space = CloudSpace(id: "space", name: "Personal", davRoot: account.server.appendingPathComponent("dav/spaces/root"), rootItemID: "root")
-      var store: AppStore? = AppStore()
-      store!.adoptUITest(account: account, space: space, items: [], sampleMode: false)
-      let context = try XCTUnwrap(store!.notificationsContext())
-      let services = try store!.notificationDismissalServices(context: context, sceneIsActive: { true })
-      weak var released = store
-      store = nil
+      weak var released: AppStore?
+      let services: NotificationDismissalServices
+      do {
+        let store = AppStore()
+        released = store
+        store.adoptUITest(account: account, space: space, items: [], sampleMode: false)
+        let context = try XCTUnwrap(store.notificationsContext())
+        services = try store.notificationDismissalServices(context: context, sceneIsActive: { true })
+      }
       XCTAssertNil(released)
       XCTAssertFalse(services.current())
     }

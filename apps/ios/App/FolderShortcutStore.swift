@@ -8,17 +8,23 @@ struct FolderShortcutStore {
   private static let maximumBytes = 96 * 1_024
 
   func read(id: UUID, account: CloudAccount) throws -> SavedFolderShortcut {
+    guard let record = try current(account: account), record.id == id else {
+      throw FolderShortcutError.unavailable
+    }
+    return record
+  }
+
+  func current(account: CloudAccount) throws -> SavedFolderShortcut? {
     var query = try query(accountID: account.id)
     query[kSecReturnData] = true
     query[kSecMatchLimit] = kSecMatchLimitOne
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
-    if status == errSecItemNotFound { throw FolderShortcutError.unavailable }
+    if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let bytes = result as? Data,
       (1...Self.maximumBytes).contains(bytes.count),
       let record = try? JSONDecoder().decode(SavedFolderShortcut.self, from: bytes)
     else { throw FolderShortcutError.storage }
-    guard record.id == id else { throw FolderShortcutError.unavailable }
     try record.requireAccount(account)
     return record
   }

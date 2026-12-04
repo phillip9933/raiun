@@ -8,8 +8,12 @@ final class FolderShortcutStoreTests: XCTestCase {
   @MainActor
   func testSealedAppStoreDoesNotPublishShortcutLocation() async {
     let store = AppStore()
+    let account = SavedAccount(
+      id: UUID().uuidString, server: URL(string: "https://shortcut.example.test")!,
+      username: "synthetic", displayName: "Synthetic")
+    let context = AccountSearchContext(account: account, generation: store.contextGeneration)
     do {
-      try await store.withSavedFolderShortcut(UUID()) { _ in
+      try await store.withSavedFolderShortcut(UUID(), context: context) { _, _ in
         XCTFail("A sealed app must not publish an ordinary folder.")
       }
       XCTFail("A replay must first obtain App Lock admission.")

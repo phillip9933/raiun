@@ -26,7 +26,9 @@
         let recorded = FavoriteActionProtocol.state.withLock { $0.requests.filter { $0.url == request.url } }
         XCTAssertEqual(recorded.count, 2)
         XCTAssertEqual(recorded.first?.httpMethod, update ? "PATCH" : "DELETE")
-        XCTAssertEqual(recorded.first?.httpBody, request.httpBody)
+        for sent in recorded {
+          XCTAssertEqual(try FavoriteActionProtocol.submittedBody(sent), request.httpBody)
+        }
         XCTAssertNil(recorded.last?.value(forHTTPHeaderField: "Cookie"))
         XCTAssertEqual(recorded.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
       }

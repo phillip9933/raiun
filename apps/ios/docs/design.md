@@ -89,10 +89,11 @@ encrypted scans pending.
 
 An eligible ordinary file opens Version history from its context menu or a
 separate 44-point Actions button in list/grid layouts. Primary file activation
-stays separate. The native Actions dialog shows the literal item name and checks
-the captured account, Space, folder, item and generation again before dispatch.
-Cancel, Store publication and scene loss discard the dialog target. Context-menu
-icons and existing file operations remain available through their original routes.
+stays separate. When App Lock is off, the scrollable Actions sheet shows the
+literal item name and keeps Cancel visible above the action list. The sheet closes
+before the app checks the captured account, Space, folder, item and generation
+and runs the selected action. Cancel, store publication and scene loss discard
+the target. Context menus retain their icons and existing operations.
 
 The secondary sheet uses an inline native title, one scrollable List and a
 persistent Close footer. Literal file/account/server/Space scope precedes the
@@ -124,7 +125,7 @@ the original strict `.all` checkpoints and functional checks.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.
 4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
-5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. Settings shows the saved profiles and pause controls. Review the source counts and confirm a foreground run. Transfers shows uploaded, occupied and stopped destinations. Camera backup and scheduling remain pending.
+5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. Settings shows the saved profiles and pause controls. Camera backup uses a separate Photos permission and date review for locally available originals. Confirm a foreground run and use Transfers to check uploaded, occupied and stopped destinations. Scheduling remains pending.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
 
 Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.
@@ -164,11 +165,11 @@ and physical-device checks remain pending.
 ### Language
 
 Settings opens Raiun's native iOS Settings page for the per-app language
-choice. The catalog covers 80 navigation, account, sign-in, file action and
-status labels in English, German, French, Spanish, European Portuguese
-and Japanese. It reuses matching Android translations and localizes the
-camera permission explanation. Screen descriptions, status and error
-messages, native layouts and device behavior need further coverage.
+choice. The catalog covers 123 interface keys in English, German, French,
+Spanish, European Portuguese and Japanese. These include the Camera backup
+and Share ingestion screens. Permission descriptions and the Share extension
+have separate localized catalogs. Native localized layouts and the rest of
+the app's copy need further coverage.
 
 Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/cloud-crest.svg) and [`design/raiun/wordmark.svg`](../../../design/raiun/wordmark.svg). Preserve their paths and colors; do not redraw, stretch, or recolor them. The crest uses `#A9B8E8`; the wordmark uses `#405080`.
 
@@ -519,6 +520,6 @@ source.
 Enabled Files use in-root expandable Actions with a compact primary/list sibling
 and a separate grid footer. They retain all PR99 choices and the focused10pt list
 insets that kept captions clear of the compact native tab bar. Ordinary disabled
-mode keeps its existing visible Actions dialog and long press. No font scaling,
+mode uses the Actions sheet and keeps the long-press context menu. No font scaling,
 strict audit, action assertion or time allowance is changed. The focused source's
 five SE journeys passed; combined native layout/accessibility remains pending.
