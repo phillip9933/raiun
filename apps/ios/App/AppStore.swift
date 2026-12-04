@@ -871,11 +871,13 @@ final class AppStore: ObservableObject {
   var contextGeneration: UUID { generation }
 
   func installSearchLocation(
-    _ location: SearchLocation, context: AccountSearchContext, preservingFavoritesWork: Bool = false
+    _ location: SearchLocation, context: AccountSearchContext, preservingFavoritesWork: Bool = false,
+    verifiedFolderChildren: [CloudItem]? = nil
   ) throws {
     try Task.checkCancellation()
     guard searchContextIsCurrent(context), location.accountID == context.account.id,
-      location.parentItems.contains(location.item)
+      location.parentItems.contains(location.item),
+      verifiedFolderChildren == nil || (location.item.isFolder && !location.item.isEncryptedBoundary)
     else { throw AccountSearchError.unavailable }
     if !preservingFavoritesWork { favorites.cancel() }
     cancelRequests()
@@ -886,7 +888,13 @@ final class AppStore: ObservableObject {
     selectedSpace = location.space
     folder = location.parentFolder
     breadcrumbs = location.breadcrumbs.map { ($0.name, $0.url, $0.itemID) }
-    items = location.parentItems
+    if let verifiedFolderChildren {
+      folder = location.item.url
+      breadcrumbs.append((location.item.name, location.item.url, location.item.id))
+      items = verifiedFolderChildren
+    } else {
+      items = location.parentItems
+    }
   }
 
   func beginRelocation(generation expected: UUID) throws {

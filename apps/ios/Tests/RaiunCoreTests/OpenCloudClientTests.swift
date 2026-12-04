@@ -84,6 +84,24 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
   }
 
+  func testSavedFolderListingRejectsADeviceLocalShortcutToAReplacedFolder() async throws {
+    let folder = root.appendingPathComponent("Saved")
+    let payload = multistatus([
+      response(href: "/dav/spaces/space/Saved/", id: "replacement", folder: true),
+      response(href: "/dav/spaces/space/Saved/child.txt", id: "child", folder: false),
+    ])
+    let transport = FixtureTransport([xml(payload)])
+    let client = OpenCloudClient(account: account, transport: transport)
+    do {
+      _ = try await client.verifiedFolderChildren(
+        at: folder, expectedID: "saved", in: space, credential: credential)
+      XCTFail("A listing from a different folder identity was accepted")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.url), [folder])
+    XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
+  }
+
   func testBackupCreatesOnlyMissingChildAndRequiresFreshOrdinaryMetadata() async throws {
     let base = root.appendingPathComponent("Backup")
     let target = base.appendingPathComponent("2026")

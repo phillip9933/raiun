@@ -118,6 +118,15 @@ public struct OpenCloudClient: Sendable {
       credential: credential)
   }
 
+  /// Check the directory's own DAV identity in the same response as its children.
+  public func verifiedFolderChildren(
+    at folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> [CloudItem] {
+    guard !expectedID.isEmpty else { throw CloudError.invalidResponse }
+    return try await listing(
+      folder, space: space, children: true, expectedID: expectedID, credential: credential)
+  }
+
   public func childURL(name: String, parent: URL, in space: CloudSpace) throws -> URL {
     try EndpointPolicy(server: account.server).child(
       name: name, parent: parent, root: space.davRoot)

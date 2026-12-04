@@ -2,6 +2,8 @@ import RaiunCore
 import SwiftUI
 
 struct BrowserView: View {
+  private let showSavedFolder: (@MainActor () -> Void)?
+
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @State private var search = ""
@@ -34,6 +36,10 @@ struct BrowserView: View {
   @State private var actions = FileActionsPresentation()
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
+
+  init(showSavedFolder: (@MainActor () -> Void)? = nil) {
+    self.showSavedFolder = showSavedFolder
+  }
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
@@ -104,6 +110,11 @@ struct BrowserView: View {
           }
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.notifications")
+          if let showSavedFolder, !store.isUITest {
+            Button("Saved Folders", systemImage: "folder") { showSavedFolder() }
+              .disabled(store.searchContext() == nil)
+              .accessibilityIdentifier("files.saved-folders")
+          }
           FavoritesToolbarButton(model: store.favorites) {
             accountFavorites = store.searchContext()
           }
@@ -608,6 +619,22 @@ struct BrowserView: View {
       }
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.edit-text")
+    }
+    if showSavedFolder != nil && !store.isUITest && item.isFolder && !item.isEncryptedBoundary {
+      FileActionButton(
+        title: "Set saved folder", systemImage: "folder.badge.plus", textOnly: textOnly,
+        inline: inline, beforeAction: beforeAction
+      ) {
+        guard scenePhase == .active, current() else { return }
+        do {
+          _ = try store.saveFolderShortcut(item)
+          store.message = String(localized: "Saved folder updated.")
+        } catch {
+          store.message = String(localized: "Could not save this folder.")
+        }
+      }
+      .disabled(store.searchContext() == nil)
+      .accessibilityIdentifier("files.set-saved-folder")
     }
     FavoritesFileActions(
       item: item, model: store.favorites, textOnly: textOnly, inline: inline,

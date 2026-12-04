@@ -1,7 +1,6 @@
 import Foundation
 import RaiunCore
 
-// DEV-LIMIT(IOS-019): Foreground foundation only. No UI or system entry invokes it.
 extension AppStore {
   /// Call only from an explicit save action for a row in the ordinary browser.
   func saveFolderShortcut(_ folder: CloudItem) throws -> UUID {
@@ -21,27 +20,43 @@ extension AppStore {
     return record.id
   }
 
+  func savedFolderID(context: AccountSearchContext) throws -> UUID? {
+    try Task.checkCancellation()
+    _ = try appLock.captureAdmission()
+    guard !isUITest, searchContextIsCurrent(context), !loading else {
+      throw FolderShortcutError.unavailable
+    }
+    return try FolderShortcutStore().current(account: folderShortcutAccount(context))?.id
+  }
+
   /// An in-app caller may consume the verified location synchronously. The
   /// authorization, location and errors belong inside the admitted app scene.
   func withSavedFolderShortcut(
-    _ id: UUID, use: @MainActor (SearchLocation) throws -> Void
+    _ id: UUID, context: AccountSearchContext,
+    use: @MainActor (SearchLocation, [CloudItem]) throws -> Void
   ) async throws {
     let permit = try appLock.captureAdmission()
-    let context = try folderShortcutContext()
+    guard !isUITest, searchContextIsCurrent(context), !loading else {
+      throw FolderShortcutError.unavailable
+    }
     let account = folderShortcutAccount(context)
     let records = FolderShortcutStore()
     let record = try records.read(id: id, account: account)
     let authorization = try await credential(context.account)
     try appLock.require(permit)
     _ = try records.read(id: id, account: account)
-    let location = try await checkedSearchResult(context: context) {
-      try await record.resolve(account: account, credential: authorization)
+    let (location, children) = try await checkedSearchResult(context: context) {
+      let location = try await record.resolve(account: account, credential: authorization)
+      let children = try await OpenCloudClient(account: account).verifiedFolderChildren(
+        at: location.item.url, expectedID: location.item.id, in: location.space,
+        credential: authorization)
+      return (location, children)
     }
     try appLock.require(permit)
     guard searchContextIsCurrent(context), !loading else { throw FolderShortcutError.unavailable }
     // A user can replace the saved shortcut while the network checks suspend.
     _ = try records.read(id: id, account: account)
-    try use(location)
+    try use(location, children)
   }
 
   private func folderShortcutContext() throws -> AccountSearchContext {

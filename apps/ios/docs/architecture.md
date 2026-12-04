@@ -365,7 +365,7 @@ Account removal first blocks new work, cancels and awaits account tasks, then st
 See [platform support](PLATFORM-SUPPORT.md) for Apple review, background scheduling, signing and submission requirements. See [development limits](dev-limits.md) for Debug-only fixtures and unfinished capabilities.
 
 
-### Saved folder shortcut foundation
+### Saved folder shortcuts
 
 `AppStoreFolderShortcut.swift` holds the entry points for an explicit save and
 an admitted replay. Each connected account has one private Keychain slot. An
@@ -382,6 +382,16 @@ ordinary DAV ancestors and final folder identity. A deleted, moved,
 replaced or encrypted folder is unavailable. The verified location can
 only be consumed synchronously in the admitted app context.
 
-The system entry and browser save control are pending. See
-[`DEV-LIMIT(IOS-019)`](dev-limits.md#dev-limitios-019-saved-folder-shortcuts-have-no-system-entry)
-for the native entry and the validation scope.
+Files provides **Set saved folder** in the folder actions and **Saved Folders**
+in the **View and history** menu. The App Shortcut opens Raiun and requests
+the same confirmation in an already admitted scene. The action has static
+metadata, no parameters, and no data in its result. If the scene is locked,
+busy, or still starting, use **Saved Folders** in Files after it is ready.
+The app does not retain the system request.
+
+When the user confirms, the replay checks the selected account, scene epoch,
+App Lock admission, and exact saved folder. The final DAV listing checks the
+folder's own identifier in the same response as its children. The app installs
+the verified folder and selects Files only after these checks succeed.
+
+See [shortcut limits](dev-limits.md#dev-limitios-019-saved-folder-shortcut-requires-an-admitted-scene).
