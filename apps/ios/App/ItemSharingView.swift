@@ -24,6 +24,7 @@ private struct ItemSharingContent: View {
   @StateObject private var internalSharing: InternalSharingController
   @StateObject private var guests = GuestPermissionsController()
   @ObservedObject private var guestCreate: GuestInvitationCreateController
+  @ObservedObject private var guestManagement: GuestPermissionManagementController
   @State private var creatingLink = false
   @State private var creatingInternalShare = false
   @State private var revokingShare: ItemShareRow?
@@ -32,6 +33,7 @@ private struct ItemSharingContent: View {
   init(context: ItemSharingContext, guestCreate: GuestInvitationCreateController) {
     self.context = context
     self.guestCreate = guestCreate
+    self.guestManagement = guestCreate.management
     _internalSharing = StateObject(wrappedValue: InternalSharingController(context: context))
   }
 
@@ -115,7 +117,16 @@ private struct ItemSharingContent: View {
               controller: guests, supported: inspection.capabilities.guestInvitationsEnabled,
               canBegin: !actionsUnavailable && !creatingLink && !creatingInternalShare
                 && revokingShare == nil && guestForm == nil,
+              canManage: { guest in
+                guestWorkReady && !guests.busy && !guestCreate.busy && !guestManagement.busy && guestForm == nil
+                  && !guestCreate.needsRefresh(for: context.id)
+                  && guestManagement.canChoose(guest, id: context.id, readID: guests.completedRead?.id)
+              }, onEdit: { _ = guestManagement.open($0, id: context.id, readID: guests.completedRead?.id, revoking: false) },
+              onRevoke: { _ = guestManagement.open($0, id: context.id, readID: guests.completedRead?.id, revoking: true) },
               onLoad: loadGuestPermissions)
+            GuestPermissionManagementPanel(context: context, controller: guestManagement,
+              canBegin: { guestWorkReady && !guests.busy && !guestCreate.busy && guestForm == nil },
+              onAccepted: clearGuestChoices)
             if inspection.capabilities.guestInvitationsEnabled { guestInvitationActions }
           }
         }
@@ -128,6 +139,7 @@ private struct ItemSharingContent: View {
           internalSharing.cancel()
           guests.invalidate()
           guestCreate.close(presentationID: context.id)
+          guestManagement.close(id: context.id)
           dismiss()
         } label: {
           Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
@@ -143,7 +155,8 @@ private struct ItemSharingContent: View {
       .task(id: "\(retryCount):\(available)") { _ = await load() }
       .refreshable {
         if available && !loading && !links.busy && !internalSharing.busy && !guests.busy
-          && !guestCreate.busy && guestForm == nil
+          && !guestCreate.busy && !guestManagement.busy
+          && !guestManagement.hasForm(id: context.id) && guestForm == nil
         {
           _ = await load()
         }
@@ -219,16 +232,18 @@ private struct ItemSharingContent: View {
           guests.invalidate()
           closeGuestForm()
           guestCreate.close(presentationID: context.id)
+          guestManagement.close(id: context.id)
         }
       }
       .onDisappear {
         // A child form can cover this sheet on compact layouts. It has no active
-        // operation until Create; account invalidation still closes both views.
-        if !creatingLink && !creatingInternalShare && guestForm == nil {
+        // operation until explicit confirmation; account invalidation closes both views.
+        if !creatingLink && !creatingInternalShare && guestForm == nil && !guestManagement.hasForm(id: context.id) {
           links.invalidate()
           internalSharing.invalidate()
           guests.invalidate()
           guestCreate.close(presentationID: context.id)
+          guestManagement.close(id: context.id)
         }
       }
       .onChange(of: scenePhase) { _, phase in
@@ -236,6 +251,7 @@ private struct ItemSharingContent: View {
           closeGuestForm()
           guests.invalidate()
           guestCreate.close(presentationID: context.id)
+          guestManagement.close(id: context.id)
         }
       }
     }
@@ -244,7 +260,7 @@ private struct ItemSharingContent: View {
   private var actionsUnavailable: Bool {
     !available || loading || links.busy || links.needsRefresh
       || internalSharing.busy || internalSharing.needsRefresh || guests.busy || guestCreate.busy
-      || guestForm != nil || failure != nil
+      || guestForm != nil || guestManagement.busy || guestManagement.hasForm(id: context.id) || failure != nil
   }
 
   private var linkServices: PublicLinkServices {
@@ -252,7 +268,7 @@ private struct ItemSharingContent: View {
     return PublicLinkServices(
       current: {
         services.current() && !internalSharing.busy && !internalSharing.needsRefresh
-          && !guests.busy && !guestCreate.busy
+          && !guests.busy && !guestCreate.busy && !guestManagement.busy
       },
       create: services.create, retrieve: services.retrieve, revoke: services.revoke,
       refresh: services.refresh, copy: services.copy)
@@ -263,7 +279,7 @@ private struct ItemSharingContent: View {
       current: { store.sharingContextIsCurrent(context) },
       canBegin: {
         !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy
-          && !guestCreate.busy
+          && !guestCreate.busy && !guestManagement.busy
       },
       search: { try await store.searchShareRecipients(query: $0, context: context) },
       create: { recipient, selectionContext in
@@ -356,6 +372,7 @@ private struct ItemSharingContent: View {
     clearGuestChoices()
     if let captured = store.guestPermissionsContext(for: context) {
       guestCreate.present(using: store.guestPermissionsServices(context: captured))
+      guestManagement.present(using: store.guestPermissionsServices(context: captured))
     }
     links.clearCopyFeedback()
     let ticket = UUID()
@@ -398,8 +415,10 @@ private struct ItemSharingContent: View {
 
   private func loadGuestPermissions() {
     Task {
+      let boundary = guestManagement.inventoryBoundary
       if let read = await refreshGuestInventory(boundary: guestCreate.inventoryBoundary) {
         guestCreate.observed(read, presentationID: context.id)
+        guestManagement.observed(read, id: context.id, boundary: boundary)
       }
     }
   }
@@ -416,7 +435,8 @@ private struct ItemSharingContent: View {
       using: GuestPermissionsServices(
         context: captured, current: service.current,
         canBegin: {
-          guestWorkReady && guestForm == nil && (ownMutation || !guestCreate.busy)
+          guestWorkReady && guestForm == nil && !guestManagement.hasForm(id: context.id)
+            && !guestManagement.busy && (ownMutation || !guestCreate.busy)
         }, invalidations: service.invalidations, list: service.list), mutationBoundary: boundary)
     guard let work else { return nil }
     await withTaskCancellationHandler {
@@ -428,7 +448,7 @@ private struct ItemSharingContent: View {
   }
 
   private var guestWorkReady: Bool {
-    !loading && failure == nil && !links.busy && !links.needsRefresh
+    scenePhase == .active && !loading && failure == nil && !links.busy && !links.needsRefresh
       && !internalSharing.busy && !internalSharing.needsRefresh
       && !creatingLink && !creatingInternalShare && revokingShare == nil
   }
@@ -436,10 +456,13 @@ private struct ItemSharingContent: View {
   private var guestInvitationActions: some View {
     GuestInvitationActionsSection(
       notice: guestCreate.notice(for: context.id), busy: guestCreate.busy,
-      canInvite: guestWorkReady && !guests.busy && guestForm == nil
+      canInvite: guestWorkReady && !guests.busy && !guestManagement.busy && !guestManagement.hasForm(id: context.id) && !guestManagement.needsRefresh(id: context.id) && guestForm == nil
         && guestCreate.canInvite(presentationID: context.id, readID: guests.completedRead?.id),
       onInvite: {
-        guard guestWorkReady, !guests.busy, guestForm == nil else { return }
+        guard guestWorkReady, !guests.busy, !guestManagement.busy,
+          !guestManagement.hasForm(id: context.id), !guestManagement.needsRefresh(id: context.id),
+          guestForm == nil
+        else { return }
         guestForm = guestCreate.openForm(
           presentationID: context.id, readID: guests.completedRead?.id)
       },
@@ -453,7 +476,7 @@ private struct ItemSharingContent: View {
     _ draft: GuestInvitationCreateDraft, form: GuestInvitationFormContext
   ) {
     let service = store.guestInvitationCreateServices(
-      context: form.source, canBegin: { guestWorkReady && !guests.busy },
+      context: form.source, canBegin: { guestWorkReady && !guests.busy && !guestManagement.busy && !guestManagement.needsRefresh(id: context.id) },
       refresh: { await refreshGuestInventory(boundary: $0, ownMutation: true) })
     let accepted = guestCreate.send(draft, form: form, using: service) != nil
     closeGuestForm()
@@ -466,6 +489,7 @@ private struct ItemSharingContent: View {
   private func clearGuestChoices() {
     guests.cancel()
     guestCreate.discardChoices(presentationID: context.id)
+    guestManagement.discardChoices(id: context.id)
   }
 }
 

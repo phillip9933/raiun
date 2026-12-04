@@ -10,6 +10,7 @@ struct UploadDestination: Identifiable {
   let account: SavedAccount
   let space: CloudSpace
   let folder: URL?
+  let generation: UUID
 }
 
 enum UploadPickerUITestMode {
@@ -34,7 +35,8 @@ struct UploadItemView: View {
   @State private var name = ""
 
   private var contextAvailable: Bool {
-    !store.recoveryRequired && !store.recoveryInProgress
+    store.contentIsReady && store.contextGeneration == destination.generation
+      && !store.recoveryRequired && !store.recoveryInProgress
       && store.selectedAccount == destination.account
       && store.accounts.contains(destination.account) && store.selectedSpace == destination.space
       && store.folder == destination.folder

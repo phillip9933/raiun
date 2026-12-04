@@ -64,6 +64,20 @@ public struct UploadStaging: Sendable {
     }
   }
 
+  /// Copies one reviewed folder entry while both its provider grant and its
+  /// coordinated read are held. The returned file uses the ordinary upload store.
+  public func importBackupFile(
+    _ file: FolderBackupFile, from source: FolderBackupSource, account: CloudAccount
+  ) async throws -> StagedUploadFile {
+    try Task.checkCancellation()
+    guard file.size >= 0 else { throw UploadStagingError.invalidSource }
+    return try await stage(accountID: account.id, length: file.size) { destination in
+      try source.readFile(file, account: account) { root, leaf in
+        try Self.copyBackupFile(file, root: root, leaf: leaf, to: destination)
+      }
+    }
+  }
+
   /// Stages already encoded in-memory content without creating an intermediate source file.
   public func importData(
     _ data: Data, accountID: String, maximumBytes: Int64,
@@ -242,6 +256,42 @@ public struct UploadStaging: Sendable {
     #endif
   }
 
+  static func copyBackupFile(
+    _ file: FolderBackupFile, root: URL, leaf: URL, to destination: Int32
+  ) throws {
+    guard let name = file.relativePath.last else { throw UploadStagingError.invalidSource }
+    try file.relativePath.forEach(EndpointPolicy.validateName)
+    var parent = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard parent >= 0 else { throw UploadStagingError.invalidSource }
+    defer { Darwin.close(parent) }
+    for component in file.relativePath.dropLast() {
+      try Task.checkCancellation()
+      let next = Darwin.openat(parent, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      guard next >= 0 else { throw UploadStagingError.invalidSource }
+      Darwin.close(parent)
+      parent = next
+    }
+    let source = Darwin.openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard source >= 0 else { throw UploadStagingError.invalidSource }
+    defer { Darwin.close(source) }
+    let fingerprint = try SourceFingerprint(descriptor: source, path: leaf)
+    let current = try leaf.resourceValues(
+      forKeys: [.contentModificationDateKey, .isAliasFileKey, .isPackageKey])
+    guard current.isAliasFile != true, current.isPackage != true,
+      fingerprint.length == file.size, current.contentModificationDate == file.lastModified
+    else { throw UploadStagingError.sourceChanged }
+    var buffer = [UInt8](repeating: 0, count: chunkBytes)
+    var copied: Int64 = 0
+    while true {
+      let count = try copyChunk(
+        source: source, destination: destination, remaining: file.size - copied, buffer: &buffer)
+      if count == 0 { break }
+      copied += count
+    }
+    guard copied == file.size, try SourceFingerprint(descriptor: source, path: leaf) == fingerprint
+    else { throw UploadStagingError.sourceChanged }
+  }
+
   private static func copy(
     source: Int32, destination: Int32, expectedLength: Int64,
     progress: @Sendable (Int64, Int64) async -> Void
@@ -249,21 +299,30 @@ public struct UploadStaging: Sendable {
     var buffer = [UInt8](repeating: 0, count: chunkBytes)
     var copied: Int64 = 0
     while true {
-      try Task.checkCancellation()
-      let count = buffer.withUnsafeMutableBytes { Darwin.read(source, $0.baseAddress!, $0.count) }
-      if count < 0 {
-        if errno == EINTR { continue }
-        throw UploadStagingError.localStorage
-      }
+      let count = try copyChunk(
+        source: source, destination: destination, remaining: expectedLength - copied,
+        buffer: &buffer)
       if count == 0 { break }
-      guard Int64(count) <= expectedLength - copied else { throw UploadStagingError.sourceChanged }
-      try buffer.withUnsafeBytes { bytes in
-        try write(UnsafeRawBufferPointer(rebasing: bytes[..<count]), to: destination)
-      }
-      copied += Int64(count)
+      copied += count
       await progress(copied, expectedLength)
     }
     guard copied == expectedLength else { throw UploadStagingError.sourceChanged }
+  }
+
+  private static func copyChunk(
+    source: Int32, destination: Int32, remaining: Int64, buffer: inout [UInt8]
+  ) throws -> Int64 {
+    while true {
+      try Task.checkCancellation()
+      let count = buffer.withUnsafeMutableBytes { Darwin.read(source, $0.baseAddress!, $0.count) }
+      if count < 0, errno == EINTR { continue }
+      guard count >= 0 else { throw UploadStagingError.localStorage }
+      guard Int64(count) <= remaining else { throw UploadStagingError.sourceChanged }
+      try buffer.withUnsafeBytes { bytes in
+        try write(UnsafeRawBufferPointer(rebasing: bytes[..<count]), to: destination)
+      }
+      return Int64(count)
+    }
   }
 
   private static func write(_ bytes: UnsafeRawBufferPointer, to descriptor: Int32) throws {

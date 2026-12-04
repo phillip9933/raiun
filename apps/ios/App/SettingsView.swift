@@ -3,10 +3,12 @@ import UIKit
 
 struct SettingsView: View {
   @EnvironmentObject private var store: AppStore
+  @Environment(\.appLockSettingsActions) private var appLockSettingsActions
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
   @State private var editingAccent: SavedAccount?
+  @State private var backupAccount: AccountSearchContext?
   var body: some View {
     Form {
       SettingsAccountsSection(
@@ -15,11 +17,21 @@ struct SettingsView: View {
         onEditAccent: { editingAccent = $0 },
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       SettingsAppearanceSection(appearance: $appearance)
+      if let appLockSettingsActions, !store.isUITest {
+        AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
+      }
       SettingsAboutSection()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Section {
           Link(destination: settings) { Label("Language", systemImage: "globe") }
             .accessibilityIdentifier("settings.language")
+        }
+      }
+      if !store.isUITest {
+        Section {
+          Button("Folder backups", systemImage: "externaldrive") {
+            backupAccount = store.searchContext()
+          }.disabled(store.loading || store.recoveryRequired)
         }
       }
     }
@@ -30,6 +42,9 @@ struct SettingsView: View {
       AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
         try store.setAccountAccent(accent, for: account)
       }
+    }
+    .sheet(item: $backupAccount) { session in
+      FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
     }
     .confirmationDialog(
       "Remove account from this device?",

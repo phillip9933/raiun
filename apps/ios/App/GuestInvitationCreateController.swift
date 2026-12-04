@@ -5,6 +5,7 @@ import RaiunCore
 /// AppStore owns this task across sheet dismissal. No draft or plaintext recipient is stored.
 @MainActor
 final class GuestInvitationCreateController: ObservableObject {
+  let management = GuestPermissionManagementController()
   private enum Outcome {
     case checking, cancelled, uncertain
     case failed(String)
@@ -77,7 +78,7 @@ final class GuestInvitationCreateController: ObservableObject {
     revision = UUID()
   }
 
-  func drain() async { await task?.value }
+  func drain() async { await task?.value; await management.drain() }
 
   func dismissForm(_ id: UUID) {
     guard formID == id else { return }

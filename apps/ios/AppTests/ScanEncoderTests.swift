@@ -207,35 +207,29 @@ final class ScanEncoderTests: XCTestCase {
   }
 
   func testJPEGReencodingDoesNotCopyOriginalGPSOrDescriptions() async throws {
-    let original = NSMutableData()
-    let destination = try XCTUnwrap(
-      CGImageDestinationCreateWithData(
-        original as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil))
-    let image = try XCTUnwrap(quadrants(width: 80, height: 40).cgImage)
-    let metadata: [String: Any] = [
-      kCGImagePropertyGPSDictionary as String: [
-        kCGImagePropertyGPSLatitude as String: 12.0, kCGImagePropertyGPSLatitudeRef as String: "N",
-        kCGImagePropertyGPSLongitude as String: 20.0,
-        kCGImagePropertyGPSLongitudeRef as String: "E",
-      ] as [String: Any],
-      kCGImagePropertyExifDictionary as String: [
-        kCGImagePropertyExifUserComment as String: "synthetic private comment"
-      ],
-      kCGImagePropertyTIFFDictionary as String: [
-        kCGImagePropertyTIFFArtist as String: "synthetic owner"
-      ],
-    ]
-    CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
-    XCTAssertTrue(CGImageDestinationFinalize(destination))
-    let originalData = original as Data
+    // A synthetic 8×8 JPEG with GPS coordinates, an EXIF comment, and TIFF Artist (tag 315).
+    // Keep the fixture bytes fixed because the platform JPEG writer can drop the Artist tag.
+    let originalData = try XCTUnwrap(
+      Data(
+        base64Encoded: """
+          /9j/4AAQSkZJRgABAQAAAQABAAD/4QDwRXhpZgAATU0AKgAAAAgAAwE7AAIAAAAQAAAAModpAAQAAAAB
+          AAAAQoglAAQAAAABAAAAdgAAAABzeW50aGV0aWMgb3duZXIAAAGShgABAAAAIQAAAFQAAAAAQVNDSUkA
+          AABzeW50aGV0aWMgcHJpdmF0ZSBjb21tZW50AAAFAAAAAQAAAAQCAwAAAAEAAgAAAAJOAAAAAAIABQAA
+          AAMAAAC4AAMAAgAAAAJFAAAAAAQABQAAAAMAAADQAAAAAAAAAAwAAAABAAAAAAAAAAEAAAAAAAAAAQAA
+          ABQAAAABAAAAAAAAAAEAAAAAAAAAAf/bAEMACAYGBwYFCAcHBwkJCAoMFA0MCwsMGRITDxQdGh8eHRoc
+          HCAkLicgIiwjHBwoNyksMDE0NDQfJzk9ODI8LjM0Mv/AAAsIAAgACAEBEQD/xAAfAAABBQEBAQEBAQAA
+          AAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGR
+          oQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpz
+          dHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna
+          4eLj5OXm5+jp6vHy8/T19vf4+fr/2gAIAQEAAD8AK//Z
+          """, options: .ignoreUnknownCharacters))
+    let artist = Data("synthetic owner".utf8)
     let properties = try jpegProperties(originalData)
     XCTAssertNotNil(properties[kCGImagePropertyGPSDictionary as String])
     XCTAssertNotNil(
       (properties[kCGImagePropertyExifDictionary as String] as? [String: Any])?[
         kCGImagePropertyExifUserComment as String])
-    XCTAssertNotNil(
-      (properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[
-        kCGImagePropertyTIFFArtist as String])
+    XCTAssertNotNil(originalData.range(of: artist))
     let page = try XCTUnwrap(UIImage(data: originalData))
     let scan = try await ScanEncoder.encode(
       format: .jpeg, pageCount: 1, pageAt: { _ in page }, checkAdmission: {})
@@ -247,6 +241,7 @@ final class ScanEncoderTests: XCTestCase {
     XCTAssertNil(
       (result[kCGImagePropertyTIFFDictionary as String] as? [String: Any])?[
         kCGImagePropertyTIFFArtist as String])
+    XCTAssertNil(scan.data.range(of: artist))
     XCTAssertNotEqual(scan.data, originalData)
   }
 

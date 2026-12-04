@@ -126,7 +126,9 @@ def inspect_bundle(bundle, checkout):
                b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1",
                b"--ui-file-versions", b"RaiunFileVersionsUITestTransport-v1",
                b"--ui-trash-inventory", b"RaiunTrashUITestTransport-v1",
-               b"RaiunTrashViewHostedTest-v1")
+               b"RaiunTrashViewHostedTest-v1",
+               b"--ui-app-lock", b"RaiunAppLockUITestFixture-v1",
+               b"--ui-observe-app-lock-cover", b"RaiunAppLockCoverObservation-v2")
     for marker in markers:
         if any(marker in content for content in code) != debug:
             raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")

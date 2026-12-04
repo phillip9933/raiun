@@ -111,18 +111,28 @@ final class OnlinePreviewModel: ObservableObject {
     guard
       let id = library.enqueueAccountTask(
         accountID: target.session.account.id,
+        onFinished: { self.finish(ticket: target.id) },
         operation: {
           await self.run(
             target: target, admission: admission, current: current, accountCurrent: accountCurrent,
             services: services, onPresented: onPresented)
         })
     else {
-      busy = false
-      preparing = false
-      ticket = nil
+      finish(ticket: target.id)
       throw OnlinePreviewError.unavailable
     }
     operationID = id
+  }
+
+  private func finish(ticket: UUID) {
+    guard self.ticket == ticket else { return }
+    operationID = nil
+    lifetime = nil
+    presenter = nil
+    self.ticket = nil
+    // Keep admission closed to another preview through every earlier publication.
+    preparing = false
+    busy = false
   }
 
   func report(_ error: Error, accountID: String?) {
@@ -137,6 +147,11 @@ final class OnlinePreviewModel: ObservableObject {
   func drain() async {
     cancel()
     if let operationID, let library { await library.waitForAccountTask(operationID) }
+  }
+
+  /// An obsolete UI handoff must never cancel a later unrelated preview.
+  func cancel(targetID: UUID) {
+    if ticket == targetID { cancel() }
   }
 
   func cancel() {
@@ -176,16 +191,6 @@ final class OnlinePreviewModel: ObservableObject {
     var services: OnlinePreviewServices?
     var owned: OwnedFile?
     var presentedLifetime: LocalPreviewLifetime?
-    defer {
-      if ticket == target.id {
-        operationID = nil
-        lifetime = nil
-        presenter = nil
-        ticket = nil
-        busy = false
-        preparing = false
-      }
-    }
     do {
       try require(target, current: current)
       let dependency = try factory()
@@ -281,6 +286,9 @@ final class OnlinePreviewModel: ObservableObject {
 
   private static func message(_ error: Error) -> String {
     if let error = error as? OnlinePreviewError { return error.localizedDescription }
+    if error is FileVersionContentError {
+      return "This version no longer matches the checked history. Refresh Version history and try again."
+    }
     if let error = error as? PreviewFilesError { return error.localizedDescription }
     if let error = error as? LocalPreviewError { return error.localizedDescription }
     if let error = error as? FileDownloadError { return error.localizedDescription }

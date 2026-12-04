@@ -1,7 +1,7 @@
 import Foundation
 import RaiunCore
 
-struct ScanDestination: Identifiable {
+struct OrdinaryFolderDestination: Identifiable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
@@ -14,7 +14,9 @@ extension AppStore {
     source: URL, name: String, destination: UploadDestination,
     sourceFinished: @escaping @MainActor () throws -> Void
   ) throws {
-    guard !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
+    let admission = try appLock.captureAdmission()
+    guard contextGeneration == destination.generation,
+      !isUITest, !loading, !recoveryRequired, !recoveryInProgress,
       accounts.contains(destination.account), selectedAccount == destination.account,
       spaces.contains(destination.space), selectedSpace == destination.space,
       folder == destination.folder
@@ -27,34 +29,44 @@ extension AppStore {
     let identifier = library.upload(
       source: source, name: name, destination: url, space: destination.space, account: account,
       credential: { [weak self] in
-        guard let self, !self.recoveryRequired, !self.recoveryInProgress,
+        guard let self, self.appLock.accepts(admission),
+          self.contextGeneration == destination.generation,
+          !self.recoveryRequired, !self.recoveryInProgress,
           self.accounts.contains(account), self.selectedAccount == account
         else { throw CancellationError() }
-        return try await self.credential(account)
+        let credential = try await self.credential(account)
+        try self.appLock.require(admission)
+        guard self.contextGeneration == destination.generation else { throw CancellationError() }
+        return credential
       },
       sourceFinished: sourceFinished)
     guard identifier != nil else { throw UploadAdmissionError.notQueued }
   }
 
-  func scanDestination() -> ScanDestination? {
+  func folderDestination() -> OrdinaryFolderDestination? {
     guard !isUITest, let session = searchContext(), let space = selectedSpace,
       spaces.contains(space), let folder, let breadcrumb = breadcrumbs.last,
       breadcrumb.url.absoluteString.utf8.elementsEqual(folder.absoluteString.utf8)
     else { return nil }
-    return ScanDestination(
+    return OrdinaryFolderDestination(
       session: session, space: space, folder: folder, folderName: breadcrumb.name)
   }
 
-  func scanDestinationIsCurrent(_ destination: ScanDestination) -> Bool {
-    !isUITest && !loading && searchContextIsCurrent(destination.session)
-      && selectedSpace == destination.space && spaces.contains(destination.space)
+  func folderDestinationIsCurrent(_ destination: OrdinaryFolderDestination) -> Bool {
+    let account = destination.session.account
+    let space = destination.space
+    return !isUITest && !loading && searchContextIsCurrent(destination.session)
+      && selectedAccount?.id.utf8.elementsEqual(account.id.utf8) == true
+      && selectedAccount.map({ FileVersionsContext.sameURL($0.server, account.server) }) == true
+      && selectedSpace.map({ $0 == space && FileVersionsContext.sameSpace($0, space) }) == true
+      && spaces.contains(where: { $0 == space && FileVersionsContext.sameSpace($0, space) })
       && folder?.absoluteString.utf8.elementsEqual(destination.folder.absoluteString.utf8) == true
   }
 
   func uploadScan(
-    _ scan: EncodedScan, name: String, destination: ScanDestination
+    _ scan: EncodedScan, name: String, destination: OrdinaryFolderDestination
   ) throws {
-    guard scanDestinationIsCurrent(destination) else {
+    guard folderDestinationIsCurrent(destination) else {
       throw UploadAdmissionError.destinationChanged
     }
     guard name.utf8.count <= 255, name.hasSuffix("." + scan.format.fileExtension) else {
@@ -68,14 +80,14 @@ extension AppStore {
       contentType: scan.format.mimeType, name: name,
       destination: url, space: destination.space, account: account,
       credential: { [weak self] in
-        guard let self, self.scanDestinationIsCurrent(destination) else {
+        guard let self, self.folderDestinationIsCurrent(destination) else {
           throw CancellationError()
         }
         let authorization = try await self.credential(account)
-        guard self.scanDestinationIsCurrent(destination) else { throw CancellationError() }
+        guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
         try await client.checkOrdinaryUploadFolder(
           destination.folder, in: destination.space, credential: authorization)
-        guard self.scanDestinationIsCurrent(destination) else { throw CancellationError() }
+        guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }
         return authorization
       })
     guard identifier != nil else { throw UploadAdmissionError.notQueued }

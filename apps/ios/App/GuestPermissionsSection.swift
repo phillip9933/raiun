@@ -8,11 +8,29 @@ struct GuestPermissionsSection: View {
   let supported: Bool
   let canBegin: Bool
   let onLoad: () -> Void
+  var canManage: (GuestPermission) -> Bool = { _ in false }
+  var onEdit: (GuestPermission) -> Void = { _ in }
+  var onRevoke: (GuestPermission) -> Void = { _ in }
+
+  init(
+    controller: GuestPermissionsController, supported: Bool, canBegin: Bool,
+    canManage: @escaping (GuestPermission) -> Bool = { _ in false },
+    onEdit: @escaping (GuestPermission) -> Void = { _ in },
+    onRevoke: @escaping (GuestPermission) -> Void = { _ in }, onLoad: @escaping () -> Void
+  ) {
+    self.controller = controller
+    self.supported = supported
+    self.canBegin = canBegin
+    self.canManage = canManage
+    self.onEdit = onEdit
+    self.onRevoke = onRevoke
+    self.onLoad = onLoad
+  }
 
   var body: some View {
     Section {
       Text(
-        "Existing invitations are read-only. Changing and revoking them is not available in this app yet."
+        "Review a named guest before changing access or revoking its invitation. The server checks current permissions again."
       )
       .font(.body).fixedSize(horizontal: false, vertical: true)
       .accessibilityIdentifier("sharing.guests-read-only")
@@ -84,6 +102,15 @@ struct GuestPermissionsSection: View {
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sharing.guest-row")
+        if canManage(guest) {
+          Button("Change guest access") { onEdit(guest) }
+            .frame(minHeight: 44).disabled(listing.roles.isEmpty)
+            .accessibilityLabel("Change access for \(guest.email)")
+            .accessibilityIdentifier("sharing.guest-edit.\(guest.id)")
+          Button("Revoke guest invitation", role: .destructive) { onRevoke(guest) }
+            .frame(minHeight: 44).accessibilityLabel("Revoke invitation for \(guest.email)")
+            .accessibilityIdentifier("sharing.guest-revoke.\(guest.id)")
+        }
       }
     }
     if let failure = controller.failure {
