@@ -56,11 +56,13 @@ jobs:
           }
           trap cleanup EXIT
           # Xcode selects Raiun.xcodeproj when it sits beside Package.swift.
-          # Stage the standalone package so RaiunCore includes its SwiftPM tests.
+          # Stage the standalone package to expose the RaiunKit SwiftPM test scheme.
           package="$scratch/package"
           mkdir "$package"
           git -C ../.. archive HEAD:apps/ios Package.swift Sources Tests | tar -x -C "$package"
           (cd "$package" && xcodebuild -list -json) > "$EVIDENCE_DIR/schemes.json"
+          jq -e '.workspace.schemes | index("RaiunKit") != null' \
+            "$EVIDENCE_DIR/schemes.json" >/dev/null
           resources="$package/Tests/RaiunCoreTests/NativeTLSFixture"
           test ! -e "$resources/client.p12"
           test ! -e "$resources/fixture.json"
@@ -82,7 +84,7 @@ jobs:
           test_status=0
           (
             cd "$package" || exit
-            xcodebuild test -scheme RaiunCore \
+            xcodebuild test -scheme RaiunKit \
               -destination "platform=iOS Simulator,id=$simulator" \
               -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
               -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
