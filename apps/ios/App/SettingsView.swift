@@ -7,7 +7,6 @@ struct SettingsView: View {
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
   @State private var editingAccent: SavedAccount?
-  @State private var backupAccount: AccountSearchContext?
   var body: some View {
     Form {
       SettingsAccountsSection(
@@ -23,13 +22,6 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.language")
         }
       }
-      if !store.isUITest {
-        Section {
-          Button("Folder backups", systemImage: "externaldrive") {
-            backupAccount = store.searchContext()
-          }.disabled(store.loading || store.recoveryRequired)
-        }
-      }
     }
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
@@ -38,9 +30,6 @@ struct SettingsView: View {
       AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
         try store.setAccountAccent(accent, for: account)
       }
-    }
-    .sheet(item: $backupAccount) { session in
-      FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
     }
     .confirmationDialog(
       "Remove account from this device?",

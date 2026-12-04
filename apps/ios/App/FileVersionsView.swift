@@ -2,10 +2,9 @@ import Foundation
 import RaiunCore
 import SwiftUI
 
-/// A revision key alone provides no content authority; Preview performs fresh admission.
+/// Server-reported metadata only; a revision key provides no content or write authority.
 struct FileVersionsView: View {
   let context: FileVersionsContext
-  var onPreview: ((FileVersionPreviewSelection) throws -> Void)? = nil
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -34,11 +33,7 @@ struct FileVersionsView: View {
               .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           Section {
-            Text(
-              store.isUITest
-                ? "Server metadata from the last check. Restore and download are unavailable here."
-                : "Server metadata from the last check. Preview opens a temporary copy. Restore is unavailable."
-            )
+            Text("Server metadata from the last check. Restore and download are unavailable here.")
               .font(.body).fixedSize(horizontal: false, vertical: true)
           }
           if controller.phase == .loading {
@@ -70,16 +65,6 @@ struct FileVersionsView: View {
                     Text("Date unknown").font(.body)
                   }
                   Text(verbatim: size(record.version)).font(.body)
-                  if !store.isUITest, onPreview != nil,
-                    FileVersionPreviewSelection.eligible(record.version, item: context.item)
-                  {
-                    Button("Preview", systemImage: "eye") {
-                      preview(record.version, from: listing)
-                    }
-                    .frame(minHeight: 44)
-                    .accessibilityLabel("Preview version record \(record.number)")
-                    .accessibilityIdentifier("file-versions.preview.\(record.number)")
-                  }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .contain)
@@ -157,18 +142,6 @@ struct FileVersionsView: View {
       openingFailure =
         (error as? AccountFileVersionsError)?.localizedDescription
         ?? "Version history could not be checked. Close it and try again."
-    }
-  }
-
-  private func preview(_ version: RemoteFileVersion, from listing: FileVersionListing) {
-    guard available, let onPreview else { return }
-    do {
-      let selection = try FileVersionPreviewSelection(
-        context: context, listing: listing, version: version)
-      try onPreview(selection)
-      close()
-    } catch {
-      openingFailure = "This version could not be previewed. Refresh Version history and try again."
     }
   }
 

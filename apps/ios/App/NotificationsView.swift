@@ -5,20 +5,9 @@ import SwiftUI
 struct NotificationsView: View {
   let context: AccountSearchContext
   @EnvironmentObject private var store: AppStore
-
-  var body: some View {
-    NotificationsContent(context: context, dismissal: store.notificationDismissals)
-  }
-}
-
-private struct NotificationsContent: View {
-  let context: AccountSearchContext
-  @ObservedObject var dismissal: NotificationDismissalController
-  @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var controller = NotificationsController()
-  @State private var presentationID = UUID()
 
   private var available: Bool {
     scenePhase == .active && controller.phase != .unavailable
@@ -36,27 +25,10 @@ private struct NotificationsContent: View {
               .font(.body).foregroundStyle(RaiunTheme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("Server: \(context.account.server.host ?? "")")
-            Text(verbatim: context.account.username)
-              .font(.body).foregroundStyle(RaiunTheme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityLabel("User: \(context.account.username)")
           }
           Section {
-            Text("Server notifications from the last check. Mark as read removes only the notification from this inbox; it does not accept or change a share.")
+            Text("Server notifications from the last check. Messages are not marked read here.")
               .font(.body).fixedSize(horizontal: false, vertical: true)
-          }
-          if let notice = dismissal.notice(id: presentationID) {
-            Section {
-              Text(verbatim: notice).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("notifications.dismiss.status")
-              if dismissal.busy {
-                ProgressView("Finishing notification request…")
-                if dismissal.canCancel(id: presentationID) {
-                  Button("Cancel request", role: .cancel) { dismissal.cancel(id: presentationID) }
-                    .frame(minHeight: 44).accessibilityIdentifier("notifications.dismiss.cancel")
-                }
-              }
-            }
           }
           switch controller.phase {
           case .idle:
@@ -92,17 +64,6 @@ private struct NotificationsContent: View {
                     if !entry.message.isEmpty { Text(verbatim: entry.message).font(.body) }
                     Text(entry.recordedAt, format: .dateTime.year().month().day().hour().minute())
                       .font(.body).foregroundStyle(RaiunTheme.mutedText)
-                    if entry.id.utf8.elementsEqual("deprovision".utf8) {
-                      Text("This server-wide notice cannot be marked read here.")
-                        .font(.body).foregroundStyle(RaiunTheme.mutedText)
-                    } else {
-                      Button("Mark as read") { dismissal.choose(entry, id: presentationID) }
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
-                        .disabled(!dismissal.canSelect(entry, id: presentationID) || controller.phase != .loaded)
-                        .accessibilityLabel("Mark notification \(entry.subject.isEmpty ? entry.id : entry.subject) as read")
-                        .accessibilityIdentifier("notifications.dismiss.row.\(entry.id)")
-                    }
                   }
                   .fixedSize(horizontal: false, vertical: true)
                   .accessibilityElement(children: .contain)
@@ -125,7 +86,7 @@ private struct NotificationsContent: View {
       .toolbar {
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
-            .disabled(!available || controller.phase == .loading || dismissal.busy)
+            .disabled(!available || controller.phase == .loading)
             .accessibilityIdentifier("notifications.refresh")
         }
       }
@@ -140,19 +101,6 @@ private struct NotificationsContent: View {
         .padding().background(.bar)
       }
     }
-    .confirmationDialog("Mark this notification as read?", isPresented: Binding(
-      get: { available && dismissal.confirmation(id: presentationID) != nil },
-      set: { if !$0 { dismissal.dismissConfirmation(id: presentationID) } }
-    ), titleVisibility: .visible, presenting: dismissal.confirmation(id: presentationID)) { confirmation in
-      Button("Mark as read") {
-        guard available else { close(); return }
-        if dismissal.confirm(confirmation.id, id: presentationID) != nil { controller.cancel() }
-      }
-      .accessibilityIdentifier("notifications.dismiss.confirm")
-      Button("Cancel", role: .cancel) { dismissal.dismissConfirmation(id: presentationID) }
-    } message: { confirmation in
-      Text(verbatim: "Account: \(context.account.displayName)\nServer: \(context.account.server.host ?? "")\nUser: \(context.account.username)\nNotification: \(confirmation.record.subject.isEmpty ? "Notification" : confirmation.record.subject)\nID: \(confirmation.record.id)\n\(confirmation.record.message)\nThis changes only the inbox notice, not the underlying share or file.")
-    }
     .task(id: scenePhase) {
       guard !Task.isCancelled else { return }
       guard store.notificationsContextIsCurrent(context) else {
@@ -161,7 +109,7 @@ private struct NotificationsContent: View {
       }
       if scenePhase == .active && controller.phase == .idle {
         controller.enterActiveScene()
-        readInbox(reconcile: false)
+        refresh()
       }
     }
     .onChange(of: scenePhase) { _, phase in
@@ -173,33 +121,15 @@ private struct NotificationsContent: View {
     .onChange(of: controller.phase) { _, phase in
       if phase == .unavailable { dismiss() }
     }
-    .onDisappear {
-      dismissal.close(id: presentationID)
-      controller.invalidate()
-    }
+    .onDisappear { controller.invalidate() }
   }
 
   private func refresh() {
-    guard !dismissal.busy else { return }
-    readInbox(reconcile: true)
-  }
-
-  private func readInbox(reconcile: Bool) {
     guard available, controller.sceneIsActive, controller.phase != .loading else { return }
     do {
-      let reader = controller
-      let writeServices = try store.notificationDismissalServices(
-        context: context, sceneIsActive: { reader.sceneIsActive })
-      dismissal.present(id: presentationID, using: writeServices)
-      dismissal.willRefresh(id: presentationID)
-      let boundary = dismissal.inventoryBoundary
-      let writer = dismissal
-      let id = presentationID
       let services = try store.notificationsServices(
-        context: context, sceneIsActive: { reader.sceneIsActive })
-      controller.load(using: services) { rows in
-        writer.observed(rows, id: id, boundary: boundary, reconcile: reconcile)
-      }
+        context: context, sceneIsActive: { controller.sceneIsActive })
+      controller.load(using: services)
     } catch {
       guard available else {
         close()
@@ -210,7 +140,6 @@ private struct NotificationsContent: View {
   }
 
   private func close() {
-    dismissal.close(id: presentationID)
     controller.invalidate()
     dismiss()
   }

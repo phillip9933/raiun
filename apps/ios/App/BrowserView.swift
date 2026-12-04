@@ -10,21 +10,17 @@ struct BrowserView: View {
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
-  @State private var scanDestination: OrdinaryFolderDestination?
-  @State private var backupDestination: OrdinaryFolderDestination?
+  @State private var scanDestination: ScanDestination?
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
   @State private var accountNotifications: AccountSearchContext?
-  @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
   @State private var itemSharing: ItemSharingContext?
   @State private var fileVersions: FileVersionsContext?
-  @StateObject private var versionPreview = FileVersionPreviewHandoff()
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
-  @State private var documentApps: FileActionsTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -44,7 +40,6 @@ struct BrowserView: View {
       if store.selectedSpace != nil && grid { folderSearch }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
-        versionPreview.invalidate()
         store.cancelOnlinePreview()
       }
       content.scrollDismissesKeyboard(.interactively)
@@ -52,16 +47,9 @@ struct BrowserView: View {
     .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
     .onReceive(store.objectWillChange) { _ in actions.dismiss() }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active {
-        actions.dismiss()
-        versionPreview.invalidate()
-      }
+      if phase != .active { actions.dismiss() }
     }
-    .onDisappear {
-      actions.dismiss()
-      // A departed history sheet cannot hand work to a departed Browser.
-      versionPreview.invalidatePending()
-    }
+    .onDisappear { actions.dismiss() }
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
@@ -96,13 +84,6 @@ struct BrowserView: View {
             accountFavorites = store.searchContext()
           }
           if store.selectedSpace != nil {
-            if store.selectedSpace?.isProject == true && !store.isUITest {
-              Button("Space members", systemImage: "person.2") {
-                spaceMembers = store.spaceMembersContext()
-              }
-              .disabled(store.spaceMembersContext() == nil)
-              .accessibilityIdentifier("files.space-members")
-            }
             Button("Deleted files", systemImage: "trash") {
               spaceTrash = store.trashContext()
             }
@@ -134,10 +115,7 @@ struct BrowserView: View {
             }
             if !store.isUITest {
               Button("Scan document", systemImage: "doc.viewfinder") {
-                scanDestination = store.folderDestination()
-              }
-              Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
-                backupDestination = store.folderDestination()
+                scanDestination = store.scanDestination()
               }
             }
           }
@@ -163,7 +141,6 @@ struct BrowserView: View {
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
-    .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .sheet(item: $accountSearch) { context in
       SearchView(context: context) { search = "" }
@@ -177,32 +154,20 @@ struct BrowserView: View {
     .sheet(item: $accountNotifications) { context in
       NotificationsView(context: context)
     }
-    .sheet(item: $spaceMembers) { context in
-      SpaceMembersView(context: context)
-    }
     .sheet(item: $spaceTrash) { context in
       TrashView(context: context)
     }
     .sheet(item: $itemSharing) { context in
       ItemSharingView(context: context)
     }
-    .sheet(item: $fileVersions, onDismiss: {
-      if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
-        store.previewVersion(selection) { versionPreview.current(selection.id) }
-      }
-    }) { context in
-      FileVersionsView(context: context) { selection in
-        _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
-      }
+    .sheet(item: $fileVersions) { context in
+      FileVersionsView(context: context)
     }
     .sheet(item: $itemActivity) { context in
       ItemActivitiesView(context: context)
     }
     .sheet(item: $textEditing) { context in
       TextFileEditorView(target: context)
-    }
-    .sheet(item: $documentApps) { context in
-      ServerDocumentAppsView(target: context)
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -422,16 +387,6 @@ struct BrowserView: View {
       )
       .accessibilityIdentifier("files.preview")
     }
-    if !store.isUITest && FileVersionsContext.ordinaryVersion(item) {
-      FileActionButton(
-        title: "Open in web app", systemImage: "safari", textOnly: textOnly,
-        beforeAction: beforeAction
-      ) {
-        if scenePhase == .active { documentApps = store.serverDocumentAppsTarget(for: item) }
-      }
-      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-      .accessibilityIdentifier("files.server-document-apps")
-    }
     if !store.isUITest, (try? TextEditorDocument.validateEligibility(for: item)) != nil {
       FileActionButton(
         title: "Edit text", systemImage: "square.and.pencil", textOnly: textOnly,
@@ -450,12 +405,12 @@ struct BrowserView: View {
     if FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
         title: "Version history", systemImage: "clock.arrow.circlepath", textOnly: textOnly,
-        identifier: "files.version-history",
         beforeAction: beforeAction
       ) {
         fileVersions = store.fileVersionsContext(for: item)
       }
       .disabled(store.fileVersionsContext(for: item) == nil)
+      .accessibilityIdentifier("files.version-history")
     }
     if !store.isUITest && !item.isEncryptedBoundary {
       FileActionButton(

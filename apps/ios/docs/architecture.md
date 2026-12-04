@@ -34,26 +34,11 @@ UI matrix and four incomplete SE journeys.
 - Account colors use separate protected preference files in the app data root. A color change leaves the account ID and connection data intact. Account removal deletes the color preference with the other local account data.
 - `URLSessionTransport` uses an ephemeral session without cookies, credential storage, disk cache or redirects. HTTPS certificate checks stay enabled; there is no trust bypass or mTLS client-certificate flow. `EndpointPolicy` binds Graph and DAV requests to the account server and expected API/Space paths. OIDC issuer discovery may identify a different HTTPS origin, but the issuer is checked and kept distinct from the OpenCloud resource server.
 - Actions recheck account, item and navigation context around asynchronous work. Destructive and sharing actions use fresh resource identity and strong ETags where supported. After-send cancellation may leave server state changed; uncertain mutations are not automatically retried.
-- Current ordinary-file transfer, preview and mutation paths refuse vault boundaries. Vault unlock and encrypted offline access remain pending.
+- Vault/encrypted boundaries are refused by current ordinary-file transfer, preview and mutation paths. This client does not implement encrypted vaults, folder backup or encrypted offline access.
 
 ## Files, transfers and previews
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.
-
-Folder backup saves a Files directory grant and settings in the account's
-protected, backup-excluded data. Review enumerates bounded relative paths and
-applies exclusions and optional date grouping. A separate confirmation starts
-one foreground run. Each file is read while its renewed grant and coordinated
-provider access are held. Descriptor-relative opens refuse symlinks, and staging
-checks source identity, size and modification date. The destination must still
-be an ordinary Space in fresh Graph and DAV metadata. The run creates missing
-ordinary folders and sends files one at a time using the existing protected
-create-only upload and Transfers state. Existing destinations are reported
-separately. Closing the screen or leaving the active scene requests cancellation
-and the app retains ownership until the actual work settles. A stopped run can
-leave earlier files or folders on the server. This source requires Swift,
-provider, live-server and device validation. Camera backup and scheduled
-execution remain pending.
 
 The integrated foreground upload-progress path uses `URLSessionTaskDelegate.didSendBodyData`
 for sent-body counts. The known immutable source length bounds each count.
@@ -124,28 +109,9 @@ The current source adds the Version history sheet to item actions and Deleted
 files to the selected Space's View and history menu. The historical content
 client can prepare a conditional read for a selected revision. It requires a
 fresh matching record and a HEAD response with the exact version and length.
-Version history now offers Preview only for a captured unique revision with a
-strong ETag and known length within the existing 100 MiB temporary-preview cap.
-The captured listing, account/Space/root/item/folder and browser generation must
-remain current. A one-shot Browser handoff starts only from the history sheet's
-`onDismiss`, rechecks active scene/scope, and revokes on store publication or
-inactivity. Fresh inventory and HEAD admission produce the conditional revision
-GET; the existing downloader independently validates response ETag, identity
-encoding, range and exact body length. Unsupported/mismatched HEAD metadata stays
-fail-closed; server condition forwarding and historical content availability
-remain live compatibility limits.
-
-The existing OnlinePreviewModel, account-task registry, PreviewFiles and native
-presenter retain protected temporary bytes until actual Quick Look dismissal.
-Historical metadata uses the source filename with the selected ETag/length; it
-never installs a historical URL into Files. No Offline, transfer-history or
-Recents entry is created. Failed cleanup keeps the exact lease and existing
-retry barrier. Ordinary preview behavior is unchanged; an obsolete handoff can
-cancel only its exact target ticket. Sample metadata fixtures cannot enter the
-content route or acquire bytes. Five new hosted boundary/lifetime cases are
-prepared but not executed. Native presentation, accessibility, physical/live
-acceptance, version restoration, deleted-file restoration and permanent deletion
-remain pending.
+Opening or restoring historical bytes still needs a native flow and validated
+content retrieval. Deleted-file restoration, permanent deletion, and live or
+physical acceptance remain pending.
 
 Item Activity uses the captured browser target to check account and item
 admission. It refreshes the ordinary Space, ancestor and item identity before
@@ -232,39 +198,8 @@ decoding, encrypted browsing and vault mutations remain pending.
 The read-only core refreshes Graph drive selection and verifies an explicit
 project type and the captured root before requesting its permissions.
 Only ordinary internal user and group grants enter the member list. Existing
-roles and currently assignable roles/actions are separate values. The
-project-only native sheet keeps the current account, Space and active
-presentation while it checks members. Membership changes, native execution
-and live verification remain pending.
-
-### Folder backup
-
-A profile binds a user-approved folder bookmark to the exact account and
-server, an ordinary Space and a destination. The private Library stores
-the bookmark with complete protection and an atomic revision. Account
-removal cleans up that account's profiles. A scan resolves the permission
-again, coordinates with Files and inventories a bounded set of file
-metadata. It prunes excluded directories and skips aliases, symbolic links
-and packages. The planner applies the Android exclusion syntax and date
-folder rules, with explicit bounds on matching and relative paths.
-
-The candidate checks that each planned file has a distinct destination and
-that a file and folder never share a planned path. The next execution
-step will verify current server folder identity and conditions before
-staging bytes or creating any destination. Camera source selection,
-upload execution, permission-revocation tests and system scheduling
-remain pending. See [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories).
-
-### Server document apps
-
-The native Files action opens a scoped chooser for the server file. The
-registry request uses the public endpoint. The grant requires a fresh app
-selection and ordinary file checks, then the app hands one HTTPS address
-to the system browser after explicit confirmation. The server controls
-view/edit privileges. The address remains in memory for the handoff.
-Failed or cancelled preparation requires another check before the next
-explicit request. A browser may require the server's own sign-in. Native,
-live editor and co-editing checks remain pending.
+roles and currently assignable roles/actions are separate values. Native
+presentation, membership changes and current-source tests remain pending.
 
 ### Ordinary text documents
 

@@ -39,7 +39,28 @@
       XCTAssertNil(recorded.last?.value(forHTTPHeaderField: "Cookie"))
       XCTAssertEqual(
         recorded.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
-      XCTAssertEqual(recorded.first?.httpBody, request.httpBody)
+      for posted in recorded {
+        XCTAssertEqual(try postedBody(posted), request.httpBody)
+      }
+    }
+
+    private func postedBody(_ request: URLRequest) throws -> Data {
+      if let body = request.httpBody { return body }
+      // Foundation can hand URLProtocol the POST bytes as a stream.
+      let stream = try XCTUnwrap(request.httpBodyStream)
+      stream.open()
+      defer { stream.close() }
+      let bufferSize = 1_025
+      var buffer = [UInt8](repeating: 0, count: bufferSize)
+      var result = Data()
+      while true {
+        let count = stream.read(&buffer, maxLength: bufferSize)
+        guard count >= 0, result.count + count <= 1_024 else {
+          throw CloudError.invalidResponse
+        }
+        if count == 0 { return result }
+        result.append(contentsOf: buffer.prefix(count))
+      }
     }
 
     func testOtherRoutesMethodsRecipientsFieldsOrNoncanonicalJSONNeverReachFoundation() async throws

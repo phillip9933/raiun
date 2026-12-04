@@ -20,10 +20,7 @@ final class NotificationsController: @preconcurrency ObservableObject {
   }
 
   @discardableResult
-  func load(
-    using services: NotificationsServices,
-    onLoaded: (@MainActor ([ServerNotification]) -> Void)? = nil
-  ) -> Task<Void, Never>? {
+  func load(using services: NotificationsServices) -> Task<Void, Never>? {
     guard phase != .loading, phase != .unavailable else { return nil }
     guard sceneIsActive, services.current(), !Task.isCancelled else {
       invalidate()
@@ -56,8 +53,6 @@ final class NotificationsController: @preconcurrency ObservableObject {
           return
         }
         self.publish(.loaded, records: rows)
-        guard self.epoch == ticket, self.sceneIsActive, services.current() else { return }
-        onLoaded?(rows)
       } catch {
         guard let self, self.epoch == ticket, self.sceneIsActive else { return }
         guard services.current() else {

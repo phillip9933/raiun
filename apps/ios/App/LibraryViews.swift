@@ -157,7 +157,6 @@ struct TransfersView: View {
         }
         return "Uploading"
       case .completed: return "Upload complete"
-      case .alreadyPresent: return "Already present in the destination"
       case .failed: return "Upload failed — check the destination before trying again"
       case .cancelled: return "Upload cancelled — check the destination before trying again"
       case .interrupted: return "Upload interrupted — check the destination before trying again"
@@ -169,7 +168,6 @@ struct TransfersView: View {
     case .uploading: return "Uploading"
     case .downloading: return "Downloading"
     case .completed: return "Download complete"
-    case .alreadyPresent: return "Already present"
     case .failed: return "Download failed — refresh the file and try again"
     case .cancelled: return "Cancelled"
     case .interrupted: return "Interrupted — refresh the file and try again"

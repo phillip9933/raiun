@@ -99,7 +99,7 @@ enum ItemSharingParser {
     return result
   }
 
-  static func envelope(_ response: HTTPResponse, maximumBytes: Int) throws -> [String: Any]
+  private static func envelope(_ response: HTTPResponse, maximumBytes: Int) throws -> [String: Any]
   {
     try Task.checkCancellation()
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }

@@ -39,8 +39,7 @@ public struct OpenCloudClient: Sendable {
       if root.deleted?.state == "trashed" { return nil }
       try policy.davRoot(root.webDavUrl)
       return CloudSpace(
-        id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
-        isProject: drive.driveType?.isProject)
+        id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id)
     }
   }
 
@@ -264,18 +263,6 @@ public struct OpenCloudClient: Sendable {
     return capturedRequest
   }
 
-  /// A browser editor receives an item ID, so require explicit ordinary marker
-  /// evidence for its path as well as the current source version and identity.
-  func checkOrdinaryDocumentAppItem(
-    _ item: CloudItem, in space: CloudSpace, credential: AccessCredential
-  ) async throws {
-    _ = try await checkedDownloadRequest(for: item, in: space, credential: credential)
-    try await checkOrdinaryUploadFolder(
-      item.url.deletingLastPathComponent(), in: space, credential: credential)
-    try await requireCurrent(item, space: space, credential: credential, requireOrdinaryMetadata: true)
-    try Task.checkCancellation()
-  }
-
   /// Request construction does not send bytes or claim server-side conditional PUT support.
   /// Create-only callers must HEAD first and require 404, as Android does. A racing create
   /// still depends on the server enforcing If-None-Match. No unconditional overwrite exists.
@@ -317,41 +304,6 @@ public struct OpenCloudClient: Sendable {
       parent = try childURL(name: segment, parent: parent, in: space)
       try await requireFolder(
         parent, space: space, credential: credential, requireOrdinaryMetadata: true)
-    }
-  }
-
-  /// Creates only missing ordinary descendants of a previously chosen backup folder.
-  /// Each newly created folder must admit a fresh DAV read before use.
-  public func prepareBackupUploadFolder(
-    _ folder: URL, under base: URL, in space: CloudSpace, credential: AccessCredential
-  ) async throws {
-    let policy = try EndpointPolicy(server: account.server)
-    try policy.resource(base, in: space.davRoot)
-    try policy.resource(folder, in: space.davRoot)
-    let baseComponents = base.cloudPathSegments
-    let targetComponents = folder.cloudPathSegments
-    guard targetComponents.count >= baseComponents.count,
-      zip(baseComponents, targetComponents).allSatisfy({
-        $0.0.utf8.elementsEqual($0.1.utf8)
-      }),
-      targetComponents.count - space.davRoot.cloudPathSegments.count <= 32
-    else { throw CloudError.invalidEndpoint }
-    try await checkOrdinaryUploadFolder(base, in: space, credential: credential)
-    var parent = base
-    for name in targetComponents.dropFirst(baseComponents.count) {
-      let child = try childURL(name: name, parent: parent, in: space)
-      do {
-        try await requireFolder(
-          child, space: space, credential: credential, requireOrdinaryMetadata: true)
-      } catch CloudError.http(404) {
-        try await requireFolder(
-          parent, space: space, credential: credential, requireOrdinaryMetadata: true)
-        _ = try await execute(
-          request(child, method: "MKCOL", credential: credential), expected: [201])
-        try await requireFolder(
-          child, space: space, credential: credential, requireOrdinaryMetadata: true)
-      }
-      parent = child
     }
   }
 
@@ -504,25 +456,11 @@ private struct Drive: Decodable {
   let id: String
   let name: String
   let contentType: String?
-  let driveType: DriveTypeHint?
   let root: DriveRoot?
   var isVault: Bool { contentType == "application/vnd.opencloud.vault" }
   enum CodingKeys: String, CodingKey {
-    case id, name, root, driveType
+    case id, name, root
     case contentType = "@libre.graph.contentType"
-  }
-}
-
-// Unknown/malformed hints must not change ordinary listing or encrypted discovery admission.
-private struct DriveTypeHint: Decodable {
-  let isProject: Bool?
-  init(from decoder: any Decoder) throws {
-    let value = try? decoder.singleValueContainer().decode(String.self)
-    switch value {
-    case "project": isProject = true
-    case "personal", "virtual": isProject = false
-    default: isProject = nil
-    }
   }
 }
 

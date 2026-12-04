@@ -84,45 +84,6 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
   }
 
-  func testBackupCreatesOnlyMissingChildAndRequiresFreshOrdinaryMetadata() async throws {
-    let base = root.appendingPathComponent("Backup")
-    let target = base.appendingPathComponent("2026")
-    func folder(_ url: URL, _ id: String, marker: String = "") -> HTTPResponse {
-      xml(multistatus([response(href: url.path, id: id, folder: true, marker: marker)]))
-    }
-    let transport = FixtureTransport([
-      folder(root, "root"), folder(base, "backup"), HTTPResponse(status: 404, body: Data()),
-      folder(base, "backup"), HTTPResponse(status: 201, body: Data()),
-      folder(target, "encrypted", marker: "synthetic-encryption-marker"),
-    ])
-    do {
-      try await OpenCloudClient(account: account, transport: transport).prepareBackupUploadFolder(
-        target, under: base, in: space, credential: credential)
-      XCTFail("Newly created directory bypassed the fresh ordinary metadata check")
-    } catch {
-      XCTAssertEqual(error as? OrdinaryPlacementError, .encryptedTree)
-    }
-    let requests = await transport.recorded()
-    XCTAssertEqual(
-      requests.map(\.httpMethod), ["PROPFIND", "PROPFIND", "PROPFIND", "PROPFIND", "MKCOL", "PROPFIND"])
-    XCTAssertEqual(requests.map(\.url), [root, base, target, base, target, target])
-  }
-
-  func testBackupRefusesDifferentSubtreeBeforeTransport() async throws {
-    let base = root.appendingPathComponent("Backup")
-    let target = root.appendingPathComponent("Backup-other/date")
-    let transport = FixtureTransport([])
-    do {
-      try await OpenCloudClient(account: account, transport: transport).prepareBackupUploadFolder(
-        target, under: base, in: space, credential: credential)
-      XCTFail("A different destination subtree reached the backup transport")
-    } catch {
-      XCTAssertEqual(error as? CloudError, .invalidEndpoint)
-    }
-    let requests = await transport.recorded()
-    XCTAssertTrue(requests.isEmpty)
-  }
-
   func testDAVRejectsMissingSelfForeignHrefDuplicatesAndFailedResourceType() throws {
     let selfEntry = response(href: "/dav/spaces/space", id: "root", folder: true)
     let child = response(href: "/dav/spaces/space/file", id: "file", folder: false)

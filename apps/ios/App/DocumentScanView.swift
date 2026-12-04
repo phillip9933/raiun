@@ -5,7 +5,7 @@ import SwiftUI
 import VisionKit
 
 struct DocumentScanView: View {
-  let destination: OrdinaryFolderDestination
+  let destination: ScanDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
@@ -22,7 +22,7 @@ struct DocumentScanView: View {
     let format: ScanFormat
   }
 
-  private var current: Bool { store.folderDestinationIsCurrent(destination) }
+  private var current: Bool { store.scanDestinationIsCurrent(destination) }
   private var ready: Bool { current && scenePhase == .active }
 
   var body: some View {

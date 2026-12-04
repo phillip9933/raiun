@@ -80,7 +80,6 @@ final class TrashController: ObservableObject {
   }
 
   private static func message(_ error: Error) -> String {
-    if let error = error as? AccountTrashPurgeError { return error.localizedDescription }
     if let error = error as? TrashInventoryError { return error.localizedDescription }
     if let error = error as? AccountTrashError { return error.localizedDescription }
     if let error = error as? CloudError { return error.localizedDescription }
