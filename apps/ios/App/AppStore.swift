@@ -871,13 +871,15 @@ final class AppStore: ObservableObject {
   var contextGeneration: UUID { generation }
 
   func installSearchLocation(
-    _ location: SearchLocation, context: AccountSearchContext, preservingFavoritesWork: Bool = false,
+    _ location: SearchLocation, context: AccountSearchContext,
+    preservingFavoritesWork: Bool = false,
     verifiedFolderChildren: [CloudItem]? = nil
   ) throws {
     try Task.checkCancellation()
     guard searchContextIsCurrent(context), location.accountID == context.account.id,
       location.parentItems.contains(location.item),
-      verifiedFolderChildren == nil || (location.item.isFolder && !location.item.isEncryptedBoundary)
+      verifiedFolderChildren == nil
+        || (location.item.isFolder && !location.item.isEncryptedBoundary)
     else { throw AccountSearchError.unavailable }
     if !preservingFavoritesWork { favorites.cancel() }
     cancelRequests()

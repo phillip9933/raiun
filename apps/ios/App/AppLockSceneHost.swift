@@ -534,9 +534,9 @@ enum AppLockSceneHost {
           else { return nil }
           return self.shortcutSceneEpoch
         })
-          .environmentObject(store).environmentObject(store.library)
-          .environment(\.appLockSettingsActions, actions)
-          .tint(RaiunTheme.accent))
+        .environmentObject(store).environmentObject(store.library)
+        .environment(\.appLockSettingsActions, actions)
+        .tint(RaiunTheme.accent))
       content = host
       host.changed = { [weak self] in self?.reconcile() }
       container.addChild(host)

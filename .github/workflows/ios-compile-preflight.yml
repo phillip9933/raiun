@@ -18,7 +18,7 @@ jobs:
           - {runner: macos-15, xcode: '16.4'}
           - {runner: macos-26, xcode: '26.6'}
           - {runner: xcode-27, xcode: '27.2'}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: apps/ios
@@ -39,7 +39,7 @@ jobs:
           xcodebuild -version > "$EVIDENCE/toolchain.txt"
           swift --version >> "$EVIDENCE/toolchain.txt"
           cp Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$EVIDENCE/Package.resolved"
-          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -resolvePackageDependencies 2>&1 | tee "$EVIDENCE/resolve.log"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunCompile/SourcePackages" -disableAutomaticPackageResolution -resolvePackageDependencies 2>&1 | tee "$EVIDENCE/resolve.log"
           python3 - <<'PY' > "$EVIDENCE/package-pin.json"
           import json
           import os
@@ -50,21 +50,50 @@ jobs:
           from ci import inspect_packages
 
           original = Path(os.environ["EVIDENCE"], "Package.resolved").read_bytes()
-          print(json.dumps(inspect_packages(Path(os.environ["RUNNER_TEMP"], "RaiunPackages"), original)))
+          print(json.dumps(inspect_packages(Path(os.environ["RUNNER_TEMP"], "RaiunCompile/SourcePackages"), original)))
           PY
       - name: Run standalone core tests on macOS
         shell: bash
         run: swift test --parallel 2>&1 | tee "$EVIDENCE/core-tests.log"
       - name: Compile app and test targets for Simulator
+        id: simulator
         if: '!cancelled() && steps.prepare.outcome == ''success'''
         shell: bash
         run: |
-          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunBuild" -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$EVIDENCE/build-for-testing.log"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunCompile/SourcePackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunCompile/DerivedData" -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee "$EVIDENCE/build-for-testing.log"
+      - name: Run hosted app tests on the compact iOS 27 simulator
+        if: '!cancelled() && matrix.xcode == ''27.2'' && steps.simulator.outcome == ''success'''
+        shell: bash
+        run: |
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          xcrun simctl list runtimes -j > "$EVIDENCE/runtimes.json"
+          jq -e --arg id "$runtime" 'any(.runtimes[]; .identifier == $id and .isAvailable)' \
+            "$EVIDENCE/runtimes.json" >/dev/null
+          xcrun simctl list devicetypes -j > "$EVIDENCE/device-types.json"
+          device=$(jq -er '.devicetypes[] | select(.name == "iPhone SE (3rd generation)") | .identifier' \
+            "$EVIDENCE/device-types.json")
+          simulator=$(xcrun simctl create "Raiun hosted tests" "$device" "$runtime")
+          cleanup() {
+            xcrun simctl shutdown "$simulator" 2>/dev/null || true
+            xcrun simctl delete "$simulator"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b > "$EVIDENCE/simulator-boot.log" 2>&1
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunCompile/SourcePackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunCompile/DerivedData" \
+            -destination "platform=iOS Simulator,id=$simulator" CODE_SIGNING_ALLOWED=NO \
+            -only-testing:RaiunAppTests -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+            -resultBundlePath "$RUNNER_TEMP/RaiunHosted.xcresult" test-without-building \
+            2>&1 | tee "$EVIDENCE/hosted-tests.log"
       - name: Compile unsigned iPhone Release
+        id: device
         if: '!cancelled() && steps.prepare.outcome == ''success'''
         shell: bash
         run: |
-          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunBuild" -destination 'generic/platform=iOS' -configuration Release CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$EVIDENCE/iphone-release.log"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunCompile/SourcePackages" -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunCompile/DerivedData" -destination 'generic/platform=iOS' -configuration Release CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$EVIDENCE/iphone-release.log"
           python3 - <<'PY' > "$EVIDENCE/iphone-release-bundle.json"
           import json
           import os
@@ -75,10 +104,24 @@ jobs:
           from ci import inspect_bundle
 
           scratch = Path(os.environ["RUNNER_TEMP"])
-          checkout = scratch / "RaiunPackages/checkouts/AppAuth-iOS"
-          bundle = scratch / "RaiunBuild/Build/Products/Release-iphoneos/Raiun.app"
+          checkout = scratch / "RaiunCompile/SourcePackages/checkouts/AppAuth-iOS"
+          bundle = scratch / "RaiunCompile/DerivedData/Build/Products/Release-iphoneos/Raiun.app"
           print(json.dumps(inspect_bundle(bundle, checkout)))
           PY
+      - name: Inspect the unsigned iPhone archive
+        if: '!cancelled() && matrix.xcode == ''27.2'' && steps.device.outcome == ''success'''
+        shell: bash
+        run: |
+          status=0
+          python3 scripts/archive_check.py --artifacts "$RUNNER_TEMP/RaiunCompile" || status=$?
+          receipts="$RUNNER_TEMP/RaiunCompile/archive-preflight"
+          if [[ -f "$receipts/archive-check.json" ]]; then
+            cp "$receipts/archive-check.json" "$EVIDENCE/"
+          fi
+          if [[ -f "$receipts/archive-build.log" ]]; then
+            cp "$receipts/archive-build.log" "$EVIDENCE/"
+          fi
+          exit "$status"
       - name: Record source formatting differences
         if: '!cancelled() && matrix.xcode == ''16.4'''
         shell: bash

@@ -37,22 +37,23 @@ extension AppStore {
     for candidate in review.candidates {
       try requirePhotoBackup(review, destination: destination, lease: lease)
       let parent = candidate.destination.deletingLastPathComponent()
-      guard let id = library.uploadPhotoBackup(
-        candidate, access: review.access, account: saved, space: space,
-        current: { lease.isOpen },
-        credential: { [weak self] in
-          guard let self else { throw CancellationError() }
-          try self.requirePhotoBackup(review, destination: destination, lease: lease)
-          let access = try await self.credential(saved)
-          try self.requirePhotoBackup(review, destination: destination, lease: lease)
-          try await self.network {
-            try await client.prepareBackupUploadFolder(
-              parent, under: base, expectedBaseID: destination.folderItemID, in: space,
-              credential: access)
-          }
-          try self.requirePhotoBackup(review, destination: destination, lease: lease)
-          return access
-        })
+      guard
+        let id = library.uploadPhotoBackup(
+          candidate, access: review.access, account: saved, space: space,
+          current: { lease.isOpen },
+          credential: { [weak self] in
+            guard let self else { throw CancellationError() }
+            try self.requirePhotoBackup(review, destination: destination, lease: lease)
+            let access = try await self.credential(saved)
+            try self.requirePhotoBackup(review, destination: destination, lease: lease)
+            try await self.network {
+              try await client.prepareBackupUploadFolder(
+                parent, under: base, expectedBaseID: destination.folderItemID, in: space,
+                credential: access)
+            }
+            try self.requirePhotoBackup(review, destination: destination, lease: lease)
+            return access
+          })
       else { throw FolderBackupRunError.fileStopped }
       let status = try await waitForBackupUpload(id, accountID: saved.id)
       try requirePhotoBackup(review, destination: destination, lease: lease)

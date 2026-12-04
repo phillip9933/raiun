@@ -112,7 +112,8 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
     calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
     let first = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7)))
     let last = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: first))
-    let window = try XCTUnwrap(PhotoBackupDateWindow(from: first, through: last, calendar: calendar))
+    let window = try XCTUnwrap(
+      PhotoBackupDateWindow(from: first, through: last, calendar: calendar))
     XCTAssertEqual(window.interval.start, first)
     XCTAssertEqual(window.interval.duration, 47 * 60 * 60)
 
@@ -127,7 +128,8 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
     let selected = Date(timeIntervalSince1970: 1_704_067_200)
-    return try XCTUnwrap(PhotoBackupDateWindow(from: selected, through: selected, calendar: calendar))
+    return try XCTUnwrap(
+      PhotoBackupDateWindow(from: selected, through: selected, calendar: calendar))
   }
 
   private func review(

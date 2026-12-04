@@ -40,7 +40,7 @@ struct PhotoBackupMetadataServices {
     _ window: PhotoBackupDateWindow, expectedAccess: PhotoBackupAccess
   ) throws -> [PhotoBackupAsset] {
     try Task.checkCancellation()
-    guard (expectedAccess == .full || expectedAccess == .limited),
+    guard expectedAccess == .full || expectedAccess == .limited,
       access(PHPhotoLibrary.authorizationStatus(for: .readWrite)) == expectedAccess
     else { throw PhotoBackupReviewError.permission }
     let options = PHFetchOptions()
@@ -66,22 +66,23 @@ struct PhotoBackupMetadataServices {
       guard resources.count <= PhotoBackupReview.maximumResourcesPerAsset else {
         throw PhotoBackupReviewError.limit
       }
-      assets.append(PhotoBackupAsset(
-        identifier: asset.localIdentifier, media: asset.mediaType == .video ? .video : .photo,
-        livePhoto: asset.mediaSubtypes.contains(.photoLive), created: created,
-        modified: asset.modificationDate,
-        resources: resources.map {
-          let kind: PhotoBackupResourceKind
-          switch $0.type {
-          case .photo: kind = .photo
-          case .video: kind = .video
-          case .pairedVideo: kind = .pairedVideo
-          default: kind = .other
-          }
-          return PhotoBackupResource(
-            kind: kind, filename: PhotoBackupResourceMetadata.filename($0),
-            typeIdentifier: PhotoBackupResourceMetadata.typeIdentifier($0))
-        }))
+      assets.append(
+        PhotoBackupAsset(
+          identifier: asset.localIdentifier, media: asset.mediaType == .video ? .video : .photo,
+          livePhoto: asset.mediaSubtypes.contains(.photoLive), created: created,
+          modified: asset.modificationDate,
+          resources: resources.map {
+            let kind: PhotoBackupResourceKind
+            switch $0.type {
+            case .photo: kind = .photo
+            case .video: kind = .video
+            case .pairedVideo: kind = .pairedVideo
+            default: kind = .other
+            }
+            return PhotoBackupResource(
+              kind: kind, filename: PhotoBackupResourceMetadata.filename($0),
+              typeIdentifier: PhotoBackupResourceMetadata.typeIdentifier($0))
+          }))
     }
     return assets
   }

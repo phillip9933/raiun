@@ -11,7 +11,8 @@
       let account = UITestFiles.account
       let space = UITestFiles.space
       let item = CloudItem(
-        id: "plain-file", name: "Memo.txt", url: UITestFiles.root.appendingPathComponent("Memo.txt"),
+        id: "plain-file", name: "Memo.txt",
+        url: UITestFiles.root.appendingPathComponent("Memo.txt"),
         isFolder: false, size: 2, modifiedAt: nil, etag: "\"v1\"")
       store.adoptUITest(account: account, space: space, items: [item], sampleMode: false)
       let session = try XCTUnwrap(store.searchContext())
@@ -119,8 +120,12 @@
       let access = AppLockController.hostedReadyDisabled()
       let backend = PR99SealedUpload()
       return (
-        root, FileLibrary(access: access, storageRoot: root, uploader: FileUploader(transport: backend, preflight: backend)),
-        access, backend)
+        root,
+        FileLibrary(
+          access: access, storageRoot: root,
+          uploader: FileUploader(transport: backend, preflight: backend)),
+        access, backend
+      )
     }
   }
 
