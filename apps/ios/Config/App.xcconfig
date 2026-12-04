@@ -2,6 +2,7 @@
 // Provisional identity. Distribution requires owner-approved signing setup.
 PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios
 PRODUCT_NAME = Raiun
+CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 // Merge callback registration with the existing generated SwiftUI launch keys.
 INFOPLIST_FILE = Config/Info.plist

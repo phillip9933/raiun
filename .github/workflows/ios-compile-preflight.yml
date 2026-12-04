@@ -78,6 +78,20 @@ jobs:
           bundle = scratch / "RaiunBuild/Build/Products/Release-iphoneos/Raiun.app"
           print(json.dumps(inspect_bundle(bundle, checkout)))
           PY
+      - name: Record source formatting differences
+        if: '!cancelled() && matrix.xcode == ''16.4'''
+        shell: bash
+        run: |
+          mkdir -p "$EVIDENCE"
+          set +e
+          swift format lint --strict --recursive App AppTests ShareExtension Sources Tests UITests \
+            > "$EVIDENCE/format-lint.log" 2>&1
+          format_status=$?
+          set -e
+          swift format format --in-place --recursive App AppTests ShareExtension Sources Tests UITests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$EVIDENCE/format.patch"
+          if [ -s "$EVIDENCE/format.patch" ]; then exit 1; fi
+          exit "$format_status"
       - name: Upload compile evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

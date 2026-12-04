@@ -60,8 +60,8 @@ def inspect_identity(bundle):
     for path in bundle.rglob("*"):
         if path.is_symlink() or path.suffix == ".xctest":
             raise ValueError("An archive app must not contain aliased files or test bundles")
-    if (bundle / "embedded.mobileprovision").exists() or (bundle / "_CodeSignature").exists():
-        raise ValueError("Unexpected signing material in the requested unsigned app")
+        if path.name in {"embedded.mobileprovision", "_CodeSignature"}:
+            raise ValueError("Unexpected signing material in the requested unsigned app")
     info = read_plist(bundle / "Info.plist")
     if any(info.get(key) != value for key, value in EXPECTED.items()):
         raise ValueError("The bundle differs from the expected provisional device app")

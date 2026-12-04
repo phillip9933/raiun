@@ -27,10 +27,22 @@ class ArchiveCheckTests(unittest.TestCase):
         self.reference = self.root / "DerivedData/Build/Products/Release-iphoneos/Raiun.app"
         self.callback = {"CFBundleURLTypes": [{"CFBundleURLSchemes": ["app.raiun.ios"]}]}
         self.camera_purpose = "Use the camera to scan documents for upload."
-        self.app_permissions = {"NSCameraUsageDescription": self.camera_purpose}
+        self.photos_purpose = "Review photos you choose to back up."
+        self.app_permissions = {"NSCameraUsageDescription": self.camera_purpose,
+                                "NSPhotoLibraryUsageDescription": self.photos_purpose}
         self.plist(self.source / "Config/Info.plist", self.callback | self.app_permissions)
         privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": []}
         self.plist(self.source / "App/PrivacyInfo.xcprivacy", privacy)
+        self.plist(self.source / "ShareExtension/PrivacyInfo.xcprivacy", privacy)
+        share = {"NSExtensionPointIdentifier": "com.apple.share-services",
+                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareFileViewController",
+                 "NSExtensionAttributes": {"NSExtensionActivationRule": "extensionItems.@count == 1"}}
+        self.plist(self.source / "ShareExtension/Info.plist", {"NSExtension": share})
+        share["NSExtensionPrincipalClass"] = "RaiunShareExtension.ShareFileViewController"
+        self.share = {"NSExtension": share, "CFBundleIdentifier": "app.raiun.ios.share",
+                      "CFBundlePackageType": "XPC!", "CFBundleSupportedPlatforms": ["iPhoneOS"],
+                      **{key: check.EXPECTED[key] for key in (
+                          "CFBundleShortVersionString", "CFBundleVersion")}}
         for name in ["AppAuth", "AppAuthCore"]:
             self.plist(self.checkout / f"Sources/{name}/Resources/PrivacyInfo.xcprivacy", privacy)
         self.write(self.source / "Config/ThirdParty/AppAuth-LICENSE.txt", b"Synthetic license\n")
@@ -48,6 +60,10 @@ class ArchiveCheckTests(unittest.TestCase):
                 self.plist(bundle / f"AppAuth_{name}.bundle/PrivacyInfo.xcprivacy", privacy)
             self.write(bundle / "AppAuth-LICENSE.txt", b"Synthetic license\n")
             self.write(bundle / "THIRD_PARTY_NOTICES.md", b"Synthetic notices\n")
+            plugin = bundle / "PlugIns/RaiunShareExtension.appex"
+            self.plist(plugin / "Info.plist", self.share)
+            self.plist(plugin / "PrivacyInfo.xcprivacy", privacy)
+            self.write(plugin / "RaiunShareExtension", b"synthetic extension code")
         self.metadata = {
             "ArchiveVersion": 2, "Name": "Raiun", "SchemeName": "Raiun",
             "CreationDate": datetime.datetime(2026, 11, 29),
@@ -73,10 +89,19 @@ class ArchiveCheckTests(unittest.TestCase):
     def test_valid_metadata_reuses_real_privacy_notice_and_release_inspector(self):
         result = self.inspect()
         self.assertEqual(result["identity"]["CFBundleIdentifier"], "app.raiun.ios")
-        self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 3)
+        self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 4)
         self.assertEqual(len(result["bundle_checks"]["notices"]), 2)
         self.assertEqual(result["bundle_checks"]["synthetic_markers"]["expected"], "absent from Release")
         self.assertEqual(result["bundle_checks"]["camera_usage_description"], self.camera_purpose)
+        self.assertEqual(result["bundle_checks"]["photos_usage_description"], self.photos_purpose)
+
+    def test_archive_rejects_extension_with_changed_activation(self):
+        path = self.app / "PlugIns/RaiunShareExtension.appex/Info.plist"
+        changed = copy.deepcopy(self.share)
+        changed["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"] = "TRUEPREDICATE"
+        self.plist(path, changed)
+        with self.assertRaisesRegex(ValueError, "Share extension identity or activation"):
+            self.inspect()
 
     def test_archive_and_reference_require_the_source_camera_purpose(self):
         for bundle in [self.app, self.reference]:
