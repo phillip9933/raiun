@@ -95,6 +95,14 @@ leave earlier files or folders on the server. This source requires Swift,
 provider, live-server and device validation. Camera backup and scheduled
 execution remain pending.
 
+An incoming Share handoff holds one ordinary file in an opaque, protected
+envelope under a dedicated App Group directory. The app enumerates metadata only
+while the user reviews a current ordinary destination. Confirmation claims the
+exact envelope. The foreground queue publishes its protected account copy
+before retiring the handoff, then uses the usual create-only upload. Interrupted
+claims stay quarantined. The proposed App Group and Share target still require
+Xcode integration, entitlement provisioning and physical acceptance.
+
 The integrated foreground upload-progress path uses `URLSessionTaskDelegate.didSendBodyData`
 for sent-body counts. The known immutable source length bounds each count.
 Negative, decreasing, over-total and post-terminal callbacks are discarded.
@@ -295,6 +303,23 @@ staging bytes or creating any destination. Camera source selection,
 upload execution, permission-revocation tests and system scheduling
 remain pending. See [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories).
 
+### Photo backup review
+
+`PhotoBackupMetadataReader` provides separate entry points for a permission
+request and a metadata review. A caller must pass current account, Space and
+foreground checks for each explicit user action. PhotoKit reports full and
+limited access separately. Limited review uses the current Photos selection.
+The app suppresses the automatic limited-access alert. No screen calls this
+reader yet.
+
+`PhotoBackupReview` plans ordinary destinations from original resource names
+and creation dates. It includes both original components of a Live Photo
+or rejects that item. A review returns an error above 500 visible assets
+or 16 resources per asset. A review keeps metadata in memory only. It reads
+no media bytes, reports no byte count and performs no upload. A future run
+requires fresh Photos and destination checks. Native Photos validation
+remains pending.
+
 ### Server document apps
 
 The native Files action opens a scoped chooser for the server file. The
@@ -331,3 +356,25 @@ Account removal first blocks new work, cancels and awaits account tasks, then st
 4. Evaluate background transfers, Files integration, backup and vaults as separate product stages with explicit lifecycle and threat boundaries. Current transfers are foreground-only; do not promise a persistent iOS worker or automatic resume.
 
 See [platform support](PLATFORM-SUPPORT.md) for Apple review, background scheduling, signing and submission requirements. See [development limits](dev-limits.md) for Debug-only fixtures and unfinished capabilities.
+
+
+### Saved folder shortcut foundation
+
+`AppStoreFolderShortcut.swift` holds the entry points for an explicit save and
+an admitted replay. Each connected account has one private Keychain slot. An
+update replaces the record with a new random UUID and makes the old UUID
+unusable. The Keychain item is local to the device and available only while
+the device is unlocked. The account-removal journal deletes the item.
+
+The private record holds the exact account and server, Space and root
+identifiers, and folder URL and identifier. It omits display names and
+credentials. Replay requires the active account and the current App Lock
+admission. The app rechecks both after credential access and network work.
+The existing search hydrator performs fresh Space discovery and checks
+ordinary DAV ancestors and final folder identity. A deleted, moved,
+replaced or encrypted folder is unavailable. The verified location can
+only be consumed synchronously in the admitted app context.
+
+The system entry and browser save control are pending. See
+[`DEV-LIMIT(IOS-019)`](dev-limits.md#dev-limitios-019-saved-folder-shortcuts-have-no-system-entry)
+for the native entry and the validation scope.

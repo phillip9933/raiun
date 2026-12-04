@@ -96,6 +96,7 @@ struct AccountStorage {
         try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)
         try accountAccentStorage().write(nil, for: accountID)
+        try FolderShortcutStore().remove(accountID: accountID)
         completedRemoval(accountID)
       }
     )

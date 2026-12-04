@@ -53,6 +53,124 @@ private enum EncryptedSpaceFixtures {
 }
 
 final class EncryptedSpaceDiscoveryTests: XCTestCase {
+  func testEncryptedDirectoryReadReturnsOpaqueChildrenAndCheckedFolderTarget() async throws {
+    let root = EncryptedSpaceFixtures.root
+    let folderName = String(repeating: "a", count: 26)
+    let fileName = String(repeating: "b", count: 26)
+    let folder = root.appendingPathComponent(folderName, isDirectory: true)
+    let file = root.appendingPathComponent(fileName, isDirectory: false)
+    let transport = SearchFixtureTransport([
+      directoryResponse([
+        directoryRow(root, id: "root", folder: true),
+        directoryRow(folder, id: "child-folder", folder: true),
+        directoryRow(file, id: "child-file", folder: false),
+      ]),
+      directoryResponse([directoryRow(folder, id: "child-folder", folder: true)]),
+    ])
+    let client = EncryptedSpaceDirectoryClient(
+      account: EncryptedSpaceFixtures.account, transport: transport)
+    let entries = try await client.children(
+      of: encryptedRoot(), credential: FileVersionsFixtures.credential, requireSession: {})
+    XCTAssertEqual(entries.map(\.encodedName), [folderName, fileName])
+    XCTAssertEqual(entries.map(\.ciphertextBytes), [nil, 80])
+    XCTAssertEqual(entries.last?.strongETag, "\"version-1\"")
+    XCTAssertNil(entries.last?.folder)
+    let verifiedFolder = try XCTUnwrap(entries.first?.folder)
+    let descendants = try await client.children(
+      of: verifiedFolder, credential: FileVersionsFixtures.credential, requireSession: {})
+    XCTAssertTrue(descendants.isEmpty)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.url), [root, folder])
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "PROPFIND"])
+    XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Depth") == "1" })
+  }
+
+  func testEncryptedDirectoryRejectsDuplicateNamesForeignPathsAndNestedVaults() async throws {
+    let directory = try await encryptedRoot()
+    let root = EncryptedSpaceFixtures.root
+    let name = String(repeating: "a", count: 26)
+    let child = root.appendingPathComponent(name)
+    let selfRow = directoryRow(root, id: "root", folder: true)
+    let invalid = [
+      [directoryRow(child, id: "child", folder: false)],
+      [selfRow, directoryRow(child, id: "root", folder: false)],
+      [
+        selfRow, directoryRow(child, id: "one", folder: false),
+        directoryRow(root.appendingPathComponent(name.uppercased()), id: "two", folder: false),
+      ],
+      [selfRow, directoryRow(root.appendingPathComponent(name + "/" + name), id: "grandchild", folder: false)],
+      [
+        selfRow,
+        directoryRow(URL(string: "https://other.example.test/dav/spaces/encrypted/\(name)")!,
+          id: "foreign", folder: false),
+      ],
+      [
+        selfRow, directoryRow(
+          child, id: "nested", folder: true, marker: EncryptedSpaceFixtures.token),
+      ],
+    ]
+    for rows in invalid {
+      let transport = SearchFixtureTransport([directoryResponse(rows)])
+      do {
+        _ = try await EncryptedSpaceDirectoryClient(
+          account: EncryptedSpaceFixtures.account, transport: transport
+        ).children(
+          of: directory, credential: FileVersionsFixtures.credential, requireSession: {})
+        XCTFail("Invalid encrypted directory metadata became a listing")
+      } catch {
+        XCTAssertTrue(error is CloudError)
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.count, 1)
+    }
+  }
+
+  func testEncryptedDirectoryRequiresCurrentCallerBeforeSendingCredentials() async throws {
+    let directory = try await encryptedRoot()
+    let transport = SearchFixtureTransport([])
+    do {
+      _ = try await EncryptedSpaceDirectoryClient(
+        account: EncryptedSpaceFixtures.account, transport: transport
+      ).children(
+        of: directory, credential: FileVersionsFixtures.credential,
+        requireSession: { throw CancellationError() })
+      XCTFail("Revoked caller received encrypted metadata")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    let requests = await transport.recorded()
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  private func encryptedRoot() async throws -> EncryptedDirectory {
+    let proof = try await EncryptedSpaceRootProofClient(
+      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([
+        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
+        EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
+      ])
+    ).fetch(for: EncryptedSpaceFixtures.locator(), credential: FileVersionsFixtures.credential)
+    return EncryptedDirectory(root: proof)
+  }
+
+  private func directoryResponse(_ rows: [String]) -> HTTPResponse {
+    EncryptedSpaceFixtures.response(
+      """
+      <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
+      \(rows.joined())
+      </d:multistatus>
+      """)
+  }
+
+  private func directoryRow(_ url: URL, id: String, folder: Bool, marker: String = "") -> String {
+    """
+    <d:response><d:href>\(FileVersionsFixtures.escape(url.absoluteString))</d:href>
+    <d:propstat><d:prop><oc:fileid>\(id)</oc:fileid><d:resourcetype>\(folder ? "<d:collection/>" : "")</d:resourcetype>
+    <d:getcontentlength>80</d:getcontentlength><d:getetag>"version-1"</d:getetag>
+    <v:integrity-id>\(marker)</v:integrity-id></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+    </d:response>
+    """
+  }
+
   func testMixedGraphInventoryKeepsOrdinaryAndEncryptedSpacesSeparate() async throws {
     let payload = try EncryptedSpaceFixtures.page([
       EncryptedSpaceFixtures.drive(

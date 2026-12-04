@@ -12,6 +12,7 @@ struct BrowserView: View {
   @State private var uploadDestination: UploadDestination?
   @State private var scanDestination: OrdinaryFolderDestination?
   @State private var backupDestination: OrdinaryFolderDestination?
+  @State private var incomingShareDestination: OrdinaryFolderDestination?
   @State private var relocation: RelocationTarget?
   @State private var accountSearch: AccountSearchContext?
   @State private var accountFavorites: AccountSearchContext?
@@ -22,6 +23,7 @@ struct BrowserView: View {
   @State private var itemSharing: ItemSharingContext?
   @State private var fileVersions: FileVersionsContext?
   @StateObject private var versionPreview = FileVersionPreviewHandoff()
+  @StateObject private var thumbnails = BrowserThumbnails()
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
   @State private var documentApps: FileActionsTarget?
@@ -57,16 +59,19 @@ struct BrowserView: View {
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
+    .onChange(of: store.contextGeneration) { _, _ in thumbnails.invalidate() }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
         actions.dismiss()
         versionPreview.invalidate()
+        thumbnails.invalidate()
       }
     }
     .onDisappear {
       actions.dismiss()
       // A departed history sheet cannot hand work to a departed Browser.
       versionPreview.invalidatePending()
+      thumbnails.invalidate()
     }
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
@@ -146,6 +151,11 @@ struct BrowserView: View {
               Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
                 backupDestination = store.folderDestination()
               }
+              if IncomingShareInbox.existingDirectory() != nil {
+                Button("Shared with Raiun", systemImage: "tray.and.arrow.up") {
+                  incomingShareDestination = store.folderDestination()
+                }
+              }
             }
           }
           .disabled(
@@ -171,6 +181,7 @@ struct BrowserView: View {
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
     .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
+    .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
     .sheet(item: $relocation) { RelocateItemView(target: $0) }
     .sheet(item: $accountSearch) { context in
       SearchView(context: context) { search = "" }
@@ -339,9 +350,7 @@ struct BrowserView: View {
                   activate(item)
                 } label: {
                   VStack(spacing: 10) {
-                    Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-                      .font(.system(size: 40)).foregroundStyle(
-                        item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+                    gridGlyph(item)
                     Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
                   }.frame(maxWidth: .infinity, minHeight: 140)
                     .background(.background, in: RoundedRectangle(cornerRadius: 14))
@@ -378,7 +387,7 @@ struct BrowserView: View {
               Button {
                 activate(item)
               } label: {
-                FileRow(item: item)
+                FileRow(item: item, thumbnails: store.isUITest ? nil : thumbnails)
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .contentShape(Rectangle())
               }
@@ -399,15 +408,24 @@ struct BrowserView: View {
       activate(item)
     } label: {
       VStack(spacing: 10) {
-        Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-          .font(.system(size: 40)).foregroundStyle(
-            item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+        gridGlyph(item)
         Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
       }.frame(maxWidth: .infinity, minHeight: 140)
         .background(.background, in: RoundedRectangle(cornerRadius: 14))
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("files.item.\(item.id)")
+  }
+
+  @ViewBuilder private func gridGlyph(_ item: CloudItem) -> some View {
+    let fallback = Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+      .font(.system(size: 40))
+      .foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+    if !store.isUITest && FileThumbnailClient.supports(item) {
+      BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 40, height: 40) { fallback }
+    } else {
+      fallback
+    }
   }
 
   private func inlineActionsRow(_ item: CloudItem, compact: Bool = false) -> some View {
@@ -421,7 +439,7 @@ struct BrowserView: View {
           Button {
             activate(item)
           } label: {
-            FileRow(item: item)
+            FileRow(item: item, thumbnails: store.isUITest ? nil : thumbnails)
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
               .contentShape(Rectangle())
           }
@@ -808,15 +826,14 @@ private struct RenameItemView: View {
 
 struct FileRow: View {
   let item: CloudItem
+  var thumbnails: BrowserThumbnails? = nil
   var body: some View {
     HStack(spacing: 14) {
-      Image(systemName: item.isFolder ? "folder.fill" : symbol)
-        // Decorative symbols keep a compact column so large filenames retain width.
-        // The text and the full-row touch target still use Dynamic Type.
-        .font(.system(size: 26)).foregroundStyle(
-          item.isFolder ? RaiunTheme.folder : RaiunTheme.accent
-        )
-        .frame(width: 34).accessibilityHidden(true)
+      if let thumbnails, FileThumbnailClient.supports(item) {
+        BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 34, height: 26) { glyph }
+      } else {
+        glyph
+      }
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name).font(.body).foregroundStyle(.primary)
         kindLabel.font(.caption).foregroundStyle(RaiunTheme.mutedText)
@@ -827,6 +844,12 @@ struct FileRow: View {
           .accessibilityHidden(true)
       }
     }.padding(.vertical, 6)
+  }
+  private var glyph: some View {
+    Image(systemName: item.isFolder ? "folder.fill" : symbol)
+      .font(.system(size: 26))
+      .foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+      .frame(width: 34).accessibilityHidden(true)
   }
   private var kindLabel: Text {
     if item.isFolder { return Text("Folder") }

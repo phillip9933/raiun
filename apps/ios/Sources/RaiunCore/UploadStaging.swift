@@ -78,6 +78,33 @@ public struct UploadStaging: Sendable {
     }
   }
 
+  /// Retire the incoming envelope only after its private account upload copy commits.
+  public func importIncomingShare(
+    _ item: ShareHandoffMetadata, from inbox: ShareHandoffStore, accountID: String
+  ) async throws -> StagedUploadFile {
+    guard item.length >= 0, item.length <= ShareHandoffStore.maximumPayloadBytes else {
+      throw UploadStagingError.sizeLimit
+    }
+    var claim: ShareHandoffStore.Claim?
+    let staged = try await stage(accountID: accountID, length: item.length) { destination in
+      claim = try inbox.claim(item.id) { metadata, chunk in
+        guard metadata.id == item.id, metadata.length == item.length,
+          metadata.filename.utf8.elementsEqual(item.filename.utf8)
+        else { throw UploadStagingError.sourceChanged }
+        try chunk.withUnsafeBytes { try Self.write($0, to: destination) }
+      }
+    }
+    do {
+      try Task.checkCancellation()
+      guard let claim else { throw UploadStagingError.invalidSource }
+      try inbox.finish(claim)
+      return staged
+    } catch {
+      try discard(staged)
+      throw error
+    }
+  }
+
   /// Stages already encoded in-memory content without creating an intermediate source file.
   public func importData(
     _ data: Data, accountID: String, maximumBytes: Int64,

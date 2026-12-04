@@ -365,6 +365,72 @@ final class SearchHydratorTests: XCTestCase {
     } catch { XCTAssertEqual(error as? SearchHydrationError, .staleResource) }
   }
 
+  func testSavedFolderShortcutRoundTripsAndRequiresFreshOrdinaryFolder() async throws {
+    let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Private account")
+    let parent = space.davRoot.appendingPathComponent("Parent", isDirectory: true)
+    let url = parent.appendingPathComponent("Folder", isDirectory: true)
+    let folder = CloudItem(
+      id: "folder-id", name: "Private folder label", url: url, isFolder: true,
+      size: nil, modifiedAt: nil, etag: nil)
+    let saved = try SavedFolderShortcut(account: owner, space: space, folder: folder)
+    let encoded = try JSONEncoder().encode(saved)
+    let text = String(decoding: encoded, as: UTF8.self)
+    XCTAssertFalse(text.contains(owner.displayName))
+    XCTAssertFalse(text.contains(folder.name))
+    XCTAssertFalse(text.contains(space.name))
+    let restored = try JSONDecoder().decode(SavedFolderShortcut.self, from: encoded)
+    XCTAssertEqual(restored.id, saved.id)
+    XCTAssertNotEqual(
+      try SavedFolderShortcut(account: owner, space: space, folder: folder).id, saved.id)
+
+    let parents = [rootRow(), row(parent, id: "parent", folder: true)]
+    let parentRow = row(parent, id: "parent", folder: true)
+    let valid = row(url, id: folder.id, folder: true)
+    let accepted = HydrationTransport([discovery(), listing(parents), listing([parentRow, valid])])
+    let location = try await restored.resolve(
+      account: owner, credential: credential, transport: accepted)
+    XCTAssertEqual(location.item.id, folder.id)
+    XCTAssertEqual(location.parentFolder, parent)
+
+    let rejected = [
+      [discovery(), listing(parents), listing([parentRow])],
+      [discovery(), listing(parents), listing([parentRow, row(url, id: "other", folder: true)])],
+      [discovery(), listing(parents), listing([parentRow, row(url, id: folder.id)])],
+      [discovery(), listing([rootRow(), row(parent, id: "parent", folder: true, encrypted: true)])],
+      [discovery([CloudSpace(
+        id: space.id, name: space.name, davRoot: space.davRoot, rootItemID: "new-root")])],
+    ]
+    for responses in rejected {
+      let transport = HydrationTransport(responses)
+      do {
+        _ = try await restored.resolve(account: owner, credential: credential, transport: transport)
+        XCTFail("A missing, replaced or encrypted folder must require a new save.")
+      } catch { XCTAssertTrue(error is SearchHydrationError || error is CloudError) }
+    }
+  }
+
+  func testSavedFolderShortcutRefusesAccountOrServerChangeBeforeDiscovery() async throws {
+    let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
+    let folder = CloudItem(
+      id: "folder", name: "Folder", url: space.davRoot.appendingPathComponent("Folder"),
+      isFolder: true, size: nil, modifiedAt: nil, etag: nil)
+    let saved = try SavedFolderShortcut(account: owner, space: space, folder: folder)
+    let mismatches = [
+      CloudAccount(id: UUID().uuidString, server: server, displayName: owner.displayName),
+      CloudAccount(
+        id: owner.id, server: server.appendingPathComponent("subpath"), displayName: owner.displayName),
+    ]
+    for other in mismatches {
+      let transport = HydrationTransport([])
+      do {
+        _ = try await saved.resolve(account: other, credential: credential, transport: transport)
+        XCTFail("A saved shortcut must never fall through to another account or server.")
+      } catch { XCTAssertEqual(error as? FolderShortcutError, .unavailable) }
+      let requests = await transport.recorded()
+      XCTAssertTrue(requests.isEmpty)
+    }
+  }
+
   private func locator(
     url: URL? = nil, id: String = "target", folder: Bool = false, accountID: String? = nil
   ) -> SearchLocator {

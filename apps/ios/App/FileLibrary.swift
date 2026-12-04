@@ -66,6 +66,7 @@ final class FileLibrary: ObservableObject {
     case file(URL)
     case generated(UploadBytes)
     case backup(FolderBackupFile, FolderBackupSource, CloudAccount)
+    case incomingShare(ShareHandoffMetadata, ShareHandoffStore)
 
     var fileURL: URL? {
       if case .file(let url) = self { return url }
@@ -317,6 +318,17 @@ final class FileLibrary: ObservableObject {
       credential: credential, sourceFinished: {}, acknowledged: nil)
   }
 
+  func uploadIncomingShare(
+    _ file: ShareHandoffMetadata, from inbox: ShareHandoffStore, account: SavedAccount,
+    destination: URL, space: CloudSpace,
+    credential: @escaping @MainActor () async throws -> AccessCredential
+  ) -> String? {
+    enqueueUpload(
+      source: .incomingShare(file, inbox), name: file.filename, destination: destination,
+      space: space, account: account, contentType: "application/octet-stream",
+      condition: .createOnly, credential: credential, sourceFinished: {}, acknowledged: nil)
+  }
+
   @discardableResult
   func upload(
     generated data: Data, maximumBytes: Int64, contentType: String,
@@ -442,6 +454,8 @@ final class FileLibrary: ObservableObject {
           data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes, progress: progress)
       case .backup(let entry, let source, let account):
         file = try await staging.importBackupFile(entry, from: source, account: account)
+      case .incomingShare(let item, let inbox):
+        file = try await staging.importIncomingShare(item, from: inbox, accountID: entry.accountID)
       }
       prepared = file
       releaseSource()

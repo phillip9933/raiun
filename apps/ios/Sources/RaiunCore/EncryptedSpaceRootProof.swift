@@ -80,7 +80,7 @@ public struct EncryptedSpaceRootProofClient: Sendable {
     """
 }
 
-private enum EncryptedRootMetadata {
+enum EncryptedRootMetadata {
   static let maximumBytes = 64 * 1_024
   private static let uuidBytes: Int64 = 36
 
@@ -153,7 +153,7 @@ private enum EncryptedRootMetadata {
     return Data(token.text.utf8)
   }
 
-  private static func values(_ response: SearchXMLNode) throws -> [String: SearchXMLNode] {
+  static func values(_ response: SearchXMLNode) throws -> [String: SearchXMLNode] {
     let status = response.direct("status")
     guard status.count <= 1 else { throw CloudError.invalidResponse }
     if let status = status.first, try code(status) != 200 { throw CloudError.invalidResponse }

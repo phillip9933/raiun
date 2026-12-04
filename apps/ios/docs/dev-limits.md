@@ -189,3 +189,23 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
 - **Control:** Exactly one paired `--ui-testing --ui-app-lock <enabled-success|enabled-cancel-then-success|disabled>` request selects private canonical settings and a controlled auth driver. Invalid/conflicting requests stay sealed. No Keychain or live network fallback; ordinary sample fixture admission remains separate. All fixture branches are Debug-only.
 - **Observer:** The opt-in fixed cover-reason/rejection-stage observer is bounded/deduplicated and admits only the paired enabled-success fixture. It records no user strings, IDs, paths or raw frames. `--ui-app-lock`/`RaiunAppLockUITestFixture-v1` and `--ui-observe-app-lock-cover`/`RaiunAppLockCoverObservation-v2` are required in Debug and absent in Release by main bundle inspection.
 - **Evidence.** All five focused SE journeys passed at `34765d9`. The combined source retains their original assertions and strict `.all` audits. The Settings activation route is connected in source. Combined native tests, actual authentication and physical privacy snapshots remain pending.
+
+
+## DEV-LIMIT(IOS-019) Saved folder shortcuts have no system entry
+
+- The app contains the private record and foreground replay checks. The browser
+  has no shortcut save control and the app exports no App Intent, entity,
+  donation or URL route for saved folders.
+- A later native entry must pass only a randomly generated UUID. Keep titles,
+  descriptions and phrases fixed. Pass no server, account, Space or file
+  properties, suggestions, snippets or results to the system. Store no
+  shortcut request in the background and use no automatic account switch.
+- For the iOS 18 baseline, verify foreground opening, a local-device
+  authentication policy and generic static phrases using Apple's
+  [App Intents example](https://developer.apple.com/documentation/appintents/acceleratingappinteractionswithappintents)
+  and [intent authentication policy](https://developer.apple.com/documentation/appintents/appintent/authenticationpolicy).
+  App Lock still controls admission inside the foreground app. If a request
+  reaches a sealed scene, use the normal locked screen. Require an explicit
+  retry after unlock. Do not open a server folder from an intent handler.
+- Verify the minimum SDK, system presentation, foreground continuation and
+  locked-device behavior on the native targets before exposing the entry.
