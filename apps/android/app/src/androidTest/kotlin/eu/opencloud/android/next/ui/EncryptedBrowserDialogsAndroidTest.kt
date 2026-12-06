@@ -2,10 +2,11 @@ package eu.opencloud.android.next.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
@@ -218,22 +219,20 @@ class EncryptedBrowserDialogsAndroidTest {
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("UTF-8 text").assertExists()
         compose.onNodeWithText("initial encrypted text").performTextReplacement("updated Grüße")
-        compose.onNodeWithText("updated Grüße").assertExists()
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val inputMethod = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
-        val keyboardShowing =
-            ParcelFileDescriptor.AutoCloseInputStream(inputMethod).bufferedReader().useLines { lines ->
-                lines.any { "mInputShown=true" in it }
-            }
-        if (keyboardShowing) {
-            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-            compose.waitForIdle()
-            compose.onNodeWithText("updated Grüße").assertExists()
-            compose.onNodeWithText("Save changes?").assertDoesNotExist()
+        val editedText = compose.onNodeWithText("updated Grüße")
+        val editorView = (editedText.fetchSemanticsNode().root as ViewRootForTest).view
+        // Back closes the whole editor only after the keyboard is gone. Use the dialog's own insets.
+        compose.runOnIdle { requireNotNull(editorView.windowInsetsController).hide(WindowInsets.Type.ime()) }
+        compose.waitUntil(5_000) {
+            compose.runOnUiThread { editorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false }
         }
+        editedText.assertExists()
+        compose.onNodeWithText("Save changes?").assertDoesNotExist()
         NativeUiDiagnostics("encrypted-editor-back").awaitAppWindow()
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Save changes?").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Save changes?").assertExists()
         compose
             .onNode(hasText("Save") and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Keep editing"))))

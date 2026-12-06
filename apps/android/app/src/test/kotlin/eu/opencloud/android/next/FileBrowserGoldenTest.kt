@@ -51,6 +51,9 @@ import org.robolectric.annotation.GraphicsMode
 @Suppress("LargeClass") // Golden scenarios and conflict regressions share this Compose test harness.
 class FileBrowserGoldenTest {
     @get:Rule
+    val timeZoneRule = GoldenTimeZoneRule("Asia/Tokyo")
+
+    @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
