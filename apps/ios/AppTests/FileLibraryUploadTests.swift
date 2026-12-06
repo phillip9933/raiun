@@ -1,0 +1,473 @@
+import Foundation
+import RaiunCore
+import XCTest
+
+@testable import Raiun
+
+private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
+  private var requests: [URLRequest] = []
+  private var source: URL?
+  private var bytes: Data?
+  private let held: Bool
+  private let beforeAcknowledgement: @Sendable () throws -> Void
+  private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+  init(held: Bool = false, beforeAcknowledgement: @escaping @Sendable () throws -> Void = {}) {
+    self.held = held
+    self.beforeAcknowledgement = beforeAcknowledgement
+  }
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+    requests.append(request)
+    return HTTPResponse(status: 404, body: Data())
+  }
+
+  func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
+    async throws -> FileUploadResponse
+  {
+    requests.append(request)
+    self.source = source
+    bytes = try Data(contentsOf: source)
+    if held { await withCheckedContinuation { releaseContinuation = $0 } }
+    try beforeAcknowledgement()
+    return FileUploadResponse(url: try XCTUnwrap(request.url), status: 201, receivedBytes: 0)
+  }
+
+  func reachedUpload() -> Bool { source != nil }
+  func snapshot() -> ([URLRequest], URL?, Data?) { (requests, source, bytes) }
+  func release() {
+    releaseContinuation?.resume()
+    releaseContinuation = nil
+  }
+}
+
+@MainActor
+private final class LibraryCredentialGate {
+  private(set) var entered = false
+  private(set) var cancellationObserved = false
+  private var continuation: CheckedContinuation<AccessCredential, Never>?
+
+  func token() async -> AccessCredential {
+    entered = true
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation = $0 }
+    } onCancel: {
+      Task { @MainActor in self.cancellationObserved = true }
+    }
+  }
+
+  func release() {
+    continuation?.resume(returning: .bearer("synthetic-token"))
+    continuation = nil
+  }
+}
+
+@MainActor
+final class FileLibraryUploadTests: XCTestCase {
+  private enum FixtureError: Error { case cleanup, timeout }
+  private let accountID = "11111111-1111-4111-8111-111111111111"
+
+  func testQueuePersistsBeforeStartAndCompletedUploadPreservesOriginalAndConditions() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend(held: true)
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    var credentialCalls = 0
+    var sourceCalls = 0
+    let id = try XCTUnwrap(
+      enqueue(
+        library, source: source,
+        credential: {
+          credentialCalls += 1
+          return .bearer("synthetic-token")
+        }, sourceFinished: { sourceCalls += 1 }))
+    let queued = try readHistory(root)
+    XCTAssertEqual(queued.first?.id, id)
+    XCTAssertEqual(queued.first?.status, .preparing)
+    XCTAssertEqual(queued.first?.transferDirection, .upload)
+    XCTAssertEqual(credentialCalls, 0)
+    XCTAssertEqual(sourceCalls, 0)
+
+    try await waitUntil { await backend.reachedUpload() }
+    XCTAssertEqual(sourceCalls, 1)
+    XCTAssertEqual(credentialCalls, 1)
+    XCTAssertEqual(library.transfers.first?.status, .uploading)
+    XCTAssertEqual(library.transfers.first?.received, 4)
+    XCTAssertEqual(library.transfers.first?.totalBytes, 4)
+    let (requests, privateSource, bytes) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT"])
+    XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "If-None-Match"), "*")
+    XCTAssertNil(requests.last?.value(forHTTPHeaderField: "If-Match"))
+    XCTAssertNotEqual(privateSource, source)
+    XCTAssertEqual(bytes, Data("data".utf8))
+    XCTAssertFalse(
+      String(
+        decoding: try Data(contentsOf: root.appendingPathComponent("transfers.json")),
+        as: UTF8.self
+      ).contains("synthetic-token"))
+
+    await backend.release()
+    try await waitUntil { library.transfers.first?.status == .completed }
+    XCTAssertEqual(try readHistory(root).first?.status, .completed)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    XCTAssertEqual(sourceCalls, 1)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testImmediateCancellationTracksPreparationBeforeFirstAwaitAndReleasesSourceOnce()
+    async throws
+  {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    var credentials = 0
+    var sourceCalls = 0
+    XCTAssertNotNil(
+      enqueue(
+        library, source: source,
+        credential: {
+          credentials += 1
+          return .bearer("synthetic-token")
+        }, sourceFinished: { sourceCalls += 1 }))
+
+    await library.cancelAll(accountID: accountID)
+
+    XCTAssertEqual(sourceCalls, 1)
+    XCTAssertEqual(credentials, 0)
+    XCTAssertEqual(library.transfers.first?.status, .cancelled)
+    let snapshot = await backend.snapshot()
+    XCTAssertTrue(snapshot.0.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    try FileLibraryDisk.cleanupUploads(accountID: accountID, root: root)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testRemovalAwaitsBlockedCredentialEvenAfterHistoryReconciliationAndRefusesLateToken()
+    async throws
+  {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    try library.restore(accounts: [account()])
+    let gate = LibraryCredentialGate()
+    var sourceCalls = 0
+    XCTAssertNotNil(
+      enqueue(
+        library, source: source, credential: { await gate.token() },
+        sourceFinished: { sourceCalls += 1 }))
+    try await waitUntil { gate.entered }
+    XCTAssertEqual(sourceCalls, 1)
+    XCTAssertEqual(try stagedNames(root).count, 1)
+    try library.restore(accounts: [])
+    var removalStarted = false
+    var removalFinished = false
+    let removal = Task {
+      removalStarted = true
+      await library.cancelAll(accountID: accountID)
+      removalFinished = true
+    }
+    try await waitUntil { removalStarted && gate.cancellationObserved }
+    XCTAssertFalse(removalFinished)
+    gate.release()
+    await removal.value
+
+    XCTAssertTrue(removalFinished)
+    XCTAssertEqual(sourceCalls, 1)
+    let snapshot = await backend.snapshot()
+    XCTAssertTrue(snapshot.0.isEmpty)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    XCTAssertTrue(library.transfers.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    XCTAssertNil(enqueue(library, source: source))
+  }
+
+  func testNetworkCancellationMayHaveCommittedAndDoesNotRetryOrDeleteOriginal() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend(held: true)
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let id = try XCTUnwrap(enqueue(library, source: source))
+    try await waitUntil { await backend.reachedUpload() }
+    library.cancel(id)
+    await backend.release()
+    try await waitUntil { library.transfers.first?.status == .cancelled }
+    XCTAssertTrue(library.message?.contains("Check the destination") == true)
+    let snapshot = await backend.snapshot()
+    XCTAssertEqual(snapshot.0.map(\.httpMethod), ["HEAD", "PUT"])
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+  }
+
+  func testImportFailureReleasesSourceOnceWithoutFetchingCredentials() async throws {
+    let root = try temporaryRoot()
+    let original = try sourceFile(root)
+    let link = root.appendingPathComponent("link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: original)
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    var credentials = 0
+    var cleanupCalls = 0
+    XCTAssertNotNil(
+      enqueue(
+        library, source: link,
+        credential: {
+          credentials += 1
+          return .bearer("synthetic-token")
+        }, sourceFinished: { cleanupCalls += 1 }))
+    try await waitUntil { library.transfers.first?.status == .failed }
+    XCTAssertEqual(credentials, 0)
+    XCTAssertEqual(cleanupCalls, 1)
+    let snapshot = await backend.snapshot()
+    XCTAssertTrue(snapshot.0.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: original), Data("data".utf8))
+  }
+
+  func testCallbackFailureDoesNotTurnAcknowledgedUploadIntoFailure() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    var cleanupCalls = 0
+    XCTAssertNotNil(
+      enqueue(
+        library, source: source,
+        sourceFinished: {
+          cleanupCalls += 1
+          throw FixtureError.cleanup
+        }))
+    try await waitUntil { library.transfers.first?.status == .completed }
+    XCTAssertEqual(cleanupCalls, 1)
+    XCTAssertTrue(library.message?.hasPrefix("Upload complete.") == true)
+    XCTAssertTrue(library.message?.contains("source copy") == true)
+    XCTAssertEqual(try readHistory(root).first?.status, .completed)
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountID))
+    XCTAssertFalse(
+      library.retryLocalCleanup(accountID: accountID, sourceCleanup: { throw FixtureError.cleanup })
+    )
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountID))
+    var retried = false
+    XCTAssertTrue(
+      library.retryLocalCleanup(accountID: accountID, sourceCleanup: { retried = true }))
+    XCTAssertTrue(retried)
+    XCTAssertFalse(library.pendingLocalRecoveryAccounts.contains(accountID))
+    XCTAssertEqual(cleanupCalls, 1)
+    XCTAssertEqual(library.transfers.first?.status, .completed)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+  }
+
+  func testHistoryFailureAfterAcknowledgementKeepsKnownCompletedOutcome() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let history = root.appendingPathComponent("transfers.json")
+    let backend = LibraryUploadBackend(beforeAcknowledgement: {
+      try FileManager.default.removeItem(at: history)
+      try FileManager.default.createDirectory(at: history, withIntermediateDirectories: false)
+    })
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    XCTAssertNotNil(enqueue(library, source: source))
+    try await waitUntil { library.transfers.first?.status == .completed }
+    XCTAssertTrue(library.message?.hasPrefix("Upload complete.") == true)
+    XCTAssertTrue(library.message?.contains("history") == true)
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountID))
+    XCTAssertFalse(library.retryLocalCleanup(accountID: accountID))
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountID))
+    try FileManager.default.removeItem(at: history)
+    XCTAssertTrue(library.retryLocalCleanup(accountID: accountID))
+    XCTAssertFalse(library.pendingLocalRecoveryAccounts.contains(accountID))
+    XCTAssertEqual(library.transfers.first?.status, .completed)
+    XCTAssertEqual(try readHistory(root).first?.status, .completed)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+  }
+
+  func testRejectedEnqueueDoesNotInvokeCredentialOrSourceCleanup() throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    try FileManager.default.createDirectory(
+      at: root.appendingPathComponent("transfers.json"),
+      withIntermediateDirectories: false)
+    let library = makeLibrary(root, backend: LibraryUploadBackend())
+    library.admit(accountID)
+    var calls = 0
+    XCTAssertNil(
+      enqueue(
+        library, source: source,
+        credential: {
+          calls += 1
+          return .bearer("synthetic-token")
+        }, sourceFinished: { calls += 1 }))
+    XCTAssertEqual(calls, 0)
+    XCTAssertTrue(library.transfers.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+  }
+
+  func testRestoreInterruptsBothUploadStagesAndDecodesLegacyDownloadsWithoutResuming() async throws
+  {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let staging = try UploadStaging(root: root.appendingPathComponent("Uploads"))
+    let orphan = try await staging.importFile(from: source, accountID: accountID, maximumBytes: 4)
+    let entries = [
+      entry(.preparing, direction: .upload), entry(.uploading, direction: .upload),
+      entry(.downloading),
+    ]
+    try JSONEncoder().encode(entries).write(to: root.appendingPathComponent("transfers.json"))
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    try library.restore(accounts: [account()])
+    XCTAssertEqual(library.transfers.map(\.status), [.interrupted, .interrupted, .interrupted])
+    XCTAssertEqual(library.transfers.map(\.transferDirection), [.upload, .upload, .download])
+    XCTAssertEqual(try readHistory(root).map(\.status), [.interrupted, .interrupted, .interrupted])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: orphan.url.path))
+    let snapshot = await backend.snapshot()
+    XCTAssertTrue(snapshot.0.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+  }
+
+  func testRetryRemovesOnlyFailedFinishedCopyAndPreservesActiveUploadAndAcknowledgement()
+    async throws
+  {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let uploads = root.appendingPathComponent("Uploads")
+    let moved = root.appendingPathComponent("held-uploads")
+    let backend = LibraryUploadBackend(beforeAcknowledgement: {
+      // Move only this fixture's private directory. Its leaf inode/content/times
+      // stay unchanged, while discard must refuse the newly aliased staging root.
+      try FileManager.default.moveItem(at: uploads, to: moved)
+      try FileManager.default.createSymbolicLink(at: uploads, withDestinationURL: moved)
+    })
+    let library = makeLibrary(root, backend: backend)
+    let owner = SavedAccount(
+      id: "ABCDEFAB-1111-4111-8111-111111111111", server: account().server,
+      username: "synthetic", displayName: "Synthetic")
+    library.admit(owner.id)
+    let gate = LibraryCredentialGate()
+    let activeID = try XCTUnwrap(
+      library.upload(
+        source: source, name: "active.txt",
+        destination: space().davRoot.appendingPathComponent("active.txt"), space: space(),
+        account: owner,
+        credential: { await gate.token() }))
+    try await waitUntil { gate.entered }
+    let directory = uploads.appendingPathComponent(owner.id.lowercased())
+    let activeName = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(atPath: directory.path).first)
+    let activeFile = directory.appendingPathComponent(activeName)
+    let completedID = try XCTUnwrap(
+      library.upload(
+        source: source, name: "completed.txt",
+        destination: space().davRoot.appendingPathComponent("completed.txt"), space: space(),
+        account: owner,
+        credential: { .bearer("synthetic-token") }))
+    try await waitUntil { library.pendingLocalRecoveryAccounts.contains(owner.id) }
+    let completedSnapshot = await backend.snapshot()
+    let completedCopy = try XCTUnwrap(completedSnapshot.1)
+    XCTAssertEqual(library.transfers.first(where: { $0.id == completedID })?.status, .completed)
+    XCTAssertFalse(library.pendingLocalRecoveryAccounts.contains(owner.id.lowercased()))
+    XCTAssertFalse(library.retryLocalCleanup(accountID: owner.id))
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(owner.id))
+    try FileManager.default.removeItem(at: uploads)
+    try FileManager.default.moveItem(at: moved, to: uploads)
+
+    XCTAssertTrue(library.retryLocalCleanup(accountID: owner.id))
+    XCTAssertFalse(library.pendingLocalRecoveryAccounts.contains(owner.id))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: completedCopy.path))
+    XCTAssertEqual(try Data(contentsOf: activeFile), Data("data".utf8))
+    XCTAssertEqual(library.transfers.first(where: { $0.id == activeID })?.status, .preparing)
+    XCTAssertEqual(try readHistory(root).first(where: { $0.id == completedID })?.status, .completed)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    library.cancel(activeID)
+    gate.release()
+    try await waitUntil {
+      library.transfers.first(where: { $0.id == activeID })?.status == .cancelled
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: activeFile.path))
+  }
+
+  private func enqueue(
+    _ library: FileLibrary, source: URL,
+    credential: @escaping @MainActor () async throws -> AccessCredential = {
+      .bearer("synthetic-token")
+    },
+    sourceFinished: @escaping @MainActor () throws -> Void = {}
+  ) -> String? {
+    library.upload(
+      source: source, name: "uploaded.txt",
+      destination: space().davRoot.appendingPathComponent("uploaded.txt"),
+      space: space(), account: account(), credential: credential, sourceFinished: sourceFinished)
+  }
+
+  private func makeLibrary(_ root: URL, backend: LibraryUploadBackend) -> FileLibrary {
+    FileLibrary(storageRoot: root, uploader: FileUploader(transport: backend, preflight: backend))
+  }
+
+  private func account() -> SavedAccount {
+    SavedAccount(
+      id: accountID, server: URL(string: "https://cloud.example.test")!, username: "synthetic",
+      displayName: "Synthetic")
+  }
+
+  private func space() -> CloudSpace {
+    CloudSpace(
+      id: "personal", name: "Personal",
+      davRoot: URL(string: "https://cloud.example.test/dav/spaces/personal")!, rootItemID: "root")
+  }
+
+  private func entry(_ status: TransferEntry.Status, direction: TransferEntry.Direction? = nil)
+    -> TransferEntry
+  {
+    let item = CloudItem(
+      id: UUID().uuidString, name: "file.txt",
+      url: space().davRoot.appendingPathComponent("file.txt"),
+      isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
+    return TransferEntry(
+      id: UUID().uuidString, accountID: accountID, item: item, space: space(), startedAt: Date(),
+      status: status, received: 2, direction: direction)
+  }
+
+  private func readHistory(_ root: URL) throws -> [TransferEntry] {
+    try JSONDecoder().decode(
+      [TransferEntry].self, from: Data(contentsOf: root.appendingPathComponent("transfers.json")))
+  }
+
+  private func stagedNames(_ root: URL) throws -> [String] {
+    let directory = root.appendingPathComponent("Uploads").appendingPathComponent(accountID)
+    guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+    return try FileManager.default.contentsOfDirectory(atPath: directory.path)
+  }
+
+  private func sourceFile(_ root: URL) throws -> URL {
+    let source = root.appendingPathComponent("source.txt")
+    try Data("data".utf8).write(to: source)
+    return source
+  }
+
+  private func temporaryRoot() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .resolvingSymlinksInPath().standardizedFileURL
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: root) }
+    return root
+  }
+
+  private func waitUntil(_ predicate: @MainActor () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !(await predicate()) {
+      guard ContinuousClock.now < deadline else {
+        XCTFail("Transfer did not reach its expected state")
+        throw FixtureError.timeout
+      }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+  }
+}

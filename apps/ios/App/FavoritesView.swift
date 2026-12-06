@@ -1,0 +1,172 @@
+import RaiunCore
+import SwiftUI
+
+struct FavoritesView: View {
+  let context: AccountSearchContext
+  let onLocated: () -> Void
+  @EnvironmentObject private var store: AppStore
+
+  var body: some View {
+    FavoritesContent(context: context, model: store.favorites, onLocated: onLocated)
+  }
+}
+
+private struct FavoritesContent: View {
+  let context: AccountSearchContext
+  @ObservedObject var model: FavoritesModel
+  let onLocated: () -> Void
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @State private var visibleCount = 200
+
+  private var available: Bool { store.searchContextIsCurrent(context) }
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          Text(context.account.displayName).font(.headline)
+          Text(context.account.server.host ?? "").font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(RaiunTheme.mutedText)
+            .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+          status
+        }
+        if !available {
+          Text(AccountFavoritesError.unavailable.localizedDescription)
+        } else {
+          if model.busy {
+            Section {
+              ProgressView(progressTitle)
+              Button("Cancel") { model.cancel() }
+                .accessibilityIdentifier("favorites.cancel")
+            }
+          }
+          if let failure = model.failure {
+            Section {
+              HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+                Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+                  .accessibilityIdentifier("favorites.error")
+              }
+              Button {
+                refresh()
+              } label: {
+                Text("Refresh Favorites").font(.body)
+                  .fixedSize(horizontal: false, vertical: true)
+              }.disabled(model.busy)
+            }
+          }
+          if let listing = model.listing {
+            Section {
+              if listing.rows.isEmpty {
+                Text(
+                  model.provenance == .checked
+                    ? "No Favorites when last checked." : "The saved list has no Favorites."
+                )
+                .accessibilityIdentifier("favorites.empty")
+              }
+              ForEach(listing.rows.prefix(visibleCount)) { row in
+                Button {
+                  Task {
+                    if await store.showFavorite(row.locator, context: context) {
+                      onLocated()
+                      dismiss()
+                    }
+                  }
+                } label: {
+                  HStack {
+                    Image(systemName: "star").accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                      Text(row.title).font(.body).foregroundStyle(.primary)
+                      Text(row.locator.space.name).font(.caption).foregroundStyle(
+                        RaiunTheme.mutedText)
+                      Text("Show in folder").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                    }.fixedSize(horizontal: false, vertical: true)
+                  }.frame(minHeight: 48)
+                }
+                .disabled(model.busy)
+                .contextMenu {
+                  Button("Remove from Favorites", systemImage: "star.slash") {
+                    Task { await store.removeFavorite(row.locator, context: context) }
+                  }.disabled(model.busy || store.isUITest)
+                }
+              }
+              if listing.rows.count > visibleCount {
+                Button("Show more (\(visibleCount) of \(listing.rows.count) shown)") {
+                  visibleCount += 200
+                }
+              }
+            } footer: {
+              Text(
+                "Adding and removing Favorites currently supports files. Folders can be shown in their location."
+              )
+              .foregroundStyle(RaiunTheme.mutedText)
+            }
+          }
+        }
+      }
+      .navigationTitle("Favorites")
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
+            .disabled(!available || model.busy)
+            .accessibilityIdentifier("favorites.refresh")
+        }
+      }
+      .safeAreaInset(edge: .bottom) {
+        Button {
+          model.cancel()
+          dismiss()
+        } label: {
+          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(Color(uiColor: .systemBackground))
+            .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Color(uiColor: .label))
+        .accessibilityIdentifier("favorites.close")
+        .padding()
+        .background(.bar)
+      }
+      .refreshable {
+        if available && !model.busy {
+          await store.loadFavorites(context: context, savedFirst: false)
+        }
+      }
+      .task(id: context.id) { await store.loadFavorites(context: context) }
+      .onChange(of: available) { _, current in if !current { model.cancel() } }
+      .onDisappear { model.cancel() }
+    }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch model.provenance {
+    case .unknown: Text("Favorites has not been checked yet.")
+    case .saved:
+      if let listing = model.listing {
+        Text(
+          "Saved \(listing.fetchedAt.formatted(date: .abbreviated, time: .shortened)). May be out of date."
+        )
+      }
+    case .checked:
+      if let listing = model.listing {
+        Text("Checked \(listing.fetchedAt.formatted(date: .abbreviated, time: .shortened)).")
+      }
+    }
+  }
+
+  private var progressTitle: String {
+    switch model.phase {
+    case .loading: "Opening Favorites…"
+    case .refreshing: "Refreshing Favorites…"
+    case .changing: "Changing Favorites…"
+    case .locating: "Checking the location…"
+    case .idle: "Favorites"
+    }
+  }
+
+  private func refresh() {
+    Task { await store.loadFavorites(context: context, savedFirst: false) }
+  }
+}

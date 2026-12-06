@@ -1,0 +1,403 @@
+# Raiun iOS design
+
+## Status and audience
+
+This document describes the SwiftUI app and the design direction for an iOS companion to the Android OpenCloud client. The intended users and product priorities are assumed to match the Android client until confirmed. See [PARITY.md](PARITY.md) for feature coverage and the latest completed test results. Historical capture reviews below retain their source identifiers. Native compilation does not establish feature parity or visual, accessibility and device acceptance. These gates remain open.
+
+## Platform approach
+
+Use native SwiftUI controls, navigation, typography, sheets, context menus, focus, VoiceOver, Dynamic Type and system appearance. Keep the Raiun visual identity and semantic color intent shared with Android, while allowing iOS layouts and interactions to follow iOS conventions. Do not reproduce Compose/Material controls as a web-like skin.
+
+## Information architecture
+
+The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
+
+Planned screen groups from Android source:
+
+- Sign-in, account list, account details, and server-connection settings.
+- Personal files, search, favorites, recents, offline files, trash, and file details/previews.
+- Spaces list, Space members, and encrypted Space flows.
+- Shares, guest invitation management, and shared-resource browsing.
+- Transfers, conflict decisions, and recovery actions.
+- Settings for appearance, language, app lock, encrypted preferences, backup, connections, and updates where an iOS distribution route exists.
+- Encrypted-folder and encrypted-Space unlock, browser, preview/editor, offline state, and management.
+
+This screen map is an Android-derived inventory, not a claim that every screen belongs in one iOS view hierarchy. Keep platform-specific entry points native.
+
+## Main journeys and required states
+
+1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
+2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
+3. **Share:** the native item Sharing sheet inspects reported ordinary/public OCS share metadata and keeps item/account context visible. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection with view/download grants. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Hosted integration tests passed; UI failures and live acceptance remain open in [PARITY.md](PARITY.md). Permission changes and guest invitations remain pending. Guest recipients use the server web client. Opening management must not send an invitation.
+4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
+5. **Back up:** choose source and destination, set exclusions and schedule behavior, pause or resume, inspect queued work, and recover from permission or network failure. Explain that backup queues uploads and does not mirror deletions.
+6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
+
+Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.
+
+## Visual system
+
+### Source of truth and neutral colors
+
+The shared semantic reference is [`design/raiun/tokens.json`](../../../design/raiun/tokens.json), documented in [`design/raiun/DESIGN-SYSTEM.md`](../../../design/raiun/DESIGN-SYSTEM.md). It is a draft shared vocabulary, not proof of conformance. Use system appearance by default and map semantic roles into SwiftUI colors. Preserve neutral content panels; use status colors only for status cues and do not rely on color alone.
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Canvas | `#F6F8FA` | `#11181C` |
+| Surface | `#FFFFFF` | `#192327` |
+| Inset | `#F1F4F6` | `#212D32` |
+| Border | `#DCE3E7` | `#34464E` |
+| Control border | `#7B8C95` | `#7A919C` |
+| Text | `#192B32` | `#EDF3F6` |
+| Muted text | `#52636D` | `#ADBEC6` |
+| Primary | `#00677F` | `#83D1E5` |
+| Focus | `#00677F` | `#83D1E5` |
+
+The draft spacing scale is 4, 8, 12, 16, 24, 32 and 48 points; control and panel radii are 8 and 12. Treat these as starting semantic values. Prefer native sizing and hit-area behavior where that improves accessibility.
+
+Android's current `OpenCloudTheme.kt` maps these semantic roles to Material 3 light/dark schemes and Android native controls. Its actual control outlines are stronger than the draft's quiet border. The iOS mapping must be reviewed separately for contrast, control states and native appearance.
+
+### Account accents and crest
+
+Android uses a stable account-ID-derived accent by default and permits a local per-account choice: Teal `#00677F`, Jade `#267A68`, Purple `#7057A5`, Rose `#A94F6D`, Amber `#9A6416`, Blue `#345B9E`, Forest `#34634D`, and Plum `#843E75`. Use the same named palette where practical. Keep other content surfaces neutral. Use account color as identity context (for example, a compact account mark and selected-account treatment), not as the color for status. Account names and server context remain authoritative; do not use color alone to identify an account. Maintain readable text contrast and adapt markers for dark appearance.
+
+iOS uses this palette and the same automatic account-ID mapping. In Settings,
+**Account color** opens a native picker with the account name, server, and a
+color preview. **Save** applies the selection and **Cancel** closes the picker.
+The mark appears in Settings and in the Files account header. Native picker
+and physical-device checks remain pending.
+
+Use the source marks [`design/raiun/cloud-crest.svg`](../../../design/raiun/cloud-crest.svg) and [`design/raiun/wordmark.svg`](../../../design/raiun/wordmark.svg). Preserve their paths and colors; do not redraw, stretch, or recolor them. The crest uses `#A9B8E8`; the wordmark uses `#405080`.
+
+The iOS `AppIcon.appiconset` uses the unchanged crest on Android's `#182326` launcher background. It is a square, opaque 1024×1024 RGB PNG; iOS supplies the corner mask. The original 108-unit SVG canvas provides the margins. Regenerate with `python3 apps/ios/scripts/generate_app_icon.py` from the repository root, or append `--check` to compare without changes. The command uses an existing `rsvg-convert` installation; version 2.63.4 was used for this asset. Ordinary builds use the committed PNG. Local raster review is complete; native Home Screen appearance and asset compilation remain pending.
+
+## Accessibility and privacy
+
+- Meet WCAG 2.2 AA mapped to native iOS behavior. Review VoiceOver labels/order, Dynamic Type and reflow, contrast, visible focus for keyboard use, and touch target size.
+- Pair status color with text or an icon/shape cue. Announce validation and transfer changes accessibly.
+- Keep labels persistent; do not use placeholders as the only field labels. Put validation beside the affected field.
+- Keep destructive actions explicit and confirm irreversible changes. Keep account and resource scope visible at decision points.
+- Avoid sensitive file names or content in notifications, screenshots, diagnostics and error text unless the user explicitly chooses that exposure.
+- Store OAuth credentials and encryption material in the appropriate iOS protected storage. Never persist a vault password or unlocked key as a convenience fallback. Document iOS storage and backup boundaries before implementing these flows.
+- External-app export of decrypted content must be a deliberate, explained handoff with a clear cleanup limitation.
+
+## Capture and review plan
+
+Run `46149370538` exported native screenshots and hierarchies. The reviewed phone browser, dark settings and tablet browser retain native navigation and neutral surfaces. Large text wraps file names; the fixed icon column was too narrow. Search placeholder contrast was weak. The local revision uses a persistent search label, shared muted-text colors and a scaled icon column. Folder icons use the teal content accent, matching Android browser captures. These revisions require a new native capture and audit. Do not use Android captures as iOS evidence. Complete the following capture set with synthetic account/file data:
+
+1. Sign-in, account choice and server-connection settings.
+2. Personal list, file preview, empty state, error state, and search results.
+3. Spaces and shares, including guest sender management without a native recipient-opening path.
+4. Offline saved-file list and QuickLook preview; transfer progress, cancellation, interrupted history, and failure/recovery.
+5. Encrypted-location unlock, locked/offline state and decrypted preview, with synthetic content only.
+6. Backup setup, exclusions and paused/failed state.
+7. Settings and account-color selection.
+
+Review light and dark appearance on a compact iPhone and a larger iPhone. Check default and large Dynamic Type, and perform VoiceOver and keyboard/focus passes. The current audit reports Dynamic Type unsupported at default size and a contrast failure at large size, without identifying the element. Large-text screenshots show actual scaling, but do not establish an audit pass. Both failures remain open. Record device/simulator, OS version, build identity, route, state and capture path with each review. Mark unrun combinations pending. Screenshots are visual evidence only; they do not prove network, TLS, credential, encryption, backup or accessibility behavior by themselves.
+
+## Evidence and related sources
+
+- Android feature baseline: [`apps/android/README.md`](../../android/README.md).
+- Android architecture and trust boundaries: [`apps/android/docs/CURRENT-ARCHITECTURE.md`](../../android/docs/CURRENT-ARCHITECTURE.md).
+- Android mapped shared design: [`apps/android/docs/SHARED-DESIGN.md`](../../android/docs/SHARED-DESIGN.md).
+- Android connection policy: [`apps/android/docs/SERVER-CONNECTIONS.md`](../../android/docs/SERVER-CONNECTIONS.md).
+- Android sender-only guest boundary: [`apps/android/docs/OPENCLOUD-9.md`](../../android/docs/OPENCLOUD-9.md).
+- Android encrypted storage limits: [`apps/android/docs/ENCRYPTED-VAULTS-PLAN.md`](../../android/docs/ENCRYPTED-VAULTS-PLAN.md) and [`apps/android/docs/ENCRYPTED-SECURITY-REVIEW.md`](../../android/docs/ENCRYPTED-SECURITY-REVIEW.md).
+- Android backup behavior: `apps/android/feature/files` and `apps/android/core/sync`.
+
+Visual references in the repository root (`docs/screenshots/android-files-list.png`, `android-files-grid.png`, `android-light.png`, and `android-dark.png`) show Android only. They help identify information hierarchy and visual tone; they are not iOS captures or a pixel-level target.
+
+## Reviewed native capture evidence
+
+Source: `7edf9e2e8a7ff6441088aac2c595df4063f2a35a`. Build: [GitHub run 46149370538](https://github.com/phillip9933/raiun/actions/runs/46149370538), Xcode 16.4, iOS 18.5. Use `--ui-testing --ui-theme light` or `dark` on the CI simulator; only synthetic accounts and files are present. The separate large-text phase sets the simulator's system content size.
+
+The artifact attachment manifests map capture names to files. Reviewed names: `light-files-synthetic`, `dark-settings-synthetic`, `light-accessibility-text-files-synthetic` on phone; `light-fixture-launch-synthetic` on tablet. Review found the contrast and icon-width issues above. Tablet diagnostics show nested tab controls with identical labels and frames. Test selection now requires a hittable exact-label control and rejects different-frame ambiguity. The browser root identifier previously replaced the search field identifier; it has been removed. Search and destination assertions remain.
+
+Android comparison uses the rendered `file_browser_DEFAULT_TABLE_0_false.png` and `settings_dark.png` in Android's `app/src/test/snapshots/rendered/`. Accessibility-tree diagrams are not visual references. Native iOS tabs, system backgrounds and large navigation titles intentionally differ from Android. Feature coverage and screen-reader acceptance are incomplete.
+
+## Native review at 875288f
+
+Run 46196813794 supplies actual iPhone and iPad captures, including iOS 26.5’s native rounded navigation and tab controls. Teal folder/file icons, readable metadata and native grouped settings preserve the Android visual language while using platform navigation. Search keyboard dismissal was missing on phone; the follow-up adds Search/Done dismissal and interactive scroll dismissal. Large accessibility text visibly scales and wraps; phone list tests must scroll to reach later entries. The older runtime’s nil-element Dynamic Type audit failure remains unresolved; three Debug-only semantic-text reference screens isolate plain, navigation and tab wrappers without changing or filtering the production audits. Native validation of these follow-ups is pending.
+
+## Upload confirmation and native checks — 29 November 2026
+
+Files now offers Add → Upload file. Confirmation shows account, server, Space and folder before opening the native single-file copy picker. A file name can be edited before admission; existing destinations are refused rather than silently overwritten. Preparation reports copied bytes. The integrated foreground-progress path reports body bytes sent and a percentage in Transfers from the native upload delegate. At 100% sent, the row says Waiting for server confirmation; only the validated response marks the upload complete. Empty bodies keep an indeterminate indicator rather than a fabricated percentage. Cancellation remains available. Keep-open guidance is explicit because background transfer is not implemented. Failed cleanup retains an exact private-copy receipt and exposes a retry action, including after account removal. Provider originals are not removed. Run `46645428400` compiled this path and passed three core progress/dispatch cases plus two hosted queue/lifetime cases per lane. Real-network callback delivery, live progress appearance and accessibility remain unverified; physical provider and live-server acceptance remain pending.
+
+At `c3eb012`, rename edit/cancel and search keyboard dismissal passed on iOS 18.5 phone/tablet and iOS 26.5 phone. Large-text Files navigation/auditing passed on iOS 26.5. iOS 18.5 Dynamic Type audits and Settings contrast remain failed; simple reference screens narrow the investigation but do not waive product requirements. Native captures and reports are retained in run `46199532507`.
+
+## Copy and move confirmation
+
+Item context menus now open separate native Copy and Move sheets. The sheet keeps source context visible, starts at the selected Space root, supports independent folder navigation and choosing another Space in the same account, and lets the user edit the destination name. A second confirmation shows the resulting destination; existing files are never silently replaced. Source navigation remains unchanged while browsing destinations. Busy/error/cancel states are explicit; completed-server operations are not presented as rolled back after cancellation. Secondary labels use the same contrast color as the corrected Settings screen. Native captures and live server acceptance for these screens remain pending.
+
+## Adaptive iPad navigation — 29 November 2026
+
+The iOS 18.5 tablet recording at `15684ec` shows compact tab labels that remain at the same size during the Dynamic Type audit. Regular-width iPad layouts now use a native NavigationSplitView sidebar with body-sized Files, Offline, Transfers and Settings links. Phone and compact layouts retain their native tabs. The reference audit uses the same navigation shell as the app. Native compilation, selection, large-text captures and accessibility audits for this change remain pending.
+
+The next system-picker check waits up to 30 seconds for the same native Cancel control. The retained iOS 18 recording shows first-presentation content arriving near the previous 10-second deadline. This is a controlled readiness check, not a confirmed picker fix; it retains both cancel/reopen cycles and does not retry taps. Product accessibility audits now collect all findings without waiving any category or issue.
+
+## Account-wide search
+
+The Files toolbar separates **Search account** from the existing **Search this folder** field. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native matching/empty result captures and maximum-text checks now ran in all four configurations at `a32ed02` / iOS head `13261e7`; strict accessibility acceptance remains open. Maximum Search fails visibility before audit on the iOS 18.5 phone and reaches failed audits on tablet, iOS 26.5 phone and SE. VoiceOver and live search acceptance remain pending.
+
+## Accessibility follow-up at e7287fb
+
+The tablet sidebar reference no longer reports Dynamic Type failures, but it reports contrast against a title frame that includes its icon. Native captures show black title glyphs on a pale background. The follow-up separates decorative icons from title text in the sidebar and preserves native selection colors; this is a geometry investigation, not a verified contrast fix.
+
+The full Settings audit identifies a clipped Theme value and About text during its size sweep. The follow-up uses inline native theme choices and one intrinsically sized About row with separate accessible text/link children. Server text gains a meaningful “Server” accessibility prefix. These changes await native verification. The full Files audit still reports unidentified Dynamic Type and clipping findings. Tablet video shows five visible, scaling, wrapping rows; that observation does not clear the audit failures. No category or issue is waived.
+
+Search uses a single-line query field with the body text style and intrinsic height for Dynamic Type. Long queries scroll horizontally. Return submits without adding a newline and dismisses the keyboard. The bottom Close button also uses the body text style. Native tests retain exact query, keyboard dismissal, empty and matching result checks, plus a separately observed maximum system text size. The earlier multiline field inserted a newline instead of submitting in the iOS 18.5 run at b6ebf438. This correction requires new native visual and accessibility review.
+
+
+## Compact Files toolbar
+
+The Files toolbar keeps Search account and Add directly visible. The explicit
+View and history menu contains Recents, Favorites and the List/Grid choice.
+The earlier five-action toolbar moved Add into an automatic overflow menu on
+the iOS 18.5 phone at b6ebf438. Native journeys now require the direct Add action
+and navigate through the explicit menu for history. Action permissions and
+account boundaries are unchanged. New captures and accessibility checks are pending.
+
+
+## Settings label sizing
+
+At b6ebf438, the isolated About section passed on all three runners. The Add
+account label produced a named clipping finding on both phones. Its accessible
+text frame included the symbol, while the visible text started after the symbol.
+The control now separates its decorative image from body text with intrinsic
+vertical sizing. Theme also has an explicit body-sized, wrapping label and
+Debug geometry measurement. The iOS 18 Appearance failures remain unresolved;
+this label correction requires a fresh strict audit. Picker choices, selection
+and account actions are unchanged.
+
+The recovered iPhone SE capture at `b53e38b` shows a smaller About heading than
+the other Settings headings. About now uses the native section-header font,
+with its existing wrapping and color. The same capture and hierarchy show
+Source and support fully visible as a Link. The scrolled test had searched only
+for a Button. It now accepts either observed native role with the same label,
+full visibility checks and strict audit. The isolated About probe uses the same
+role query. These changes need native validation;
+they do not clear the separate contrast and Dynamic Type findings.
+
+
+## Public-link form audit follow-up
+
+The b6ebf438 captures identified low-contrast default section text and a
+server-only accessibility value in the link form. Headers, footers and prompts
+now use the existing adaptive muted-text color. The server value has a Server
+prefix for assistive technology. Captions, the expiration label and the create
+action use intrinsic vertical sizing. Create remains disabled until valid.
+Native audits and light/dark captures must verify these corrections. The
+creation failure remains under investigation with fixed-stage diagnostics;
+password entry and system password services are unchanged.
+
+The recovered SE hierarchy at `b53e38b` places the internal-recipient query
+partly under the persistent Create action. The field was reported hittable,
+but the single tap did not give it keyboard focus. The test now uses measured
+scrolling to place the full field between navigation and the action area before
+the tap. It checks enabled state and keyboard appearance before typing. This
+corrects the test's visibility assumption; native verification remains pending.
+
+
+## Primary file opening
+
+Tapping an ordinary file in either list or grid now starts the existing temporary
+Preview flow. Folder taps still navigate. Details remains an explicit context
+action, and Save offline remains a separate choice. The same account and
+resource checks govern both tap and context-menu Preview. The SE sample tap
+journey passes at `a32ed02`; other configurations retain sample Preview audit
+failures. Physical rendering, protection and cleanup acceptance remain pending.
+
+
+## File names at maximum text size
+
+Recordings from b6ebf438 show that the decorative file-icon column grew to
+roughly 100 points at large accessibility sizes. That reduced the width for
+file names and split even Documents across lines on the phone. File-row icons
+now use a fixed 26-point symbol in a 34-point column. They remain decorative
+and hidden from assistive technology; title and metadata text retain their
+full Dynamic Type range. The entire row remains the touch target.
+
+A separate maximum-system-text journey scrolls through the actual Files list
+and checks that every title and caption becomes fully visible. It also checks
+text heights and captures each row for visual review. No app font override is
+used. This verifies readability separately from the existing strict audits;
+it does not waive the unresolved nil-element iOS 18 findings or establish
+VoiceOver acceptance. Run `46645428400` at tested PR merge `a32ed02` / iOS head
+`13261e7` now supplies default-size and maximum-size captures in all four
+configurations; the all-five-files maximum-text visibility journey passes in
+each. These results do not clear the separate strict UI audits.
+
+At `98009d5`, the iOS 18.5 phone maximum-text journey alternated scroll
+directions around Notes despite enough viewport height for the row. The test
+now uses a slow drag and a short endpoint hold, with measured navigation
+attachments. The same twelve-drag bound and full row/title/caption visibility
+checks remain. The current maximum-text Files journey passes all four
+configurations; it does not clear the separate strict accessibility failures.
+
+SE run `46630296597` at `48ccdfd` has a different limit: Notes is 347 points
+high, while the usable list viewport is 285.5 points high. The fixed folder
+search and large navigation title leave too little room above the tab bar.
+In list mode, the existing folder-search label and field now scroll as the
+first list row. Grid mode keeps its existing search position. The list remains
+mounted for empty filter results, so editing does not replace the query field.
+The maximum-text journey retains full row/title/caption checks and restores the
+unchanged folder query before its final comparison. Run `46645428400` passes
+that maximum-text journey on the SE and the other three configurations. The
+SE sample Preview journey also now passes. However, the iOS 26.5 large-text
+Files journey newly fails two anonymous SwiftUI-node contrast findings after
+the header scrolls away and the title collapses. Its unobscured body colors
+match the passing `48ccdfd` capture; exact failing-element attribution and the
+header/navigation cause remain unresolved. No accessibility finding is waived.
+
+
+## Public-link Copy feedback
+
+Copy confirmation appears beside the selected public link. The feedback uses
+that share's exact UTF-8 identity and clears on refresh, cancellation, a new
+operation or loss of the account/item context. Verified retrieval and the
+five-minute device-only clipboard expiry remain unchanged. In SE run
+`46755492214`, the global status was absent from the visible share rows after
+Copy, and its status wait failed. The inline candidate addresses that feedback
+placement. Completion within 120 seconds, strict native audits and physical
+phone acceptance remain unverified for this integration.
+
+## Internal people and group sharing
+
+Sharing now has a separate People and groups section. Share with people opens a
+native form that identifies the account, server, Space and item. Search is an
+explicit action and returns only its first page; the form asks users to refine
+the query for other matches. A result shows its name, person/group kind, exact
+recipient ID and available additional details. Selection does not create a grant.
+Create share explicitly requests view/download access for the selected result.
+
+Direct supported grants have a separate Revoke share confirmation. Public links
+retain their own Create protected link, Copy link and Revoke link actions. Both
+flows block competing work and require a fresh checked list after uncertain
+results. Other shares and Space membership can still grant access.
+
+The form uses native scrolling, scalable text and bottom Create/Cancel controls.
+Run `46645428400` compiled this integration and passed its 19 hosted
+account/controller cases per lane. Native synthetic refusal captures are
+available, but strict form audits and live recipient/grant acceptance remain
+incomplete. The existing public-link test fixture refuses internal recipient
+search before credentials; it is
+not a positive internal-sharing server fixture.
+
+## Search columns and sheet controls — 1 December 2026
+
+At `98009d5`, the maximum-text Search capture draws a wrapped filename to the
+left of its title column. The result now uses the ordinary Files row pattern:
+a compact decorative icon and an expanding text column. Text keeps its full
+Dynamic Type range. Phone18 run `46617646643`, tested merge `9777d3e` with the
+iOS subtree equal to `26a2c87`, shows the filename and both captions aligned
+inside the text column, with no result-row clipping finding. This is scoped
+iOS 18.5 phone evidence, not validation across every runtime or screen width.
+
+The same run identifies the query field's remaining sizing error. At maximum
+text size, its raw line is 65 points high and its padded frame is 91.667 points,
+but the outer background is still 48 points. SwiftUI and scene categories agree
+before the audit; the scaled line minimum is 67.667 points. The outer minimum
+now includes that scaled line and the existing two 12-point insets, while
+retaining the 48-point minimum at smaller sizes. The native navigation title
+also visibly truncates Search account. It now reads Search; the account name,
+server and account-search field keep the scope visible. Native font scaling,
+query submission and strict audits are unchanged. Phone18 run `46630296597`,
+tested merge `48ccdfd`, confirms the background now matches the 91.667-point
+padded field and Search is fully visible. The query clipping finding and five
+Dynamic Type findings remain; these corrections do not establish an audit pass.
+
+The larger field reduces the fixed-header result viewport to 216.333 points,
+while the result text column is 236 points high. The actual capture hides part
+of Show in folder under the persistent Close panel. Search now places the
+existing account/query header and results in one native List. The header keeps
+its 16-point padding, with no added row inset or separator. A bounded
+maximum-text journey must expose the full title, Space and action above Close,
+then return to the unchanged query before the existing strict audit. Close
+remains persistent. Current run `46645428400` includes the scrolling List.
+The iOS 18.5 phone still fails the full-result visibility check: Show in folder
+is partly under Close after the bounded gestures, before the audit can run.
+The tablet, iOS 26.5 phone and SE reach and fail the strict maximum Search
+audit. The query audit cause remains unresolved. Separate centering/input
+experiments are not validation of this primary source.
+
+The query now uses the shorter visible prompt Search, while its TextField title
+remains Search this account. The account name and server still identify its
+scope. In the isolated iOS 18.5 phone comparison at `86daad7`, run `46722066094`,
+the two focused hosted tests and the maximum-text Search journey passed,
+including the unchanged strict all-category audit. The native field's intrinsic
+width changed from 443 to 263.667 points within its unchanged 346-point width.
+Its font, line height, bounds and category samples stayed the same. Earlier
+removal of vertical fixed-size changed neither the measurements nor the named
+clipping finding. This candidate keeps vertical fixed-size, native typography,
+minimums and padding. The comparison supports this small prompt change;
+primary native validation remains pending. It does not establish a framework
+audit cause or acceptance on other runtimes, widths or themes.
+
+The maximum-text journey also has a separate bounded navigation correction.
+At `8c29eda`, the phone made eight 38.7-point drags but left the result action
+below the usable viewport, failing full containment before its audit. The
+helper now uses half the spare viewport height as its centering cushion,
+retaining the 96-point drag cap, eight-drag limit and exact containment checks.
+The earlier long-prompt controls at `8b47875` and `fdefee1` used this correction
+and exposed the full result with one drag, then failed only the query audit.
+The short-prompt comparison also used one drag. This test correction does not
+change product layout or weaken the audit. No diagnostic keyboard-wait,
+observer or launch-flag changes are imported. The combined primary candidate
+still requires native validation.
+
+Run `46725739936` at `91b2af03` passes maximum Search on the iOS 18.5 phone,
+but the SE lane fails its strict audit on Show in folder. The SE's centered
+capture contains the full query and result above Close; restoring the complete
+account/server header then moves the action below Close before the audit.
+The maximum-text journey now checks that header first, then jointly reveals
+the query and all result labels in the final audited viewport. Both existing
+bounded navigation calls, all assertions and the strict all-category audit
+remain. Invalid geometry fails navigation. Run `46755492214` verifies that the
+query and all result labels fit on SE. The strict audit finds one contrast
+failure on the account name. The capture shows that name blurred behind the
+Search bar as the list scrolls.
+
+With the hard top scroll edge, run `46856758720` passed maximum-text Search on
+iOS 26.5. The SE retry showed the complete query and result and still found
+contrast on the account name as it scrolled behind the navigation bar. On
+iOS 26 and later the Search sheet
+now hides the top edge effect and requests a visible system-background color
+for the native bar. The account header still scrolls with the query and results.
+Older SDK and iOS 18 combinations use the system default.
+Check that the Search title stays legible and the account remains reachable on
+the SE at maximum text size. Strict ordinary and maximum-text audits remain
+part of validation. [Apple’s scroll-edge documentation](https://developer.apple.com/documentation/swiftui/scrolledgeeffectstyle)
+
+Close controls in Search, Favorites, Recents and Sharing now use native opaque
+neutral fills with inverse system text colors. Prior captures measured strong
+text contrast, but only 1.52:1 between the gray control surface and its panel.
+Current light/dark captures include this style, and strict audits remain
+unchanged. Other named contrast and anonymous audit findings still fail;
+these captures are not an accessibility acceptance claim.
+
+## Favorites and Sharing contrast — 3 December 2026
+
+The iOS 26.5 phone captures in run `46856758720`, PR head `1132d47` and
+tested merge `f8b95a5`, show the Favorites footer at approximately 3.29:1
+and the exposed Revoke link text at approximately 3.57:1. Both samples are
+from the light appearance. The Favorites footer uses the app's adaptive
+muted text color. Revoke link uses adaptive system label colors in the list
+and retains its destructive role and explicit confirmation. Review both
+appearances and repeat the strict audits on the new source.
+
+The hosted Favorites dark render in that run shows the loading state after
+its readiness check failed. The hosted render helper now names captures
+with failed readiness or drawing checks as incomplete and retains them for
+diagnosis. The existing assertions still fail if loading or drawing fails.
+
+The same run's `light-files-synthetic` and `dark-settings-synthetic` captures
+on iOS 26.5 were compared with the tracked Android file-browser and dark
+Settings renders in the `1132d47` tree. Both platforms use teal folder icons,
+a clear filename and metadata hierarchy, and grouped dark Settings surfaces.
+iOS puts current-folder search under the Personal title and account search in
+the toolbar. Its tab bar gives Files, Offline, Transfers and Settings distinct
+destinations. Android uses a compact search header, row overflow controls and
+a floating Add button. iOS uses the platform toolbar, navigation stack and
+item context actions. The Android dark Settings render covers more settings;
+the iOS comparison covers the implemented account and appearance sections.
+Compact SE and physical VoiceOver review remain pending.

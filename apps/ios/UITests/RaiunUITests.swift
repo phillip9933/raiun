@@ -1,0 +1,325 @@
+import XCTest
+
+/// Exercises native SwiftUI with explicit synthetic fixtures, never a server account.
+final class RaiunUITests: XCTestCase {
+  @MainActor
+  func testNormalLaunchRequiresSignIn() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    XCTAssertTrue(app.textFields["login.server"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Files"].exists)
+    capture(app, name: "light-sign-in-default")
+  }
+
+  @MainActor
+  func testTabsAndSearchWithSyntheticFiles() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Autumn in Kyoto.jpg"].exists)
+    capture(app, name: "light-files-synthetic")
+
+    let search = app.textFields["files.search"]
+    XCTAssertTrue(search.exists)
+    search.tap()
+    search.typeText("Project plan")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    XCTAssertFalse(app.staticTexts["Autumn in Kyoto.jpg"].exists)
+    capture(app, name: "light-search-synthetic")
+    let unmatchedSuffix = " unavailable"
+    search.typeText(unmatchedSuffix)
+    XCTAssertTrue(app.staticTexts["No matching files"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.textFields.matching(identifier: "files.search").count, 1)
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    capture(app, name: "light-search-empty-synthetic")
+    // Keep editing without another tap across the last-match/empty transition.
+    search.typeText(
+      String(repeating: XCUIKeyboardKey.delete.rawValue, count: unmatchedSuffix.count))
+    XCTAssertEqual(search.value as? String, "Project plan")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
+    search.typeText("\n")
+    let keyboardDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
+    // Clear the filter before checking the separate tab destinations.
+    app.buttons["Clear search"].tap()
+    try navigationButton("Offline", in: app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["screen.offline"].waitForExistence(timeout: 5))
+    capture(app, name: "light-offline-synthetic")
+    try navigationButton("Transfers", in: app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
+    capture(app, name: "light-transfers-synthetic")
+    try navigationButton("Settings", in: app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
+    capture(app, name: "light-settings-synthetic")
+    try auditSynthetic(app)
+  }
+
+  @MainActor
+  func testAccountSearchExplainsSampleBoundaryAndCloses() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    app.buttons["files.search-account"].tap()
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
+        "search.account.query", XCUIElement.ElementType.textField.rawValue,
+        XCUIElement.ElementType.textView.rawValue)
+    ).firstMatch
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    query.tap()
+    query.typeText("Project plan\n")
+    XCTAssertTrue(
+      app.staticTexts["These are sample files. Account-wide search needs a connected server."]
+        .waitForExistence(timeout: 5))
+    XCTAssertEqual(query.value as? String, "Project plan")
+    let keyboardDismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
+    capture(app, name: "light-account-search-sample-boundary")
+    app.buttons["search.account.close"].tap()
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  func testRenameFormEditsAndCancelsWithoutChangingSyntheticItem() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let original = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(original.waitForExistence(timeout: 10))
+    original.press(forDuration: 1)
+    let rename = app.buttons["Rename"]
+    XCTAssertTrue(rename.waitForExistence(timeout: 5))
+    rename.tap()
+
+    let name = app.textFields["rename.name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    XCTAssertEqual(name.value as? String, "Project plan.pdf")
+    name.tap()
+    name.typeText(" draft")
+    XCTAssertTrue((name.value as? String)?.contains(" draft") == true)
+    XCTAssertFalse(app.buttons["rename.submit"].isEnabled)
+    capture(app, name: "light-rename-edited-synthetic")
+
+    app.buttons["rename.cancel"].tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: name)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(original.exists)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+  }
+
+  @MainActor
+  func testCopyAndMoveFormsCancelWithoutChangingSyntheticSource() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let original = app.buttons["files.item.project-plan"]
+    for action in ["Copy", "Move"] {
+      XCTAssertTrue(original.waitForExistence(timeout: 10))
+      original.press(forDuration: 1)
+      let menu = app.buttons[action]
+      XCTAssertTrue(menu.waitForExistence(timeout: 5))
+      menu.tap()
+      let name = app.textFields["relocation.name"]
+      XCTAssertTrue(name.waitForExistence(timeout: 5))
+      XCTAssertEqual(name.value as? String, "Project plan.pdf")
+      XCTAssertTrue(app.descendants(matching: .any)["relocation.destination"].exists)
+      XCTAssertFalse(app.buttons["relocation.submit"].isEnabled)
+      name.tap()
+      name.typeText(" revised")
+      XCTAssertTrue((name.value as? String)?.contains(" revised") == true)
+      capture(app, name: "light-\(action.lowercased())-confirmation-synthetic")
+      app.buttons["relocation.cancel"].tap()
+      let dismissed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == false"), object: name)
+      XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+      XCTAssertTrue(original.exists)
+      XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    }
+  }
+
+  @MainActor
+  func testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test"]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    // Add stays directly available; no native overflow menu is required.
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isHittable)
+    XCTAssertTrue(add.isEnabled)
+    XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    XCTAssertTrue(app.buttons["files.view-history"].isHittable)
+    add.tap()
+    let upload = app.buttons["Upload file"]
+    XCTAssertTrue(upload.waitForExistence(timeout: 5))
+    upload.tap()
+    let choose = app.buttons["upload.choose"]
+    XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    XCTAssertTrue(choose.isEnabled)
+    XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
+
+    for _ in 0..<2 {
+      choose.tap()
+      // Use the actual system picker, without selecting, injecting or capturing files.
+      // Exclude the confirmation's Cancel control so this cannot cancel the form.
+      let cancel = app.buttons.matching(
+        NSPredicate(
+          format: "label == %@ AND identifier != %@", "Cancel", "upload.cancel")
+      ).firstMatch
+      let presented = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND hittable == true"), object: cancel)
+      // The retained iOS 18 first-presentation recording shows native Cancel only
+      // near the former deadline. Wait for the same real control; never retry taps.
+      XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 30), .completed)
+      XCTAssertFalse(choose.isHittable)
+      cancel.tap()
+      let returned = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+        object: choose)
+      XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+      XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
+    }
+
+    app.buttons["upload.cancel"].tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: choose)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+  }
+
+  @MainActor
+  func testFileAccessibility() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    try auditSynthetic(app)
+  }
+
+  @MainActor
+  func testDarkThemeCaptures() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "dark")
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
+    capture(app, name: "dark-files-synthetic")
+    try navigationButton("Settings", in: app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
+    capture(app, name: "dark-settings-synthetic")
+  }
+
+  @MainActor
+  func testAccessibilityTextRemainsNavigable() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let fileList = app.collectionViews["files.list"]
+    XCTAssertTrue(fileList.waitForExistence(timeout: 10))
+    capture(app, name: "light-accessibility-text-files-top-synthetic")
+    let plan = app.buttons["files.item.project-plan"]
+    // Large text makes the ordinary list scroll; verify the same item remains reachable.
+    for _ in 0..<5 {
+      if plan.exists && plan.isHittable { break }
+      fileList.swipeUp()
+    }
+    XCTAssertTrue(plan.exists && plan.isHittable)
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    capture(app, name: "light-accessibility-text-files-synthetic")
+    try auditSynthetic(app)
+    try navigationButton("Settings", in: app).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
+    capture(app, name: "light-accessibility-text-settings-synthetic")
+  }
+
+  private enum NavigationSelectionError: Error {
+    case unavailable, ambiguous
+  }
+
+  @MainActor
+  private func launchFixture(theme: String) throws -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", theme]
+    app.launch()
+    _ = try navigationButton("Files", in: app)
+    captureSyntheticState(app, name: "\(theme)-fixture-launch")
+    return app
+  }
+
+  @MainActor
+  private func navigationButton(_ label: String, in app: XCUIApplication) throws -> XCUIElement {
+    let query = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR (elementType == %d AND label == %@)",
+        "navigation.\(label.lowercased())", XCUIElement.ElementType.button.rawValue, label))
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+      }, object: nil)
+    let result = XCTWaiter.wait(for: [ready], timeout: 10)
+    let hittable = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard result == .completed, let control = hittable.last else {
+      captureSyntheticState(app, name: "navigation-\(label)-unavailable")
+      XCTFail("No hittable navigation button labelled \(label).")
+      throw NavigationSelectionError.unavailable
+    }
+    guard hittable.allSatisfy({ $0.frame == control.frame }) else {
+      captureSyntheticState(app, name: "navigation-\(label)-ambiguous")
+      XCTFail("Distinct hittable navigation controls have the same label: \(label).")
+      throw NavigationSelectionError.ambiguous
+    }
+    // iPadOS 18 exposes a wrapper and nested tab button with the same label/frame.
+    // Prefer its inner hittable element only after excluding distinct control frames.
+    return control
+  }
+
+  @MainActor
+  private func captureSyntheticState(_ app: XCUIApplication, name: String) {
+    XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    capture(app, name: "\(name)-synthetic")
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "\(name)-hierarchy-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+  }
+
+  @MainActor
+  private func auditSynthetic(_ app: XCUIApplication) throws {
+    // Detailed element output is restricted to the explicitly synthetic fixture process.
+    XCTAssertTrue(app.launchArguments.contains("--ui-testing"))
+    let previousFailureBehavior = continueAfterFailure
+    continueAfterFailure = true
+    defer { continueAfterFailure = previousFailureBehavior }
+    var capturedIssue = false
+    try app.performAccessibilityAudit(for: .all) { issue in
+      let element = issue.element
+      let details = """
+        Synthetic UI accessibility audit
+        Type: \(issue.auditType)
+        Summary: \(issue.compactDescription)
+        Details: \(issue.detailedDescription)
+        Element identifier: \(element?.identifier ?? "none")
+        Element label: \(element?.label ?? "none")
+        Element frame: \(String(describing: element?.frame))
+        """
+      let attachment = XCTAttachment(string: details)
+      attachment.name = "synthetic-accessibility-issue"
+      attachment.lifetime = .keepAlways
+      self.add(attachment)
+      if !capturedIssue {
+        capturedIssue = true
+        self.captureSyntheticState(app, name: "accessibility-issue")
+      }
+      // False leaves every detected issue as a test failure.
+      return false
+    }
+  }
+
+  @MainActor
+  private func capture(_ app: XCUIApplication, name: String) {
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+}

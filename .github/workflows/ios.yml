@@ -1,0 +1,144 @@
+name: iOS native validation
+
+on:
+  push:
+    branches: [main, work/ios-app-20261128]
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'apps/ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Swift formatting
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check formatting and prepare an exact correction patch
+        working-directory: apps/ios
+        shell: bash
+        run: |
+          test -d "$DEVELOPER_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/ios-format"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/ios-format/source.txt"
+          xcodebuild -version > "$GITHUB_WORKSPACE/ios-format/toolchain.txt"
+          swift --version >> "$GITHUB_WORKSPACE/ios-format/toolchain.txt"
+          set +e
+          swift format lint --strict --recursive App Sources Tests UITests AppTests > "$GITHUB_WORKSPACE/ios-format/lint.log" 2>&1
+          format_status=$?
+          set -e
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$GITHUB_WORKSPACE/ios-format/format.patch"
+          if [ -s "$GITHUB_WORKSPACE/ios-format/format.patch" ]; then
+            exit 1
+          fi
+          exit "$format_status"
+      - name: Check unsigned archive inspection boundaries
+        run: python3 -m unittest discover -s apps/ios/scripts/tests -p 'test_*.py'
+      - name: Upload formatting evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-format-${{ github.sha }}
+          path: ios-format/
+          if-no-files-found: error
+          retention-days: 14
+  simulator:
+    needs: format
+    name: Xcode ${{ matrix.xcode }} / iOS ${{ matrix.runtime }} / ${{ matrix.device }}
+    runs-on: ${{ matrix.runner }}
+    # The SE run reached 57m25s before maximum-text completion and attachment
+    # export. Keep headroom for evidence; individual tests still stop at 120s.
+    timeout-minutes: ${{ matrix.xcode == '27.2' && 90 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, xcode: '16.4', runtime: '18.5', device: phone, model: 'iPhone 16 Pro'}
+          - {runner: macos-15, xcode: '16.4', runtime: '18.5', device: tablet, model: 'iPad Pro 11-inch (M4)'}
+          # Stable toolchain and installed runtime from actions/runner-images:
+          # images/macos/macos-26-arm64-Readme.md (reviewed 2026-11-29).
+          - {runner: macos-26, xcode: '26.6', runtime: '26.5', device: phone, model: 'iPhone 17 Pro'}
+          # GA xcode-27 image has stable 27.2 installed. Require the compact SE
+          # device type explicitly; unavailable models fail without substitution.
+          - {runner: xcode-27, xcode: '27.2', runtime: '27.2', device: phone, model: 'iPhone SE (3rd generation)'}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      IOS_DEVICE_FAMILY: ${{ matrix.device }}
+      IOS_SIMULATOR_RUNTIME: ${{ matrix.runtime }}
+      IOS_SIMULATOR_MODEL: ${{ matrix.model }}
+      IOS_ARCHIVE_PREFLIGHT: ${{ matrix.xcode == '27.2' && 'true' || 'false' }}
+      IOS_CI_ARTIFACTS: ${{ github.workspace }}/ios-ci-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify installed Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes
+      - name: Test package, native app and Release compilation
+        run: python3 -u apps/ios/scripts/ci.py
+      - name: Upload native review evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_CI_ARTIFACTS }}/metadata.json
+            ${{ env.IOS_CI_ARTIFACTS }}/public-links-trace.json
+            ${{ env.IOS_CI_ARTIFACTS }}/*.log
+            ${{ env.IOS_CI_ARTIFACTS }}/format.patch
+            ${{ env.IOS_CI_ARTIFACTS }}/accessibility-probes/**
+            ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry/**
+            ${{ env.IOS_CI_ARTIFACTS }}/settings-section-geometry-large-text/**
+            ${{ env.IOS_CI_ARTIFACTS }}/search-geometry/**
+            ${{ env.IOS_CI_ARTIFACTS }}/search-geometry-maximum-text/**
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.json
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.log
+            ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**
+            !${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+          if-no-files-found: error
+          retention-days: 14
+      # Keep exported videos separately downloadable for focused visual review
+      # without requiring the complete raw xcresult archive.
+      - name: Upload native screen recordings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-recordings-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
+          path: ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve original native results and recordings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-raw-xcode-${{ matrix.xcode }}-ios-${{ matrix.runtime }}-${{ matrix.device }}-${{ github.sha }}
+          path: |
+            ${{ env.IOS_CI_ARTIFACTS }}/*.xcresult/**
+            ${{ env.IOS_CI_ARTIFACTS }}/screenshots/**/*.mp4
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.xcarchive/**
+            ${{ env.IOS_CI_ARTIFACTS }}/archive-preflight/*.xcresult/**
+          if-no-files-found: warn
+          retention-days: 14

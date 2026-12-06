@@ -1,0 +1,50 @@
+import SwiftUI
+
+struct SettingsView: View {
+  @EnvironmentObject private var store: AppStore
+  @AppStorage("appearance") private var appearance = "system"
+  @State private var addAccount = false
+  @State private var pendingRemoval: SavedAccount?
+  @State private var editingAccent: SavedAccount?
+  var body: some View {
+    Form {
+      SettingsAccountsSection(
+        accounts: store.accounts, accentOverrides: store.accountAccents,
+        isSampleAccount: store.isUITest,
+        onEditAccent: { editingAccent = $0 },
+        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
+      SettingsAppearanceSection(appearance: $appearance)
+      SettingsAboutSection()
+    }
+    .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
+    .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
+    .sheet(isPresented: $addAccount) { LoginView() }
+    .sheet(item: $editingAccent) { account in
+      AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
+        try store.setAccountAccent(accent, for: account)
+      }
+    }
+    .confirmationDialog(
+      "Remove account from this device?",
+      isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
+    ) {
+      Button("Remove account", role: .destructive) {
+        if let account = pendingRemoval {
+          pendingRemoval = nil
+          Task { await store.removeAccount(account) }
+        }
+      }
+    } message: {
+      Text("Server files are not deleted. You will need to sign in again to reconnect.")
+    }
+  }
+
+  private var recordsSyntheticGeometry: Bool {
+    #if DEBUG
+      store.isUITest && ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        && store.accounts == [UITestFiles.account]
+    #else
+      false
+    #endif
+  }
+}
