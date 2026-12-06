@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">Entwurf auf diesem Gerät gespeichert. Stelle eine Verbindung her und wähle Speichern, um ihn hochzuladen.</string>
+    <string name="editor_no_new_file_drafts">Keine Entwürfe in diesem Ordner.</string>
+    <string name="editor_ocnote_unsupported">Diese Notiz verwendet Formatierungen, die Raiun nicht sicher bearbeiten kann. Öffne sie in OpenCloud Web.</string>
+    <string name="editor_ocnote_unavailable">Der Notizeditor konnte diese Datei nicht öffnen.</string>
+    <string name="editor_unreadable_new_file_drafts">Einige Entwürfe konnten nicht gelesen werden.</string>
+    <string name="browser_open_local_note">Lokale Notiz öffnen</string>
+    <string name="browser_more_actions">Weitere Aktionen</string>
+    <string name="editor_copy_name">Kopie von %1$s</string>
+    <string name="editor_copy_different_name">Wähle einen anderen Namen für die Kopie.</string>
+    <string name="editor_copy_saved">Als %1$s gespeichert</string>
+    <string name="editor_copy_saved_offline">Als %1$s in Entwürfen gespeichert</string>
+</resources>

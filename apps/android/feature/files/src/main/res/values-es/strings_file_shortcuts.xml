@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">No se pudo añadir este archivo. Comprueba que sigue disponible y que tu lanzador admite accesos directos.</string>
+    <string name="file_shortcut_unavailable">Este acceso directo no está disponible. Abre Raiun y comprueba que la cuenta y el archivo siguen existiendo.</string>
+</resources>

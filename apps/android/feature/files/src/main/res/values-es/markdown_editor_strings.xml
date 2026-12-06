@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_edit">Editar</string>
+    <string name="markdown_preview">Vista previa</string>
+    <string name="markdown_source">Código fuente Markdown</string>
+    <string name="markdown_preview_empty">El documento Markdown está vacío.</string>
+</resources>

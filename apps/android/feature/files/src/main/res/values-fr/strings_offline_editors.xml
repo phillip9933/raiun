@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">Brouillon enregistré sur cet appareil. Connectez-vous et sélectionnez Enregistrer pour le transférer.</string>
+    <string name="editor_no_new_file_drafts">Aucun brouillon dans ce dossier.</string>
+    <string name="editor_ocnote_unsupported">Cette note utilise une mise en forme que Raiun ne peut pas modifier en toute sécurité. Ouvrez-la dans OpenCloud Web.</string>
+    <string name="editor_ocnote_unavailable">L’éditeur de notes n’a pas pu ouvrir ce fichier.</string>
+    <string name="editor_unreadable_new_file_drafts">Certains brouillons n’ont pas pu être lus.</string>
+    <string name="browser_open_local_note">Ouvrir une note locale</string>
+    <string name="browser_more_actions">Plus d’actions</string>
+    <string name="editor_copy_name">Copie de %1$s</string>
+    <string name="editor_copy_different_name">Choisissez un autre nom pour la copie.</string>
+    <string name="editor_copy_saved">Enregistré sous %1$s</string>
+    <string name="editor_copy_saved_offline">Enregistré dans Brouillons sous %1$s</string>
+</resources>

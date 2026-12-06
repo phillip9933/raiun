@@ -60,6 +60,8 @@ class TextDraftStore(
             value.getString("etag"),
             value.getString("text"),
             value.optString("queued").takeIf(String::isNotBlank),
+            // Older drafts have no marker. Treat their contents as potentially unsaved.
+            value.optBoolean("pendingEdits", true),
         )
     }
 
@@ -101,6 +103,7 @@ class TextDraftStore(
                 .put("etag", draft.baseETag)
                 .put("text", draft.text)
                 .put("queued", draft.queuedId)
+                .put("pendingEdits", draft.hasPendingEdits)
         val file = file(draft.accountId, draft.spaceId, draft.resourceId)
         file.baseFile.parentFile?.mkdirs()
         val output = file.startWrite()
@@ -121,7 +124,7 @@ class TextDraftStore(
                     DownloadExpectation(0, transfer.verifiedETag).strongETag?.let {
                         // Keep-both saved a different file; retain the original version for subsequent edits.
                         if (transfer.destinationPath != draft.path) return@let draft.copy(queuedId = null)
-                        draft.copy(baseETag = it, queuedId = null)
+                        draft.copy(baseETag = it, queuedId = null, hasPendingEdits = false)
                     } ?: draft
                 "CANCELLED" -> draft.copy(queuedId = null)
                 null -> draft.copy(queuedId = null)

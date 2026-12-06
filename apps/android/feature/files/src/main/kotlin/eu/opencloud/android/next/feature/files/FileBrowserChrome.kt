@@ -19,9 +19,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -42,6 +45,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -174,6 +181,8 @@ internal fun BrowserSubHeader(
     onDismissSortMenu: () -> Unit,
     onSortSelect: (BrowserSortCriterion) -> Unit,
     onToggleLayout: () -> Unit,
+    onOpenDrafts: (() -> Unit)? = null,
+    onOpenLocalNote: (() -> Unit)? = null,
 ) {
     BrowserToolbar(
         canNavigateUp,
@@ -212,6 +221,45 @@ internal fun BrowserSubHeader(
                         onClick = { onSortSelect(criterion) },
                     )
                 }
+            }
+        }
+        if (onOpenDrafts != null || onOpenLocalNote != null) {
+            Spacer(Modifier.weight(1f))
+            BrowserDocumentActions(onOpenDrafts, onOpenLocalNote)
+        }
+    }
+}
+
+@Composable
+private fun BrowserDocumentActions(
+    onOpenDrafts: (() -> Unit)?,
+    onOpenLocalNote: (() -> Unit)?,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.browser_more_actions))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            onOpenDrafts?.let { open ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browser_new_file_drafts)) },
+                    leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        open()
+                    },
+                )
+            }
+            onOpenLocalNote?.let { open ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browser_open_local_note)) },
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        open()
+                    },
+                )
             }
         }
     }

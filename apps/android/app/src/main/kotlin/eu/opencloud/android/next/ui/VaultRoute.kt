@@ -149,6 +149,7 @@ fun VaultRoute(
             onOpenWithPreview = { openWith(null) },
             onSavePreviewText = vaultViewModel::savePreviewText,
             onSavePreviewTextRange = vaultViewModel::savePreviewTextRange,
+            onSavePreviewTextAs = vaultViewModel::savePreviewTextAs,
             onUp = vaultViewModel::up,
             onLock = ::lockVault,
             onRetry = vaultViewModel::retry,
@@ -426,6 +427,7 @@ fun VaultScreen(
                 saveError = state.previewSaveError,
                 onSaveText = callbacks.onSavePreviewText,
                 onSaveRange = callbacks.onSavePreviewTextRange,
+                onSaveAs = callbacks.onSavePreviewTextAs,
                 onOpenWith = callbacks.onOpenWithPreview,
                 onDismiss = callbacks.onDismissPreview,
             )

@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">Borrador guardado en este dispositivo. Conéctate y selecciona Guardar para subirlo.</string>
+    <string name="editor_no_new_file_drafts">No hay borradores en esta carpeta.</string>
+    <string name="editor_ocnote_unsupported">Esta nota utiliza un formato que Raiun no puede editar de forma segura. Ábrela en OpenCloud Web.</string>
+    <string name="editor_ocnote_unavailable">El editor de notas no pudo abrir este archivo.</string>
+    <string name="editor_unreadable_new_file_drafts">No se pudieron leer algunos borradores.</string>
+    <string name="browser_open_local_note">Abrir nota local</string>
+    <string name="browser_more_actions">Más acciones</string>
+    <string name="editor_copy_name">Copia de %1$s</string>
+    <string name="editor_copy_different_name">Elige un nombre diferente para la copia.</string>
+    <string name="editor_copy_saved">Guardado como %1$s</string>
+    <string name="editor_copy_saved_offline">Guardado en Borradores como %1$s</string>
+</resources>

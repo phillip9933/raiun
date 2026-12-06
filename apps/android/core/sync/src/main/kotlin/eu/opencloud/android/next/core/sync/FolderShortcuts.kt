@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import eu.opencloud.android.next.core.database.FileBrowserDatabase
 import eu.opencloud.android.next.core.database.FileBrowserStore
@@ -86,6 +87,14 @@ internal fun pinFolderShortcut(
     name: String,
     uri: Uri,
     icon: android.graphics.Bitmap?,
+): Boolean = pinLauncherShortcut(context, id, name, uri, FolderShortcutIcon.launcherIcon(context, icon))
+
+internal fun pinLauncherShortcut(
+    context: Context,
+    id: String,
+    name: String,
+    uri: Uri,
+    icon: Icon,
 ): Boolean {
     val manager = context.getSystemService(ShortcutManager::class.java)
     check(manager.isRequestPinShortcutSupported)
@@ -99,7 +108,7 @@ internal fun pinFolderShortcut(
             .setShortLabel(name.take(80))
             .setLongLabel(
                 name.take(200),
-            ).setIcon(FolderShortcutIcon.launcherIcon(context, icon))
+            ).setIcon(icon)
             .setIntent(intent)
             .build()
     if (manager.pinnedShortcuts.any { it.id == info.id }) return manager.updateShortcuts(listOf(info))

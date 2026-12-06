@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">Die Datei konnte nicht hinzugefügt werden. Prüfen Sie, ob sie noch verfügbar ist und Ihr Launcher Verknüpfungen unterstützt.</string>
+    <string name="file_shortcut_unavailable">Diese Dateiverknüpfung ist nicht verfügbar. Öffnen Sie Raiun und prüfen Sie, ob das Konto und die Datei noch vorhanden sind.</string>
+</resources>

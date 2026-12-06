@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">Editar texto</string>
     <string name="document_back">Voltar</string>
-    <string name="document_save_server">Guardar no servidor</string>
     <string name="document_save_queued">Gravação em fila. Consulte Transferências para acompanhar o progresso ou os conflitos. O rascunho fica neste dispositivo.</string>
     <string name="document_check_save">Verificar o estado da gravação</string>
     <string name="document_saving_draft">A guardar o rascunho…</string>
-    <string name="document_draft_saved">Rascunho guardado localmente. Use Guardar no servidor para o enviar.</string>
-    <string name="document_utf8_text">Texto (UTF-8)</string>
+    <string name="document_text_body">Texto</string>
     <string name="document_discard_draft">Descartar rascunho</string>
     <string name="document_discard_title">Descartar este rascunho?</string>
     <string name="document_discard_description">As alterações locais ao texto serão removidas. Atualize a pasta antes de editar novamente o ficheiro do servidor.</string>

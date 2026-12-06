@@ -113,45 +113,30 @@ internal class VaultPreviewActions(
         bytes: ByteArray,
         offset: Long? = null,
         length: Long = 0,
+        copyName: String? = null,
     ) {
         val request = previewContent.loadedRequest
         val backing = preview.backing
-        val rangeValid = validPreviewTextRange(backing, offset, length, bytes.size)
+        val rangeValid = validPreviewTextRange(backing, offset, length, bytes.size, copyName != null)
         if (request == null || !canSavePreview(preview, request) || !rangeValid) {
             bytes.fill(0)
             return
         }
-        if (!validEditableText(bytes)) {
+        val validCopyName = copyName == null || validVaultTextCopyName(copyName, request.remoteEntry.name)
+        if (!validEditableText(bytes) || !validCopyName) {
             bytes.fill(0)
             mutableState.value = mutableState.value.copy(previewSaveError = VaultRouteError.OPERATION)
             return
         }
-        val token = owner.nextGeneration()
+        // A failed create leaves the issued source version available for the editor.
+        val token = if (copyName == null) owner.nextGeneration() else request.token
+        val range = offset?.let { PreviewTextRange(requireNotNull(backing), it, length) }
         mutableState.value = mutableState.value.copy(previewSaving = true, previewSaveError = null)
         val saveJob =
             scope.launch {
                 try {
                     withContext(ioDispatcher) {
-                        val input =
-                            if (offset == null) {
-                                ByteArrayInputStream(bytes)
-                            } else {
-                                EncryptedTextReplacementStream(
-                                    requireNotNull(backing).inputStream(),
-                                    offset,
-                                    length,
-                                    bytes,
-                                )
-                            }
-                        input.use {
-                            val total =
-                                if (offset == null) {
-                                    bytes.size.toLong()
-                                } else {
-                                    requireNotNull(backing).size - length + bytes.size
-                                }
-                            request.session.queueReplacement(request.remoteEntry, it, total)
-                        }
+                        queueText(request, copyName, range, bytes)
                     }
                     if (!owner.isCurrent(request.session, token, request.account)) return@launch
                     mutableState.value =
@@ -162,22 +147,7 @@ internal class VaultPreviewActions(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    if (owner.isCurrent(request.session, token, request.account)) {
-                        // Admission may have committed before scheduling/delivery was interrupted.
-                        // Retain the draft but require a fresh version before another replacement.
-                        previewContent.forgetRequest()
-                        mutableState.value =
-                            mutableState.value.copy(
-                                preview = preview.copy(editable = false),
-                                previewSaving = false,
-                                previewSaveError = classifyVaultFailure(failure, VaultRouteError.OPERATION),
-                            )
-                        owner.reportFailure(
-                            failure,
-                            VaultRouteError.OPERATION,
-                            VaultFailureContext(token, request.account, lockOnRevocation = true),
-                        )
-                    }
+                    reportTextSaveFailure(request, token, preview, replacing = copyName == null, failure = failure)
                 } finally {
                     bytes.fill(0)
                 }
@@ -187,21 +157,72 @@ internal class VaultPreviewActions(
         owner.trackOperation(saveJob)
     }
 
+    private fun reportTextSaveFailure(
+        request: VaultPreviewRequest,
+        token: Long,
+        preview: VaultRoutePreview,
+        replacing: Boolean,
+        failure: Exception,
+    ) {
+        if (!owner.isCurrent(request.session, token, request.account)) return
+        // A replacement may have consumed the source version before delivery failed.
+        if (replacing) previewContent.forgetRequest()
+        mutableState.value =
+            mutableState.value.copy(
+                preview = if (replacing) preview.copy(editable = false) else preview,
+                previewSaving = false,
+                previewSaveError = classifyVaultFailure(failure, VaultRouteError.OPERATION),
+            )
+        owner.reportFailure(
+            failure,
+            VaultRouteError.OPERATION,
+            VaultFailureContext(token, request.account, lockOnRevocation = true),
+        )
+    }
+
+    private suspend fun queueText(
+        request: VaultPreviewRequest,
+        copyName: String?,
+        range: PreviewTextRange?,
+        bytes: ByteArray,
+    ) {
+        val input =
+            if (range == null) {
+                ByteArrayInputStream(bytes)
+            } else {
+                EncryptedTextReplacementStream(range.backing.inputStream(), range.offset, range.length, bytes)
+            }
+        input.use {
+            val total = range?.let { it.backing.size - it.length + bytes.size } ?: bytes.size.toLong()
+            if (copyName == null) {
+                request.session.queueReplacement(request.remoteEntry, it, total)
+            } else {
+                val parent =
+                    request.remoteEntry.path
+                        .trim('/')
+                        .substringBeforeLast('/', "")
+                request.session.queueUpload(parent, copyName, it, total, null)
+            }
+        }
+    }
+
     private fun validPreviewTextRange(
         backing: EncryptedPreviewBacking?,
         offset: Long?,
         length: Long,
         replacementSize: Int,
-    ): Boolean =
-        offset == null ||
-            runCatching {
-                val size = requireNotNull(backing).size
-                offset >= 0 &&
-                    length >= 0 &&
-                    offset <= size &&
-                    length <= size - offset &&
-                    replacementSize.toLong() <= Long.MAX_VALUE - (size - length)
-            }.getOrDefault(false)
+        creatingCopy: Boolean,
+    ): Boolean {
+        if (offset == null) return !creatingCopy || (backing == null && length == 0L)
+        return runCatching {
+            val size = requireNotNull(backing).size
+            offset >= 0 &&
+                length >= 0 &&
+                offset <= size &&
+                length <= size - offset &&
+                replacementSize.toLong() <= Long.MAX_VALUE - (size - length)
+        }.getOrDefault(false)
+    }
 
     private fun canSavePreview(
         preview: VaultRoutePreview,
@@ -217,9 +238,28 @@ internal class VaultPreviewActions(
             owner.isCurrent(request.session, request.token, request.account)
 }
 
+private data class PreviewTextRange(
+    val backing: EncryptedPreviewBacking,
+    val offset: Long,
+    val length: Long,
+)
+
 internal data class VaultExternalHandoffRequest(
     val session: VaultRouteSession,
     val account: String,
     val remote: VaultFolder,
     val token: Long,
 )
+
+internal fun validVaultTextCopyName(
+    name: String,
+    sourceName: String,
+): Boolean =
+    name.length in 1..255 &&
+        name.isNotBlank() &&
+        name == name.trim() &&
+        name != sourceName &&
+        name != "." &&
+        name != ".." &&
+        name.none { it == '/' || it == '\\' || it.isISOControl() } &&
+        Charsets.UTF_8.newEncoder().canEncode(name)

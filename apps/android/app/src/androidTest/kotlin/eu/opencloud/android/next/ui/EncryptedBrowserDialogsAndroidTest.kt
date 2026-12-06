@@ -2,17 +2,27 @@ package eu.opencloud.android.next.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import eu.opencloud.android.next.NativeUiDiagnostics
 import eu.opencloud.android.next.core.designsystem.theme.OpenCloudTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -207,9 +217,27 @@ class EncryptedBrowserDialogsAndroidTest {
         compose.onNodeWithText("initial encrypted text").assertExists()
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("UTF-8 text").assertExists()
-        compose.onNodeWithText("initial encrypted text").performTextClearance()
-        compose.onNodeWithText("UTF-8 text").performTextInput("updated Grüße")
-        compose.onNodeWithText("Save to server").performClick()
+        compose.onNodeWithText("initial encrypted text").performTextReplacement("updated Grüße")
+        compose.onNodeWithText("updated Grüße").assertExists()
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val inputMethod = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
+        val keyboardShowing =
+            ParcelFileDescriptor.AutoCloseInputStream(inputMethod).bufferedReader().useLines { lines ->
+                lines.any { "mInputShown=true" in it }
+            }
+        if (keyboardShowing) {
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitForIdle()
+            compose.onNodeWithText("updated Grüße").assertExists()
+            compose.onNodeWithText("Save changes?").assertDoesNotExist()
+        }
+        NativeUiDiagnostics("encrypted-editor-back").awaitAppWindow()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithText("Save changes?").assertExists()
+        compose
+            .onNode(hasText("Save") and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Keep editing"))))
+            .performClick()
 
         compose.runOnIdle {
             assertSame(preview, savedPreview)
@@ -218,6 +246,53 @@ class EncryptedBrowserDialogsAndroidTest {
         }
         original.fill(0)
         preview.bytes.fill(0)
+    }
+
+    @Test
+    fun saveAsValidatesNameAndSendsWholeDraftThroughCopyCallback() {
+        val preview = VaultRoutePreview("notes.txt", "Original".toByteArray(), VaultPreviewKind.TEXT, editable = true)
+        var copy: Pair<String, String>? = null
+        compose.setContent {
+            OpenCloudTheme {
+                VaultScreen(
+                    VaultRouteState(mode = VaultRouteMode.CONTENTS, preview = preview),
+                    callbacks().copy(
+                        onSavePreviewText = { _, _ -> error("Save as must not replace the original") },
+                        onSavePreviewTextAs = { source, name, offset, length, bytes ->
+                            assertSame(preview, source)
+                            assertEquals(null, offset)
+                            assertEquals(0L, length)
+                            copy = name to bytes.toString(Charsets.UTF_8)
+                            bytes.fill(0)
+                        },
+                    ),
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Edit").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        compose.onNodeWithText("Edit").performClick()
+        val copyButton = hasText("Save as") and hasClickAction()
+        compose.onNode(copyButton).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Edited")
+        compose.onNode(copyButton).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Name").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
+        val namingDialog = hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Name")))
+        val confirm = compose.onNode(copyButton and namingDialog)
+        val name = compose.onNode(hasSetTextAction() and namingDialog)
+        confirm.assertIsNotEnabled()
+        name.performTextReplacement("notes.txt")
+        confirm.assertIsNotEnabled()
+        name.performTextReplacement("copy.txt")
+        confirm.performClick()
+        compose.runOnIdle {
+            assertEquals("copy.txt" to "Edited", copy)
+            assertEquals("Original", preview.bytes.toString(Charsets.UTF_8))
+        }
     }
 
     private fun contents() =

@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">Modifier le texte</string>
     <string name="document_back">Retour</string>
-    <string name="document_save_server">Enregistrer sur le serveur</string>
     <string name="document_save_queued">Enregistrement en attente. Consultez Transferts pour suivre la progression ou les conflits. Votre brouillon reste sur cet appareil.</string>
     <string name="document_check_save">Vérifier l’état de l’enregistrement</string>
     <string name="document_saving_draft">Enregistrement du brouillon…</string>
-    <string name="document_draft_saved">Brouillon enregistré localement. Utilisez Enregistrer sur le serveur pour l’envoyer.</string>
-    <string name="document_utf8_text">Texte (UTF-8)</string>
+    <string name="document_text_body">Texte</string>
     <string name="document_discard_draft">Abandonner le brouillon</string>
     <string name="document_discard_title">Abandonner ce brouillon ?</string>
     <string name="document_discard_description">Les modifications locales du texte seront supprimées. Actualisez le dossier avant de modifier à nouveau le fichier du serveur.</string>

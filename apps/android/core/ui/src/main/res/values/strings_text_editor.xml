@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_editor_discard_draft">Discard draft</string>
+    <string name="shared_editor_save">Save</string>
+    <string name="shared_editor_start_writing">Start writing</string>
+    <string name="shared_editor_unsaved_title">Save changes?</string>
+    <string name="shared_editor_discard">Discard</string>
+    <string name="shared_editor_keep_editing">Keep editing</string>
+    <string name="shared_editor_save_as">Save as</string>
 </resources>

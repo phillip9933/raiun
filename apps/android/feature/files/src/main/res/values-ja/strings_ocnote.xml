@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocnote_editor_label">ノートの内容</string>
+    <string name="ocnote_editor_offline_image">オフラインでは画像を表示できません</string>
+    <string name="ocnote_editor_bold">太字</string>
+    <string name="ocnote_editor_italic">斜体</string>
+    <string name="ocnote_editor_heading">見出し</string>
+    <string name="ocnote_editor_bullets">箇条書き</string>
+    <string name="ocnote_editor_numbered">番号付きリスト</string>
+    <string name="ocnote_editor_tasks">チェックリスト</string>
+    <string name="ocnote_editor_underline">下線</string>
+    <string name="ocnote_editor_strike">取り消し線</string>
+    <string name="ocnote_editor_quote">引用</string>
+    <string name="ocnote_editor_undo">元に戻す</string>
+    <string name="ocnote_editor_redo">やり直す</string>
+    <string name="ocnote_editor_more_formatting">その他の書式設定</string>
+</resources>

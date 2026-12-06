@@ -134,10 +134,13 @@ object OpenCloudDimensions {
     val BackupExclusionsListHeight = 400.dp
     val VersionHistoryListHeight = 360.dp
     val DocumentPreviewHeight = 180.dp
+    val MarkdownTableCellWidth = 144.dp
     val WordmarkWidth = 170.dp
     val WordmarkHeight = 35.dp
     val ProfilePictureSize = 112.dp
     val CompactMenuRowHeight = 44.dp
+    val FileAddMenuMinWidth = 224.dp
+    val FileAddMenuIconSize = 28.dp
     val DrawerMaxWidth = 280.dp
     val Zero = 0.dp
     val SpacingXxs = 4.dp
@@ -156,6 +159,7 @@ object OpenCloudDimensions {
 
     val CheckboxCornerRadius = 4.dp
     val ContentCornerRadius = 12.dp
+    val FileAddMenuCornerRadius = 20.dp
     val FabCornerRadius = 28.dp
 
     val ViewHeaderHeight = 42.dp

@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">Draft saved on this device. Connect and select Save to upload it.</string>
+    <string name="editor_no_new_file_drafts">No drafts in this folder.</string>
+    <string name="editor_ocnote_unsupported">This note uses formatting Raiun cannot safely edit. Open it in OpenCloud Web.</string>
+    <string name="editor_ocnote_unavailable">The note editor could not open this file.</string>
+    <string name="editor_unreadable_new_file_drafts">Some drafts could not be read.</string>
+    <string name="browser_open_local_note">Open local note</string>
+    <string name="browser_more_actions">More actions</string>
+    <string name="editor_copy_name">Copy of %1$s</string>
+    <string name="editor_copy_different_name">Choose a different name for the copy.</string>
+    <string name="editor_copy_saved">Saved as %1$s</string>
+    <string name="editor_copy_saved_offline">Saved in Drafts as %1$s</string>
+</resources>

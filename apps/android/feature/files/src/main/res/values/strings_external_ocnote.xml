@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="external_ocnote_save_copy">Save a copy</string>
+    <string name="external_ocnote_load_failed">Raiun could not read this OpenCloud note. Choose an accessible UTF-8 .ocnote file up to 256 KB.</string>
+    <string name="external_ocnote_copy_failed">The copy could not be saved.</string>
+    <string name="external_ocnote_copy_saved">Copy saved</string>
+</resources>

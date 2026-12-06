@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">Edit text</string>
     <string name="document_back">Back</string>
-    <string name="document_save_server">Save to server</string>
     <string name="document_save_queued">Save queued. Check Transfers for progress or conflicts. Your draft stays on this device.</string>
     <string name="document_check_save">Check save status</string>
     <string name="document_saving_draft">Saving draft…</string>
-    <string name="document_draft_saved">Draft saved locally. Use Save to server to upload.</string>
-    <string name="document_utf8_text">Text (UTF-8)</string>
+    <string name="document_text_body">Text</string>
     <string name="document_discard_draft">Discard draft</string>
     <string name="document_discard_title">Discard this draft?</string>
     <string name="document_discard_description">Local text changes will be removed. Refresh the folder before editing the server file again.</string>

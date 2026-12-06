@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_editor_discard_draft">Entwurf verwerfen</string>
+    <string name="shared_editor_save">Speichern</string>
+    <string name="shared_editor_start_writing">Hier schreiben</string>
+    <string name="shared_editor_unsaved_title">Änderungen speichern?</string>
+    <string name="shared_editor_discard">Verwerfen</string>
+    <string name="shared_editor_keep_editing">Weiter bearbeiten</string>
+    <string name="shared_editor_save_as">Speichern unter</string>
 </resources>

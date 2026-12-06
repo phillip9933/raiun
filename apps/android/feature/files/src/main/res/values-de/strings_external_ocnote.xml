@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="external_ocnote_save_copy">Kopie speichern</string>
+    <string name="external_ocnote_load_failed">Raiun konnte diese OpenCloud-Notiz nicht lesen. Wähle eine zugängliche UTF-8-Datei mit der Endung .ocnote und bis zu 256 KB.</string>
+    <string name="external_ocnote_copy_failed">Die Kopie konnte nicht gespeichert werden.</string>
+    <string name="external_ocnote_copy_saved">Kopie gespeichert</string>
+</resources>

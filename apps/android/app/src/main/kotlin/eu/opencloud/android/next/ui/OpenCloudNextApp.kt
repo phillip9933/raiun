@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.opencloud.android.next.BuildConfig
 import eu.opencloud.android.next.LaunchIntentViewModel
+import eu.opencloud.android.next.OpenCloudNoteActivity
 import eu.opencloud.android.next.R
 import eu.opencloud.android.next.core.database.ResourceEntity
 import eu.opencloud.android.next.core.sync.VaultLocation
@@ -169,6 +170,9 @@ internal fun OpenCloudNextApp(
                                             }
                                         },
                                         onOpenTransfers = { destination = AppDestination.Transfers },
+                                        onOpenLocalNote = {
+                                            context.startActivity(OpenCloudNoteActivity.openPickerIntent(context))
+                                        },
                                         onOpenDeletedFiles = {
                                             trashSpaceId = null
                                             destination = AppDestination.DeletedFiles

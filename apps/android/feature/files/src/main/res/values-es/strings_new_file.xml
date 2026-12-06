@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_new_file">Nuevo archivo</string>
+    <string name="browser_new_file_text">Texto (%1$s)</string>
+    <string name="browser_new_file_markdown">Markdown (%1$s)</string>
+    <string name="browser_new_file_opencloud_note">Nota de OpenCloud (%1$s)</string>
+    <string name="browser_new_file_invalid_name">Introduce un nombre de archivo válido.</string>
+    <string name="browser_new_file_drafts">Borradores</string>
+</resources>

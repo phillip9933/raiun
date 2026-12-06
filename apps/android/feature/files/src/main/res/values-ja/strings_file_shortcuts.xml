@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">ファイルを追加できませんでした。ファイルが利用可能で、ランチャーがショートカットに対応していることを確認してください。</string>
+    <string name="file_shortcut_unavailable">このファイルのショートカットは利用できません。Raiun を開き、アカウントとファイルが残っていることを確認してください。</string>
+</resources>

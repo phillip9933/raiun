@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_new_file">新規ファイル</string>
+    <string name="browser_new_file_text">テキスト (%1$s)</string>
+    <string name="browser_new_file_markdown">Markdown (%1$s)</string>
+    <string name="browser_new_file_opencloud_note">OpenCloud ノート (%1$s)</string>
+    <string name="browser_new_file_invalid_name">有効なファイル名を入力してください。</string>
+    <string name="browser_new_file_drafts">下書き</string>
+</resources>

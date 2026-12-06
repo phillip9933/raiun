@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">Não foi possível adicionar este ficheiro. Verifique se ainda está disponível e se o iniciador suporta atalhos.</string>
+    <string name="file_shortcut_unavailable">Este atalho de ficheiro não está disponível. Abra o Raiun e verifique se a conta e o ficheiro ainda existem.</string>
+</resources>

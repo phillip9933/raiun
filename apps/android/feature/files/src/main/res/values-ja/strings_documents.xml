@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">テキストを編集</string>
     <string name="document_back">戻る</string>
-    <string name="document_save_server">サーバーに保存</string>
     <string name="document_save_queued">保存を待機リストに追加しました。「転送」で進行状況や競合を確認してください。下書きはこの端末に残ります。</string>
     <string name="document_check_save">保存状況を確認</string>
     <string name="document_saving_draft">下書きを保存中…</string>
-    <string name="document_draft_saved">下書きを端末に保存しました。アップロードするには「サーバーに保存」を使ってください。</string>
-    <string name="document_utf8_text">テキスト（UTF-8）</string>
+    <string name="document_text_body">テキスト</string>
     <string name="document_discard_draft">下書きを破棄</string>
     <string name="document_discard_title">この下書きを破棄しますか？</string>
     <string name="document_discard_description">端末内のテキストの変更を削除します。サーバー上のファイルを再び編集する前に、フォルダーを更新してください。</string>

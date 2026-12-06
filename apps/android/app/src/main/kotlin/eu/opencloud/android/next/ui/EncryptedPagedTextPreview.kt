@@ -13,7 +13,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,6 +38,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import eu.opencloud.android.next.R
 import eu.opencloud.android.next.core.designsystem.theme.OpenCloudDimensions
+import eu.opencloud.android.next.core.ui.UnsavedDocumentDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -59,52 +59,74 @@ internal fun EncryptedPagedTextPreview(
     onSaveRange: (VaultRoutePreview, offset: Long, length: Long, bytes: ByteArray) -> Unit,
     onDismiss: () -> Unit,
     onOpenWith: (() -> Unit)? = null,
+    onSaveAs: ((VaultRoutePreview, String, Long?, Long, ByteArray) -> Unit)? = null,
 ) {
     val backing = requireNotNull(preview.backing)
     var offset by remember(backing) { mutableLongStateOf(0L) }
     var history by remember(backing) { mutableStateOf(emptyList<Long>()) }
     var editing by remember(backing) { mutableStateOf(false) }
     var draft by remember(backing) { mutableStateOf("") }
-    var confirmDiscard by remember(backing) { mutableStateOf(false) }
-    var afterDiscard by remember(backing) { mutableStateOf<(() -> Unit)?>(null) }
+    var confirmExit by remember(backing) { mutableStateOf(false) }
+    var namingCopy by remember(backing) { mutableStateOf(false) }
     var tooLarge by remember(backing) { mutableStateOf(false) }
     var callbackFailed by remember(backing) { mutableStateOf(false) }
     var pageNumber by remember(backing) { mutableIntStateOf(1) }
     val page by rememberEncryptedTextPage(backing, offset)
     val failed = page?.length == -1
     val dirty = editing && page != null && draft != page!!.text
+    val canSave = preview.editable && dirty && !failed && !saving
     DisposableEffect(backing) { onDispose { draft = "" } }
 
-    fun discardOr(action: () -> Unit) {
+    fun requestClose() {
         if (saving) return
         if (dirty) {
-            afterDiscard = action
-            confirmDiscard = true
+            confirmExit = true
         } else {
             draft = ""
             editing = false
-            action()
+            onDismiss()
         }
     }
 
-    fun navigate(next: Boolean) {
+    fun save(copyName: String? = null) {
+        if (!canSave || (copyName != null && onSaveAs == null)) return
         val current = page ?: return
-        discardOr {
-            if (next && current.hasNext) {
-                history = history + offset
-                offset += current.length
-                pageNumber++
-            } else if (!next && history.isNotEmpty()) {
-                offset = history.last()
-                history = history.dropLast(1)
-                pageNumber--
+        val encoded = encodeEncryptedTextPage(draft)
+        if (encoded == null || encoded.size > MAX_PAGE_EDIT_BYTES) {
+            encoded?.fill(0)
+            tooLarge = true
+        } else {
+            callbackFailed = false
+            try {
+                if (copyName == null) {
+                    onSaveRange(preview, current.offset, current.length.toLong(), encoded)
+                } else {
+                    onSaveAs?.invoke(preview, copyName, current.offset, current.length.toLong(), encoded)
+                }
+            } catch (_: RuntimeException) {
+                encoded.fill(0)
+                callbackFailed = true
             }
         }
     }
 
-    BackHandler { discardOr { onDismiss() } }
+    fun navigate(next: Boolean) {
+        if (saving) return
+        val current = page ?: return
+        if (next && current.hasNext) {
+            history = history + offset
+            offset += current.length
+            pageNumber++
+        } else if (!next && history.isNotEmpty()) {
+            offset = history.last()
+            history = history.dropLast(1)
+            pageNumber--
+        }
+    }
+
+    BackHandler(onBack = ::requestClose)
     Dialog(
-        onDismissRequest = { discardOr { onDismiss() } },
+        onDismissRequest = ::requestClose,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false),
     ) {
         if (editing && page != null && !failed) {
@@ -112,7 +134,7 @@ internal fun EncryptedPagedTextPreview(
                 title = "${preview.title} · ${stringResource(R.string.vault_paged_text_part, pageNumber)}",
                 text = draft,
                 saving = saving,
-                editable = preview.editable && dirty,
+                editable = canSave,
                 tooLarge = tooLarge,
                 error = if (callbackFailed) VaultRouteError.OPERATION else saveError,
                 onChange = { changed ->
@@ -123,23 +145,9 @@ internal fun EncryptedPagedTextPreview(
                         tooLarge = true
                     }
                 },
-                onSave = {
-                    val encoded = encodeEncryptedTextPage(draft)
-                    if (encoded == null || encoded.size > MAX_PAGE_EDIT_BYTES) {
-                        encoded?.fill(0)
-                        tooLarge = true
-                    } else {
-                        callbackFailed = false
-                        try {
-                            onSaveRange(preview, page!!.offset, page!!.length.toLong(), encoded)
-                        } catch (_: RuntimeException) {
-                            encoded.fill(0)
-                            callbackFailed = true
-                        }
-                    }
-                },
-                onCancel = { discardOr { editing = false } },
-                onClose = { discardOr { onDismiss() } },
+                onSave = { save() },
+                onSaveAs = onSaveAs?.let { { namingCopy = true } },
+                onClose = ::requestClose,
             )
         } else {
             EncryptedPagedTextViewer(
@@ -150,7 +158,7 @@ internal fun EncryptedPagedTextPreview(
                 saving = saving,
                 hasPrevious = history.isNotEmpty(),
                 onOpenWith = onOpenWith,
-                onDismiss = { discardOr { onDismiss() } },
+                onDismiss = ::requestClose,
                 onEdit = {
                     draft = requireNotNull(page).text
                     editing = true
@@ -160,19 +168,27 @@ internal fun EncryptedPagedTextPreview(
             )
         }
     }
-    if (confirmDiscard) {
-        EncryptedPagedTextDiscardDialog(
-            onCancel = {
-                confirmDiscard = false
-                afterDiscard = null
-            },
+    if (namingCopy && canSave) {
+        VaultTextCopyNameDialog(preview.title, onDismiss = { namingCopy = false }) { name ->
+            namingCopy = false
+            save(name)
+        }
+    }
+    if (confirmExit) {
+        UnsavedDocumentDialog(
+            onKeepEditing = { confirmExit = false },
             onDiscard = {
-                confirmDiscard = false
+                confirmExit = false
                 draft = ""
                 editing = false
-                afterDiscard?.invoke()
-                afterDiscard = null
+                onDismiss()
             },
+            onSave = {
+                confirmExit = false
+                save()
+            },
+            saveEnabled = canSave,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         )
     }
 }
@@ -263,25 +279,6 @@ private fun rememberEncryptedTextPage(
                 EncryptedTextPage(offset, -1, "", false)
             }
     }
-
-@Composable
-private fun EncryptedPagedTextDiscardDialog(
-    onCancel: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.vault_text_discard_title)) },
-        text = { Text(stringResource(R.string.vault_text_discard_message)) },
-        confirmButton = {
-            TextButton(onClick = onDiscard) { Text(stringResource(R.string.vault_text_discard)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.vault_cancel)) }
-        },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-    )
-}
 
 internal data class EncryptedTextPage(
     val offset: Long,

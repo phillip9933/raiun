@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">Impossible d’ajouter ce fichier. Vérifiez qu’il est toujours disponible et que votre lanceur accepte les raccourcis.</string>
+    <string name="file_shortcut_unavailable">Ce raccourci de fichier est indisponible. Ouvrez Raiun et vérifiez que le compte et le fichier existent toujours.</string>
+</resources>

@@ -10,4 +10,5 @@ data class TextDraft(
     val baseETag: String,
     val text: String,
     val queuedId: String? = null,
+    val hasPendingEdits: Boolean = false,
 )

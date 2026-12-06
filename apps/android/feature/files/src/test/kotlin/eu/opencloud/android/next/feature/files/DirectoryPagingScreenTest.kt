@@ -178,7 +178,8 @@ class DirectoryPagingScreenTest {
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf(true, false), requests) }
         compose.onNodeWithContentDescription("New").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Close new actions").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Upload file").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Upload file").assertDoesNotExist()
     }
 
     @Composable

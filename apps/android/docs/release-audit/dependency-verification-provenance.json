@@ -24407,5 +24407,98 @@
         "bytes": 21845
       }
     ]
+  },
+  "markdown_preview": {
+    "scope": "Only Markdown parser additions. Previously recorded dependency reviews and verification configuration are unchanged.",
+    "publisher_release": "https://github.com/commonmark/commonmark-java/releases/tag/commonmark-parent-0.32.0",
+    "baseline_metadata_sha256": "1f1c00ba422c0d03cde9489092a19958503b672555310933ed2c6c8096cd8789",
+    "candidate_metadata_sha256": "21ac936ad0c1b09af2ed104d9985c8f5cc5d1b95059835194d8bf3c95043577c",
+    "new_publisher_verified_rows": 7,
+    "new_artifacts": [
+      {
+        "group": "org.commonmark",
+        "name": "commonmark",
+        "version": "0.32.0",
+        "artifact": "commonmark-0.32.0.jar",
+        "sha256": "a7075291a1ff852df6e185963a0016d24913abf689f4f913d017d9ff19a14ac2",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark/0.32.0/commonmark-0.32.0.jar",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark/0.32.0/commonmark-0.32.0.jar.sha256",
+        "bytes": 221729
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark",
+        "version": "0.32.0",
+        "artifact": "commonmark-0.32.0.pom",
+        "sha256": "835a9f06e1b082a2d1d293529a1f24cfcfc7f1ae58485812ec3bbbaddc508ad9",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark/0.32.0/commonmark-0.32.0.pom",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark/0.32.0/commonmark-0.32.0.pom.sha256",
+        "bytes": 2440
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark-ext-gfm-strikethrough",
+        "version": "0.32.0",
+        "artifact": "commonmark-ext-gfm-strikethrough-0.32.0.jar",
+        "sha256": "77aafc2c0b4d11db6f8a38d01d20f78ec9095b39379e768fe2007708a71f8303",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-strikethrough/0.32.0/commonmark-ext-gfm-strikethrough-0.32.0.jar",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-strikethrough/0.32.0/commonmark-ext-gfm-strikethrough-0.32.0.jar.sha256",
+        "bytes": 13299
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark-ext-gfm-strikethrough",
+        "version": "0.32.0",
+        "artifact": "commonmark-ext-gfm-strikethrough-0.32.0.pom",
+        "sha256": "b0352af228dadd098349d3cf0a35167e34c229aa3422a082e6319a01dd4efef9",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-strikethrough/0.32.0/commonmark-ext-gfm-strikethrough-0.32.0.pom",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-strikethrough/0.32.0/commonmark-ext-gfm-strikethrough-0.32.0.pom.sha256",
+        "bytes": 1045
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark-ext-gfm-tables",
+        "version": "0.32.0",
+        "artifact": "commonmark-ext-gfm-tables-0.32.0.jar",
+        "sha256": "511b9a282c991560acab6ab087a7f25e4ce94747aa3bfa6e08be32d9adc77be0",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-tables/0.32.0/commonmark-ext-gfm-tables-0.32.0.jar",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-tables/0.32.0/commonmark-ext-gfm-tables-0.32.0.jar.sha256",
+        "bytes": 24631
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark-ext-gfm-tables",
+        "version": "0.32.0",
+        "artifact": "commonmark-ext-gfm-tables-0.32.0.pom",
+        "sha256": "88dee6306e9291cb5f793365f04a4d9669ea264248afd3891fa11af13b1aa8e7",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-tables/0.32.0/commonmark-ext-gfm-tables-0.32.0.pom",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-tables/0.32.0/commonmark-ext-gfm-tables-0.32.0.pom.sha256",
+        "bytes": 1031
+      },
+      {
+        "group": "org.commonmark",
+        "name": "commonmark-parent",
+        "version": "0.32.0",
+        "artifact": "commonmark-parent-0.32.0.pom",
+        "sha256": "67a0404394ce462ba89ad9c6d8385b24ebef3927780331c7b76976a9f691ac82",
+        "status": "verified",
+        "method": "Maven Central publisher artifact bytes matched published SHA-256 sidecar",
+        "url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-parent/0.32.0/commonmark-parent-0.32.0.pom",
+        "checksum_url": "https://repo.maven.apache.org/maven2/org/commonmark/commonmark-parent/0.32.0/commonmark-parent-0.32.0.pom.sha256",
+        "bytes": 13841
+      }
+    ]
   }
 }

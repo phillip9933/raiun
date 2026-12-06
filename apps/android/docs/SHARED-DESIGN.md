@@ -19,3 +19,9 @@ Toolbars retain normal Material light/dark surfaces and platform insets. Account
 Accents can coincide between accounts, so names, server context and explicit selection controls remain authoritative. The existing account button exposes sanitized account/server context to accessibility services and opens account information; there is no extra identity row.
 
 Contrast tests check specified theme foregrounds and control outlines against neutral surfaces. They are targeted checks, not an overall accessibility certification. Platform accessibility, focus, font scaling, representative layouts and privacy or destructive states still need appropriate native review.
+
+In the ordinary browser, the add button opens a compact list. **New file**
+opens the format picker. File type and extension appear together. Drafts for
+the current folder are available under **More actions → Drafts** in the browser toolbar. The editors share
+the Material title bar, save action and draft status. Markdown has separate
+Edit and Preview modes, and OpenCloud Notes have a formatting toolbar.

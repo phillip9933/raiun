@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_editor_discard_draft">Abandonner le brouillon</string>
+    <string name="shared_editor_save">Enregistrer</string>
+    <string name="shared_editor_start_writing">Commencez à écrire</string>
+    <string name="shared_editor_unsaved_title">Enregistrer les modifications ?</string>
+    <string name="shared_editor_discard">Abandonner</string>
+    <string name="shared_editor_keep_editing">Continuer à modifier</string>
+    <string name="shared_editor_save_as">Enregistrer sous</string>
 </resources>

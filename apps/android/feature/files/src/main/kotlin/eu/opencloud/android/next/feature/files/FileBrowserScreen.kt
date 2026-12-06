@@ -19,8 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -34,7 +32,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,8 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.opencloud.android.next.core.database.ResourceEntity
@@ -75,13 +70,21 @@ import eu.opencloud.android.next.core.database.TransferState
 import eu.opencloud.android.next.core.database.typedState
 import eu.opencloud.android.next.core.datastore.DEFAULT_PINNED_NAVIGATION_ITEMS
 import eu.opencloud.android.next.core.datastore.NavigationItem
+import eu.opencloud.android.next.core.datastore.UserSettings
 import eu.opencloud.android.next.core.datastore.normalizePinnedNavigationItems
+import eu.opencloud.android.next.core.datastore.previewKind
 import eu.opencloud.android.next.core.designsystem.theme.OpenCloudDimensions
 import eu.opencloud.android.next.core.model.ResourceKind
+import eu.opencloud.android.next.core.sync.NewFileFolder
 import eu.opencloud.android.next.core.sync.VaultLocation
 import eu.opencloud.android.next.core.ui.BrowserPageNavigation
 import eu.opencloud.android.next.core.ui.BrowserPageNavigationState
 import kotlinx.coroutines.launch
+
+private data class NewFileRequest(
+    val folder: NewFileFolder,
+    val openDrafts: Boolean,
+)
 
 @Composable
 // Explicit browser action wiring.
@@ -112,15 +115,13 @@ fun FileBrowserRoute(
     val uploadLauncher = rememberFileUploadLauncher(viewModel)
     var scanTarget by rememberSaveable(accountId) { mutableStateOf<ArrayList<String>?>(null) }
     var previewTarget by remember(accountId, state.accountRevision) { mutableStateOf<ResourceEntity?>(null) }
+    var newFileRequest by remember(accountId, state.accountRevision) { mutableStateOf<NewFileRequest?>(null) }
     val openingSettings by remember(context) {
         eu.opencloud.android.next.core.datastore.SettingsRepository
             .create(context)
             .settings
-    }.collectAsStateWithLifecycle(
-        initialValue =
-            eu.opencloud.android.next.core.datastore
-                .UserSettings(),
-    )
+    }.collectAsStateWithLifecycle<UserSettings?>(initialValue = null)
+    val settings = openingSettings ?: UserSettings()
     viewModel.load(accountId)
     LaunchedEffect(accountId, encryptedReturnRevision) {
         if (encryptedReturnRevision > 0) viewModel.refresh()
@@ -128,15 +129,29 @@ fun FileBrowserRoute(
     favoritesViewModel.load(accountId)
     LaunchedEffect(accountId, state.encryptedFolders) { favoritesViewModel.knownRoots(state.encryptedFolders) }
     var folderOpenRequest by remember(accountId) { mutableIntStateOf(0) }
+    val openResource by rememberUpdatedState<(ResourceEntity) -> Unit> { resource ->
+        if (resource.name.documentType() == NewFileType.OpenCloudNote ||
+            settings.fileOpening.usesPreview(previewKind(resource.name, resource.mimeType))
+        ) {
+            previewTarget = resource
+        } else {
+            openFile(resource, ExternalAction.OPEN)
+        }
+    }
     val shortcutApplication =
         remember(accountId, shortcutRequestId, shortcutFolder, viewModel) {
             FolderShortcutApplication(canApplyShortcut) {
-                viewModel.browseSharedResource(it)
-                folderOpenRequest++
+                if (it.kind == ResourceKind.FOLDER) {
+                    viewModel.browseSharedResource(it)
+                    folderOpenRequest++
+                } else {
+                    openResource(it)
+                }
                 onConsumeShortcutFolder()
             }
         }
-    ApplyFolderShortcut(shortcutFolder, state.spaces, accountId, shortcutApplication)
+    val readyShortcut = shortcutFolder?.takeIf { it.kind == ResourceKind.FOLDER || openingSettings != null }
+    ApplyFolderShortcut(readyShortcut, state.spaces, accountId, shortcutApplication)
     scanTarget?.let { target ->
         ScannerRoute(target, onClose = { scanTarget = null })
         return
@@ -144,7 +159,7 @@ fun FileBrowserRoute(
     Box(modifier) {
         FileBrowserScreen(
             accountId = accountId,
-            pinnedNavigationItems = openingSettings.pinnedNavigationItems,
+            pinnedNavigationItems = settings.pinnedNavigationItems,
             releaseVersion = releaseVersion,
             openAddMenuRequest = openAddMenuRequest,
             openFolderRequest = folderOpenRequest,
@@ -153,17 +168,7 @@ fun FileBrowserRoute(
             favoritesState = favoritesState,
             onSelectSpace = viewModel::selectSpace,
             onOpen = {
-                if (it.kind == ResourceKind.FOLDER) {
-                    viewModel.open(it)
-                } else if (openingSettings.fileOpening.usesPreview(
-                        eu.opencloud.android.next.core.datastore
-                            .previewKind(it.name, it.mimeType),
-                    )
-                ) {
-                    previewTarget = it
-                } else {
-                    openFile(it, ExternalAction.OPEN)
-                }
+                if (it.kind == ResourceKind.FOLDER) viewModel.open(it) else openResource(it)
             },
             onPrepareDetails = viewModel::prepareExternalFile,
             onOpenWith = { openFile(it, ExternalAction.OPEN_WITH) },
@@ -190,6 +195,9 @@ fun FileBrowserRoute(
             onShowActions = viewModel::showActions,
             onDismissActions = viewModel::dismissActions,
             onCreateFolder = viewModel::createFolder,
+            onNewFile = { newFileRequest = NewFileRequest(it, openDrafts = false) },
+            onOpenDrafts = { newFileRequest = NewFileRequest(it, openDrafts = true) },
+            onOpenLocalNote = destinations.onOpenLocalNote,
             onCreateSpace = viewModel::createSpace,
             onCreateEncryptedFolder = viewModel::createEncryptedFolder,
             onCreateEncryptedSpace = viewModel::createEncryptedSpace,
@@ -259,6 +267,18 @@ fun FileBrowserRoute(
             onBrowseShare = viewModel::browseSharedResource,
             spacesContent = spacesContent,
         )
+        newFileRequest?.let { request ->
+            NewFileFlow(
+                request.folder,
+                openDrafts = request.openDrafts,
+                onClose = { newFileRequest = null },
+                onPublishComplete = {
+                    newFileRequest = null
+                    viewModel.refresh()
+                },
+                onRefreshFolder = viewModel::refresh,
+            )
+        }
         previewTarget?.let { target ->
             androidx.compose.runtime.key(target.accountId, target.spaceId, target.remoteId) {
                 FileReadingRoute(
@@ -267,6 +287,7 @@ fun FileBrowserRoute(
                     viewModel::recordOpened,
                     { previewTarget = null },
                     { openFile(target, ExternalAction.OPEN_WITH) },
+                    onRefreshFolder = viewModel::refresh,
                 )
             }
         }
@@ -301,6 +322,7 @@ data class FileBrowserDestinations(
     val onEncryptedLocationActions: (VaultLocation) -> Unit = {},
     val onOtherLocation: ((List<ResourceEntity>, Boolean) -> Unit)? = null,
     val onOpenAppUpdates: () -> Unit = {},
+    val onOpenLocalNote: (() -> Unit)? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -382,6 +404,9 @@ fun FileBrowserScreen(
     onOfflineDisplay: (String, String, Boolean, Boolean, String) -> Unit = { _, _, _, _, _ -> },
     onOfflinePage: (Boolean) -> Unit = {},
     pinnedNavigationItems: List<NavigationItem> = DEFAULT_PINNED_NAVIGATION_ITEMS,
+    onNewFile: ((NewFileFolder) -> Unit)? = null,
+    onOpenDrafts: ((NewFileFolder) -> Unit)? = null,
+    onOpenLocalNote: (() -> Unit)? = null,
 ) {
     var dialog by remember(accountId, state.accountRevision) { mutableStateOf<BrowserDialog?>(null) }
     var offlineFilter by rememberSaveable(accountId) { mutableStateOf(OfflineFilter.ALL) }
@@ -448,6 +473,16 @@ fun FileBrowserScreen(
             }
         }
     }
+    val destinationSpace = state.spaces.firstOrNull { it.driveId == state.spaceId && it.accountId == accountId }
+    val inFolderView =
+        selectedDestination == FileBrowserDestination.Personal &&
+            state.searchQuery.isBlank() &&
+            state.folderTrail.lastOrNull()?.id == state.currentFolderId
+    val currentDraftFolder =
+        destinationSpace
+            ?.takeIf { inFolderView && !it.isDeleted && !it.isDisabled && it.type in setOf("personal", "project") }
+            ?.let { NewFileFolder(accountId, it.driveId, state.currentFolderId) }
+    val clipboardEmpty = state.clipboard == null && state.clipboardItems.isEmpty()
     val activeProjectSpace = state.spaces.firstOrNull { it.driveId == state.spaceId && it.type == "project" }
     val browsingProjectSpace = selectedDestination == FileBrowserDestination.Personal && activeProjectSpace != null
     val browserDestination =
@@ -713,6 +748,13 @@ fun FileBrowserScreen(
                                         onToggleLayout = {
                                             onSetLayout(state.layout.next())
                                         },
+                                        onOpenDrafts =
+                                            if (currentDraftFolder != null && onOpenDrafts != null) {
+                                                { onOpenDrafts(currentDraftFolder) }
+                                            } else {
+                                                null
+                                            },
+                                        onOpenLocalNote = onOpenLocalNote,
                                     )
                                     if (
                                         selectedDestination == FileBrowserDestination.Personal &&
@@ -781,83 +823,26 @@ fun FileBrowserScreen(
                         Icon(Icons.Default.Add, stringResource(R.string.browser_create_space))
                     }
                 } else if (!selectionMode && selectedDestination != FileBrowserDestination.Shares) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(OpenCloudDimensions.SpacingSm),
-                    ) {
-                        if (expandedAdd) {
-                            val uploadActionLabel = stringResource(R.string.browser_upload_file)
-                            val scanActionLabel = stringResource(R.string.browser_scan)
-                            val destinationSpace = state.spaces.firstOrNull { it.driveId == state.spaceId }
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                TextButton(onClick = { selectedDestination = FileBrowserDestination.Personal }) {
-                                    Text(
-                                        stringResource(
-                                            R.string.browser_add_destination,
-                                            (listOfNotNull(destinationSpace?.name) + state.folderTrail.map { it.name })
-                                                .joinToString(" / "),
-                                        ),
-                                    )
-                                }
-                            }
-                            ExtendedFloatingActionButton(
-                                onClick = {
-                                    expandedAdd = false
-                                    onUpload()
-                                },
-                                icon = {
-                                    Icon(
-                                        Icons.Default.CloudUpload,
-                                        null,
-                                    )
-                                },
-                                text = { Text(stringResource(R.string.browser_upload_file)) },
-                                modifier =
-                                    Modifier.semantics { contentDescription = uploadActionLabel },
-                            )
-                            ExtendedFloatingActionButton(
-                                onClick = {
-                                    expandedAdd = false
-                                    onScan()
-                                },
-                                icon = { Icon(Icons.Default.CameraAlt, null) },
-                                text = { Text(scanActionLabel) },
-                                modifier = Modifier.semantics { contentDescription = scanActionLabel },
-                            )
-                            ExtendedFloatingActionButton(onClick = {
-                                expandedAdd = false
-                                dialog =
-                                    BrowserDialog.CreateFolder
-                            }, icon = {
-                                Icon(
-                                    Icons.Default.Folder,
-                                    null,
-                                )
-                            }, text = { Text(stringResource(R.string.browser_create_folder)) })
-                            ExtendedFloatingActionButton(onClick = {
-                                expandedAdd = false
-                                dialog =
-                                    BrowserDialog.CreateSpace
-                            }, icon = {
-                                Icon(
-                                    Icons.Default.Apps,
-                                    null,
-                                )
-                            }, text = { Text(stringResource(R.string.browser_create_space)) })
+                    val newFileAction =
+                        if (currentDraftFolder != null && clipboardEmpty && onNewFile != null) {
+                            { onNewFile(currentDraftFolder) }
+                        } else {
+                            null
                         }
-                        FloatingActionButton(onClick = { expandedAdd = !expandedAdd }) {
-                            Icon(
-                                if (expandedAdd) Icons.Default.Close else Icons.Default.Add,
-                                contentDescription =
-                                    stringResource(
-                                        if (expandedAdd) R.string.browser_close_new_actions else R.string.browser_new,
-                                    ),
-                            )
-                        }
-                    }
+                    FileBrowserAddMenu(
+                        expandedAdd,
+                        (listOfNotNull(destinationSpace?.name) + state.folderTrail.map { it.name }).joinToString(" / "),
+                        onExpand = { expandedAdd = it },
+                        actions =
+                            FileBrowserAddActions(
+                                onDestination = { selectedDestination = FileBrowserDestination.Personal },
+                                onUpload = onUpload,
+                                onScan = onScan,
+                                onNewFolder = { dialog = BrowserDialog.CreateFolder },
+                                onNewSpace = { dialog = BrowserDialog.CreateSpace },
+                                onNewFile = newFileAction,
+                            ),
+                    )
                 }
             },
         ) { outerPadding ->
@@ -1080,6 +1065,16 @@ fun FileBrowserScreen(
     state.actionResource?.let { resource ->
         ResourceActionSheet(
             resource = resource,
+            canPinFileShortcut =
+                resource.kind == ResourceKind.FILE &&
+                    resource.accountId == accountId &&
+                    state.spaces.any { space ->
+                        space.accountId == accountId &&
+                            space.driveId == resource.spaceId &&
+                            space.type in setOf("personal", "project") &&
+                            !space.isDisabled &&
+                            !space.isDeleted
+                    },
             onDismiss = onDismissActions,
             onRename = {
                 dialog = BrowserDialog.Rename(resource)

@@ -757,7 +757,7 @@ internal fun conflictCopyPath(path: String): String {
     return "$separator$originalStem ($nextNumber)$extension"
 }
 
-internal fun String.requireValidSegment(): String {
+fun String.requireValidSegment(): String {
     require(isNotBlank() && none { it == '/' || it == '\\' || it.isISOControl() } && this != "." && this != "..") {
         "The selected file has an invalid name."
     }

@@ -23,6 +23,7 @@ import eu.opencloud.android.next.consumeLaunchRequest
 import eu.opencloud.android.next.core.database.ResourceEntity
 import eu.opencloud.android.next.core.model.ResourceKind
 import eu.opencloud.android.next.core.security.AppLock
+import eu.opencloud.android.next.core.sync.FileShortcutTarget
 import eu.opencloud.android.next.core.sync.FolderShortcutTarget
 import eu.opencloud.android.next.core.sync.SharedFolderRequest
 import eu.opencloud.android.next.core.sync.SharedFolderShortcutTarget
@@ -208,6 +209,65 @@ class LaunchIntentEntryTest {
         }
     }
 
+    @Test fun fileShortcutResolvesBeforeSwitchAndHandsOffOnlyToItsAccount() {
+        val owner = LaunchIntentViewModel()
+        val target = FileShortcutTarget("target", "space", "notes.md")
+        val file = resource(target.account, target.file).copy(kind = ResourceKind.FILE)
+        owner.acceptInitial(Intent(Intent.ACTION_VIEW, target.uri()))
+        val request = requireNotNull(owner.pending)
+        var activeAccount by mutableStateOf("other")
+        val resolutions = AtomicInteger()
+        val switched = AtomicBoolean()
+        val rejected = AtomicBoolean()
+        val access =
+            object : FolderShortcutAccess {
+                override suspend fun resolve(target: FolderShortcutTarget): ResourceEntity =
+                    error("Expected a file shortcut")
+
+                override suspend fun resolveFile(target: FileShortcutTarget): ResourceEntity {
+                    check(
+                        file.accountId == target.account &&
+                            file.spaceId == target.space &&
+                            file.remoteId == target.file,
+                    )
+                    resolutions.incrementAndGet()
+                    return file
+                }
+
+                override suspend fun resolveShared(target: SharedFolderShortcutTarget) =
+                    error("Expected a file shortcut")
+            }
+        compose.setContent {
+            val pending = owner.pending?.takeIf { owner.folderNavigation == null }
+            FolderShortcutEntry(
+                uri = pending?.uri,
+                requestId = pending?.id,
+                activeAccount = activeAccount,
+                restoringSession = false,
+                switchAccount = { it == target.account && switched.compareAndSet(false, true) },
+                open = { owner.openFolder(request.id, it) },
+                onUnavailable = { rejected.compareAndSet(false, true) },
+                isCurrent = { owner.isPending(pending?.id) },
+                openShared = { error("Expected a file shortcut") },
+                access = access,
+            )
+        }
+        compose.waitForIdle()
+        compose.waitUntil { switched.get() || rejected.get() }
+        compose.runOnIdle {
+            assertTrue(switched.get())
+            assertNull(owner.folderNavigation)
+            activeAccount = target.account
+        }
+        compose.waitForIdle()
+        compose.waitUntil { owner.folderNavigation != null || rejected.get() }
+        compose.runOnIdle {
+            assertEquals(2, resolutions.get())
+            assertEquals(file, owner.folderNavigation?.resource)
+            assertTrue(owner.consume(request.id))
+        }
+    }
+
     @Test fun canceledOldResolutionCannotNavigateSwitchAccountOrConsumeNewerIntent() {
         val owner = LaunchIntentViewModel()
         owner.acceptInitial(folder("old-account", "old"))
@@ -285,6 +345,9 @@ class LaunchIntentEntryTest {
         val access =
             object : FolderShortcutAccess {
                 override suspend fun resolve(target: FolderShortcutTarget): ResourceEntity =
+                    error("Expected a shared shortcut")
+
+                override suspend fun resolveFile(target: FileShortcutTarget): ResourceEntity =
                     error("Expected a shared shortcut")
 
                 override suspend fun resolveShared(target: SharedFolderShortcutTarget) {
@@ -393,6 +456,9 @@ class LaunchIntentEntryTest {
     private fun access(resolve: suspend (FolderShortcutTarget) -> ResourceEntity) =
         object : FolderShortcutAccess {
             override suspend fun resolve(target: FolderShortcutTarget): ResourceEntity = resolve.invoke(target)
+
+            override suspend fun resolveFile(target: FileShortcutTarget): ResourceEntity =
+                error("Expected a folder shortcut")
 
             override suspend fun resolveShared(target: SharedFolderShortcutTarget) = Unit
         }

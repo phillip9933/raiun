@@ -15,18 +15,27 @@ import eu.opencloud.android.next.core.ui.FilePreviewRoute
 import eu.opencloud.android.next.core.ui.copyPreview
 
 @Composable
+@Suppress("LongParameterList") // File identity, loading, and independent preview actions.
 internal fun FileReadingRoute(
     resource: ResourceEntity,
     prepare: suspend (ResourceEntity) -> ResourceEntity,
     recordOpened: (ResourceEntity) -> Unit,
     onClose: () -> Unit,
     onOpenWith: () -> Unit,
+    onRefreshFolder: () -> Unit,
 ) {
     val context = LocalContext.current
     var editing by rememberSaveable { mutableStateOf(false) }
     var editable by rememberSaveable { mutableStateOf(false) }
-    if (editing) {
-        TextEditorRoute(resource.accountId, resource.spaceId, resource.remoteId, onClose = { editing = false })
+    val openEditor = resource.name.documentType() == NewFileType.OpenCloudNote
+    if (editing || openEditor) {
+        TextEditorRoute(
+            resource.accountId,
+            resource.spaceId,
+            resource.remoteId,
+            onClose = if (openEditor) onClose else ({ editing = false }),
+            onRefreshFolder = onRefreshFolder,
+        )
     } else {
         FilePreviewRoute(
             resource.name,

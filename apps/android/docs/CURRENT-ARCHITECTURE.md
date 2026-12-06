@@ -32,6 +32,40 @@ Feature screens generally consume controller/ViewModel state; not every screen h
 4. Room flows drive persisted file/transfer state; StateFlows and preference flows drive screen state. Lifecycle-aware Compose collection follows a started screen. Background workers have their own durable scheduling and are not tied to that collection.
 5. SAF reads and external edits cross an explicit Android sharing boundary. Reads validate ordinary/shared access and cache identity; edits prepare a private working copy, then revalidate before journal admission. External plaintext handoff is distinct from encrypted storage.
 
+## Offline document editors
+
+The ordinary browser opens **New file** through `NewFileFlow`. Text uses the
+shared Material editor. Markdown keeps its source intact and parses the preview
+locally with CommonMark, GFM tables, strikethrough and task items. The native
+preview displays link text and image descriptions without opening URLs.
+OpenCloud Notes use a bundled Tiptap editor that reads and writes OCNote JSON.
+The WebView uses a local origin with network requests blocked. It receives the
+document and appearance settings. It does not receive server credentials.
+
+New drafts are private, account- and folder-scoped files under the text drafts
+directory. They survive process restart and are removed with the account.
+New files remain drafts until the user saves online. The browser's **More
+actions → Drafts** opens the drafts for its current folder. The editor offers
+to save, discard or keep editing when the user leaves a document with unsent
+changes. Saving a new file offline keeps the draft in that folder's draft list.
+Creation checks the
+destination folder, uses a create-only upload and verifies the saved contents.
+A Save as copy uses the same create-only path in the source folder, or remains
+under Drafts when offline. The original file's save and local draft remain
+separate. In an unlocked vault, Save as queues a new encrypted file in the
+source folder. For paged text it copies the full document with the current
+page's changes applied.
+A failed or uncertain upload leaves the draft available for review. Changes to
+an existing file use its saved version and the ordinary transfer queue.
+Android can hand a local OCNote to the note editor. The editor validates the
+content URI and file format, and saves a copy to a user-selected location.
+It uses no OpenCloud account and does not upload the local note.
+
+Home screen file shortcuts store a reference to an ordinary file within an
+account and Space. Raiun rechecks the target and app lock when opening it.
+The shortcut has the file name as its launcher label. It contains no file
+contents.
+
 ## Invariants to preserve
 
 - Account identity includes the exact server/user relationship. An account's asynchronous work must not acquire a later session simply because an identifier was reused.

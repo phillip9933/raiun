@@ -150,6 +150,7 @@ data class VaultRouteCallbacks(
         Long,
         ByteArray,
     ) -> Unit = { _, _, _, bytes -> bytes.fill(0) },
+    val onSavePreviewTextAs: ((VaultRoutePreview, String, Long?, Long, ByteArray) -> Unit)? = null,
     val onLoadThumbnail: suspend (String) -> ByteArray? = { null },
     val onUp: () -> Unit,
     val onLock: () -> Unit,

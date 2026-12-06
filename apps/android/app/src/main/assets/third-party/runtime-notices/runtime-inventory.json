@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_inventory": "docs/release-audit/runtime-dependencies.json",
-  "dependency_count": 170,
+  "dependency_count": 173,
   "cache_root": "Gradle module cache at ~/.gradle/caches/modules-2/files-2.1",
   "scanner_reference": "https://github.com/phillip9933/open-android-doc-scanner/blob/v1.1.0/THIRD-PARTY-NOTICES.md",
   "missing_full_license_texts": [],
@@ -4925,6 +4925,113 @@
           "path": "license-texts/Bouncy_Castle_Licence.txt",
           "source": "preserved vetted release text (original source: https://raw.githubusercontent.com/bcgit/bc-java/r1rv87/LICENSE.md)",
           "sha256": "0e01f1549c9022f406392ac2947d32223b7c2e977d21ea2f8c182fdeb4dae5fd"
+        }
+      ]
+    },
+    {
+      "coordinate": "org.commonmark:commonmark",
+      "version": "0.32.0",
+      "pom_source": "Gradle module cache / org.commonmark/commonmark/0.32.0/62104caa61d7e35804cd7a479996eec96f6a9b46/commonmark-0.32.0.pom",
+      "pom_chain": [
+        "Gradle module cache / org.commonmark/commonmark/0.32.0/62104caa61d7e35804cd7a479996eec96f6a9b46/commonmark-0.32.0.pom"
+      ],
+      "pom_sha256": "835a9f06e1b082a2d1d293529a1f24cfcfc7f1ae58485812ec3bbbaddc508ad9",
+      "license_status": "declared",
+      "licenses": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause"
+        }
+      ],
+      "artifact": "Gradle module cache / org.commonmark/commonmark/0.32.0/969c4927423056ae6887c6bb4e5a10da9364b443/commonmark-0.32.0.jar",
+      "artifact_sha256": "a7075291a1ff852df6e185963a0016d24913abf689f4f913d017d9ff19a14ac2",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/LICENSE.txt",
+          "path": "embedded/org_commonmark_commonmark/META-INF/LICENSE.txt",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd",
+          "size_bytes": 1300
+        }
+      ],
+      "license_texts": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause",
+          "path": "license-texts/BSD-2-Clause.txt",
+          "source": "preserved vetted release text (original source: https://repo.maven.apache.org/maven2/org/commonmark/commonmark/0.32.0/commonmark-0.32.0.jar#META-INF/LICENSE.txt)",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd"
+        }
+      ]
+    },
+    {
+      "coordinate": "org.commonmark:commonmark-ext-gfm-strikethrough",
+      "version": "0.32.0",
+      "pom_source": "Gradle module cache / org.commonmark/commonmark-ext-gfm-strikethrough/0.32.0/32d7ff9594cb6d13f5eb44464bff9cfb0e8b1f90/commonmark-ext-gfm-strikethrough-0.32.0.pom",
+      "pom_chain": [
+        "Gradle module cache / org.commonmark/commonmark-ext-gfm-strikethrough/0.32.0/32d7ff9594cb6d13f5eb44464bff9cfb0e8b1f90/commonmark-ext-gfm-strikethrough-0.32.0.pom",
+        "Gradle module cache / org.commonmark/commonmark-parent/0.32.0/720a68a9db5e15f88843725a0c0534073565d446/commonmark-parent-0.32.0.pom"
+      ],
+      "pom_sha256": "b0352af228dadd098349d3cf0a35167e34c229aa3422a082e6319a01dd4efef9",
+      "license_status": "inherited",
+      "licenses": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause"
+        }
+      ],
+      "artifact": "Gradle module cache / org.commonmark/commonmark-ext-gfm-strikethrough/0.32.0/37598b0f2f995de57b3260c0fc19079a009d8037/commonmark-ext-gfm-strikethrough-0.32.0.jar",
+      "artifact_sha256": "77aafc2c0b4d11db6f8a38d01d20f78ec9095b39379e768fe2007708a71f8303",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/LICENSE.txt",
+          "path": "embedded/org_commonmark_commonmark-ext-gfm-strikethrough/META-INF/LICENSE.txt",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd",
+          "size_bytes": 1300
+        }
+      ],
+      "license_texts": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause",
+          "path": "license-texts/BSD-2-Clause.txt",
+          "source": "preserved vetted release text (original source: https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-strikethrough/0.32.0/commonmark-ext-gfm-strikethrough-0.32.0.jar#META-INF/LICENSE.txt)",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd"
+        }
+      ]
+    },
+    {
+      "coordinate": "org.commonmark:commonmark-ext-gfm-tables",
+      "version": "0.32.0",
+      "pom_source": "Gradle module cache / org.commonmark/commonmark-ext-gfm-tables/0.32.0/bbe53b801e0e419a9bfccb46b701f54588bc4106/commonmark-ext-gfm-tables-0.32.0.pom",
+      "pom_chain": [
+        "Gradle module cache / org.commonmark/commonmark-ext-gfm-tables/0.32.0/bbe53b801e0e419a9bfccb46b701f54588bc4106/commonmark-ext-gfm-tables-0.32.0.pom",
+        "Gradle module cache / org.commonmark/commonmark-parent/0.32.0/720a68a9db5e15f88843725a0c0534073565d446/commonmark-parent-0.32.0.pom"
+      ],
+      "pom_sha256": "88dee6306e9291cb5f793365f04a4d9669ea264248afd3891fa11af13b1aa8e7",
+      "license_status": "inherited",
+      "licenses": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause"
+        }
+      ],
+      "artifact": "Gradle module cache / org.commonmark/commonmark-ext-gfm-tables/0.32.0/648d67bccb8fd51b3ef14b50c7deca50cc1dacf3/commonmark-ext-gfm-tables-0.32.0.jar",
+      "artifact_sha256": "511b9a282c991560acab6ab087a7f25e4ce94747aa3bfa6e08be32d9adc77be0",
+      "embedded_notice_files": [
+        {
+          "archive_entry": "META-INF/LICENSE.txt",
+          "path": "embedded/org_commonmark_commonmark-ext-gfm-tables/META-INF/LICENSE.txt",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd",
+          "size_bytes": 1300
+        }
+      ],
+      "license_texts": [
+        {
+          "name": "BSD-2-Clause",
+          "url": "https://opensource.org/licenses/BSD-2-Clause",
+          "path": "license-texts/BSD-2-Clause.txt",
+          "source": "preserved vetted release text (original source: https://repo.maven.apache.org/maven2/org/commonmark/commonmark-ext-gfm-tables/0.32.0/commonmark-ext-gfm-tables-0.32.0.jar#META-INF/LICENSE.txt)",
+          "sha256": "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd"
         }
       ]
     },

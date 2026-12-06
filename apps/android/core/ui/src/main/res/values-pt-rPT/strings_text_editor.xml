@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_editor_discard_draft">Descartar rascunho</string>
+    <string name="shared_editor_save">Guardar</string>
+    <string name="shared_editor_start_writing">Começar a escrever</string>
+    <string name="shared_editor_unsaved_title">Guardar alterações?</string>
+    <string name="shared_editor_discard">Descartar</string>
+    <string name="shared_editor_keep_editing">Continuar a editar</string>
+    <string name="shared_editor_save_as">Guardar como</string>
 </resources>

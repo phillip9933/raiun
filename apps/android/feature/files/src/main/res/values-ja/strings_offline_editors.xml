@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">下書きをこの端末に保存しました。接続してから保存を選択すると、アップロードできます。</string>
+    <string name="editor_no_new_file_drafts">このフォルダに下書きはありません。</string>
+    <string name="editor_ocnote_unsupported">このノートには Raiun で安全に編集できない書式が含まれています。OpenCloud Web で開いてください。</string>
+    <string name="editor_ocnote_unavailable">ノートエディターでこのファイルを開けませんでした。</string>
+    <string name="editor_unreadable_new_file_drafts">一部の下書きを読み込めませんでした。</string>
+    <string name="browser_open_local_note">端末のノートを開く</string>
+    <string name="browser_more_actions">その他の操作</string>
+    <string name="editor_copy_name">%1$s のコピー</string>
+    <string name="editor_copy_different_name">コピーには別の名前を指定してください。</string>
+    <string name="editor_copy_saved">%1$s として保存しました</string>
+    <string name="editor_copy_saved_offline">下書きに %1$s として保存しました</string>
+</resources>

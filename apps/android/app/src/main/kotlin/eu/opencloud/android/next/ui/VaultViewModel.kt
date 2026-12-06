@@ -736,6 +736,14 @@ class VaultViewModel internal constructor(
         bytes: ByteArray,
     ) = previewActions.saveText(preview, bytes, offset, length)
 
+    fun savePreviewTextAs(
+        preview: VaultRoutePreview,
+        name: String,
+        offset: Long?,
+        length: Long,
+        bytes: ByteArray,
+    ) = previewActions.saveText(preview, bytes, offset, length, copyName = name)
+
     fun createFolder(name: String) =
         runSessionMutation { opened ->
             opened.createFolder(mutableState.value.currentPath, name)

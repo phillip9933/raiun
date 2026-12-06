@@ -12,6 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import eu.opencloud.android.next.core.database.ResourceEntity
+import eu.opencloud.android.next.core.model.ResourceKind
+import eu.opencloud.android.next.core.sync.FileShortcutTarget
+import eu.opencloud.android.next.core.sync.FileShortcuts
 import eu.opencloud.android.next.core.sync.FolderShortcutTarget
 import eu.opencloud.android.next.core.sync.FolderShortcuts
 import eu.opencloud.android.next.core.sync.SharedFolderRequest
@@ -37,7 +40,7 @@ internal fun FolderShortcutEntry(
     openShared: (eu.opencloud.android.next.core.sync.SharedFolderRequest) -> Unit,
     access: FolderShortcutAccess = rememberFolderShortcutAccess(),
 ) {
-    var error by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<Int?>(null) }
     // An old resolution must retain its own event/account guard and acknowledgement. Updating
     // these to B's latest callbacks would allow a late A result to act under B's admission.
     val callbacks =
@@ -46,6 +49,7 @@ internal fun FolderShortcutEntry(
         }
     LaunchedEffect(requestId, activeAccount, restoringSession) {
         if (uri == null || restoringSession) return@LaunchedEffect
+        val file = FileShortcutTarget.parse(uri)
         try {
             val shared = SharedFolderShortcutTarget.parse(uri)
             if (shared != null) {
@@ -57,26 +61,27 @@ internal fun FolderShortcutEntry(
                 }
                 return@LaunchedEffect
             }
-            val target = requireNotNull(FolderShortcutTarget.parse(uri))
-            val resource = withContext(Dispatchers.IO) { access.resolve(target) }
-            if (activeAccount != target.account) {
-                callbacks.switchTo(target.account)
+            val resource = withContext(Dispatchers.IO) { access.resolveOrdinary(uri, file) }
+            if (activeAccount != resource.accountId) {
+                callbacks.switchTo(resource.accountId)
             } else {
-                callbacks.openFolder(resource)
+                callbacks.openResource(resource)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (callbacks.unavailable()) error = true
+            if (callbacks.unavailable()) {
+                error = if (file != null) R.string.file_shortcut_unavailable else R.string.folder_shortcut_unavailable
+            }
         }
     }
-    if (error) {
+    error?.let { message ->
         AlertDialog(
-            onDismissRequest = { error = false },
-            text = { Text(stringResource(R.string.folder_shortcut_unavailable)) },
+            onDismissRequest = { error = null },
+            text = { Text(stringResource(message)) },
             confirmButton = {
                 TextButton(
-                    onClick = { error = false },
+                    onClick = { error = null },
                 ) { Text(stringResource(R.string.folder_shortcut_close)) }
             },
         )
@@ -94,7 +99,7 @@ private class FolderShortcutCallbacks(
         if (isCurrent()) check(switchAccount(account))
     }
 
-    fun openFolder(resource: ResourceEntity) {
+    fun openResource(resource: ResourceEntity) {
         if (isCurrent()) open(resource)
     }
 
@@ -108,8 +113,28 @@ private class FolderShortcutCallbacks(
 internal interface FolderShortcutAccess {
     suspend fun resolve(target: FolderShortcutTarget): ResourceEntity
 
+    suspend fun resolveFile(target: FileShortcutTarget): ResourceEntity
+
     suspend fun resolveShared(target: SharedFolderShortcutTarget)
 }
+
+private suspend fun FolderShortcutAccess.resolveOrdinary(
+    uri: String,
+    file: FileShortcutTarget?,
+): ResourceEntity =
+    if (file == null) {
+        val folder = requireNotNull(FolderShortcutTarget.parse(uri))
+        resolve(folder).also { check(it.accountId == folder.account) }
+    } else {
+        resolveFile(file).also {
+            check(
+                it.kind == ResourceKind.FILE &&
+                    it.accountId == file.account &&
+                    it.spaceId == file.space &&
+                    it.remoteId == file.file,
+            )
+        }
+    }
 
 @Composable
 private fun rememberFolderShortcutAccess(): FolderShortcutAccess {
@@ -118,6 +143,9 @@ private fun rememberFolderShortcutAccess(): FolderShortcutAccess {
         object : FolderShortcutAccess {
             override suspend fun resolve(target: FolderShortcutTarget): ResourceEntity =
                 FolderShortcuts(context).resolve(target)
+
+            override suspend fun resolveFile(target: FileShortcutTarget): ResourceEntity =
+                FileShortcuts(context).resolve(target)
 
             override suspend fun resolveShared(target: SharedFolderShortcutTarget) {
                 SharedFolderShortcuts(context).resolve(target)

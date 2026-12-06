@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocnote_editor_label">Contenu de la note</string>
+    <string name="ocnote_editor_offline_image">Image indisponible hors connexion</string>
+    <string name="ocnote_editor_bold">Gras</string>
+    <string name="ocnote_editor_italic">Italique</string>
+    <string name="ocnote_editor_heading">Titre</string>
+    <string name="ocnote_editor_bullets">Puces</string>
+    <string name="ocnote_editor_numbered">Liste numérotée</string>
+    <string name="ocnote_editor_tasks">Liste de tâches</string>
+    <string name="ocnote_editor_underline">Souligné</string>
+    <string name="ocnote_editor_strike">Barré</string>
+    <string name="ocnote_editor_quote">Citation</string>
+    <string name="ocnote_editor_undo">Annuler</string>
+    <string name="ocnote_editor_redo">Rétablir</string>
+    <string name="ocnote_editor_more_formatting">Plus d’options de mise en forme</string>
+</resources>

@@ -53,14 +53,15 @@ internal fun VaultPreviewDialog(
     saveError: VaultRouteError?,
     onSaveText: (VaultRoutePreview, ByteArray) -> Unit,
     onSaveRange: (VaultRoutePreview, Long, Long, ByteArray) -> Unit,
+    onSaveAs: ((VaultRoutePreview, String, Long?, Long, ByteArray) -> Unit)?,
     onOpenWith: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (preview.kind == VaultPreviewKind.TEXT) {
         if (preview.backing != null) {
-            EncryptedPagedTextPreview(preview, saving, saveError, onSaveRange, onDismiss, onOpenWith)
+            EncryptedPagedTextPreview(preview, saving, saveError, onSaveRange, onDismiss, onOpenWith, onSaveAs)
         } else {
-            EncryptedTextPreviewDialog(preview, saving, saveError, onSaveText, onDismiss, onOpenWith)
+            EncryptedTextPreviewDialog(preview, saving, saveError, onSaveText, onDismiss, onOpenWith, onSaveAs)
         }
         return
     }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocnote_editor_label">Notizinhalt</string>
+    <string name="ocnote_editor_offline_image">Bild offline nicht verfügbar</string>
+    <string name="ocnote_editor_bold">Fett</string>
+    <string name="ocnote_editor_italic">Kursiv</string>
+    <string name="ocnote_editor_heading">Überschrift</string>
+    <string name="ocnote_editor_bullets">Aufzählung</string>
+    <string name="ocnote_editor_numbered">Nummerierte Liste</string>
+    <string name="ocnote_editor_tasks">Checkliste</string>
+    <string name="ocnote_editor_underline">Unterstreichen</string>
+    <string name="ocnote_editor_strike">Durchstreichen</string>
+    <string name="ocnote_editor_quote">Zitat</string>
+    <string name="ocnote_editor_undo">Rückgängig</string>
+    <string name="ocnote_editor_redo">Wiederholen</string>
+    <string name="ocnote_editor_more_formatting">Weitere Formatierungsoptionen</string>
+</resources>

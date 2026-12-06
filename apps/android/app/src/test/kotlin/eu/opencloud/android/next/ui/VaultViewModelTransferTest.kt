@@ -1036,6 +1036,51 @@ class VaultViewModelTransferTest {
             model.leaveRoute()
         }
 
+    @Test fun encryptedTextSaveAsQueuesCreateInSourceFolderAndWipesOwnedBuffer() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val entry = fileEntry("notes.txt").copy(path = "documents/notes.txt")
+            val opened = TestSession(identity, entries = listOf(entry))
+            opened.previewBlock = { "original".toByteArray() }
+            val repository = TestRepository(mutableListOf(opened))
+            val model = newViewModel(ApplicationProvider.getApplicationContext(), repository)
+            enterAndUnlock(model)
+            model.openPreview(
+                model.state.value.entries
+                    .single()
+                    .id,
+            )
+            advanceUntilIdle()
+            val preview = requireNotNull(model.state.value.preview)
+            val invalid = "edited".toByteArray()
+            model.savePreviewTextAs(preview, "../copy.txt", null, 0, invalid)
+            assertTrue(invalid.all { it == 0.toByte() })
+            assertEquals(0, repository.queuedUploadCalls)
+            assertTrue(model.state.value.preview === preview)
+
+            val bytes = "edited ü".toByteArray()
+            model.savePreviewTextAs(preview, "copy.txt", null, 0, bytes)
+            advanceUntilIdle()
+            assertEquals("documents" to "copy.txt", opened.queuedUploadDestination)
+            assertEquals("edited ü", repository.queuedUploadText)
+            assertEquals(1, repository.queuedUploadCalls)
+            assertEquals(0, opened.replaceCalls)
+            assertEquals(1L, model.state.value.queuedUploadCount)
+            assertTrue(bytes.all { it == 0.toByte() })
+
+            val stale = "edited again".toByteArray()
+            model.savePreviewTextAs(preview, "another.txt", null, 0, stale)
+            assertTrue(stale.all { it == 0.toByte() })
+            assertEquals(1, repository.queuedUploadCalls)
+            model.leaveRoute()
+        }
+
+    @Test fun encryptedTextCopyRequiresNewSingleName() {
+        listOf("", " ", ".", "..", "notes.txt", "../copy", "dir\\copy", "foo\nbar", "copy ", "\uD800", "x".repeat(256))
+            .forEach { assertFalse(validVaultTextCopyName(it, "notes.txt")) }
+        assertTrue(validVaultTextCopyName("notes ü.txt", "notes.txt"))
+    }
+
     @Test fun encryptedTextDraftRemainsVisibleUntilCiphertextAdmissionCompletes() =
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -1096,7 +1141,11 @@ class VaultViewModelTransferTest {
             }
         }
 
-    @Test fun largeStreamedTextRangeSaveKeepsSurroundingBytesAndIssuedEtag() =
+    @Test fun largeRangeSaveKeepsSurroundingBytesAndEtag() = verifyLargeStreamedTextRangeSave(copy = false)
+
+    @Test fun largeStreamedTextRangeSaveAsCopiesFullDocument() = verifyLargeStreamedTextRangeSave(copy = true)
+
+    private fun verifyLargeStreamedTextRangeSave(copy: Boolean) =
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val prefixSize = 64 * 1024 - 1
@@ -1113,7 +1162,7 @@ class VaultViewModelTransferTest {
                 writeRepeated(sink, 'b'.code.toByte(), suffixSize)
                 total
             }
-            opened.replaceBlock = { source, size ->
+            val assertStream: (InputStream, Long) -> Unit = { source, size ->
                 assertEquals(total - old.size + replacement.size, size)
                 assertRepeated(source, 'a'.code.toByte(), prefixSize)
                 val edited = ByteArray(replacement.size)
@@ -1122,7 +1171,9 @@ class VaultViewModelTransferTest {
                 assertRepeated(source, 'b'.code.toByte(), suffixSize)
                 assertEquals(-1, source.read())
             }
-            val model = newViewModel(ApplicationProvider.getApplicationContext(), TestRepository(mutableListOf(opened)))
+            if (copy) opened.queueUploadStream = assertStream else opened.replaceBlock = assertStream
+            val repository = TestRepository(mutableListOf(opened))
+            val model = newViewModel(ApplicationProvider.getApplicationContext(), repository)
             enterAndUnlock(model)
             model.openPreview(
                 model.state.value.entries
@@ -1135,11 +1186,21 @@ class VaultViewModelTransferTest {
             assertEquals(total, requireNotNull(preview.backing).size)
             val page = readEncryptedTextPage(requireNotNull(preview.backing), 0)
             assertEquals(prefixSize, page.length)
-            model.savePreviewTextRange(preview, prefixSize.toLong(), old.size.toLong(), replacement)
+            if (copy) {
+                model.savePreviewTextAs(preview, "copy.txt", prefixSize.toLong(), old.size.toLong(), replacement)
+            } else {
+                model.savePreviewTextRange(preview, prefixSize.toLong(), old.size.toLong(), replacement)
+            }
             advanceUntilIdle()
-            assertEquals(1, opened.replaceCalls)
-            assertTrue(opened.replacedEntry === entry)
-            assertEquals("\"v1\"", opened.replacedEntry?.strongETag)
+            if (copy) {
+                assertEquals("" to "copy.txt", opened.queuedUploadDestination)
+                assertEquals(1, repository.queuedUploadCalls)
+                assertEquals(0, opened.replaceCalls)
+            } else {
+                assertEquals(1, opened.replaceCalls)
+                assertTrue(opened.replacedEntry === entry)
+                assertEquals("\"v1\"", opened.replacedEntry?.strongETag)
+            }
             assertTrue(replacement.all { it == 0.toByte() })
             assertEquals(null, model.state.value.preview)
             model.leaveRoute()
@@ -1508,6 +1569,9 @@ class VaultViewModelTransferTest {
 
         override suspend fun decodeDirectoryPath(encryptedRelativePath: String) = encryptedRelativePath
 
+        var queuedUploadDestination: Pair<String, String>? = null
+        var queueUploadStream: ((InputStream, Long) -> Unit)? = null
+
         override suspend fun queueUpload(
             parentPath: String,
             name: String,
@@ -1517,7 +1581,13 @@ class VaultViewModelTransferTest {
         ) {
             queueUploadBlock()
             repository.queuedUploadCalls++
-            repository.queuedUploadText = source.readBytes().decodeToString()
+            queuedUploadDestination = parentPath to name
+            val custom = queueUploadStream
+            if (custom == null) {
+                repository.queuedUploadText = source.readBytes().decodeToString()
+            } else {
+                custom(source, size)
+            }
         }
 
         override suspend fun upload(

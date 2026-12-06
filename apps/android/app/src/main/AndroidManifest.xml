@@ -25,6 +25,23 @@
             <meta-data android:name="autoStoreLocales" android:value="true" />
         </service>
         <activity android:name=".DeviceUnlockActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".OpenCloudNotePickerActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".OpenCloudNoteActivity" android:exported="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:scheme="content"
+                    android:host="*"
+                    android:pathSuffix=".ocnote"
+                    android:pathPattern=".*\\.ocnote" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-unknown-content-type" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name=".IncomingShareActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

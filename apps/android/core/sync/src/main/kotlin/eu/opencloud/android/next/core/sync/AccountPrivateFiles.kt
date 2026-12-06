@@ -18,11 +18,13 @@ suspend fun clearAccountPrivateFiles(
             File(context.noBackupFilesDir, "text-drafts/$key"),
             File(context.noBackupFilesDir, "document-edits/$key"),
         )
-    DocumentEditStore(context).coordinateAccountRemoval {
-        directories.forEach { directory ->
-            check(
-                !directory.exists() || directory.deleteRecursively(),
-            ) { "Some local account files could not be removed." }
+    NewFileDrafts.coordinateAccountRemoval {
+        DocumentEditStore(context).coordinateAccountRemoval {
+            directories.forEach { directory ->
+                check(
+                    !directory.exists() || directory.deleteRecursively(),
+                ) { "Some local account files could not be removed." }
+            }
         }
     }
     BackupScanDiagnostics(context).clearAccount(accountId)

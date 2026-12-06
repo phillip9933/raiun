@@ -71,6 +71,7 @@ fun ResourceActionSheet(
     onDetails: (() -> Unit)? = null,
     onSend: (() -> Unit)? = null,
     onExport: ((Boolean) -> Unit)? = null,
+    canPinFileShortcut: Boolean = false,
     onRemoveLocalCopy: () -> Unit = {},
     keptOffline: Boolean = resource.offlinePinned,
 ) {
@@ -99,6 +100,7 @@ fun ResourceActionSheet(
         onShare?.let { SheetAction(stringResource(R.string.browser_share), Icons.Outlined.People, onClick = it) }
         onDetails?.let { SheetAction(stringResource(R.string.browser_details), Icons.Default.Info, onClick = it) }
         FolderShortcutAction(resource)
+        if (canPinFileShortcut) FileShortcutAction(resource)
         ActionGroupDivider()
         SheetAction(stringResource(R.string.browser_rename), Icons.Default.Edit, onClick = onRename)
         SheetAction(

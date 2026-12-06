@@ -25,6 +25,8 @@ Settings rendered from the Android app with test data.
 ## Features
 
 - Personal files and project Spaces, search, favorites, recents and offline access.
+- Create text, Markdown and OpenCloud Note files from **New file** in ordinary folders and Spaces. Edit saved offline files or work on a new draft without a connection. Open **More actions → Drafts** in the same folder to resume a draft. Connect and select **Save** to upload a new file.
+- Open an OpenCloud Note from Android or use **More actions → Open local note** in the file browser. Save changes to a new copy with the Android file picker.
 - Uploads, downloads, copy/move, sharing links and Android file-picker integration.
 - End-to-end encrypted folders and Spaces using a Web-compatible rclone crypt format. Unlock with the encryption password; optionally store a biometric unlock key on the phone.
 - Keep encrypted folders or files offline for later password-authenticated access. Offline copies remain ciphertext on the device.
@@ -36,7 +38,7 @@ Settings rendered from the Android app with test data.
 - Video thumbnails from supported server previews or local files, including encrypted locations.
 - Cloud folders for other apps, built-in text/PDF/image viewers and file version history.
 - File and folder activities showing changes reported by the server.
-- Home screen folder shortcuts with color choices and custom images.
+- Home screen shortcuts for ordinary files and folders. Folder shortcuts support color choices and custom images.
 - In-app Android release checks and optional verified APK downloads.
 - Shared-folder downloads, server notifications and Space member management.
 - English, German, French, Spanish, European Portuguese and Japanese, with an independent app-language choice and grouped Appearance settings.

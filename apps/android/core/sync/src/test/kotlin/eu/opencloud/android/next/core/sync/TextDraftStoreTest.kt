@@ -3,14 +3,18 @@ package eu.opencloud.android.next.core.sync
 import eu.opencloud.android.next.core.database.FileBrowserDatabase
 import eu.opencloud.android.next.core.database.FileBrowserStore
 import eu.opencloud.android.next.core.database.TransferEntity
+import eu.opencloud.android.next.core.model.cacheIdentity
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.io.File
 import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +67,19 @@ class TextDraftStoreTest {
             assertEquals(ids.first(), queued.queuedId)
         }
 
+    @Test fun `unsent edits stay marked across recreation and older drafts remain protected`() {
+        val context = RuntimeEnvironment.getApplication()
+        val edited = draft.copy(hasPendingEdits = true)
+        TextDraftStore(context).save(edited)
+        assertEquals(edited, TextDraftStore(context).read("account", "space", "resource"))
+        val path = listOf("account", "space", "resource").joinToString("/") { cacheIdentity(it) }
+        val file = File(context.noBackupFilesDir, "text-drafts/$path/draft.json")
+        val oldContents = JSONObject(file.readText())
+        oldContents.remove("pendingEdits")
+        file.writeText(oldContents.toString())
+        assertTrue(TextDraftStore(context).read("account", "space", "resource")?.hasPendingEdits == true)
+    }
+
     @Test fun `only verified saves rebase drafts and keep both cannot rebase the original`() =
         runTest {
             val context = RuntimeEnvironment.getApplication()
@@ -96,7 +113,7 @@ class TextDraftStoreTest {
                 ),
             )
             val drafts = TextDraftStore(context, store)
-            val queued = draft.copy(queuedId = "save")
+            val queued = draft.copy(queuedId = "save", hasPendingEdits = true)
             val transfer =
                 TransferEntity(
                     "save",
@@ -121,7 +138,7 @@ class TextDraftStoreTest {
             store.updateTransfer(
                 transfer.copy(state = "SUCCEEDED", destinationPath = "/notes (1).txt", verifiedETag = "\"copy\""),
             )
-            assertEquals(draft, drafts.resume(queued))
+            assertEquals(draft.copy(hasPendingEdits = true), drafts.resume(queued))
             database.close()
         }
 }

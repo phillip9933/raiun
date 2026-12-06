@@ -3,11 +3,13 @@ package eu.opencloud.android.next
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -43,11 +45,13 @@ class EncryptedTextPreviewTest {
         val state = mutableStateOf(VaultRouteState(mode = VaultRouteMode.CONTENTS, preview = preview))
         var savedText: String? = null
         var receivedPreview: VaultRoutePreview? = null
+        var dismissed = false
         compose.setContent {
             OpenCloudTheme {
                 VaultScreen(
                     state.value,
                     callbacks().copy(
+                        onDismissPreview = { dismissed = true },
                         onSavePreviewText = { target, bytes ->
                             receivedPreview = target
                             savedText = bytes.toString(Charsets.UTF_8)
@@ -64,7 +68,7 @@ class EncryptedTextPreviewTest {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/snapshots/rendered/encrypted_text_preview.png")
         compose.onNodeWithText("Edit").performClick()
-        compose.onNodeWithText("Discard draft").assertExists()
+        compose.onNodeWithText("Discard draft").assertDoesNotExist()
         compose.onNodeWithText("Cancel").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("Updated text")
@@ -72,10 +76,13 @@ class EncryptedTextPreviewTest {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/snapshots/rendered/encrypted_text_editor.png")
-        compose.onNodeWithText("Save to server").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Save changes?").assertExists()
+        promptSave().performClick()
         compose.runOnIdle {
             assertSame(preview, receivedPreview)
             assertEquals("Updated text", savedText)
+            assertEquals(false, dismissed)
         }
     }
 
@@ -93,8 +100,8 @@ class EncryptedTextPreviewTest {
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("Unsaved change")
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.onNodeWithText("Discard unsaved changes?").assertExists()
-        compose.onNodeWithText("Discard changes").performClick()
+        compose.onNodeWithText("Save changes?").assertExists()
+        compose.onNodeWithText("Discard").performClick()
         compose.runOnIdle { assertEquals(true, dismissed) }
     }
 
@@ -121,9 +128,9 @@ class EncryptedTextPreviewTest {
         compose.onNodeWithText("Edit").performClick()
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput("Updated text")
-        compose.onNodeWithText("Save to server").performClick()
+        compose.onNodeWithText("Save").performClick()
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+        compose.onNodeWithText("Save changes?").assertDoesNotExist()
 
         compose.runOnIdle {
             state.value =
@@ -133,28 +140,30 @@ class EncryptedTextPreviewTest {
                     previewSaveError = eu.opencloud.android.next.ui.VaultRouteError.OPERATION,
                 )
         }
-        compose.onNodeWithText("Save to server").assertIsNotEnabled()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.runOnIdle {
             val text = compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText]
             assertEquals("Updated text", text.text)
         }
 
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.onNodeWithText("Discard unsaved changes?").assertExists()
-        val cancelButtons = compose.onAllNodesWithText("Cancel")
-        cancelButtons.assertCountEquals(1)
-        cancelButtons[0].performClick()
-        compose.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
+        compose.onNodeWithText("Save changes?").assertExists()
+        promptSave().assertIsNotEnabled()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Save changes?").assertDoesNotExist()
         compose.runOnIdle {
             val text = compose.onNode(hasSetTextAction()).fetchSemanticsNode().config[SemanticsProperties.EditableText]
             assertEquals("Updated text", text.text)
         }
-        compose.onNodeWithText("Discard draft").performClick()
-        compose.onNodeWithText("Discard unsaved changes?").assertExists()
-        compose.onNodeWithText("Discard changes").performClick()
-        compose.onNodeWithText("Original text").assertExists()
-        compose.onNodeWithText("Edit").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Save changes?").assertExists()
+        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Updated text").assertDoesNotExist()
+        compose.onNodeWithText("Original text").assertDoesNotExist()
     }
+
+    private fun promptSave() =
+        compose.onNode(hasText("Save") and hasAnyAncestor(isDialog() and hasAnyDescendant(hasText("Keep editing"))))
 
     private fun callbacks() =
         VaultRouteCallbacks(

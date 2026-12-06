@@ -13,12 +13,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.opencloud.android.next.core.sync.NewFileFolder
+import eu.opencloud.android.next.core.sync.TextDraftStore
 import eu.opencloud.android.next.core.ui.SharedTextEditorScreen
+import eu.opencloud.android.next.core.ui.UnsavedDocumentDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import eu.opencloud.android.next.core.ui.R as UiR
 
 @Composable
 @Suppress("LongParameterList") // Screen state, explicit actions and scoped editor identity.
@@ -28,25 +35,55 @@ fun TextEditorRoute(
     resourceId: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefreshFolder: () -> Unit = {},
     viewModel: TextEditorViewModel = viewModel(key = "editor-$accountId-$spaceId-$resourceId"),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(accountId, spaceId, resourceId) { viewModel.load(accountId, spaceId, resourceId) }
-    BackHandler { viewModel.close(onClose) }
     TextEditorScreen(
         state,
         viewModel::edit,
-        viewModel::save,
+        { viewModel.save() },
         viewModel::refresh,
         { viewModel.close(onClose) },
         modifier,
         onDiscard = { viewModel.discard(onClose) },
         onResumeDraft = viewModel::resumeDraft,
+        onSaveAs = { name -> viewModel.saveAs(name, onRefreshFolder) },
+        onSaveAndClose = { viewModel.save(onPublished = { viewModel.close(onClose) }) },
     )
 }
 
 @Composable
-@Suppress("LongParameterList") // Screen state, explicit actions and scoped editor identity.
+internal fun NewFileEditorRoute(
+    folder: NewFileFolder,
+    id: String,
+    onClose: (published: Boolean) -> Unit,
+    onRefreshFolder: () -> Unit,
+    viewModel: TextEditorViewModel = viewModel(key = "new-file-${folder.accountId}-$id"),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val closeDraft = { onClose(false) }
+    LaunchedEffect(folder, id) { viewModel.loadNewFile(folder, id) }
+    TextEditorScreen(
+        state,
+        viewModel::edit,
+        { viewModel.save(onPublished = { onClose(true) }) },
+        viewModel::refresh,
+        { viewModel.close(closeDraft) },
+        onDiscard = { viewModel.discard(closeDraft) },
+        onSaveAs = { name -> viewModel.saveAs(name, onRefreshFolder) },
+        onSaveAndClose = {
+            viewModel.save(
+                onPublished = { onClose(true) },
+                onSavedOffline = { viewModel.close(closeDraft) },
+            )
+        },
+    )
+}
+
+@Composable
+@Suppress("LongParameterList") // Public UI accepts independent caller-owned save, draft and close actions.
 fun TextEditorScreen(
     state: TextEditorState,
     onEdit: (String) -> Unit,
@@ -56,52 +93,221 @@ fun TextEditorScreen(
     modifier: Modifier = Modifier,
     onDiscard: () -> Unit = {},
     onResumeDraft: () -> Unit = {},
+    onSaveAndClose: () -> Unit = onSave,
+    onSaveAs: ((String) -> Unit)? = null,
 ) {
-    val queued = state.draft?.queuedId != null
-    val editable = !state.busy && !state.chooseDraft && !queued && state.draft != null
+    val note = state.draft
+    val type = note?.name?.documentType()
+    val scope = rememberCoroutineScope()
+    val noteEditor = remember(note?.resourceId) { NoteEditorInput(scope) }
+    val editingNote = state.canEdit && type == NewFileType.OpenCloudNote
+    var reviewExit by remember(note?.resourceId) { mutableStateOf(false) }
+    val copySource = note?.name
+    var copyNamePrompt by remember(note?.resourceId) { mutableStateOf<String?>(null) }
+    val backEnabled = !(state.busy && note != null) && !noteEditor.reading
+    val close = {
+        if (backEnabled) {
+            noteEditor.requestExit(state, editingNote, onEdit, { reviewExit = true }, onClose)
+        }
+    }
+    val canSave = state.canEdit && noteEditor.canSave(type)
+    BackHandler(onBack = close)
     SharedTextEditorScreen(
-        title = state.draft?.name ?: stringResource(R.string.document_edit_text),
-        text = state.draft?.text.orEmpty(),
-        fieldLabel = stringResource(R.string.document_utf8_text),
+        title = note?.name ?: stringResource(R.string.document_edit_text),
+        text = note?.text.orEmpty(),
+        fieldLabel = stringResource(R.string.document_text_body),
         backDescription = stringResource(R.string.document_back),
-        saveLabel = stringResource(R.string.document_save_server),
-        saveEnabled = editable,
-        backEnabled = !state.busy,
-        readOnly = !editable,
-        showTextField = state.draft != null,
+        saveLabel = stringResource(UiR.string.shared_editor_save),
+        saveEnabled = canSave,
+        backEnabled = backEnabled,
+        readOnly = !state.canEdit,
+        showTextField = note != null,
         onTextChange = onEdit,
-        onBack = onClose,
-        onSave = onSave,
+        onBack = close,
+        onSave = { noteEditor.withCurrentDocument(editingNote, onEdit) { onSave() } },
         modifier = modifier,
         beforeEditor = {
             if (state.busy) androidx.compose.material3.CircularProgressIndicator()
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            DraftChangeNotice(state, onClose, onResumeDraft, onDiscard)
+            DraftChangeNotice(state, close, onResumeDraft, onDiscard)
+            if (type == NewFileType.OpenCloudNote) OcNoteStatusMessage(noteEditor.status)
         },
-        footerStatus = {
-            Text(
-                stringResource(
-                    if (queued) {
-                        R.string.editor_upload_queued
-                    } else if (state.savingDraft) {
-                        R.string.editor_saving
-                    } else {
-                        R.string.editor_saved
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        },
+        footerStatus = { EditorFooterStatus(state) },
+        editor = formattedEditor(type, state, noteEditor, onEdit),
         footerActions = {
-            if (queued) {
+            if (note?.queuedId != null) {
                 OutlinedButton(onClick = onRefresh, enabled = !state.busy) {
                     Text(stringResource(R.string.document_check_save))
                 }
-            } else {
-                DiscardDraftButton(enabled = !state.busy && state.draft != null, onDiscard = onDiscard)
             }
         },
+        onSaveAs = onSaveAs?.let { { copyNamePrompt = copySource } },
     )
+    DocumentCopyPrompt(copyNamePrompt, onSaveAs, onDismiss = { copyNamePrompt = null }) { action ->
+        noteEditor.withCurrentDocument(editingNote, onEdit) { action() }
+    }
+    if (reviewExit) {
+        UnsavedDocumentDialog(
+            onKeepEditing = { reviewExit = false },
+            onDiscard = {
+                reviewExit = false
+                onDiscard()
+            },
+            onSave =
+                if (canSave) {
+                    {
+                        reviewExit = false
+                        noteEditor.withCurrentDocument(editingNote, onEdit) { onSaveAndClose() }
+                    }
+                } else {
+                    null
+                },
+        )
+    }
+}
+
+@Composable
+private fun DocumentCopyPrompt(
+    sourceName: String?,
+    onSaveAs: ((String) -> Unit)?,
+    onDismiss: () -> Unit,
+    withCurrentDocument: (() -> Unit) -> Unit,
+) {
+    if (sourceName != null && onSaveAs != null) {
+        SaveDocumentCopyDialog(sourceName, onDismiss) { name ->
+            onDismiss()
+            withCurrentDocument { onSaveAs(name) }
+        }
+    }
+}
+
+@Composable
+private fun SaveDocumentCopyDialog(
+    originalName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val extension =
+        originalName
+            .lastIndexOf('.')
+            .takeIf { it in 1 until originalName.lastIndex }
+            ?.let(originalName::substring)
+            .orEmpty()
+    DocumentNameDialog(
+        title = stringResource(UiR.string.shared_editor_save_as),
+        extension = extension,
+        confirmLabel = stringResource(UiR.string.shared_editor_save),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+        initialName = stringResource(R.string.editor_copy_name, originalName.removeSuffix(extension)),
+        originalName = originalName,
+    )
+}
+
+@Composable
+private fun EditorFooterStatus(state: TextEditorState) {
+    val copy = state.savedCopy
+    if (copy != null && state.error == null) {
+        Text(
+            stringResource(
+                if (copy.offline) R.string.editor_copy_saved_offline else R.string.editor_copy_saved,
+                copy.name,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else {
+        state.statusLabel()?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+private fun TextEditorState.statusLabel(): Int? =
+    when {
+        draft?.queuedId != null -> R.string.editor_upload_queued
+        error != null -> null
+        savingDraft -> R.string.editor_saving
+        newFileSavedOffline -> R.string.editor_save_new_file_offline
+        needsSaveConfirmation -> R.string.editor_saved
+        else -> null
+    }
+
+private fun formattedEditor(
+    type: NewFileType?,
+    state: TextEditorState,
+    note: NoteEditorInput,
+    onEdit: (String) -> Unit,
+): (@Composable (Modifier) -> Unit)? {
+    val text = state.draft?.text.orEmpty()
+    return when (type) {
+        NewFileType.Markdown -> { field -> MarkdownEditor(text, onEdit, state.canEdit, field) }
+        NewFileType.OpenCloudNote -> { field ->
+            OcNoteEditor(
+                document = text,
+                readOnly = !state.canEdit,
+                onDocumentChange = onEdit,
+                onStatusChange = { note.status = it },
+                modifier = field,
+                controller = note.controller,
+            )
+        }
+        else -> null
+    }
+}
+
+/** Confirm saves against the rendered document, including input still queued in the WebView. */
+private class NoteEditorInput(
+    private val scope: CoroutineScope,
+) {
+    val controller = OcNoteEditorController()
+    var status by mutableStateOf(OcNoteEditorStatus.Loading)
+    var reading by mutableStateOf(false)
+        private set
+
+    fun canSave(type: NewFileType?): Boolean =
+        !reading && (type != NewFileType.OpenCloudNote || status == OcNoteEditorStatus.Ready)
+
+    fun requestExit(
+        state: TextEditorState,
+        editingNote: Boolean,
+        onEdit: (String) -> Unit,
+        onUnsaved: () -> Unit,
+        onClose: () -> Unit,
+    ) {
+        withCurrentDocument(editingNote, onEdit, onFailure = onUnsaved) { current ->
+            if (state.needsSaveConfirmation || (current != null && current != state.draft?.text)) {
+                onUnsaved()
+            } else {
+                onClose()
+            }
+        }
+    }
+
+    fun withCurrentDocument(
+        editingNote: Boolean,
+        onEdit: (String) -> Unit,
+        onFailure: () -> Unit = {},
+        action: (String?) -> Unit,
+    ) {
+        if (reading) return
+        if (!editingNote || status != OcNoteEditorStatus.Ready) {
+            action(null)
+            return
+        }
+        reading = true
+        scope.launch {
+            try {
+                val current = controller.snapshot()
+                if (current != null) {
+                    onEdit(current)
+                    if (current.toByteArray().size <= TextDraftStore.MAX_TEXT_BYTES) action(current) else onFailure()
+                } else {
+                    status = OcNoteEditorStatus.Unavailable
+                    onFailure()
+                }
+            } finally {
+                reading = false
+            }
+        }
+    }
 }
 
 @Composable

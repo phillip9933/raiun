@@ -1,0 +1,13 @@
+<resources>
+    <string name="editor_save_new_file_offline">Rascunho guardado neste dispositivo. Ligue-se à rede e selecione Guardar para o carregar.</string>
+    <string name="editor_no_new_file_drafts">Não existem rascunhos nesta pasta.</string>
+    <string name="editor_ocnote_unsupported">Esta nota usa formatação que o Raiun não consegue editar em segurança. Abra-a no OpenCloud Web.</string>
+    <string name="editor_ocnote_unavailable">O editor de notas não conseguiu abrir este ficheiro.</string>
+    <string name="editor_unreadable_new_file_drafts">Não foi possível ler alguns rascunhos.</string>
+    <string name="browser_open_local_note">Abrir nota local</string>
+    <string name="browser_more_actions">Mais ações</string>
+    <string name="editor_copy_name">Cópia de %1$s</string>
+    <string name="editor_copy_different_name">Escolha outro nome para a cópia.</string>
+    <string name="editor_copy_saved">Guardado como %1$s</string>
+    <string name="editor_copy_saved_offline">Guardado em Rascunhos como %1$s</string>
+</resources>

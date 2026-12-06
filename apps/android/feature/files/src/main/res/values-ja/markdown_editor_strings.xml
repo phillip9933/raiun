@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_edit">編集</string>
+    <string name="markdown_preview">プレビュー</string>
+    <string name="markdown_source">Markdown ソース</string>
+    <string name="markdown_preview_empty">Markdown ドキュメントは空です。</string>
+</resources>

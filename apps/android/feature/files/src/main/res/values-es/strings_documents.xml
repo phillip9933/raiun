@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">Editar texto</string>
     <string name="document_back">Atrás</string>
-    <string name="document_save_server">Guardar en el servidor</string>
     <string name="document_save_queued">Guardado en cola. Consulta el progreso o los conflictos en Transferencias. Tu borrador permanece en este dispositivo.</string>
     <string name="document_check_save">Comprobar estado del guardado</string>
     <string name="document_saving_draft">Guardando borrador…</string>
-    <string name="document_draft_saved">Borrador guardado localmente. Usa Guardar en el servidor para subirlo.</string>
-    <string name="document_utf8_text">Texto (UTF-8)</string>
+    <string name="document_text_body">Texto</string>
     <string name="document_discard_draft">Descartar borrador</string>
     <string name="document_discard_title">¿Descartar este borrador?</string>
     <string name="document_discard_description">Se eliminarán los cambios de texto locales. Actualiza la carpeta antes de volver a editar el archivo del servidor.</string>

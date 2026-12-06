@@ -161,6 +161,9 @@ The scanner SDK modules are maintained in the [scanner library reference](https:
 | `io.github.phillip9933:android-updater` | `1.0.0` | [GNU Affero General Public License version 3](app/src/main/assets/third-party/runtime-notices/license-texts/GNU_Affero_General_Public_License_version_3.txt) | declared |
 | `net.java.dev.jna:jna` | `5.19.1` | [LGPL-2.1-or-later](app/src/main/assets/third-party/runtime-notices/license-texts/LGPL-2.1-or-later.txt); [Apache-2.0](app/src/main/assets/third-party/runtime-notices/license-texts/Apache-2.0.txt) | declared |
 | `org.bouncycastle:bcprov-jdk18on` | `1.87` | [Bouncy Castle Licence](app/src/main/assets/third-party/runtime-notices/license-texts/Bouncy_Castle_Licence.txt) | declared |
+| `org.commonmark:commonmark` | `0.32.0` | [BSD-2-Clause](app/src/main/assets/third-party/runtime-notices/license-texts/BSD-2-Clause.txt) | declared |
+| `org.commonmark:commonmark-ext-gfm-strikethrough` | `0.32.0` | [BSD-2-Clause](app/src/main/assets/third-party/runtime-notices/license-texts/BSD-2-Clause.txt) | inherited |
+| `org.commonmark:commonmark-ext-gfm-tables` | `0.32.0` | [BSD-2-Clause](app/src/main/assets/third-party/runtime-notices/license-texts/BSD-2-Clause.txt) | inherited |
 | `org.jetbrains.kotlin:kotlin-stdlib` | `2.2.20` | [Apache-2.0](app/src/main/assets/third-party/runtime-notices/license-texts/Apache-2.0.txt) | declared |
 | `org.jetbrains.kotlin:kotlin-stdlib-common` | `2.2.20` | [Apache-2.0](app/src/main/assets/third-party/runtime-notices/license-texts/Apache-2.0.txt) | declared |
 | `org.jetbrains.kotlin:kotlin-stdlib-jdk7` | `1.8.21` | [The Apache License, Version 2.0](app/src/main/assets/third-party/runtime-notices/license-texts/The_Apache_License_Version_2.0.txt) | declared |

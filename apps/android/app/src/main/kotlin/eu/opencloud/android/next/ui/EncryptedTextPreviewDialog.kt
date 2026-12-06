@@ -11,13 +11,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
-import eu.opencloud.android.next.R
 import eu.opencloud.android.next.core.ui.FilePreviewScreen
 import eu.opencloud.android.next.core.ui.FilePreviewState
+import eu.opencloud.android.next.core.ui.UnsavedDocumentDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -35,11 +34,12 @@ internal fun EncryptedTextPreviewDialog(
     onSaveText: (VaultRoutePreview, ByteArray) -> Unit,
     onDismiss: () -> Unit,
     onOpenWith: (() -> Unit)? = null,
+    onSaveAs: ((VaultRoutePreview, String, Long?, Long, ByteArray) -> Unit)? = null,
 ) {
     var editing by remember(preview.bytes) { mutableStateOf(false) }
     var draft by remember(preview.bytes) { mutableStateOf<String?>(null) }
-    var confirmDiscard by remember(preview.bytes) { mutableStateOf(false) }
-    var discardClosesPreview by remember(preview.bytes) { mutableStateOf(false) }
+    var confirmExit by remember(preview.bytes) { mutableStateOf(false) }
+    var namingCopy by remember(preview.bytes) { mutableStateOf(false) }
     var tooLarge by remember(preview.bytes) { mutableStateOf(false) }
     var callbackFailed by remember(preview.bytes) { mutableStateOf(false) }
     val original by produceState(initialValue = DecodedText(false, null), preview.bytes) {
@@ -54,6 +54,7 @@ internal fun EncryptedTextPreviewDialog(
         if (draft == null && original.complete) draft = original.text
     }
     val isDirty = editing && original.text != null && draft != original.text
+    val canSave = preview.editable && isDirty && !saving
     DisposableEffect(preview.bytes) {
         onDispose { draft = "" }
     }
@@ -61,31 +62,39 @@ internal fun EncryptedTextPreviewDialog(
     fun requestClose() {
         if (saving) return
         if (isDirty) {
-            discardClosesPreview = true
-            confirmDiscard = true
+            confirmExit = true
         } else {
             draft = ""
             onDismiss()
         }
     }
 
-    BackHandler {
-        if (saving) return@BackHandler
-        when {
-            isDirty -> {
-                discardClosesPreview = false
-                confirmDiscard = true
+    fun save(copyName: String? = null) {
+        if (!canSave || (copyName != null && onSaveAs == null)) return
+        val bytes = encodeStrictText(draft.orEmpty())
+        if (bytes == null || bytes.size > MAX_VAULT_EDIT_TEXT_BYTES) {
+            bytes?.fill(0)
+            tooLarge = true
+        } else {
+            tooLarge = false
+            callbackFailed = false
+            try {
+                if (copyName == null) {
+                    onSaveText(preview, bytes)
+                } else {
+                    onSaveAs?.invoke(preview, copyName, null, 0, bytes)
+                }
+            } catch (_: RuntimeException) {
+                bytes.fill(0)
+                callbackFailed = true
             }
-            editing -> {
-                draft = original.text
-                editing = false
-            }
-            else -> onDismiss()
         }
     }
 
+    BackHandler(onBack = ::requestClose)
+
     Dialog(
-        onDismissRequest = { requestClose() },
+        onDismissRequest = ::requestClose,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false),
     ) {
         if (!editing) {
@@ -99,48 +108,37 @@ internal fun EncryptedTextPreviewDialog(
                 title = preview.title,
                 text = draft.orEmpty(),
                 saving = saving,
-                editable = preview.editable && draft != original.text,
+                editable = canSave,
                 tooLarge = tooLarge,
                 error = error,
                 onChange = { draft = it },
-                onSave = {
-                    val bytes = encodeStrictText(draft.orEmpty())
-                    if (bytes == null || bytes.size > MAX_VAULT_EDIT_TEXT_BYTES) {
-                        bytes?.fill(0)
-                        tooLarge = true
-                    } else {
-                        tooLarge = false
-                        callbackFailed = false
-                        try {
-                            onSaveText(preview, bytes)
-                        } catch (_: RuntimeException) {
-                            bytes.fill(0)
-                            callbackFailed = true
-                        }
-                    }
-                },
-                onCancel = {
-                    if (isDirty) {
-                        discardClosesPreview = false
-                        confirmDiscard = true
-                    } else {
-                        draft = original.text
-                        editing = false
-                    }
-                },
-                onClose = { requestClose() },
+                onSave = { save() },
+                onSaveAs = onSaveAs?.let { { namingCopy = true } },
+                onClose = ::requestClose,
             )
         }
     }
-    if (confirmDiscard) {
-        EncryptedTextDiscardDialog(
-            onCancel = { confirmDiscard = false },
+    if (namingCopy && canSave) {
+        VaultTextCopyNameDialog(preview.title, onDismiss = { namingCopy = false }) { name ->
+            namingCopy = false
+            save(name)
+        }
+    }
+    if (confirmExit) {
+        UnsavedDocumentDialog(
+            onKeepEditing = { confirmExit = false },
             onDiscard = {
-                confirmDiscard = false
+                confirmExit = false
                 draft = ""
                 editing = false
-                if (discardClosesPreview) onDismiss() else draft = original.text
+                onDismiss()
             },
+            onSave = {
+                confirmExit = false
+                save()
+            },
+            saveEnabled = canSave,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         )
     }
 }
@@ -167,29 +165,6 @@ private fun EncryptedTextViewer(
         onRetry = null,
         modifier = Modifier.fillMaxSize(),
         onEdit = if (preview.editable && original.text != null) onEdit else null,
-    )
-}
-
-@Composable
-private fun EncryptedTextDiscardDialog(
-    onCancel: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onCancel,
-        title = { androidx.compose.material3.Text(stringResource(R.string.vault_text_discard_title)) },
-        text = { androidx.compose.material3.Text(stringResource(R.string.vault_text_discard_message)) },
-        confirmButton = {
-            androidx.compose.material3.FilledTonalButton(onClick = onDiscard) {
-                androidx.compose.material3.Text(stringResource(R.string.vault_text_discard))
-            }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onCancel) {
-                androidx.compose.material3.Text(stringResource(R.string.vault_cancel))
-            }
-        },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
 }
 

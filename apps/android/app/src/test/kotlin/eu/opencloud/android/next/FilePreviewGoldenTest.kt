@@ -95,7 +95,7 @@ class FilePreviewGoldenTest {
                 }
             }
         }
-        compose.onNodeWithText("Save to server").assertIsNotEnabled()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onRoot().captureRoboImage("src/test/snapshots/rendered/$filename.png")
         compose.onNodeWithText("View current file").performClick()
         compose.onNodeWithText("Resume draft").performClick()

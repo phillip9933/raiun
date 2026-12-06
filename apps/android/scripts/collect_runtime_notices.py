@@ -37,10 +37,18 @@ LICENSE_FILENAMES = re.compile(
     re.IGNORECASE,
 )
 
-# These exact texts were reviewed and shipped with the previous runtime notice
-# inventory. Keep them through offline regeneration, but reject altered copies.
-# The source URLs are provenance from that inventory, not a fresh network check.
+# Keep the exact verified upstream or previous release texts through offline
+# regeneration. The source URLs identify that evidence without fetching it again.
 VETTED_LICENSE_TEXTS = {
+    **{
+        (f"org.commonmark:{artifact}", "0.32.0", "BSD-2-Clause"): (
+            "BSD-2-Clause.txt",
+            "11cfcf6da0142fb1971c1f40f5924ddded14454e2793d7f1dd87c9f4abe42dfd",
+            "https://repo.maven.apache.org/maven2/org/commonmark/"
+            f"{artifact}/0.32.0/{artifact}-0.32.0.jar#META-INF/LICENSE.txt",
+        )
+        for artifact in ("commonmark", "commonmark-ext-gfm-tables", "commonmark-ext-gfm-strikethrough")
+    },
     ("app.raiun.vendor:lazysodium-android", "5.2.0-raiun-native.1", "Mozilla Public License, Version 2.0"): (
         "Mozilla_Public_License_Version_2.0.txt",
         "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_shortcut_error">Could not add this file. Check that it is still available and your launcher supports shortcuts.</string>
+    <string name="file_shortcut_unavailable">This file shortcut is unavailable. Open Raiun and check that the account and file still exist.</string>
+</resources>

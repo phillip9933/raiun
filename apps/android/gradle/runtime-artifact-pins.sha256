@@ -42,6 +42,7 @@
 46fd633ac01b49b7fcabc263bf098c5a8b9e9a69774d234edcca04fb02df8e26  androidx.vectordrawable:vectordrawable:1.1.0
 497dd84de9f2fd46324f25f9a3af032d3a23d087e87af515c4b19435f6d6a651  androidx.lifecycle:lifecycle-common-java8:2.10.0
 4b809cf9eb7323d200504e95921feb777ff080215cadb8237742d5ed0ba5b792  androidx.lifecycle:lifecycle-viewmodel:2.10.0
+511b9a282c991560acab6ab087a7f25e4ce94747aa3bfa6e08be32d9adc77be0  org.commonmark:commonmark-ext-gfm-tables:0.32.0
 514f8de4f7bdba2fa8d748d2b22fdcdfb623bd3770a667bf0adc0ad259f03ed2  androidx.sqlite:sqlite-android:2.6.2
 534c7cb90938e3fe06322d1e8e613b600778158397d81c55b61263981740554f  app.raiun.vendor:scanner-processing-opencv:1.1.0-raiun-native.1
 54295ac86b67886dc0613e38f621c531995d0662005fc763e340e19a90994f84  androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0
@@ -62,6 +63,7 @@
 75259f110f0dc1272977e02e4eb591e71ebbdee136e0b21d76c9fd326372c909  androidx.compose.ui:ui-util-android:1.10.0
 76da2c502371d9c38054df5e2b248d00da87809ed058f3363eae87ce5e2403f8  androidx.vectordrawable:vectordrawable-animated:1.1.0
 773f79306eb0ca2447af8752e923ce6269e201e7fe6b275cc76e2998ee87e838  androidx.appcompat:appcompat:1.8.0
+77aafc2c0b4d11db6f8a38d01d20f78ec9095b39379e768fe2007708a71f8303  org.commonmark:commonmark-ext-gfm-strikethrough:0.32.0
 7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05  org.jetbrains:annotations:23.0.0
 7e7f1e4ca0bef87a5f55d90b4dcb8f98b4e05d0d60de0787fccb33e3cbeaa423  dev.offlinescan:scanner-processing-opencv:1.1.0
 83326921726084e014289bffed0407bfeaa496622b9e01c862d684b32b56e6bc  app.raiun.vendor:lazysodium-android:5.2.0-raiun-native.1
@@ -83,6 +85,7 @@
 9b4881e451330fad587833dd57da275084a8a1032f9429c364c2d9641426b123  androidx.camera:camera-view:1.4.2
 9eddc00f8a23a169b7fbbcec72600f3580e15c92fc4fcdbf48fae6ee69247033  androidx.room:room-ktx:2.8.5
 a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47  androidx.arch.core:core-runtime:2.2.0
+a7075291a1ff852df6e185963a0016d24913abf689f4f913d017d9ff19a14ac2  org.commonmark:commonmark:0.32.0
 a7edcf01d5b52b3034073027bc4775b78a4764bb6202bb91d61c829add8dd1c7  androidx.legacy:legacy-support-core-utils:1.0.0
 a81c8fe78815fa47df5b749deb52727ad11f9397da58b16017f4eb2c11e28564  androidx.cursoradapter:cursoradapter:1.0.0
 a967c776d2c2ff9a7a541679d2fb51cefdc78d4010fcf68f3fdd4c57c29e89dc  androidx.work:work-runtime:2.12.0

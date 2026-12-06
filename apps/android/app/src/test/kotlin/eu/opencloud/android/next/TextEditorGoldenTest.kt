@@ -3,7 +3,11 @@ package eu.opencloud.android.next
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -41,11 +45,11 @@ class TextEditorGoldenTest {
         var saves = 0
         composeRule.activity.setContent {
             OpenCloudTheme {
-                TextEditorScreen(TextEditorState(draft, busy = false), {}, { saves++ }, {}, {})
+                TextEditorScreen(TextEditorState(draft, busy = false), {}, { saves++ }, {}, {}, onSaveAs = {})
             }
         }
         assertEquals(0, saves)
-        composeRule.onNodeWithText("Save to server").performClick()
+        composeRule.onNodeWithText("Save").performClick()
         assertEquals(1, saves)
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/text_editor.png")
     }
@@ -56,24 +60,62 @@ class TextEditorGoldenTest {
                 TextEditorScreen(TextEditorState(draft.copy(queuedId = "upload"), busy = false), {}, {}, {}, {})
             }
         }
-        composeRule.onNodeWithText("Save to server").assertIsNotEnabled()
+        composeRule.onNodeWithText("Save").assertIsNotEnabled()
         composeRule.onNodeWithText("Discard draft").assertDoesNotExist()
         composeRule.onRoot().captureRoboImage("src/test/snapshots/images/text_editor_queued_dark.png")
     }
 
-    @Test fun discardRequiresConfirmation() {
+    @Test fun bothBackControlsProtectDraftAndOfferSaveOrDiscard() {
+        var closed = 0
         var discarded = 0
+        var saved = 0
         composeRule.activity.setContent {
             OpenCloudTheme {
-                TextEditorScreen(TextEditorState(draft, busy = false), {}, {}, {}, {}, onDiscard = { discarded++ })
+                TextEditorScreen(
+                    TextEditorState(draft.copy(hasPendingEdits = true), busy = false),
+                    {},
+                    {},
+                    {},
+                    { closed++ },
+                    onDiscard = { discarded++ },
+                    onSaveAndClose = { saved++ },
+                )
             }
         }
-        composeRule.onNodeWithText("Discard draft").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Save changes?").assertExists()
+        assertEquals(0, closed)
         assertEquals(0, discarded)
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Keep editing").performClick()
+        composeRule.onNodeWithText("Save changes?").assertDoesNotExist()
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.onNode(hasText("Save") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(1, saved)
         assertEquals(0, discarded)
-        composeRule.onNodeWithText("Discard draft").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Discard").performClick()
         assertEquals(1, discarded)
+    }
+
+    @Test fun unchangedFileClosesWithoutConfirmation() {
+        var closed = 0
+        composeRule.activity.setContent {
+            OpenCloudTheme {
+                TextEditorScreen(TextEditorState(draft, busy = false), {}, {}, {}, { closed++ })
+            }
+        }
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, closed)
+        composeRule.onNodeWithText("Save changes?").assertDoesNotExist()
+    }
+
+    @Test fun newDraftHasSaveAsAndNoRenameAction() {
+        composeRule.activity.setContent {
+            OpenCloudTheme {
+                TextEditorScreen(TextEditorState(draft, busy = false, newFile = true), {}, {}, {}, {}, onSaveAs = {})
+            }
+        }
+        composeRule.onNodeWithText("Save as").assertExists()
+        composeRule.onNodeWithText("Rename").assertDoesNotExist()
     }
 }

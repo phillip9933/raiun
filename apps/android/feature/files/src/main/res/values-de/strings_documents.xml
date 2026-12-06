@@ -2,12 +2,10 @@
 <resources>
     <string name="document_edit_text">Text bearbeiten</string>
     <string name="document_back">Zurück</string>
-    <string name="document_save_server">Auf Server speichern</string>
     <string name="document_save_queued">Speichern vorgemerkt. Prüfe den Fortschritt oder Konflikte unter „Übertragungen“. dein Entwurf bleibt auf diesem Gerät.</string>
     <string name="document_check_save">Speicherstatus prüfen</string>
     <string name="document_saving_draft">Entwurf wird gespeichert.</string>
-    <string name="document_draft_saved">Entwurf lokal gespeichert. Verwende „Auf Server speichern“, um ihn hochzuladen.</string>
-    <string name="document_utf8_text">Text (UTF-8)</string>
+    <string name="document_text_body">Text</string>
     <string name="document_discard_draft">Entwurf verwerfen</string>
     <string name="document_discard_title">Diesen Entwurf verwerfen?</string>
     <string name="document_discard_description">Lokale Textänderungen werden entfernt. Aktualisiere den Ordner, bevor du die Serverdatei erneut bearbeitest.</string>

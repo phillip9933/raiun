@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -25,6 +26,7 @@ import eu.opencloud.android.next.core.database.TransferEntity
 import eu.opencloud.android.next.core.database.TransferState
 import eu.opencloud.android.next.core.designsystem.theme.OpenCloudTheme
 import eu.opencloud.android.next.core.model.ResourceKind
+import eu.opencloud.android.next.core.sync.NewFileFolder
 import eu.opencloud.android.next.feature.files.BackupDestination
 import eu.opencloud.android.next.feature.files.BackupFolderCrumb
 import eu.opencloud.android.next.feature.files.BrowserLayout
@@ -76,19 +78,45 @@ class FileBrowserGoldenTest {
         render(browserState(), initialDestination = FileBrowserDestination.Favorites, onScan = { scanned = true })
         composeRule.onNodeWithContentDescription("New").performClick()
         composeRule.onNodeWithText("Add to: Personal").assertIsDisplayed()
-        composeRule.onRoot().captureRoboImage("src/test/snapshots/rendered/file_browser_add_menu.png")
-        composeRule.onNodeWithContentDescription("Upload file").assertIsDisplayed()
+        composeRule.onNode(isPopup()).captureRoboImage("src/test/snapshots/rendered/file_browser_add_menu.png")
+        composeRule.onNodeWithText("Upload file").assertIsDisplayed()
         composeRule.onAllNodesWithContentDescription("Image document").assertCountEquals(0)
-        composeRule.onNodeWithContentDescription("Scan").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Scan").assertIsDisplayed().performClick()
         org.junit.Assert.assertTrue(scanned)
-        composeRule.onAllNodesWithContentDescription("Scan").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Scan").assertCountEquals(0)
+    }
+
+    @Test fun ordinaryBrowserKeepsDraftsAndLocalNoteOpeningInToolbar() {
+        var newFileFolder: NewFileFolder? = null
+        var localNoteOpened = false
+        var draftFolder: NewFileFolder? = null
+        render(
+            browserState(),
+            onNewFile = { newFileFolder = it },
+            onOpenDrafts = { draftFolder = it },
+            onOpenLocalNote = { localNoteOpened = true },
+        )
+        composeRule.onNodeWithContentDescription("New").performClick()
+        composeRule.onNodeWithText("New file").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Markdown (.md)").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Drafts").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Open local note").assertCountEquals(0)
+        composeRule.onNode(isPopup()).captureRoboImage("src/test/snapshots/rendered/file_browser_new_file_menu.png")
+        composeRule.onNodeWithText("New file").performClick()
+        assertEquals(NewFileFolder("account", "personal", null), newFileFolder)
+        composeRule.onNodeWithContentDescription("More actions").performClick()
+        composeRule.onNodeWithText("Drafts").performClick()
+        assertEquals(newFileFolder, draftFolder)
+        composeRule.onNodeWithContentDescription("More actions").performClick()
+        composeRule.onNodeWithText("Open local note").performClick()
+        check(localNoteOpened)
     }
 
     @Test fun spacesOverviewOnlyOffersCreateSpace() {
         render(browserState(), initialDestination = FileBrowserDestination.Spaces)
         composeRule.onAllNodesWithContentDescription("New").assertCountEquals(0)
         composeRule.onNodeWithContentDescription("Create space").assertIsDisplayed()
-        composeRule.onAllNodesWithContentDescription("Upload file").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Upload file").assertCountEquals(0)
     }
 
     @Test fun accountAvatarUsesProfileNameInsteadOfInternalId() {
@@ -442,7 +470,7 @@ class FileBrowserGoldenTest {
         composeRule.onNodeWithContentDescription("Navigate to Offline").performClick()
         composeRule.onNodeWithText("Local space used:", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("New").performClick()
-        composeRule.onNodeWithContentDescription("Upload file").assertIsDisplayed()
+        composeRule.onNodeWithText("Upload file").assertIsDisplayed()
     }
 
     @Test
@@ -626,6 +654,9 @@ class FileBrowserGoldenTest {
         onScan: () -> Unit = {},
         onOpenEncryptedOffline: () -> Unit = {},
         onOpenAppUpdates: () -> Unit = {},
+        onNewFile: ((NewFileFolder) -> Unit)? = null,
+        onOpenDrafts: ((NewFileFolder) -> Unit)? = null,
+        onOpenLocalNote: (() -> Unit)? = null,
         pinnedNavigationItems: List<eu.opencloud.android.next.core.datastore.NavigationItem> =
             eu.opencloud.android.next.core.datastore.DEFAULT_PINNED_NAVIGATION_ITEMS,
     ) {
@@ -650,6 +681,9 @@ class FileBrowserGoldenTest {
                     onShowActions = {},
                     onDismissActions = {},
                     onCreateFolder = {},
+                    onNewFile = onNewFile,
+                    onOpenDrafts = onOpenDrafts,
+                    onOpenLocalNote = onOpenLocalNote,
                     onCreateSpace = {},
                     onRename = { _, _ -> },
                     onMove = {},

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="external_ocnote_save_copy">コピーを保存</string>
+    <string name="external_ocnote_load_failed">このOpenCloudノートを読み込めませんでした。アクセス可能な256 KB以下のUTF-8形式の.ocnoteファイルを選択してください。</string>
+    <string name="external_ocnote_copy_failed">コピーを保存できませんでした。</string>
+    <string name="external_ocnote_copy_saved">コピーを保存しました</string>
+</resources>
