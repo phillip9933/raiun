@@ -429,6 +429,19 @@
       "rationale": "Exact scanner configuration/built archive set/Java+ELF inventories exclude imgcodecs and its JPEG2K/PNG decoders on both supported ABIs. Scanner 1.1.0 retains those exact OpenCV libraries and upstream 1.1.0 processing classes. The 1.1.0 OpenCV wrapper, model, notices and libc++ match upstream 1.0.0."
     },
     {
+      "component": "opencv",
+      "id": "OSV-2025-1090",
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "artifacts": {
+        "app.raiun.vendor:scanner-processing-opencv:1.1.0-raiun-native.1": "534c7cb90938e3fe06322d1e8e613b600778158397d81c55b61263981740554f"
+      },
+      "evidence_files": [
+        "security-backports.json"
+      ],
+      "rationale": "The advisory covers the OpenCV PNG decoder in imgcodecs. The pinned scanner AAR retains the audited OpenCV core, imgproc and Java build. Both packaged ABI configurations disable imgcodecs and PNG, and the Java wrapper and native library inventories exclude the affected component. This resolution is limited to the pinned artifact."
+    },
+    {
       "component": "libsodium",
       "id": "CVE-2025-69277",
       "status": "fixed",

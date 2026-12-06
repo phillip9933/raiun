@@ -90,6 +90,8 @@ known libsodium finding despite its empty OSV source-tag result. They are not
 removed from future query output; the current review resolves their exact local
 artifact builds. Published source tags alone cannot express these backports.
 
+The December release check also reported [OSV-2025-1090](https://osv.dev/vulnerability/OSV-2025-1090) for the OpenCV PNG decoder. Both packaged ABI builds exclude OpenCV imgcodecs and PNG, as verified against the same pinned scanner AAR and build evidence. The inventory retains the source match with this artifact-specific component-absence resolution.
+
 ## Remaining coverage and future maintenance
 
 - OpenCV source: [4.12.0 archive](https://github.com/opencv/opencv/archive/refs/tags/4.12.0.zip), SHA256 `fa3faf7581f1fa943c9e670cf57dd6ba1c5b4178f363a188a2c8bff1eb28b7e4`, plus the bundled typed-dispatch patch. The [two-ABI rebuild recipe](../third_party/native-security-fixes/provenance/opencv-rebuild/README.md) replays the pinned core, imgproc and Java bindings build. Static transitive coverage is incomplete.
