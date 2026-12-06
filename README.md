@@ -2,7 +2,7 @@
 
 Independent OpenCloud apps for Android and desktop, built around the same product and design. This is not an official OpenCloud GmbH product or supported client.
 
-<a href="https://github.com/phillip9933/raiun/releases/tag/android-v1.7.0"><img src="docs/badges/github-releases-android.svg" alt="Download Raiun Android 1.7.0 from GitHub Releases" height="40"></a>
+<a href="https://github.com/phillip9933/raiun/releases/tag/android-v1.7.1"><img src="docs/badges/github-releases-android.svg" alt="Download Raiun Android 1.7.1 from GitHub Releases" height="40"></a>
 <a href="https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0"><img src="docs/badges/github-releases-linux.svg" alt="Download Raiun Linux 0.8.0 Beta from GitHub Releases" height="40"></a>
 <a href="https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.5"><img src="docs/badges/github-releases-windows.svg" alt="Download Raiun Windows 0.7.5 Beta from GitHub Releases" height="40"></a>
 
@@ -14,11 +14,11 @@ I build projects to solve problems I run into in my own life. I share them becau
 
 | Platform | Source and setup | Release status |
 | --- | --- | --- |
-| Android | [apps/android](apps/android/README.md) | [1.7.0](https://github.com/phillip9933/raiun/releases/tag/android-v1.7.0) |
+| Android | [apps/android](apps/android/README.md) | [1.7.1](https://github.com/phillip9933/raiun/releases/tag/android-v1.7.1) |
 | Linux Desktop | [apps/desktop](apps/desktop/README.md) | [0.8.0 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0) |
 | Windows Desktop | [apps/desktop](apps/desktop/README.md) | [0.7.5 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.5) |
 
-Android and desktop have independent versions and release pages. Android 1.7.0 requires Android 12 or later. Use 1.6.0 on Android 8–11. Linux Desktop 0.8.0 Beta includes AppImage and headless CLI downloads for x86-64. Windows Desktop remains on 0.7.5 Beta. The older Windows beta.2 and beta.3 downloads remain withdrawn. The 0.7.4 reconnect fixes passed owner-reported checks with both the Default and a newly added Windows account. macOS is not released.
+Android and desktop have independent versions and release pages. Android 1.7.1 requires Android 12 or later. Use 1.6.0 on Android 8–11. Linux Desktop 0.8.0 Beta includes AppImage and headless CLI downloads for x86-64. Windows Desktop remains on 0.7.5 Beta. The older Windows beta.2 and beta.3 downloads remain withdrawn. The 0.7.4 reconnect fixes passed owner-reported checks with both the Default and a newly added Windows account. macOS is not released.
 
 ## Join the Android beta on Google Play
 

@@ -46,7 +46,7 @@ Settings rendered from the Android app with test data.
 
 ## Install
 
-Android 1.7.0 requires Android 12 (API 31) or newer. Android 8.0–11 users can continue using the published [Android 1.6.0 APK](https://github.com/phillip9933/raiun/releases/tag/android-v1.6.0). Verify downloads against the attached SHA256SUMS file. Install a compatible release over your existing Raiun app to keep its data. Please report problems through the project issue tracker.
+Android 1.7.1 requires Android 12 (API 31) or newer. Android 8.0–11 users can continue using the published [Android 1.6.0 APK](https://github.com/phillip9933/raiun/releases/tag/android-v1.6.0). Verify downloads against the attached SHA256SUMS file. Install a compatible release over your existing Raiun app to keep its data. Please report problems through the project issue tracker.
 
 ## Build and test
 

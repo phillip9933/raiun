@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.1
+
+### Fixes
+
+- Ask whether to save or discard unsaved edits when leaving a document.
+- Protect the original file and any existing file with the same name when using **Save as**.
+- Update Android dependencies with verified publisher artifacts.
+
+### Improvements
+
+- Create and edit plain text, Markdown and OpenCloud Notes in ordinary folders and Spaces. Start a draft offline, reopen it from **Drafts** in the same folder, and connect to upload it. Markdown includes a formatted preview.
+- Use **Save as** to make a separate copy. In an unlocked encrypted folder or Space, the copy is encrypted.
+- Open local `.ocnote` files from Android or Raiun and use **Save a copy** to export your edits. Pin ordinary files to the Android home screen for quick access.
+
 ## 1.7.0
 
 ### Fixes
