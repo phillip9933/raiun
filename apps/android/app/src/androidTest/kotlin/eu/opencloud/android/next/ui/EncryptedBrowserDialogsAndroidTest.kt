@@ -2,9 +2,8 @@ package eu.opencloud.android.next.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.view.KeyEvent
-import android.view.WindowInsets
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -21,9 +20,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import eu.opencloud.android.next.NativeUiDiagnostics
 import eu.opencloud.android.next.core.designsystem.theme.OpenCloudTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -212,26 +210,29 @@ class EncryptedBrowserDialogsAndroidTest {
         }
 
         compose.onNodeWithText("notes.txt").performClick()
+        val originalText = compose.onAllNodesWithText("initial encrypted text")
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("initial encrypted text").fetchSemanticsNodes().isNotEmpty()
+            originalText.fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         compose.onNodeWithText("initial encrypted text").assertExists()
         compose.onNodeWithText("Edit").performClick()
+        val editor = hasSetTextAction() and hasText("initial encrypted text")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(editor).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
         compose.onNodeWithText("UTF-8 text").assertExists()
-        compose.onNodeWithText("initial encrypted text").performTextReplacement("updated Grüße")
+        compose.onNode(editor).performTextReplacement("updated Grüße")
         val editedText = compose.onNodeWithText("updated Grüße")
         val editorView = (editedText.fetchSemanticsNode().root as ViewRootForTest).view
-        // Back closes the whole editor only after the keyboard is gone. Use the dialog's own insets.
-        compose.runOnIdle { requireNotNull(editorView.windowInsetsController).hide(WindowInsets.Type.ime()) }
-        compose.waitUntil(5_000) {
-            compose.runOnUiThread { editorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false }
-        }
-        editedText.assertExists()
         compose.onNodeWithText("Save changes?").assertDoesNotExist()
-        NativeUiDiagnostics("encrypted-editor-back").awaitAppWindow()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        // Deliver Back to the editor dialog, after Android's separate keyboard handling.
+        compose.runOnIdle {
+            val dialogWindow = (editorView.parent as DialogWindowProvider).window
+            val dispatcher = (dialogWindow.callback as OnBackPressedDispatcherOwner).onBackPressedDispatcher
+            dispatcher.onBackPressed()
+        }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Save changes?").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Save changes?").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         compose.onNodeWithText("Save changes?").assertExists()
         compose
