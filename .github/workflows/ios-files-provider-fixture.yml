@@ -251,6 +251,9 @@ jobs:
             awk '/FILES_BROWSE_(ROOT|RECOVERY|ROOT_SCREENSHOT)_V1 / {
                    sub(/^.*FILES_BROWSE_/, "FILES_BROWSE_"); print
                  }' "$result/opt-in-xcodebuild.log" > "$evidence/files-browse-root-receipts.txt"
+            awk '/FILES_LOCATIONS_MORE_(AX|SCREENSHOT)_V1 / {
+                   sub(/^.*FILES_LOCATIONS_MORE_/, "FILES_LOCATIONS_MORE_"); print
+                 }' "$result/opt-in-xcodebuild.log" > "$evidence/files-locations-more-receipts.txt"
           fi
           if [[ -d "$result/FilesOptIn.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
@@ -285,7 +288,8 @@ jobs:
           log = evidence / "opt-in-attachment-export.log"
           uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
           png = re.compile(
-              rf'^File: ({uid}\.png), suggested name: "(FilesOverflowAfterPublicTap|FilesBrowseRootFailure)'
+              rf'^File: ({uid}\.png), suggested name: "'
+              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure)'
               rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
           )
           candidates = [
@@ -296,6 +300,8 @@ jobs:
           for name, report in (
               ("FilesOverflowAfterPublicTap", "files-overflow-screenshot-status.txt"),
               ("FilesBrowseRootFailure", "files-browse-root-screenshot-status.txt"),
+              ("FilesLocationsRootBeforeMore", "files-locations-root-before-more-status.txt"),
+              ("FilesLocationsRootMoreFailure", "files-locations-root-more-failure-status.txt"),
           ):
               matches = [filename for filename, suggested in candidates if suggested == name]
               screenshot = "not-exported"

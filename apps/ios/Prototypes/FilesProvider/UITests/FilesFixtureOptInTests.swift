@@ -27,17 +27,26 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
     files.activate()
+    let browse: XCUIElement
     do {
-      let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+      browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
       if !browse.isSelected { browse.tap() }
       try reachBrowseLocationsRoot(in: files, browse: browse)
     } catch {
       _ = captureFilesIfForeground(files, named: "FilesBrowseRootFailure")
       throw error
     }
-    let more = try unique(files.navigationBars.buttons.matching(NSPredicate(
-      format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
     let priorEditButtons = files.buttons.matching(Self.editLabel).count
+    let more: XCUIElement
+    do {
+      guard captureFilesIfForeground(files, named: "FilesLocationsRootBeforeMore") else {
+        throw FixtureTestError.unresolvedLocationsMore
+      }
+      more = try locationsRootMore(in: files, browse: browse)
+    } catch {
+      _ = captureFilesIfForeground(files, named: "FilesLocationsRootMoreFailure")
+      throw error
+    }
     more.tap()
     do {
       try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
@@ -75,6 +84,40 @@ final class FilesFixtureOptInTests: XCTestCase {
     cleanupObserved = status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
     XCTAssertEqual(status.label, "completed-and-removed")
+  }
+
+  private static let rootMore = NSPredicate(
+    format: "label IN %@ OR identifier == %@", ["More", "More Options"], "TopOverflowBarButtonItem")
+
+  @MainActor
+  private func locationsRootMore(in files: XCUIApplication, browse: XCUIElement) throws
+    -> XCUIElement
+  {
+    guard files.state == .runningForeground,
+      proveBrowseRoot(files, browse: browse, stage: "before-root-more")
+    else { throw FixtureTestError.unprovenBrowseLocationsRoot }
+
+    let exact = files.buttons.matching(Self.rootMore)
+    _ = exact.firstMatch.waitForExistence(timeout: 4)
+    let total = exact.count
+    let scanned = total <= 8
+    let visible = scanned ? exact.allElementsBoundByIndex.filter { $0.isHittable } : []
+    let types: [(String, XCUIElement.ElementType)] = [
+      ("menuItem", .menuItem), ("cell", .cell), ("staticText", .staticText),
+    ]
+    var fields = [
+      "button.exact=\(min(total, 9))",
+      "button.hittable=\(scanned ? String(visible.count) : "unscanned")",
+    ]
+    for (name, type) in types {
+      let count = files.descendants(matching: type).matching(Self.rootMore).count
+      fields.append("\(name).exact=\(min(count, 9))")
+    }
+    print("FILES_LOCATIONS_MORE_AX_V1 \(fields.joined(separator: " "))")
+    guard visible.count == 1, visible[0].isEnabled,
+      files.state == .runningForeground, browse.isSelected
+    else { throw FixtureTestError.unresolvedLocationsMore }
+    return visible[0]
   }
 
   @MainActor
@@ -192,6 +235,10 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
     if name == "FilesOverflowAfterPublicTap" {
       print("FILES_OVERFLOW_SCREENSHOT_V1 captured")
+    } else if name == "FilesLocationsRootBeforeMore" {
+      print("FILES_LOCATIONS_MORE_SCREENSHOT_V1 before-more")
+    } else if name == "FilesLocationsRootMoreFailure" {
+      print("FILES_LOCATIONS_MORE_SCREENSHOT_V1 lookup-failure")
     } else {
       print("FILES_BROWSE_ROOT_SCREENSHOT_V1 captured")
     }
@@ -339,5 +386,6 @@ final class FilesFixtureOptInTests: XCTestCase {
     case nonUniqueControl(Int)
     case fixtureNotRegistered, unknownInitialSwitchState, fixtureSwitchDidNotEnable
     case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit, unprovenBrowseLocationsRoot
+    case unresolvedLocationsMore
   }
 }
