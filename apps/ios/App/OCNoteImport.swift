@@ -174,7 +174,8 @@ enum OCNoteImport {
 
     try requireCurrent()
     let descriptor = try withFileSystemPath(url) { path in
-      Darwin.open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_NOFOLLOW_ANY | O_CLOEXEC)
+      // The whole-path flag includes the leaf. Darwin rejects combining both modes.
+      Darwin.open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
     }
     guard descriptor >= 0 else { throw OCNoteImportError.invalidFile }
     defer { _ = Darwin.close(descriptor) }

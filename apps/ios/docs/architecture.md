@@ -454,6 +454,15 @@ or edit their bodies. Saving checks the draft revision and preserves the
 stored bytes when the editor snapshot is unchanged. Offline → Drafts lists
 both kinds for the active account.
 
+Upload saved draft sends the reviewed, saved note revision to its original
+ordinary folder. Raiun checks the folder and the exact draft again before
+starting the create-only upload, then keeps the on-device draft. It records
+the attempt in protected storage immediately before submission. A confirmed
+acknowledgement clears the marker. If the result is uncertain, the marker
+survives reopening and editing the draft. Check upload destination performs
+an authenticated check of the previously reviewed filename and clears the
+matching marker. Another upload needs a new confirmation.
+
 ### OpenCloud Notes
 
 Offline → Open local note uses the native one-document picker. The caller
@@ -483,7 +492,7 @@ From an ordinary project or Personal folder, tapping an existing `.ocnote`
 uses the same read-only viewer. Raiun verifies the exact browsing account,
 file, owner scene, current server identity, strong ETag and bounded response
 before handing bytes to WebKit. Cloud bytes stay in memory for the admitted
-viewer. Creation and editing of server notes remain open.
+viewer. Uploading a saved note draft can create an ordinary server file. Editing an existing server note remains open.
 
 ## Removal and recovery
 

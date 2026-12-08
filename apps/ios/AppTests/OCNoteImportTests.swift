@@ -167,6 +167,33 @@ final class OCNoteImportTests: XCTestCase {
     }
   }
 
+  func testRejectsSymlinkInsertedAfterReadingMetadataAndBeforeOpen() throws {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let note = root.appendingPathComponent("note.ocnote")
+    let original = root.appendingPathComponent("original.ocnote")
+    try Data("{}".utf8).write(to: note)
+    let fixture = ProviderFixture(accessor: note)
+    let coordinatedChecks = Mutex(0)
+    XCTAssertThrowsError(
+      try OCNoteImport.readSelection([note], provider: fixture.provider) {
+        guard fixture.events.withLock({ $0.contains(.coordinate(note)) }) else { return }
+        let check = coordinatedChecks.withLock { count in
+          count += 1
+          return count
+        }
+        // The second check in the accessor is immediately before the descriptor open.
+        if check == 2 {
+          try FileManager.default.moveItem(at: note, to: original)
+          try FileManager.default.createSymbolicLink(at: note, withDestinationURL: original)
+        }
+      }
+    ) { XCTAssertEqual($0 as? OCNoteImportError, .invalidFile) }
+    // Two checks in the accessor and one after coordination. The read loop never starts.
+    XCTAssertEqual(coordinatedChecks.withLock { $0 }, 3)
+    XCTAssertEqual(try Data(contentsOf: original), Data("{}".utf8))
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

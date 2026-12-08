@@ -41,6 +41,16 @@ final class NewTextDraftSession {
   }
 }
 
+struct NoteDraftUploadReview: Identifiable, Sendable {
+  let id = UUID()
+  let filename: String
+  let destination: OrdinaryFolderDestination
+  fileprivate let draftID: UUID
+  fileprivate let revision: UUID
+  fileprivate let sessionID: UUID
+  fileprivate let url: URL
+}
+
 extension AppStore {
   func openLocalTextDrafts(ownerScene: AppLockSceneState.ID?) throws -> NewTextDraftAccess {
     let admission = try appLock.captureAdmission()
@@ -146,6 +156,7 @@ extension AppStore {
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
     if let draftID = session.draftID, let revision {
+      guard activeNoteDraftUploads[draftID] == nil else { throw TextDraftError.changed }
       switch session.kind {
       case .plainText:
         return try disk.replace(
@@ -168,6 +179,7 @@ extension AppStore {
 
   func deleteLocalTextDraft(_ saved: NewTextDraftSummary, access: NewTextDraftAccess) throws {
     try requireLocalTextDraftAccess(access)
+    guard activeNoteDraftUploads[saved.id] == nil else { throw TextDraftError.changed }
     try localTextDraftDisk().discard(
       saved.id, account: access.cloudAccount, expectedRevision: saved.revision)
   }
@@ -179,5 +191,168 @@ extension AppStore {
 
   private func localTextDraftDisk() throws -> NewTextDraftStore {
     try NewTextDraftStore(library: FileLibraryDisk.root())
+  }
+}
+
+extension AppStore {
+  func noteDraftUploadDestination(_ session: NewTextDraftSession) -> OrdinaryFolderDestination? {
+    guard session.kind == .openCloudNote, isLocalTextDraftSessionCurrent(session),
+      let destination = session.destination ?? folderDestination(),
+      folderDestinationIsCurrent(destination)
+    else { return nil }
+    let origin = session.origin
+    let account = destination.session.account
+    guard origin.accountID.utf8.elementsEqual(account.id.utf8),
+      FileVersionsContext.sameURL(origin.server, account.server),
+      origin.spaceID.utf8.elementsEqual(destination.space.id.utf8),
+      origin.rootID.utf8.elementsEqual(destination.space.rootItemID.utf8),
+      FileVersionsContext.sameURL(origin.rootURL, destination.space.davRoot),
+      origin.folderID.utf8.elementsEqual(destination.folderItemID.utf8),
+      FileVersionsContext.sameURL(origin.folderURL, destination.folder)
+    else { return nil }
+    return destination
+  }
+
+  func reviewNoteDraftUpload(
+    _ session: NewTextDraftSession, revision: UUID
+  ) throws -> NoteDraftUploadReview {
+    try Task.checkCancellation()
+    guard let destination = noteDraftUploadDestination(session),
+      let draftID = session.draftID, activeNoteDraftUploads[draftID] == nil
+    else { throw UploadAdmissionError.destinationChanged }
+    guard let saved = try localTextDraftDisk().loadNote(draftID, account: session.access.cloudAccount),
+      saved.summary.revision == revision, saved.summary.notePublication == nil
+    else { throw TextDraftError.changed }
+    let name = saved.summary.filename
+    let url = try makeClient(session.access.account).childURL(
+      name: name, parent: destination.folder, in: destination.space)
+    return NoteDraftUploadReview(
+      filename: name, destination: destination, draftID: draftID, revision: revision,
+      sessionID: session.id, url: url)
+  }
+
+  func uploadNoteDraft(
+    _ review: NoteDraftUploadReview, session: NewTextDraftSession
+  ) async throws -> ScanBatchUpload.Outcome {
+    try Task.checkCancellation()
+    guard activeNoteDraftUploads[review.draftID] == nil else { throw TextDraftError.changed }
+    let record = try checkedNoteUpload(review, session: session)
+    let destination = review.destination
+    let lease = ScanBatchAdmission()
+    activeNoteDraftUploads[review.draftID] = lease
+    defer {
+      lease.revoke()
+      activeNoteDraftUploads[review.draftID] = nil
+    }
+    let account = session.access.account
+    let client = makeClient(account)
+    let expectedBytes = record.body
+    let receipt = GeneratedUploadReceipt()
+    guard let transfer = library.upload(
+      generated: expectedBytes, maximumBytes: Int64(OCNoteImport.maximumBytes),
+      contentType: "application/octet-stream", name: review.filename, destination: review.url,
+      space: destination.space, account: account, condition: .createOnly,
+      checkAdmission: { try lease.require() }, receipt: receipt,
+      beforeSubmit: {
+        try lease.require()
+        guard try self.checkedNoteUpload(review, session: session).body == expectedBytes else {
+          throw TextDraftError.changed
+        }
+        let marker = try self.localTextDraftDisk().beginNotePublication(
+          review.draftID, account: session.access.cloudAccount, expectedRevision: review.revision)
+        guard marker.filename.utf8.elementsEqual(review.filename.utf8) else {
+          throw TextDraftError.changed
+        }
+      },
+      credential: {
+        try lease.require()
+        _ = try self.checkedNoteUpload(review, session: session)
+        let credential = try await self.credential(account)
+        try lease.require()
+        _ = try self.checkedNoteUpload(review, session: session)
+        try await client.verifyNewTextDraftFolder(
+          destination.folder, expectedID: destination.folderItemID, in: destination.space,
+          credential: credential)
+        try lease.require()
+        return credential
+      })
+    else { return .notSent }
+    let library = library
+    await withTaskCancellationHandler {
+      await library.waitForAccountTask(transfer)
+    } onCancel: {
+      lease.revoke()
+      Task { @MainActor in library.cancel(transfer) }
+    }
+    if receipt.result == .uploaded, isLocalTextDraftSessionCurrent(session),
+      folderDestinationIsCurrent(review.destination),
+      let marker = try? noteDraftPublication(session),
+      marker.originalRevision == review.revision,
+      marker.filename.utf8.elementsEqual(review.filename.utf8)
+    {
+      try? localTextDraftDisk().clearNotePublication(
+        review.draftID, account: session.access.cloudAccount, attemptID: marker.attemptID)
+    }
+    // The on-device draft remains available regardless of transfer outcome.
+    return receipt.result
+  }
+
+  private func checkedNoteUpload(
+    _ review: NoteDraftUploadReview, session: NewTextDraftSession
+  ) throws -> SavedNewTextDraft {
+    try Task.checkCancellation()
+    guard session.id == review.sessionID, session.draftID == review.draftID,
+      noteDraftUploadDestination(session) != nil, folderDestinationIsCurrent(review.destination)
+    else { throw UploadAdmissionError.destinationChanged }
+    guard
+      let record = try localTextDraftDisk().loadNote(review.draftID, account: session.access.cloudAccount),
+      record.summary.revision == review.revision, record.summary.notePublication == nil,
+      record.summary.filename.utf8.elementsEqual(review.filename.utf8)
+    else { throw TextDraftError.changed }
+    return record
+  }
+
+  func noteDraftPublication(_ session: NewTextDraftSession) throws -> NewNotePublicationMarker? {
+    guard session.kind == .openCloudNote, isLocalTextDraftSessionCurrent(session),
+      let draftID = session.draftID
+    else { throw CancellationError() }
+    let record = try localTextDraftDisk().loadNote(draftID, account: session.access.cloudAccount)
+    return record?.summary.notePublication
+  }
+
+  func reconcileNoteDraftPublication(
+    _ marker: NewNotePublicationMarker, session: NewTextDraftSession
+  ) async throws -> Bool {
+    guard let destination = noteDraftUploadDestination(session),
+      let draftID = session.draftID, activeNoteDraftUploads[draftID] == nil
+    else { throw UploadAdmissionError.destinationChanged }
+    func requireCurrent() throws {
+      try Task.checkCancellation()
+      guard isLocalTextDraftSessionCurrent(session), folderDestinationIsCurrent(destination),
+        activeNoteDraftUploads[draftID] == nil,
+        try noteDraftPublication(session)?.attemptID == marker.attemptID
+      else { throw TextDraftError.changed }
+    }
+    try requireCurrent()
+    let client = makeClient(session.access.account)
+    let authorization = try await credential(session.access.account)
+    try requireCurrent()
+    try await network {
+      try await client.verifyNewTextDraftFolder(
+        destination.folder, expectedID: destination.folderItemID, in: destination.space,
+        credential: authorization)
+    }
+    try requireCurrent()
+    let url = try client.childURL(
+      name: marker.filename, parent: destination.folder, in: destination.space)
+    let request = try client.uploadRequest(
+      to: url, in: destination.space, length: 0, contentType: "application/octet-stream",
+      condition: .createOnly, credential: authorization)
+    let library = library
+    let occupied = try await network { try await library.pickerUploadDestinationIsOccupied(request) }
+    try requireCurrent()
+    try localTextDraftDisk().clearNotePublication(
+      draftID, account: session.access.cloudAccount, attemptID: marker.attemptID)
+    return occupied
   }
 }

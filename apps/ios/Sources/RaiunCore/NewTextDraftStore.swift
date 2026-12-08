@@ -13,12 +13,19 @@ public enum NewTextDraftKind: String, Codable, Equatable, Sendable {
   }
 }
 
+public struct NewNotePublicationMarker: Codable, Equatable, Sendable {
+  public let attemptID: UUID
+  public let filename: String
+  public let originalRevision: UUID
+}
+
 public struct NewTextDraftSummary: Identifiable, Sendable {
   public let id: UUID
   public let revision: UUID
   public let origin: NewTextDraftOrigin
   public let basename: String
   public let kind: NewTextDraftKind
+  public let notePublication: NewNotePublicationMarker?
 
   public var filename: String { basename + "." + kind.fileExtension }
 }
@@ -56,14 +63,17 @@ public final class NewTextDraftStore {
     let bodyLength: Int
     // The legacy reader rejects version 2, so it cannot open note JSON as text.
     let kind: NewTextDraftKind?
+    var notePublication: NewNotePublicationMarker?
 
     var summary: NewTextDraftSummary {
       NewTextDraftSummary(
-        id: id, revision: revision, origin: origin, basename: basename, kind: kind ?? .plainText)
+        id: id, revision: revision, origin: origin, basename: basename, kind: kind ?? .plainText,
+        notePublication: notePublication)
     }
 
     var hasSupportedFormat: Bool {
-      (version == 1 && kind == nil) || (version == 2 && kind == .openCloudNote)
+      (version == 1 && kind == nil && notePublication == nil)
+        || (version == 2 && kind == .openCloudNote)
     }
   }
 
@@ -164,10 +174,41 @@ public final class NewTextDraftStore {
     kind: NewTextDraftKind
   ) throws -> SavedNewTextDraft {
     let directory = try accountDirectory(account)
-    let current = try checkedRecord(
+    let (current, _) = try checkedRecord(
       id, in: directory, account: account, revision: expectedRevision, expectedKind: kind)
     return try write(
-      id, origin: current.origin, basename: basename, body: body, kind: kind, in: directory)
+      id, origin: current.origin, basename: basename, body: body, kind: kind,
+      notePublication: current.notePublication, in: directory)
+  }
+
+  /// Records the exact version that may be published before attempting a server write.
+  public func beginNotePublication(
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID
+  ) throws -> NewNotePublicationMarker {
+    let directory = try accountDirectory(account)
+    let (current, body) = try checkedRecord(
+      id, in: directory, account: account, revision: expectedRevision, expectedKind: .openCloudNote)
+    guard current.notePublication == nil else { throw TextDraftError.changed }
+    let marker = NewNotePublicationMarker(
+      attemptID: UUID(), filename: current.summary.filename, originalRevision: current.revision)
+    var header = current
+    header.notePublication = marker
+    try persist(header, body: body, in: directory)
+    return marker
+  }
+
+  /// The caller must have a known acknowledgement or explicitly reconcile the destination.
+  public func clearNotePublication(
+    _ id: UUID, account: CloudAccount, attemptID: UUID
+  ) throws {
+    let directory = try accountDirectory(account)
+    guard let (current, body) = try read(
+      id, in: directory, account: account, includeBody: true, expectedKind: .openCloudNote),
+      current.notePublication?.attemptID == attemptID
+    else { throw TextDraftError.changed }
+    var header = current
+    header.notePublication = nil
+    try persist(header, body: body, in: directory)
   }
 
   public func discard(_ id: UUID, account: CloudAccount, expectedRevision: UUID) throws {
@@ -184,12 +225,12 @@ public final class NewTextDraftStore {
   private func checkedRecord(
     _ id: UUID, in directory: URL, account: CloudAccount, revision: UUID,
     expectedKind: NewTextDraftKind? = nil
-  ) throws -> Header {
-    guard let (header, _) = try read(
+  ) throws -> (Header, Data) {
+    guard let record = try read(
       id, in: directory, account: account, includeBody: true, expectedKind: expectedKind),
-      header.revision == revision
+      record.0.revision == revision
     else { throw TextDraftError.changed }
-    return header
+    return record
   }
 
   private func accountDirectory(_ account: CloudAccount) throws -> URL {
@@ -271,6 +312,7 @@ public final class NewTextDraftStore {
       header = try JSONDecoder().decode(Header.self, from: bytes)
       try header.origin.validate(for: account)
       try Self.validateBasename(header.basename, kind: header.summary.kind)
+      try Self.validateNotePublication(in: header)
     } catch { throw TextDraftError.invalidRecord }
     guard header.hasSupportedFormat, header.id == id,
       (0...TextEditorDocument.maximumBytes).contains(header.bodyLength),
@@ -301,13 +343,19 @@ public final class NewTextDraftStore {
 
   private func write(
     _ id: UUID, origin: NewTextDraftOrigin, basename: String, body: Data,
-    kind: NewTextDraftKind, in directory: URL
+    kind: NewTextDraftKind, notePublication: NewNotePublicationMarker? = nil, in directory: URL
   ) throws -> SavedNewTextDraft {
     try Self.validateBasename(basename, kind: kind)
     try Self.validateBody(body, kind: kind)
     let header = Header(
       version: kind == .plainText ? 1 : 2, id: id, revision: UUID(), origin: origin,
-      basename: basename, bodyLength: body.count, kind: kind == .plainText ? nil : kind)
+      basename: basename, bodyLength: body.count, kind: kind == .plainText ? nil : kind,
+      notePublication: notePublication)
+    try persist(header, body: body, in: directory)
+    return SavedNewTextDraft(summary: header.summary, body: body)
+  }
+
+  private func persist(_ header: Header, body: Data, in directory: URL) throws {
     do {
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.withoutEscapingSlashes]
@@ -318,9 +366,19 @@ public final class NewTextDraftStore {
       bytes.append(metadata)
       bytes.append(body)
       try disk.createDirectory(directory)
-      try disk.write(bytes, to: file(id, in: directory))
+      try disk.write(bytes, to: file(header.id, in: directory))
     } catch let error as TextDraftError { throw error } catch { throw TextDraftError.localStorage }
-    return SavedNewTextDraft(summary: header.summary, body: body)
+  }
+
+  private static func validateNotePublication(in header: Header) throws {
+    guard let marker = header.notePublication else { return }
+    let suffix = ".ocnote"
+    guard header.kind == .openCloudNote, marker.filename.hasSuffix(suffix),
+      marker.originalRevision != header.revision
+        || marker.filename.utf8.elementsEqual(header.summary.filename.utf8)
+    else { throw TextDraftError.invalidRecord }
+    let basename = String(marker.filename.dropLast(suffix.count))
+    try validateBasename(basename, kind: .openCloudNote)
   }
 
   private static func validateBasename(_ basename: String, kind: NewTextDraftKind) throws {

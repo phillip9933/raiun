@@ -24,6 +24,13 @@ struct NewNoteDraftEditor: View {
   @State private var editorFailure: LocalizedStringKey?
   @State private var message: LocalizedStringKey?
   @State private var confirmClose = false
+  @State private var confirmUpload = false
+  @State private var uploadReview: NoteDraftUploadReview?
+  @State private var uploadTask: Task<Void, Never>?
+  @State private var uploadID: UUID?
+  @State private var publication: NewNotePublicationMarker?
+  @State private var checkingPublication = false
+  @State private var uploadUncertain = false
   @State private var closing = false
 
   private static let emptyNote = Data(#"{"type":"doc","content":[{"type":"paragraph"}]}"#.utf8)
@@ -57,6 +64,7 @@ struct NewNoteDraftEditor: View {
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
         Button("Close", role: .cancel, action: requestClose)
+          .disabled(uploadTask != nil)
           .accessibilityIdentifier("note-draft.close")
       }
       ToolbarItemGroup(placement: .keyboard) {
@@ -70,6 +78,14 @@ struct NewNoteDraftEditor: View {
         .disabled(!inputAdmitted || !canSave)
       Button("Discard unsaved edits", role: .destructive, action: exit)
       Button("Cancel", role: .cancel) {}
+    }
+    .alert("Upload note?", isPresented: $confirmUpload, presenting: uploadReview) { review in
+      Button("Upload") { startUpload(review) }
+      Button("Cancel", role: .cancel) { uploadReview = nil }
+    } message: { review in
+      Text(
+        "Upload \(review.filename) to \(review.destination.folderName) in \(review.destination.space.name)?"
+      )
     }
     .onAppear(perform: mount)
     .onChange(of: current, initial: true) { _, isCurrent in
@@ -105,6 +121,12 @@ struct NewNoteDraftEditor: View {
         ViewThatFits(in: .horizontal) {
           HStack { editorControls }
           VStack(alignment: .leading, spacing: 12) { editorControls }
+        }
+        if let uploadTask {
+          Button(checkingPublication ? "Cancel" : "Stop upload", role: .cancel) {
+            uploadTask.cancel()
+          }
+            .accessibilityIdentifier("note-draft.stop-upload")
         }
         if let message {
           Text(message)
@@ -148,6 +170,17 @@ struct NewNoteDraftEditor: View {
       .fixedSize(horizontal: false, vertical: true)
       .disabled(!inputAdmitted || !canSave)
       .accessibilityIdentifier("note-draft.save")
+    if let publication, store.noteDraftUploadDestination(session) != nil {
+      Button("Check upload destination") { checkUpload(publication) }
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(!current || busy)
+        .accessibilityIdentifier("note-draft.check-upload")
+    } else if store.noteDraftUploadDestination(session) != nil {
+      Button("Upload saved draft", action: reviewUpload)
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(!inputAdmitted || revision == nil || uploadUncertain)
+        .accessibilityIdentifier("note-draft.review-upload")
+    }
   }
 
   private var nameInput: Binding<String> {
@@ -167,6 +200,8 @@ struct NewNoteDraftEditor: View {
     name = saved?.summary.basename ?? ""
     savedName = name
     revision = saved?.summary.revision
+    publication = saved?.summary.notePublication
+    uploadUncertain = publication != nil
     let bytes = saved?.body ?? Self.emptyNote
     originalBytes = bytes
     let id = UUID()
@@ -273,6 +308,96 @@ struct NewNoteDraftEditor: View {
     }
   }
 
+  private func reviewUpload() {
+    guard inputAdmitted, publication == nil, !uploadUncertain, let revision else { return }
+    message = nil
+    guard !nameChanged else {
+      message = "Save the draft before uploading."
+      return
+    }
+    snapshot { bytes in
+      guard let bytes, bytes == baseline else {
+        message = bytes == nil ? "This note could not be edited." : "Save the draft before uploading."
+        return
+      }
+      do {
+        uploadReview = try store.reviewNoteDraftUpload(session, revision: revision)
+        confirmUpload = true
+      } catch {
+        message = "The note destination or draft changed. Reopen the draft to check it again."
+      }
+    }
+  }
+
+  private func startUpload(_ confirmed: NoteDraftUploadReview) {
+    guard inputAdmitted, publication == nil, !uploadUncertain, uploadReview?.id == confirmed.id
+    else { return }
+    uploadReview = nil
+    uploadID = confirmed.id
+    busy = true
+    message = nil
+    uploadTask = Task {
+      defer {
+        if uploadID == confirmed.id {
+          uploadID = nil
+          uploadTask = nil
+          busy = false
+        }
+      }
+      do {
+        let result = try await store.uploadNoteDraft(confirmed, session: session)
+        guard current, uploadID == confirmed.id else { return }
+        publication = try? store.noteDraftPublication(session)
+        uploadUncertain = publication != nil
+        switch result {
+        case .uploaded:
+          message = "Note uploaded."
+        case .occupied:
+          message = "A file with this name already exists in the destination."
+        case .notSent:
+          message = "Upload stopped before sending. The draft is saved on this device."
+        case .unknown:
+          uploadUncertain = true
+          message = "Check the destination before trying this upload again."
+        }
+      } catch {
+        if current && uploadID == confirmed.id {
+          message = "The note destination or draft changed. Reopen the draft to check it again."
+        }
+      }
+    }
+  }
+
+  private func checkUpload(_ marker: NewNotePublicationMarker) {
+    guard current, !busy, publication?.attemptID == marker.attemptID else { return }
+    message = nil
+    busy = true
+    checkingPublication = true
+    uploadID = marker.attemptID
+    uploadTask = Task {
+      defer {
+        if uploadID == marker.attemptID {
+          uploadID = nil
+          uploadTask = nil
+          checkingPublication = false
+          busy = false
+        }
+      }
+      do {
+        let occupied = try await store.reconcileNoteDraftPublication(marker, session: session)
+        guard current, uploadID == marker.attemptID else { return }
+        publication = nil
+        uploadUncertain = false
+        message =
+          occupied ? "A file with this name already exists in the destination." : "Destination checked."
+      } catch {
+        if current && uploadID == marker.attemptID && !Task.isCancelled {
+          message = "The previous upload could not be checked. Try checking the destination again."
+        }
+      }
+    }
+  }
+
   private func snapshot(_ completion: @escaping @MainActor (Data?) -> Void) {
     guard inputAdmitted, let owner, let id = ownerID else { return }
     nameFocused = false
@@ -309,6 +434,14 @@ struct NewNoteDraftEditor: View {
   }
 
   private func clear() {
+    uploadID = nil
+    uploadTask?.cancel()
+    uploadTask = nil
+    uploadReview = nil
+    confirmUpload = false
+    publication = nil
+    checkingPublication = false
+    uploadUncertain = false
     ownerID = nil
     owner?.revoke()
     owner = nil

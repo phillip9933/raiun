@@ -245,6 +245,21 @@ jobs:
             if [[ "$test_status" == 0 ]]; then test_status="$lock_status"; fi
           fi
           exit "$test_status"
+      - name: Publish Simulator diagnostics before device builds
+        if: "!cancelled() && steps.resolve.outcome == 'success'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-simulator-diagnostics-${{ matrix.xcode }}-${{ github.sha }}
+          path: |
+            ios-vault-combined-evidence/source.txt
+            ios-vault-combined-evidence/simulator-build.log
+            ios-vault-combined-evidence/simulator-platform.log
+            ios-vault-combined-evidence/simulator-test.log
+            ios-vault-combined-evidence/simulator-tests.json
+            ios-vault-combined-evidence/settings-large-text.log
+            ios-vault-combined-evidence/app-lock-se.log
+          if-no-files-found: error
+          retention-days: 7
       - name: Build and inspect an unsigned Vault-linked iPhone Release
         id: device
         if: '!cancelled() && steps.resolve.outcome == ''success'''

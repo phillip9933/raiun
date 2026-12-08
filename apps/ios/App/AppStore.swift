@@ -80,6 +80,7 @@ final class AppStore: ObservableObject {
   let trashPurges = TrashPurgeCoordinator()
   let folderBackupRuns = FolderBackupRunCoordinator()
   var activeScanBatch: ScanBatchUpload?
+  var activeNoteDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
@@ -91,6 +92,7 @@ final class AppStore: ObservableObject {
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
       activeScanBatch?.stop()
+      for upload in activeNoteDraftUploads.values { upload.revoke() }
     }
   }
   private var pickerStartupCleanupCompleted = false

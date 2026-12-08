@@ -60,19 +60,16 @@ final class SettingsJourneyTests: XCTestCase {
       let stage = selectedGroup.rawValue
       revealAbout(app, form: form, anchors: group, expectedSize: expectedSystemSize, stage: stage)
       capture(app, anchors: group, expectedSize: expectedSystemSize, stage: stage + "-before-audit")
-      audit(app, anchors: group, expectedSize: expectedSystemSize, stage: stage)
+      audit(app, expectedSize: expectedSystemSize, stage: stage)
       capture(app, anchors: group, expectedSize: expectedSystemSize, stage: stage + "-after-audit")
     }
   }
 
   @MainActor
-  private func audit(
-    _ app: XCUIApplication, anchors: [XCUIElement], expectedSize: String, stage: String
-  ) {
+  private func audit(_ app: XCUIApplication, expectedSize: String, stage: String) {
     let previousFailureBehavior = continueAfterFailure
     continueAfterFailure = true
     defer { continueAfterFailure = previousFailureBehavior }
-    var capturedIssue = false
     do {
       try app.performAccessibilityAudit(for: .all) { issue in
         let element = issue.element
@@ -90,11 +87,7 @@ final class SettingsJourneyTests: XCTestCase {
         attachment.name = "settings-scrolled-\(expectedSize)-\(stage)-audit-issue-synthetic"
         attachment.lifetime = .keepAlways
         self.add(attachment)
-        if !capturedIssue {
-          capturedIssue = true
-          self.capture(
-            app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-audit-issue")
-        }
+        // The caller captures the full geometry outside the active accessibility audit.
         return false
       }
     } catch {

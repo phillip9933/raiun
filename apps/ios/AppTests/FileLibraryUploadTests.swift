@@ -42,6 +42,14 @@ private actor LibraryUploadBackend: FileUploadTransport, HTTPTransport {
       url: try XCTUnwrap(request.url), status: putStatus(request), receivedBytes: 0)
   }
 
+  func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
+    try await start?()
+    return try await upload(request, from: source, maximumResponseBytes: maximumResponseBytes)
+  }
+
   func reachedUpload() -> Bool { source != nil }
   func snapshot() -> ([URLRequest], URL?, Data?) { (requests, source, bytes) }
   func release() {
@@ -377,6 +385,37 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertEqual(bytes, content)
     XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(source).path))
     XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testGeneratedUploadChecksOwnerAgainAfterCreatePreflight() async throws {
+    for permitted in [false, true] {
+      let root = try temporaryRoot()
+      let backend = LibraryUploadBackend()
+      let library = makeLibrary(root, backend: backend)
+      library.admit(accountID)
+      let receipt = GeneratedUploadReceipt()
+      let gateReached = expectation(description: "Authenticated PUT admission checked")
+      let destination = space().davRoot.appendingPathComponent("note.ocnote")
+      let identifier = try XCTUnwrap(
+        library.upload(
+          generated: Data("synthetic note".utf8), maximumBytes: 256,
+          contentType: "application/octet-stream", name: "note.ocnote", destination: destination,
+          space: space(), account: account(), receipt: receipt,
+          beforeSubmit: {
+            gateReached.fulfill()
+            if !permitted { throw CancellationError() }
+          },
+          credential: { .bearer("synthetic-token") }))
+      await library.waitForAccountTask(identifier)
+      let gateResult = await XCTWaiter().fulfillment(of: [gateReached], timeout: 1)
+      XCTAssertEqual(gateResult, .completed)
+      let (requests, source, _) = await backend.snapshot()
+      XCTAssertEqual(requests.map(\.httpMethod), permitted ? ["HEAD", "PUT"] : ["HEAD"])
+      XCTAssertEqual(source != nil, permitted)
+      XCTAssertEqual(receipt.result, permitted ? .uploaded : .notSent)
+      XCTAssertEqual(try readHistory(root).first?.status, permitted ? .completed : .cancelled)
+      XCTAssertTrue(try stagedNames(root).isEmpty)
+    }
   }
 
   func testReviewedScanNamesAreBoundedAndValidateEveryDestination() throws {

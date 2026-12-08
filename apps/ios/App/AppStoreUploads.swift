@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 import UIKit
 
-struct OrdinaryFolderDestination: Identifiable {
+struct OrdinaryFolderDestination: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace

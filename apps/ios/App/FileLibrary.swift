@@ -411,6 +411,7 @@ final class FileLibrary: ObservableObject {
     condition: UploadCondition = .createOnly,
     checkAdmission: @escaping @Sendable () throws -> Void = {},
     receipt: GeneratedUploadReceipt? = nil,
+    beforeSubmit: FileUploadStart? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     acknowledged: (@MainActor () -> Void)? = nil
   ) -> String? {
@@ -421,7 +422,7 @@ final class FileLibrary: ObservableObject {
           data: data, maximumBytes: maximumBytes, checkAdmission: checkAdmission, receipt: receipt)),
       name: name, destination: destination, space: space, account: account,
       contentType: contentType, condition: condition, credential: credential, sourceFinished: {},
-      acknowledged: acknowledged)
+      acknowledged: acknowledged, beforeSubmit: beforeSubmit)
   }
 
   private func enqueueUpload(
@@ -430,7 +431,8 @@ final class FileLibrary: ObservableObject {
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void,
     acknowledged: (@MainActor () -> Void)?,
-    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil
+    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
+    beforeSubmit: FileUploadStart? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled
@@ -481,7 +483,8 @@ final class FileLibrary: ObservableObject {
             source: source, entry: entry, admission: admission, client: client, staging: staging,
             contentType: contentType,
             condition: condition, credential: credential, sourceFinished: sourceFinished,
-            acknowledged: acknowledged, manualUploadIsCurrent: manualUploadIsCurrent)
+            acknowledged: acknowledged, manualUploadIsCurrent: manualUploadIsCurrent,
+            beforeSubmit: beforeSubmit)
         })
       return id
     } catch {
@@ -498,7 +501,8 @@ final class FileLibrary: ObservableObject {
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void,
     acknowledged: (@MainActor () -> Void)?,
-    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)?
+    manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)?,
+    beforeSubmit: FileUploadStart?
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
@@ -577,12 +581,13 @@ final class FileLibrary: ObservableObject {
           try requireAdmission(entry.accountID, admission: admission)
           guard manualUploadIsCurrent(), let task = tasks[entry.id]?.task, !task.isCancelled
           else { throw CancellationError() }
+          try beforeSubmit?()
           if accessController.confirmedSettings?.enabled == false {
             try transferContinuation.begin(entry.id) { task.cancel() }
           }
         }
       } else {
-        start = nil
+        start = beforeSubmit
       }
       _ = try await uploader.upload(
         request: request, source: file.url, checkAdmission: checkUploadAdmission,
