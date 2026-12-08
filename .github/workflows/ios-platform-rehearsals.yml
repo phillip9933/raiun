@@ -1,0 +1,87 @@
+name: iOS native platform rehearsals
+
+on:
+  push:
+    branches: [work/ios-platform-rehearsals-20261209]
+    paths:
+      - .github/workflows/ios-platform-rehearsals.yml
+      - apps/ios/Prototypes/BackgroundDownloadProbe/**
+      - apps/ios/Prototypes/VaultKeychain/**
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: Background download and biometric query prototypes
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out fixture source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Record exact source and Apple toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rehearsal-evidence"
+          {
+            git rev-parse HEAD
+            xcodebuild -version
+            uname -m
+            xcrun swiftc --version
+          } > "$RUNNER_TEMP/rehearsal-evidence/source.txt"
+          git ls-files -z .github/workflows/ios-platform-rehearsals.yml \
+            apps/ios/Prototypes/BackgroundDownloadProbe apps/ios/Prototypes/VaultKeychain \
+            | xargs -0 shasum -a 256 > "$RUNNER_TEMP/rehearsal-evidence/source-sha256.txt"
+
+      - name: Run synthetic transfer contract tests
+        if: ${{ !cancelled() }}
+        working-directory: apps/ios/Prototypes/BackgroundDownloadProbe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest -v test_loopback.py \
+            2>&1 | tee "$RUNNER_TEMP/rehearsal-evidence/loopback-tests.log"
+          swift test --scratch-path "$RUNNER_TEMP/rehearsal-package" \
+            2>&1 | tee "$RUNNER_TEMP/rehearsal-evidence/download-policy-tests.log"
+
+      - name: Build the isolated unsigned Simulator download app
+        if: ${{ !cancelled() }}
+        working-directory: apps/ios/Prototypes/BackgroundDownloadProbe
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project BackgroundDownloadProbe.xcodeproj -scheme BackgroundDownloadProbe \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/rehearsal-derived" CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$RUNNER_TEMP/rehearsal-evidence/simulator-build.log"
+
+      - name: Verify biometric query fixtures without making Keychain calls
+        if: ${{ !cancelled() }}
+        working-directory: apps/ios/Prototypes/VaultKeychain
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            fixture="$RUNNER_TEMP/vault-keychain-rehearsal"
+            xcrun swiftc -swift-version 6 VaultKeychainRehearsal.swift VaultKeychainRehearsalFixtures.swift -o "$fixture"
+            "$fixture"
+            simulator_sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+            xcrun --sdk iphonesimulator swiftc -swift-version 6 -typecheck \
+              -target "$(uname -m)-apple-ios18.0-simulator" -sdk "$simulator_sdk" \
+              VaultKeychainRehearsal.swift VaultKeychainRehearsalFixtures.swift
+          } 2>&1 | tee "$RUNNER_TEMP/rehearsal-evidence/keychain-fixtures.log"
+
+      - name: Upload source and build evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-platform-rehearsals-${{ github.sha }}
+          path: ${{ runner.temp }}/rehearsal-evidence/
+          if-no-files-found: error
+          retention-days: 7

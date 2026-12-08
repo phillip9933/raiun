@@ -1,0 +1,247 @@
+import Foundation
+import OSLog
+import SwiftUI
+import UIKit
+
+@main
+struct BackgroundDownloadProbeApp: App {
+  @UIApplicationDelegateAdaptor(DownloadProbe.self) private var probe
+
+  var body: some Scene {
+    WindowGroup { ProbeView(probe: probe) }
+  }
+}
+
+private struct ProbeView: View {
+  @ObservedObject var probe: DownloadProbe
+  @State private var route = Probe.Route.normal
+
+  var body: some View {
+    Form {
+      Section("Synthetic loopback download") {
+        Picker("Response", selection: $route) {
+          ForEach(Probe.Route.allCases, id: \.self) { route in
+            Text(route.rawValue).tag(route)
+          }
+        }
+        Button("Admit synthetic account") { probe.setGate(.admitted) }
+        Button("Seal synthetic account") { probe.setGate(.sealed) }
+        Button("Retire synthetic account") { probe.setGate(.retired) }
+        Button("Queue one download") { probe.start(route) }
+      }
+      Section("Last callback") { Text(probe.status) }
+    }
+  }
+}
+
+@MainActor
+final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
+  @Published private(set) var status = "No callback in this process."
+
+  private let logger = Logger(subsystem: Probe.sessionID, category: "lifecycle")
+  private var wakeCompletions: [() -> Void] = []
+  private var admittedInThisProcess = false
+  private lazy var session: URLSession = {
+    let config = URLSessionConfiguration.background(withIdentifier: Probe.sessionID)
+    config.sessionSendsLaunchEvents = true
+    config.isDiscretionary = false
+    config.httpShouldSetCookies = false
+    config.httpCookieStorage = nil
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.timeoutIntervalForResource = 120
+    config.httpMaximumConnectionsPerHost = 1
+    return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+  }()
+
+  func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    report("Probe process started sealed.")
+    return true
+  }
+
+  func applicationProtectedDataWillBecomeUnavailable(_ application: UIApplication) {
+    admittedInThisProcess = false
+    report("The device closed protected data.")
+  }
+
+  func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == Probe.sessionID else {
+      report("Unexpected session identifier.")
+      completionHandler()
+      return
+    }
+    wakeCompletions.append(completionHandler)
+    report("UIKit delivered a background event.")
+    _ = session
+  }
+
+  func setGate(_ gate: Probe.Gate) {
+    guard UIApplication.shared.applicationState == .active else { return }
+    let wasAdmitted = admittedInThisProcess
+    admittedInThisProcess = false
+    do {
+      let store = try storage()
+      var state = try store.load()
+      state.gate = gate
+      if gate != .admitted || !wasAdmitted { state.epoch = Probe.token() }
+      try store.save(state)
+      admittedInThisProcess = gate == .admitted
+      report("Synthetic account: " + gate.rawValue)
+    } catch {
+      report("Could not change the synthetic gate.")
+    }
+  }
+
+  func start(_ route: Probe.Route) {
+    guard UIApplication.shared.applicationState == .active else { return }
+    do {
+      let store = try storage()
+      var state = try store.load()
+      guard admittedInThisProcess, state.gate == .admitted, state.receipt?.outcome != .pending
+      else {
+        report("Admit the account and wait for the previous task.")
+        return
+      }
+      if let previous = state.receipt {
+        try store.discardStage(previous)
+      }
+      var request = URLRequest(url: route.url)
+      request.httpMethod = "GET"
+      request.setValue(Probe.etag, forHTTPHeaderField: "If-Match")
+      request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+      let task = session.downloadTask(with: request)
+      let token = Probe.token()
+      task.taskDescription = token
+      state.receipt = Probe.Receipt(
+        token: token, epoch: state.epoch, taskID: task.taskIdentifier, route: route)
+      do { try store.save(state) } catch {
+        task.cancel()
+        throw error
+      }
+      task.resume()
+      report("Queued a synthetic download.")
+    } catch {
+      report("Queue failed. Check protected storage.")
+    }
+  }
+
+  private func storage() throws -> ProbeStorage {
+    guard UIApplication.shared.isProtectedDataAvailable else { throw ProbeStorage.Failure.locked }
+    return try ProbeStorage()
+  }
+
+  private func staged(_ task: URLSessionDownloadTask, at temporaryURL: URL) {
+    do {
+      let store = try storage()
+      var state = try store.load()
+      guard var receipt = state.pending(taskID: task.taskIdentifier, token: task.taskDescription)
+      else {
+        report("Callback identity refused.")
+        return
+      }
+      guard state.permits(
+        receipt, inCurrentProcess: admittedInThisProcess,
+        protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+      else {
+        receipt.outcome = .denied
+        state.receipt = receipt
+        try store.save(state)
+        report("Staging denied by the synthetic account gate.")
+        return
+      }
+      guard let response = task.response as? HTTPURLResponse,
+        let requestURL = task.originalRequest?.url,
+        requestURL.absoluteString.utf8.elementsEqual(receipt.route.url.absoluteString.utf8),
+        let headers = response.allHeaderFields as? [String: String],
+        Probe.matches(
+          route: receipt.route, replyURL: response.url, status: response.statusCode,
+          headers: headers)
+      else {
+        receipt.outcome = .failed
+        state.receipt = receipt
+        try store.save(state)
+        report("Response URL, status or metadata refused.")
+        return
+      }
+      do {
+        // The daemon owns temporaryURL. Consume it before this delegate callback returns.
+        try store.stage(temporaryURL, for: receipt)
+        receipt.outcome = .staged
+        state.receipt = receipt
+        try store.save(state)
+      } catch {
+        receipt.outcome = .failed
+        state.receipt = receipt
+        try store.discardStage(receipt)
+        try store.save(state)
+        throw error
+      }
+      report("Verified and staged during the callback.")
+    } catch ProbeStorage.Failure.locked {
+      report("Staging denied because protected data is unavailable.")
+    } catch {
+      report("Callback staging failed.")
+    }
+  }
+
+  private func completed(_ task: URLSessionTask, failed: Bool) {
+    do {
+      let store = try storage()
+      var state = try store.load()
+      guard var receipt = state.receipt, receipt.taskID == task.taskIdentifier,
+        receipt.token == task.taskDescription,
+        receipt.outcome == .pending || (failed && receipt.outcome == .staged)
+      else { return }
+      try store.discardStage(receipt)
+      receipt.outcome = .failed
+      state.receipt = receipt
+      try store.save(state)
+      report("The task completed without durable staging.")
+    } catch {
+      report("Completion could not settle protected storage.")
+    }
+  }
+
+  private func report(_ event: String) {
+    status = event
+    logger.info("\(event, privacy: .public)")
+  }
+}
+
+extension DownloadProbe: URLSessionDownloadDelegate {
+  // The session delivers all delegate calls on OperationQueue.main.
+  nonisolated func urlSession(
+    _ session: URLSession, downloadTask: URLSessionDownloadTask,
+    didFinishDownloadingTo location: URL
+  ) {
+    MainActor.assumeIsolated {
+      guard session.configuration.identifier == Probe.sessionID else { return }
+      staged(downloadTask, at: location)
+    }
+  }
+
+  nonisolated func urlSession(
+    _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+  ) {
+    MainActor.assumeIsolated {
+      guard session.configuration.identifier == Probe.sessionID else { return }
+      completed(task, failed: error != nil)
+    }
+  }
+
+  nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    MainActor.assumeIsolated {
+      guard session.configuration.identifier == Probe.sessionID else { return }
+      let finished = wakeCompletions
+      wakeCompletions.removeAll()
+      report("Background session drained \(finished.count) UIKit completion(s).")
+      for completion in finished { completion() }
+    }
+  }
+}

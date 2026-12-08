@@ -1,0 +1,119 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    B00000000000000000000001 = {
+      isa = PBXProject;
+      attributes = { LastUpgradeCheck = 1640; };
+      buildConfigurationList = B00000000000000000000012;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = en;
+      knownRegions = (en, Base);
+      mainGroup = B00000000000000000000002;
+      productRefGroup = B00000000000000000000003;
+      projectDirPath = "";
+      projectRoot = "";
+      targets = (B00000000000000000000004);
+    };
+    B00000000000000000000002 = {
+      isa = PBXGroup;
+      children = (
+        B00000000000000000000006,
+        B00000000000000000000007,
+        B00000000000000000000008,
+        B00000000000000000000009,
+        B00000000000000000000003,
+      );
+      sourceTree = "<group>";
+    };
+    B00000000000000000000003 = {
+      isa = PBXGroup;
+      name = Products;
+      children = (B00000000000000000000005);
+      sourceTree = "<group>";
+    };
+    B00000000000000000000004 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = B00000000000000000000013;
+      buildPhases = (B00000000000000000000010);
+      buildRules = ();
+      dependencies = ();
+      name = BackgroundDownloadProbe;
+      productName = BackgroundDownloadProbe;
+      productReference = B00000000000000000000005;
+      productType = "com.apple.product-type.application";
+    };
+    B00000000000000000000005 = {
+      isa = PBXFileReference; explicitFileType = wrapper.application;
+      path = BackgroundDownloadProbe.app; sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    B00000000000000000000006 = {
+      isa = PBXFileReference; lastKnownFileType = sourcecode.swift;
+      path = App/BackgroundDownloadProbeApp.swift; sourceTree = SOURCE_ROOT;
+    };
+    B00000000000000000000007 = {
+      isa = PBXFileReference; lastKnownFileType = sourcecode.swift;
+      path = App/ProbeStorage.swift; sourceTree = SOURCE_ROOT;
+    };
+    B00000000000000000000008 = {
+      isa = PBXFileReference; lastKnownFileType = sourcecode.swift;
+      path = Sources/ProbePolicy/ProbePolicy.swift; sourceTree = SOURCE_ROOT;
+    };
+    B00000000000000000000009 = {
+      isa = PBXFileReference; lastKnownFileType = text.plist.xml;
+      path = App/Info.plist; sourceTree = SOURCE_ROOT;
+    };
+    B0000000000000000000000A = { isa = PBXBuildFile; fileRef = B00000000000000000000006; };
+    B0000000000000000000000B = { isa = PBXBuildFile; fileRef = B00000000000000000000007; };
+    B0000000000000000000000C = { isa = PBXBuildFile; fileRef = B00000000000000000000008; };
+    B00000000000000000000010 = {
+      isa = PBXSourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = (B0000000000000000000000A, B0000000000000000000000B, B0000000000000000000000C);
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    B00000000000000000000012 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (B00000000000000000000014);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Debug;
+    };
+    B00000000000000000000013 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (B00000000000000000000015);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Debug;
+    };
+    B00000000000000000000014 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+        SDKROOT = iphonesimulator;
+        SWIFT_VERSION = 6.0;
+      };
+      name = Debug;
+    };
+    B00000000000000000000015 = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CODE_SIGNING_ALLOWED = NO;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        INFOPLIST_FILE = App/Info.plist;
+        INFOPLIST_KEY_CFBundleDisplayName = "Background Download Probe";
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+        INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+        MARKETING_VERSION = 0.1;
+        PRODUCT_BUNDLE_IDENTIFIER = app.raiun.scratch.background-download-probe;
+        PRODUCT_NAME = BackgroundDownloadProbe;
+        SUPPORTED_PLATFORMS = iphonesimulator;
+        SWIFT_STRICT_CONCURRENCY = complete;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      };
+      name = Debug;
+    };
+  };
+  rootObject = B00000000000000000000001;
+}
