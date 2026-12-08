@@ -1,0 +1,97 @@
+name: iOS local workflows native preflight
+
+on:
+  push:
+    branches: [work/ios-local-workflows-native-20261209]
+
+permissions:
+  contents: read
+
+jobs:
+  focused-native:
+    name: Project membership and local documents / Xcode 26.6
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the Space invite core on macOS
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/raiun-local-workflows"
+          mkdir -p "$evidence"
+          git rev-parse HEAD HEAD:apps/ios > "$evidence/source.txt"
+          xcodebuild -version | tee "$evidence/toolchain.txt"
+          swift test --parallel --filter 'SpaceMembersClientTests|SpaceMemberInviteDirectoryClientTests' \
+            2>&1 | tee "$evidence/core-tests.log"
+      - name: Build app and hosted fixtures for Simulator
+        id: simulator
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/raiun-local-workflows"
+          packages="$RUNNER_TEMP/RaiunPackages"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$packages" -disableAutomaticPackageResolution \
+            -resolvePackageDependencies 2>&1 | tee "$evidence/resolve.log"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$packages" -disableAutomaticPackageResolution \
+            -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER= ARCHS=arm64 \
+            build-for-testing 2>&1 | tee "$evidence/simulator-build.log"
+      - name: Run hosted Notes, preview and membership tests
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/raiun-local-workflows"
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-5
+          xcrun simctl list runtimes -j > "$evidence/runtimes.json"
+          jq -e --arg runtime "$runtime" \
+            'any(.runtimes[]; .identifier == $runtime and .isAvailable)' "$evidence/runtimes.json"
+          simulator="$(xcrun simctl create RaiunLocalWorkflows com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          cleanup() {
+            xcrun simctl shutdown "$simulator" 2>/dev/null || true
+            xcrun simctl delete "$simulator"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          status=0
+          result="$RUNNER_TEMP/RaiunLocalWorkflows.xcresult"
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 120 \
+            -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
+            -only-testing:RaiunAppTests/OCNoteExportTests \
+            -only-testing:RaiunAppTests/OCNoteImportTests \
+            -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
+            -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \
+            -only-testing:RaiunAppTests/SpaceMembersTests \
+            -resultBundlePath "$result" test-without-building \
+            2>&1 | tee "$evidence/simulator-tests.log" || status=$?
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool get test-results tests --path "$result" > "$evidence/simulator-tests.json"
+            xcrun xcresulttool export attachments --path "$result" --output-path "$evidence/attachments"
+          fi
+          exit "$status"
+      - name: Preserve test evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-local-workflows-${{ github.sha }}
+          path: ${{ runner.temp }}/raiun-local-workflows/
+          if-no-files-found: error
+          retention-days: 7
