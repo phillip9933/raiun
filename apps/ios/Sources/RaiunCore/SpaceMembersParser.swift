@@ -31,11 +31,12 @@ enum SpaceMembersParser {
       let url = URL(string: rawURL)
     else { throw CloudError.invalidResponse }
     try policy.davRoot(url)
-    return CloudSpace(id: captured.id, name: name, davRoot: url, rootItemID: id)
+    return CloudSpace(id: captured.id, name: name, davRoot: url, rootItemID: id, isProject: true)
   }
 
   static func permissions(_ response: HTTPResponse) throws -> (
-    members: [SpaceMember], roles: [SpaceMemberRole]?, actions: [String]?
+    members: [SpaceMember], roles: [SpaceMemberRole]?, actions: [String]?,
+    recipientCounts: [Data: Int]?
   ) {
     let root = try object(response)
     let roles: [SpaceMemberRole]?
@@ -76,7 +77,7 @@ enum SpaceMembersParser {
     let identifiers = rows.compactMap { ($0["id"] as? String).map { Data($0.utf8) } }
     guard Set(identifiers).count == identifiers.count else { throw CloudError.invalidResponse }
     let members = try rows.compactMap(member)
-    return (members, roles, actions)
+    return (members, roles, actions, inviteRecipientCounts(rows))
   }
 
   static func updatedMember(_ response: HTTPResponse) throws -> SpaceMember {
@@ -85,6 +86,42 @@ enum SpaceMembersParser {
       throw CloudError.invalidResponse
     }
     return member
+  }
+
+  static func invitedMember(_ response: HTTPResponse) throws -> SpaceMember {
+    let root = try object(response)
+    guard let rows = root["value"] as? [[String: Any]], rows.count == 1, let row = rows.first,
+      let member = try member(row), member.hasDirectOrdinaryIdentity
+    else { throw CloudError.invalidResponse }
+    return member
+  }
+
+  // Preserve all observed recipient IDs, even for grants omitted from the normal member UI.
+  // An opaque grant can still be shown in the read-only list but cannot prove invite absence.
+  private static func inviteRecipientCounts(_ rows: [[String: Any]]) -> [Data: Int]? {
+    var result = [Data: Int]()
+    for row in rows {
+      guard let id = row["id"] as? String, validText(id, maximum: 4_096) else { return nil }
+      let sets: [[String: Any]]
+      switch (row["grantedToV2"], row["grantedToIdentitiesV2"]) {
+      case (let identity as [String: Any], nil):
+        sets = [identity]
+      case (nil, let identities as [[String: Any]]) where (1...64).contains(identities.count):
+        sets = identities
+      case (nil, nil) where row["link"] is [String: Any]
+        && row["grantedTo"] == nil && row["grantedToIdentities"] == nil:
+        continue
+      default: return nil
+      }
+      for set in sets {
+        guard set.count == 1, let kind = set.keys.first, kind == "user" || kind == "group",
+          let identity = set[kind] as? [String: Any],
+          let target = identity["id"] as? String, validText(target, maximum: 4_096)
+        else { return nil }
+        result[Data(target.utf8), default: 0] += 1
+      }
+    }
+    return result
   }
 
   private static func member(_ row: [String: Any]) throws -> SpaceMember? {

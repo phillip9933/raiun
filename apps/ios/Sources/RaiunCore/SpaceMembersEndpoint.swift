@@ -1,11 +1,11 @@
 import Foundation
 
-/// The project root permissions collection and its single-role update route.
+/// The project root permissions collection, single-role update, and ordinary invite routes.
 struct SpaceMembersEndpoint {
   private static let customRoleID = "63e64e19-8d43-42ec-a738-2b6af2610efa"
   let url: URL
 
-  init(server: URL, driveID: String, permissionID: String? = nil) throws {
+  init(server: URL, driveID: String, permissionID: String? = nil, invite: Bool = false) throws {
     _ = try EndpointPolicy(server: server)
     guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
@@ -14,7 +14,11 @@ struct SpaceMembersEndpoint {
     parts.percentEncodedPath =
       (prefix.isEmpty ? "" : "/" + prefix)
       + "/graph/v1beta1/drives/" + (try Self.segment(driveID))
-      + "/root/permissions"
+      + (invite ? "/root/invite" : "/root/permissions")
+    if invite {
+      guard permissionID == nil else { throw CloudError.invalidEndpoint }
+      try Self.requireUpdateID(driveID)
+    }
     if let permissionID {
       try Self.requireUpdateID(driveID)
       try Self.requireUpdateID(permissionID)
@@ -45,7 +49,7 @@ struct SpaceMembersEndpoint {
 
   static func admit(_ request: URLRequest, server: URL) throws {
     _ = try EndpointPolicy(server: server)
-    guard let method = request.httpMethod, method == "GET" || method == "PATCH",
+    guard let method = request.httpMethod, ["GET", "PATCH", "POST"].contains(method),
       request.httpBodyStream == nil, let url = request.url,
       let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
       parts.scheme?.lowercased() == server.scheme?.lowercased(),
@@ -53,7 +57,8 @@ struct SpaceMembersEndpoint {
       (parts.port ?? 443) == (server.port ?? 443), parts.user == nil, parts.password == nil,
       parts.query == nil, parts.fragment == nil
     else { throw CloudError.invalidEndpoint }
-    let base = try SpaceMembersEndpoint(server: server, driveID: "drive")
+    let isInvite = method == "POST"
+    let base = try SpaceMembersEndpoint(server: server, driveID: "drive", invite: isInvite)
     guard let baseParts = URLComponents(url: base.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
     }
@@ -74,13 +79,23 @@ struct SpaceMembersEndpoint {
         try Self.roleBody(role) == body
       else { throw CloudError.invalidEndpoint }
       permissionID = decoded
+    } else if isInvite {
+      guard request.value(forHTTPHeaderField: "Content-Type") == "application/json",
+        let body = request.httpBody, body.count <= 32_768,
+        let payload = try? JSONDecoder().decode(InvitePayload.self, from: body),
+        payload.roles.count == 1, let role = payload.roles.first,
+        payload.recipients.count == 1, let recipient = payload.recipients.first,
+        let kind = Self.inviteKind(recipient.type),
+        try Self.inviteBody(role: role, id: recipient.objectId, kind: kind) == body
+      else { throw CloudError.invalidEndpoint }
+      permissionID = nil
     } else {
       guard request.httpBody == nil, request.value(forHTTPHeaderField: "Content-Type") == nil
       else { throw CloudError.invalidEndpoint }
       permissionID = nil
     }
     let canonical = try SpaceMembersEndpoint(
-      server: server, driveID: drive, permissionID: permissionID)
+      server: server, driveID: drive, permissionID: permissionID, invite: isInvite)
     guard url.absoluteString.utf8.elementsEqual(canonical.url.absoluteString.utf8) else {
       throw CloudError.invalidEndpoint
     }
@@ -99,21 +114,63 @@ struct SpaceMembersEndpoint {
     var headers: Set<String> = [
       "authorization", "accept", "cache-control", "x-requested-with", "x-request-id",
     ]
-    if isUpdate { headers.insert("content-type") }
+    if isUpdate || isInvite { headers.insert("content-type") }
     guard
       request.allHTTPHeaderFields?.keys.allSatisfy({ headers.contains($0.lowercased()) }) == true
     else { throw CloudError.invalidEndpoint }
   }
 
   static func roleBody(_ role: String) throws -> Data {
+    try validateRole(role)
+    return try JSONEncoder().encode(RolePayload(roles: [role]))
+  }
+
+  static func inviteBody(role: String, id: String, kind: SpaceMember.Kind) throws -> Data {
+    try validateRole(role)
+    guard SpaceMembersParser.validText(id, maximum: 4_096) else {
+      throw CloudError.invalidEndpoint
+    }
+    let type = switch kind {
+    case .user: "user"
+    case .group: "group"
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return try encoder.encode(
+      InvitePayload(roles: [role], recipients: [.init(objectId: id, type: type)]))
+  }
+
+  private static func inviteKind(_ type: String) -> SpaceMember.Kind? {
+    switch type {
+    case "user": .user
+    case "group": .group
+    default: nil
+    }
+  }
+
+  private static func validateRole(_ role: String) throws {
     guard SpaceMembersParser.validText(role, maximum: 256),
       !role.utf8.elementsEqual(customRoleID.utf8)
     else { throw CloudError.invalidEndpoint }
-    return try JSONEncoder().encode(RolePayload(roles: [role]))
   }
 
   private struct RolePayload: Codable {
     let roles: [String]
+  }
+
+  private struct InvitePayload: Codable {
+    struct Recipient: Codable {
+      let objectId: String
+      let type: String
+
+      enum CodingKeys: String, CodingKey {
+        case objectId
+        case type = "@libre.graph.recipient.type"
+      }
+    }
+
+    let roles: [String]
+    let recipients: [Recipient]
   }
 
   // The handler unescapes a route parameter. Keep mutation identifiers free of

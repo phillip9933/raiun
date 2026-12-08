@@ -1,0 +1,38 @@
+name: iOS project Space invite preflight
+
+on:
+  push:
+    branches: [work/ios-space-invite-preflight-20261209]
+
+permissions:
+  contents: read
+
+jobs:
+  space-invite-core:
+    name: Project Space directory and confirmed invite / Xcode 16.4
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and run the complete core suite
+        shell: bash
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          reports="$RUNNER_TEMP/space-invite-core"
+          mkdir -p "$reports"
+          git rev-parse HEAD HEAD:apps/ios > "$reports/source.txt"
+          xcodebuild -version > "$reports/toolchain.txt"
+          swift test --parallel 2>&1 | tee "$reports/swift-test.log"
+      - name: Preserve the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-space-invite-core-${{ github.sha }}
+          path: ${{ runner.temp }}/space-invite-core/
+          retention-days: 7
+          if-no-files-found: error
