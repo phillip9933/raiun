@@ -22,7 +22,11 @@ struct PrepareNewTextDraftView: View {
   }
 
   private var title: LocalizedStringKey {
-    kind == .plainText ? "New text draft" : "New OpenCloud note draft"
+    switch kind {
+    case .plainText: "New text draft"
+    case .markdown: "New Markdown draft"
+    case .openCloudNote: "New OpenCloud note draft"
+    }
   }
 
   private var current: Bool {
@@ -135,7 +139,7 @@ struct LocalTextDraftsView: View {
           if let session {
             LocalDraftEditor(
               session: session,
-              title: session.kind == .plainText ? "Text draft" : "OpenCloud note draft",
+              title: draftTitle(session.kind),
               close: closeEditor
             )
             .id(session.id)
@@ -153,6 +157,14 @@ struct LocalTextDraftsView: View {
       }
     }
     .onDisappear { clear() }
+  }
+
+  private func draftTitle(_ kind: NewTextDraftKind) -> LocalizedStringKey {
+    switch kind {
+    case .plainText: "Text draft"
+    case .markdown: "Markdown draft"
+    case .openCloudNote: "OpenCloud note draft"
+    }
   }
 
   private var draftList: some View {
@@ -282,7 +294,7 @@ private struct LocalDraftEditor: View {
 
   var body: some View {
     switch session.kind {
-    case .plainText:
+    case .plainText, .markdown:
       NewTextDraftEditor(session: session, title: title, close: close)
     case .openCloudNote:
       NewNoteDraftEditor(session: session, title: title, close: close)
@@ -306,6 +318,7 @@ private struct NewTextDraftEditor: View {
   @State private var showSaved = false
   @State private var confirmClose = false
   @State private var publishing = false
+  @State private var markdownPreview: [MarkdownPreviewBlock]?
   @State private var rejectedFields: Set<Field> = []
   @State private var closing = false
   @State private var loaded = false
@@ -314,9 +327,9 @@ private struct NewTextDraftEditor: View {
   private enum Field: Hashable {
     case name, text
 
-    var maximumBytes: Int {
+    func maximumBytes(for kind: NewTextDraftKind) -> Int {
       switch self {
-      case .name: 251
+      case .name: kind == .markdown ? 252 : 251
       case .text: TextEditorDocument.maximumBytes
       }
     }
@@ -331,6 +344,16 @@ private struct NewTextDraftEditor: View {
 
   private var current: Bool {
     !closing && scenePhase == .active && store.isLocalTextDraftSessionCurrent(session)
+  }
+
+  private var isMarkdown: Bool { session.kind == .markdown }
+
+  private var documentLabel: LocalizedStringKey { isMarkdown ? "Markdown" : "Plain text" }
+
+  private var nameHelp: LocalizedStringKey {
+    isMarkdown
+      ? "Enter a file name. Raiun adds the .md extension."
+      : "Enter a file name. Raiun adds the .txt extension."
   }
 
   private var dirty: Bool {
@@ -390,19 +413,38 @@ private struct NewTextDraftEditor: View {
           .accessibilityIdentifier("text-draft.name")
         inputRejection(.name)
       } footer: {
-        Text("Enter a file name. Raiun adds the .txt extension.")
+        Text(nameHelp)
       }
-      Section("Plain text") {
-        TextEditor(text: edit($text, field: .text))
-          .font(.system(.body, design: .monospaced))
-          .frame(minHeight: 160)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .focused($focused, equals: .text)
-          .accessibilityLabel("Plain text")
-          .disabled(publishing)
-          .accessibilityIdentifier("text-draft.body")
-        inputRejection(.text)
+      Section(documentLabel) {
+        if let markdownPreview {
+          VStack(alignment: .leading, spacing: 12) {
+            MarkdownEditorPreview(blocks: markdownPreview)
+          }
+          .accessibilityIdentifier("text-draft.markdown-preview")
+        } else {
+          TextEditor(text: edit($text, field: .text))
+            .font(.system(.body, design: .monospaced))
+            .frame(minHeight: 160)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focused, equals: .text)
+            .accessibilityLabel(Text(documentLabel))
+            .disabled(publishing)
+            .accessibilityIdentifier("text-draft.body")
+          inputRejection(.text)
+        }
+        if isMarkdown {
+          Button(markdownPreview == nil ? "Preview Markdown" : "Edit Markdown source") {
+            focused = nil
+            if markdownPreview != nil {
+              markdownPreview = nil
+            } else {
+              markdownPreview = MarkdownPreviewBlock.render(String(decoding: text, as: UTF8.self))
+            }
+          }
+          .disabled(publishing || rejectedFields.contains(.text))
+          .accessibilityIdentifier("text-draft.markdown-mode")
+        }
       }
       Section {
         Button("Save on this device") { _ = save() }
@@ -444,7 +486,7 @@ private struct NewTextDraftEditor: View {
         guard current else { return }
         failure = nil
         showSaved = false
-        guard updated.utf8.count <= field.maximumBytes else {
+        guard updated.utf8.count <= field.maximumBytes(for: session.kind) else {
           rejectedFields.insert(field)
           UIAccessibility.post(notification: .announcement, argument: field.limitMessage)
           return
@@ -512,6 +554,7 @@ private struct NewTextDraftEditor: View {
   private func clear() {
     focused = nil
     confirmClose = false
+    markdownPreview = nil
     rejectedFields = []
     name = Data()
     text = Data()

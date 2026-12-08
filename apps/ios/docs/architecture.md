@@ -494,8 +494,12 @@ adopted ETag as the replacement condition. Only the acknowledged transfer
 can remove the exact submitted draft revision. Native and live acceptance
 remain pending.
 
-Files → Add can start a plain-text draft after the app verifies the selected
-personal or project Space, the exact folder, and its ordinary DAV ancestry.
+Files → Add can start a plain-text or Markdown draft after the app verifies
+its Personal or project Space, the exact folder and ordinary DAV ancestry.
+Markdown drafts use the existing local preview and keep the typed UTF-8
+source. The user can save either kind on this device and upload it to the
+reviewed original folder. Markdown uses a separate typed record with a `.md`
+filename. The upload uses the same create-only admission and saved review.
 An explicit save stores the text locally. The Offline tab can reopen it for
 the admitted account and scene while server discovery is unavailable.
 Each record has a local ID, a revision and the original account, Space and

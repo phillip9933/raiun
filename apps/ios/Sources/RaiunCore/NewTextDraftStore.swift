@@ -3,11 +3,13 @@ import Foundation
 
 public enum NewTextDraftKind: String, Codable, Equatable, Sendable {
   case plainText
+  case markdown
   case openCloudNote
 
   fileprivate var fileExtension: String {
     switch self {
     case .plainText: "txt"
+    case .markdown: "md"
     case .openCloudNote: "ocnote"
     }
   }
@@ -72,9 +74,9 @@ public final class NewTextDraftStore {
     var textPublication: NewTextPublicationMarker?
 
     var publication: NewNotePublicationMarker? {
-      get { summary.kind == .plainText ? textPublication : notePublication }
+      get { summary.kind == .openCloudNote ? notePublication : textPublication }
       set {
-        if summary.kind == .plainText {
+        if summary.kind != .openCloudNote {
           textPublication = newValue
         } else {
           notePublication = newValue
@@ -94,6 +96,7 @@ public final class NewTextDraftStore {
         && publicationGeneration == nil)
         || (version == 2 && kind == .openCloudNote && textPublication == nil)
         || (version == 3 && kind == .plainText && notePublication == nil)
+        || (version == 4 && kind == .markdown && notePublication == nil)
     }
   }
 
@@ -147,7 +150,7 @@ public final class NewTextDraftStore {
     try load(id, account: account, kind: .openCloudNote)
   }
 
-  private func load(
+  public func load(
     _ id: UUID, account: CloudAccount, kind: NewTextDraftKind
   ) throws -> SavedNewTextDraft? {
     guard
@@ -171,7 +174,7 @@ public final class NewTextDraftStore {
       account: account, origin: origin, basename: basename, body: body, kind: .openCloudNote)
   }
 
-  private func create(
+  public func create(
     account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data,
     kind: NewTextDraftKind
   ) throws -> SavedNewTextDraft {
@@ -203,7 +206,7 @@ public final class NewTextDraftStore {
       kind: .openCloudNote)
   }
 
-  private func replace(
+  public func replace(
     _ id: UUID, account: CloudAccount, expectedRevision: UUID, basename: String, body: Data,
     kind: NewTextDraftKind
   ) throws -> SavedNewTextDraft {
@@ -235,10 +238,10 @@ public final class NewTextDraftStore {
       expectedPublicationGeneration: expectedPublicationGeneration, kind: .plainText)
   }
 
-  private func beginPublication(
+  public func beginPublication(
     _ id: UUID, account: CloudAccount, expectedRevision: UUID,
     expectedPublicationGeneration: UUID?, kind: NewTextDraftKind
-  ) throws -> NewNotePublicationMarker {
+  ) throws -> NewTextPublicationMarker {
     let directory = try accountDirectory(account)
     let (current, body) = try checkedRecord(
       id, in: directory, account: account, revision: expectedRevision, expectedKind: kind)
@@ -272,7 +275,7 @@ public final class NewTextDraftStore {
     try clearPublication(id, account: account, attemptID: attemptID, kind: .plainText)
   }
 
-  private func clearPublication(
+  public func clearPublication(
     _ id: UUID, account: CloudAccount, attemptID: UUID, kind: NewTextDraftKind
   ) throws {
     let directory = try accountDirectory(account)
@@ -428,8 +431,14 @@ public final class NewTextDraftStore {
     try Self.validateBasename(basename, kind: kind)
     try Self.validateBody(body, kind: kind)
     let legacyPlainText = kind == .plainText && textPublication == nil && publicationGeneration == nil
+    let version: Int
+    switch kind {
+    case .plainText: version = legacyPlainText ? 1 : 3
+    case .openCloudNote: version = 2
+    case .markdown: version = 4
+    }
     let header = Header(
-      version: kind == .plainText ? (legacyPlainText ? 1 : 3) : 2,
+      version: version,
       id: id, revision: UUID(), publicationGeneration: publicationGeneration, origin: origin,
       basename: basename, bodyLength: body.count,
       kind: legacyPlainText ? nil : kind,
@@ -478,7 +487,7 @@ public final class NewTextDraftStore {
 
   private static func validateBody(_ body: Data, kind: NewTextDraftKind) throws {
     guard body.count <= TextEditorDocument.maximumBytes else { throw TextEditorError.oversized }
-    guard kind == .plainText || !body.starts(with: [0xef, 0xbb, 0xbf]),
+    guard kind != .openCloudNote || !body.starts(with: [0xef, 0xbb, 0xbf]),
       let text = String(validating: body, as: UTF8.self), Data(text.utf8) == body
     else {
       throw TextEditorError.malformedUTF8
