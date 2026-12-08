@@ -84,6 +84,7 @@ final class FilesFixtureOptInTests: XCTestCase {
     if proveBrowseRoot(files, browse: browse, stage: "initial") { return }
 
     // Apple documents tapping Browse again when its Browse screen is absent.
+    // https://support.apple.com/en-ie/guide/iphone/iphe4bff8827/27/ios/27
     guard files.state == .runningForeground, browse.isSelected else {
       throw FixtureTestError.unprovenBrowseLocationsRoot
     }
