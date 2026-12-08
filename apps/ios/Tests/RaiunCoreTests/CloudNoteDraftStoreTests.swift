@@ -108,7 +108,8 @@ final class CloudNoteDraftStoreTests: XCTestCase {
     let latest = try note(latestItem)
     XCTAssertThrowsError(
       try store.rebaseCloudNote(
-        latest.replacingSnapshot(Data("{}".utf8)), in: latestScope, expectedRevision: saved.revision)
+        latest.replacingSnapshot(Data("{}".utf8)), in: latestScope, expectedRevision: saved.revision
+      )
     )
     XCTAssertThrowsError(
       try store.rebaseCloudNote(

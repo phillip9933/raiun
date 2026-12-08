@@ -49,7 +49,9 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   private static let subject = "graph-subject"
   private static let name = "Project Earth"
 
-  private static func receipt(subject: String = ProjectSpaceCreationJournalTests.subject) -> ProjectSpaceCreationReceipt {
+  private static func receipt(subject: String = ProjectSpaceCreationJournalTests.subject)
+    -> ProjectSpaceCreationReceipt
+  {
     ProjectSpaceCreationReceipt(
       space: CloudSpace(
         id: "storage$created", name: Self.name,

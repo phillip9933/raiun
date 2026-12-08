@@ -113,6 +113,8 @@ jobs:
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+            -only-testing:RaiunAppTests/FileLibraryUploadTests/testVersionedNoteReplacementQueuesExactSnapshotAndStrongETag \
+            -only-testing:RaiunAppTests/FileLibraryUploadTests/testQueuedNoteReplacementRefusesLateCredentialAfterEditorRevocation \
             -only-testing:RaiunAppTests/OCNoteImportTests \
             -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
             -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
