@@ -815,6 +815,82 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: activeFile.path))
   }
 
+  func testVersionedNoteReplacementQueuesExactSnapshotAndStrongETag() async throws {
+    let root = try temporaryRoot()
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let original = Data(#"{"type":"doc","content":[]}"#.utf8)
+    let snapshot = Data("{ \"type\": \"doc\", \"content\": [] }\r\n".utf8)
+    let version = "\"Note-Base.V1+opaque\""
+    let item = CloudItem(
+      id: "ordinary-note", name: "Notes.ocnote",
+      url: space().davRoot.appendingPathComponent("Notes.ocnote"),
+      isFolder: false, size: Int64(original.count), modifiedAt: nil, etag: version)
+    let note = try VersionedCloudNote(item: item, bytes: original, verifiedETag: version)
+      .replacingSnapshot(snapshot)
+    let receipt = GeneratedUploadReceipt()
+    let id = try XCTUnwrap(
+      library.upload(
+        generated: note.encodedBytes, maximumBytes: Int64(VersionedCloudNote.maximumBytes),
+        contentType: VersionedCloudNote.contentType, name: item.name,
+        destination: item.url, space: space(), account: account(),
+        condition: .replace(expectedETag: note.baseETag), receipt: receipt,
+        credential: { .bearer("synthetic-token") }))
+    await library.waitForAccountTask(id)
+
+    let (requests, _, bytes) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PUT"])
+    XCTAssertEqual(requests.first?.url, item.url)
+    XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "If-Match"), version)
+    XCTAssertNil(requests.first?.value(forHTTPHeaderField: "If-None-Match"))
+    XCTAssertEqual(
+      requests.first?.value(forHTTPHeaderField: "Content-Type"), "application/octet-stream")
+    XCTAssertEqual(bytes, snapshot)
+    XCTAssertNotEqual(bytes, original)
+    XCTAssertEqual(receipt.result, .uploaded)
+    XCTAssertEqual(try readHistory(root).first?.status, .completed)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
+  func testQueuedNoteReplacementRefusesLateCredentialAfterEditorRevocation() async throws {
+    let root = try temporaryRoot()
+    let backend = LibraryUploadBackend()
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let gate = LibraryCredentialGate()
+    let editorAdmission = ScanBatchAdmission()
+    let receipt = GeneratedUploadReceipt()
+    let id = try XCTUnwrap(
+      library.upload(
+        generated: Data(#"{"type":"doc","content":[]}"#.utf8),
+        maximumBytes: Int64(VersionedCloudNote.maximumBytes),
+        contentType: VersionedCloudNote.contentType, name: "Notes.ocnote",
+        destination: space().davRoot.appendingPathComponent("Notes.ocnote"),
+        space: space(), account: account(), condition: .replace(expectedETag: "\"note-base\""),
+        checkAdmission: { try editorAdmission.require() }, receipt: receipt,
+        credential: { await gate.token() }))
+    do {
+      try await waitUntil { gate.entered }
+    } catch {
+      editorAdmission.revoke()
+      gate.release()
+      await library.waitForAccountTask(id)
+      throw error
+    }
+    XCTAssertEqual(try stagedNames(root).count, 1)
+    editorAdmission.revoke()
+    gate.release()
+    await library.waitForAccountTask(id)
+
+    let (requests, _, bytes) = await backend.snapshot()
+    XCTAssertTrue(requests.isEmpty)
+    XCTAssertNil(bytes)
+    XCTAssertEqual(receipt.result, .notSent)
+    XCTAssertEqual(try readHistory(root).first?.status, .cancelled)
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+  }
+
   private func enqueue(
     _ library: FileLibrary, source: URL, name: String = "uploaded.txt", owner: SavedAccount? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential = {

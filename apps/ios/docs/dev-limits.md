@@ -245,3 +245,15 @@ remain pending.
 - **Trigger:** Open an eligible row under **Shared with me**. The current integration supports plain UTF-8 text up to 256 KiB and requires OpenCloud's full resource ID, strong ETag and exact content length. Other files remain visible in listings.
 - **Data:** The scene owns the text in memory. The download uses the current account's verified share and child permission. Background, App Lock, account changes and dismissal withdraw the preview.
 - **Acceptance:** Scripted metadata/body tests cover the protocol and late cancellation. Native and live acceptance are separate.
+
+## DEV-LIMIT(IOS-023) Synthetic project Space creation sheet
+
+- **Type:** placeholder.
+- **Purpose:** Test native name entry, explicit review, editing and cancellation.
+- **Location:** `App/ProjectSpaceCreationUITestFixture.swift` and the Debug root route.
+- **Control:** Both `--ui-testing` and `--ui-project-space-sheet-test` are required.
+- **Data:** The fixture uses the fixed synthetic account and the production sheet and name validator. The callback records names in memory. It does not use the production creation host, network transport, credentials or journal. Product sample-account and network admission checks are unchanged.
+- **Release behaviour:** Both the fixture and its root route are excluded by `#if DEBUG`. Release builds use the normal root.
+- **Verification:** Run `ProjectSpaceCreationUITests` on an iPhone and iPad. Build Release and verify that the paired flags cannot open this route. This does not verify server permission, account changes, discovery, persistence or live creation.
+- **Tested build and result:** Scratch proposal only; Xcode execution and Release artifact checks are pending.
+- **Status:** open.

@@ -206,6 +206,7 @@ jobs:
             -only-testing:RaiunAppTests/AppStoreAppLockTests \
             -only-testing:RaiunAppTests/AppLockSceneTests \
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
+            -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?

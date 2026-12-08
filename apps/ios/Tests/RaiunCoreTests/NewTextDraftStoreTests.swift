@@ -146,6 +146,148 @@ final class NewTextDraftStoreTests: XCTestCase {
     }
   }
 
+  func testReconciledPublicationRejectsIndependentlyPreparedReviewForBothKinds() async throws {
+    for kind in [NewTextDraftKind.plainText, .openCloudNote] {
+      let library = try temporaryLibrary()
+      let owner = account()
+      let store = NewTextDraftStore(library: library)
+      let body = Data("{}".utf8)
+      let draft: SavedNewTextDraft
+      if kind == .plainText {
+        draft = try store.create(
+          account: owner, origin: destination(for: owner), basename: "Review", body: body)
+      } else {
+        draft = try store.createNote(
+          account: owner, origin: destination(for: owner), basename: "Review", body: body)
+      }
+      let id = draft.summary.id
+      let revision = draft.summary.revision
+      let firstReview = draft.summary.publicationGeneration
+      let secondReview = draft.summary.publicationGeneration
+      XCTAssertNil(firstReview)
+      let marker: NewNotePublicationMarker
+      if kind == .plainText {
+        marker = try store.beginTextPublication(
+          id, account: owner, expectedRevision: revision,
+          expectedPublicationGeneration: firstReview)
+        try store.clearTextPublication(id, account: owner, attemptID: marker.attemptID)
+      } else {
+        marker = try store.beginNotePublication(
+          id, account: owner, expectedRevision: revision,
+          expectedPublicationGeneration: firstReview)
+        try store.clearNotePublication(id, account: owner, attemptID: marker.attemptID)
+      }
+      let reopened = NewTextDraftStore(library: library)
+      let restored: SavedNewTextDraft?
+      if kind == .plainText {
+        restored = try reopened.load(id, account: owner)
+        XCTAssertThrowsError(
+          try reopened.beginTextPublication(
+            id, account: owner, expectedRevision: revision,
+            expectedPublicationGeneration: secondReview)
+        ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+      } else {
+        restored = try reopened.loadNote(id, account: owner)
+        XCTAssertThrowsError(
+          try reopened.beginNotePublication(
+            id, account: owner, expectedRevision: revision,
+            expectedPublicationGeneration: secondReview)
+        ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+      }
+      let current = try XCTUnwrap(restored)
+      XCTAssertNotNil(current.summary.publicationGeneration)
+      XCTAssertEqual(current.summary.revision, revision)
+      XCTAssertEqual(current.body, body)
+      let edited: SavedNewTextDraft
+      if kind == .plainText {
+        edited = try reopened.replace(
+          id, account: owner, expectedRevision: revision, basename: "Edited", body: body)
+      } else {
+        edited = try reopened.replaceNote(
+          id, account: owner, expectedRevision: revision, basename: "Edited", body: body)
+      }
+      XCTAssertEqual(edited.summary.publicationGeneration, current.summary.publicationGeneration)
+    }
+  }
+
+  func testPlainPublicationPromotesLegacyRecordAndRequiresMatchingReconciliation() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("\u{feff}cafe\u{301}\r\n".utf8)
+    let draft = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Text", body: body)
+    let id = draft.summary.id
+    let revision = draft.summary.revision
+    XCTAssertEqual(try NewTextDraftStore(library: library).load(id, account: owner)?.body, body)
+    XCTAssertThrowsError(
+      try store.beginTextPublication(
+        id, account: owner, expectedRevision: UUID(),
+        expectedPublicationGeneration: nil)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let marker = try store.beginTextPublication(
+      id, account: owner, expectedRevision: revision,
+      expectedPublicationGeneration: nil)
+    XCTAssertEqual(marker.filename, "Text.txt")
+    XCTAssertEqual(marker.originalRevision, revision)
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let wire = try Data(contentsOf: draftFile(id, directory: directory))
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    let header = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    XCTAssertEqual(header["version"] as? Int, 3)
+    XCTAssertEqual(header["kind"] as? String, "plainText")
+    XCTAssertNil(header["notePublication"])
+    XCTAssertEqual(Data(wire.dropFirst(4 + length)), body)
+    let reopened = NewTextDraftStore(library: library)
+    let restored = try XCTUnwrap(reopened.load(id, account: owner))
+    XCTAssertEqual(restored.body, body)
+    XCTAssertEqual(restored.summary.revision, revision)
+    XCTAssertEqual(restored.summary.textPublication, marker)
+    XCTAssertNil(restored.summary.notePublication)
+    XCTAssertEqual(try reopened.list(account: owner).drafts.first?.textPublication, marker)
+    XCTAssertThrowsError(
+      try reopened.beginTextPublication(
+        id, account: owner, expectedRevision: revision,
+        expectedPublicationGeneration: nil)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    XCTAssertThrowsError(try reopened.discard(id, account: owner, expectedRevision: revision)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertThrowsError(try reopened.clearTextPublication(id, account: owner, attemptID: UUID())) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertThrowsError(
+      try reopened.clearNotePublication(id, account: owner, attemptID: marker.attemptID)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let next = try reopened.replace(
+      id, account: owner, expectedRevision: revision, basename: "Renamed", body: Data("next".utf8))
+    XCTAssertEqual(next.summary.textPublication, marker)
+    XCTAssertEqual(next.summary.publicationGeneration, restored.summary.publicationGeneration)
+    XCTAssertThrowsError(
+      try reopened.beginTextPublication(
+        id, account: owner, expectedRevision: next.summary.revision,
+        expectedPublicationGeneration: nil)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    try reopened.clearTextPublication(id, account: owner, attemptID: marker.attemptID)
+    let cleared = try XCTUnwrap(store.load(id, account: owner))
+    XCTAssertNil(cleared.summary.textPublication)
+    XCTAssertEqual(cleared.summary.revision, next.summary.revision)
+    XCTAssertEqual(cleared.body, next.body)
+    let retry = try store.beginTextPublication(
+      id, account: owner, expectedRevision: next.summary.revision,
+      expectedPublicationGeneration: cleared.summary.publicationGeneration)
+    XCTAssertNotEqual(retry.attemptID, marker.attemptID)
+    XCTAssertEqual(retry.filename, "Renamed.txt")
+    XCTAssertThrowsError(
+      try store.clearTextPublication(id, account: owner, attemptID: marker.attemptID)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    try store.clearTextPublication(id, account: owner, attemptID: retry.attemptID)
+    try store.discard(id, account: owner, expectedRevision: next.summary.revision)
+    XCTAssertNil(try store.load(id, account: owner))
+  }
+
   func testPublicationMarkerSurvivesReopenRenameAndEditsUntilMatchingClear() async throws {
     let library = try temporaryLibrary()
     let owner = account()
@@ -157,11 +299,15 @@ final class NewTextDraftStoreTests: XCTestCase {
     let revision = draft.summary.revision
     XCTAssertNil(draft.summary.notePublication)
     XCTAssertThrowsError(
-      try store.beginNotePublication(id, account: owner, expectedRevision: UUID())
+      try store.beginNotePublication(
+        id, account: owner, expectedRevision: UUID(),
+        expectedPublicationGeneration: nil)
     ) {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
-    let marker = try store.beginNotePublication(id, account: owner, expectedRevision: revision)
+    let marker = try store.beginNotePublication(
+      id, account: owner, expectedRevision: revision,
+      expectedPublicationGeneration: nil)
     XCTAssertEqual(marker.filename, "Plan.ocnote")
     XCTAssertEqual(marker.originalRevision, revision)
 
@@ -172,7 +318,9 @@ final class NewTextDraftStoreTests: XCTestCase {
     XCTAssertEqual(restored.summary.notePublication, marker)
     XCTAssertEqual(try reopened.list(account: owner).drafts.first?.notePublication, marker)
     XCTAssertThrowsError(
-      try reopened.beginNotePublication(id, account: owner, expectedRevision: revision)
+      try reopened.beginNotePublication(
+        id, account: owner, expectedRevision: revision,
+        expectedPublicationGeneration: nil)
     ) {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
@@ -182,6 +330,7 @@ final class NewTextDraftStoreTests: XCTestCase {
       id, account: owner, expectedRevision: revision, basename: "Renamed", body: replacement)
     XCTAssertEqual(next.summary.filename, "Renamed.ocnote")
     XCTAssertEqual(next.summary.notePublication, marker)
+    XCTAssertEqual(next.summary.publicationGeneration, restored.summary.publicationGeneration)
     XCTAssertThrowsError(try reopened.clearNotePublication(id, account: owner, attemptID: UUID())) {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
@@ -193,7 +342,8 @@ final class NewTextDraftStoreTests: XCTestCase {
     XCTAssertEqual(cleared.summary.revision, next.summary.revision)
     XCTAssertEqual(cleared.body, replacement)
     let retry = try store.beginNotePublication(
-      id, account: owner, expectedRevision: next.summary.revision)
+      id, account: owner, expectedRevision: next.summary.revision,
+      expectedPublicationGeneration: cleared.summary.publicationGeneration)
     XCTAssertNotEqual(retry.attemptID, marker.attemptID)
     XCTAssertEqual(retry.filename, "Renamed.ocnote")
     XCTAssertThrowsError(
@@ -211,21 +361,25 @@ final class NewTextDraftStoreTests: XCTestCase {
       account: owner, origin: origin, basename: "Plain", body: Data())
     XCTAssertThrowsError(
       try store.beginNotePublication(
-        plain.summary.id, account: owner, expectedRevision: plain.summary.revision)
+        plain.summary.id, account: owner, expectedRevision: plain.summary.revision,
+        expectedPublicationGeneration: nil)
     ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
 
     let note = try store.createNote(
       account: owner, origin: origin, basename: "Note", body: Data("{}".utf8))
     let id = note.summary.id
     let revision = note.summary.revision
-    _ = try store.beginNotePublication(id, account: owner, expectedRevision: revision)
+    _ = try store.beginNotePublication(
+      id, account: owner, expectedRevision: revision,
+      expectedPublicationGeneration: nil)
     try store.discard(id, account: owner, expectedRevision: revision)
     XCTAssertNil(try store.loadNote(id, account: owner))
 
     let remaining = try store.createNote(
       account: owner, origin: origin, basename: "Remaining", body: Data("{}".utf8))
     _ = try store.beginNotePublication(
-      remaining.summary.id, account: owner, expectedRevision: remaining.summary.revision)
+      remaining.summary.id, account: owner, expectedRevision: remaining.summary.revision,
+      expectedPublicationGeneration: nil)
     try TextDraftStore(library: library).removeAccount(owner.id)
     XCTAssertTrue(try store.list(account: owner).drafts.isEmpty)
   }

@@ -82,7 +82,7 @@ final class AppStore: ObservableObject {
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
   var activeCloudNoteReplacements: [CloudNoteResourceKey: ScanBatchAdmission] = [:]
-  var activeNoteDraftUploads: [UUID: ScanBatchAdmission] = [:]
+  var activeDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
@@ -94,7 +94,7 @@ final class AppStore: ObservableObject {
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
       activeScanBatch?.stop()
-      for upload in activeNoteDraftUploads.values { upload.revoke() }
+      for upload in activeDraftUploads.values { upload.revoke() }
       for upload in activeCloudNoteReplacements.values { upload.revoke() }
     }
   }

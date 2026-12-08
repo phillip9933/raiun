@@ -25,7 +25,7 @@ struct NewNoteDraftEditor: View {
   @State private var message: LocalizedStringKey?
   @State private var confirmClose = false
   @State private var confirmUpload = false
-  @State private var uploadReview: NoteDraftUploadReview?
+  @State private var uploadReview: DraftUploadReview?
   @State private var uploadTask: Task<Void, Never>?
   @State private var uploadID: UUID?
   @State private var publication: NewNotePublicationMarker?
@@ -170,12 +170,12 @@ struct NewNoteDraftEditor: View {
       .fixedSize(horizontal: false, vertical: true)
       .disabled(!inputAdmitted || !canSave)
       .accessibilityIdentifier("note-draft.save")
-    if let publication, store.noteDraftUploadDestination(session) != nil {
+    if let publication, store.draftUploadDestination(session) != nil {
       Button("Check upload destination") { checkUpload(publication) }
         .fixedSize(horizontal: false, vertical: true)
         .disabled(!current || busy)
         .accessibilityIdentifier("note-draft.check-upload")
-    } else if store.noteDraftUploadDestination(session) != nil {
+    } else if store.draftUploadDestination(session) != nil {
       Button("Upload saved draft", action: reviewUpload)
         .fixedSize(horizontal: false, vertical: true)
         .disabled(!inputAdmitted || revision == nil || uploadUncertain)
@@ -322,7 +322,7 @@ struct NewNoteDraftEditor: View {
         return
       }
       do {
-        uploadReview = try store.reviewNoteDraftUpload(session, revision: revision)
+        uploadReview = try store.reviewDraftUpload(session, revision: revision)
         confirmUpload = true
       } catch {
         message = "The note destination or draft changed. Reopen the draft to check it again."
@@ -330,7 +330,7 @@ struct NewNoteDraftEditor: View {
     }
   }
 
-  private func startUpload(_ confirmed: NoteDraftUploadReview) {
+  private func startUpload(_ confirmed: DraftUploadReview) {
     guard inputAdmitted, publication == nil, !uploadUncertain, uploadReview?.id == confirmed.id
     else { return }
     uploadReview = nil
@@ -346,9 +346,9 @@ struct NewNoteDraftEditor: View {
         }
       }
       do {
-        let result = try await store.uploadNoteDraft(confirmed, session: session)
+        let result = try await store.uploadDraft(confirmed, session: session)
         guard current, uploadID == confirmed.id else { return }
-        publication = try? store.noteDraftPublication(session)
+        publication = try? store.draftPublication(session)
         uploadUncertain = publication != nil
         switch result {
         case .uploaded:
@@ -385,7 +385,7 @@ struct NewNoteDraftEditor: View {
         }
       }
       do {
-        let occupied = try await store.reconcileNoteDraftPublication(marker, session: session)
+        let occupied = try await store.reconcileDraftPublication(marker, session: session)
         guard current, uploadID == marker.attemptID else { return }
         publication = nil
         uploadUncertain = false

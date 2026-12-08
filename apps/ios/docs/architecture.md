@@ -498,7 +498,7 @@ headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
 
 An OpenCloud note draft uses the same protected directory and account removal
-journal. Plain text keeps its existing record format. Note records have a
+journal. An unmarked plain-text draft keeps its existing format. Note records have a
 separate version with an explicit kind, and only the rich editor can load
 or edit their bodies. Saving checks the draft revision and preserves the
 stored bytes when the editor snapshot is unchanged. Offline → Drafts lists
@@ -512,6 +512,17 @@ acknowledgement clears the marker. If the result is uncertain, the marker
 survives reopening and editing the draft. Check upload destination performs
 an authenticated check of the previously reviewed filename and clears the
 matching marker. Another upload needs a new confirmation.
+
+Saved ordinary plain-text drafts use the protected upload queue. The app
+reviews the original account, Space, folder, draft revision and filename. It
+verifies the ordinary folder again at upload. The queue sends a create-only
+request for the saved bytes. An existing file keeps its contents.
+
+The store records an attempt immediately before the request. It preserves the
+original filename until a known upload or a separate destination check. The
+user can check the destination without sending a write. An unresolved attempt
+blocks a second upload and deletion of that draft. Existing note records keep
+their format. A plain draft with no attempt needs no migration.
 
 ### OpenCloud Notes
 
@@ -542,7 +553,8 @@ From an ordinary project or Personal folder, tapping an existing `.ocnote`
 uses the same read-only viewer. Raiun verifies the exact browsing account,
 file, owner scene, current server identity, strong ETag and bounded response
 before handing bytes to WebKit. Cloud bytes stay in memory for the admitted
-viewer. Uploading a saved note draft can create an ordinary server file. Editing an existing server note remains open.
+viewer. Edit note opens the version-checked editor. Uploading a saved note
+draft can create an ordinary server file.
 
 ## Removal and recovery
 
