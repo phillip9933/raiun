@@ -118,12 +118,10 @@ extension AppStore {
       let credential = try await self.credential(context.session.account)
       try requireCurrent()
       let updated = try await self.networkMutation(
-        onRetired: { _, _ in SpaceMemberRoleChangeError.outcomeUncertain }
-      ) {
-        try await client.updateRole(change, credential: credential, requireCurrent: {
-          try await requireCurrent()
-        })
-      }
+        {
+          try await client.updateRole(
+            change, credential: credential, requireCurrent: { try await requireCurrent() })
+        }, onRetired: { _, _ in SpaceMemberRoleChangeError.outcomeUncertain })
       do {
         try requireCurrent()
         guard context.accepts(updated) else { throw SpaceMembersError.unavailable }
