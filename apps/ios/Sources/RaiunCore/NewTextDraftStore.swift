@@ -101,6 +101,19 @@ public final class NewTextDraftStore {
     disk = ProtectedTextDraftDisk(library: library)
   }
 
+  public static func noteCopyFilename(_ basename: String, differentFrom original: String) throws
+    -> String
+  {
+    try validateBasename(basename, kind: .openCloudNote)
+    let filename = basename + "." + NewTextDraftKind.openCloudNote.fileExtension
+    let locale = Locale(identifier: "en_US_POSIX")
+    let candidate = filename.precomposedStringWithCanonicalMapping
+    let existing = original.precomposedStringWithCanonicalMapping
+    guard candidate.compare(existing, options: .caseInsensitive, locale: locale) != .orderedSame
+    else { throw NewTextDraftError.invalidFilename }
+    return filename
+  }
+
   public func list(account: CloudAccount) throws -> NewTextDraftInventory {
     let directory = try accountDirectory(account)
     var drafts: [NewTextDraftSummary] = []

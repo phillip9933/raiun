@@ -290,6 +290,14 @@ definite acknowledgement removes only the submitted draft revision. After a
 version or uncertain result, open the note again before submitting another
 change. Native and live acceptance remain pending.
 
+Save as makes a separate ordinary note in the source folder. The editor
+preserves the reviewed WebKit snapshot in a new protected draft and leaves
+the original draft and server note as they were. The user reviews the account,
+Space, folder and new filename. The upload verifies the folder and its
+permissions again before sending a create-only request. It always keeps the
+copy draft. An uncertain send uses the same destination check as other saved
+drafts. Other folders and encrypted notes remain outside this action.
+
 ### Ordinary media thumbnails
 
 The preview client uses the same DAV preview query as Android and limits the

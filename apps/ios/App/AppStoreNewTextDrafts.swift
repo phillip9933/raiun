@@ -238,9 +238,11 @@ extension AppStore {
   }
 
   func uploadDraft(
-    _ review: DraftUploadReview, session: NewTextDraftSession
+    _ review: DraftUploadReview, session: NewTextDraftSession,
+    requireOrigin: @escaping @MainActor @Sendable () throws -> Void = {}
   ) async throws -> ScanBatchUpload.Outcome {
     try Task.checkCancellation()
+    try requireOrigin()
     guard activeDraftUploads[review.draftID] == nil else { throw TextDraftError.changed }
     let record = try checkedDraftUpload(review, session: session)
     let destination = review.destination
@@ -262,6 +264,7 @@ extension AppStore {
         checkAdmission: { try lease.require() }, receipt: receipt,
         beforeSubmit: {
           try lease.require()
+          try requireOrigin()
           guard try self.checkedDraftUpload(review, session: session).body == expectedBytes else {
             throw TextDraftError.changed
           }
@@ -272,9 +275,11 @@ extension AppStore {
         },
         credential: {
           try lease.require()
+          try requireOrigin()
           _ = try self.checkedDraftUpload(review, session: session)
           let credential = try await self.credential(account)
           try lease.require()
+          try requireOrigin()
           _ = try self.checkedDraftUpload(review, session: session)
           try await client.verifyNewTextDraftFolder(
             destination.folder, expectedID: destination.folderItemID, in: destination.space,

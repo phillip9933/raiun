@@ -210,6 +210,17 @@ final class NewTextDraftStoreTests: XCTestCase {
     }
   }
 
+  func testNoteCopyRejectsEquivalentOriginalNameAndRetainsExactDistinctBytes() async throws {
+    for name in ["Café", "CAFÉ", "Cafe\u{0301}", "Café.ocnote", "../Copy"] {
+      XCTAssertThrowsError(try NewTextDraftStore.noteCopyFilename(name, differentFrom: "Café.ocnote")) {
+        XCTAssertEqual($0 as? NewTextDraftError, .invalidFilename)
+      }
+    }
+    let name = "Cafe\u{0301} Copy"
+    let filename = try NewTextDraftStore.noteCopyFilename(name, differentFrom: "Café.ocnote")
+    XCTAssertTrue(filename.utf8.elementsEqual((name + ".ocnote").utf8))
+  }
+
   func testPlainPublicationPromotesLegacyRecordAndRequiresMatchingReconciliation() async throws {
     let library = try temporaryLibrary()
     let owner = account()
