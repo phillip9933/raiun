@@ -27,6 +27,7 @@ private struct ProbeView: View {
         Button("Admit synthetic account") { probe.setGate(.admitted) }
         Button("Seal synthetic account") { probe.setGate(.sealed) }
         Button("Retire synthetic account") { probe.setGate(.retired) }
+        Button("Check foreground loopback") { Task { await probe.checkForegroundLoopback() } }
         Button("Queue one download") { probe.start(route) }
       }
       Section("Last callback") { Text(probe.status) }
@@ -41,6 +42,7 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
   private let logger = Logger(subsystem: Probe.sessionID, category: "lifecycle")
   private var wakeCompletions: [() -> Void] = []
   private var admittedInThisProcess = false
+  private var checkingForeground = false
   private lazy var session: URLSession = {
     let config = URLSessionConfiguration.background(withIdentifier: Probe.sessionID)
     config.sessionSendsLaunchEvents = true
@@ -95,6 +97,61 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
       report("Synthetic account: " + gate.rawValue)
     } catch {
       report("Could not change the synthetic gate.")
+    }
+  }
+
+  func checkForegroundLoopback() async {
+    guard !checkingForeground, admittedInThisProcess,
+      UIApplication.shared.applicationState == .active,
+      let before = try? storage().load(), before.gate == .admitted
+    else { return }
+    checkingForeground = true
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.httpCookieStorage = nil
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.timeoutIntervalForResource = 8
+    let client = URLSession(configuration: config)
+    defer {
+      checkingForeground = false
+      client.finishTasksAndInvalidate()
+    }
+    do {
+      var request = URLRequest(url: Probe.Route.normal.url)
+      request.setValue(Probe.etag, forHTTPHeaderField: "If-Match")
+      request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+      request.setValue("foreground", forHTTPHeaderField: "X-Raiun-Probe-Transport")
+      let (bytes, response) = try await client.bytes(for: request)
+      guard let reply = response as? HTTPURLResponse,
+        let headers = reply.allHeaderFields as? [String: String],
+        Probe.matches(route: .normal, replyURL: reply.url, status: reply.statusCode, headers: headers)
+      else { throw Probe.PayloadError.wrongTypeOrSize }
+      var count = 0
+      for try await _ in bytes {
+        count += 1
+        guard count <= Probe.size else { throw Probe.PayloadError.wrongTypeOrSize }
+      }
+      guard admittedInThisProcess, UIApplication.shared.applicationState == .active,
+        try storage().load().epoch == before.epoch,
+        count == Probe.size
+      else { throw Probe.PayloadError.wrongTypeOrSize }
+      report("Foreground loopback verified.")
+    } catch {
+      recordTransportError(error, phase: "foreground")
+      report("Foreground loopback check failed.")
+    }
+  }
+
+  private func recordTransportError(_ error: any Error, phase: String) {
+    let failure = error as NSError
+    logger.info("Fixture \(phase, privacy: .public) error code: \(failure.code, privacy: .public)")
+    if let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+      switch underlying.domain {
+      case NSURLErrorDomain, NSOSStatusErrorDomain, NSPOSIXErrorDomain, "kCFErrorDomainCFNetwork":
+        logger.info("Fixture underlying \(underlying.domain, privacy: .public): \(underlying.code, privacy: .public)")
+      default: logger.info("Fixture underlying error domain was outside the fixed allowlist.")
+      }
     }
   }
 
@@ -231,11 +288,7 @@ extension DownloadProbe: URLSessionDownloadDelegate {
   ) {
     MainActor.assumeIsolated {
       guard session.configuration.identifier == Probe.sessionID else { return }
-      if let failure = error as? URLError {
-        logger.info("Fixture URLSession completion code: \(failure.code.rawValue, privacy: .public)")
-      } else if error != nil {
-        logger.info("Fixture URLSession completion has an unclassified error.")
-      }
+      if let error { recordTransportError(error, phase: "background") }
       completed(task, failed: error != nil)
     }
   }

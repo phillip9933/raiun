@@ -19,6 +19,8 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     XCTAssertTrue(admit.waitForExistence(timeout: 10))
     admit.tap()
     XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
+    app.buttons["Check foreground loopback"].tap()
+    XCTAssertTrue(app.staticTexts["Foreground loopback verified."].waitForExistence(timeout: 10))
     // A fresh launch defaults to the fixed normal route. No URL input exists.
     app.buttons["Queue one download"].tap()
     waitWithoutAppInteraction(seconds: 20)
