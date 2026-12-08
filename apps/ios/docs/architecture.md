@@ -264,6 +264,22 @@ refresh, and no dismissal request is automatically repeated. Share notices can
 open Shared with me for the same active account. Push notifications and
 scheduled polling remain pending.
 
+### Editing an existing ordinary OpenCloud Note
+
+The ordinary Notes viewer reads the exact file with a strong ETag and a
+256 KiB limit. Edit note opens the pinned editor with an account-bound,
+protected local draft. The app keeps the original bytes when the editor's
+initial normalization is the only difference. Drafts record the item, project
+root, original URL, version and revision. A newer server version opens before
+the app offers to apply the exact local draft to that version.
+
+Save to server reviews the file and Space. The upload queue rechecks ordinary
+item and ancestor metadata and submits one conditional PUT with the saved
+version. The local draft survives a stopped or unconfirmed request. A
+definite acknowledgement removes only the submitted draft revision. After a
+version or uncertain result, open the note again before submitting another
+change. Native and live acceptance remain pending.
+
 ### Ordinary media thumbnails
 
 The preview client uses the same DAV preview query as Android and limits the

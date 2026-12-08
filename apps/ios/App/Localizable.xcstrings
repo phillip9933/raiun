@@ -211,6 +211,41 @@
         }
       }
     },
+    "Edit note": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notiz bearbeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier la note"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートを編集"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar nota"
+          }
+        }
+      }
+    },
     "Edit selection": {
       "extractionState": "manual",
       "localizations": {
@@ -1121,6 +1156,41 @@
         }
       }
     },
+    "No changes to save.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Änderungen zum Speichern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay cambios que guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune modification à enregistrer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存する変更はありません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há alterações para guardar."
+          }
+        }
+      }
+    },
     "No drafts on this device.": {
       "extractionState": "manual",
       "localizations": {
@@ -1401,6 +1471,76 @@
         }
       }
     },
+    "The note could not be saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Notiz konnte nicht gespeichert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar la nota."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer la note."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートを保存できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível guardar a nota."
+          }
+        }
+      }
+    },
+    "The note could not be uploaded. Your draft is still saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Notiz konnte nicht hochgeladen werden. Dein Entwurf bleibt gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo subir la nota. El borrador sigue guardado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’envoyer la note. Votre brouillon reste enregistré."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートをアップロードできませんでした。下書きは保存されています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível enviar a nota. O rascunho continua guardado."
+          }
+        }
+      }
+    },
     "The note destination or draft changed. Reopen the draft to check it again.": {
       "extractionState": "manual",
       "localizations": {
@@ -1432,6 +1572,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O destino ou o rascunho mudou. Volte a abrir o rascunho para o verificar."
+          }
+        }
+      }
+    },
+    "Note saved to server.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notiz auf dem Server gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota guardada en el servidor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note enregistrée sur le serveur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートをサーバーに保存しました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota guardada no servidor."
           }
         }
       }
@@ -3672,6 +3847,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dispensar o lembrete de revisão"
+          }
+        }
+      }
+    },
+    "Discard draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf verwerfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きを破棄"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar rascunho"
           }
         }
       }
@@ -6231,6 +6441,41 @@
         }
       }
     },
+    "Reopen the note to check the latest version. Your draft is still saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne die Notiz erneut, um die neueste Version zu prüfen. Dein Entwurf bleibt gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a abrir la nota para comprobar la versión más reciente. El borrador sigue guardado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rouvrez la note pour vérifier la version la plus récente. Votre brouillon reste enregistré."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ノートを開き直して最新バージョンを確認してください。下書きは保存されています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte a abrir a nota para verificar a versão mais recente. O rascunho continua guardado."
+          }
+        }
+      }
+    },
     "Result unknown": {
       "extractionState": "manual",
       "localizations": {
@@ -6612,6 +6857,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guardar pasta"
+          }
+        }
+      }
+    },
+    "Save to server": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem Server speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar en el servidor"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer sur le serveur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーに保存"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar no servidor"
           }
         }
       }
@@ -7946,6 +8226,41 @@
         }
       }
     },
+    "The saved draft belongs to an earlier version of this note.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gespeicherte Entwurf gehört zu einer älteren Version dieser Notiz."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El borrador guardado pertenece a una versión anterior de esta nota."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le brouillon enregistré correspond à une version antérieure de cette note."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みの下書きは、このノートの以前のバージョンに基づいています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O rascunho guardado pertence a uma versão anterior desta nota."
+          }
+        }
+      }
+    },
     "The saved item is unavailable.": {
       "extractionState": "manual",
       "localizations": {
@@ -8082,6 +8397,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O servidor pode ter guardado um ficheiro. Verifique Transferências e o destino."
+          }
+        }
+      }
+    },
+    "The server may have saved the note. Reopen it to check the result.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat die Notiz möglicherweise gespeichert. Öffne sie erneut, um das Ergebnis zu prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es posible que el servidor haya guardado la nota. Vuelve a abrirla para comprobarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur a peut-être enregistré la note. Rouvrez-la pour vérifier le résultat."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーにノートが保存された可能性があります。開き直して結果を確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor pode ter guardado a nota. Volte a abri-la para verificar o resultado."
           }
         }
       }
@@ -8747,6 +9097,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Utilizar rascunho"
+          }
+        }
+      }
+    },
+    "Use draft with latest version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf mit neuester Version verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar el borrador con la versión más reciente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser le brouillon avec la dernière version"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新バージョンに下書きを適用"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilizar o rascunho com a versão mais recente"
+          }
+        }
+      }
+    },
+    "Use draft with the latest version?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf mit der neuesten Version verwenden?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Usar el borrador con la versión más reciente?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser le brouillon avec la version la plus récente ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新バージョンに下書きを適用しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilizar o rascunho com a versão mais recente?"
           }
         }
       }
@@ -11032,6 +11452,76 @@
         }
       }
     },
+    "Save changes to %@ in %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen an %1$@ in %2$@ speichern?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Guardar los cambios de %1$@ en %2$@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les modifications de %1$@ dans %2$@ ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ の %1$@ の変更を保存しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar as alterações a %1$@ em %2$@?"
+          }
+        }
+      }
+    },
+    "Save changes to this note?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen an dieser Notiz speichern?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Guardar los cambios de esta nota?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les modifications de cette note ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このノートの変更を保存しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar as alterações a esta nota?"
+          }
+        }
+      }
+    },
     "Save date range": {
       "extractionState": "manual",
       "localizations": {
@@ -11483,6 +11973,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rever os ficheiros de origem"
+          }
+        }
+      }
+    },
+    "Review the latest note first. Saving the draft to the server will replace this version.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe zuerst die neueste Notiz. Wenn du den Entwurf auf dem Server speicherst, ersetzt er diese Version."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa primero la nota más reciente. Al guardar el borrador en el servidor, se sustituirá esta versión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez d’abord la note la plus récente. Enregistrer le brouillon sur le serveur remplacera cette version."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に最新のノートを確認してください。下書きをサーバーに保存すると、このバージョンが置き換わります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reveja primeiro a nota mais recente. Guardar o rascunho no servidor substitui esta versão."
           }
         }
       }

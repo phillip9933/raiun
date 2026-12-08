@@ -82,7 +82,7 @@ extension AppStore {
     return bytes
   }
 
-  private func requireCloudOCNote(_ selection: CloudOCNoteSelection, revision: UUID) throws {
+  func requireCloudOCNote(_ selection: CloudOCNoteSelection, revision: UUID) throws {
     try Task.checkCancellation()
     guard cloudOCNoteIsCurrent(selection),
       isLocalOCNoteReadCurrent(selection.access, revision: revision)

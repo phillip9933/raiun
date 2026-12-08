@@ -81,6 +81,7 @@ final class AppStore: ObservableObject {
   let folderBackupRuns = FolderBackupRunCoordinator()
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
+  var activeCloudNoteReplacements: [CloudNoteResourceKey: ScanBatchAdmission] = [:]
   var activeNoteDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
@@ -94,6 +95,7 @@ final class AppStore: ObservableObject {
       folderBackupRuns.cancel()
       activeScanBatch?.stop()
       for upload in activeNoteDraftUploads.values { upload.revoke() }
+      for upload in activeCloudNoteReplacements.values { upload.revoke() }
     }
   }
   private var pickerStartupCleanupCompleted = false

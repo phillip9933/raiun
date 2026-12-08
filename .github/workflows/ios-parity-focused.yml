@@ -33,7 +33,7 @@ jobs:
           git rev-parse HEAD HEAD:apps/ios > "$EVIDENCE/source.txt"
           xcodebuild -version > "$EVIDENCE/toolchain.txt"
           python3 -m unittest discover -s scripts/tests 2>&1 | tee "$EVIDENCE/ci-tests.log"
-          swift test --parallel --filter 'ProjectSpaceCreation|NewTextDraftStore|ServerNotification' \
+          swift test --parallel --filter 'ProjectSpaceCreation|NewTextDraftStore|CloudNoteDraftStore|ServerNotification' \
             2>&1 | tee "$EVIDENCE/core-tests.log"
       - name: Build an ad hoc Simulator app and test bundle
         id: build

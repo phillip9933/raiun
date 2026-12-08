@@ -1,0 +1,233 @@
+import Foundation
+import RaiunCore
+
+struct CloudNoteResourceKey: Hashable {
+  private let identity: [Data]
+
+  init(_ selection: CloudOCNoteSelection) {
+    let account = selection.target.session.account
+    identity = [
+      account.id, account.server.absoluteString, account.username, selection.target.space.id,
+      selection.target.space.rootItemID, selection.target.space.davRoot.absoluteString,
+      selection.target.item.id,
+    ].map { Data($0.utf8) }
+  }
+}
+
+@MainActor
+final class ExistingCloudNoteSession: Identifiable {
+  let id = UUID()
+  let selection: CloudOCNoteSelection
+  let sceneRevision: UUID
+  let source: VersionedCloudNote
+  let scope: CloudNoteDraftScope
+  let initialDraft: SavedCloudNoteDraft?
+  let admission = ScanBatchAdmission()
+
+  init(
+    selection: CloudOCNoteSelection, sceneRevision: UUID, source: VersionedCloudNote,
+    scope: CloudNoteDraftScope, initialDraft: SavedCloudNoteDraft?
+  ) {
+    self.selection = selection
+    self.sceneRevision = sceneRevision
+    self.source = source
+    self.scope = scope
+    self.initialDraft = initialDraft
+  }
+
+  func close() { admission.revoke() }
+}
+
+struct ExistingCloudNoteReview: Identifiable {
+  let id = UUID()
+  let sessionID: UUID
+  let draft: SavedCloudNoteDraft
+}
+
+enum ExistingCloudNoteSaveOutcome {
+  case saved, notSent, needsRefresh, unconfirmed
+}
+
+@MainActor
+private final class CloudNoteReplacementPreflight {
+  var requiresRefresh = false
+}
+
+extension AppStore {
+  func existingCloudNoteSession(
+    _ selection: CloudOCNoteSelection, revision: UUID, originalBytes: Data
+  ) throws -> ExistingCloudNoteSession {
+    try requireCloudOCNote(selection, revision: revision)
+    let target = selection.target
+    let account = target.session.account
+    guard let version = target.item.etag else { throw TextEditorError.invalidVersion }
+    let source = try VersionedCloudNote(
+      item: target.item, bytes: originalBytes, verifiedETag: version)
+    let scope = try CloudNoteDraftScope(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName),
+      space: target.space, item: target.item)
+    let saved = try existingNoteDraftStore().loadCloudNote(scope)
+    return ExistingCloudNoteSession(
+      selection: selection, sceneRevision: revision, source: source, scope: scope,
+      initialDraft: saved)
+  }
+
+  func existingNoteEditorIsCurrent(_ session: ExistingCloudNoteSession) -> Bool {
+    (try? requireExistingNoteEditor(session)) != nil
+  }
+
+  func saveExistingNoteDraft(
+    _ encodedBytes: Data, session: ExistingCloudNoteSession, replacing revision: UUID?,
+    rebasing: Bool = false
+  ) throws -> SavedCloudNoteDraft {
+    try requireExistingNoteEditor(session)
+    guard activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil else {
+      throw TextDraftError.changed
+    }
+    let disk = try existingNoteDraftStore()
+    if let saved = try disk.loadCloudNote(session.scope) {
+      guard saved.revision == revision else { throw TextDraftError.changed }
+      if rebasing {
+        guard !isExistingNoteDraftCurrent(saved, session: session),
+          saved.originalURL.absoluteString.utf8.elementsEqual(
+            session.selection.target.item.url.absoluteString.utf8),
+          saved.encodedBytes == encodedBytes
+        else { throw TextDraftError.changed }
+      } else {
+        guard isExistingNoteDraftCurrent(saved, session: session) else {
+          throw TextDraftError.changed
+        }
+      }
+    } else if rebasing {
+      throw TextDraftError.changed
+    }
+    let document = try session.source.replacingSnapshot(encodedBytes)
+    if rebasing, let revision {
+      return try disk.rebaseCloudNote(document, in: session.scope, expectedRevision: revision)
+    }
+    return try disk.saveCloudNote(document, in: session.scope, expectedRevision: revision)
+  }
+
+  func discardExistingNoteDraft(_ revision: UUID, session: ExistingCloudNoteSession) throws {
+    try requireExistingNoteEditor(session)
+    guard activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil else {
+      throw TextDraftError.changed
+    }
+    try existingNoteDraftStore().discardCloudNote(session.scope, expectedRevision: revision)
+  }
+
+  func isExistingNoteDraftCurrent(
+    _ draft: SavedCloudNoteDraft, session: ExistingCloudNoteSession
+  ) -> Bool {
+    draft.baseETag.utf8.elementsEqual(session.source.baseETag.utf8)
+      && draft.originalURL.absoluteString.utf8.elementsEqual(
+        session.selection.target.item.url.absoluteString.utf8)
+  }
+
+  func reviewExistingNoteReplacement(
+    _ session: ExistingCloudNoteSession, revision: UUID
+  ) throws -> ExistingCloudNoteReview {
+    try requireExistingNoteEditor(session)
+    guard activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil,
+      let draft = try existingNoteDraftStore().loadCloudNote(session.scope),
+      draft.revision == revision, isExistingNoteDraftCurrent(draft, session: session)
+    else { throw TextDraftError.changed }
+    return ExistingCloudNoteReview(sessionID: session.id, draft: draft)
+  }
+
+  func replaceExistingCloudNote(
+    _ review: ExistingCloudNoteReview, session: ExistingCloudNoteSession
+  ) async throws -> ExistingCloudNoteSaveOutcome {
+    let key = CloudNoteResourceKey(session.selection)
+    guard activeCloudNoteReplacements[key] == nil else { throw TextDraftError.changed }
+    try requireExistingNoteReview(review, session: session)
+    let lease = ScanBatchAdmission()
+    activeCloudNoteReplacements[key] = lease
+    defer {
+      lease.revoke()
+      activeCloudNoteReplacements[key] = nil
+    }
+    let target = session.selection.target
+    let account = target.session.account
+    let client = makeClient(account)
+    let (item, space) = (target.item, target.space)
+    let editorAdmission = session.admission
+    let preflight = CloudNoteReplacementPreflight()
+    let receipt = GeneratedUploadReceipt()
+    guard let transfer = library.upload(
+      generated: review.draft.encodedBytes, maximumBytes: Int64(VersionedCloudNote.maximumBytes),
+      contentType: VersionedCloudNote.contentType, name: target.item.name,
+      destination: target.item.url, space: target.space, account: account,
+      condition: .replace(expectedETag: review.draft.baseETag),
+      checkAdmission: {
+        try lease.require()
+        try editorAdmission.require()
+      },
+      receipt: receipt,
+      beforeSubmit: {
+        try lease.require()
+        try self.requireExistingNoteReview(review, session: session)
+      },
+      credential: {
+        try lease.require()
+        try self.requireExistingNoteReview(review, session: session)
+        let credential = try await self.credential(account)
+        try self.requireExistingNoteReview(review, session: session)
+        do {
+          try await self.network {
+            try await client.checkCloudNoteForReplacement(
+              item, in: space, credential: credential)
+          }
+        } catch let error as CloudError {
+          switch error {
+          case .preconditionRequired, .http(404), .http(409), .http(412), .invalidResponse:
+            preflight.requiresRefresh = true
+          default: break
+          }
+          throw error
+        }
+        try lease.require()
+        try self.requireExistingNoteReview(review, session: session)
+        return credential
+      })
+    else { return .notSent }
+    let library = library
+    await withTaskCancellationHandler {
+      await library.waitForAccountTask(transfer)
+    } onCancel: {
+      lease.revoke()
+      Task { @MainActor in library.cancel(transfer) }
+    }
+    switch receipt.result {
+    case .uploaded:
+      if existingNoteEditorIsCurrent(session) {
+        try? existingNoteDraftStore().discardCloudNote(
+          session.scope, expectedRevision: review.draft.revision)
+      }
+      return .saved
+    case .notSent, .occupied: return preflight.requiresRefresh ? .needsRefresh : .notSent
+    case .unknown: return .unconfirmed
+    }
+  }
+
+  private func requireExistingNoteEditor(_ session: ExistingCloudNoteSession) throws {
+    try session.admission.require()
+    try requireCloudOCNote(session.selection, revision: session.sceneRevision)
+  }
+
+  private func requireExistingNoteReview(
+    _ review: ExistingCloudNoteReview, session: ExistingCloudNoteSession
+  ) throws {
+    try requireExistingNoteEditor(session)
+    guard review.sessionID == session.id,
+      let current = try existingNoteDraftStore().loadCloudNote(session.scope),
+      current.revision == review.draft.revision, current.encodedBytes == review.draft.encodedBytes,
+      isExistingNoteDraftCurrent(current, session: session)
+    else { throw TextDraftError.changed }
+  }
+
+  private func existingNoteDraftStore() throws -> TextDraftStore {
+    try TextDraftStore(library: FileLibraryDisk.root())
+  }
+}

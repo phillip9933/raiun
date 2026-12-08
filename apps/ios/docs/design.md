@@ -108,6 +108,13 @@ since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
 
+### Existing OpenCloud Notes
+
+The ordinary note viewer opens in reading mode. Edit note shows the captured
+account, server, Space and filename. Save on this device keeps a protected
+draft. Save to server reviews the exact file before replacing its verified
+version. For an older draft, the view displays the current server note first.
+
 ### Guest invitations
 
 The supported Sharing sheet offers View invitations in a distinct section.
