@@ -9,13 +9,10 @@ struct FilesFixtureApp: App {
     WindowGroup {
       if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-registration") {
         Text("Checking the synthetic Files location…")
-          .task { await FixtureRegistrationProbe.run() }
-      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-hydration") {
-        Text("Requesting the synthetic Files document…")
-          .task { await FixtureHydrationProbe.request() }
-      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-hydration-cleanup") {
-        Text("Removing the synthetic Files location…")
-          .task { await FixtureHydrationProbe.cleanup() }
+          .task { _ = await FixtureRegistrationProbe.run() }
+      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-combined") {
+        Text("Checking the synthetic Files document…")
+          .task { await FixtureHydrationProbe.runCombined() }
       } else {
         FixtureControls()
       }
@@ -96,7 +93,7 @@ private enum FixtureRegistrationProbe {
     case domainAlreadyPresent, domainMissingAfterAdd, domainPresentAfterRemove
   }
 
-  static func run() async {
+  static func run() async -> Bool {
     let result: String
     do {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
@@ -124,6 +121,7 @@ private enum FixtureRegistrationProbe {
     } catch {
       // The harness records a missing receipt as a failed probe.
     }
+    return result == "REGISTERED_AND_REMOVED"
   }
 
   private static func domain() async throws -> NSFileProviderDomain? {
@@ -131,7 +129,7 @@ private enum FixtureRegistrationProbe {
   }
 }
 
-// Separate launch modes let the runner wait for the extension's log before removal.
+// The app owns registration, hydration, and cleanup in one process.
 @MainActor
 private enum FixtureHydrationProbe {
   private static let log = Logger(
@@ -141,9 +139,27 @@ private enum FixtureHydrationProbe {
     case domainAlreadyPresent, domainMissingAfterAdd, domainPresentAfterRemove, managerUnavailable
   }
 
-  static func request() async {
-    guard let run = runID else { return }
+  private static var started = false
+
+  static func runCombined() async {
+    guard !started, let run = runID else { return }
+    started = true
+    let registered = await FixtureRegistrationProbe.run()
     let outcome: String
+    if registered {
+      outcome = await request(run: run)
+    } else {
+      outcome = "skipped-registration-failure"
+    }
+    save(outcome, stage: "manager", run: run)
+    if outcome == "completed" {
+      // Manager completion may precede extension work.
+      try? await Task.sleep(for: .seconds(12))
+    }
+    await cleanup(run: run)
+  }
+
+  private static func request(run: String) async -> String {
     do {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
       let pending = NSFileProviderDomain(
@@ -154,18 +170,14 @@ private enum FixtureHydrationProbe {
         throw CheckError.managerUnavailable
       }
       log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
-      try await manager.requestDownloadForItem(
-        withIdentifier: FixtureDomain.documentIdentifier, requestedRange: nil)
-      outcome = "completed"
+      return await ManagerRequest().wait(for: manager)
     } catch {
       let failure = error as NSError
-      outcome = "failed \(failure.domain) \(failure.code)"
+      return "failed \(failure.domain) \(failure.code)"
     }
-    save(outcome, stage: "manager", run: run)
   }
 
-  static func cleanup() async {
-    guard let run = runID else { return }
+  private static func cleanup(run: String) async {
     log.notice("FIXTURE_HYDRATION_END_V2 \(run, privacy: .public)")
     let outcome: String
     do {
@@ -179,6 +191,42 @@ private enum FixtureHydrationProbe {
       outcome = "failed \(failure.domain) \(failure.code)"
     }
     save(outcome, stage: "cleanup", run: run)
+  }
+
+  @MainActor
+  private final class ManagerRequest {
+    private var pending: CheckedContinuation<String, Never>?
+    private var timeout: Task<Void, Never>?
+
+    func wait(for manager: NSFileProviderManager) async -> String {
+      await withCheckedContinuation { continuation in
+        pending = continuation
+        timeout = Task { @MainActor in
+          do { try await Task.sleep(for: .seconds(25)) } catch { return }
+          self.finish("request-timeout")
+        }
+        manager.requestDownloadForItem(
+          withIdentifier: FixtureDomain.documentIdentifier, requestedRange: nil
+        ) { [weak self] error in
+          let result: String
+          if let error {
+            let failure = error as NSError
+            result = "failed \(failure.domain) \(failure.code)"
+          } else {
+            result = "completed"
+          }
+          Task { @MainActor [weak self] in self?.finish(result) }
+        }
+      }
+    }
+
+    private func finish(_ outcome: String) {
+      guard let continuation = pending else { return }
+      pending = nil
+      timeout?.cancel()
+      timeout = nil
+      continuation.resume(returning: outcome)
+    }
   }
 
   private static var runID: String? {

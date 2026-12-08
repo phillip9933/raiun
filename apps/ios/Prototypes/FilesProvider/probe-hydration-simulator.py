@@ -13,9 +13,9 @@ import uuid
 BUNDLE = "local.raiun.rehearsal.files.dec09"
 FETCH_ENTERED = "FIXTURE_FETCH_ENTERED_V1"
 STAGED_MATCH = "FIXTURE_STAGED_BYTES_MATCHED_V1"
-MANAGER_TIMEOUT = 30
-REGISTERED_OBSERVATION_SECONDS = 12
-CLEANUP_TIMEOUT = 20
+LAUNCH_TIMEOUT = 30
+REGISTRATION_TIMEOUT = 30
+COMBINED_TIMEOUT = 85
 LOG_TIMEOUT = 45
 
 
@@ -25,36 +25,80 @@ def simulator(*args, timeout=8):
     ).stdout
 
 
-def receipt_for_stage(device, evidence, run, stage, timeout):
-    start = time.monotonic()
-    flag = "--raiun-files-fixture-hydration"
-    if stage == "cleanup":
-        flag += "-cleanup"
-    expected = "completed" if stage == "manager" else "domain-absent"
+def simulator_error(evidence, stage, error):
+    (evidence / f"hydration-{stage}-error.txt").write_text(str(error) + "\n", encoding="utf-8")
+    return "command-timeout" if isinstance(error, subprocess.TimeoutExpired) else "command-failed"
+
+
+def read_receipt(cache, name, evidence, filename, allowed):
     try:
-        simulator("launch", "--terminate-running-process", device, BUNDLE, flag, run)
-        container = Path(simulator("get_app_container", device, BUNDLE, "data").strip())
+        outcome = (cache / name).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError) as error:
+        (evidence / f"{filename}.error").write_text(str(error) + "\n", encoding="utf-8")
+        return "unreadable-receipt"
+    (evidence / filename).write_text(outcome + "\n", encoding="utf-8")
+    if outcome in allowed:
+        return outcome
+    return "failed" if outcome.startswith(("failed ", "REGISTRATION_FAILED ")) else "invalid-receipt"
+
+
+def observe_host(device, evidence, run, registration_only, outcomes):
+    suffix = ["--raiun-files-fixture-registration"] if registration_only else [
+        "--raiun-files-fixture-combined", run
+    ]
+    try:
+        simulator("launch", device, BUNDLE, *suffix, timeout=LAUNCH_TIMEOUT)
+        outcomes["launch"] = "completed"
+    except (subprocess.SubprocessError, OSError) as error:
+        # Launch may have reached the device before the wrapper timed out.
+        outcomes["launch"] = simulator_error(evidence, "launch", error)
+
+    try:
+        container = Path(simulator("get_app_container", device, BUNDLE, "data", timeout=15).strip())
         if not container.is_absolute():
-            return "invalid-container"
-        receipt = (
-            container / "Library" / "Caches" / f"raiun-files-fixture-hydration-{stage}-{run}.txt"
-        )
-        while time.monotonic() < start + timeout:
-            try:
-                outcome = receipt.read_text(encoding="utf-8").strip()
-            except FileNotFoundError:
-                time.sleep(0.5)
-                continue
-            (evidence / f"hydration-{stage}-receipt.txt").write_text(outcome + "\n", encoding="utf-8")
-            if outcome == expected:
-                return expected
-            if outcome.startswith("failed "):
-                return "failed"
-            return "invalid-receipt"
-        return "receipt-timeout"
-    except (subprocess.SubprocessError, OSError, UnicodeError) as error:
-        (evidence / f"hydration-{stage}-error.txt").write_text(str(error) + "\n", encoding="utf-8")
-        return "command-timeout" if isinstance(error, subprocess.TimeoutExpired) else "command-failed"
+            outcomes["receiptCollection"] = "invalid-container"
+            return
+    except (subprocess.SubprocessError, OSError) as error:
+        outcomes["receiptCollection"] = simulator_error(evidence, "container", error)
+        return
+
+    cache = container / "Library" / "Caches"
+    targets = [
+        ("registration", "raiun-files-fixture-registration.txt", "registration-receipt.txt",
+         {"REGISTERED_AND_REMOVED"}),
+    ]
+    if not registration_only:
+        targets += [
+            ("managerRequest", f"raiun-files-fixture-hydration-manager-{run}.txt",
+             "hydration-manager-receipt.txt",
+             {"completed", "request-timeout", "skipped-registration-failure"}),
+            ("cleanup", f"raiun-files-fixture-hydration-cleanup-{run}.txt",
+             "hydration-cleanup-receipt.txt", {"domain-absent"}),
+        ]
+
+    deadline = time.monotonic() + (REGISTRATION_TIMEOUT if registration_only else COMBINED_TIMEOUT)
+    while time.monotonic() < deadline:
+        for stage, source, destination, allowed in targets:
+            if outcomes[stage] == "unobserved":
+                outcome = read_receipt(cache, source, evidence, destination, allowed)
+                if outcome is not None:
+                    outcomes[stage] = outcome
+                    if stage == "registration":
+                        write_phase(
+                            evidence, "registration", "success"
+                            if outcome == "REGISTERED_AND_REMOVED" else "failure"
+                        )
+        if all(outcomes[stage] != "unobserved" for stage, *_ in targets):
+            outcomes["receiptCollection"] = "complete"
+            return
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+    outcomes["receiptCollection"] = "receipt-timeout"
+
+
+def write_phase(evidence, name, value):
+    (evidence / f"{name}-phase.txt").write_text(value + "\n", encoding="utf-8")
 
 
 def extension_observation(device, evidence, run):
@@ -112,37 +156,54 @@ def matching_observation(events, begin, end):
     return ("verified" if verified else "not-observed"), bool(fetches), verified
 
 
-def run_probe(device, evidence):
+def run_probe(device, evidence, registration_only=False, skip_provider_log=False):
     run = str(uuid.uuid4())
-    manager = "unobserved"
-    try:
-        manager = receipt_for_stage(device, evidence, run, "manager", MANAGER_TIMEOUT)
-        if manager == "completed":
-            # Manager completion can precede extension work. Keep it registered.
-            time.sleep(REGISTERED_OBSERVATION_SECONDS)
-    finally:
-        cleanup = receipt_for_stage(device, evidence, run, "cleanup", CLEANUP_TIMEOUT)
-
-    # Unified logging is evidence only. A stalled query cannot prevent domain cleanup.
-    observation, entered, staged = extension_observation(device, evidence, run)
     outcomes = {
-        "run": run,
-        "managerRequest": manager,
-        "fetchEntered": entered,
-        "verifiedStaging": staged,
-        "cleanup": cleanup,
-        "observation": observation,
+        "run": run, "launch": "unobserved", "receiptCollection": "unobserved",
+        "registration": "unobserved", "managerRequest": "unobserved",
+        "fetchEntered": False, "verifiedStaging": False,
+        "cleanup": "unobserved", "observation": "skipped",
     }
+    write_phase(evidence, "registration", "interrupted")
+    write_phase(evidence, "hydration", "skipped" if registration_only else "interrupted")
+    observe_host(device, evidence, run, registration_only, outcomes)
+
+    registered = outcomes["registration"] == "REGISTERED_AND_REMOVED"
+    write_phase(evidence, "registration", "success" if registered else "failure")
+    passed = registered
+    if not registration_only:
+        if outcomes["cleanup"] == "domain-absent" and not skip_provider_log:
+            observation, entered, staged = extension_observation(device, evidence, run)
+            outcomes.update(observation=observation, fetchEntered=entered, verifiedStaging=staged)
+        elif outcomes["cleanup"] != "domain-absent":
+            outcomes["observation"] = "skipped-cleanup-unverified"
+        lifecycle = (
+            registered and outcomes["managerRequest"] == "completed"
+            and outcomes["cleanup"] == "domain-absent"
+        )
+        passed = lifecycle and outcomes["verifiedStaging"]
+        if passed:
+            phase = "success"
+        elif lifecycle and skip_provider_log:
+            phase = "unverified"
+        else:
+            phase = "failure"
+        write_phase(evidence, "hydration", phase)
+
     report = json.dumps(outcomes, indent=2) + "\n"
     (evidence / "hydration-outcomes.json").write_text(report, encoding="utf-8")
     print(report, end="")
-    return manager == "completed" and observation == "verified" and cleanup == "domain-absent"
+    return passed
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", type=uuid.UUID, help="UUID of a fresh, booted disposable simulator")
     parser.add_argument("evidence", type=Path, help="Directory for synthetic logs and outcomes")
+    parser.add_argument("--registration-only", action="store_true")
+    parser.add_argument("--skip-provider-log", action="store_true")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
-    raise SystemExit(0 if run_probe(str(args.device).upper(), args.evidence) else 1)
+    raise SystemExit(0 if run_probe(
+        str(args.device).upper(), args.evidence, args.registration_only, args.skip_provider_log
+    ) else 1)
