@@ -217,7 +217,7 @@ private enum FixtureHydrationProbe {
         guard !cancelled() else { throw CheckError.optInCancelled }
         if confirmed() {
           guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
-          if admitted.userEnabled {
+          if admitted.userEnabled && admitted.displayName == FixtureDomain.displayName {
             update("requesting")
             return admitted
           }

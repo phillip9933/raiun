@@ -76,13 +76,31 @@ final class FilesFixtureOptInTests: XCTestCase {
       screenshot.name = "FilesLocationsEdit"
       screenshot.lifetime = .keepAlways
       add(screenshot)
-      let domainPresent = recordRegisteredDomain(fixture)
+      let domainPresent = registeredDomainReceipt(fixture) != nil
       cleanupObserved = cancelObservation(fixture, status: status)
       XCTAssertTrue(domainPresent, "The fixture domain was not present after Files edit mode.")
       XCTAssertTrue(cleanupObserved, "The exact fixture domain absence was not observed.")
       return
     }
 
+    if registeredDomainReceipt(fixture) != "domain-present enabled=true expectedName=true" {
+      files.activate()
+      try enableFixtureSwitch(in: files)
+    }
+
+    guard fixtureIsRunning(fixture) else { throw FixtureTestError.fixtureProcessEnded }
+    fixture.activate()
+    try unique(fixture.buttons.matching(identifier: "fixture-opt-in-continue"), timeout: 5).tap()
+    guard waitForTerminal(status, timeout: 55) else {
+      throw FixtureTestError.terminalReceiptMissing
+    }
+    cleanupObserved = status.label == "completed-and-removed"
+      || status.label == "request-failed-domain-absent"
+    XCTAssertEqual(status.label, "completed-and-removed")
+  }
+
+  @MainActor
+  private func enableFixtureSwitch(in files: XCUIApplication) throws {
     let name = "Raiun Files Rehearsal"
     let labelledSwitch = files.switches.matching(identifier: name)
     let toggle: XCUIElement
@@ -102,16 +120,6 @@ final class FilesFixtureOptInTests: XCTestCase {
       throw FixtureTestError.fixtureSwitchDidNotEnable
     }
     try unique(files.buttons.matching(identifier: "Done"), timeout: 5).tap()
-
-    guard fixtureIsRunning(fixture) else { throw FixtureTestError.fixtureProcessEnded }
-    fixture.activate()
-    try unique(fixture.buttons.matching(identifier: "fixture-opt-in-continue"), timeout: 5).tap()
-    guard waitForTerminal(status, timeout: 55) else {
-      throw FixtureTestError.terminalReceiptMissing
-    }
-    cleanupObserved = status.label == "completed-and-removed"
-      || status.label == "request-failed-domain-absent"
-    XCTAssertEqual(status.label, "completed-and-removed")
   }
 
   @MainActor
@@ -131,23 +139,23 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
-  private func recordRegisteredDomain(_ fixture: XCUIApplication) -> Bool {
+  private func registeredDomainReceipt(_ fixture: XCUIApplication) -> String? {
     fixture.activate()
     let inspect = fixture.buttons["fixture-opt-in-read-domain"]
-    guard inspect.waitForExistence(timeout: 4) else { return false }
+    guard inspect.waitForExistence(timeout: 4) else { return nil }
     inspect.tap()
     let receipt = fixture.staticTexts["fixture-opt-in-domain-receipt"]
-    guard receipt.waitForExistence(timeout: 4) else { return false }
+    guard receipt.waitForExistence(timeout: 4) else { return nil }
     let label = receipt.label
     let pattern = #"^domain-present enabled=(true|false) expectedName=(true|false)$"#
     guard label.range(of: pattern, options: .regularExpression) != nil else {
       if ["domain-absent", "domain-query-failed"].contains(label) {
         recordObservation("FILES_POST_EDIT_DOMAIN_V1 \(label)")
       }
-      return false
+      return nil
     }
     recordObservation("FILES_POST_EDIT_DOMAIN_V1 \(label)")
-    return true
+    return label
   }
 
   private func recordObservation(_ line: String) {
