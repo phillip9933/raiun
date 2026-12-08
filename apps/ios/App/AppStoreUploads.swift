@@ -241,7 +241,9 @@ extension AppStore {
 }
 
 enum UploadAdmissionError: LocalizedError {
-  case destinationChanged, notQueued, alternateUnavailable
+  case destinationChanged
+  case notQueued
+  case alternateUnavailable
 
   var errorDescription: String? {
     switch self {

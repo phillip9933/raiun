@@ -119,6 +119,11 @@ struct UploadItemView: View {
             Text("A file with this name already exists. Upload your copy with the name below?")
             Text(verbatim: alternate)
               .accessibilityIdentifier("upload.alternate-name")
+            Button("Choose another name") {
+              conflict = nil
+              selection.message = nil
+            }
+            .disabled(checking != nil)
           } header: {
             Text("File already exists").foregroundStyle(RaiunTheme.mutedText)
           }
