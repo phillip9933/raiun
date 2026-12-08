@@ -56,7 +56,8 @@
     }
 
     func testKeepBothSuggestsOneLiteralFilenameAndRefusesNamesOverTheByteLimit() {
-      XCTAssertEqual(PickerUploadReview.suggestedName(afterConflictWith: "report.pdf"), "report (1).pdf")
+      XCTAssertEqual(
+        PickerUploadReview.suggestedName(afterConflictWith: "report.pdf"), "report (1).pdf")
       XCTAssertEqual(PickerUploadReview.suggestedName(afterConflictWith: "report"), "report (1)")
       XCTAssertEqual(
         PickerUploadReview.suggestedName(afterConflictWith: "report (1).pdf"), "report (1) (1).pdf")

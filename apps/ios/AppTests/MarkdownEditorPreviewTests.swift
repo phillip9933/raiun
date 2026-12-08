@@ -34,11 +34,12 @@ final class MarkdownEditorPreviewTests: XCTestCase {
     XCTAssertEqual(heading.kind, .heading(1))
     XCTAssertEqual(String(heading.content.characters), "Release notes")
     XCTAssertEqual(blocks.compactMap(\.marker), ["•", "•", "1."])
-    XCTAssertTrue(blocks.contains { block in
-      block.content.runs.contains {
-        $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
-      }
-    })
+    XCTAssertTrue(
+      blocks.contains { block in
+        block.content.runs.contains {
+          $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
+        }
+      })
     let code = try XCTUnwrap(blocks.first { $0.kind == .code })
     XCTAssertTrue(String(code.content.characters).contains("keep **this** literal"))
   }

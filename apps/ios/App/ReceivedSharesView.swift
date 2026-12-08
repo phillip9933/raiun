@@ -123,8 +123,10 @@ struct ReceivedSharesView: View {
     case .changingVisibility:
       ProgressView("Updating folder visibility…")
     case .visibilityUncertain:
-      Text("The visibility change could not be confirmed. Refresh shared items before trying again.")
-        .fixedSize(horizontal: false, vertical: true)
+      Text(
+        "The visibility change could not be confirmed. Refresh shared items before trying again."
+      )
+      .fixedSize(horizontal: false, vertical: true)
     case .visibilityFailed:
       Text("The folder could not be verified. Refresh shared items and try again.")
         .fixedSize(horizontal: false, vertical: true)

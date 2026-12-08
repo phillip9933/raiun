@@ -22,7 +22,8 @@ struct PickerUploadReview {
   static func suggestedName(afterConflictWith name: String) -> String? {
     let path = name as NSString
     let suffix = path.pathExtension
-    let alternate = suffix.isEmpty
+    let alternate =
+      suffix.isEmpty
       ? name + " (1)" : path.deletingPathExtension + " (1)." + suffix
     return alternate.utf8.count <= 255 ? alternate : nil
   }
@@ -252,7 +253,8 @@ enum UploadAdmissionError: LocalizedError {
     case .alternateUnavailable:
       String(localized: "A file with this name already exists. Enter a shorter name or cancel.")
     case .notQueued:
-      String(localized: "The upload could not start. Check available storage and unlock your device.")
+      String(
+        localized: "The upload could not start. Check available storage and unlock your device.")
     }
   }
 }

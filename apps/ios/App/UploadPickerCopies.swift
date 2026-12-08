@@ -164,11 +164,13 @@ final class UploadPickerCopies: ObservableObject {
     let parent = try directory(url.deletingLastPathComponent(), create: false)
     guard parent >= 0 else { throw UploadPickerError.changedCopy }
     defer { Darwin.close(parent) }
-    let descriptor = Darwin.openat(parent, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    let descriptor = Darwin.openat(
+      parent, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard descriptor >= 0 else { throw UploadPickerError.changedCopy }
     defer { Darwin.close(descriptor) }
-    guard try fingerprint(descriptor: descriptor, parent: parent, name: url.lastPathComponent)
-      == copy.record.fingerprint
+    guard
+      try fingerprint(descriptor: descriptor, parent: parent, name: url.lastPathComponent)
+        == copy.record.fingerprint
     else { throw UploadPickerError.changedCopy }
   }
 

@@ -12,7 +12,8 @@ enum ReceivedShareDAV {
   static let properties = """
     <?xml version="1.0" encoding="utf-8"?>
     <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
-    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><oc:fileid/><v:integrity-id/>
+    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/>
+    <oc:fileid/><v:integrity-id/>
     </d:prop></d:propfind>
     """
 

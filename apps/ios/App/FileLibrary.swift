@@ -359,7 +359,8 @@ final class FileLibrary: ObservableObject {
     sourceFinished: @escaping @MainActor () throws -> Void = {}
   ) -> String? {
     enqueueUpload(
-      source: .file(source, validatePickerSource: validatePickerSource), name: name, destination: destination, space: space, account: account,
+      source: .file(source, validatePickerSource: validatePickerSource), name: name,
+      destination: destination, space: space, account: account,
       contentType: "application/octet-stream", condition: .createOnly,
       credential: credential, sourceFinished: sourceFinished, acknowledged: nil,
       manualUploadIsCurrent: manualUploadIsCurrent)

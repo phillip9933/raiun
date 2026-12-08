@@ -110,7 +110,8 @@
       let unownedRoot = h.root.appendingPathComponent("picker-fixture", isDirectory: true)
         .resolvingSymlinksInPath().standardizedFileURL
       let sourceDirectory = unownedRoot.appendingPathComponent("tmp", isDirectory: true)
-      try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(
+        at: sourceDirectory, withIntermediateDirectories: true)
       let source = sourceDirectory.appendingPathComponent("unowned-picker-source.txt")
       let contents = Data("private fixture bytes".utf8)
       try contents.write(to: source)

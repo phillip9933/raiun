@@ -48,7 +48,8 @@ final class ReceivedShareFolderTests: XCTestCase {
     for desired in [true, false] {
       let selected = try await visibilitySelection(hidden: !desired)
       let transport = SearchFixtureTransport([
-        visibilityInventory(hidden: !desired), effective(address: folder.absoluteString), dav(row()),
+        visibilityInventory(hidden: !desired), effective(address: folder.absoluteString),
+        dav(row()),
         response(visibilityRow(hidden: desired), url: visibilityEndpoint),
         visibilityInventory(hidden: desired),
       ])
@@ -446,7 +447,9 @@ final class ReceivedShareFolderTests: XCTestCase {
     return try XCTUnwrap(values.first)
   }
 
-  private func visibilitySelection(hidden: Bool, parent: String? = nil) async throws -> ReceivedShare {
+  private func visibilitySelection(
+    hidden: Bool, parent: String? = nil
+  ) async throws -> ReceivedShare {
     let transport = SearchFixtureTransport([visibilityInventory(hidden: hidden, parent: parent)])
     let values = try await client(transport).list(credential: credential)
     return try XCTUnwrap(values.first)
@@ -466,7 +469,8 @@ final class ReceivedShareFolderTests: XCTestCase {
     let mountParent = parent ?? "{\"driveId\":\"\(shareJail)\",\"driveType\":\"virtual\"}"
     return """
       {"id":"\(id)","name":"Team Docs","@UI.Hidden":\(hidden),"parentReference":\(mountParent),
-        "remoteItem":{"id":"\(remoteID ?? item)","folder":{},"parentReference":{"driveId":"\(drive)"}}}
+        "remoteItem":{"id":"\(remoteID ?? item)","folder":{},
+          "parentReference":{"driveId":"\(drive)"}}}
       """
   }
 
@@ -568,7 +572,8 @@ extension ReceivedShareFolderTests {
   private var previewURL: URL { folder.appendingPathComponent("Preview.txt") }
   private var previewGraphURL: URL {
     var parts = URLComponents(url: graph, resolvingAgainstBaseURL: false)!
-    parts.percentEncodedPath = String(parts.percentEncodedPath.dropLast(item.utf8.count)) + previewID
+    parts.percentEncodedPath =
+      String(parts.percentEncodedPath.dropLast(item.utf8.count)) + previewID
     return parts.url!
   }
 
@@ -638,7 +643,9 @@ extension ReceivedShareFolderTests {
     let handle = try XCTUnwrap(issued)
     let cases: [(ReceivedShare, [HTTPResponse], Int, CloudError)] = [
       (other, [], 0, .http(404)),
-      (share, previewReplies(tag: #""current""#, fileID: "storage$team!replacement"), 4, .http(404)),
+      (
+        share, previewReplies(tag: #""current""#, fileID: "storage$team!replacement"), 4, .http(404)
+      ),
       (share, previewReplies(tag: #""current""#, contentAllowed: false), 5, .http(403)),
     ]
     for (chosen, replies, requestCount, failure) in cases {
@@ -725,7 +732,8 @@ extension ReceivedShareFolderTests {
       file, in: share, parent: parent, credential: credential, requireCurrent: {})
     XCTAssertEqual(text, "hello world\n")
     let requests = await listing.recorded()
-    XCTAssertEqual(requests.map(\.url), [shares, graph, folder, folder, nested, nested, previewGraphURL])
+    XCTAssertEqual(
+      requests.map(\.url), [shares, graph, folder, folder, nested, nested, previewGraphURL])
   }
 
   func testReceivedTextCannotPublishAfterSceneWithdrawal() async throws {
