@@ -10,13 +10,24 @@ final class SettingsJourneyTests: XCTestCase {
     try auditScrolledAbout(expectedSystemSize: "large")
   }
 
+  // Each large-text group has its own native case and unchanged 120-second limit.
   @MainActor
-  func testScrolledAboutAtAccessibilityTextSize() throws {
-    try auditScrolledAbout(expectedSystemSize: "accessibility-extra-large")
+  func testScrolledAboutUpperAtAccessibilityTextSize() throws {
+    try auditScrolledAbout(expectedSystemSize: "accessibility-extra-large", onlyGroup: .upper)
   }
 
   @MainActor
-  private func auditScrolledAbout(expectedSystemSize: String) throws {
+  func testScrolledAboutLowerAtAccessibilityTextSize() throws {
+    try auditScrolledAbout(expectedSystemSize: "accessibility-extra-large", onlyGroup: .lower)
+  }
+
+  private enum AboutGroup: String {
+    case upper = "about-upper"
+    case lower = "about-lower"
+  }
+
+  @MainActor
+  private func auditScrolledAbout(expectedSystemSize: String, onlyGroup: AboutGroup? = nil) throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
@@ -42,10 +53,11 @@ final class SettingsJourneyTests: XCTestCase {
     ]
     capture(app, anchors: anchors, expectedSize: expectedSystemSize, stage: "top-before-scroll")
     let groups = [
-      ("about-upper", Array(anchors.prefix(3))),
-      ("about-lower", Array(anchors.dropFirst(3))),
+      (AboutGroup.upper, Array(anchors.prefix(3))),
+      (AboutGroup.lower, Array(anchors.dropFirst(3))),
     ]
-    for (stage, group) in groups {
+    for (selectedGroup, group) in groups where onlyGroup == nil || onlyGroup == selectedGroup {
+      let stage = selectedGroup.rawValue
       revealAbout(app, form: form, anchors: group, expectedSize: expectedSystemSize, stage: stage)
       capture(app, anchors: group, expectedSize: expectedSystemSize, stage: stage + "-before-audit")
       audit(app, anchors: group, expectedSize: expectedSystemSize, stage: stage)
@@ -86,7 +98,7 @@ final class SettingsJourneyTests: XCTestCase {
         return false
       }
     } catch {
-      // Keep every audit failure while still exercising the other scroll group.
+      // Retain every strict audit failure at the selected scroll position.
       XCTFail("The strict scrolled Settings accessibility audit failed at \(stage).")
     }
   }
