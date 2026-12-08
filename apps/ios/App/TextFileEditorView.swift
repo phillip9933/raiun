@@ -10,6 +10,7 @@ struct TextFileEditorView: View {
   @State private var session: TextEditingSession?
   @State private var draft: SavedTextDraft?
   @State private var textBytes = Data()
+  @State private var markdownPreview: [MarkdownPreviewBlock]?
   @State private var inputRevision = UUID()
   @State private var failure: String?
   @State private var pendingAction: Confirmation?
@@ -41,7 +42,7 @@ struct TextFileEditorView: View {
     Binding(
       get: { String(decoding: textBytes, as: UTF8.self) },
       set: { value in
-        guard ready, let session, !needsDraftReview else { return }
+        guard ready, let session, !needsDraftReview, markdownPreview == nil else { return }
         do {
           _ = try session.document.replacingText(value)
           let bytes = Data(value.utf8)
@@ -58,34 +59,34 @@ struct TextFileEditorView: View {
     NavigationStack {
       VStack(alignment: .leading, spacing: 12) {
         if ready {
-          Text(verbatim: target.item.name).font(.headline)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(verbatim: target.session.account.displayName + " · " + target.space.name)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(verbatim: target.session.account.server.host ?? "")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-            .accessibilityLabel("Server: \(target.session.account.server.host ?? "")")
-          if needsDraftReview {
-            Text("The file changed after this draft was saved. The editor shows the current file.")
-              .fixedSize(horizontal: false, vertical: true)
-            Button("Use saved draft") { pendingAction = .useOlderDraft }
-          }
-          if session != nil {
-            TextEditor(text: editorText)
-              .font(.system(.body, design: .monospaced))
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .disabled(needsDraftReview)
-              .accessibilityLabel("File text")
-              .accessibilityIdentifier("text-editor.body")
-          } else if failure == nil {
-            ProgressView("Opening text file…")
-          }
-          if draft != nil {
-            Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
-          }
-          if let failure {
-            Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+          if let markdownPreview {
+            markdownModeButton
+            ScrollView {
+              LazyVStack(alignment: .leading, spacing: 12) {
+                editorContext
+                MarkdownEditorPreview(blocks: markdownPreview)
+                editorFooter
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("text-editor.markdown-preview")
+          } else {
+            editorContext
+            if session != nil {
+              if MarkdownPreviewBlock.supports(fileName: target.item.name) {
+                markdownModeButton
+              }
+              TextEditor(text: editorText)
+                .font(.system(.body, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(needsDraftReview)
+                .accessibilityLabel("File text")
+                .accessibilityIdentifier("text-editor.body")
+            } else if failure == nil {
+              ProgressView("Opening text file…")
+            }
+            editorFooter
           }
         }
       }
@@ -147,9 +148,61 @@ struct TextFileEditorView: View {
     .onDisappear { clear() }
   }
 
+  @ViewBuilder
+  private var editorContext: some View {
+    Text(verbatim: target.item.name).font(.headline)
+      .fixedSize(horizontal: false, vertical: true)
+    Text(verbatim: target.session.account.displayName + " · " + target.space.name)
+      .fixedSize(horizontal: false, vertical: true)
+    Text(verbatim: target.session.account.server.host ?? "")
+      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .accessibilityLabel("Server: \(target.session.account.server.host ?? "")")
+    if needsDraftReview {
+      Text("The file changed after this draft was saved. The editor shows the current file.")
+        .fixedSize(horizontal: false, vertical: true)
+      Button("Use saved draft") { pendingAction = .useOlderDraft }
+    }
+  }
+
+  @ViewBuilder
+  private var editorFooter: some View {
+    if draft != nil {
+      Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
+    }
+    if let failure {
+      Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private var markdownModeButton: some View {
+    Button(action: switchMarkdownMode) {
+      Group {
+        if markdownPreview == nil {
+          Text("Preview Markdown")
+        } else {
+          Text("Edit Markdown source")
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .accessibilityIdentifier("text-editor.markdown-mode")
+  }
+
   private var canSave: Bool {
     guard ready, let session, !needsDraftReview else { return false }
     return textBytes != Data(session.document.text.utf8)
+  }
+
+  private func switchMarkdownMode() {
+    guard ready, session != nil, MarkdownPreviewBlock.supports(fileName: target.item.name)
+    else { return }
+    if markdownPreview != nil {
+      markdownPreview = nil
+    } else {
+      markdownPreview = MarkdownPreviewBlock.render(String(decoding: textBytes, as: UTF8.self))
+    }
   }
 
   private func load() async {
@@ -209,6 +262,7 @@ struct TextFileEditorView: View {
     guard ready, let session, let draft else { return }
     do {
       _ = try session.document.replacingText(draft.text)
+      markdownPreview = nil
       textBytes = Data(draft.text.utf8)
       resolvedOlderDraft = true
       failure = nil
@@ -220,6 +274,7 @@ struct TextFileEditorView: View {
     do {
       try store.discardTextDraft(draft, session: session)
       self.draft = nil
+      markdownPreview = nil
       textBytes = Data(session.document.text.utf8)
       inputRevision = UUID()
       failure = nil
@@ -241,6 +296,7 @@ struct TextFileEditorView: View {
   }
 
   private func clear() {
+    markdownPreview = nil
     textBytes = Data()
     draft = nil
     session = nil

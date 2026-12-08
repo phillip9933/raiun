@@ -184,6 +184,8 @@ jobs:
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
             -only-testing:RaiunAppTests/FolderShortcutStoreTests \
+            -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests \
+            -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \
             -only-testing:RaiunAppTests/InternalSharingControllerTests \
             -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \
             -only-testing:RaiunAppTests/AccountGuestPermissionMutationTests \
