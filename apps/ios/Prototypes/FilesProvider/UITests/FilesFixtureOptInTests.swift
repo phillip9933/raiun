@@ -67,6 +67,99 @@ final class FilesFixtureOptInTests: XCTestCase {
     XCTAssertEqual(status.label, "completed-and-removed")
   }
 
+  @MainActor
+  func testObserveFilesOverflow() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 240
+    let fixture = XCUIApplication()
+    fixture.launchArguments = [
+      "--raiun-files-fixture-ui-enable", "83efc813-88af-412c-be90-798e0bcb8109",
+    ]
+    fixture.launch()
+    let status = fixture.staticTexts["fixture-opt-in-status"]
+    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+    var overflowAttempted = false
+    var screenshotCaptured = false
+    var cleanupAttempted = false
+    defer {
+      if overflowAttempted && !screenshotCaptured {
+        _ = captureOverflowIfForeground(files)
+      }
+      if !cleanupAttempted {
+        _ = cancelObservation(fixture, status: status)
+      }
+    }
+    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+      throw FixtureTestError.fixtureNotRegistered
+    }
+
+    files.activate()
+    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+    browse.tap()
+    let rootBeforeTap = browse.isSelected
+      && files.navigationBars.matching(identifier: "Browse").count == 1
+    let overflow = try unique(files.navigationBars.buttons.matching(NSPredicate(
+      format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
+    overflowAttempted = true
+    overflow.tap()
+    screenshotCaptured = captureOverflowIfForeground(files)
+    if screenshotCaptured {
+      recordOverflowState(files, rootBeforeTap: rootBeforeTap, browse: browse)
+    }
+
+    cleanupAttempted = true
+    let domainAbsent = cancelObservation(fixture, status: status)
+    XCTAssertTrue(screenshotCaptured, "Files did not remain foreground for the overflow screenshot.")
+    XCTAssertTrue(domainAbsent, "The exact fixture domain absence was not observed.")
+  }
+
+  @MainActor
+  private func captureOverflowIfForeground(_ files: XCUIApplication) -> Bool {
+    guard files.state == .runningForeground else { return false }
+    let attachment = XCTAttachment(
+      data: files.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+    attachment.name = "FilesOverflowAfterPublicTap"
+    attachment.lifetime = .keepAlways
+    XCTContext.runActivity(named: "Capture Files after overflow tap") { activity in
+      activity.add(attachment)
+    }
+    print("FILES_OVERFLOW_SCREENSHOT_V1 captured")
+    return true
+  }
+
+  @MainActor
+  private func recordOverflowState(
+    _ files: XCUIApplication, rootBeforeTap: Bool, browse: XCUIElement
+  ) {
+    let types: [(String, XCUIElement.ElementType)] = [
+      ("menuItem", .menuItem), ("button", .button), ("cell", .cell), ("staticText", .staticText),
+    ]
+    var receipt = [
+      "browseRootBeforeTap=\(rootBeforeTap)", "browseSelectedAfterTap=\(browse.isSelected)",
+      "browseNavAfterTap=\(files.navigationBars.matching(identifier: "Browse").count)",
+      "locationsExactAfterTap=\(files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations")).count)",
+    ]
+    for (name, type) in types {
+      let exact = files.descendants(matching: type).matching(Self.editLabel)
+      receipt.append("\(name).exactEdit=\(exact.count)")
+    }
+    print("FILES_OVERFLOW_OBSERVATION_V1 \(receipt.joined(separator: " "))")
+  }
+
+  @MainActor
+  private func cancelObservation(_ fixture: XCUIApplication, status: XCUIElement) -> Bool {
+    guard fixtureIsRunning(fixture) else {
+      print("FILES_OVERFLOW_CLEANUP_V1 unverified")
+      return false
+    }
+    fixture.activate()
+    let cancel = fixture.buttons["fixture-opt-in-cancel"]
+    if cancel.exists && cancel.isEnabled { cancel.tap() }
+    let absent = waitForLabel("request-failed-domain-absent", on: status, timeout: 20)
+    print("FILES_OVERFLOW_CLEANUP_V1 \(absent ? "exact-domain-absent" : "unverified")")
+    return absent
+  }
+
   private static let editLabels = ["Edit", "Edit Locations", "Edit Sidebar"]
   private static let editLabel = NSPredicate(format: "label IN %@", editLabels)
 

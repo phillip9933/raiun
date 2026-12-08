@@ -179,7 +179,7 @@ jobs:
 
   files-opt-in:
     name: Files opt-in on iPhone SE / iOS 27.2
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') }}
     runs-on: xcode-27
     timeout-minutes: 37
     env:
@@ -216,9 +216,15 @@ jobs:
         shell: bash
         env:
           DEVICE: ${{ steps.opt-in-device.outputs.udid }}
+          OBSERVE_OVERFLOW: ${{ contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') }}
         run: |
-          apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
-            "$DEVICE" "$RUNNER_TEMP/files-opt-in-results"
+          if [[ "$OBSERVE_OVERFLOW" == true ]]; then
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-overflow
+          else
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results"
+          fi
 
       - name: Export bounded Files opt-in diagnostics
         if: ${{ always() }}
@@ -239,6 +245,9 @@ jobs:
           if [[ -f "$result/opt-in-xcodebuild.log" ]]; then
             awk '/FILES_FIXTURE_MENU_DIAGNOSTIC_V1 reason=/ {sub(/^.*FILES_FIXTURE_MENU_DIAGNOSTIC_V1 /, ""); print}' \
               "$result/opt-in-xcodebuild.log" > "$evidence/files-menu-diagnostics.txt"
+            awk '/FILES_OVERFLOW_(SCREENSHOT|OBSERVATION|CLEANUP)_V1 / {
+                   sub(/^.*FILES_OVERFLOW_/, "FILES_OVERFLOW_"); print
+                 }' "$result/opt-in-xcodebuild.log" > "$evidence/files-overflow-receipts.txt"
           fi
           if [[ -d "$result/FilesOptIn.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
@@ -269,8 +278,57 @@ jobs:
               if re.fullmatch(pattern, content):
                   (evidence / "files-menu-diagnostics-attachment.txt").write_text(content)
                   break
+          # xcresulttool reports the exported filename alongside its suggested name.
+          log = evidence / "opt-in-attachment-export.log"
+          uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+          png = re.compile(
+              rf'^File: ({uid}\.png), suggested name: "FilesOverflowAfterPublicTap'
+              rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
+          )
+          candidates = [
+              match.group(1)
+              for line in log.read_text(encoding="utf-8").splitlines()
+              if (match := png.fullmatch(line))
+          ] if log.is_file() else []
+          screenshot = "not-exported"
+          if len(candidates) == 1:
+              captured = source / candidates[0]
+              if captured.is_file() and 8 <= captured.stat().st_size <= 16 * 1024 * 1024:
+                  data = captured.read_bytes()
+                  if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                      (evidence / "FilesOverflowAfterPublicTap.png").write_bytes(data)
+                      screenshot = "exported"
+          elif candidates:
+              screenshot = "ambiguous"
+          (evidence / "files-overflow-screenshot-status.txt").write_text(screenshot + "\n")
           PY
           fi
+
+      - name: Remove the disposable opt-in simulator
+        if: ${{ always() && steps.opt-in-device.outputs.udid != '' }}
+        timeout-minutes: 3
+        shell: bash
+        env:
+          DEVICE: ${{ steps.opt-in-device.outputs.udid }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-opt-in-evidence"
+          mkdir -p "$evidence"
+          printf '%s\n' unverified > "$evidence/simulator-cleanup-status.txt"
+          xcrun simctl shutdown "$DEVICE" >> "$evidence/simulator-cleanup.log" 2>&1 || true
+          xcrun simctl delete "$DEVICE" >> "$evidence/simulator-cleanup.log" 2>&1 || true
+          xcrun simctl list devices -j | python3 -c '
+          import json
+          import sys
+          from pathlib import Path
+          devices = json.load(sys.stdin)["devices"]
+          present = any(
+              row["udid"].casefold() == sys.argv[1].casefold()
+              for rows in devices.values() for row in rows
+          )
+          Path(sys.argv[2]).write_text("present\n" if present else "exact-simulator-absent\n")
+          raise SystemExit(present)
+          ' "$DEVICE" "$evidence/simulator-cleanup-status.txt"
 
       - name: Upload Files opt-in evidence
         if: ${{ always() }}
@@ -280,16 +338,6 @@ jobs:
           path: ${{ runner.temp }}/files-opt-in-evidence/
           if-no-files-found: error
           retention-days: 7
-
-      - name: Remove the disposable opt-in simulator
-        if: ${{ always() && steps.opt-in-device.outputs.udid != '' }}
-        timeout-minutes: 3
-        shell: bash
-        env:
-          DEVICE: ${{ steps.opt-in-device.outputs.udid }}
-        run: |
-          xcrun simctl shutdown "$DEVICE" >/dev/null 2>&1 || true
-          xcrun simctl delete "$DEVICE"
 
       - name: Report native opt-in failure
         if: ${{ always() && steps.opt-in-probe.outcome != 'success' }}
