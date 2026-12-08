@@ -179,9 +179,9 @@ jobs:
 
   files-opt-in:
     name: Files opt-in on iPhone SE / iOS 27.2
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') }}
     runs-on: xcode-27
-    timeout-minutes: 37
+    timeout-minutes: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') && 45 || 37 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -212,13 +212,17 @@ jobs:
         id: opt-in-probe
         if: ${{ steps.opt-in-device.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') && 20 || 12 }}
         shell: bash
         env:
           DEVICE: ${{ steps.opt-in-device.outputs.udid }}
           OBSERVE_OVERFLOW: ${{ contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') }}
+          OBSERVE_EDIT: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') }}
         run: |
-          if [[ "$OBSERVE_OVERFLOW" == true ]]; then
+          if [[ "$OBSERVE_EDIT" == true ]]; then
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-edit
+          elif [[ "$OBSERVE_OVERFLOW" == true ]]; then
             apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
               "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-overflow
           else
@@ -254,6 +258,8 @@ jobs:
             awk '/FILES_LOCATIONS_MORE_(AX|SCREENSHOT)_V1 / {
                    sub(/^.*FILES_LOCATIONS_MORE_/, "FILES_LOCATIONS_MORE_"); print
                  }' "$result/opt-in-xcodebuild.log" > "$evidence/files-locations-more-receipts.txt"
+            awk '/^FILES_POST_EDIT_(ACTION|AX)_V1 / {print}' \
+              "$result/opt-in-xcodebuild.log" > "$evidence/files-post-edit-receipts.txt"
           fi
           if [[ -d "$result/FilesOptIn.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \

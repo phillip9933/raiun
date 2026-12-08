@@ -1,10 +1,21 @@
+import Foundation
 import XCTest
 
 final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
   func testEnableFixtureLocation() throws {
+    try runFixtureLocation(observationOnly: false)
+  }
+
+  @MainActor
+  func testObserveFilesAfterEdit() throws {
+    try runFixtureLocation(observationOnly: true)
+  }
+
+  @MainActor
+  private func runFixtureLocation(observationOnly: Bool) throws {
     continueAfterFailure = false
-    executionTimeAllowance = 240
+    executionTimeAllowance = observationOnly ? 600 : 240
 
     let fixture = XCUIApplication()
     fixture.launchArguments = [
@@ -55,6 +66,17 @@ final class FilesFixtureOptInTests: XCTestCase {
       throw error
     }
 
+    if observationOnly {
+      // The harness takes a public simctl capture before any further AX query.
+      // This records only a returned exact action, never an enabled location.
+      recordObservation("FILES_POST_EDIT_ACTION_V1 exact-edit-tap-returned")
+      Thread.sleep(forTimeInterval: 22)
+      recordPostEditState(files)
+      cleanupObserved = cancelObservation(fixture, status: status)
+      XCTAssertTrue(cleanupObserved, "The exact fixture domain absence was not observed.")
+      return
+    }
+
     let name = "Raiun Files Rehearsal"
     let labelledSwitch = files.switches.matching(identifier: name)
     let toggle: XCUIElement
@@ -84,6 +106,26 @@ final class FilesFixtureOptInTests: XCTestCase {
     cleanupObserved = status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
     XCTAssertEqual(status.label, "completed-and-removed")
+  }
+
+  @MainActor
+  private func recordPostEditState(_ files: XCUIApplication) {
+    // Only fixed synthetic/stock labels; never dump the Files hierarchy.
+    let probes: [(String, XCUIElement.ElementType, String)] = [
+      ("fixtureSwitch", .switch, "Raiun Files Rehearsal"),
+      ("doneButton", .button, "Done"),
+      ("locationsHeader", .staticText, "Locations"),
+    ]
+    for (name, type, label) in probes {
+      // Emit separately so a later AX timeout does not lose earlier results.
+      let count = files.descendants(matching: type)
+        .matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).count
+      recordObservation("FILES_POST_EDIT_AX_V1 probe=\(name) count=\(min(count, 9))")
+    }
+  }
+
+  private func recordObservation(_ line: String) {
+    FileHandle.standardOutput.write(Data((line + "\n").utf8))
   }
 
   private static let rootMore = NSPredicate(
