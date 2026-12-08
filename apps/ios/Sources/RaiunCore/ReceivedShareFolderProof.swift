@@ -10,6 +10,7 @@ struct ReceivedShareFolderProof {
   private static let mountInventoryBytes = 16 * graphPageBytes
   private static let maximumMountPages = 32
   private static let maximumMounts = 10_000
+  private static let contentAction = "libre.graph/driveItem/content/read"
   private static let browseAction = "libre.graph/driveItem/children/read"
   private static let effectiveActions = "@libre.graph.permissions.actions.allowedValues"
 
@@ -18,7 +19,7 @@ struct ReceivedShareFolderProof {
 
   func browse(
     driveID: String, remoteID: String, discoveryURL: Data?, trail: [Location],
-    authorization: String,
+    verifyEveryParent: Bool, authorization: String,
     requireCurrent: @Sendable () async throws -> Void
   ) async throws -> (trail: [Location], entries: [ReceivedShareDAV.Entry]) {
     let url = try await resolveRoot(
@@ -37,7 +38,7 @@ struct ReceivedShareFolderProof {
       guard ReceivedShareDAV.isChild(location.url, of: parent.url) else {
         throw CloudError.http(404)
       }
-      if index == trail.count - 2 {
+      if verifyEveryParent || index == trail.count - 2 {
         // A cached child may have moved or been replaced since its parent was displayed.
         let entries = try await readChildren(
           parent, authorization: authorization, requireCurrent: requireCurrent)
@@ -52,6 +53,30 @@ struct ReceivedShareFolderProof {
     let items = try await readChildren(
       parent, authorization: authorization, requireCurrent: requireCurrent)
     return (trail.isEmpty ? [root] : trail, items)
+  }
+
+  func requireFileRead(
+    _ location: Location, driveID: String, authorization: String,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
+    let remoteID = String(decoding: location.id, as: UTF8.self)
+    let url = try itemEndpoint(driveID: driveID, remoteID: remoteID)
+    let response = try await readCurrent(
+      url, authorization: authorization, maximumBytes: Self.graphPageBytes,
+      requireCurrent: requireCurrent)
+    let item = try decode(Item.self, from: response.body)
+    guard exact(item.id, remoteID), item.file != nil, item.folder == nil, item.deleted == nil,
+      item.parentReference?.driveId.map({ sameDrive($0, driveID) }) ?? true
+    else { throw CloudError.http(404) }
+    guard item.actions?.contains(where: { exact($0, Self.contentAction) }) == true else {
+      throw CloudError.http(403)
+    }
+    if let advertised = item.webDavUrl {
+      let address = try davURL(advertised, driveID: driveID, remoteID: remoteID)
+      guard ReceivedShareDAV.samePath(address, location.url) else {
+        throw CloudError.invalidResponse
+      }
+    }
   }
 
   private func resolveRoot(

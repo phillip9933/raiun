@@ -238,3 +238,10 @@ listing accepts up to 500 children and 4 MiB of DAV response data. Navigation
 can open folders up to eight levels below a shared root. DAV folder addresses
 can be up to 16 KiB. Addressless shares, file preview and visibility changes
 remain pending.
+
+## DEV-LIMIT(IOS-022) Received plain-text preview
+
+- **Purpose:** Read ordinary text from a verified received folder without creating a file, draft, recents entry or transfer.
+- **Trigger:** Open an eligible row under **Shared with me**. The current integration supports plain UTF-8 text up to 256 KiB and requires OpenCloud's full resource ID, strong ETag and exact content length. Other files remain visible in listings.
+- **Data:** The scene owns the text in memory. The download uses the current account's verified share and child permission. Background, App Lock, account changes and dismissal withdraw the preview.
+- **Acceptance:** Scripted metadata/body tests cover the protocol and late cancellation. Native and live acceptance are separate.

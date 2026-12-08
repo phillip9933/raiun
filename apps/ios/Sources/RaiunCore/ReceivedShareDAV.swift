@@ -12,7 +12,7 @@ enum ReceivedShareDAV {
   static let properties = """
     <?xml version="1.0" encoding="utf-8"?>
     <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
-    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><oc:fileid/><v:integrity-id/>
+    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><oc:fileid/><v:integrity-id/>
     </d:prop></d:propfind>
     """
 
@@ -30,6 +30,8 @@ enum ReceivedShareDAV {
     let name: String
     let isFolder: Bool
     let size: Int64?
+    let mediaType: String?
+    let etag: String?
   }
 
   static func entries(
@@ -73,7 +75,7 @@ enum ReceivedShareDAV {
         items.append(
           Entry(
             location: Location(url: url, id: item.id), name: name, isFolder: item.isFolder,
-            size: item.size))
+            size: item.size, mediaType: item.mediaType, etag: item.etag))
       }
     }
     guard ownCollection else { throw CloudError.invalidResponse }
@@ -159,9 +161,11 @@ enum ReceivedShareDAV {
         throw CloudError.invalidResponse
       }
     }
+    let etag = properties["DAV:|getetag"]
     return Resource(
       id: Data(fileID.text.utf8), isFolder: isFolder, encrypted: encrypted,
-      size: isFolder ? nil : size)
+      size: isFolder ? nil : size, mediaType: mediaType,
+      etag: etag?.children.isEmpty == true ? etag?.text : nil)
   }
 
   private struct Resource {
@@ -169,5 +173,7 @@ enum ReceivedShareDAV {
     let isFolder: Bool
     let encrypted: Bool
     let size: Int64?
+    let mediaType: String?
+    let etag: String?
   }
 }

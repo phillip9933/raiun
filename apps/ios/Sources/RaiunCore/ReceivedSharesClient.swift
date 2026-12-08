@@ -28,6 +28,7 @@ public struct ReceivedShareFolderEntry: Identifiable, Sendable {
 public struct ReceivedShareNavigableEntry: Identifiable, Sendable {
   public let entry: ReceivedShareFolderEntry
   public let descendant: ReceivedShareDescendant?
+  public let textPreview: ReceivedShareTextFile?
   public var id: Data { entry.id }
 }
 
@@ -42,6 +43,14 @@ public struct ReceivedShareDescendant: Sendable {
   }
 }
 
+/// Identifies one ordinary text file from a proved received folder. It carries no grant token.
+public struct ReceivedShareTextFile: Sendable {
+  fileprivate let shareID: Data
+  fileprivate let selection: ReceivedShare.Selection
+  fileprivate let parentTrail: [ReceivedShareDAV.Location]
+  fileprivate let location: ReceivedShareDAV.Location
+}
+
 /// Reads received share metadata and the immediate contents of a freshly proved folder.
 public struct ReceivedSharesClient: Sendable {
   // DEV-LIMIT(IOS-021): The foreground inventory has a fixed transport and row budget.
@@ -52,10 +61,15 @@ public struct ReceivedSharesClient: Sendable {
 
   private let account: CloudAccount
   private let transport: any HTTPTransport
+  private let downloadTransport: any FileDownloadTransport
 
-  public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
+  public init(
+    account: CloudAccount, transport: any HTTPTransport = URLSessionTransport(),
+    downloadTransport: any FileDownloadTransport = URLSessionFileDownloadTransport()
+  ) {
     self.account = account
     self.transport = transport
+    self.downloadTransport = downloadTransport
   }
 
   public func list(
@@ -272,6 +286,77 @@ extension ReceivedSharesClient {
     _ selected: ReceivedShare, trail: [ReceivedShareDAV.Location], credential: AccessCredential,
     requireCurrent: @Sendable () async throws -> Void
   ) async throws -> [ReceivedShareNavigableEntry] {
+    let listing = try await proveFolder(
+      selected, trail: trail, verifyEveryParent: false, credential: credential,
+      requireCurrent: requireCurrent)
+    let current = listing.share
+    let ancestorIDs = Set(listing.trail.map(\.id))
+    let canDescend = listing.trail.count <= Self.maximumDescendantDepth
+    let rows = listing.entries.map { entry in
+      let child: ReceivedShareDescendant?
+      if canDescend, entry.isFolder, !ancestorIDs.contains(entry.location.id),
+        entry.location.url.absoluteString.utf8.count <= ReceivedShareDAV.maximumLocationBytes
+      {
+        child = ReceivedShareDescendant(
+          shareID: current.id, selection: current.selection, trail: listing.trail + [entry.location]
+        )
+      } else {
+        child = nil
+      }
+      return ReceivedShareNavigableEntry(
+        entry: ReceivedShareFolderEntry(
+          id: entry.location.id, name: entry.name, isFolder: entry.isFolder, size: entry.size),
+        descendant: child,
+        textPreview: ReceivedShareTextExpectation(entry) != nil
+          && !ancestorIDs.contains(entry.location.id)
+          ? ReceivedShareTextFile(
+            shareID: current.id, selection: current.selection,
+            parentTrail: listing.trail, location: entry.location)
+          : nil)
+    }
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return rows
+  }
+
+  /// Reads the current version of the same scoped file. It never writes a local file.
+  public func previewText(
+    _ file: ReceivedShareTextFile, in selected: ReceivedShare, parent: ReceivedShareDescendant?,
+    credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> String {
+    guard file.shareID == selected.id, file.selection == selected.selection,
+      let pinnedParent = file.parentTrail.last,
+      ReceivedShareDAV.isChild(file.location.url, of: pinnedParent.url)
+    else { throw CloudError.http(404) }
+    if let parent {
+      guard parent.belongs(to: selected), parent.trail.count == file.parentTrail.count,
+        zip(parent.trail, file.parentTrail).allSatisfy({ $0.0.matches($0.1) })
+      else { throw CloudError.http(404) }
+    } else if file.parentTrail.count != 1 {
+      throw CloudError.http(404)
+    }
+    let current = try await proveFolder(
+      selected, trail: file.parentTrail, verifyEveryParent: true, credential: credential,
+      requireCurrent: requireCurrent)
+    guard let entry = current.entries.first(where: { $0.location.matches(file.location) }),
+      !current.trail.contains(where: { $0.id == entry.location.id }),
+      let expected = ReceivedShareTextExpectation(entry)
+    else { throw CloudError.http(404) }
+    let authorization = try credential.header()
+    try await current.proof.requireFileRead(
+      entry.location, driveID: current.driveID, authorization: authorization,
+      requireCurrent: requireCurrent)
+    return try await expected.read(
+      transport: downloadTransport, authorization: authorization, requireCurrent: requireCurrent)
+  }
+
+  private func proveFolder(
+    _ selected: ReceivedShare, trail: [ReceivedShareDAV.Location], verifyEveryParent: Bool,
+    credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> (
+    share: ReceivedShare, driveID: String, proof: ReceivedShareFolderProof,
+    trail: [ReceivedShareDAV.Location], entries: [ReceivedShareDAV.Entry]
+  ) {
     try Task.checkCancellation()
     guard selected.isFolder, !selected.selection.isDeleted,
       selected.selection.accountID == Data(account.id.utf8),
@@ -290,29 +375,10 @@ extension ReceivedSharesClient {
     let driveID = String(decoding: drive, as: UTF8.self)
     let proof = ReceivedShareFolderProof(
       client: self, policy: try EndpointPolicy(server: account.server))
-    let listing = try await proof.browse(
+    let result = try await proof.browse(
       driveID: driveID, remoteID: remoteID, discoveryURL: current.selection.advertisedURL,
-      trail: trail, authorization: credential.header(), requireCurrent: requireCurrent)
-    let ancestorIDs = Set(listing.trail.map(\.id))
-    let canDescend = listing.trail.count <= Self.maximumDescendantDepth
-    let rows = listing.entries.map { entry in
-      let child: ReceivedShareDescendant?
-      if canDescend, entry.isFolder, !ancestorIDs.contains(entry.location.id),
-        entry.location.url.absoluteString.utf8.count <= ReceivedShareDAV.maximumLocationBytes
-      {
-        child = ReceivedShareDescendant(
-          shareID: current.id, selection: current.selection, trail: listing.trail + [entry.location]
-        )
-      } else {
-        child = nil
-      }
-      return ReceivedShareNavigableEntry(
-        entry: ReceivedShareFolderEntry(
-          id: entry.location.id, name: entry.name, isFolder: entry.isFolder, size: entry.size),
-        descendant: child)
-    }
-    try await requireCurrent()
-    try Task.checkCancellation()
-    return rows
+      trail: trail, verifyEveryParent: verifyEveryParent, authorization: credential.header(),
+      requireCurrent: requireCurrent)
+    return (current, driveID, proof, result.trail, result.entries)
   }
 }

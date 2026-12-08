@@ -219,6 +219,14 @@ private struct ReceivedShareFolderView: View {
               } label: {
                 ReceivedShareRow(name: row.entry.name, isFolder: true)
               }
+            } else if let file = row.textPreview {
+              NavigationLink {
+                ReceivedShareTextPreviewView(
+                  context: context, share: share, parent: folderHandle, file: file,
+                  filename: row.entry.name)
+              } label: {
+                ReceivedShareRow(name: row.entry.name, isFolder: false)
+              }
             } else {
               ReceivedShareRow(name: row.entry.name, isFolder: row.entry.isFolder)
             }
@@ -304,6 +312,16 @@ extension AppStore {
     }
   }
 
+  func receivedShareText(
+    _ file: ReceivedShareTextFile, in share: ReceivedShare, parent: ReceivedShareDescendant?,
+    context: AccountSearchContext, scene: AppLockSceneState.ID
+  ) async throws -> String {
+    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
+      try await client.previewText(
+        file, in: share, parent: parent, credential: credential, requireCurrent: requireCurrent)
+    }
+  }
+
   private func withReceivedShareClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID,
     perform: @escaping @Sendable (
@@ -311,28 +329,33 @@ extension AppStore {
     ) async throws -> Result
   ) async throws -> Result {
     try Task.checkCancellation()
-    guard receivedSharesAreCurrent(context, in: scene) else { throw CancellationError() }
+    guard receivedSharesAreCurrent(context, in: scene),
+      let sceneRevision = appLock.activeSceneRevision(scene)
+    else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
     let account = context.account
     let authorization = try await credential(account)
-    try requireReceivedShares(context, in: scene, admission: admission)
+    try requireReceivedShares(context, in: scene, revision: sceneRevision, admission: admission)
     let client = ReceivedSharesClient(
       account: CloudAccount(
         id: account.id, server: account.server, displayName: account.displayName))
     let rows = try await checkedSearchResult(context: context) {
       try await perform(client, authorization) {
-        try await self.requireReceivedShares(context, in: scene, admission: admission)
+        try await self.requireReceivedShares(
+          context, in: scene, revision: sceneRevision, admission: admission)
       }
     }
-    try requireReceivedShares(context, in: scene, admission: admission)
+    try requireReceivedShares(context, in: scene, revision: sceneRevision, admission: admission)
     return rows
   }
 
   private func requireReceivedShares(
-    _ context: AccountSearchContext, in scene: AppLockSceneState.ID,
+    _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
     admission: AppLockController.Admission
   ) throws {
     try appLock.require(admission)
-    guard receivedSharesAreCurrent(context, in: scene) else { throw CancellationError() }
+    guard receivedSharesAreCurrent(context, in: scene),
+      appLock.activeSceneRevision(scene) == revision
+    else { throw CancellationError() }
   }
 }

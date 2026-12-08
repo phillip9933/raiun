@@ -383,10 +383,11 @@ final class ReceivedShareFolderTests: XCTestCase {
 
   private func row(
     href: String? = nil, id: String? = nil, isFolder: Bool = true, marker: String? = nil,
-    omitMarker: Bool = false
+    omitMarker: Bool = false, etag: String? = nil
   ) -> String {
     let path = (href ?? folder.path).replacingOccurrences(of: " ", with: "%20")
     let type = isFolder ? "<d:collection/>" : ""
+    let version = etag.map { "<d:getetag>\($0)</d:getetag>" } ?? ""
     let markerValue = marker.map { "<v:integrity-id>\($0)</v:integrity-id>" } ?? ""
     let missingMarker =
       marker == nil && !omitMarker
@@ -398,7 +399,7 @@ final class ReceivedShareFolderTests: XCTestCase {
       <d:response><d:href>\(path)</d:href><d:propstat><d:prop>
       <d:resourcetype>\(type)</d:resourcetype><oc:fileid>\(id ?? item)</oc:fileid>
       <d:getcontentlength>12</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype>
-      \(markerValue)
+      \(markerValue)\(version)
       </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
       \(missingMarker)
       </d:response>
@@ -407,5 +408,213 @@ final class ReceivedShareFolderTests: XCTestCase {
 
   private func response(_ text: String, url: URL, status: Int = 200) -> HTTPResponse {
     HTTPResponse(status: status, body: Data(text.utf8), url: url)
+  }
+}
+
+extension ReceivedShareFolderTests {
+  private var previewID: String { "storage$team!document" }
+  private var previewURL: URL { folder.appendingPathComponent("Preview.txt") }
+  private var previewGraphURL: URL {
+    var parts = URLComponents(url: graph, resolvingAgainstBaseURL: false)!
+    parts.percentEncodedPath = String(parts.percentEncodedPath.dropLast(item.utf8.count)) + previewID
+    return parts.url!
+  }
+
+  private func previewReplies(
+    tag: String, contentAllowed: Bool = true, fileID: String? = nil
+  ) -> [HTTPResponse] {
+    let fileRow = row(href: previewURL.path, id: fileID ?? previewID, isFolder: false, etag: tag)
+    let action = contentAllowed ? #""libre.graph/driveItem/content/read""# : ""
+    return [
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(row() + fileRow),
+      response(
+        """
+        {"id":"\(previewID)","file":{},"parentReference":{"driveId":"storage$team"},
+          "@libre.graph.permissions.actions.allowedValues":[\(action)]}
+        """, url: previewGraphURL),
+    ]
+  }
+
+  private func previewHandle(
+    _ share: ReceivedShare, tag: String = #""old""#
+  ) async throws -> ReceivedShareTextFile? {
+    let transport = SearchFixtureTransport(Array(previewReplies(tag: tag).prefix(4)))
+    let rows = try await client(transport).browseNavigableFolder(
+      share, credential: credential, requireCurrent: {})
+    XCTAssertEqual(rows.map(\.entry.name), ["Preview.txt"])
+    return rows.first?.textPreview
+  }
+
+  private func previewMetadata(
+    id: String? = nil, tag: String = #""current""#, status: Int = 200,
+    includeLength: Bool = true, url: URL? = nil
+  ) -> FileDownloadMetadata {
+    var headers = [
+      "OC-FileId": id ?? previewID, "ETag": tag,
+      "Content-Type": "text/plain; charset=UTF-8",
+    ]
+    if includeLength { headers["Content-Length"] = "12" }
+    return FileDownloadMetadata(url: url ?? previewURL, status: status, headers: headers)
+  }
+
+  func testReceivedTextUsesFreshFileVersionAndExactDownloadIdentity() async throws {
+    let share = try await selection()
+    let issued = try await previewHandle(share)
+    let handle = try XCTUnwrap(issued)
+    let listing = SearchFixtureTransport(previewReplies(tag: #""current""#))
+    let download = ReceivedTextDownloadFixture(metadata: previewMetadata())
+    let received = ReceivedSharesClient(
+      account: account, transport: listing, downloadTransport: download)
+    let text = try await received.previewText(
+      handle, in: share, parent: nil, credential: credential, requireCurrent: {})
+    XCTAssertEqual(text, "hello world\n")
+    let requests = await listing.recorded()
+    XCTAssertEqual(requests.map(\.url), [shares, graph, folder, folder, previewGraphURL])
+    let sentRequest = await download.request
+    let request = try XCTUnwrap(sentRequest)
+    XCTAssertEqual(request.url, previewURL)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), #""current""#)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+    XCTAssertFalse(request.httpShouldHandleCookies)
+  }
+
+  func testReceivedTextDeniesOtherGrantReplacedChildAndChildContentPermission() async throws {
+    let share = try await selection()
+    let other = try await selection(shareID: "other-grant")
+    let issued = try await previewHandle(share)
+    let handle = try XCTUnwrap(issued)
+    let cases: [(ReceivedShare, [HTTPResponse], Int, CloudError)] = [
+      (other, [], 0, .http(404)),
+      (share, previewReplies(tag: #""current""#, fileID: "storage$team!replacement"), 4, .http(404)),
+      (share, previewReplies(tag: #""current""#, contentAllowed: false), 5, .http(403)),
+    ]
+    for (chosen, replies, requestCount, failure) in cases {
+      let listing = SearchFixtureTransport(replies)
+      let download = ReceivedTextDownloadFixture(metadata: previewMetadata())
+      let received = ReceivedSharesClient(
+        account: account, transport: listing, downloadTransport: download)
+      do {
+        _ = try await received.previewText(
+          handle, in: chosen, parent: nil, credential: credential, requireCurrent: {})
+        XCTFail("A denied received file returned text")
+      } catch { XCTAssertEqual(error as? CloudError, failure) }
+      let requests = await listing.recorded()
+      let bodyRequest = await download.request
+      XCTAssertEqual(requests.count, requestCount)
+      XCTAssertNil(bodyRequest)
+    }
+  }
+
+  func testReceivedTextRejectsUnsupportedVersionOrReadResponse() async throws {
+    let share = try await selection()
+    let weak = try await previewHandle(share, tag: #"W/"old""#)
+    XCTAssertNil(weak)
+    let issued = try await previewHandle(share)
+    let handle = try XCTUnwrap(issued)
+    let cases = [
+      (previewMetadata(id: "document"), Data("hello world\n".utf8), false),
+      (previewMetadata(id: "storage$team!replacement"), Data("hello world\n".utf8), false),
+      (previewMetadata(tag: #""newer""#), Data("hello world\n".utf8), false),
+      (previewMetadata(status: 403), Data("hello world\n".utf8), false),
+      (previewMetadata(includeLength: false), Data("hello world\n".utf8), false),
+      (previewMetadata(url: folder.appendingPathComponent("Other.txt")), Data(), false),
+      (previewMetadata(), Data("short".utf8), true),
+      (previewMetadata(), Data("too many bytes".utf8), true),
+      (previewMetadata(), Data(repeating: 0xFF, count: 12), true),
+    ]
+    for (metadata, bytes, reachedBody) in cases {
+      let listing = SearchFixtureTransport(previewReplies(tag: #""current""#))
+      let download = ReceivedTextDownloadFixture(metadata: metadata, bytes: bytes)
+      let received = ReceivedSharesClient(
+        account: account, transport: listing, downloadTransport: download)
+      do {
+        _ = try await received.previewText(
+          handle, in: share, parent: nil, credential: credential, requireCurrent: {})
+        XCTFail("An invalid received file response returned text")
+      } catch { XCTAssertTrue(error is FileDownloadError || error is CloudError) }
+      let delivered = await download.reachedBody
+      XCTAssertEqual(delivered, reachedBody)
+    }
+  }
+
+  func testNestedReceivedTextRequiresExactIssuedParentAndFreshAncestry() async throws {
+    let share = try await selection()
+    let nested = folder.appendingPathComponent("Nested")
+    let nestedFile = nested.appendingPathComponent("Preview.txt")
+    let nestedID = "storage$team!nested"
+    let nestedRow = row(href: nested.path, id: nestedID)
+    let folderReplies = [
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(row() + nestedRow),
+    ]
+    let root = try await client(SearchFixtureTransport(folderReplies))
+      .browseNavigableFolder(share, credential: credential, requireCurrent: {})
+    let parent = try XCTUnwrap(root.first?.descendant)
+    let textRow = row(href: nestedFile.path, id: previewID, isFolder: false, etag: #""current""#)
+    let nestedReplies = folderReplies + [
+      dav(nestedRow, url: nested), dav(nestedRow + textRow, url: nested),
+    ]
+    let nestedRows = try await client(SearchFixtureTransport(nestedReplies)).browseNavigableFolder(
+      share, parent: nil, opening: parent, credential: credential, requireCurrent: {})
+    let file = try XCTUnwrap(nestedRows.first?.textPreview)
+    let graphProof = try XCTUnwrap(previewReplies(tag: #""current""#).last)
+    let listing = SearchFixtureTransport(nestedReplies + [graphProof])
+    let body = ReceivedTextDownloadFixture(metadata: previewMetadata(url: nestedFile))
+    let received = ReceivedSharesClient(
+      account: account, transport: listing, downloadTransport: body)
+    do {
+      _ = try await received.previewText(
+        file, in: share, parent: nil, credential: credential, requireCurrent: {})
+      XCTFail("An issued nested file opened from the share root")
+    } catch { XCTAssertEqual(error as? CloudError, .http(404)) }
+    let beforeOpen = await listing.recorded()
+    XCTAssertTrue(beforeOpen.isEmpty)
+    let text = try await received.previewText(
+      file, in: share, parent: parent, credential: credential, requireCurrent: {})
+    XCTAssertEqual(text, "hello world\n")
+    let requests = await listing.recorded()
+    XCTAssertEqual(requests.map(\.url), [shares, graph, folder, folder, nested, nested, previewGraphURL])
+  }
+
+  func testReceivedTextCannotPublishAfterSceneWithdrawal() async throws {
+    let share = try await selection()
+    let issued = try await previewHandle(share)
+    let handle = try XCTUnwrap(issued)
+    let listing = SearchFixtureTransport(previewReplies(tag: #""current""#))
+    let download = ReceivedTextDownloadFixture(metadata: previewMetadata())
+    let received = ReceivedSharesClient(
+      account: account, transport: listing, downloadTransport: download)
+    do {
+      _ = try await received.previewText(
+        handle, in: share, parent: nil, credential: credential
+      ) {
+        guard !(await download.finishedBody) else { throw CancellationError() }
+      }
+      XCTFail("A withdrawn scene received text")
+    } catch { XCTAssertTrue(error is CancellationError) }
+  }
+}
+
+private actor ReceivedTextDownloadFixture: FileDownloadTransport {
+  let metadata: FileDownloadMetadata
+  let bytes: Data
+  private(set) var request: URLRequest?
+  private(set) var reachedBody = false
+  private(set) var finishedBody = false
+
+  init(metadata: FileDownloadMetadata, bytes: Data = Data("hello world\n".utf8)) {
+    self.metadata = metadata
+    self.bytes = bytes
+  }
+
+  func receive(
+    _ request: URLRequest, validate: @Sendable (FileDownloadMetadata) async throws -> Void,
+    consume: @Sendable (Data) async throws -> Void
+  ) async throws {
+    self.request = request
+    try await validate(metadata)
+    reachedBody = true
+    try await consume(bytes)
+    finishedBody = true
   }
 }

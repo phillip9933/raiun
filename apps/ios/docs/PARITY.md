@@ -141,6 +141,15 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | In-app Android release checks and verified APK installation | Android `README.md`, `feature/settings`, `apps/android/docs/APP-UPDATES.md` | iOS distribution and updates are planned through TestFlight for beta and the App Store for release. A signed candidate and physical update acceptance remain pending. |
 | English, German, French, Spanish, European Portuguese and Japanese; independent app-language selection | Android `README.md`, `feature/settings`, Android localized resources | The linked iOS catalog covers 214 interface keys across all six languages, including Camera backup, Share ingestion, transfer controls, JPEG batches, Saved Folders, share permission forms, Shared with me and encrypted folder entry. Permission texts and the Share extension use separate catalogs. Settings opens the native per-app language choice. The remaining translations and native localized layout and device acceptance remain pending. |
 
+The local received-folder candidate can display eligible plain UTF-8 text in memory.
+It refreshes the original share, proves its ordinary ancestry, checks the file's
+own content permission, and verifies the current GET response against fresh
+DAV identity, strong ETag and size. Other rows remain available for browsing.
+OpenCloud 9.0 DAV supplies the read's identity and ETag, but does not enforce
+the conditional read across the data gateway. No historical version or atomic
+snapshot guarantee is made. Source-level scripted cases are included. Native
+and controlled-server validation remain pending.
+
 ## Parity status rules
 
 - Keep full parity pending until the iOS behavior exists and has named tests and current-source verification, or an explicit platform-specific reason that a behavior does not apply.
