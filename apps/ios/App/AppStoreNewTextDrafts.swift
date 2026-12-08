@@ -224,7 +224,8 @@ extension AppStore {
     guard let destination = noteDraftUploadDestination(session),
       let draftID = session.draftID, activeNoteDraftUploads[draftID] == nil
     else { throw UploadAdmissionError.destinationChanged }
-    guard let saved = try localTextDraftDisk().loadNote(draftID, account: session.access.cloudAccount),
+    guard
+      let saved = try localTextDraftDisk().loadNote(draftID, account: session.access.cloudAccount),
       saved.summary.revision == revision, saved.summary.notePublication == nil
     else { throw TextDraftError.changed }
     let name = saved.summary.filename
@@ -252,34 +253,35 @@ extension AppStore {
     let client = makeClient(account)
     let expectedBytes = record.body
     let receipt = GeneratedUploadReceipt()
-    guard let transfer = library.upload(
-      generated: expectedBytes, maximumBytes: Int64(OCNoteImport.maximumBytes),
-      contentType: "application/octet-stream", name: review.filename, destination: review.url,
-      space: destination.space, account: account, condition: .createOnly,
-      checkAdmission: { try lease.require() }, receipt: receipt,
-      beforeSubmit: {
-        try lease.require()
-        guard try self.checkedNoteUpload(review, session: session).body == expectedBytes else {
-          throw TextDraftError.changed
-        }
-        let marker = try self.localTextDraftDisk().beginNotePublication(
-          review.draftID, account: session.access.cloudAccount, expectedRevision: review.revision)
-        guard marker.filename.utf8.elementsEqual(review.filename.utf8) else {
-          throw TextDraftError.changed
-        }
-      },
-      credential: {
-        try lease.require()
-        _ = try self.checkedNoteUpload(review, session: session)
-        let credential = try await self.credential(account)
-        try lease.require()
-        _ = try self.checkedNoteUpload(review, session: session)
-        try await client.verifyNewTextDraftFolder(
-          destination.folder, expectedID: destination.folderItemID, in: destination.space,
-          credential: credential)
-        try lease.require()
-        return credential
-      })
+    guard
+      let transfer = library.upload(
+        generated: expectedBytes, maximumBytes: Int64(OCNoteImport.maximumBytes),
+        contentType: "application/octet-stream", name: review.filename, destination: review.url,
+        space: destination.space, account: account, condition: .createOnly,
+        checkAdmission: { try lease.require() }, receipt: receipt,
+        beforeSubmit: {
+          try lease.require()
+          guard try self.checkedNoteUpload(review, session: session).body == expectedBytes else {
+            throw TextDraftError.changed
+          }
+          let marker = try self.localTextDraftDisk().beginNotePublication(
+            review.draftID, account: session.access.cloudAccount, expectedRevision: review.revision)
+          guard marker.filename.utf8.elementsEqual(review.filename.utf8) else {
+            throw TextDraftError.changed
+          }
+        },
+        credential: {
+          try lease.require()
+          _ = try self.checkedNoteUpload(review, session: session)
+          let credential = try await self.credential(account)
+          try lease.require()
+          _ = try self.checkedNoteUpload(review, session: session)
+          try await client.verifyNewTextDraftFolder(
+            destination.folder, expectedID: destination.folderItemID, in: destination.space,
+            credential: credential)
+          try lease.require()
+          return credential
+        })
     else { return .notSent }
     let library = library
     await withTaskCancellationHandler {
@@ -309,7 +311,8 @@ extension AppStore {
       noteDraftUploadDestination(session) != nil, folderDestinationIsCurrent(review.destination)
     else { throw UploadAdmissionError.destinationChanged }
     guard
-      let record = try localTextDraftDisk().loadNote(review.draftID, account: session.access.cloudAccount),
+      let record = try localTextDraftDisk().loadNote(
+        review.draftID, account: session.access.cloudAccount),
       record.summary.revision == review.revision, record.summary.notePublication == nil,
       record.summary.filename.utf8.elementsEqual(review.filename.utf8)
     else { throw TextDraftError.changed }
@@ -353,7 +356,9 @@ extension AppStore {
       to: url, in: destination.space, length: 0, contentType: "application/octet-stream",
       condition: .createOnly, credential: authorization)
     let library = library
-    let occupied = try await network { try await library.pickerUploadDestinationIsOccupied(request) }
+    let occupied = try await network {
+      try await library.pickerUploadDestinationIsOccupied(request)
+    }
     try requireCurrent()
     try localTextDraftDisk().clearNotePublication(
       draftID, account: session.access.cloudAccount, attemptID: marker.attemptID)

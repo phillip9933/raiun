@@ -37,6 +37,7 @@ jobs:
             2>&1 | tee "$EVIDENCE/core-tests.log"
       - name: Build an ad hoc Simulator app and test bundle
         id: build
+        if: "!cancelled()"
         run: |
           xcodebuild -project Raiun.xcodeproj -scheme Raiun \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \

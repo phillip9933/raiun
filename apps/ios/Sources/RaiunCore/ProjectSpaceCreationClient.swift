@@ -60,8 +60,9 @@ public struct ProjectSpaceCreationClient: Sendable {
   ) async throws -> ProjectSpaceCreationReceipt {
     let normalized = try Self.normalizedName(name)
     let userID = try await currentUserID(credential: credential, requireCurrent: requireCurrent)
-    guard try await hasCreatePermission(
-      for: userID, credential: credential, requireCurrent: requireCurrent)
+    guard
+      try await hasCreatePermission(
+        for: userID, credential: credential, requireCurrent: requireCurrent)
     else { throw ProjectSpaceCreationError.permissionDenied }
     let request = try self.request(
       "graph/v1.0/drives", credential: credential,
@@ -224,7 +225,9 @@ public struct ProjectSpaceCreationClient: Sendable {
   }
 
   private static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
-    do { return try JSONDecoder().decode(type, from: data) } catch { throw CloudError.invalidResponse }
+    do { return try JSONDecoder().decode(type, from: data) } catch {
+      throw CloudError.invalidResponse
+    }
   }
 
   private struct GraphUser: Decodable { let id: String }

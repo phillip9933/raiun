@@ -196,8 +196,9 @@ final class NotificationDismissalController: ObservableObject {
       guard canSelect(record, id: id) else { return nil }
       isBulk = false
     case .all:
-      guard selectableBatch(id: id)?.elementsEqual(
-        recordIDs, by: { $0.utf8.elementsEqual($1.utf8) }) == true
+      guard
+        selectableBatch(id: id)?.elementsEqual(
+          recordIDs, by: { $0.utf8.elementsEqual($1.utf8) }) == true
       else { return nil }
       isBulk = true
     }
@@ -208,7 +209,8 @@ final class NotificationDismissalController: ObservableObject {
     lastNotice = nil
     let target = presentation.target
     receipts[target.digest] = Pending(
-      idDigests: Set(recordIDs.map { Self.digest(Data($0.utf8)) }), isBulk: isBulk, outcome: .running)
+      idDigests: Set(recordIDs.map { Self.digest(Data($0.utf8)) }), isBulk: isBulk,
+      outcome: .running)
     owner = id
     running = ticket
     cancelRequested = false

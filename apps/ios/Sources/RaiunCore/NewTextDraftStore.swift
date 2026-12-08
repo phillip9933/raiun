@@ -203,8 +203,9 @@ public final class NewTextDraftStore {
     _ id: UUID, account: CloudAccount, attemptID: UUID
   ) throws {
     let directory = try accountDirectory(account)
-    guard let (current, body) = try read(
-      id, in: directory, account: account, includeBody: true, expectedKind: .openCloudNote),
+    guard
+      let (current, body) = try read(
+        id, in: directory, account: account, includeBody: true, expectedKind: .openCloudNote),
       current.notePublication?.attemptID == attemptID
     else { throw TextDraftError.changed }
     var header = current

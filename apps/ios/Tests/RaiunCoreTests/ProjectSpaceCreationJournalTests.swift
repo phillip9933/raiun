@@ -61,7 +61,8 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   @MainActor
   func testReloadIsReadOnlyAndNewSubjectCannotOverwriteExactSavedScope() throws {
     let storage = ProjectSpaceJournalStorageFixture()
-    let id = try storage.journal().begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)
+    let id = try storage.journal().begin(
+      scope: Self.scope, graphUserID: Self.subject, name: Self.name)
     let relaunched = storage.journal()
     XCTAssertEqual(try relaunched.pending(for: Self.scope)?.attemptID, id)
     XCTAssertEqual(try relaunched.pending(for: Self.scope)?.graphUserID, Self.subject)
@@ -82,7 +83,8 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
     let reviewed = try journal.begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)
     try journal.clearUnconfirmedAfterReview(for: Self.scope, attemptID: reviewed)
     let next = try journal.begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)
-    XCTAssertThrowsError(try journal.clearUnconfirmedAfterReview(for: Self.scope, attemptID: reviewed))
+    XCTAssertThrowsError(
+      try journal.clearUnconfirmedAfterReview(for: Self.scope, attemptID: reviewed))
     XCTAssertEqual(try journal.pending(for: Self.scope)?.attemptID, next)
     try journal.recordAcknowledgement(Self.receipt(), for: Self.scope, attemptID: next)
     XCTAssertThrowsError(try journal.clearUnconfirmedAfterReview(for: Self.scope, attemptID: next))
@@ -179,10 +181,10 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
     let transport = ProjectSpaceJournalDiscoveryTransport(bodies: [
       "/install/graph/v1.0/me": #"{"id":"graph-subject"}"#,
       "/install/graph/v1.0/me/drives": """
-        {"value":[{"id":"storage$created","name":"Project Earth","driveType":"project",
-        "root":{"id":"storage$created",
-        "webDavUrl":"https://example.test/install/dav/spaces/storage$created"}}]}
-        """,
+      {"value":[{"id":"storage$created","name":"Project Earth","driveType":"project",
+      "root":{"id":"storage$created",
+      "webDavUrl":"https://example.test/install/dav/spaces/storage$created"}}]}
+      """,
     ])
     let client = ProjectSpaceCreationClient(account: Self.account, transport: transport)
     let discovered = try await storage.journal().reconcile(

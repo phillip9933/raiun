@@ -5,7 +5,9 @@ import SwiftUI
 struct ProjectSpaceCreationSheet: View {
   enum State: Equatable {
     case checkingPermission, ready, denied, creating
-    case awaitingDiscovery(UUID), unconfirmed(UUID), verifying(UUID)
+    case awaitingDiscovery(UUID)
+    case unconfirmed(UUID)
+    case verifying(UUID)
     case created, unavailable, failed, anotherWindow, warningCleared
   }
 

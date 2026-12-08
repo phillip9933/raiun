@@ -126,7 +126,8 @@ public struct OpenCloudClient: Sendable {
       let sameID = drive.id.utf8.elementsEqual(receipt.id.utf8)
       let actual = root.webDavUrl.cloudPathSegments
       let expected = receipt.davRoot.cloudPathSegments
-      let sameDAVPath = actual.count == expected.count
+      let sameDAVPath =
+        actual.count == expected.count
         && zip(actual, expected).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) }
       guard sameID || sameDAVPath else { return nil }
       try policy.davRoot(root.webDavUrl)
@@ -144,7 +145,7 @@ public struct OpenCloudClient: Sendable {
 
   private func listGraphSpaces<Space>(
     credential: AccessCredential, requireCompleteResponse: Bool = false,
-    requireCurrent: (@Sendable () async throws -> Void)? = nil,
+    requireCurrent: @Sendable () async throws -> Void = {},
     project: (Drive, EndpointPolicy) throws -> Space?
   ) async throws -> [Space] {
     let policy = try EndpointPolicy(server: account.server)

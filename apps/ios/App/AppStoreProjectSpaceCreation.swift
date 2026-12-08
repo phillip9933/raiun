@@ -113,18 +113,20 @@ extension AppStore {
       attempt.id = id
       self.activeProjectSpaceCreations.insert(id)
     }
-    let acknowledge: @MainActor @Sendable (ProjectSpaceCreationReceipt) throws -> Void = { receipt in
+    let acknowledge: @MainActor @Sendable (ProjectSpaceCreationReceipt) throws -> Void = {
+      receipt in
       guard let id = attempt.id else { throw ProjectSpaceCreationJournalError.staleAttempt }
       // Persist a late acknowledgement to its existing account-bound attempt.
       try journal.recordAcknowledgement(receipt, for: scope, attemptID: id)
     }
     do {
-      _ = try await networkMutation({
-        try await client.create(
-          name: name, credential: credential, beforeDispatch: { try await stage($0) },
-          recordAcknowledgement: { try await acknowledge($0) },
-          requireCurrent: { try await requireCurrent() })
-      }, onRetired: { _ in ProjectSpaceCreationError.outcomeUncertain })
+      _ = try await networkMutation(
+        {
+          try await client.create(
+            name: name, credential: credential, beforeDispatch: { try await stage($0) },
+            recordAcknowledgement: { try await acknowledge($0) },
+            requireCurrent: { try await requireCurrent() })
+        }, onRetired: { _ in ProjectSpaceCreationError.outcomeUncertain })
     } catch {
       if let id = attempt.id {
         activeProjectSpaceCreations.remove(id)
@@ -142,7 +144,8 @@ extension AppStore {
     return try await verifyProjectSpaceCreation(access, attemptID: id)
   }
 
-  func verifyProjectSpaceCreation(_ access: ProjectSpaceCreationAccess, attemptID: UUID) async throws
+  func verifyProjectSpaceCreation(_ access: ProjectSpaceCreationAccess, attemptID: UUID)
+    async throws
     -> ProjectSpaceCreationSheet.State
   {
     let requireCurrent = projectSpaceCreationRequirement(access)

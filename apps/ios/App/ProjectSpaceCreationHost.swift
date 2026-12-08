@@ -38,7 +38,8 @@ struct ProjectSpaceCreationHost: View {
   }
 
   private func verify(_ attemptID: UUID) {
-    guard state == .awaitingDiscovery(attemptID), task == nil, store.projectSpaceCreationIsCurrent(access)
+    guard state == .awaitingDiscovery(attemptID), task == nil,
+      store.projectSpaceCreationIsCurrent(access)
     else { return }
     state = .verifying(attemptID)
     run { try await store.verifyProjectSpaceCreation(access, attemptID: attemptID) }

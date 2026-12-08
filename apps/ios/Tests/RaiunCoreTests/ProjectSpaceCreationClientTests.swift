@@ -32,7 +32,8 @@ private actor ProjectSpaceCreationTransport: HTTPTransport {
 final class ProjectSpaceCreationClientTests: XCTestCase {
   private typealias Reply = ProjectSpaceCreationTransport.Reply
   private static let account = CloudAccount(
-    id: "local-account", server: URL(string: "https://example.test/install")!, displayName: "Example")
+    id: "local-account", server: URL(string: "https://example.test/install")!,
+    displayName: "Example")
   private static let credential = AccessCredential.bearer("synthetic")
   private static let me = Reply(200, #"{"id":"server-user"}"#)
   private static let allowed = Reply(200, #"{"permissions":["Drives.Create.all"]}"#)
@@ -63,10 +64,12 @@ final class ProjectSpaceCreationClientTests: XCTestCase {
     XCTAssertEqual(result.space.rootItemID, result.space.id)
     let requests = await transport.requests
     XCTAssertEqual(requests.map(\.httpMethod), ["GET", "POST", "POST"])
-    XCTAssertEqual(requests.compactMap { $0.url?.path }, [
-      "/install/graph/v1.0/me", "/install/api/v0/settings/permissions-list",
-      "/install/graph/v1.0/drives",
-    ])
+    XCTAssertEqual(
+      requests.compactMap { $0.url?.path },
+      [
+        "/install/graph/v1.0/me", "/install/api/v0/settings/permissions-list",
+        "/install/graph/v1.0/drives",
+      ])
     XCTAssertTrue(requests.allSatisfy { $0.url?.query == nil })
     let capability = try JSONDecoder().decode(
       [String: String].self, from: XCTUnwrap(requests[1].httpBody))
@@ -82,17 +85,20 @@ final class ProjectSpaceCreationClientTests: XCTestCase {
     ])
     let client = ProjectSpaceCreationClient(account: Self.account, transport: transport)
     do {
-      _ = try await client.create(name: "Project Earth", credential: Self.credential,
-          beforeDispatch: { _ in }, recordAcknowledgement: { _ in }, requireCurrent: {})
+      _ = try await client.create(
+        name: "Project Earth", credential: Self.credential,
+        beforeDispatch: { _ in }, recordAcknowledgement: { _ in }, requireCurrent: {})
       XCTFail("Own scope cannot create a project Space")
     } catch { XCTAssertEqual(error as? ProjectSpaceCreationError, .permissionDenied) }
     do {
-      _ = try await client.create(name: "Project.Earth", credential: Self.credential,
+      _ = try await client.create(
+        name: "Project.Earth", credential: Self.credential,
         beforeDispatch: { _ in XCTFail("Invalid name entered admission") },
         recordAcknowledgement: { _ in XCTFail("Invalid name reached receipt") }, requireCurrent: {})
       XCTFail("Forbidden punctuation must fail before network")
     } catch { XCTAssertEqual(error as? ProjectSpaceCreationError, .invalidName) }
-    XCTAssertThrowsError(try ProjectSpaceCreationClient.normalizedName(String(repeating: "é", count: 128)))
+    XCTAssertThrowsError(
+      try ProjectSpaceCreationClient.normalizedName(String(repeating: "é", count: 128)))
     let requests = await transport.requests
     XCTAssertEqual(requests.count, 2)
   }
@@ -124,11 +130,11 @@ final class ProjectSpaceCreationClientTests: XCTestCase {
       _ = try await client.create(
         name: "Project Earth", credential: Self.credential,
         beforeDispatch: { _ in XCTFail("Inactive scene entered admission") },
-        recordAcknowledgement: { _ in XCTFail("Inactive scene reached receipt") }
-      ) {
-        let requests = await transport.requests
-        if requests.count == 2 { throw CancellationError() }
-      }
+        recordAcknowledgement: { _ in XCTFail("Inactive scene reached receipt") },
+        requireCurrent: {
+          let requests = await transport.requests
+          if requests.count == 2 { throw CancellationError() }
+        })
       XCTFail("Admission must be checked after permission reads")
     } catch { XCTAssertTrue(error is CancellationError) }
     let requests = await transport.requests
@@ -151,7 +157,9 @@ final class ProjectSpaceCreationClientTests: XCTestCase {
     let preflight = await denied.requests
     XCTAssertEqual(preflight.count, 2)
 
-    let acknowledged = ProjectSpaceCreationTransport([Self.me, Self.allowed, Reply(201, Self.drive)])
+    let acknowledged = ProjectSpaceCreationTransport([
+      Self.me, Self.allowed, Reply(201, Self.drive),
+    ])
     let client = ProjectSpaceCreationClient(account: Self.account, transport: acknowledged)
     do {
       _ = try await client.create(
