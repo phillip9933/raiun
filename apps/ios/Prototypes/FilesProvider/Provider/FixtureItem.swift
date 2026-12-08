@@ -14,7 +14,7 @@ enum FixtureNode: CaseIterable, Equatable {
     switch self {
     case .root: .rootContainer
     case .folder: NSFileProviderItemIdentifier("fixture-folder-v1")
-    case .document: NSFileProviderItemIdentifier("fixture-document-v1")
+    case .document: FixtureDomain.documentIdentifier
     }
   }
 

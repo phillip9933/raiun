@@ -94,11 +94,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 12
         shell: bash
+        env:
+          RUN_HYDRATION: ${{ contains(github.event.head_commit.message, '[files-fixture-hydration]') }}
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/files-fixture-evidence"
           app="$RUNNER_TEMP/files-fixture-derived/Build/Products/Debug-iphonesimulator/FilesFixture.app"
           bundle=local.raiun.rehearsal.files.dec09
+          printf '%s\n' skipped > "$evidence/hydration-phase.txt"
           {
             xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
             runtime="$(python3 - "$evidence/simulator-runtimes.json" <<'PY'
@@ -142,6 +145,15 @@ jobs:
             cp "$receipt" "$evidence/registration-receipt.txt"
             cat "$receipt"
             test "$(cat "$receipt")" = REGISTERED_AND_REMOVED
+            if [[ "${RUN_HYDRATION}" == true ]]; then
+              printf '%s\n' interrupted > "$evidence/hydration-phase.txt"
+              if python3 apps/ios/Prototypes/FilesProvider/probe-hydration-simulator.py \
+                  "$device" "$evidence" 2>&1 | tee "$evidence/simulator-hydration.log"; then
+                printf '%s\n' success > "$evidence/hydration-phase.txt"
+              else
+                printf '%s\n' failure > "$evidence/hydration-phase.txt"
+              fi
+            fi
           } 2>&1 | tee "$evidence/simulator-registration.log"
 
       - name: Record phase outcomes
@@ -159,7 +171,12 @@ jobs:
             printf -- '- Unsigned build: %s\n' "$BUILD_OUTCOME"
             printf -- '- Built bundle metadata: %s\n' "$METADATA_OUTCOME"
             printf -- '- Optional simulator domain registration and removal: %s\n' "$REGISTRATION_OUTCOME"
-            printf '%s\n' 'Files UI, picker, hydration, and physical-device acceptance were outside this workflow.'
+            hydration=skipped
+            if [[ -f "$evidence/hydration-phase.txt" ]]; then
+              hydration="$(cat "$evidence/hydration-phase.txt")"
+            fi
+            printf -- '- Optional manager request, extension byte staging and domain cleanup: %s\n' "$hydration"
+            printf '%s\n' 'Files UI, client byte access in a picker, and physical-device acceptance were outside this workflow.'
           } | tee "$evidence/outcomes.md" "$GITHUB_STEP_SUMMARY"
 
       - name: Upload fixture logs and metadata

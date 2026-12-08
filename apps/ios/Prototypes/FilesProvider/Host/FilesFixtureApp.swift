@@ -1,5 +1,6 @@
 import FileProvider
 import Foundation
+import OSLog
 import SwiftUI
 
 @main
@@ -9,6 +10,12 @@ struct FilesFixtureApp: App {
       if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-registration") {
         Text("Checking the synthetic Files location…")
           .task { await FixtureRegistrationProbe.run() }
+      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-hydration") {
+        Text("Requesting the synthetic Files document…")
+          .task { await FixtureHydrationProbe.request() }
+      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-hydration-cleanup") {
+        Text("Removing the synthetic Files location…")
+          .task { await FixtureHydrationProbe.cleanup() }
       } else {
         FixtureControls()
       }
@@ -116,6 +123,57 @@ private enum FixtureRegistrationProbe {
       try Data((result + "\n").utf8).write(to: file, options: .atomic)
     } catch {
       // The harness records a missing receipt as a failed probe.
+    }
+  }
+
+  private static func domain() async throws -> NSFileProviderDomain? {
+    try await NSFileProviderManager.domains().first { $0.identifier == FixtureDomain.identifier }
+  }
+}
+
+// Separate launch modes let the runner wait for the extension's log before removal.
+@MainActor
+private enum FixtureHydrationProbe {
+  private static let log = Logger(
+    subsystem: "local.raiun.rehearsal.files.dec09", category: "synthetic-hydration")
+
+  private enum CheckError: Error {
+    case domainAlreadyPresent, domainMissingAfterAdd, domainPresentAfterRemove, managerUnavailable
+  }
+
+  static func request() async {
+    do {
+      guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
+      let pending = NSFileProviderDomain(
+        identifier: FixtureDomain.identifier, displayName: FixtureDomain.displayName)
+      try await NSFileProviderManager.add(pending)
+      guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
+      guard let manager = NSFileProviderManager(for: admitted) else {
+        throw CheckError.managerUnavailable
+      }
+      try await manager.requestDownloadForItem(
+        withIdentifier: FixtureDomain.documentIdentifier, requestedRange: nil)
+      log.notice("FIXTURE_MANAGER_REQUEST_COMPLETED_V1")
+    } catch {
+      let failure = error as NSError
+      log.error(
+        "FIXTURE_MANAGER_REQUEST_FAILED_V1 \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
+      )
+    }
+  }
+
+  static func cleanup() async {
+    do {
+      if let admitted = try await domain() {
+        _ = try await NSFileProviderManager.remove(admitted, mode: .removeAll)
+      }
+      guard try await domain() == nil else { throw CheckError.domainPresentAfterRemove }
+      log.notice("FIXTURE_HYDRATION_DOMAIN_ABSENT_V1")
+    } catch {
+      let failure = error as NSError
+      log.error(
+        "FIXTURE_HYDRATION_CLEANUP_FAILED_V1 \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
+      )
     }
   }
 

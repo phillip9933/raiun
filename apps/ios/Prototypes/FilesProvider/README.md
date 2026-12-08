@@ -14,7 +14,7 @@ Run the following from this directory on a macOS runner with Xcode 16 or later a
 
 The script creates a unique temporary build directory and prints its path. Keep `build.log` with the check results. It checks the embedded extension, bundle metadata, executable files and supported platform after Xcode builds. It does not install or launch the app. The project can be copied to an isolated GitHub macOS job as-is. It has no package downloads, Xcode project generator, Git dependency or need for the production checkout. Both target source sets require Debug simulator compilation.
 
-`python3 verify.py` checks source wiring and the extension plist on Linux or macOS. `bash -n build-simulator.sh` checks the build script syntax. Both passed on the Linux authoring host. That host has no Swift compiler or Xcode. Swift compilation, macOS package inspection, domain registration, extension launch and hydration remain unverified.
+`python3 verify.py` checks source wiring and the extension plist on Linux or macOS. `bash -n build-simulator.sh` checks the build script syntax. Both passed on the Linux authoring host. That host has no Swift compiler or Xcode. The isolated Xcode 26.6 workflow at d68b7c5 built and inspected the unsigned Simulator bundle and confirmed exact-domain registration and removal on iOS 26.5. Extension activation and document delivery have separate checks.
 
 ## Native check
 
@@ -26,3 +26,15 @@ Use a disposable simulator on the oldest available supported iOS runtime and one
 4. Re-add the domain and repeat the open, then remove the domain. Record each outcome, simulator runtime, Xcode/SDK version, and any extension-load or File Provider error domain and code. Keep synthetic source and payload identities with the evidence.
 
 The built extension declares `com.apple.fileprovider-nonui` and enumeration support. Apple's current iOS sample also uses a team-configured document App Group. This rehearsal shares no files between host and extension and ships without that key or entitlement. Unsigned simulator packaging can be checked independently. Simulator registration and localization in Files depend on the selected runtime accepting that extension configuration. If installation, `NSFileProviderManager.add`, or first extension activation fails, preserve that stage and the Apple error separately. A provisioned device test with a unique document group would be a separate step. The rehearsal does not use the development-only File Provider testing entitlement or request App ID registration. [Apple sample provisioning](https://developer.apple.com/documentation/fileprovider/synchronizing-files-using-file-provider-extensions) · [Apple extension point](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionpointidentifier)
+
+## Automated synthetic document request
+
+The isolated workflow accepts both `[files-fixture-registration]` and
+`[files-fixture-hydration]` on the commit to enable this optional check. It
+uses a fresh simulator and completes the independent registration and removal
+probe first. Then the host uses the File Provider manager to request
+`fixture-document-v1`. The extension records entry and exact staged-byte
+verification through OSLog. A separate launch removes the exact domain and
+verifies absence. The artifact keeps independent manager, extension and
+cleanup observations. Files UI, picker-client access and physical-device
+behavior require separate checks.
