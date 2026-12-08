@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import RaiunCore
+import UIKit
 
 enum SpaceMembersError: Error, Equatable, LocalizedError {
   case unavailable, sampleAccount
@@ -13,7 +14,7 @@ enum SpaceMembersError: Error, Equatable, LocalizedError {
   }
 }
 
-struct SpaceMembersContext: Identifiable {
+struct SpaceMembersContext: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
@@ -37,6 +38,18 @@ struct SpaceMembersServices {
   let current: @MainActor () -> Bool
   let invalidations: AnyPublisher<Void, Never>
   let list: @MainActor () async throws -> SpaceMembersListing
+  let changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)?
+
+  init(
+    current: @escaping @MainActor () -> Bool, invalidations: AnyPublisher<Void, Never>,
+    list: @escaping @MainActor () async throws -> SpaceMembersListing,
+    changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? = nil
+  ) {
+    self.current = current
+    self.invalidations = invalidations
+    self.list = list
+    self.changeRole = changeRole
+  }
 }
 
 extension AppStore {
@@ -61,7 +74,8 @@ extension AppStore {
   }
 
   func spaceMembersServices(
-    context: SpaceMembersContext, sceneIsActive: @escaping @MainActor () -> Bool
+    context: SpaceMembersContext, sceneIsActive: @escaping @MainActor @Sendable () -> Bool,
+    ownerScene: AppLockSceneState.ID? = nil
   ) throws -> SpaceMembersServices {
     try requireSpaceMembers(context, sceneIsActive: sceneIsActive)
     let account = context.session.account
@@ -77,7 +91,47 @@ extension AppStore {
           context: context, sceneIsActive: sceneIsActive,
           authorization: { try await self.credential(account) },
           list: { try await client.list(in: space, credential: $0) })
-      })
+      },
+      changeRole: spaceMemberRoleUpdater(
+        client: client, context: context, sceneIsActive: sceneIsActive, ownerScene: ownerScene))
+  }
+
+  private func spaceMemberRoleUpdater(
+    client: SpaceMembersClient, context: SpaceMembersContext,
+    sceneIsActive: @escaping @MainActor @Sendable () -> Bool, ownerScene: AppLockSceneState.ID?
+  ) -> (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? {
+    guard let ownerScene, let revision = appLock.ownerSceneRevision(ownerScene),
+      let admission = try? appLock.captureAdmission()
+    else { return nil }
+    let requireCurrent: @MainActor @Sendable () throws -> Void = {
+      try self.requireSpaceMembers(context, sceneIsActive: sceneIsActive)
+      guard self.appLock.accepts(admission), self.appLock.ownerSceneRevision(ownerScene) == revision,
+        UIApplication.shared.applicationState == .active,
+        UIApplication.shared.isProtectedDataAvailable
+      else { throw CancellationError() }
+    }
+    return { change in
+      try requireCurrent()
+      guard SpaceMembersContext.sameSpace(change.space, context.space) else {
+        throw SpaceMemberRoleChangeError.changed
+      }
+      let credential = try await self.credential(context.session.account)
+      try requireCurrent()
+      let updated = try await self.networkMutation(
+        onRetired: { _, _ in SpaceMemberRoleChangeError.outcomeUncertain }
+      ) {
+        try await client.updateRole(change, credential: credential, requireCurrent: {
+          try await requireCurrent()
+        })
+      }
+      do {
+        try requireCurrent()
+        guard context.accepts(updated) else { throw SpaceMembersError.unavailable }
+        return updated
+      } catch {
+        throw SpaceMemberRoleChangeError.outcomeUncertain
+      }
+    }
   }
 
   func checkedSpaceMembers(

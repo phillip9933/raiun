@@ -258,3 +258,222 @@ final class SpaceMembersClientTests: XCTestCase {
       permissionsTransport: transport)
   }
 }
+
+extension SpaceMembersClientTests {
+  func testRoleUpdateUsesOnlyTheProjectRootRouteAndReturnsFreshReadback() async throws {
+    for group in [false, true] {
+      let change = try await Self.roleChange(group: group)
+      let previous = try Self.memberList([Self.roleMember(group: group)])
+      let updated = Self.roleMember(role: Self.editor, group: group)
+      let transport = SpaceMembersRecordingTransport([
+        try Self.project(), previous, try Self.acknowledgement(updated),
+        try Self.project(), try Self.memberList([updated]),
+      ])
+      let result = try await Self.client(transport).updateRole(
+        change, credential: .bearer("synthetic-token"), requireCurrent: {})
+      XCTAssertEqual(result.members.first?.roles, [Self.editor])
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PATCH", "GET", "GET"])
+      let patch = requests[2]
+      XCTAssertEqual(patch.url?.absoluteString, Self.updateURL.absoluteString)
+      XCTAssertEqual(patch.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
+      XCTAssertEqual(patch.value(forHTTPHeaderField: "Content-Type"), "application/json")
+      XCTAssertFalse(patch.httpShouldHandleCookies)
+      XCTAssertNil(patch.httpBodyStream)
+      let payload = try JSONSerialization.jsonObject(with: XCTUnwrap(patch.httpBody))
+      XCTAssertEqual(payload as? [String: [String]], ["roles": [Self.editor]])
+      XCTAssertNoThrow(try SpaceMembersEndpoint.admit(patch, server: SpaceMembersFixtures.server))
+
+      for body in [
+        "{\"roles\":[\"one\",\"two\"]}", "{\"roles\":[\"one\"],\"grantedToV2\":{}}",
+        "{\"roles\":[\"first\"],\"roles\":[\"second\"]}", "{\"roles\":[]}",
+        "{\"roles\":[\"63e64e19-8d43-42ec-a738-2b6af2610efa\"]}",
+      ] {
+        var invalid = patch
+        invalid.httpBody = Data(body.utf8)
+        XCTAssertThrowsError(
+          try SpaceMembersEndpoint.admit(invalid, server: SpaceMembersFixtures.server))
+      }
+    }
+  }
+
+  func testCannotPrepareAChangeWithoutDirectOrdinaryIdentityActionAndBothRoles() async throws {
+    var legacy = Self.roleMember()
+    legacy["grantedToV2"] = ["user": ["id": "identity"]]
+    var inherited = Self.roleMember()
+    inherited["inheritedFrom"] = ["id": "ancestor"]
+    var aggregate = Self.roleMember()
+    aggregate["grantedToIdentitiesV2"] = [["id": "other"]]
+    var custom = Self.roleMember()
+    custom["roles"] = ["custom-role"]
+    var multiRole = Self.roleMember()
+    multiRole["roles"] = [SpaceMembersFixtures.viewer, Self.editor]
+    let barred = [
+      try Self.memberList([Self.roleMember()], actions: ["libre.graph/driveItem/permissions/create"]),
+      try Self.memberList([Self.roleMember()], actions: nil),
+      try Self.memberList([Self.roleMember()], allowEditor: false),
+      try Self.memberList([legacy]), try Self.memberList([inherited]),
+      try Self.memberList([aggregate]), try Self.memberList([custom]),
+      try Self.memberList([multiRole]), try Self.memberList([]),
+    ]
+    for response in barred {
+      let transport = SpaceMembersRecordingTransport([try Self.project(), response])
+      let listing = try await Self.client(transport).list(
+        in: SpaceMembersFixtures.space, credential: .bearer("synthetic-token"))
+      XCTAssertThrowsError(
+        try listing.prepareRoleChange(permissionID: "grant:member", roleID: Self.editor))
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+    }
+  }
+
+  func testChangedProjectPermissionAndRecipientStopBeforePatch() async throws {
+    let change = try await Self.roleChange()
+    let stale = [
+      [try Self.project(type: "personal")],
+      [try Self.project(), try Self.memberList([])],
+      [try Self.project(), try Self.memberList([Self.roleMember(identity: "replacement")])],
+      [try Self.project(), try Self.memberList([Self.roleMember(group: true)])],
+      [try Self.project(), try Self.memberList([Self.roleMember(role: Self.editor)])],
+      [try Self.project(), try Self.memberList([Self.roleMember()], actions: nil)],
+      [try Self.project(), try Self.memberList([Self.roleMember()], allowEditor: false)],
+    ]
+    for replies in stale {
+      let transport = SpaceMembersRecordingTransport(replies)
+      do {
+        _ = try await Self.client(transport).updateRole(
+          change, credential: .bearer("synthetic-token"), requireCurrent: {})
+        XCTFail("A changed project, grant or role reached dispatch")
+      } catch {
+        XCTAssertNotEqual(error as? SpaceMemberRoleChangeError, .outcomeUncertain)
+      }
+      let (requests, _) = await transport.recorded()
+      XCTAssertFalse(requests.contains { $0.httpMethod == "PATCH" })
+    }
+  }
+
+  func testWrongAccountOrServerDoesNotSendAnyRequest() async throws {
+    let change = try await Self.roleChange()
+    let fixture = SpaceMembersFixtures.self
+    for account in [
+      CloudAccount(id: "other", server: fixture.server, displayName: "Other"),
+      CloudAccount(
+        id: fixture.account.id, server: URL(string: "https://MEMBERS.example.test/install")!,
+        displayName: "Server alias"),
+    ] {
+      let transport = SpaceMembersRecordingTransport([])
+      let client = SpaceMembersClient(
+        account: account, metadataTransport: transport, permissionsTransport: transport)
+      do {
+        _ = try await client.updateRole(
+          change, credential: .bearer("synthetic-token"), requireCurrent: {})
+        XCTFail("A foreign account or server reused a confirmed change")
+      } catch { XCTAssertEqual(error as? SpaceMemberRoleChangeError, .changed) }
+      let (requests, _) = await transport.recorded()
+      XCTAssertTrue(requests.isEmpty)
+    }
+  }
+
+  func testAmbiguousAcknowledgementOrReadbackIsNeverRetried() async throws {
+    let change = try await Self.roleChange()
+    let valid = Self.roleMember(role: Self.editor)
+    let paths = [
+      [HTTPResponse(status: 204, body: Data(), url: Self.updateURL)],
+      [HTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: valid))],
+      [try Self.acknowledgement(Self.roleMember(role: Self.editor, identity: "other"))],
+      [try Self.acknowledgement(Self.roleMember())],
+      [try Self.acknowledgement(valid), try Self.project(), try Self.memberList([])],
+      [try Self.acknowledgement(valid), try Self.project(), try Self.memberList([Self.roleMember()])],
+    ]
+    for replies in paths {
+      let transport = SpaceMembersRecordingTransport(
+        [try Self.project(), try Self.memberList([Self.roleMember()])] + replies)
+      do {
+        _ = try await Self.client(transport).updateRole(
+          change, credential: .bearer("synthetic-token"), requireCurrent: {})
+        XCTFail("An ambiguous server response produced a confirmed update")
+      } catch { XCTAssertEqual(error as? SpaceMemberRoleChangeError, .outcomeUncertain) }
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+    }
+  }
+
+  func testSceneWithdrawalBeforeAndAfterPatchStopsPublication() async throws {
+    let change = try await Self.roleChange()
+    for stopAt in [5, 6] {
+      let transport = SpaceMembersRecordingTransport([
+        try Self.project(), try Self.memberList([Self.roleMember()]),
+        try Self.acknowledgement(Self.roleMember(role: Self.editor)),
+      ])
+      let gate = SpaceMemberAdmissionGate(stopAt: stopAt)
+      do {
+        _ = try await Self.client(transport).updateRole(
+          change, credential: .bearer("synthetic-token"), requireCurrent: { try await gate.check() })
+        XCTFail("Admission loss published a result")
+      } catch {
+        if stopAt == 5 {
+          XCTAssertTrue(error is CancellationError)
+        } else {
+          XCTAssertEqual(error as? SpaceMemberRoleChangeError, .outcomeUncertain)
+        }
+      }
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), stopAt == 5 ? ["GET", "GET"] : ["GET", "GET", "PATCH"])
+    }
+  }
+
+  private static let editor = "2d3a4544-0e5d-4126-9e4c-895cc4054358"
+  private static let updateURL = URL(
+    string: "https://members.example.test/install/graph/v1beta1/drives/space%21root/root/permissions/grant%3Amember"
+  )!
+
+  private static func roleChange(group: Bool = false) async throws -> SpaceMemberRoleChange {
+    let transport = SpaceMembersRecordingTransport([
+      try project(), try memberList([roleMember(group: group)]),
+    ])
+    let listing = try await client(transport).list(
+      in: SpaceMembersFixtures.space, credential: .bearer("synthetic-token"))
+    return try listing.prepareRoleChange(permissionID: "grant:member", roleID: editor)
+  }
+
+  private static func project(type: String = "project") throws -> HTTPResponse {
+    try SpaceMembersFixtures.response(["value": [SpaceMembersFixtures.drive(type: type)]])
+  }
+
+  private static func roleMember(
+    role: String = SpaceMembersFixtures.viewer, group: Bool = false, identity: String = "identity"
+  ) -> [String: Any] {
+    let recipient = group
+      ? ["group": ["id": identity, "displayName": "Team"]]
+      : ["user": ["id": identity, "displayName": "Alice", "@libre.graph.userType": "Member"]]
+    return ["id": "grant:member", "roles": [role], "grantedToV2": recipient]
+  }
+
+  private static func memberList(
+    _ members: [[String: Any]], actions: [String]? = ["libre.graph/driveItem/permissions/update"],
+    allowEditor: Bool = true
+  ) throws -> HTTPResponse {
+    var roles = [["id": SpaceMembersFixtures.viewer, "displayName": "Viewer"]]
+    if allowEditor { roles.append(["id": editor, "displayName": "Editor"]) }
+    var object: [String: Any] = ["value": members, SpaceMembersFixtures.roleKey: roles]
+    object[SpaceMembersFixtures.actionKey] = actions
+    return try SpaceMembersFixtures.response(object)
+  }
+
+  private static func acknowledgement(_ row: [String: Any]) throws -> HTTPResponse {
+    HTTPResponse(
+      status: 200, body: try JSONSerialization.data(withJSONObject: row), url: updateURL)
+  }
+}
+
+private actor SpaceMemberAdmissionGate {
+  private var checks = 0
+  private let stopAt: Int
+
+  init(stopAt: Int) { self.stopAt = stopAt }
+
+  func check() throws {
+    checks += 1
+    if checks >= stopAt { throw CancellationError() }
+  }
+}

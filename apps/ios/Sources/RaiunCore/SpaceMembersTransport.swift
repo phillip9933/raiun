@@ -50,7 +50,7 @@ public struct SpaceMembersTransport: HTTPTransport {
         body.append(byte)
       }
       try Task.checkCancellation()
-      return HTTPResponse(status: http.statusCode, body: body)
+      return HTTPResponse(status: http.statusCode, body: body, url: http.url)
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as URLError where error.code == .cancelled {

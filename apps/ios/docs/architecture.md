@@ -334,13 +334,17 @@ browser offers read-only navigation and bounded text preview.
 
 ### Space membership
 
-The read-only core refreshes Graph drive selection and verifies an explicit
-project type and the captured root before requesting its permissions.
-Only ordinary internal user and group grants enter the member list. Existing
-roles and currently assignable roles/actions are separate values. The
-project-only native sheet keeps the current account, Space and active
-presentation while it checks members. Membership changes, native execution
-and live verification remain pending.
+The core refreshes Graph drive selection and verifies the project type and
+captured root before requesting its permissions. Only ordinary internal user
+and group grants enter the member list. Existing roles and currently
+assignable roles and actions are separate values. A role change captures one
+direct grant and one listed role for confirmation. It checks the selected
+account, project, grant, recipient and advertised update permission again
+before submitting the role. The acknowledgement and a fresh membership list
+must both match the new role. A lost response can leave the result uncertain.
+Refresh the member list before offering a new change in that case. The
+project-only native sheet owns account, App Lock and active scene checks.
+Native role confirmation and live verification remain pending.
 
 ### Folder backup
 

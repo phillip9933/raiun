@@ -73,9 +73,16 @@ enum SpaceMembersParser {
       guard roles != nil || actions != nil else { throw CloudError.invalidResponse }
       rows = []
     }
+    let identifiers = rows.compactMap { ($0["id"] as? String).map { Data($0.utf8) } }
+    guard Set(identifiers).count == identifiers.count else { throw CloudError.invalidResponse }
     let members = try rows.compactMap(member)
-    guard Set(members.map(\.key)).count == members.count else { throw CloudError.invalidResponse }
     return (members, roles, actions)
+  }
+
+  static func updatedMember(_ response: HTTPResponse) throws -> SpaceMember {
+    let row = try object(response)
+    guard row["value"] == nil, let member = try member(row) else { throw CloudError.invalidResponse }
+    return member
   }
 
   private static func member(_ row: [String: Any]) throws -> SpaceMember? {
@@ -88,14 +95,17 @@ enum SpaceMembersParser {
     // Guest/Federated/unknown user types never become ordinary Space members.
     let identity: [String: Any]
     let kind: SpaceMember.Kind
+    let explicitOrdinaryIdentity: Bool
     if let user = recipient["user"] as? [String: Any], recipient["group"] == nil {
       if let value = user["@libre.graph.userType"] {
         guard let type = value as? String else { throw CloudError.invalidResponse }
         guard type.utf8.elementsEqual("Member".utf8) else { return nil }
       }
+      explicitOrdinaryIdentity = user["@libre.graph.userType"] != nil
       identity = user
       kind = .user
     } else if let group = recipient["group"] as? [String: Any], recipient["user"] == nil {
+      explicitOrdinaryIdentity = true
       identity = group
       kind = .group
     } else {
@@ -119,7 +129,10 @@ enum SpaceMembersParser {
     } else {
       name = identityID
     }
-    return SpaceMember(id: id, identityID: identityID, name: name, kind: kind, roles: roles)
+    return SpaceMember(
+      id: id, identityID: identityID, name: name, kind: kind, roles: roles,
+      hasDirectOrdinaryIdentity: explicitOrdinaryIdentity && row["inheritedFrom"] == nil
+        && row["grantedToIdentitiesV2"] == nil)
   }
 
   private static func strings(_ value: Any, maximum: Int) throws -> [String] {

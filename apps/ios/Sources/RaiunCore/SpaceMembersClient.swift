@@ -8,6 +8,7 @@ public struct SpaceMember: Sendable {
   public let kind: Kind
   public let roles: [String]
   public var key: Data { Data(id.utf8) }
+  var hasDirectOrdinaryIdentity = false
 }
 
 public struct SpaceMemberRole: Sendable {
@@ -24,9 +25,22 @@ public struct SpaceMembersListing: Sendable {
   /// nil means the annotation was not supplied; an empty array was explicitly supplied.
   public let allowedRoles: [SpaceMemberRole]?
   public let allowedActions: [String]?
+  let server: URL?
+
+  init(
+    accountID: String, space: CloudSpace, members: [SpaceMember],
+    allowedRoles: [SpaceMemberRole]?, allowedActions: [String]?, server: URL? = nil
+  ) {
+    self.accountID = accountID
+    self.space = space
+    self.members = members
+    self.allowedRoles = allowedRoles
+    self.allowedActions = allowedActions
+    self.server = server
+  }
 }
 
-/// Project Spaces only. No member invitation, role update or removal API exists here.
+/// Read project Space membership and apply confirmed role changes.
 public struct SpaceMembersClient: Sendable {
   private let account: CloudAccount
   private let metadataTransport: any HTTPTransport
@@ -42,8 +56,10 @@ public struct SpaceMembersClient: Sendable {
       permissionsTransport ?? SpaceMembersTransport(server: account.server)
   }
 
-  public func list(in space: CloudSpace, credential: AccessCredential) async throws
-    -> SpaceMembersListing
+  public func list(
+    in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void = {}
+  ) async throws -> SpaceMembersListing
   {
     try Task.checkCancellation()
     let policy = try EndpointPolicy(server: account.server)
@@ -53,17 +69,19 @@ public struct SpaceMembersClient: Sendable {
     else { throw CloudError.invalidEndpoint }
     let endpoint = try SpaceMembersEndpoint(server: account.server, driveID: space.id)
     let discovery = try await send(
-      request(policy.graphEndpoint(), credential: credential), using: metadataTransport)
+      request(policy.graphEndpoint(), credential: credential), using: metadataTransport,
+      requireCurrent: requireCurrent)
     let fresh = try SpaceMembersParser.project(discovery, captured: space, policy: policy)
     try Task.checkCancellation()
     let request = try request(endpoint.url, credential: credential)
     try SpaceMembersEndpoint.admit(request, server: account.server)
-    let response = try await send(request, using: permissionsTransport)
+    let response = try await send(
+      request, using: permissionsTransport, requireCurrent: requireCurrent)
     let parsed = try SpaceMembersParser.permissions(response)
     try Task.checkCancellation()
     return SpaceMembersListing(
       accountID: account.id, space: fresh, members: parsed.members,
-      allowedRoles: parsed.roles, allowedActions: parsed.actions)
+      allowedRoles: parsed.roles, allowedActions: parsed.actions, server: account.server)
   }
 
   private func request(_ url: URL, credential: AccessCredential) throws -> URLRequest {
@@ -78,9 +96,11 @@ public struct SpaceMembersClient: Sendable {
     return request
   }
 
-  private func send(_ request: URLRequest, using transport: any HTTPTransport) async throws
-    -> HTTPResponse
-  {
+  private func send(
+    _ request: URLRequest, using transport: any HTTPTransport,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> HTTPResponse {
+    try await requireCurrent()
     try Task.checkCancellation()
     let response: HTTPResponse
     do {
@@ -97,6 +117,67 @@ public struct SpaceMembersClient: Sendable {
     }
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
+    if let responseURL = response.url, let requestURL = request.url,
+      !responseURL.absoluteString.utf8.elementsEqual(requestURL.absoluteString.utf8)
+    {
+      throw CloudError.invalidResponse
+    }
+    try await requireCurrent()
+    try Task.checkCancellation()
     return response
+  }
+}
+
+extension SpaceMembersClient {
+  /// The caller supplies this plan after the user confirms the member and role.
+  /// After an uncertain result, reload the Space before asking for another confirmation.
+  public func updateRole(
+    _ change: SpaceMemberRoleChange, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> SpaceMembersListing {
+    try Task.checkCancellation()
+    guard change.accountID.utf8.elementsEqual(account.id.utf8),
+      change.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    else { throw SpaceMemberRoleChangeError.changed }
+
+    let current = try await list(
+      in: change.space, credential: credential, requireCurrent: requireCurrent)
+    let refreshed = try current.prepareRoleChange(permissionID: change.member.id, roleID: change.role.id)
+    guard refreshed.member.sameGrant(as: change.member),
+      refreshed.member.name.utf8.elementsEqual(change.member.name.utf8),
+      refreshed.member.roles.elementsEqual(change.member.roles, by: SpaceMemberRoleChange.same),
+      refreshed.role.name.utf8.elementsEqual(change.role.name.utf8)
+    else { throw SpaceMemberRoleChangeError.changed }
+
+    let endpoint = try SpaceMembersEndpoint(
+      server: account.server, driveID: current.space.id, permissionID: refreshed.member.id)
+    var mutation = try request(endpoint.url, credential: credential)
+    mutation.httpMethod = "PATCH"
+    mutation.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    mutation.httpBody = try SpaceMembersEndpoint.roleBody(refreshed.role.id)
+    try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    do {
+      // From dispatch onward the server may have accepted the update.
+      let response = try await permissionsTransport.send(
+        mutation, maximumResponseBytes: SpaceMembersParser.maximumBytes)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      guard response.url?.absoluteString.utf8.elementsEqual(endpoint.url.absoluteString.utf8) == true
+      else { throw SpaceMemberRoleChangeError.outcomeUncertain }
+      let updated = try SpaceMembersParser.updatedMember(response)
+      guard change.matchesUpdate(updated) else { throw SpaceMemberRoleChangeError.outcomeUncertain }
+
+      let verified = try await list(
+        in: current.space, credential: credential, requireCurrent: requireCurrent)
+      guard verified.members.contains(where: change.matchesUpdate) else {
+        throw SpaceMemberRoleChangeError.outcomeUncertain
+      }
+      try await requireCurrent()
+      try Task.checkCancellation()
+      return verified
+    } catch { throw SpaceMemberRoleChangeError.outcomeUncertain }
   }
 }
