@@ -118,7 +118,10 @@ final class SettingsJourneyTests: XCTestCase {
       let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
         CGVector(
           dx: visible.midX - app.frame.minX, dy: visible.midY - app.frame.minY))
-      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: movement)))
+      // Release after pausing at the destination to avoid flinging past short corrections.
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: movement)),
+        withVelocity: .slow, thenHoldForDuration: 0.25)
     }
     capture(app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-visibility-failed")
     XCTFail(

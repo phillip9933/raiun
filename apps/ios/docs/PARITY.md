@@ -4,23 +4,32 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ## Current iOS validation
 
-At `1cf76b8`, the iOS 18.5 simulator passed 609 core tests and all 87
-selected hosted tests, including the three Keychain-backed Saved Folders
-cases. The app and Share extension also passed unsigned device Release
-inspection. The Settings large-text audit and strict Swift formatting
-failed. Native captures of the standalone Vault unlock form showed
-password-prompt contrast of 6.24:1 in light mode and 8.88:1 in dark mode.
+At `3b24223`, each of the iOS 18.5, iOS 26.5 and iOS 27.2 SE simulators
+passed all 88 selected app-hosted cases. All three Keychain-backed shortcut
+cases passed on each simulator. The unsigned iPhone Release passed on all
+three SDKs. The SE job also passed the unsigned arm64 archive checks and the
+App Lock journey that backgrounds the app from file Details and requires a
+fresh unlock. Archive inspection verified all four linked VaultBridge symbols
+and 145 dependency notices. The three core suites stopped at the same Swift
+test fixture argument-order error. The candidate fixes that call.
 
-At that same revision, Xcode 27.2 built the Simulator test targets and
-verified the disposable Keychain identity. Its runner reported a malformed
-iOS 27.2 runtime bundle and could not match the iPhone SE test destination.
-The unsigned arm64 archive passed bundle and link inspection, including all
-four VaultBridge symbols and the 145 dependency notices. The Xcode 26.6 job
-was cancelled before setup. [Evidence from both completed jobs](https://github.com/phillip9933/raiun/actions/runs/48099232552)
+The iOS 18.5 Settings test reported 15 strict findings. The Language clipping
+finding cleared. On SE, the required group missed the visible area during the
+scroll test. The strict audit still reported one unidentified contrast finding,
+and the app did not terminate cleanly. Slower held drags now address measured
+overshoot in the test. The full-visibility and strict audit checks remain in
+place. [Verified archive and simulator run](https://github.com/phillip9933/raiun/actions/runs/48106106958)
 
-The current native run covers nested received folders, direct-share
-permission changes, camera date settings and the next Settings and App Lock
-checks. An installable build still requires signing. [Current linked matrix](https://github.com/phillip9933/raiun/actions/runs/48106106958)
+The redesigned Vault unlock field measured 6.24:1 light and 8.88:1 dark on
+iOS 18.5. The iOS 26.5 capture measured 6.27:1 light and 8.93:1 dark at
+`3b24223`. These are rendered synthetic unlock-form observations, with
+physical entry, keyboard behavior and the full vault journey still open.
+[Earlier iOS 18.5 evidence](https://github.com/phillip9933/raiun/actions/runs/48099232552)
+
+Later candidates add Keep Both, file shortcuts, Markdown preview, and small
+received text previews and folder visibility controls. Their checks are in
+GitHub. The device archive still needs signing before the phone can install a
+candidate. [Candidate branch](https://github.com/phillip9933/raiun/tree/work/ios-vault-combined-20261204)
 
 ## Prior iOS validation
 
@@ -131,7 +140,7 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Account removal and local-data cleanup | `feature/account`, `core/security` | Partial source: iOS has a durable removal journal, cancels and awaits active transfers, then removes Keychain credential, offline files, upload staging/picker copies and transfer history. Core journal and hosted recovery tests passed. Physical Keychain and active live-download removal remain pending. |
 | Shared with me inventory | `feature/shares`; `core/network/IncomingSharesClient.kt`, `SharedFolderAccessClient.kt` | The Files menu opens the selected account's Graph inventory. It shows folder, file and hidden status. Selecting a folder with a verified DAV address and current browsing permission lists its entries. Select an ordinary child folder to navigate up to eight levels below the share root. Rows stay in memory while the scene and account have access. Confirm Hide or Unhide to change the selected ordinary folder’s visibility for the current account. The list has a Show hidden folders switch. iOS refreshes server state before displaying the result. Native and live checks remain pending. |
 | Ordinary sharing, public links, shared folders, and guest invitation management | `feature/shares`; `docs/OPENCLOUD-9.md` | Native Sharing provides protected public links and ordinary user/group creation and revocation. The edit form can change a verified direct ordinary grant. It checks the grant before sending the requested permissions and checks the list again afterward. View and download remain enabled. Files can grant edit and reshare. Folders also offer add and delete. Guest invitation creation, role and expiry changes, and revocation use a separate capability-gated flow. Guest recipients use the server web client. Current native UI, live use and confirmation of server permission mapping remain pending. |
-| File and folder previews, text editing, version history, file activity and server document-app handoff | `feature/files`; `docs/SERVER-DOCUMENT-APPS.md` | Partial source: saved ordinary files and temporary online copies use QuickLook. The earlier full matrix passed the three native preview lifetime cases; the later SE dismissal/receipt case failed. Recents and preview testing on a physical device remain open. Read-only version core/admission/controller passed combined validation at `8c29eda` on all four configurations: 16 new core and 16 new hosted cases per lane. Version history now has a native read-only sheet and guarded visible Actions/context-menu entry in source, with ten native journeys and seven Actions guard cases. Integrated native, strict accessibility and Release validation remain pending; prior isolated results do not establish acceptance. Activity has a native read-only sheet and a bounded item-scoped Libre Graph client in source. Native and live checks are pending. Ordinary text editing, protected per-account drafts and conditional replacement are connected in local source. iOS adds a native Markdown preview in the ordinary editor. It formats headings, lists and text locally. Links and images have no actions. Native validation and table layout remain open. Android 1.7.1 also supports new offline drafts, Save as to a new file, OpenCloud Notes creation and local Notes import and export. Those features remain open on iOS. Historical read preflight and a native temporary Quick Look handoff are connected in source, with strict revision/body validation and no Offline, Transfers or Recents entry. New hosted boundaries are prepared, not executed; native historical presentation, version restoration, document-app handoff and current-source acceptance remain pending. |
+| File and folder previews, text editing, version history, file activity and server document-app handoff | `feature/files`; `docs/SERVER-DOCUMENT-APPS.md` | Partial source: saved ordinary files and temporary online copies use QuickLook. The earlier full matrix passed the three native preview lifetime cases; the later SE dismissal/receipt case failed. Recents and preview testing on a physical device remain open. Read-only version core/admission/controller passed combined validation at `8c29eda` on all four configurations: 16 new core and 16 new hosted cases per lane. Version history now has a native read-only sheet and guarded visible Actions/context-menu entry in source, with ten native journeys and seven Actions guard cases. Integrated native, strict accessibility and Release validation remain pending; prior isolated results do not establish acceptance. Activity has a native read-only sheet and a bounded item-scoped Libre Graph client in source. Native and live checks are pending. Ordinary text editing, protected per-account drafts and conditional replacement are connected in local source. iOS adds a native Markdown preview in the ordinary editor. It formats headings, lists and text locally. Links and images have no actions. Native validation and table layout remain open. Android 1.7.1 also supports new offline drafts, Save as to a new file, OpenCloud Notes creation and local Notes import and export. Those features remain open on iOS. Historical read preflight and a native temporary Quick Look handoff are connected in source, with strict revision/body validation and no Offline, Transfers or Recents entry. New hosted boundaries are prepared, not executed; native historical presentation, document-app handoff and current-source acceptance remain pending. The OpenCloud 9.0 and 9.2 in-place restore endpoint drops the conditional request that protects newer edits, so iOS leaves that action unavailable. |
 | Encrypted folders and Spaces: password unlock, optional biometric access, browsing, preview, editing, scanning, copy/move and management | `app` vault route; `core/crypto`, `core/security`, `core/sync`; `docs/ENCRYPTED-VAULTS-PLAN.md`, `docs/ENCRYPTED-SECURITY-REVIEW.md` | The linked app contains the Apple codec and notices. The isolated native codec check passed in [run 47264107688](https://github.com/phillip9933/raiun/actions/runs/47264107688). The latest source adds **Encrypted Folders** to the current folder's menu. Whole Spaces and nested folder vaults use password unlock, read-only browsing and an in-memory preview for small authenticated text files. Nested entry confirms Graph, the ordinary parent and the selected child's DAV identity and integrity token. Current native builds and live/device checks, biometric access, legacy proof fallback and encrypted writes remain pending. |
 | Encrypted offline access and prepared background transfers | `core/sync`; encrypted-vault docs | Pending — no implementation or tests verified. Durable background inputs are ciphertext; preparation and final verification require an admitted live unlock. Generic encrypted upload byte-offset resume remains disabled until durable conditional finalization is established. |
 | Folder and camera backup with date-based destinations, exclusions and pause controls | `feature/files`, `core/sync` | Source connects foreground folder backup with protected Files grants, dates, exclusions, pause controls, a reminder to review again after an interruption, and confirmed create-only upload. Camera backup adds a date-range review and confirmed foreground copy of locally available originals under full or limited Photos access. Source also saves one date range per account. Reopen the same folder to use the range in a new review. Live Photo components use separate transfers. Scheduling, change tracking and native, live and physical acceptance remain pending. |
