@@ -153,20 +153,20 @@ struct VaultBiometricEnrollment {
 
   /// Execute the prepared insert-only write. The callback must throw for duplicates.
   /// A failed or retired operation leaves a pending record for exact recovery.
-  /// Run the final check and write under the same barrier that retires admission.
+  /// The barrier supplies the current admission and holds it through the metadata write.
   func activate(
     _ item: VaultBiometricItem,
     admitsCurrentOperation: () throws -> Bool,
-    withAdmissionBarrier: (_ commit: () throws -> Void) throws -> Void,
+    withAdmissionBarrier: (_ commit: (Bool) throws -> Void) throws -> Void,
     insertPassword: (VaultBiometricItem) throws -> Void
   ) throws {
     let pending = VaultBiometricRecord(state: .pending, operationID: item.operationID)
     try require(pending, for: item.scope)
     guard try admitsCurrentOperation() else { throw VaultBiometricEnrollmentError.admissionRetired }
     try insertPassword(item)
-    try withAdmissionBarrier {
+    try withAdmissionBarrier { admitted in
       try require(pending, for: item.scope)
-      guard try admitsCurrentOperation() else { throw VaultBiometricEnrollmentError.admissionRetired }
+      guard admitted else { throw VaultBiometricEnrollmentError.admissionRetired }
       let active = VaultBiometricRecord(state: .active, operationID: item.operationID)
       try save(item.scope, active.encoded)
     }

@@ -84,12 +84,12 @@ final class VaultBiometricEnrollmentTests: XCTestCase {
     XCTAssertThrowsError(try storage.enrollment.reset(for: target, expected: first))
     XCTAssertFalse(try storage.enrollment.permitsRead(pending) { true })
     try storage.enrollment.activate(pending, admitsCurrentOperation: { true },
-                                  withAdmissionBarrier: { try $0() }, insertPassword: storage.insert)
+                                  withAdmissionBarrier: { try $0(true) }, insertPassword: storage.insert)
     XCTAssertTrue(try storage.enrollment.permitsRead(pending) { true })
     XCTAssertFalse(try storage.enrollment.permitsRead(pending) { false })
     XCTAssertThrowsError(
       try storage.enrollment.activate(pending, admitsCurrentOperation: { true },
-                                  withAdmissionBarrier: { try $0() }, insertPassword: storage.insert))
+                                  withAdmissionBarrier: { try $0(true) }, insertPassword: storage.insert))
     XCTAssertThrowsError(try storage.enrollment.removeOrphan(pending))
   }
 
@@ -100,7 +100,7 @@ final class VaultBiometricEnrollmentTests: XCTestCase {
     try storage.insert(pending)
     XCTAssertThrowsError(
       try storage.enrollment.activate(pending, admitsCurrentOperation: { true },
-                                  withAdmissionBarrier: { try $0() }, insertPassword: storage.insert)
+                                  withAdmissionBarrier: { try $0(true) }, insertPassword: storage.insert)
     ) { error in
       XCTAssertEqual(error as? FixtureError, .duplicate)
     }
@@ -114,7 +114,7 @@ final class VaultBiometricEnrollmentTests: XCTestCase {
     var admitted = true
     XCTAssertThrowsError(
       try storage.enrollment.activate(retired, admitsCurrentOperation: { admitted },
-                                  withAdmissionBarrier: { try $0() }) { item in
+                                  withAdmissionBarrier: { try $0(admitted) }) { item in
         try storage.insert(item)
         admitted = false
       }
@@ -133,7 +133,7 @@ final class VaultBiometricEnrollmentTests: XCTestCase {
     let item = try storage.enrollment.begin(for: target)
     XCTAssertThrowsError(
       try storage.enrollment.activate(item, admitsCurrentOperation: { true },
-                                  withAdmissionBarrier: { try $0() }) { item in
+                                  withAdmissionBarrier: { try $0(true) }) { item in
         try storage.insert(item)
         storage.refusesWrites = true
       })
@@ -161,7 +161,7 @@ final class VaultBiometricEnrollmentTests: XCTestCase {
     try storage.insert(orphan)
     try storage.insert(other)
     try storage.enrollment.activate(current, admitsCurrentOperation: { true },
-                                  withAdmissionBarrier: { try $0() }, insertPassword: storage.insert)
+                                  withAdmissionBarrier: { try $0(true) }, insertPassword: storage.insert)
     try storage.enrollment.removeOrphan(orphan)
     XCTAssertEqual(storage.items, Set([current.itemAccount, other.itemAccount]))
     XCTAssertThrowsError(try storage.enrollment.revoke(orphan))
