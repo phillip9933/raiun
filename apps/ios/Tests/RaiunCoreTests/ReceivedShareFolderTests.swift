@@ -710,9 +710,10 @@ extension ReceivedShareFolderTests {
       .browseNavigableFolder(share, credential: credential, requireCurrent: {})
     let parent = try XCTUnwrap(root.first?.descendant)
     let textRow = row(href: nestedFile.path, id: previewID, isFolder: false, etag: #""current""#)
-    let nestedReplies = folderReplies + [
-      dav(nestedRow, url: nested), dav(nestedRow + textRow, url: nested),
-    ]
+    let nestedReplies =
+      folderReplies + [
+        dav(nestedRow, url: nested), dav(nestedRow + textRow, url: nested),
+      ]
     let nestedRows = try await client(SearchFixtureTransport(nestedReplies)).browseNavigableFolder(
       share, parent: nil, opening: parent, credential: credential, requireCurrent: {})
     let file = try XCTUnwrap(nestedRows.first?.textPreview)

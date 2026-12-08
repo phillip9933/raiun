@@ -40,7 +40,7 @@ extension AppStore {
   func openLocalTextDrafts(ownerScene: AppLockSceneState.ID?) throws -> NewTextDraftAccess {
     let admission = try appLock.captureAdmission()
     guard let account = selectedAccount, let ownerScene,
-      let sceneRevision = appLock.activeSceneRevision(ownerScene)
+      let sceneRevision = appLock.ownerSceneRevision(ownerScene)
     else { throw CancellationError() }
     let access = NewTextDraftAccess(
       account: account, generation: contextGeneration, admission: admission,
@@ -54,7 +54,7 @@ extension AppStore {
       && UIApplication.shared.applicationState == .active
       && UIApplication.shared.isProtectedDataAvailable
       && appLock.accepts(access.admission)
-      && appLock.activeSceneRevision(access.scene) == access.sceneRevision
+      && appLock.ownerSceneRevision(access.scene) == access.sceneRevision
       && contextGeneration == access.generation
       && selectedAccount == access.account && accounts.contains(access.account)
       && selectedAccount?.id.utf8.elementsEqual(access.account.id.utf8) == true
@@ -114,7 +114,9 @@ extension AppStore {
   ) throws -> SavedNewTextDraft {
     try Task.checkCancellation()
     guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
-    guard text.utf8.count <= TextEditorDocument.maximumBytes else { throw TextEditorError.oversized }
+    guard text.utf8.count <= TextEditorDocument.maximumBytes else {
+      throw TextEditorError.oversized
+    }
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
     let body = Data(text.utf8)

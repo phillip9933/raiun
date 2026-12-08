@@ -75,8 +75,9 @@ public final class NewTextDraftStore {
   }
 
   public func load(_ id: UUID, account: CloudAccount) throws -> SavedNewTextDraft? {
-    guard let (header, body) = try read(
-      id, in: accountDirectory(account), account: account, includeBody: true)
+    guard
+      let (header, body) = try read(
+        id, in: accountDirectory(account), account: account, includeBody: true)
     else { return nil }
     return SavedNewTextDraft(summary: header.summary, body: body)
   }

@@ -11137,37 +11137,37 @@
         }
       }
     },
-    "Unsaved changes will be lost if Raiun locks.": {
+    "Unsaved changes are discarded when this window becomes inactive or Raiun locks.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Raiun gesperrt wird, gehen nicht gespeicherte Änderungen verloren."
+            "value": "Nicht gespeicherte Änderungen werden verworfen, wenn dieses Fenster inaktiv oder Raiun gesperrt wird."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si Raiun se bloquea, se perderán los cambios sin guardar."
+            "value": "Los cambios sin guardar se descartan cuando esta ventana deja de estar activa o Raiun se bloquea."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les modifications non enregistrées seront perdues si Raiun se verrouille."
+            "value": "Les modifications non enregistrées sont abandonnées lorsque cette fenêtre devient inactive ou que Raiun se verrouille."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiun がロックされると、未保存の変更は失われます。"
+            "value": "このウインドウが非アクティブになるか、Raiun がロックされると、未保存の変更が破棄されます。"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "As alterações não guardadas perdem-se se o Raiun for bloqueado."
+            "value": "As alterações não guardadas são descartadas quando esta janela deixa de estar ativa ou o Raiun é bloqueado."
           }
         }
       }

@@ -49,7 +49,7 @@ struct ReceivedShareTextExpectation: Sendable {
             let id = try metadata.header("OC-FileId"), Data(id.utf8) == location.id,
             let media = try metadata.header("Content-Type"),
             media.split(separator: ";", maxSplits: 1).first?
-                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "text/plain"
+              .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "text/plain"
           else { throw FileDownloadError.invalidResponse }
           try await buffer.accept()
         },
@@ -78,10 +78,11 @@ struct ReceivedShareTextExpectation: Sendable {
     let tail = storage[1].split(separator: 33, omittingEmptySubsequences: false)
     guard tail.count == 2 else { return false }
     return [storage[0], tail[0], tail[1]].allSatisfy { part in
-      !part.isEmpty && part.allSatisfy {
-        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
-          || $0 == 45 || $0 == 46 || $0 == 95
-      }
+      !part.isEmpty
+        && part.allSatisfy {
+          (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+            || $0 == 45 || $0 == 46 || $0 == 95
+        }
     }
   }
 }

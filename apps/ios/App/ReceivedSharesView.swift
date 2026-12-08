@@ -226,7 +226,8 @@ struct ReceivedSharesView: View {
       publish(rows)
     } catch {
       guard activeVisibility?.id == change.id, visibilityIsCurrent(change) else { return }
-      status = (error as? ReceivedShareVisibilityError) == .outcomeUncertain
+      status =
+        (error as? ReceivedShareVisibilityError) == .outcomeUncertain
         ? .visibilityUncertain : .visibilityFailed
     }
   }

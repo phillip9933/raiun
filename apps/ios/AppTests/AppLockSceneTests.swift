@@ -50,6 +50,22 @@
       XCTAssertNotEqual(try XCTUnwrap(h.access.activeSceneRevision(origin)), revision)
     }
 
+    func testOwnerSceneRevisionIgnoresOtherWindowsAndExpiresOnOwnerInactivity() throws {
+      let h = try AppLockHostedHarness(self)
+      let time = ProcessInfo.processInfo.systemUptime
+      let owner = h.access.registerScene(state: .active, at: time)
+      let revision = try XCTUnwrap(h.access.ownerSceneRevision(owner))
+      let other = h.access.registerScene(state: .active, at: time + 1)
+      h.access.sceneChanged(other, to: .inactive, at: time + 2)
+      XCTAssertEqual(h.access.ownerSceneRevision(owner), revision)
+      h.access.sceneChanged(other, to: .active, at: time + 3)
+      h.access.sceneChanged(owner, to: .inactive, at: time + 4)
+      XCTAssertTrue(h.access.sceneIsActive(other))
+      XCTAssertNil(h.access.ownerSceneRevision(owner))
+      h.access.sceneChanged(owner, to: .active, at: time + 5)
+      XCTAssertNotEqual(try XCTUnwrap(h.access.ownerSceneRevision(owner)), revision)
+    }
+
     func testQueuedActivationCannotPrepareAfterNewerBackground() async throws {
       let h = try AppLockHostedHarness(self, enabled: true, delay: .oneMinute)
       await h.store.restore()
