@@ -8,7 +8,7 @@ struct ProjectSpaceCreationHost: View {
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
-  @State private var state: ProjectSpaceCreationSheet.State = .checkingPermission
+  @State private var state: ProjectSpaceCreationSheet.Phase = .checkingPermission
   @State private var task: Task<Void, Never>?
 
   var body: some View {
@@ -56,7 +56,7 @@ struct ProjectSpaceCreationHost: View {
   }
 
   private func run(
-    _ operation: @escaping @MainActor () async throws -> ProjectSpaceCreationSheet.State
+    _ operation: @escaping @MainActor () async throws -> ProjectSpaceCreationSheet.Phase
   ) {
     guard task == nil, scenePhase == .active, store.projectSpaceCreationIsCurrent(access)
     else { return }

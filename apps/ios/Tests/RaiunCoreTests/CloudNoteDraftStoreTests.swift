@@ -97,7 +97,7 @@ final class CloudNoteDraftStoreTests: XCTestCase {
     XCTAssertEqual(try store.loadCloudNote(old)?.revision, saved.revision)
   }
 
-  func testExplicitRebaseKeepsReviewedBytesOnTheExactNewBase() throws {
+  func testExplicitRebaseKeepsReviewedBytesOnTheExactNewBase() async throws {
     let store = try TextDraftStore(library: temporaryLibrary())
     let oldItem = item()
     let oldScope = try scope(oldItem)

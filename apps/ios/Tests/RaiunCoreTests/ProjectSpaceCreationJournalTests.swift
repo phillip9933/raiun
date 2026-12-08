@@ -49,7 +49,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   private static let subject = "graph-subject"
   private static let name = "Project Earth"
 
-  private static func receipt(subject: String = Self.subject) -> ProjectSpaceCreationReceipt {
+  private static func receipt(subject: String = ProjectSpaceCreationJournalTests.subject) -> ProjectSpaceCreationReceipt {
     ProjectSpaceCreationReceipt(
       space: CloudSpace(
         id: "storage$created", name: Self.name,
@@ -59,7 +59,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   }
 
   @MainActor
-  func testReloadIsReadOnlyAndNewSubjectCannotOverwriteExactSavedScope() throws {
+  func testReloadIsReadOnlyAndNewSubjectCannotOverwriteExactSavedScope() async throws {
     let storage = ProjectSpaceJournalStorageFixture()
     let id = try storage.journal().begin(
       scope: Self.scope, graphUserID: Self.subject, name: Self.name)
@@ -77,7 +77,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   }
 
   @MainActor
-  func testManualRecoveryCanOnlyClearTheReviewedUnconfirmedAttempt() throws {
+  func testManualRecoveryCanOnlyClearTheReviewedUnconfirmedAttempt() async throws {
     let storage = ProjectSpaceJournalStorageFixture()
     let journal = storage.journal()
     let reviewed = try journal.begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)
@@ -92,7 +92,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   }
 
   @MainActor
-  func testCompareAndSetRejectsStaleAttemptsAndInvalidAcknowledgements() throws {
+  func testCompareAndSetRejectsStaleAttemptsAndInvalidAcknowledgements() async throws {
     let storage = ProjectSpaceJournalStorageFixture()
     let journal = storage.journal()
     let old = try journal.begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)
@@ -117,7 +117,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   }
 
   @MainActor
-  func testUnavailableAndInvalidStorageNeverLookEmpty() throws {
+  func testUnavailableAndInvalidStorageNeverLookEmpty() async throws {
     let storage = ProjectSpaceJournalStorageFixture()
     let journal = storage.journal()
     storage.readFails = true
@@ -144,7 +144,7 @@ final class ProjectSpaceCreationJournalTests: XCTestCase {
   }
 
   @MainActor
-  func testAccountRemovalIsExactIdempotentAndRejectsLateAcknowledgements() throws {
+  func testAccountRemovalIsExactIdempotentAndRejectsLateAcknowledgements() async throws {
     let storage = ProjectSpaceJournalStorageFixture()
     let journal = storage.journal()
     let removed = try journal.begin(scope: Self.scope, graphUserID: Self.subject, name: Self.name)

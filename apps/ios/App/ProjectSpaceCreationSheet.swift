@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 struct ProjectSpaceCreationSheet: View {
-  enum State: Equatable {
+  enum Phase: Equatable {
     case checkingPermission, ready, denied, creating
     case awaitingDiscovery(UUID)
     case unconfirmed(UUID)
@@ -16,7 +16,7 @@ struct ProjectSpaceCreationSheet: View {
   }
 
   let context: AccountSearchContext
-  let state: State
+  let state: Phase
   let windowIsCurrent: Bool
   let isCurrent: (AccountSearchContext) -> Bool
   let reviewedName: (String) -> String?

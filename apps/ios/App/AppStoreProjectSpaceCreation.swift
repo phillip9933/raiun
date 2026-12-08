@@ -73,7 +73,7 @@ extension AppStore {
   }
 
   func prepareProjectSpaceCreation(_ access: ProjectSpaceCreationAccess) async throws
-    -> ProjectSpaceCreationSheet.State
+    -> ProjectSpaceCreationSheet.Phase
   {
     let requireCurrent = projectSpaceCreationRequirement(access)
     try requireCurrent()
@@ -93,7 +93,7 @@ extension AppStore {
   }
 
   func createProjectSpace(_ name: String, access: ProjectSpaceCreationAccess) async throws
-    -> ProjectSpaceCreationSheet.State
+    -> ProjectSpaceCreationSheet.Phase
   {
     let requireCurrent = projectSpaceCreationRequirement(access)
     try requireCurrent()
@@ -146,7 +146,7 @@ extension AppStore {
 
   func verifyProjectSpaceCreation(_ access: ProjectSpaceCreationAccess, attemptID: UUID)
     async throws
-    -> ProjectSpaceCreationSheet.State
+    -> ProjectSpaceCreationSheet.Phase
   {
     let requireCurrent = projectSpaceCreationRequirement(access)
     try requireCurrent()
@@ -175,7 +175,7 @@ extension AppStore {
   }
 
   func clearEarlierProjectSpaceWarning(_ access: ProjectSpaceCreationAccess, attemptID: UUID) throws
-    -> ProjectSpaceCreationSheet.State
+    -> ProjectSpaceCreationSheet.Phase
   {
     try projectSpaceCreationRequirement(access)()
     let journal = AccountStorage().projectSpaceCreationJournal()
@@ -197,7 +197,7 @@ extension AppStore {
   }
 
   private func creationState(for pending: PendingProjectSpaceCreation)
-    -> ProjectSpaceCreationSheet.State
+    -> ProjectSpaceCreationSheet.Phase
   {
     if activeProjectSpaceCreations.contains(pending.attemptID) { return .anotherWindow }
     return pending.canVerifyByDiscovery
