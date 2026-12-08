@@ -269,10 +269,12 @@ public struct ReceivedSharesClient: Sendable {
       else { return nil }
       let suffix = id.utf8.dropFirst(prefix.utf8.count)
       // Reva's opaque share IDs may include colon-separated storage and Space IDs.
-      guard !suffix.isEmpty, suffix.last != 58, suffix.allSatisfy({ byte in
-        (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
-          || [45, 46, 58, 95].contains(byte)
-      }) else { return nil }
+      guard !suffix.isEmpty, suffix.last != 58,
+        suffix.allSatisfy({ byte in
+          (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+            || [45, 46, 58, 95].contains(byte)
+        })
+      else { return nil }
       return drive
     }
 

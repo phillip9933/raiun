@@ -213,10 +213,10 @@ struct LocalTextDraftsView: View {
       guard store.isLocalTextDraftSessionCurrent(opened) else { return }
       failure = nil
       session = opened
+    } catch TextDraftError.changed {
+      refreshChangedDrafts()
     } catch {
-      failure = error as? TextDraftError == .changed
-        ? "This draft changed. Reopen the editor to use the current draft."
-        : "This text draft could not be opened."
+      failure = "This text draft could not be opened."
     }
   }
 
@@ -225,10 +225,17 @@ struct LocalTextDraftsView: View {
     do {
       try store.deleteLocalTextDraft(summary, access: access)
       refresh()
+    } catch TextDraftError.changed {
+      refreshChangedDrafts()
     } catch {
-      failure = error as? TextDraftError == .changed
-        ? "This draft changed. Reopen the editor to use the current draft."
-        : "This text draft could not be deleted."
+      failure = "This text draft could not be deleted."
+    }
+  }
+
+  private func refreshChangedDrafts() {
+    refresh()
+    if inventory != nil {
+      failure = "This draft changed. Reopen the editor to use the current draft."
     }
   }
 
@@ -358,7 +365,8 @@ private struct NewTextDraftEditor: View {
       Section {
         Button("Save on this device") { _ = save() }
           .disabled(
-            !current || name.isEmpty || !rejectedFields.isEmpty || (revision != nil && !dirty))
+            !current || name.isEmpty || !rejectedFields.isEmpty || (revision != nil && !dirty)
+          )
           .accessibilityIdentifier("text-draft.save")
         if let failure {
           Text(failure).accessibilityIdentifier("text-draft.save-error")
@@ -368,7 +376,7 @@ private struct NewTextDraftEditor: View {
         }
       } footer: {
         Text("The editor supports files up to 256 KiB.")
-        Text("Unsaved changes will be lost if Raiun locks.")
+        Text("Unsaved changes are discarded when this window becomes inactive or Raiun locks.")
       }
     }
     .scrollDismissesKeyboard(.interactively)

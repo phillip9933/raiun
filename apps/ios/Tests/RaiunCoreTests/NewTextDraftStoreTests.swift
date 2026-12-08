@@ -36,7 +36,8 @@ final class NewTextDraftStoreTests: XCTestCase {
       try writer.replace(
         id, account: owner, expectedRevision: summary.revision, basename: "Stale", body: body)
     ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
-    XCTAssertThrowsError(try writer.discard(id, account: owner, expectedRevision: summary.revision)) {
+    XCTAssertThrowsError(try writer.discard(id, account: owner, expectedRevision: summary.revision))
+    {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
     XCTAssertEqual(try reopened.load(id, account: owner)?.body, Data())
@@ -92,7 +93,8 @@ final class NewTextDraftStoreTests: XCTestCase {
     let revision = saved.summary.revision
     for name in ["", " ", "../escape", "side\\step", "%252F", "note.md", "note.txt", "x?x", "\0"] {
       XCTAssertThrowsError(
-        try store.replace(id, account: owner, expectedRevision: revision, basename: name, body: Data())
+        try store.replace(
+          id, account: owner, expectedRevision: revision, basename: name, body: Data())
       ) { XCTAssertEqual($0 as? NewTextDraftError, .invalidFilename) }
     }
     let rejectedBodies: [(Data, TextEditorError)] = [
@@ -102,7 +104,8 @@ final class NewTextDraftStoreTests: XCTestCase {
     ]
     for (body, failure) in rejectedBodies {
       XCTAssertThrowsError(
-        try store.replace(id, account: owner, expectedRevision: revision, basename: "Edit", body: body)
+        try store.replace(
+          id, account: owner, expectedRevision: revision, basename: "Edit", body: body)
       ) { XCTAssertEqual($0 as? TextEditorError, failure) }
     }
     XCTAssertEqual(try store.load(id, account: owner)?.body, maximum)

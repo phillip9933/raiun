@@ -10,28 +10,38 @@ struct AppLockSceneState {
     case active, inactive, background
   }
 
-  private var states: [ID: Activation] = [:]
+  private struct Scene {
+    let activation: Activation
+    let revision = UUID()
+  }
+
+  private var states: [ID: Scene] = [:]
   private(set) var revision = UUID()
 
   var aggregate: Activation {
-    if states.values.contains(.active) { return .active }
-    if states.values.contains(.inactive) { return .inactive }
+    if states.values.contains(where: { $0.activation == .active }) { return .active }
+    if states.values.contains(where: { $0.activation == .inactive }) { return .inactive }
     return .background
   }
 
-  func state(of id: ID) -> Activation? { states[id] }
+  func state(of id: ID) -> Activation? { states[id]?.activation }
+
+  func activeRevision(of id: ID) -> UUID? {
+    guard let scene = states[id], scene.activation == .active else { return nil }
+    return scene.revision
+  }
 
   mutating func register(_ state: Activation) -> ID {
     let id = ID(value: UUID())
-    states[id] = state
+    states[id] = Scene(activation: state)
     revision = UUID()
     return id
   }
 
   @discardableResult
   mutating func update(_ id: ID, to state: Activation) -> Bool {
-    guard let previous = states[id], previous != state else { return false }
-    states[id] = state
+    guard let previous = states[id], previous.activation != state else { return false }
+    states[id] = Scene(activation: state)
     revision = UUID()
     return true
   }

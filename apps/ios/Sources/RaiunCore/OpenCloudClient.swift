@@ -59,9 +59,10 @@ public struct OpenCloudClient: Sendable {
   ) async throws {
     guard !expectedID.isEmpty else { throw CloudError.invalidResponse }
     try EndpointPolicy(server: account.server).resource(folder, in: space.davRoot)
-    guard try await matchesOrdinarySpace(
-      space, credential: credential,
-      admits: { $0.driveType?.isPersonalOrProject == true && $0.root?.deleted?.state == nil })
+    guard
+      try await matchesOrdinarySpace(
+        space, credential: credential,
+        admits: { $0.driveType?.isPersonalOrProject == true && $0.root?.deleted?.state == nil })
     else { throw OrdinaryPlacementError.unverifiedMetadata }
     try await checkExactOrdinaryFolder(
       folder, expectedID: expectedID, in: space, credential: credential)

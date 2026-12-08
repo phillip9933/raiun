@@ -23,7 +23,7 @@ jobs:
             xcode: '16.4'
             device: iPhone 16 Pro
             ios: '18.5'
-    timeout-minutes: 25
+    timeout-minutes: 33
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
@@ -136,6 +136,42 @@ jobs:
           python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
             --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
             --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
+      - name: Check owner-window admission in Simulator
+        if: "!cancelled() && steps.simulator.outcome == 'success'"
+        run: |
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${RAIUN_VAULT_IOS//./-}"
+          xcrun simctl list runtimes -j > "$RAIUN_VAULT_EVIDENCE/runtimes.json"
+          jq -e --arg runtime "$runtime" \
+            'any(.runtimes[]; .identifier == $runtime and .isAvailable)' \
+            "$RAIUN_VAULT_EVIDENCE/runtimes.json" >/dev/null
+          xcrun simctl list devicetypes -j > "$RAIUN_VAULT_EVIDENCE/device-types.json"
+          device=$(jq -er --arg device "$RAIUN_VAULT_DEVICE" \
+            '.devicetypes[] | select(.name == $device) | .identifier' \
+            "$RAIUN_VAULT_EVIDENCE/device-types.json")
+          simulator=$(xcrun simctl create "Raiun linked vault tests" "$device" "$runtime")
+          cleanup() {
+            xcrun simctl shutdown "$simulator" 2>/dev/null || true
+            xcrun simctl delete "$simulator"
+          }
+          trap cleanup EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
+          test_arguments=(
+            -project Raiun.xcodeproj -scheme Raiun -configuration Debug
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages"
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator"
+            -destination "platform=iOS Simulator,id=$simulator"
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY"
+            -parallel-testing-enabled NO -test-timeouts-enabled YES
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
+          )
+          xcodebuild "${test_arguments[@]}" \
+            -only-testing:RaiunAppTests/AppLockSceneTests/testOwnerSceneRevisionIgnoresOtherWindowsAndExpiresOnOwnerInactivity \
+            -only-testing:RaiunAppTests/AppLockSceneTests/testPickerSceneReviewExpiresAfterInactiveRoundTripInMultiwindowMode \
+            -resultBundlePath "$result" test-without-building \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/owner-scene-tests.log"
       - name: Check strict Swift formatting on Xcode 16.4
         if: "!cancelled() && matrix.xcode == '16.4'"
         run: |

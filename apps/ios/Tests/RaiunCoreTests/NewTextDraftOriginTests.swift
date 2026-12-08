@@ -26,10 +26,11 @@ final class NewTextDraftOriginTests: XCTestCase {
 
   func testVirtualMissingMalformedAndDeletedDriveTypesNeverReachDAV() async throws {
     var trashed = drive(kind: "personal")
-    trashed["root"] = [
-      "id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString,
-      "deleted": ["state": "trashed"],
-    ] as [String: Any]
+    trashed["root"] =
+      [
+        "id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString,
+        "deleted": ["state": "trashed"],
+      ] as [String: Any]
     for row in [drive(kind: "virtual"), drive(kind: nil), drive(kind: true), trashed] {
       let transport = SearchFixtureTransport([try EncryptedSpaceFixtures.page([row])])
       do {
