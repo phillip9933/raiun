@@ -17,6 +17,18 @@ struct ReceivedShareFolderProof {
   let client: ReceivedSharesClient
   let policy: EndpointPolicy
 
+  func requireOrdinaryRoot(
+    driveID: String, remoteID: String, discoveryURL: Data?, authorization: String,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
+    let url = try await resolveRoot(
+      driveID: driveID, remoteID: remoteID, discoveryURL: discoveryURL,
+      authorization: authorization, requireCurrent: requireCurrent)
+    try await requireCollection(
+      Location(url: url, id: Data(remoteID.utf8)), authorization: authorization,
+      requireCurrent: requireCurrent)
+  }
+
   func browse(
     driveID: String, remoteID: String, discoveryURL: Data?, trail: [Location],
     verifyEveryParent: Bool, authorization: String,

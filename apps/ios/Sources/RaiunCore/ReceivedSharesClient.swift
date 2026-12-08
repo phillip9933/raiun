@@ -7,6 +7,13 @@ public struct ReceivedShare: Identifiable, Sendable {
   public let isFolder: Bool
   public let isHidden: Bool
   fileprivate let selection: Selection
+  fileprivate let visibilityDrive: String?
+
+  public var canChangeVisibility: Bool {
+    isFolder && !selection.isDeleted && visibilityDrive != nil
+      && selection.driveID?.isEmpty == false && id != selection.remoteID
+      && !name.lowercased().hasSuffix(".vault")
+  }
 
   fileprivate struct Selection: Equatable, Sendable {
     let accountID: Data
@@ -16,6 +23,10 @@ public struct ReceivedShare: Identifiable, Sendable {
     let advertisedURL: Data?
     let isDeleted: Bool
   }
+}
+
+public enum ReceivedShareVisibilityError: Error, Equatable, Sendable {
+  case unavailable, changed, outcomeUncertain
 }
 
 public struct ReceivedShareFolderEntry: Identifiable, Sendable {
@@ -58,6 +69,9 @@ public struct ReceivedSharesClient: Sendable {
   private static let maximumInventoryBytes = 16 * 1_024 * 1_024
   private static let maximumPages = 32
   private static let maximumItems = 10_000
+  private static let shareJailDrive =
+    "a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90-a365-4782-871e-d44447bbc668"
+  private static let maximumVisibilityResponseBytes = 1_024 * 1_024
 
   private let account: CloudAccount
   private let transport: any HTTPTransport
@@ -183,6 +197,20 @@ public struct ReceivedSharesClient: Sendable {
     let driveId: String?
   }
 
+  private struct MountParent: Decodable {
+    let driveID: String?
+    let driveType: String?
+
+    private enum CodingKeys: String, CodingKey { case driveId, driveType }
+
+    init(from decoder: Decoder) throws {
+      // Invalid optional mutation metadata must not take the read-only browser offline.
+      let fields = try? decoder.container(keyedBy: CodingKeys.self)
+      driveID = try? fields?.decode(String.self, forKey: .driveId)
+      driveType = try? fields?.decode(String.self, forKey: .driveType)
+    }
+  }
+
   private struct WireItem: Decodable {
 
     struct Remote: Decodable {
@@ -200,11 +228,12 @@ public struct ReceivedSharesClient: Sendable {
     let folder: Facet?
     let file: Facet?
     let remoteItem: Remote
+    let parentReference: MountParent?
     let deleted: Facet?
     let hidden: Bool?
 
     enum CodingKeys: String, CodingKey {
-      case id, name, folder, file, remoteItem, deleted
+      case id, name, folder, file, remoteItem, parentReference, deleted
       case hidden = "@UI.Hidden"
     }
 
@@ -227,7 +256,24 @@ public struct ReceivedSharesClient: Sendable {
           remoteID: Data(remoteItem.id.utf8),
           driveID: remoteItem.parentReference?.driveId.map { Data($0.utf8) },
           advertisedURL: remoteItem.webDavUrl.map { Data($0.absoluteString.utf8) },
-          isDeleted: deleted != nil || remoteItem.deleted != nil))
+          isDeleted: deleted != nil || remoteItem.deleted != nil),
+        visibilityDrive: visibilityDrive)
+    }
+
+    private var visibilityDrive: String? {
+      let jail = ReceivedSharesClient.shareJailDrive
+      let prefix = jail + "!"
+      guard hidden != nil, parentReference?.driveType == "virtual",
+        let drive = parentReference?.driveID, drive.utf8.elementsEqual(jail.utf8),
+        id.utf8.starts(with: prefix.utf8)
+      else { return nil }
+      let suffix = id.utf8.dropFirst(prefix.utf8.count)
+      // Reva's opaque share IDs may include colon-separated storage and Space IDs.
+      guard !suffix.isEmpty, suffix.last != 58, suffix.allSatisfy({ byte in
+        (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+          || [45, 46, 58, 95].contains(byte)
+      }) else { return nil }
+      return drive
     }
 
     private static func validText(_ value: String) -> Bool {
@@ -235,6 +281,84 @@ public struct ReceivedSharesClient: Sendable {
         && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
+  }
+}
+
+extension ReceivedSharesClient {
+  /// Updates only the recipient visibility of a verified ordinary folder aggregate.
+  /// A result holds the fresh server inventory. After dispatch, failures require an explicit read.
+  public func setHidden(
+    _ hidden: Bool, for selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> [ReceivedShare] {
+    try await requireCurrent()
+    try Task.checkCancellation()
+    guard selected.canChangeVisibility, selected.isHidden != hidden,
+      selected.selection.accountID == Data(account.id.utf8),
+      selected.selection.server == Data(account.server.absoluteString.utf8),
+      let outerDrive = selected.visibilityDrive, let remoteDrive = selected.selection.driveID,
+      Data(outerDrive.utf8) != remoteDrive
+    else { throw ReceivedShareVisibilityError.unavailable }
+
+    let current = try await list(credential: credential, requireCurrent: requireCurrent)
+      .first { $0.id == selected.id }
+    guard let current, sameVisibilityTarget(current, selected),
+      current.name.utf8.elementsEqual(selected.name.utf8), current.isHidden == selected.isHidden
+    else { throw ReceivedShareVisibilityError.changed }
+
+    let policy = try EndpointPolicy(server: account.server)
+    let authorization = try credential.header()
+    let proof = ReceivedShareFolderProof(client: self, policy: policy)
+    try await proof.requireOrdinaryRoot(
+      driveID: String(decoding: remoteDrive, as: UTF8.self),
+      remoteID: String(decoding: selected.selection.remoteID, as: UTF8.self),
+      discoveryURL: selected.selection.advertisedURL, authorization: authorization,
+      requireCurrent: requireCurrent)
+
+    let endpoint = account.server.appendingPathComponent("graph/v1beta1/drives")
+      .appendingPathComponent(outerDrive).appendingPathComponent("items")
+      .appendingPathComponent(String(decoding: selected.id, as: UTF8.self))
+    try policy.sameOrigin(endpoint)
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "PATCH"
+    request.httpShouldHandleCookies = false
+    request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    request.httpBody = try JSONEncoder().encode(["@UI.Hidden": hidden])
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    do {
+      let response = try await transport.send(
+        request, maximumResponseBytes: Self.maximumVisibilityResponseBytes)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      guard response.status == 200, response.contentRange == nil,
+        response.url?.absoluteString.utf8.elementsEqual(endpoint.absoluteString.utf8) == true,
+        response.body.count <= Self.maximumVisibilityResponseBytes
+      else { throw ReceivedShareVisibilityError.outcomeUncertain }
+      let wire = try JSONDecoder().decode(WireItem.self, from: response.body)
+      let acknowledgement = try wire.displayRow(account: account, policy: policy)
+      guard acknowledgement.canChangeVisibility, acknowledgement.id == selected.id,
+        acknowledgement.visibilityDrive == outerDrive,
+        acknowledgement.selection.remoteID == selected.selection.remoteID,
+        acknowledgement.selection.driveID == remoteDrive, acknowledgement.isHidden == hidden
+      else { throw ReceivedShareVisibilityError.outcomeUncertain }
+      let refreshed = try await list(credential: credential, requireCurrent: requireCurrent)
+      guard let confirmed = refreshed.first(where: { $0.id == selected.id }),
+        sameVisibilityTarget(confirmed, selected), confirmed.isHidden == hidden
+      else { throw ReceivedShareVisibilityError.outcomeUncertain }
+      try await requireCurrent()
+      try Task.checkCancellation()
+      return refreshed
+    } catch { throw ReceivedShareVisibilityError.outcomeUncertain }
+  }
+
+  private func sameVisibilityTarget(_ lhs: ReceivedShare, _ rhs: ReceivedShare) -> Bool {
+    lhs.canChangeVisibility && lhs.id == rhs.id && lhs.visibilityDrive == rhs.visibilityDrive
+      && lhs.selection == rhs.selection
   }
 }
 

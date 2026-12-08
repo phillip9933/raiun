@@ -8,6 +8,14 @@ final class ReceivedShareFolderTests: XCTestCase {
   private let credential = SearchFixtures.credential
   private let drive = "storage$team!team"
   private let item = "storage$team!folder"
+  private let shareJail =
+    "a0ca6a90-a365-4782-871e-d44447bbc668$a0ca6a90-a365-4782-871e-d44447bbc668"
+
+  private var visibilityEndpoint: URL {
+    account.server.appendingPathComponent("graph/v1beta1/drives")
+      .appendingPathComponent(shareJail).appendingPathComponent("items")
+      .appendingPathComponent(shareJail + "!storage:team:grant")
+  }
 
   private var shares: URL {
     account.server.appendingPathComponent("graph/v1beta1/me/drive/sharedWithMe")
@@ -34,6 +42,116 @@ final class ReceivedShareFolderTests: XCTestCase {
 
   private var folder: URL {
     account.server.appendingPathComponent("dav/spaces/\(drive)/Team Docs")
+  }
+
+  func testFolderVisibilityUsesOnlyTheOuterMountThenPublishesConfirmedInventory() async throws {
+    for desired in [true, false] {
+      let selected = try await visibilitySelection(hidden: !desired)
+      let transport = SearchFixtureTransport([
+        visibilityInventory(hidden: !desired), effective(address: folder.absoluteString), dav(row()),
+        response(visibilityRow(hidden: desired), url: visibilityEndpoint),
+        visibilityInventory(hidden: desired),
+      ])
+      let rows = try await client(transport)
+        .setHidden(desired, for: selected, credential: credential) {}
+      XCTAssertEqual(rows.map(\.isHidden), [desired])
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.url), [shares, graph, folder, visibilityEndpoint, shares])
+      XCTAssertEqual(
+        requests.map(\.httpMethod), ["GET", "GET", "PROPFIND", "PATCH", "GET"])
+      let patch = try XCTUnwrap(requests.first { $0.httpMethod == "PATCH" })
+      XCTAssertEqual(patch.url?.lastPathComponent, shareJail + "!storage:team:grant")
+      XCTAssertEqual(patch.value(forHTTPHeaderField: "Content-Type"), "application/json")
+      XCTAssertFalse(patch.httpShouldHandleCookies)
+      let body = try XCTUnwrap(patch.httpBody)
+      XCTAssertEqual(
+        try JSONDecoder().decode([String: Bool].self, from: body), ["@UI.Hidden": desired])
+    }
+  }
+
+  func testMissingAndMalformedOuterDriveStayReadOnly() async throws {
+    for parent in ["null", "[]", #"{"driveId":"owner-drive","driveType":"virtual"}"#] {
+      let selected = try await visibilitySelection(hidden: false, parent: parent)
+      XCTAssertFalse(selected.canChangeVisibility)
+      let noRequests = SearchFixtureTransport([])
+      await assertVisibilityFailure(.unavailable, selected: selected, transport: noRequests)
+      let requests = await noRequests.recorded()
+      XCTAssertTrue(requests.isEmpty)
+    }
+  }
+
+  func testChangedMountRemoteIdentityOrVisibilityRejectsBeforeAnyMutation() async throws {
+    let selected = try await visibilitySelection(hidden: false)
+    for inventory in [
+      visibilityInventory(hidden: false, outerID: shareJail + "!storage:team:replacement"),
+      visibilityInventory(hidden: false, parent: "null"),
+      visibilityInventory(hidden: false, remoteID: "storage$team!replacement"),
+      visibilityInventory(hidden: true),
+    ] {
+      let transport = SearchFixtureTransport([inventory])
+      await assertVisibilityFailure(.changed, selected: selected, transport: transport)
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+    }
+  }
+
+  func testUnprovenOrdinaryFolderCannotChangeVisibility() async throws {
+    let selected = try await visibilitySelection(hidden: false)
+    let transport = SearchFixtureTransport([
+      visibilityInventory(hidden: false), effective(address: folder.absoluteString),
+      dav(row(marker: "opaque")),
+    ])
+    do {
+      _ = try await client(transport).setHidden(true, for: selected, credential: credential) {}
+      XCTFail("An encrypted root was admitted")
+    } catch { XCTAssertEqual(error as? CloudError, .vaultUnsupported) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PROPFIND"])
+  }
+
+  func testUnexpectedAcknowledgementOrMismatchedReadbackIsUncertainWithoutRetry() async throws {
+    let selected = try await visibilitySelection(hidden: false)
+    let preflight = [
+      visibilityInventory(hidden: false), effective(address: folder.absoluteString), dav(row()),
+    ]
+    let acknowledgement = response(visibilityRow(hidden: true), url: visibilityEndpoint)
+    for outcome in [
+      [response("", url: visibilityEndpoint, status: 204)],
+      [response(visibilityRow(hidden: false), url: visibilityEndpoint)],
+      [response(visibilityRow(hidden: true, remoteID: "replacement"), url: visibilityEndpoint)],
+      [response(visibilityRow(hidden: true), url: graph)],
+      [acknowledgement, visibilityInventory(hidden: false)],
+    ] {
+      let transport = SearchFixtureTransport(preflight + outcome)
+      await assertVisibilityFailure(.outcomeUncertain, selected: selected, transport: transport)
+      let methods = await transport.recorded().map(\.httpMethod)
+      XCTAssertEqual(
+        methods, ["GET", "GET", "PROPFIND", "PATCH"] + (outcome.count == 2 ? ["GET"] : []))
+    }
+  }
+
+  func testVisibilityAdmissionLossBeforeAndAfterDispatchNeverPublishes() async throws {
+    let selected = try await visibilitySelection(hidden: false)
+    for stopAfter in [3, 4] {
+      let transport = SearchFixtureTransport([
+        visibilityInventory(hidden: false), effective(address: folder.absoluteString), dav(row()),
+        response(visibilityRow(hidden: true), url: visibilityEndpoint),
+      ])
+      do {
+        _ = try await client(transport).setHidden(true, for: selected, credential: credential) {
+          guard await transport.recorded().count < stopAfter else { throw CancellationError() }
+        }
+        XCTFail("A revoked scene produced a visibility result")
+      } catch {
+        if stopAfter == 3 {
+          XCTAssertTrue(error is CancellationError)
+        } else {
+          XCTAssertEqual(error as? ReceivedShareVisibilityError, .outcomeUncertain)
+        }
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.count, stopAfter)
+    }
   }
 
   func testFreshOpenCloudMountResolvesRemoteRootAndListsOrdinaryChildren() async throws {
@@ -326,6 +444,40 @@ final class ReceivedShareFolderTests: XCTestCase {
     let values = try await client(SearchFixtureTransport([inventory(shareID: shareID)]))
       .list(credential: credential)
     return try XCTUnwrap(values.first)
+  }
+
+  private func visibilitySelection(hidden: Bool, parent: String? = nil) async throws -> ReceivedShare {
+    let transport = SearchFixtureTransport([visibilityInventory(hidden: hidden, parent: parent)])
+    let values = try await client(transport).list(credential: credential)
+    return try XCTUnwrap(values.first)
+  }
+
+  private func visibilityInventory(
+    hidden: Bool, outerID: String? = nil, parent: String? = nil, remoteID: String? = nil
+  ) -> HTTPResponse {
+    let row = visibilityRow(hidden: hidden, outerID: outerID, parent: parent, remoteID: remoteID)
+    return response("{\"value\":[\(row)]}", url: shares)
+  }
+
+  private func visibilityRow(
+    hidden: Bool, outerID: String? = nil, parent: String? = nil, remoteID: String? = nil
+  ) -> String {
+    let id = outerID ?? shareJail + "!storage:team:grant"
+    let mountParent = parent ?? "{\"driveId\":\"\(shareJail)\",\"driveType\":\"virtual\"}"
+    return """
+      {"id":"\(id)","name":"Team Docs","@UI.Hidden":\(hidden),"parentReference":\(mountParent),
+        "remoteItem":{"id":"\(remoteID ?? item)","folder":{},"parentReference":{"driveId":"\(drive)"}}}
+      """
+  }
+
+  private func assertVisibilityFailure(
+    _ expected: ReceivedShareVisibilityError, selected: ReceivedShare,
+    transport: SearchFixtureTransport
+  ) async {
+    do {
+      _ = try await client(transport).setHidden(true, for: selected, credential: credential) {}
+      XCTFail("The visibility action unexpectedly succeeded")
+    } catch { XCTAssertEqual(error as? ReceivedShareVisibilityError, expected) }
   }
 
   private func assertFailure(
