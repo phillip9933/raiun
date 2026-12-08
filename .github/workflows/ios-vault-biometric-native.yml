@@ -1,0 +1,49 @@
+name: Native vault biometric source checks
+
+on:
+  push:
+    branches: [work/ios-vault-biometric-native-20261209]
+
+permissions:
+  contents: read
+
+jobs:
+  apple-sdk:
+    name: Vault biometric metadata and Apple SDK type checking
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EVIDENCE: ${{ github.workspace }}/ios-vault-biometric-native-evidence
+    defaults:
+      run:
+        working-directory: apps/ios/Prototypes/VaultBiometricNativeCheck
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run synthetic vault enrollment tests
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD > "$EVIDENCE/source.txt"
+          xcodebuild -version > "$EVIDENCE/toolchain.txt"
+          xcrun --sdk iphonesimulator --show-sdk-version >> "$EVIDENCE/toolchain.txt"
+          git ls-files -z . | xargs -0 shasum -a 256 > "$EVIDENCE/source-sha256.txt"
+          swift test 2>&1 | tee "$EVIDENCE/metadata-tests.log"
+      - name: Type-check the exact Keychain source for iOS
+        if: "!cancelled()"
+        run: |
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 6 \
+            -strict-concurrency=complete -sdk "$sdk" -target arm64-apple-ios18.0-simulator \
+            Sources/VaultBiometricNativeCheck/VaultBiometricEnrollment.swift \
+            iOS/VaultBiometricKeychain.swift 2>&1 | tee "$EVIDENCE/ios-typecheck.log"
+      - name: Upload synthetic source check evidence
+        if: "!cancelled()"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-vault-biometric-native-${{ github.sha }}
+          path: ios-vault-biometric-native-evidence/
+          if-no-files-found: error
+          retention-days: 7
