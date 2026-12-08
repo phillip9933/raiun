@@ -114,16 +114,23 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
   ) {
     let space = challenge.protectionSpace
     let disposition: URLSession.AuthChallengeDisposition = handshake.withLock { state in
+      #if DEBUG && os(iOS) && targetEnvironment(simulator)
+        trace(challenge, state: state, callback: "session")
+      #endif
       if challenge.previousFailureCount == 0, scope.admits(space) {
         switch (state, space.authenticationMethod) {
         case (.awaitingTrust, NSURLAuthenticationMethodServerTrust):
-          if let trust = space.serverTrust, SecTrustEvaluateWithError(trust, nil) {
+          if let trust = space.serverTrust, evaluateSystemTrust(trust) {
             // Use the original system trust policy and let Foundation/ATS finish its checks.
             state = .trustAccepted
             return .performDefaultHandling
           }
         case (.trustAccepted, NSURLAuthenticationMethodClientCertificate):
-          if scope.systemRouteIsDirect() {
+          let routeIsDirect = scope.systemRouteIsDirect()
+          #if DEBUG && os(iOS) && targetEnvironment(simulator)
+            print("native-tls probe route recheck direct=\(routeIsDirect)")
+          #endif
+          if routeIsDirect {
             state = .identityOffered
             return .useCredential
           }
@@ -142,9 +149,46 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
     completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
       Void
   ) {
-    handshake.withLock { $0 = .refused }
+    handshake.withLock { state in
+      #if DEBUG && os(iOS) && targetEnvironment(simulator)
+        trace(challenge, state: state, callback: "task")
+      #endif
+      state = .refused
+    }
     completionHandler(.cancelAuthenticationChallenge, nil)
   }
+
+  private func evaluateSystemTrust(_ trust: SecTrust) -> Bool {
+    #if DEBUG && os(iOS) && targetEnvironment(simulator)
+      var error: CFError?
+      let accepted = SecTrustEvaluateWithError(trust, &error)
+      let code = error.map { CFErrorGetCode($0) } ?? 0
+      print("native-tls probe system trust accepted=\(accepted) code=\(code)")
+      return accepted
+    #else
+      return SecTrustEvaluateWithError(trust, nil)
+    #endif
+  }
+
+  #if DEBUG && os(iOS) && targetEnvironment(simulator)
+    private func trace(
+      _ challenge: URLAuthenticationChallenge, state: Handshake, callback: String
+    ) {
+      // Keep URLs, challenge payloads, identities and error descriptions out of CI logs.
+      let space = challenge.protectionSpace
+      let method: String
+      switch space.authenticationMethod {
+      case NSURLAuthenticationMethodServerTrust: method = "serverTrust"
+      case NSURLAuthenticationMethodClientCertificate: method = "clientCertificate"
+      default: method = "other"
+      }
+      let admitted = scope.admits(space)
+      let repeated = challenge.previousFailureCount != 0
+      let hasTrust = method == "serverTrust" && space.serverTrust != nil
+      print("native-tls probe callback=\(callback) method=\(method) state=\(state)")
+      print("native-tls probe admitted=\(admitted) repeated=\(repeated) hasTrust=\(hasTrust)")
+    }
+  #endif
 
   func urlSession(
     _ session: URLSession, task: URLSessionTask,

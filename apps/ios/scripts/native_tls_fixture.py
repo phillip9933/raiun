@@ -90,7 +90,7 @@ class TLSListener(http.server.HTTPServer):
         # ones. Without it an early TLS error cannot prove no certificate arrived.
         if not hasattr(self.tls, "_msg_callback"):
             raise RuntimeError("Use a CPython build with the TLS message callback")
-        self.tls._msg_callback = self.observe_certificate
+        self.tls._msg_callback = self.observe_handshake
         address = "::1" if family == socket.AF_INET6 else "127.0.0.1"
         super().__init__((address, port), Handler)
 
@@ -106,8 +106,18 @@ class TLSListener(http.server.HTTPServer):
     def url(self):
         return f"https://localhost:{self.server_port}/"
 
-    def observe_certificate(self, _sock, direction, _version, content_type, message_type, data):
-        if direction == "read" and content_type == 22 and message_type == 11:
+    def observe_handshake(self, _sock, direction, _version, content_type, message_type, data):
+        if content_type != 22:
+            return
+        phase = {
+            ("read", 1): "client_hello",
+            ("write", 2): "server_hello",
+            ("write", 11): "server_certificate",
+            ("write", 13): "certificate_request",
+        }.get((direction, message_type))
+        if phase is not None:
+            self.record(self.name, phase)
+        if direction == "read" and message_type == 11:
             # TLS 1.2 Certificate: handshake header, 3-byte list length, entries.
             if len(data) < 7 or int.from_bytes(data[4:7], "big") != len(data) - 7:
                 self.record(self.name, "certificate_decode_error")
