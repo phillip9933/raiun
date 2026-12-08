@@ -162,8 +162,148 @@ final class ReceivedShareFolderTests: XCTestCase {
     }
   }
 
-  private func selection() async throws -> ReceivedShare {
-    let values = try await client(SearchFixtureTransport([inventory()]))
+  func testDescendantHandleIsBoundToTheShareAndExactParent() async throws {
+    let selected = try await selection()
+    let otherShare = try await selection(shareID: "different-grant")
+    let child = folder.appendingPathComponent("Child")
+    let sibling = folder.appendingPathComponent("Sibling")
+    let grandchild = child.appendingPathComponent("Grandchild")
+    let rootListing = row() + row(href: child.path, id: "child")
+      + row(href: sibling.path, id: "sibling")
+    let childRow = row(href: child.path, id: "child")
+    let transport = SearchFixtureTransport([
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(rootListing),
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(rootListing),
+      dav(childRow, url: child),
+      dav(childRow + row(href: grandchild.path, id: "grandchild"), url: child),
+    ])
+    let received = client(transport)
+    let root = try await received.browseNavigableFolder(
+      selected, credential: credential, requireCurrent: {})
+    let childHandle = try XCTUnwrap(root.first { $0.entry.name == "Child" }?.descendant)
+    let siblingHandle = try XCTUnwrap(root.first { $0.entry.name == "Sibling" }?.descendant)
+    let children = try await received.browseNavigableFolder(
+      selected, parent: nil, opening: childHandle, credential: credential, requireCurrent: {})
+    XCTAssertEqual(children.map(\.entry.name), ["Grandchild"])
+    let grandchildHandle = try XCTUnwrap(children.first?.descendant)
+    let wrongSelections: [(ReceivedShare, ReceivedShareDescendant?, ReceivedShareDescendant)] = [
+      (otherShare, nil, childHandle),
+      (selected, nil, grandchildHandle),
+      (selected, siblingHandle, grandchildHandle),
+    ]
+    for (share, parent, handle) in wrongSelections {
+      do {
+        _ = try await received.browseNavigableFolder(
+          share, parent: parent, opening: handle, credential: credential, requireCurrent: {})
+        XCTFail("A handle outside its original share or parent opened")
+      } catch { XCTAssertEqual(error as? CloudError, .http(404)) }
+    }
+    let requests = await transport.recorded()
+    XCTAssertEqual(
+      requests.map(\.url), [shares, graph, folder, folder, shares, graph, folder, folder, child, child])
+    XCTAssertEqual(
+      requests.suffix(6).map { $0.value(forHTTPHeaderField: "Depth") },
+      [nil, nil, "0", "1", "0", "1"])
+
+    let grandchildRow = row(href: grandchild.path, id: "grandchild")
+    let reopened = SearchFixtureTransport([
+      inventory(), effective(address: folder.absoluteString), dav(row()),
+      dav(childRow, url: child), dav(childRow + grandchildRow, url: child),
+      dav(grandchildRow, url: grandchild),
+      dav(
+        grandchildRow + row(href: grandchild.path + "/File.txt", id: "file", isFolder: false),
+        url: grandchild),
+    ])
+    let files = try await client(reopened).browseNavigableFolder(
+      selected, parent: childHandle, opening: grandchildHandle,
+      credential: credential, requireCurrent: {})
+    XCTAssertEqual(files.map(\.entry.name), ["File.txt"])
+    XCTAssertNil(files.first?.descendant)
+    let reopenedRequests = await reopened.recorded()
+    XCTAssertEqual(
+      reopenedRequests.map(\.url), [shares, graph, folder, child, child, grandchild, grandchild])
+
+    let encryptedAncestor = SearchFixtureTransport([
+      inventory(), effective(address: folder.absoluteString), dav(row()),
+      dav(row(href: child.path, id: "child", marker: "opaque"), url: child),
+    ])
+    do {
+      _ = try await client(encryptedAncestor).browseNavigableFolder(
+        selected, parent: childHandle, opening: grandchildHandle,
+        credential: credential, requireCurrent: {})
+      XCTFail("A descendant beneath an encrypted ancestor opened")
+    } catch { XCTAssertEqual(error as? CloudError, .vaultUnsupported) }
+    let refusedRequests = await encryptedAncestor.recorded()
+    XCTAssertEqual(refusedRequests.map(\.url), [shares, graph, folder, child])
+  }
+
+  func testDescendantRejectsChangedRootOrReplacedChild() async throws {
+    let selected = try await selection()
+    let child = folder.appendingPathComponent("Child")
+    let childRow = row(href: child.path, id: "child")
+    let rootReplies = [inventory(), effective(address: folder.absoluteString), dav(row())]
+    let transport = SearchFixtureTransport(rootReplies + [dav(row() + childRow)])
+    let rows = try await client(transport).browseNavigableFolder(
+      selected, credential: credential, requireCurrent: {})
+    let handle = try XCTUnwrap(rows.first?.descendant)
+
+    let relocated = folder.appendingPathComponent("Relocated")
+    let rejected: [([HTTPResponse], [URL], CloudError)] = [
+      ([response(#"{"value":[]}"#, url: shares)], [shares], .http(404)),
+      ([inventory(), effective(actions: "[]")], [shares, graph], .http(403)),
+      ([inventory(), effective(address: "https://foreign.example.test/dav/spaces/untrusted")],
+        [shares, graph], .invalidEndpoint),
+      ([inventory(), effective(address: relocated.absoluteString)], [shares, graph], .http(404)),
+      (rootReplies + [dav(row() + row(href: child.path, id: "replacement"))],
+        [shares, graph, folder, folder], .http(404)),
+      (rootReplies + [dav(row() + row(href: folder.path + "/Moved", id: "child"))],
+        [shares, graph, folder, folder], .http(404)),
+      (rootReplies + [dav(row() + childRow), dav(row(href: child.path, id: "replacement"), url: child)],
+        [shares, graph, folder, folder, child], .http(404)),
+      (rootReplies + [dav(row() + childRow), dav(childRow, url: child),
+        dav(row(href: child.path, id: "replacement"), url: child)],
+        [shares, graph, folder, folder, child, child], .http(404)),
+    ]
+    for (replies, expectedURLs, expectedError) in rejected {
+      let changed = SearchFixtureTransport(replies)
+      do {
+        _ = try await client(changed).browseNavigableFolder(
+          selected, parent: nil, opening: handle, credential: credential, requireCurrent: {})
+        XCTFail("A stale descendant opened")
+      } catch { XCTAssertEqual(error as? CloudError, expectedError) }
+      let requests = await changed.recorded()
+      XCTAssertEqual(requests.map(\.url), expectedURLs)
+    }
+  }
+
+  func testDescendantStopsWhenSceneAdmissionIsRevoked() async throws {
+    let selected = try await selection()
+    let child = folder.appendingPathComponent("Child")
+    let childRow = row(href: child.path, id: "child")
+    let rootReplies = [
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(row() + childRow),
+    ]
+    let rows = try await client(SearchFixtureTransport(rootReplies))
+      .browseNavigableFolder(selected, credential: credential, requireCurrent: {})
+    let handle = try XCTUnwrap(rows.first?.descendant)
+    for stopAfter in [4, 5, 6] {
+      let transport = SearchFixtureTransport(
+        rootReplies + [dav(childRow, url: child), dav(childRow, url: child)])
+      do {
+        _ = try await client(transport).browseNavigableFolder(
+          selected, parent: nil, opening: handle, credential: credential
+        ) {
+          guard await transport.recorded().count < stopAfter else { throw CancellationError() }
+        }
+        XCTFail("A revoked scene produced a descendant listing")
+      } catch { XCTAssertTrue(error is CancellationError) }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.count, stopAfter)
+    }
+  }
+
+  private func selection(shareID: String? = nil) async throws -> ReceivedShare {
+    let values = try await client(SearchFixtureTransport([inventory(shareID: shareID)]))
       .list(credential: credential)
     return try XCTUnwrap(values.first)
   }
@@ -183,10 +323,10 @@ final class ReceivedShareFolderTests: XCTestCase {
     ReceivedSharesClient(account: account, transport: transport)
   }
 
-  private func inventory(remoteID: String? = nil) -> HTTPResponse {
+  private func inventory(remoteID: String? = nil, shareID: String? = nil) -> HTTPResponse {
     response(
       """
-      {"value":[{"id":"sharejail$mounts!grant","name":"Team Docs",
+      {"value":[{"id":"\(shareID ?? "sharejail$mounts!grant")","name":"Team Docs",
         "remoteItem":{"id":"\(remoteID ?? item)","folder":{},"parentReference":{"driveId":"\(drive)"}}}]}
       """, url: shares)
   }
@@ -212,13 +352,13 @@ final class ReceivedShareFolderTests: XCTestCase {
       """, url: url ?? mounts)
   }
 
-  private func dav(_ body: String) -> HTTPResponse {
+  private func dav(_ body: String, url: URL? = nil) -> HTTPResponse {
     response(
       """
       <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
       \(body)
       </d:multistatus>
-      """, url: folder, status: 207)
+      """, url: url ?? folder, status: 207)
   }
 
   private func row(

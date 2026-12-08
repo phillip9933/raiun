@@ -3,6 +3,7 @@ import Foundation
 /// The received-share DAV response must identify its own collection and immediate children.
 enum ReceivedShareDAV {
   static let maximumBytes = 4 * 1_024 * 1_024
+  static let maximumLocationBytes = 16_384
   private static let maximumRows = 500
   private static let fileIDKey = "http://owncloud.org/ns|fileid"
   private static let contentTypeKey = "DAV:|getcontenttype"
@@ -15,9 +16,25 @@ enum ReceivedShareDAV {
     </d:prop></d:propfind>
     """
 
+  struct Location: Sendable {
+    let url: URL
+    let id: Data
+
+    func matches(_ other: Location) -> Bool {
+      id == other.id && ReceivedShareDAV.samePath(url, other.url)
+    }
+  }
+
+  struct Entry: Sendable {
+    let location: Location
+    let name: String
+    let isFolder: Bool
+    let size: Int64?
+  }
+
   static func entries(
-    _ data: Data, root: URL, ownID: String, policy: EndpointPolicy, includesChildren: Bool
-  ) throws -> [ReceivedShareFolderEntry] {
+    _ data: Data, root: URL, ownID: Data, policy: EndpointPolicy, includesChildren: Bool
+  ) throws -> [Entry] {
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard !data.contains(0) else { throw CloudError.invalidResponse }
     let document = try SearchXML.document(data)
@@ -29,7 +46,7 @@ enum ReceivedShareDAV {
     var ownCollection = false
     var paths = Set<[Data]>()
     var ids = Set<Data>()
-    var items: [ReceivedShareFolderEntry] = []
+    var items: [Entry] = []
     let rootPath = parts(root)
     for response in document.children {
       try Task.checkCancellation()
@@ -39,8 +56,7 @@ enum ReceivedShareDAV {
       let isSelf = path == rootPath
       guard
         isSelf
-          || (includesChildren && path.count == rootPath.count + 1
-            && path.dropLast().elementsEqual(rootPath)),
+          || (includesChildren && isChild(path, of: rootPath)),
         paths.insert(path).inserted
       else { throw CloudError.invalidResponse }
 
@@ -49,14 +65,15 @@ enum ReceivedShareDAV {
       let name = url.lastPathComponent
       let encrypted = item.encrypted || name.lowercased().hasSuffix(".vault")
       if isSelf {
-        guard item.isFolder, item.id == Data(ownID.utf8) else { throw CloudError.http(404) }
+        guard item.isFolder, item.id == ownID else { throw CloudError.http(404) }
         guard !encrypted else { throw CloudError.vaultUnsupported }
         ownCollection = true
       } else if !encrypted {
         try EndpointPolicy.validateName(name)
         items.append(
-          ReceivedShareFolderEntry(
-            id: item.id, name: name, isFolder: item.isFolder, size: item.size))
+          Entry(
+            location: Location(url: url, id: item.id), name: name, isFolder: item.isFolder,
+            size: item.size))
       }
     }
     guard ownCollection else { throw CloudError.invalidResponse }
@@ -65,6 +82,14 @@ enum ReceivedShareDAV {
 
   static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
     parts(lhs) == parts(rhs)
+  }
+
+  static func isChild(_ url: URL, of parent: URL) -> Bool {
+    isChild(parts(url), of: parts(parent))
+  }
+
+  private static func isChild(_ path: [Data], of parent: [Data]) -> Bool {
+    path.count == parent.count + 1 && path.dropLast().elementsEqual(parent)
   }
 
   private static func parts(_ url: URL) -> [Data] {

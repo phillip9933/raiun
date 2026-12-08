@@ -88,7 +88,7 @@ struct ReceivedSharesView: View {
       ForEach(rows) { row in
         if row.isFolder {
           NavigationLink {
-            ReceivedShareFolderView(context: context, folder: row)
+            ReceivedShareFolderView(context: context, share: row, location: .root)
           } label: {
             ReceivedShareRow(name: row.name, isFolder: true, isHidden: row.isHidden)
           }
@@ -145,7 +145,28 @@ private struct ReceivedShareRow: View {
 
 private struct ReceivedShareFolderView: View {
   let context: AccountSearchContext
-  let folder: ReceivedShare
+  let share: ReceivedShare
+  let location: Location
+
+  enum Location {
+    case root
+    case descendant(
+      ReceivedShareDescendant, parent: ReceivedShareDescendant?, name: String)
+  }
+
+  private var folderName: String {
+    switch location {
+    case .root: share.name
+    case .descendant(_, _, let name): name
+    }
+  }
+
+  private var folderHandle: ReceivedShareDescendant? {
+    switch location {
+    case .root: nil
+    case .descendant(let handle, _, _): handle
+    }
+  }
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
@@ -154,7 +175,7 @@ private struct ReceivedShareFolderView: View {
   @State private var status: Status = .loading
 
   private enum Status {
-    case loading, loaded([ReceivedShareFolderEntry]), failed
+    case loading, loaded([ReceivedShareNavigableEntry]), failed
   }
 
   private struct Request: Equatable, Sendable {
@@ -186,7 +207,17 @@ private struct ReceivedShareFolderView: View {
               .fixedSize(horizontal: false, vertical: true)
           }
           ForEach(rows, id: \.id) { row in
-            ReceivedShareRow(name: row.name, isFolder: row.isFolder)
+            if let child = row.descendant {
+              NavigationLink {
+                ReceivedShareFolderView(
+                  context: context, share: share,
+                  location: .descendant(child, parent: folderHandle, name: row.entry.name))
+              } label: {
+                ReceivedShareRow(name: row.entry.name, isFolder: true)
+              }
+            } else {
+              ReceivedShareRow(name: row.entry.name, isFolder: row.entry.isFolder)
+            }
           }
         }
       }
@@ -194,7 +225,7 @@ private struct ReceivedShareFolderView: View {
     .task(id: request) { await load(request) }
     .privacySensitive()
     .opaqueNavigationBarOnModernIOS()
-    .navigationTitle(request.sceneID == nil ? Text("Shared with me") : Text(verbatim: folder.name))
+    .navigationTitle(request.sceneID == nil ? Text("Shared with me") : Text(verbatim: folderName))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -212,7 +243,14 @@ private struct ReceivedShareFolderView: View {
     status = .loading
     guard let scene = request.sceneID else { return }
     do {
-      let rows = try await store.receivedShareFolder(folder, context: context, in: scene)
+      let rows: [ReceivedShareNavigableEntry]
+      switch location {
+      case .root:
+        rows = try await store.receivedShareFolder(share, context: context, in: scene)
+      case .descendant(let child, let parent, _):
+        rows = try await store.receivedShareFolder(
+          share, parent: parent, opening: child, context: context, in: scene)
+      }
       guard canPublish(request) else { return }
       status = .loaded(rows)
     } catch {
@@ -243,9 +281,21 @@ extension AppStore {
 
   func receivedShareFolder(
     _ folder: ReceivedShare, context: AccountSearchContext, in scene: AppLockSceneState.ID
-  ) async throws -> [ReceivedShareFolderEntry] {
+  ) async throws -> [ReceivedShareNavigableEntry] {
     try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
-      try await client.browseFolder(folder, credential: credential, requireCurrent: requireCurrent)
+      try await client.browseNavigableFolder(
+        folder, credential: credential, requireCurrent: requireCurrent)
+    }
+  }
+
+  func receivedShareFolder(
+    _ share: ReceivedShare, parent: ReceivedShareDescendant?, opening child: ReceivedShareDescendant,
+    context: AccountSearchContext, in scene: AppLockSceneState.ID
+  ) async throws -> [ReceivedShareNavigableEntry] {
+    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
+      try await client.browseNavigableFolder(
+        share, parent: parent, opening: child, credential: credential,
+        requireCurrent: requireCurrent)
     }
   }
 

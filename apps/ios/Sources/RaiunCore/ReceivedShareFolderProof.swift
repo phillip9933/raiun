@@ -2,6 +2,7 @@ import Foundation
 
 /// Revalidates the selected remote resource before sending any authenticated DAV requests.
 struct ReceivedShareFolderProof {
+  typealias Location = ReceivedShareDAV.Location
   private typealias Facet = ReceivedSharesClient.Facet
   private typealias Parent = ReceivedSharesClient.Parent
 
@@ -16,9 +17,46 @@ struct ReceivedShareFolderProof {
   let policy: EndpointPolicy
 
   func browse(
+    driveID: String, remoteID: String, discoveryURL: Data?, trail: [Location],
+    authorization: String,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> (trail: [Location], entries: [ReceivedShareDAV.Entry]) {
+    let url = try await resolveRoot(
+      driveID: driveID, remoteID: remoteID, discoveryURL: discoveryURL,
+      authorization: authorization, requireCurrent: requireCurrent)
+    let root = Location(url: url, id: Data(remoteID.utf8))
+    if let pinnedRoot = trail.first, !pinnedRoot.matches(root) {
+      throw CloudError.http(404)
+    }
+    var parent = root
+    try await requireCollection(parent, authorization: authorization, requireCurrent: requireCurrent)
+    for (index, location) in trail.dropFirst().enumerated() {
+      try policy.sameOrigin(location.url)
+      try policy.refuseVault(location.url)
+      guard ReceivedShareDAV.isChild(location.url, of: parent.url) else {
+        throw CloudError.http(404)
+      }
+      if index == trail.count - 2 {
+        // A cached child may have moved or been replaced since its parent was displayed.
+        let entries = try await readChildren(
+          parent, authorization: authorization, requireCurrent: requireCurrent)
+        guard entries.contains(where: { $0.isFolder && $0.location.matches(location) }) else {
+          throw CloudError.http(404)
+        }
+      }
+      try await requireCollection(
+        location, authorization: authorization, requireCurrent: requireCurrent)
+      parent = location
+    }
+    let items = try await readChildren(
+      parent, authorization: authorization, requireCurrent: requireCurrent)
+    return (trail.isEmpty ? [root] : trail, items)
+  }
+
+  private func resolveRoot(
     driveID: String, remoteID: String, discoveryURL: Data?, authorization: String,
     requireCurrent: @Sendable () async throws -> Void
-  ) async throws -> [ReceivedShareFolderEntry] {
+  ) async throws -> URL {
     let route = try itemEndpoint(driveID: driveID, remoteID: remoteID)
     let response = try await readCurrent(
       route, authorization: authorization, maximumBytes: Self.graphPageBytes,
@@ -46,19 +84,29 @@ struct ReceivedShareFolderProof {
     }
     guard let root else { throw CloudError.invalidResponse }
 
+    return root
+  }
+
+  private func requireCollection(
+    _ location: Location, authorization: String,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
     let proof = try await readCurrent(
-      root, authorization: authorization, depth: "0", maximumBytes: Self.graphPageBytes,
+      location.url, authorization: authorization, depth: "0", maximumBytes: Self.graphPageBytes,
       requireCurrent: requireCurrent)
     _ = try ReceivedShareDAV.entries(
-      proof.body, root: root, ownID: remoteID, policy: policy, includesChildren: false)
+      proof.body, root: location.url, ownID: location.id, policy: policy, includesChildren: false)
+  }
+
+  private func readChildren(
+    _ location: Location, authorization: String,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> [ReceivedShareDAV.Entry] {
     let listing = try await readCurrent(
-      root, authorization: authorization, depth: "1", maximumBytes: ReceivedShareDAV.maximumBytes,
-      requireCurrent: requireCurrent)
-    let items = try ReceivedShareDAV.entries(
-      listing.body, root: root, ownID: remoteID, policy: policy, includesChildren: true)
-    try await requireCurrent()
-    try Task.checkCancellation()
-    return items
+      location.url, authorization: authorization, depth: "1",
+      maximumBytes: ReceivedShareDAV.maximumBytes, requireCurrent: requireCurrent)
+    return try ReceivedShareDAV.entries(
+      listing.body, root: location.url, ownID: location.id, policy: policy, includesChildren: true)
   }
 
   private func itemEndpoint(driveID: String, remoteID: String) throws -> URL {
@@ -131,7 +179,7 @@ struct ReceivedShareFolderProof {
   }
 
   private func davURL(_ raw: String, driveID: String, remoteID: String) throws -> URL {
-    guard (1...16_384).contains(raw.utf8.count),
+    guard (1...ReceivedShareDAV.maximumLocationBytes).contains(raw.utf8.count),
       let url = URL(string: raw), exact(url.absoluteString, raw)
     else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url)
