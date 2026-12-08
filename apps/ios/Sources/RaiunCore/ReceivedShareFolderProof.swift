@@ -29,7 +29,8 @@ struct ReceivedShareFolderProof {
       throw CloudError.http(404)
     }
     var parent = root
-    try await requireCollection(parent, authorization: authorization, requireCurrent: requireCurrent)
+    try await requireCollection(
+      parent, authorization: authorization, requireCurrent: requireCurrent)
     for (index, location) in trail.dropFirst().enumerated() {
       try policy.sameOrigin(location.url)
       try policy.refuseVault(location.url)

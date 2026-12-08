@@ -47,7 +47,9 @@ enum InternalShareResponseParser {
     if confirmingUpdate {
       if let meta = ocs["meta"] as? [String: Any], let status = meta["status"],
         (status as? String) != "ok"
-      { throw CloudError.invalidResponse }
+      {
+        throw CloudError.invalidResponse
+      }
       // Reva returns matching item_source and file_source aliases. Conflicting
       // identifiers cannot confirm which resource was changed.
       for key in ["item_source", "file_source"] {

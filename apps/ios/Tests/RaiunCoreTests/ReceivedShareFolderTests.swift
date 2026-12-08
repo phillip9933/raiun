@@ -172,7 +172,8 @@ final class ReceivedShareFolderTests: XCTestCase {
     let child = folder.appendingPathComponent("Child")
     let sibling = folder.appendingPathComponent("Sibling")
     let grandchild = child.appendingPathComponent("Grandchild")
-    let rootListing = row() + row(href: child.path, id: "child")
+    let rootListing =
+      row() + row(href: child.path, id: "child")
       + row(href: sibling.path, id: "sibling")
     let childRow = row(href: child.path, id: "child")
     let transport = SearchFixtureTransport([
@@ -204,7 +205,8 @@ final class ReceivedShareFolderTests: XCTestCase {
     }
     let requests = await transport.recorded()
     XCTAssertEqual(
-      requests.map(\.url), [shares, graph, folder, folder, shares, graph, folder, folder, child, child])
+      requests.map(\.url),
+      [shares, graph, folder, folder, shares, graph, folder, folder, child, child])
     XCTAssertEqual(
       requests.suffix(6).map { $0.value(forHTTPHeaderField: "Depth") },
       [nil, nil, "0", "1", "0", "1"])
@@ -255,18 +257,32 @@ final class ReceivedShareFolderTests: XCTestCase {
     let rejected: [([HTTPResponse], [URL], CloudError)] = [
       ([response(#"{"value":[]}"#, url: shares)], [shares], .http(404)),
       ([inventory(), effective(actions: "[]")], [shares, graph], .http(403)),
-      ([inventory(), effective(address: "https://foreign.example.test/dav/spaces/untrusted")],
-        [shares, graph], .invalidEndpoint),
+      (
+        [inventory(), effective(address: "https://foreign.example.test/dav/spaces/untrusted")],
+        [shares, graph], .invalidEndpoint
+      ),
       ([inventory(), effective(address: relocated.absoluteString)], [shares, graph], .http(404)),
-      (rootReplies + [dav(row() + row(href: child.path, id: "replacement"))],
-        [shares, graph, folder, folder], .http(404)),
-      (rootReplies + [dav(row() + row(href: folder.path + "/Moved", id: "child"))],
-        [shares, graph, folder, folder], .http(404)),
-      (rootReplies + [dav(row() + childRow), dav(row(href: child.path, id: "replacement"), url: child)],
-        [shares, graph, folder, folder, child], .http(404)),
-      (rootReplies + [dav(row() + childRow), dav(childRow, url: child),
-        dav(row(href: child.path, id: "replacement"), url: child)],
-        [shares, graph, folder, folder, child, child], .http(404)),
+      (
+        rootReplies + [dav(row() + row(href: child.path, id: "replacement"))],
+        [shares, graph, folder, folder], .http(404)
+      ),
+      (
+        rootReplies + [dav(row() + row(href: folder.path + "/Moved", id: "child"))],
+        [shares, graph, folder, folder], .http(404)
+      ),
+      (
+        rootReplies + [
+          dav(row() + childRow), dav(row(href: child.path, id: "replacement"), url: child),
+        ],
+        [shares, graph, folder, folder, child], .http(404)
+      ),
+      (
+        rootReplies + [
+          dav(row() + childRow), dav(childRow, url: child),
+          dav(row(href: child.path, id: "replacement"), url: child),
+        ],
+        [shares, graph, folder, folder, child, child], .http(404)
+      ),
     ]
     for (replies, expectedURLs, expectedError) in rejected {
       let changed = SearchFixtureTransport(replies)

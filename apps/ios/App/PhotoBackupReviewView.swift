@@ -188,8 +188,9 @@ struct PhotoBackupReviewView: View {
       else { return }
       var restoredCalendar = calendar
       restoredCalendar.timeZone = timeZone
-      guard PhotoBackupDateWindow(
-        from: savedSetup.from, through: savedSetup.through, calendar: restoredCalendar) != nil
+      guard
+        PhotoBackupDateWindow(
+          from: savedSetup.from, through: savedSetup.through, calendar: restoredCalendar) != nil
       else { return }
       calendar = restoredCalendar
       from = savedSetup.from

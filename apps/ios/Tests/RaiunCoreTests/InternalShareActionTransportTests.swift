@@ -106,8 +106,9 @@
       }
       for segment in ["", "/pending/grant", "/grant/id", "/grant%2fid", "/%2E%2E"] {
         var changed = update
-        changed.url = URL(string: server.absoluteString + "/" + InternalShareActionPolicy.route
-          + segment + "?format=json")
+        changed.url = URL(
+          string: server.absoluteString + "/" + InternalShareActionPolicy.route
+            + segment + "?format=json")
         invalid.append(changed)
       }
       var changed = update

@@ -230,9 +230,10 @@ final class InternalSharingController: ObservableObject {
     let verified: Bool
     switch expected {
     case .created(let id, let recipient, let permissions):
-      verified = refreshedGrant(
-        in: inspection, id: id, recipientID: recipient.id,
-        kind: recipient.kind == .user ? .user : .group, permissions: permissions) != nil
+      verified =
+        refreshedGrant(
+          in: inspection, id: id, recipientID: recipient.id,
+          kind: recipient.kind == .user ? .user : .group, permissions: permissions) != nil
       if verified {
         notice = "Sharing creation confirmed. Other server rules can still affect access."
       }
@@ -240,9 +241,10 @@ final class InternalSharingController: ObservableObject {
       let matching = refreshedGrant(
         in: inspection, id: row.id, recipientID: row.recipientID,
         kind: row.kind, permissions: permissions)
-      verified = matching.map {
-        InternalSharesClient.canUpdatePermissions($0, for: context.item)
-      } == true
+      verified =
+        matching.map {
+          InternalSharesClient.canUpdatePermissions($0, for: context.item)
+        } == true
       if verified {
         notice = String(localized: "Share permissions updated.")
       }

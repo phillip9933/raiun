@@ -113,7 +113,8 @@ private struct ItemSharingContent: View {
                 } else if InternalSharingController.canRevoke(row, item: inspection.item) {
                   if InternalSharesClient.canUpdatePermissions(row, for: inspection.item) {
                     Button("Edit share permissions", systemImage: "slider.horizontal.3") {
-                      guard scenePhase == .active, let sceneID, store.appLock.sceneIsActive(sceneID),
+                      guard scenePhase == .active, let sceneID,
+                        store.appLock.sceneIsActive(sceneID),
                         case .recognizedBits(let permissions) = row.permissions
                       else { return }
                       clearGuestChoices()
@@ -331,7 +332,9 @@ private struct ItemSharingContent: View {
 
   private var internalServices: InternalSharingServices { internalServices(updatingFrom: nil) }
 
-  private func internalServices(updatingFrom scene: AppLockSceneState.ID?) -> InternalSharingServices {
+  private func internalServices(updatingFrom scene: AppLockSceneState.ID?)
+    -> InternalSharingServices
+  {
     InternalSharingServices(
       current: {
         store.sharingContextIsCurrent(context) && scene.map(store.appLock.sceneIsActive) != false

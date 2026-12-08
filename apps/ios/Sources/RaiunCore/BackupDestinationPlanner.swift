@@ -42,7 +42,10 @@ public enum BackupDestinationPlanner {
     return BackupPlannedFile(parentSegments: parent, filename: filename, usesUndatedFolder: undated)
   }
 
-  private enum Piece { case literal(String), token(String) }
+  private enum Piece {
+    case literal(String)
+    case token(String)
+  }
 
   private static func parseTemplate(_ template: String) throws -> [Piece] {
     guard !template.isEmpty, template.utf16.count <= 128 else {

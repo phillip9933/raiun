@@ -25,14 +25,15 @@ final class InternalSharePermissionUpdateTests: XCTestCase {
 
       let result = try await client(metadata, actions).updatePermissions(
         captured, permissions: permissions, for: item, in: fixture.space,
-        credential: fixture.credential) {
-          let reads = await metadata.recorded()
-          let writes = await actions.recorded()
-          await MainActor.run {
-            XCTAssertEqual(reads.map(\.httpMethod), ["GET", "GET", "PROPFIND", "GET"])
-            XCTAssertTrue(writes.isEmpty)
-          }
+        credential: fixture.credential
+      ) {
+        let reads = await metadata.recorded()
+        let writes = await actions.recorded()
+        await MainActor.run {
+          XCTAssertEqual(reads.map(\.httpMethod), ["GET", "GET", "PROPFIND", "GET"])
+          XCTAssertTrue(writes.isEmpty)
         }
+      }
 
       XCTAssertEqual(result.shareID, id)
       let writes = await actions.recorded()
@@ -60,7 +61,7 @@ final class InternalSharePermissionUpdateTests: XCTestCase {
         XCTFail("An invalid or unchanged file mask was admitted")
       } catch { XCTAssertEqual(error as? InternalShareError, .invalidPermissions) }
     }
-    let root = fixture.item(id: fixture.space.rootItemID, url: fixture.space.davRoot, folder: true)
+    let root = fixture.item(url: fixture.space.davRoot, id: fixture.space.rootItemID, folder: true)
     var cases = [
       (try grants.captured(grants.share(kind: 3)), item),
       (try grants.captured(grants.share(kind: 7)), item),
@@ -127,16 +128,22 @@ final class InternalSharePermissionUpdateTests: XCTestCase {
         try await client.updatePermissions(
           captured, permissions: 3, for: item, in: fixture.space, credential: fixture.credential
         ) {
-          if cancelled { withUnsafeCurrentTask { $0?.cancel() } }
-          else { throw CloudError.invalidEndpoint }
+          if cancelled {
+            withUnsafeCurrentTask { $0?.cancel() }
+          } else {
+            throw CloudError.invalidEndpoint
+          }
         }
       }
       do {
         _ = try await task.value
         XCTFail("An invalid admission dispatched an action")
       } catch {
-        if cancelled { XCTAssertTrue(error is CancellationError) }
-        else { XCTAssertEqual(error as? CloudError, .invalidEndpoint) }
+        if cancelled {
+          XCTAssertTrue(error is CancellationError)
+        } else {
+          XCTAssertEqual(error as? CloudError, .invalidEndpoint)
+        }
       }
       let reads = await metadata.recorded()
       XCTAssertEqual(reads.count, 4)

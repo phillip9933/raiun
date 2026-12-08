@@ -100,7 +100,8 @@ public struct InternalSharesClient: Sendable {
     let fresh = try currentGrant(captured, in: inspection)
     guard fresh.hasOrdinaryRecipient else { throw InternalShareError.unverifiedShare }
     let request = try InternalShareActionPolicy.updateRequest(
-      server: account.server, shareID: captured.id, permissions: permissions, credential: credential)
+      server: account.server, shareID: captured.id, permissions: permissions, credential: credential
+    )
     try await requireCurrent()
     try Task.checkCancellation()
     return try await action(request) {

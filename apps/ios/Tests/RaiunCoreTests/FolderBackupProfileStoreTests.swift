@@ -56,7 +56,8 @@ final class FolderBackupProfileStoreTests: XCTestCase {
       try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "B"))
     XCTAssertNil(
       try reopened.photoBackupSetup(
-        for: first, space: space, folder: space.davRoot.appendingPathComponent("Other"), itemID: "A"))
+        for: first, space: space, folder: space.davRoot.appendingPathComponent("Other"), itemID: "A"
+      ))
     let replacedSpace = CloudSpace(
       id: space.id, name: space.name, davRoot: space.davRoot, rootItemID: "replacement-root")
     XCTAssertNil(

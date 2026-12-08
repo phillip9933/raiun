@@ -249,7 +249,8 @@ extension ReceivedSharesClient {
 
   /// Refreshes trust in the share, then opens an exact folder issued for the displayed parent.
   public func browseNavigableFolder(
-    _ selected: ReceivedShare, parent: ReceivedShareDescendant?, opening child: ReceivedShareDescendant,
+    _ selected: ReceivedShare, parent: ReceivedShareDescendant?,
+    opening child: ReceivedShareDescendant,
     credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
   ) async throws -> [ReceivedShareNavigableEntry] {
     let maximumTrailLength = Self.maximumDescendantDepth + 1
@@ -300,7 +301,8 @@ extension ReceivedSharesClient {
         entry.location.url.absoluteString.utf8.count <= ReceivedShareDAV.maximumLocationBytes
       {
         child = ReceivedShareDescendant(
-          shareID: current.id, selection: current.selection, trail: listing.trail + [entry.location])
+          shareID: current.id, selection: current.selection, trail: listing.trail + [entry.location]
+        )
       } else {
         child = nil
       }

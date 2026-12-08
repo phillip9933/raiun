@@ -293,7 +293,8 @@ extension AppStore {
   }
 
   func receivedShareFolder(
-    _ share: ReceivedShare, parent: ReceivedShareDescendant?, opening child: ReceivedShareDescendant,
+    _ share: ReceivedShare, parent: ReceivedShareDescendant?,
+    opening child: ReceivedShareDescendant,
     context: AccountSearchContext, in scene: AppLockSceneState.ID
   ) async throws -> [ReceivedShareNavigableEntry] {
     try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
