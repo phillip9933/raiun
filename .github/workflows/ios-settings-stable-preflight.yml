@@ -112,13 +112,19 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           outcome=0
-          for mode in Upper Lower Default; do
+          for mode in Upper Lower DefaultUpper DefaultLower Maximum; do
             category=accessibility-extra-large
             method="testScrolledAbout${mode}AtAccessibilityTextSize"
-            if [[ "$mode" == Default ]]; then
-              category=large
-              method=testScrolledAboutAtDefaultTextSize
-            fi
+            case "$mode" in
+              DefaultUpper|DefaultLower)
+                category=large
+                method="testScrolledAbout${mode#Default}AtDefaultTextSize"
+                ;;
+              Maximum)
+                category=accessibility-extra-extra-extra-large
+                method=testAboutAndLanguageAtMaximumTextSize
+                ;;
+            esac
             xcrun simctl ui "$simulator" content_size "$category"
             xcrun simctl ui "$simulator" content_size | tee "$EVIDENCE/$mode-size-before.txt"
             grep -Fxq "$category" "$EVIDENCE/$mode-size-before.txt"
@@ -163,8 +169,12 @@ jobs:
       - name: Check Swift formatting
         if: "!cancelled()"
         run: |
+          status=0
           swift format lint --strict --recursive App Sources Tests UITests AppTests \
-            2>&1 | tee "$EVIDENCE/format-lint.log"
+            2>&1 | tee "$EVIDENCE/format-lint.log" || status=$?
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$EVIDENCE/format.patch"
+          exit "$status"
       - name: Upload native Settings evidence
         if: "!cancelled()"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

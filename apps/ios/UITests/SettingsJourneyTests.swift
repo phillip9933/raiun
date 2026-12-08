@@ -6,8 +6,13 @@ import XCTest
 /// Simulator system category; expected labels below are not observed categories.
 final class SettingsJourneyTests: XCTestCase {
   @MainActor
-  func testScrolledAboutAtDefaultTextSize() throws {
-    try auditScrolledAbout(expectedSystemSize: "large")
+  func testScrolledAboutUpperAtDefaultTextSize() throws {
+    try auditScrolledAbout(expectedSystemSize: "large", onlyGroup: .upper)
+  }
+
+  @MainActor
+  func testScrolledAboutLowerAtDefaultTextSize() throws {
+    try auditScrolledAbout(expectedSystemSize: "large", onlyGroup: .lower)
   }
 
   // Each large-text group has its own native case and unchanged 120-second limit.
@@ -21,6 +26,28 @@ final class SettingsJourneyTests: XCTestCase {
     try auditScrolledAbout(expectedSystemSize: "accessibility-extra-large", onlyGroup: .lower)
   }
 
+  }
+
+  @MainActor
+  func testAboutAndLanguageAtMaximumTextSize() throws {
+    continueAfterFailure = false
+    let expectedSize = "accessibility-extra-extra-extra-large"
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+    let form = app.collectionViews["screen.settings"]
+    XCTAssertTrue(form.waitForExistence(timeout: 10))
+    let about = app.staticTexts.matching(
+      NSPredicate(format: "label == %@ OR label == %@", "About", "ABOUT")
+    ).firstMatch
+    let language = nativeLink("Language", in: app)
+    for (stage, element) in [("maximum-about", about), ("maximum-language", language)] {
+      revealAbout(app, form: form, anchors: [element], expectedSize: expectedSize, stage: stage)
+      XCTAssertTrue(fullyVisible(element, inside: usableFrame(app, form: form)))
+      capture(app, anchors: [element], expectedSize: expectedSize, stage: stage)
+    }
   private enum AboutGroup: String {
     case upper = "about-upper"
     case lower = "about-lower"
