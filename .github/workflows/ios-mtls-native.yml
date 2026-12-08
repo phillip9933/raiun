@@ -17,6 +17,7 @@ jobs:
         working-directory: apps/ios
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      RAIUN_FIXTURE_TLS: "1.3"
       EVIDENCE_DIR: ${{ github.workspace }}/ios-native-tls-evidence
     steps:
       - name: Check out the isolated test candidate
@@ -75,7 +76,7 @@ jobs:
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
           python3 scripts/native_tls_fixture.py serve "$scratch/keys" "$resources" \
-            --openssl "${OPENSSL3:?Set the OpenSSL 3 executable}" > "$scratch/server.log" 2>&1 &
+            --openssl "$OPENSSL3" --tls-version "$RAIUN_FIXTURE_TLS" > "$scratch/server.log" 2>&1 &
           server_pid=$!
           for ((attempt=0; attempt<200; attempt++)); do
             if grep -qx 'fixture ready' "$scratch/server.log"; then break; fi
@@ -104,7 +105,8 @@ jobs:
             cp "$scratch/keys/events.jsonl" "$EVIDENCE_DIR/tls-events.jsonl"
           fi
           test "$test_status" -eq 0
-          python3 scripts/native_tls_fixture.py verify "$scratch/keys" | tee "$EVIDENCE_DIR/verification.log"
+          python3 scripts/native_tls_fixture.py verify "$scratch/keys" --tls-version "$RAIUN_FIXTURE_TLS" \
+            | tee "$EVIDENCE_DIR/verification.log"
 
       - name: Preserve synthetic verification evidence
         if: always()

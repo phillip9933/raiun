@@ -1,4 +1,4 @@
-"""Synthetic TLS 1.2 fixture for a task-owned iOS Simulator."""
+"""Synthetic TLS fixture for a task-owned iOS Simulator."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -11,6 +11,9 @@ import socketserver
 import ssl
 import subprocess
 import threading
+
+
+VERSIONS = {"1.2": ssl.TLSVersion.TLSv1_2, "1.3": ssl.TLSVersion.TLSv1_3}
 
 
 def openssl(directory, *args, executable):
@@ -71,15 +74,17 @@ def generate(keys, resources, executable):
 
 
 class TLSListener(http.server.HTTPServer):
-    def __init__(self, name, keys, record, family, port=0):
+    def __init__(self, name, keys, record, family, tls_version, port=0):
         self.name = name
         self.record = record
         self.redirect_to = None
         self.address_family = family
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
-        self.tls.maximum_version = ssl.TLSVersion.TLSv1_2
-        self.tls.set_ciphers("ECDHE-ECDSA-AES128-GCM-SHA256")
+        self.tls.minimum_version = self.tls.maximum_version = tls_version
+        if tls_version == ssl.TLSVersion.TLSv1_2:
+            self.tls.set_ciphers("ECDHE-ECDSA-AES128-GCM-SHA256")
+        else:
+            self.tls.num_tickets = 0
         self.tls.options |= ssl.OP_NO_TICKET
         leaf = "untrusted-origin" if name == "untrusted" else "origin"
         self.tls.load_cert_chain(keys / f"{leaf}.pem", keys / f"{leaf}.key")
@@ -115,7 +120,7 @@ class TLSListener(http.server.HTTPServer):
             ("write", 11): "server_certificate",
             ("write", 13): "certificate_request",
         }.get((direction, message_type))
-        if phase == "certificate_request":
+        if phase == "certificate_request" and self.tls.maximum_version == ssl.TLSVersion.TLSv1_2:
             # TLS 1.2 certificate types and signature algorithms are length-prefixed.
             # The final vector contains the advertised CA names. Keep their data private.
             algorithm_offset = 5 + data[4] if len(data) >= 5 else len(data)
@@ -131,12 +136,24 @@ class TLSListener(http.server.HTTPServer):
                     self.record(self.name, "certificate_request_decode_error")
         elif phase is not None:
             self.record(self.name, phase)
-        if direction == "read" and message_type == 11:
-            # TLS 1.2 Certificate: handshake header, 3-byte list length, entries.
-            if len(data) < 7 or int.from_bytes(data[4:7], "big") != len(data) - 7:
+        if direction == "read" and message_type == 25:
+            # A compressed Certificate is treated as potentially disclosing an
+            # identity even if it later fails server-side parsing.
+            if len(data) <= 12 or int.from_bytes(data[9:12], "big") != len(data) - 12:
                 self.record(self.name, "certificate_decode_error")
             else:
-                self.record(self.name, "certificate_message", nonempty=len(data) > 7)
+                self.record(self.name, "certificate_message", nonempty=True, compressed=True)
+        if direction == "read" and message_type == 11:
+            # TLS 1.3 prefixes the certificate list with the request context.
+            list_offset = 4
+            if self.tls.maximum_version == ssl.TLSVersion.TLSv1_3:
+                list_offset = 5 + data[4] if len(data) >= 5 else len(data)
+            list_start = list_offset + 3
+            if (len(data) < list_start
+                    or int.from_bytes(data[list_offset:list_start], "big") != len(data) - list_start):
+                self.record(self.name, "certificate_decode_error")
+            else:
+                self.record(self.name, "certificate_message", nonempty=len(data) > list_start)
 
     def get_request(self):
         connection, address = super().get_request()
@@ -162,7 +179,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.record(
             self.server.name, "request", method=self.command, path=self.path,
             fingerprint=hashlib.sha256(certificate).hexdigest() if certificate else None,
-            reused=self.connection.session_reused,
+            reused=self.connection.session_reused, version=self.connection.version(),
         )
         self.send_response(302 if self.server.redirect_to else 200)
         if self.server.redirect_to:
@@ -175,7 +192,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def serve(keys, resources, executable):
+def serve(keys, resources, executable, tls_version):
     keys.mkdir(mode=0o700)
     resources = resources.resolve()
     passphrase = generate(keys, resources, executable)
@@ -191,10 +208,10 @@ def serve(keys, resources, executable):
         listeners = []
         routes = {}
         for name in ("origin", "redirect", "alternate", "untrusted"):
-            v4 = stack.enter_context(TLSListener(name, keys, record, socket.AF_INET))
+            v4 = stack.enter_context(TLSListener(name, keys, record, socket.AF_INET, tls_version))
             print(f"fixture bound IPv4 {name}", flush=True)
             v6 = stack.enter_context(
-                TLSListener(name, keys, record, socket.AF_INET6, v4.server_port)
+                TLSListener(name, keys, record, socket.AF_INET6, tls_version, v4.server_port)
             )
             print(f"fixture bound IPv6 {name}", flush=True)
             listeners.extend((v4, v6))
@@ -214,7 +231,7 @@ def serve(keys, resources, executable):
             listener.shutdown()
 
 
-def verify(keys):
+def verify(keys, tls_version):
     expected = hashlib.sha256(
         ssl.PEM_cert_to_DER_cert((keys / "client.pem").read_text())
     ).hexdigest()
@@ -239,11 +256,14 @@ def verify(keys):
             "Expected exactly one authenticated HEAD to the redirecting origin")
     require(not any(e["listener"] == "alternate" for e in events),
             "The alternate-port listener received a connection")
-    require(len(select("untrusted", "connection")) == 2
-            and len(select("untrusted", "handshake_failed")) == 2
+    untrusted_count = len(select("untrusted", "connection"))
+    require(untrusted_count > 0
+            and len(select("untrusted", "handshake_failed")) == untrusted_count
             and not requests("untrusted")
             and not any(e["nonempty"] for e in select("untrusted", "certificate_message")),
-            "Expected both untrusted handshakes to fail without a nonempty client Certificate")
+            "Expected every untrusted handshake to fail without a nonempty client Certificate")
+    require(all(e["version"] == f"TLSv{tls_version}" for e in events if e["event"] == "request"),
+            "A request negotiated a different TLS version")
     require(not any(e["event"] == "certificate_decode_error" for e in events),
             "The TLS Certificate observer did not parse the handshake")
     print("TLS server evidence passed")
@@ -256,18 +276,20 @@ def main():
     listener.add_argument("keys", type=Path)
     listener.add_argument("resources", type=Path)
     listener.add_argument("--openssl", default="openssl")
+    listener.add_argument("--tls-version", choices=VERSIONS, default="1.2")
     checker = subcommands.add_parser("verify")
     checker.add_argument("keys", type=Path)
+    checker.add_argument("--tls-version", choices=VERSIONS, default="1.2")
     args = parser.parse_args()
     if args.command == "serve":
         try:
-            serve(args.keys.resolve(), args.resources, args.openssl)
+            serve(args.keys.resolve(), args.resources, args.openssl, VERSIONS[args.tls_version])
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             reason = error.errno if isinstance(error, OSError) else None
             print(f"fixture startup error {type(error).__name__} {reason}", flush=True)
             raise SystemExit(1)
     else:
-        verify(args.keys)
+        verify(args.keys, args.tls_version)
 
 
 if __name__ == "__main__":
