@@ -562,8 +562,10 @@ above the native secure field. An empty password disables **Unlock**.
 shows rejected password or proof feedback above **Unlock**.
 
 The Android 1.7.0 Vault unlock snapshot is the hierarchy reference. The
-iOS form uses the native grouped layout and sheet controls. Hosted Simulator
-checks prepare light, dark and maximum Dynamic Type views of the actual form
-with an empty password and synthetic Space names. Native capture and visual
-review are pending. Keyboard, VoiceOver, sheet lifecycle and live unlock
-acceptance require separate checks.
+iOS form uses the native grouped layout and sheet controls. The iOS 26.5
+hosted captures in [run 48093596470](https://github.com/phillip9933/raiun/actions/runs/48093596470)
+show the heading and Back action at maximum Dynamic Type. The default active
+password prompt had low contrast in light and dark. The form now uses the
+Raiun secondary text color for that prompt. A new capture must confirm the
+result. Keyboard, VoiceOver, sheet lifecycle and live unlock acceptance
+remain pending.

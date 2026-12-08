@@ -139,10 +139,13 @@
             .font(.headline)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-          SecureField("Vault password", text: $password)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .privacySensitive()
+          SecureField(
+            "Vault password", text: $password,
+            prompt: Text("Vault password").foregroundStyle(RaiunTheme.mutedText)
+          )
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .privacySensitive()
           if rejected { Text("The password or vault proof could not be verified.") }
           Button("Unlock", action: onUnlock).disabled(password.isEmpty)
         }
