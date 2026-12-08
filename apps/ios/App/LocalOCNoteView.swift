@@ -375,7 +375,8 @@ struct LocalOCNoteView: View {
           return
         }
         if !Task.isCancelled {
-          failure = cloudSelection == nil ? importFailure(error) : "This note could not be displayed."
+          failure =
+            cloudSelection == nil ? importFailure(error) : "This note could not be displayed."
         }
       }
     }

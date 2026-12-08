@@ -40,7 +40,9 @@ public struct TextEditorReader: Sendable {
   ) async throws -> Data {
     try Task.checkCancellation()
     let version = try Self.cloudNoteVersion(item)
-    let (bytes, _) = try await download(for: item, in: space, credential: credential, version: version) {
+    let (bytes, _) = try await download(
+      for: item, in: space, credential: credential, version: version
+    ) {
       mimeType in
       guard let mimeType else { return }
       let mediaType = mimeType.prefix { $0 != ";" }

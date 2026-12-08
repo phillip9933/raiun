@@ -108,7 +108,8 @@ enum SpaceMembersParser {
         sets = [identity]
       case (nil, let identities as [[String: Any]]) where (1...64).contains(identities.count):
         sets = identities
-      case (nil, nil) where row["link"] is [String: Any]
+      case (nil, nil)
+      where row["link"] is [String: Any]
         && row["grantedTo"] == nil && row["grantedToIdentities"] == nil:
         continue
       default: return nil

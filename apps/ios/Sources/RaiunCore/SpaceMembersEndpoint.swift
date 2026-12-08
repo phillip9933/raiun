@@ -130,10 +130,11 @@ struct SpaceMembersEndpoint {
     guard SpaceMembersParser.validText(id, maximum: 4_096) else {
       throw CloudError.invalidEndpoint
     }
-    let type = switch kind {
-    case .user: "user"
-    case .group: "group"
-    }
+    let type =
+      switch kind {
+      case .user: "user"
+      case .group: "group"
+      }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     return try encoder.encode(

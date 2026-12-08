@@ -57,6 +57,11 @@ or entitlement has been added by this review.
 
 Xcode 16.4 with the iOS 18.5 SDK is the current repository CI baseline. It can support source/debug validation but is **not sufficient for App Store Connect submission** as of this review: since 28 April 2026, Apple requires iOS submissions to use Xcode 26 or later and the iOS 26 SDK. This is an SDK/toolchain requirement, separate from the app's iOS deployment target (currently iOS 18). The current-Xcode lane has executed: Debug/test and unsigned Release Simulator compilation passed at `c3eb012`, while other gates failed. See the exact results in the parity document. Unsigned device-SDK compilation and bundle inspection passed at `15684ec`; this creates no installable signed distribution build. A Simulator build, including a successful Release Simulator build, is not a signed distribution archive or Store validation.
 
+The iOS 18.5 Simulator SDK targets iOS 18.4 to work around a Swift WebKit
+overlay load failure. The validation workflow records and checks the Simulator
+executable's actual deployment target. iPhone and iPad device builds target
+iOS 18.0. [WebKit bug 293831](https://bugs.webkit.org/show_bug.cgi?id=293831)
+
 Apple permits Xcode development and installation on a developer's own devices without paid program membership. App Store Connect, TestFlight, distribution certificates and provisioning resources require Apple Developer Program membership and account access. Raiun has no production signing or distribution setup in this candidate.
 
 Before claiming device acceptance, install a current-source, appropriately signed build on a physical iPhone and iPad, record exact app/build/OS identity, and exercise sign-in and server trust, account switching/removal, file browse/download/offline reopen/cancel/relaunch, locked-device storage behavior, VoiceOver and Dynamic Type. Use a dedicated test server/account and synthetic files. Record failures and unsupported cases. This project has not completed that physical acceptance matrix.

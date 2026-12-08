@@ -35,8 +35,9 @@ struct SpaceMembersContext: Identifiable, Sendable {
 
 @MainActor
 struct SpaceMemberInvitationServices {
-  let search: @MainActor (SpaceMembersListing, String, SpaceMember.Kind) async throws
-    -> [SpaceMemberInviteRecipient]
+  let search:
+    @MainActor (SpaceMembersListing, String, SpaceMember.Kind) async throws
+      -> [SpaceMemberInviteRecipient]
   let send: @MainActor (SpaceMemberInvitation) async throws -> SpaceMembersListing
 }
 

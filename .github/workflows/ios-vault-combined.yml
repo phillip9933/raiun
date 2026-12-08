@@ -119,6 +119,11 @@ jobs:
           trap - EXIT
 
           host="$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app"
+          xcrun vtool -show-build "$host/Raiun" > "$RAIUN_VAULT_EVIDENCE/simulator-platform.log"
+          if [[ "$RAIUN_VAULT_IOS" == 18.5 ]]; then
+            grep -Eq '^[[:space:]]*minos[[:space:]]+18\.4(\.0)?[[:space:]]*$' \
+              "$RAIUN_VAULT_EVIDENCE/simulator-platform.log"
+          fi
           /usr/bin/codesign --verify "$host"
           /usr/bin/codesign -dvv "$host" 2> "$fixture/signature.txt"
           grep -Fxq 'Signature=adhoc' "$fixture/signature.txt"

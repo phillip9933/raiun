@@ -43,13 +43,15 @@ final class SpaceMemberInviteDirectoryClientTests: XCTestCase {
 
   func testFindsOnlyExplicitMembersUsingCanonicalGraphRouteAndOneEncodedPhrase() async throws {
     let name = "Me\u{301}mber"
-    let body = try JSONSerialization.data(withJSONObject: ["value": [
-      ["id": "graph-id", "displayName": name, "userType": "Member"],
-      ["id": "guest-id", "displayName": "Guest", "userType": "Guest"],
-      ["id": "external-id", "displayName": "External", "userType": "Federated"],
-      ["id": "untyped-id", "displayName": "Untyped"],
-      ["id": "unknown-id", "displayName": "Unknown", "userType": "member"],
-    ]])
+    let body = try JSONSerialization.data(withJSONObject: [
+      "value": [
+        ["id": "graph-id", "displayName": name, "userType": "Member"],
+        ["id": "guest-id", "displayName": "Guest", "userType": "Guest"],
+        ["id": "external-id", "displayName": "External", "userType": "Federated"],
+        ["id": "untyped-id", "displayName": "Untyped"],
+        ["id": "unknown-id", "displayName": "Unknown", "userType": "member"],
+      ]
+    ])
     let transport = InviteDirectoryTransport([body])
     let client = SpaceMemberInviteDirectoryClient(account: account, transport: transport)
     let results = try await client.search(
@@ -92,7 +94,8 @@ final class SpaceMemberInviteDirectoryClientTests: XCTestCase {
       selected, in: listing(), credential: credential, requireCurrent: {})
     XCTAssertNil(changed)
     let requests = await transport.requests
-    XCTAssertEqual(requests.map { $0.url?.path }, Array(repeating: "/install/graph/v1.0/groups", count: 3))
+    XCTAssertEqual(
+      requests.map { $0.url?.path }, Array(repeating: "/install/graph/v1.0/groups", count: 3))
     XCTAssertEqual(Set(requests.compactMap(\.url)).count, 1)
   }
 

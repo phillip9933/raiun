@@ -4,7 +4,9 @@ import RaiunCore
 
 @MainActor
 final class SpaceMembersController: @preconcurrency ObservableObject {
-  enum Phase: Equatable { case idle, loading, loaded, changingRole, inviting, cancelled, failed, unavailable }
+  enum Phase: Equatable {
+    case idle, loading, loaded, changingRole, inviting, cancelled, failed, unavailable
+  }
 
   private enum Operation: Equatable {
     case list, changeRole, invite
@@ -265,7 +267,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   }
 
   func searchInvitation(context: SpaceMembersContext, using services: SpaceMembersServices) {
-    guard canOpenInvitation, let listing, context.accepts(listing), let invitation = services.invitation,
+    guard canOpenInvitation, let listing, context.accepts(listing),
+      let invitation = services.invitation,
       let draft, !draft.searching, draft.review == nil
     else { return }
     guard services.current() else {

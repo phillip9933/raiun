@@ -236,7 +236,8 @@ struct SpaceMembersView: View {
           .frame(minHeight: 44)
           .disabled(
             draft.searching
-              || draft.query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count < 2)
+              || draft.query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count < 2
+          )
           .accessibilityIdentifier("space-members.invite-search")
         if draft.searching {
           ProgressView("Searching directory…")

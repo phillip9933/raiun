@@ -1,4 +1,7 @@
 IPHONEOS_DEPLOYMENT_TARGET = 18.0
+// Xcode 16.4's iOS 18.5 Simulator cannot load the Swift WebKit overlay
+// for binaries targeting iOS 18.3 or earlier. See WebKit bug 293831.
+IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator18.5] = 18.4
 SWIFT_VERSION = 6.0
 SWIFT_STRICT_CONCURRENCY = complete
 SWIFT_TREAT_WARNINGS_AS_ERRORS = YES

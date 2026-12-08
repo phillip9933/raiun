@@ -52,7 +52,9 @@ extension AppStore {
   ) throws -> CloudOCNoteSelection {
     try TextEditorReader.validateCloudNoteSource(item)
     let access = try captureLocalOCNoteAccess(ownerScene: ownerScene)
-    guard let session = searchContext(), let space = selectedSpace else { throw CancellationError() }
+    guard let session = searchContext(), let space = selectedSpace else {
+      throw CancellationError()
+    }
     let target = FileActionsTarget(session: session, space: space, folder: folder, item: item)
     let selection = CloudOCNoteSelection(access: access, target: target)
     guard cloudOCNoteIsCurrent(selection) else { throw CancellationError() }
@@ -68,8 +70,9 @@ extension AppStore {
     let account = selection.target.session.account
     let item = selection.target.item
     let space = selection.target.space
-    let reader = TextEditorReader(account: CloudAccount(
-      id: account.id, server: account.server, displayName: account.displayName))
+    let reader = TextEditorReader(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let credential = try await self.credential(account)
     try requireCloudOCNote(selection, revision: revision)
     let bytes = try await network {

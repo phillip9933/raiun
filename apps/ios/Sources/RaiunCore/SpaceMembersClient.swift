@@ -207,7 +207,8 @@ extension SpaceMembersClient {
         recipient, in: current, credential: credential, requireCurrent: requireCurrent) != nil
     else { throw SpaceMemberInvitationError.changed }
 
-    let endpoint = try SpaceMembersEndpoint(server: account.server, driveID: current.space.id, invite: true)
+    let endpoint = try SpaceMembersEndpoint(
+      server: account.server, driveID: current.space.id, invite: true)
     var mutation = try request(endpoint.url, credential: credential)
     mutation.httpMethod = "POST"
     mutation.setValue("application/json", forHTTPHeaderField: "Content-Type")

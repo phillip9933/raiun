@@ -61,7 +61,9 @@ public struct SpaceMemberInviteDirectoryClient: Sendable {
       listing.space.isProject == true,
       SpaceMembersParser.validText(listing.space.id, maximum: 4_096),
       SpaceMembersParser.validText(listing.space.rootItemID, maximum: 4_096),
-      listing.allowedActions?.contains(where: { $0.utf8.elementsEqual(SpaceMembersListing.inviteAction.utf8) })
+      listing.allowedActions?.contains(where: {
+        $0.utf8.elementsEqual(SpaceMembersListing.inviteAction.utf8)
+      })
         == true
     else { throw CloudError.invalidEndpoint }
 
@@ -74,12 +76,14 @@ public struct SpaceMemberInviteDirectoryClient: Sendable {
     else { throw RecipientSearchError.invalidQuery }
 
     let collectionPath = kind == .user ? "graph/v1.0/users" : "graph/v1.0/groups"
-    guard var parts = URLComponents(
-      url: account.server.appendingPathComponent(collectionPath), resolvingAgainstBaseURL: false)
+    guard
+      var parts = URLComponents(
+        url: account.server.appendingPathComponent(collectionPath), resolvingAgainstBaseURL: false)
     else { throw CloudError.invalidEndpoint }
     // Quote the normalized term as one OData phrase. The query value cannot inject operators.
     parts.queryItems = [URLQueryItem(name: "$search", value: "\"\(normalized)\"")]
-    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
 
@@ -143,8 +147,10 @@ public struct SpaceMemberInviteDirectoryClient: Sendable {
       guard SpaceMembersParser.validText(row.displayName, maximum: 4_096) else {
         throw CloudError.invalidResponse
       }
-      results.append(SpaceMemberInviteRecipient(
-        id: row.id, name: row.displayName, kind: kind, account: account, space: space, query: query))
+      results.append(
+        SpaceMemberInviteRecipient(
+          id: row.id, name: row.displayName, kind: kind, account: account, space: space,
+          query: query))
     }
     return results
   }

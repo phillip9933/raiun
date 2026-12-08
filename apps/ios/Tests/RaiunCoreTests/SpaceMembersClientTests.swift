@@ -502,7 +502,8 @@ extension SpaceMembersClientTests {
 
       let bodyString = try XCTUnwrap(String(data: body, encoding: .utf8))
       for invalid in [
-        bodyString.replacingOccurrences(of: "\"objectId\":", with: "\"sendInvitation\":true,\"objectId\":"),
+        bodyString.replacingOccurrences(
+          of: "\"objectId\":", with: "\"sendInvitation\":true,\"objectId\":"),
         bodyString.replacingOccurrences(of: group ? "\"group\"" : "\"user\"", with: "\"guest\""),
       ] {
         var unapproved = request
@@ -523,7 +524,8 @@ extension SpaceMembersClientTests {
     let ambiguousRoles = try SpaceMembersFixtures.response([
       "value": [], SpaceMembersFixtures.actionKey: ["libre.graph/driveItem/permissions/create"],
       SpaceMembersFixtures.roleKey: [
-        ["id": Self.editor, "displayName": "Editor"], ["id": "other-role", "displayName": "Éditor"],
+        ["id": Self.editor, "displayName": "Editor"],
+        ["id": "other-role", "displayName": "Éditor"],
       ],
     ])
     let cases: [(responses: [HTTPResponse], error: SpaceMemberInvitationError, gets: Int)] = [
@@ -556,15 +558,20 @@ extension SpaceMembersClientTests {
       [HTTPResponse(status: 409, body: Data(), url: Self.inviteURL)],
       [try Self.inviteReceipt([created, differentGrant])],
       [try Self.inviteReceipt([Self.roleMember(role: Self.editor, identity: "foreign")])],
-      [try Self.inviteReceipt([created]), try Self.project(),
-       try Self.inviteList([differentGrant])],
-      [try Self.inviteReceipt([created]), try Self.project(),
-       try Self.inviteList([created, differentGrant])],
+      [
+        try Self.inviteReceipt([created]), try Self.project(),
+        try Self.inviteList([differentGrant]),
+      ],
+      [
+        try Self.inviteReceipt([created]), try Self.project(),
+        try Self.inviteList([created, differentGrant]),
+      ],
     ]
     for reply in replies {
-      let transport = SpaceMembersRecordingTransport([
-        try Self.project(), try Self.inviteList([]), try Self.directoryReply(),
-      ] + reply)
+      let transport = SpaceMembersRecordingTransport(
+        [
+          try Self.project(), try Self.inviteList([]), try Self.directoryReply(),
+        ] + reply)
       do {
         _ = try await Self.client(transport).inviteMember(
           invitation, credential: .bearer("synthetic-token"), directory: Self.directory(transport),
@@ -625,7 +632,8 @@ extension SpaceMembersClientTests {
 
   private static func inviteReceipt(_ rows: [[String: Any]]) throws -> HTTPResponse {
     HTTPResponse(
-      status: 200, body: try JSONSerialization.data(withJSONObject: ["value": rows]), url: inviteURL)
+      status: 200, body: try JSONSerialization.data(withJSONObject: ["value": rows]), url: inviteURL
+    )
   }
 }
 
