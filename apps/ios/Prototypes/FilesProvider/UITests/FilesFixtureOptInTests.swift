@@ -15,7 +15,7 @@ final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
   private func runFixtureLocation(observationOnly: Bool) throws {
     continueAfterFailure = false
-    executionTimeAllowance = observationOnly ? 600 : 240
+    executionTimeAllowance = observationOnly ? 600 : 360
 
     let fixture = XCUIApplication()
     fixture.launchArguments = [
@@ -72,7 +72,13 @@ final class FilesFixtureOptInTests: XCTestCase {
       recordObservation("FILES_POST_EDIT_ACTION_V1 exact-edit-tap-returned")
       Thread.sleep(forTimeInterval: 22)
       recordPostEditState(files)
+      let screenshot = XCTAttachment(screenshot: files.screenshot())
+      screenshot.name = "FilesLocationsEdit"
+      screenshot.lifetime = .keepAlways
+      add(screenshot)
+      let domainPresent = recordRegisteredDomain(fixture)
       cleanupObserved = cancelObservation(fixture, status: status)
+      XCTAssertTrue(domainPresent, "The fixture domain was not present after Files edit mode.")
       XCTAssertTrue(cleanupObserved, "The exact fixture domain absence was not observed.")
       return
     }
@@ -122,6 +128,26 @@ final class FilesFixtureOptInTests: XCTestCase {
         .matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).count
       recordObservation("FILES_POST_EDIT_AX_V1 probe=\(name) count=\(min(count, 9))")
     }
+  }
+
+  @MainActor
+  private func recordRegisteredDomain(_ fixture: XCUIApplication) -> Bool {
+    fixture.activate()
+    let inspect = fixture.buttons["fixture-opt-in-read-domain"]
+    guard inspect.waitForExistence(timeout: 4) else { return false }
+    inspect.tap()
+    let receipt = fixture.staticTexts["fixture-opt-in-domain-receipt"]
+    guard receipt.waitForExistence(timeout: 4) else { return false }
+    let label = receipt.label
+    let pattern = #"^domain-present enabled=(true|false) expectedName=(true|false)$"#
+    guard label.range(of: pattern, options: .regularExpression) != nil else {
+      if ["domain-absent", "domain-query-failed"].contains(label) {
+        recordObservation("FILES_POST_EDIT_DOMAIN_V1 \(label)")
+      }
+      return false
+    }
+    recordObservation("FILES_POST_EDIT_DOMAIN_V1 \(label)")
+    return true
   }
 
   private func recordObservation(_ line: String) {

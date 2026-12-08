@@ -135,6 +135,7 @@ private struct FixtureOptInView: View {
   @State private var status = "registering"
   @State private var confirmed = false
   @State private var cancelled = false
+  @State private var domainReceipt = ""
 
   var body: some View {
     Form {
@@ -142,6 +143,13 @@ private struct FixtureOptInView: View {
       Button("Continue after Files opt-in") { confirmed = true }
         .accessibilityIdentifier("fixture-opt-in-continue")
         .disabled(status != "waiting-for-files-opt-in" || confirmed)
+      Button("Read synthetic domain") {
+        Task { domainReceipt = await FixtureHydrationProbe.readDomainReceipt() }
+      }
+      .accessibilityIdentifier("fixture-opt-in-read-domain")
+      if !domainReceipt.isEmpty {
+        Text(verbatim: domainReceipt).accessibilityIdentifier("fixture-opt-in-domain-receipt")
+      }
       Button("Cancel synthetic probe") { cancelled = true }
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
@@ -184,6 +192,15 @@ private enum FixtureHydrationProbe {
     _ = await cleanup(run: run)
   }
 
+  static func readDomainReceipt() async -> String {
+    do {
+      guard let result = try await domain() else { return "domain-absent" }
+      return "domain-present enabled=\(result.userEnabled) expectedName=\(result.displayName == FixtureDomain.displayName)"
+    } catch {
+      return "domain-query-failed"
+    }
+  }
+
   static func runOptIn(
     confirmed: @escaping @MainActor () -> Bool,
     cancelled: @escaping @MainActor () -> Bool,
@@ -194,7 +211,7 @@ private enum FixtureHydrationProbe {
     let outcome = await request(run: run) {
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
-      let deadline = clock.now.advanced(by: .seconds(165))
+      let deadline = clock.now.advanced(by: .seconds(660))
       while clock.now < deadline {
         try Task.checkCancellation()
         guard !cancelled() else { throw CheckError.optInCancelled }

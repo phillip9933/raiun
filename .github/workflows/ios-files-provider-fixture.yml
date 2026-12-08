@@ -258,7 +258,7 @@ jobs:
             awk '/FILES_LOCATIONS_MORE_(AX|SCREENSHOT)_V1 / {
                    sub(/^.*FILES_LOCATIONS_MORE_/, "FILES_LOCATIONS_MORE_"); print
                  }' "$result/opt-in-xcodebuild.log" > "$evidence/files-locations-more-receipts.txt"
-            awk '/^FILES_POST_EDIT_(ACTION|AX)_V1 / {print}' \
+            awk '/^FILES_POST_EDIT_(ACTION|AX|DOMAIN)_V1 / {print}' \
               "$result/opt-in-xcodebuild.log" > "$evidence/files-post-edit-receipts.txt"
           fi
           if [[ -d "$result/FilesOptIn.xcresult" ]]; then
@@ -295,7 +295,7 @@ jobs:
           uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
           png = re.compile(
               rf'^File: ({uid}\.png), suggested name: "'
-              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure)'
+              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure|FilesLocationsEdit)'
               rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
           )
           candidates = [
@@ -308,6 +308,7 @@ jobs:
               ("FilesBrowseRootFailure", "files-browse-root-screenshot-status.txt"),
               ("FilesLocationsRootBeforeMore", "files-locations-root-before-more-status.txt"),
               ("FilesLocationsRootMoreFailure", "files-locations-root-more-failure-status.txt"),
+              ("FilesLocationsEdit", "files-locations-edit-status.txt"),
           ):
               matches = [filename for filename, suggested in candidates if suggested == name]
               screenshot = "not-exported"
@@ -358,6 +359,11 @@ jobs:
           path: ${{ runner.temp }}/files-opt-in-evidence/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Require the native Locations edit screenshot for observation
+        if: ${{ always() && contains(github.event.head_commit.message, '[files-fixture-edit-observation]') }}
+        shell: bash
+        run: grep -Fxq exported "$RUNNER_TEMP/files-opt-in-evidence/files-locations-edit-status.txt"
 
       - name: Report native opt-in failure
         if: ${{ always() && steps.opt-in-probe.outcome != 'success' }}

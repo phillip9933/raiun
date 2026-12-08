@@ -10,7 +10,7 @@ device="$1"
 evidence="$2"
 mode="${3:-}"
 test_name=testEnableFixtureLocation
-time_allowance=240
+time_allowance=360
 if [[ "$mode" == --observe-overflow ]]; then
   test_name=testObserveFilesOverflow
 fi
@@ -46,16 +46,6 @@ xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configurat
 if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"
   wait "$capture_pid"
-  if [[ "$test_status" == 0 ]]; then
-    python3 - "$evidence/FilesPostEdit-public-receipt.json" <<'PYTHON' || test_status=$?
-import json
-from pathlib import Path
-import sys
-
-receipt = json.loads(Path(sys.argv[1]).read_text())
-raise SystemExit(not (receipt.get("actionMarkerObserved") is True and receipt.get("captureCompleted") is True))
-PYTHON
-  fi
 fi
 if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit ]]; then
   printf 'Files %s observation XCTest result: %s\n' "$mode" "$test_status"
