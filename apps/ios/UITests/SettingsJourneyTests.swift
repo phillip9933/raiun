@@ -38,11 +38,12 @@ final class SettingsJourneyTests: XCTestCase {
       app.staticTexts["An independent OpenCloud client."],
       nativeLink("Source and support", in: app),
       app.staticTexts["Licensed under AGPL-3.0-only."],
+      nativeLink("Language", in: app),
     ]
     capture(app, anchors: anchors, expectedSize: expectedSystemSize, stage: "top-before-scroll")
     let groups = [
       ("about-upper", Array(anchors.prefix(3))),
-      ("about-lower", Array(anchors.suffix(2))),
+      ("about-lower", Array(anchors.dropFirst(3))),
     ]
     for (stage, group) in groups {
       revealAbout(app, form: form, anchors: group, expectedSize: expectedSystemSize, stage: stage)
@@ -104,13 +105,13 @@ final class SettingsJourneyTests: XCTestCase {
       let visible = usableFrame(app, form: form)
       guard visible.width > 0, visible.height > 100 else { break }
       if anchors.allSatisfy({ fullyVisible($0, inside: visible) }) { return }
-      let header = anchors[0]
-      let license = anchors[anchors.count - 1]
+      let first = anchors[0]
+      let last = anchors[anchors.count - 1]
       let movement: CGFloat
-      if header.exists && header.frame.minY < visible.minY {
-        movement = min(visible.height * 0.4, visible.minY - header.frame.minY + 12)
-      } else if license.exists && license.frame.maxY > visible.maxY {
-        movement = -min(visible.height * 0.4, license.frame.maxY - visible.maxY + 12)
+      if first.exists && first.frame.minY < visible.minY {
+        movement = min(visible.height * 0.4, visible.minY - first.frame.minY + 12)
+      } else if last.exists && last.frame.maxY > visible.maxY {
+        movement = -min(visible.height * 0.4, last.frame.maxY - visible.maxY + 12)
       } else {
         movement = -visible.height * 0.35
       }
@@ -121,7 +122,7 @@ final class SettingsJourneyTests: XCTestCase {
     }
     capture(app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-visibility-failed")
     XCTFail(
-      "The required About content group did not become visible above navigation and bottom overlays within eight measured drags."
+      "The required Settings content group did not become visible above navigation and bottom overlays within eight measured drags."
     )
     // Keep the visibility failure, but still run the strict audit and retain its
     // diagnostics at the reached position rather than hiding an unaudited area.

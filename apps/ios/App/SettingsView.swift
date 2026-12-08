@@ -25,16 +25,10 @@ struct SettingsView: View {
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Section {
           Link(destination: settings) {
-            Label {
-              Text("Language")
-                .font(.body)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-              Image(systemName: "globe")
-                .foregroundStyle(RaiunTheme.accent)
-                .accessibilityHidden(true)
-            }
+            Text("Language")
+              .font(.body)
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
           }
           .accessibilityIdentifier("settings.language")
         }
