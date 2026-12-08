@@ -26,8 +26,6 @@ final class SettingsJourneyTests: XCTestCase {
     try auditScrolledAbout(expectedSystemSize: "accessibility-extra-large", onlyGroup: .lower)
   }
 
-  }
-
   @MainActor
   func testAboutAndLanguageAtMaximumTextSize() throws {
     continueAfterFailure = false
@@ -48,6 +46,8 @@ final class SettingsJourneyTests: XCTestCase {
       XCTAssertTrue(fullyVisible(element, inside: usableFrame(app, form: form)))
       capture(app, anchors: [element], expectedSize: expectedSize, stage: stage)
     }
+  }
+
   private enum AboutGroup: String {
     case upper = "about-upper"
     case lower = "about-lower"
