@@ -9,6 +9,26 @@ private final class PhotoBackupRunLease: Sendable {
 }
 
 extension AppStore {
+  func photoBackupSetup(for destination: OrdinaryFolderDestination) throws -> PhotoBackupSetup? {
+    guard folderDestinationIsCurrent(destination) else { throw FolderBackupProfileError.changed }
+    let account = try folderBackupsAccount(destination.session)
+    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).photoBackupSetup(
+      for: account, space: destination.space, folder: destination.folder,
+      itemID: destination.folderItemID)
+  }
+
+  func setPhotoBackupSetup(_ setup: PhotoBackupSetup?, for destination: OrdinaryFolderDestination)
+    throws
+  {
+    guard folderDestinationIsCurrent(destination), !folderBackupRuns.running else {
+      throw FolderBackupProfileError.changed
+    }
+    let account = try folderBackupsAccount(destination.session)
+    try FolderBackupProfileStore(library: FileLibraryDisk.root()).setPhotoBackupSetup(
+      setup, for: account, space: destination.space, folder: destination.folder,
+      itemID: destination.folderItemID)
+  }
+
   func startPhotoBackup(
     _ review: PhotoBackupReview, destination: OrdinaryFolderDestination
   ) throws -> Task<FolderBackupSummary, Error> {

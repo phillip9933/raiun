@@ -31,6 +31,56 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertEqual(try store.read(for: second).profiles.count, 1)
   }
 
+  func testSavedCameraRangeReopensOnlyForExactDestinationAndSurvivesFolderEdits() throws {
+    let (library, store) = try fixture()
+    let first = account()
+    let other = account()
+    let selected = try profile(for: first)
+    let initial = try store.write([selected], for: first, expectedRevision: nil)
+    let space = selected.space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let setup = PhotoBackupSetup(
+      from: Date(timeIntervalSince1970: 1_767_225_600),
+      through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC")
+
+    try store.setPhotoBackupSetup(setup, for: first, space: space, folder: folder, itemID: "A")
+    let reopened = FolderBackupProfileStore(library: library)
+    let updated = try reopened.write(
+      [selected.withPaused(true)], for: first, expectedRevision: initial.revision)
+    XCTAssertEqual(updated.profiles.map(\.paused), [true])
+    XCTAssertEqual(
+      try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "A"), setup)
+    XCTAssertNil(
+      try reopened.photoBackupSetup(for: other, space: space, folder: folder, itemID: "A"))
+    XCTAssertNil(
+      try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "B"))
+    XCTAssertNil(
+      try reopened.photoBackupSetup(
+        for: first, space: space, folder: space.davRoot.appendingPathComponent("Other"), itemID: "A"))
+    let replacedSpace = CloudSpace(
+      id: space.id, name: space.name, davRoot: space.davRoot, rootItemID: "replacement-root")
+    XCTAssertNil(
+      try reopened.photoBackupSetup(
+        for: first, space: replacedSpace, folder: folder, itemID: "A"))
+    let wrongServer = CloudAccount(
+      id: first.id, server: URL(string: "https://other.example.test")!, displayName: "Same ID")
+    XCTAssertThrowsError(
+      try reopened.photoBackupSetup(for: wrongServer, space: space, folder: folder, itemID: "A"))
+
+    try reopened.setPhotoBackupSetup(nil, for: first, space: space, folder: folder, itemID: "B")
+    XCTAssertEqual(
+      try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "A"), setup)
+    try reopened.setPhotoBackupSetup(nil, for: first, space: space, folder: folder, itemID: "A")
+    XCTAssertNil(
+      try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "A"))
+    XCTAssertEqual(try reopened.read(for: first).profiles.map(\.paused), [true])
+
+    try reopened.setPhotoBackupSetup(setup, for: first, space: space, folder: folder, itemID: "A")
+    try reopened.removeAccount(first.id)
+    XCTAssertNil(
+      try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "A"))
+  }
+
   func testAProfileCannotMigrateItsBookmarkOrServerWhenTheFolderWasUnchanged() throws {
     let (_, store) = try fixture()
     let first = account()

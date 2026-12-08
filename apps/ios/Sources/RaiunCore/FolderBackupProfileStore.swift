@@ -99,9 +99,36 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   }
 }
 
+public struct PhotoBackupSetup: Codable, Equatable, Sendable {
+  public let from: Date
+  public let through: Date
+  public let timeZoneIdentifier: String
+
+  public init(from: Date, through: Date, timeZoneIdentifier: String) {
+    self.from = from
+    self.through = through
+    self.timeZoneIdentifier = timeZoneIdentifier
+  }
+}
+
+private struct BoundPhotoBackupSetup: Codable, Sendable {
+  let destination: Data
+  let setup: PhotoBackupSetup
+
+  func validate() throws {
+    guard destination.count == 32, setup.from.timeIntervalSinceReferenceDate.isFinite,
+      setup.through.timeIntervalSinceReferenceDate.isFinite,
+      (0...TimeInterval(32 * 86_400)).contains(setup.through.timeIntervalSince(setup.from)),
+      setup.timeZoneIdentifier.utf8.count <= 128,
+      TimeZone(identifier: setup.timeZoneIdentifier) != nil
+    else { throw FolderBackupProfileError.invalidProfile }
+  }
+}
+
 public struct SavedFolderBackupProfiles: Sendable {
   public let revision: UUID?
   public let profiles: [FolderBackupProfile]
+  fileprivate let photoBackup: BoundPhotoBackupSetup?
 }
 
 /// The caller supplies Raiun's private Library and serializes operations on the
@@ -119,6 +146,7 @@ public struct FolderBackupProfileStore {
     let server: URL
     let revision: UUID
     let profiles: [FolderBackupProfile]
+    let photoBackup: BoundPhotoBackupSetup?
   }
 
   public init(library: URL) { self.library = library }
@@ -127,7 +155,7 @@ public struct FolderBackupProfileStore {
     try EndpointPolicy.validate(account.server)
     let leaf = try path(for: account.id, create: false)
     guard let attributes = try attributes(leaf) else {
-      return SavedFolderBackupProfiles(revision: nil, profiles: [])
+      return SavedFolderBackupProfiles(revision: nil, profiles: [], photoBackup: nil)
     }
     guard attributes[.type] as? FileAttributeType == .typeRegular,
       let length = (attributes[.size] as? NSNumber)?.intValue,
@@ -141,7 +169,9 @@ public struct FolderBackupProfileStore {
         record.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
       else { throw FolderBackupProfileError.invalidProfile }
       try validate(record.profiles, account: account)
-      return SavedFolderBackupProfiles(revision: record.revision, profiles: record.profiles)
+      try record.photoBackup?.validate()
+      return SavedFolderBackupProfiles(
+        revision: record.revision, profiles: record.profiles, photoBackup: record.photoBackup)
     } catch { throw FolderBackupProfileError.invalidProfile }
   }
 
@@ -150,19 +180,68 @@ public struct FolderBackupProfileStore {
     _ profiles: [FolderBackupProfile], for account: CloudAccount, expectedRevision: UUID?
   ) throws -> SavedFolderBackupProfiles {
     try validate(profiles, account: account)
-    guard try read(for: account).revision == expectedRevision else {
-      throw FolderBackupProfileError.changed
+    let current = try read(for: account)
+    guard current.revision == expectedRevision else { throw FolderBackupProfileError.changed }
+    return try persist(
+      profiles, photoBackup: current.photoBackup, for: account, revision: UUID())
+  }
+
+  public func photoBackupSetup(
+    for account: CloudAccount, space: CloudSpace, folder: URL, itemID: String
+  ) throws -> PhotoBackupSetup? {
+    let binding = try photoBackupBinding(account, space: space, folder: folder, itemID: itemID)
+    let saved = try read(for: account).photoBackup
+    return saved?.destination == binding ? saved?.setup : nil
+  }
+
+  public func setPhotoBackupSetup(
+    _ setup: PhotoBackupSetup?, for account: CloudAccount, space: CloudSpace, folder: URL,
+    itemID: String
+  ) throws {
+    let binding = try photoBackupBinding(account, space: space, folder: folder, itemID: itemID)
+    let current = try read(for: account)
+    guard setup != nil || current.photoBackup?.destination == binding else { return }
+    let saved = setup.map { BoundPhotoBackupSetup(destination: binding, setup: $0) }
+    try saved?.validate()
+    // Camera settings do not change the folder profile revision.
+    _ = try persist(
+      current.profiles, photoBackup: saved, for: account, revision: current.revision ?? UUID())
+  }
+
+  private func photoBackupBinding(
+    _ account: CloudAccount, space: CloudSpace, folder: URL, itemID: String
+  ) throws -> Data {
+    try EndpointPolicy(server: account.server).resource(folder, in: space.davRoot)
+    // Length-prefixed bytes keep distinct remote identities distinct, including Unicode spellings.
+    var bytes = Data()
+    let components = [
+      space.id, space.rootItemID, space.davRoot.absoluteString, folder.absoluteString, itemID,
+    ]
+    for value in components {
+      guard !value.isEmpty, value.utf8.count <= 16_384 else {
+        throw FolderBackupProfileError.invalidProfile
+      }
+      bytes.append(contentsOf: "\(value.utf8.count):".utf8)
+      bytes.append(contentsOf: value.utf8)
     }
+    return Data(SHA256.hash(data: bytes))
+  }
+
+  private func persist(
+    _ profiles: [FolderBackupProfile], photoBackup: BoundPhotoBackupSetup?,
+    for account: CloudAccount, revision: UUID
+  ) throws -> SavedFolderBackupProfiles {
     let record = Record(
       version: 1, accountID: account.id, server: account.server,
-      revision: UUID(), profiles: profiles)
+      revision: revision, profiles: profiles, photoBackup: photoBackup)
     let bytes = try JSONEncoder().encode(record)
     guard bytes.count <= Self.maximumBytes else { throw FolderBackupProfileError.invalidProfile }
     do {
       let leaf = try path(for: account.id, create: true)
       try bytes.write(to: leaf, options: [.atomic, .completeFileProtection])
     } catch { throw FolderBackupProfileError.storage }
-    return SavedFolderBackupProfiles(revision: record.revision, profiles: profiles)
+    return SavedFolderBackupProfiles(
+      revision: revision, profiles: profiles, photoBackup: photoBackup)
   }
 
   @discardableResult

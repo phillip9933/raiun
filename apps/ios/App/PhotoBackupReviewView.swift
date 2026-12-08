@@ -26,6 +26,9 @@ struct PhotoBackupReviewView: View {
   @State private var uploading: Task<FolderBackupSummary, Error>?
   @State private var report: FolderBackupSummary?
   @State private var failure: LocalizedStringKey?
+  @State private var loadedSetup = false
+  @State private var savedSetup: PhotoBackupSetup?
+  @State private var setupFailure = false
 
   private var destinationIsCurrent: Bool {
     !closed && store.folderDestinationIsCurrent(destination)
@@ -54,6 +57,7 @@ struct PhotoBackupReviewView: View {
           }
           permissionSection
           dateSection
+          savedSetupSection
           if let reviewed { results(Summary(reviewed), canBackUp: !reviewed.candidates.isEmpty) }
           if runs.running {
             ProgressView("Backing up photos and videos…")
@@ -85,7 +89,10 @@ struct PhotoBackupReviewView: View {
         )
       }
     }
-    .onAppear(perform: refreshAccess)
+    .onAppear {
+      loadSetup()
+      refreshAccess()
+    }
     .onChange(of: from) { _, _ in invalidate() }
     .onChange(of: through) { _, _ in invalidate() }
     .onChange(of: destinationIsCurrent) { _, available in
@@ -93,7 +100,9 @@ struct PhotoBackupReviewView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       switch phase {
-      case .active: refreshAccess()
+      case .active:
+        loadSetup()
+        refreshAccess()
       case .inactive:
         clearResult()
         if !requestingPermission && !openingPhotosSettings { invalidate() }
@@ -145,6 +154,59 @@ struct PhotoBackupReviewView: View {
       Text("Creation dates")
     } footer: {
       Text("Choose up to 31 days, then review the originals available on this device.")
+    }
+  }
+
+  private var savedSetupSection: some View {
+    Section {
+      Button("Save date range") {
+        guard idle, window != nil else { return }
+        updateSetup(
+          PhotoBackupSetup(
+            from: calendar.startOfDay(for: from), through: calendar.startOfDay(for: through),
+            timeZoneIdentifier: calendar.timeZone.identifier))
+      }
+      .disabled(!idle || window == nil)
+      if savedSetup != nil {
+        Button("Remove saved date range", role: .destructive) { updateSetup(nil) }
+          .disabled(!idle)
+      }
+      if setupFailure { Text("The camera backup date range could not be read or saved.") }
+    } footer: {
+      Text("Save one date range per account. Reopen Camera backup from this folder to use it.")
+    }
+  }
+
+  private func loadSetup() {
+    guard current, !loadedSetup else { return }
+    loadedSetup = true
+    do {
+      savedSetup = try store.photoBackupSetup(for: destination)
+      setupFailure = false
+      guard let savedSetup, let timeZone = TimeZone(identifier: savedSetup.timeZoneIdentifier),
+        savedSetup.through <= .now
+      else { return }
+      var restoredCalendar = calendar
+      restoredCalendar.timeZone = timeZone
+      guard PhotoBackupDateWindow(
+        from: savedSetup.from, through: savedSetup.through, calendar: restoredCalendar) != nil
+      else { return }
+      calendar = restoredCalendar
+      from = savedSetup.from
+      through = savedSetup.through
+    } catch {
+      setupFailure = true
+    }
+  }
+
+  private func updateSetup(_ setup: PhotoBackupSetup?) {
+    guard idle else { return }
+    do {
+      try store.setPhotoBackupSetup(setup, for: destination)
+      savedSetup = setup
+      setupFailure = false
+    } catch {
+      setupFailure = true
     }
   }
 

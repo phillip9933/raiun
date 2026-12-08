@@ -360,6 +360,17 @@ uses visible local-library metadata for a maximum of 31 days, 500 assets and
 Original photo, video and both Live Photo components use their creation month
 for destination planning. The review holds metadata in memory.
 
+The user can save one date range per account in the protected local backup
+record. The range is available when the user opens Camera backup from the
+same account, server, Space and folder. The binding uses the exact Space
+and folder identifiers and URLs. The record contains a digest of this
+destination, the dates and their time zone. It contains no source Photos
+identifiers, URLs, access status or review results. The user can remove the
+range from that folder. Saving a range for another folder replaces it.
+Account removal clears the range with the other backup settings. Opening a
+saved range still requires a new review with current Photos access and a
+separate confirmation to start backup.
+
 One retained foreground task verifies the account, Graph Space, ordinary DAV
 destination and reviewed base item ID. Each source is re-resolved by exact
 resource metadata and the reviewed creation and modification timestamps.

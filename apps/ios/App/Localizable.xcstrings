@@ -6342,6 +6342,146 @@
         }
       }
     },
+    "Save date range": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitraum speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar intervalo de fechas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la période"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日付範囲を保存"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar intervalo de datas"
+          }
+        }
+      }
+    },
+    "Remove saved date range": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherten Zeitraum entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar intervalo guardado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer la période enregistrée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存した日付範囲を削除"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover intervalo guardado"
+          }
+        }
+      }
+    },
+    "The camera backup date range could not be read or saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Zeitraum für die Kamerasicherung konnte nicht gelesen oder gespeichert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer o guardar el intervalo de fechas de la copia de seguridad de la cámara."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire ou d’enregistrer la période de sauvegarde de l’appareil photo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラのバックアップの日付範囲を読み込めないか、保存できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler ou guardar o intervalo de datas da cópia de segurança da câmara."
+          }
+        }
+      }
+    },
+    "Save one date range per account. Reopen Camera backup from this folder to use it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere einen Zeitraum pro Konto. Öffne die Kamerasicherung in diesem Ordner erneut, um ihn zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda un intervalo por cuenta. Vuelve a abrir la copia de seguridad de la cámara desde esta carpeta para usarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez une période par compte. Pour l’utiliser, rouvrez la sauvegarde de l’appareil photo depuis ce dossier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントごとに日付範囲を1つ保存できます。使用するには、このフォルダからカメラのバックアップを開き直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde um intervalo por conta. Volte a abrir a cópia de segurança da câmara nesta pasta para o utilizar."
+          }
+        }
+      }
+    },
     "Review camera backup": {
       "extractionState": "manual",
       "localizations": {
