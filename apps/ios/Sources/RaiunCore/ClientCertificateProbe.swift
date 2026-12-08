@@ -95,9 +95,9 @@ struct ClientCertificateProbeScope: Sendable {
 }
 
 private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate {
-  private enum Handshake {
+  private enum Handshake: Equatable {
     case awaitingTrust
-    case trustAccepted
+    case trustAccepted(leaf: Data)
     case identityOffered
     case refused
   }
@@ -149,11 +149,19 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
       #endif
       if challenge.previousFailureCount == 0, scope.admits(space) {
         switch (state, space.authenticationMethod) {
-        case (.awaitingTrust, NSURLAuthenticationMethodServerTrust):
-          if let trust = space.serverTrust, evaluateSystemTrust(trust) {
-            // Use the original system trust policy and let Foundation/ATS finish its checks.
-            state = .trustAccepted
-            return .performDefaultHandling
+        case (.awaitingTrust, NSURLAuthenticationMethodServerTrust),
+          (.trustAccepted, NSURLAuthenticationMethodServerTrust):
+          if let trust = space.serverTrust, evaluateSystemTrust(trust),
+            let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+            let leaf = certificates.first
+          {
+            let accepted = Handshake.trustAccepted(leaf: SecCertificateCopyData(leaf) as Data)
+            // Foundation can race two connections to the same origin. Recheck trust and
+            // reject a different leaf before releasing the client identity.
+            if state == .awaitingTrust || state == accepted {
+              state = accepted
+              return .performDefaultHandling
+            }
           }
         case (.trustAccepted, NSURLAuthenticationMethodClientCertificate):
           let routeIsDirect = scope.systemRouteIsDirect()
@@ -201,7 +209,14 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
       let admitted = scope.admits(space)
       let repeated = challenge.previousFailureCount != 0
       let hasTrust = method == "serverTrust" && space.serverTrust != nil
-      print("native-tls probe callback=\(callback) method=\(method) state=\(state)")
+      let stateName: String
+      switch state {
+      case .awaitingTrust: stateName = "awaitingTrust"
+      case .trustAccepted: stateName = "trustAccepted"
+      case .identityOffered: stateName = "identityOffered"
+      case .refused: stateName = "refused"
+      }
+      print("native-tls probe callback=\(callback) method=\(method) state=\(stateName)")
       print("native-tls probe admitted=\(admitted) repeated=\(repeated) hasTrust=\(hasTrust)")
     }
   #endif

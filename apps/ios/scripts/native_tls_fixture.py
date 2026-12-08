@@ -115,7 +115,21 @@ class TLSListener(http.server.HTTPServer):
             ("write", 11): "server_certificate",
             ("write", 13): "certificate_request",
         }.get((direction, message_type))
-        if phase is not None:
+        if phase == "certificate_request":
+            # TLS 1.2 certificate types and signature algorithms are length-prefixed.
+            # The final vector contains the advertised CA names. Keep their data private.
+            algorithm_offset = 5 + data[4] if len(data) >= 5 else len(data)
+            algorithm_length = int.from_bytes(data[algorithm_offset:algorithm_offset + 2], "big")
+            authority_offset = algorithm_offset + 2 + algorithm_length
+            if authority_offset + 2 > len(data):
+                self.record(self.name, "certificate_request_decode_error")
+            else:
+                authority_length = int.from_bytes(data[authority_offset:authority_offset + 2], "big")
+                if authority_length == len(data) - authority_offset - 2:
+                    self.record(self.name, phase, authorities_advertised=authority_length != 0)
+                else:
+                    self.record(self.name, "certificate_request_decode_error")
+        elif phase is not None:
             self.record(self.name, phase)
         if direction == "read" and message_type == 11:
             # TLS 1.2 Certificate: handshake header, 3-byte list length, entries.
