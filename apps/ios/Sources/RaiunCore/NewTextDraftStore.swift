@@ -195,7 +195,8 @@ public final class NewTextDraftStore {
       id, in: directory, account: account, revision: expectedRevision, expectedKind: kind)
     return try write(
       id, origin: current.origin, basename: basename, body: body, kind: kind,
-      notePublication: current.notePublication, textPublication: current.textPublication, in: directory)
+      notePublication: current.notePublication, textPublication: current.textPublication,
+      in: directory)
   }
 
   /// Records the exact version that may be published before attempting a server write.

@@ -183,7 +183,9 @@ struct LocalTextDraftsView: View {
           }
           .contextMenu {
             if summary.textPublication == nil {
-              Button("Delete", systemImage: "trash", role: .destructive) { pendingRemoval = summary }
+              Button("Delete", systemImage: "trash", role: .destructive) {
+                pendingRemoval = summary
+              }
             }
           }
           .accessibilityActions {

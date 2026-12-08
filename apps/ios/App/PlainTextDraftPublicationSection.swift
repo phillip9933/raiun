@@ -1,4 +1,5 @@
 import Foundation
+import RaiunCore
 import SwiftUI
 
 @MainActor
@@ -46,7 +47,9 @@ struct PlainTextDraftPublicationSection: View {
       Button("Upload") { upload(reviewed) }
       Button("Cancel", role: .cancel) { review = nil }
     } message: { reviewed in
-      Text("Upload \(reviewed.filename) to \(reviewed.destination.folderName) in \(reviewed.destination.space.name)?")
+      Text(
+        "Upload \(reviewed.filename) to \(reviewed.destination.folderName) in \(reviewed.destination.space.name)?"
+      )
     }
     .onChange(of: revision, initial: true) { _, _ in
       if operation == nil { readPublication() }
@@ -123,7 +126,8 @@ struct PlainTextDraftPublicationSection: View {
       do {
         result = try await action()
       } catch {
-        let message: LocalizedStringKey = checking
+        let message: LocalizedStringKey =
+          checking
           ? "The previous upload could not be checked. Try checking the destination again."
           : "The draft or destination changed. Reopen the draft to check it again."
         result = (message, requiresDestinationCheck)

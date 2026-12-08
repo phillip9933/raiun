@@ -316,7 +316,8 @@ extension AppStore {
     return record
   }
 
-  private func loadDraft(_ draftID: UUID, session: NewTextDraftSession) throws -> SavedNewTextDraft? {
+  private func loadDraft(_ draftID: UUID, session: NewTextDraftSession) throws -> SavedNewTextDraft?
+  {
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
     switch session.kind {
@@ -398,8 +399,8 @@ extension AppStore {
   }
 }
 
-private extension NewTextDraftSummary {
-  var publication: NewNotePublicationMarker? {
+extension NewTextDraftSummary {
+  fileprivate var publication: NewNotePublicationMarker? {
     switch kind {
     case .plainText: textPublication
     case .openCloudNote: notePublication
@@ -407,15 +408,15 @@ private extension NewTextDraftSummary {
   }
 }
 
-private extension NewTextDraftKind {
-  var uploadContentType: String {
+extension NewTextDraftKind {
+  fileprivate var uploadContentType: String {
     switch self {
     case .plainText: "text/plain; charset=utf-8"
     case .openCloudNote: "application/octet-stream"
     }
   }
 
-  var uploadByteLimit: Int64 {
+  fileprivate var uploadByteLimit: Int64 {
     switch self {
     case .plainText: Int64(TextEditorDocument.maximumBytes)
     case .openCloudNote: Int64(OCNoteImport.maximumBytes)
