@@ -108,6 +108,14 @@ since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
 
+### Share a copy
+
+Files actions offer Share a copy for eligible ordinary files. Raiun shows
+preparation progress and Cancel, then presents the native iOS share sheet.
+The system and the receiving app control the destination. iOS Files can
+choose its own default app for a file type.
+[Apple’s Files guide](https://support.apple.com/guide/iphone/find-and-view-files-and-folders-iphe4bff8827/ios)
+
 ### Existing OpenCloud Notes
 
 The ordinary note viewer opens in reading mode. Edit note shows the captured

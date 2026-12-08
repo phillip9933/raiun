@@ -186,6 +186,7 @@ jobs:
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
+            -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
             -only-testing:RaiunAppTests/FolderShortcutStoreTests \
@@ -218,17 +219,45 @@ jobs:
             xcrun simctl ui "$simulator" content_size accessibility-extra-large
             xcrun simctl ui "$simulator" content_size | tee "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
             grep -qx 'accessibility-extra-large' "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
-            settings_result="$RUNNER_TEMP/RaiunSettingsLargeText.xcresult"
             settings_status=0
-            xcodebuild "${test_arguments[@]}" \
-              -only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAboutUpperAtAccessibilityTextSize \
-              -only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAboutLowerAtAccessibilityTextSize \
-              -resultBundlePath "$settings_result" test-without-building \
-              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/settings-large-text.log" || settings_status=$?
-            if [[ -d "$settings_result" ]]; then
-              xcrun xcresulttool export attachments --path "$settings_result" \
-                --output-path "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments"
-            fi
+            for group in Upper Lower; do
+              settings_result="$RUNNER_TEMP/RaiunSettingsLargeText${group}.xcresult"
+              began_ns=$(python3 -c 'import time; print(time.time_ns())')
+              group_status=0
+              xcodebuild "${test_arguments[@]}" \
+                "-only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAbout${group}AtAccessibilityTextSize" \
+                -resultBundlePath "$settings_result" test-without-building \
+                2>&1 | tee -a "$RAIUN_VAULT_EVIDENCE/settings-large-text.log" || group_status=$?
+              if [[ -d "$settings_result" ]]; then
+                mkdir -p "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments"
+                xcrun xcresulttool export attachments --path "$settings_result" \
+                  --output-path "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments/$group"
+              fi
+              if ! PYTHONPATH=scripts python3 - "$simulator" "$began_ns" "$group" <<'PYTHON' \
+                > "$RAIUN_VAULT_EVIDENCE/settings-large-text-geometry-${group}.json"; then
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          from ci import collect_geometry_files, output
+
+          simulator, began_ns, group = sys.argv[1:]
+          container = Path(output("xcrun", "simctl", "get_app_container", simulator, "app.raiun.ios", "data"))
+          evidence = Path(os.environ["RAIUN_VAULT_EVIDENCE"])
+          name = "settingsFull.json"
+          receipt = collect_geometry_files(
+              container / "Library/Caches/SettingsSectionGeometry",
+              evidence / f"settings-large-text-geometry-{group}",
+              [name],
+              {name: int(began_ns)},
+          )
+          print(json.dumps(receipt))
+          PYTHON
+                if [[ "$group_status" == 0 ]]; then group_status=1; fi
+              fi
+              if [[ "$settings_status" == 0 ]]; then settings_status="$group_status"; fi
+            done
             if [[ "$test_status" == 0 ]]; then test_status="$settings_status"; fi
           fi
           if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
@@ -258,6 +287,8 @@ jobs:
             ios-vault-combined-evidence/simulator-test.log
             ios-vault-combined-evidence/simulator-tests.json
             ios-vault-combined-evidence/settings-large-text.log
+            ios-vault-combined-evidence/settings-large-text-geometry-*
+            ios-vault-combined-evidence/settings-large-text-geometry-*/settingsFull.json
             ios-vault-combined-evidence/app-lock-se.log
           if-no-files-found: error
           retention-days: 7

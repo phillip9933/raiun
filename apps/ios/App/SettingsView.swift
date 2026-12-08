@@ -28,8 +28,10 @@ struct SettingsView: View {
               .font(.body)
               .foregroundStyle(.primary)
               .fixedSize(horizontal: false, vertical: true)
+              .settingsProbeGeometry("Language label")
           }
           .accessibilityIdentifier("settings.language")
+          .settingsProbeGeometry("Language link")
         }
       }
       if !store.isUITest {

@@ -36,6 +36,7 @@ struct BrowserView: View {
   @State private var fileVersions: FileVersionsContext?
   @StateObject private var versionPreview = FileVersionPreviewHandoff()
   @StateObject private var thumbnails = BrowserThumbnails()
+  @StateObject private var fileCopyShare = BrowserFileCopyShare()
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
   @State private var cloudNote: CloudOCNoteSelection?
@@ -87,17 +88,36 @@ struct BrowserView: View {
         versionPreview.invalidate()
         store.cancelOnlinePreview()
       }
+      if fileCopyShare.preparing {
+        HStack {
+          ProgressView("Preparing a copy…")
+          Spacer()
+          Button("Cancel", role: .cancel) { fileCopyShare.invalidate() }
+            .frame(minHeight: 44)
+        }
+        .padding(.horizontal)
+      }
       browserContent.scrollDismissesKeyboard(.interactively)
+    }
+    .background(alignment: .topTrailing) {
+      BrowserFileCopyAnchor(model: fileCopyShare)
+        .frame(width: 1, height: 1)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
     .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
     .onReceive(store.objectWillChange) { _ in actions.dismiss() }
     .onChange(of: usesInlineActions) { _, inline in
-      if inline { actions.dismiss() }
+      if inline {
+        actions.dismiss()
+        fileCopyShare.invalidate()
+      }
     }
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
     .onChange(of: store.contextGeneration) { _, _ in
+      fileCopyShare.invalidate()
       thumbnails.invalidate()
       notificationShares = nil
       projectSpaceCreation?.close()
@@ -108,6 +128,7 @@ struct BrowserView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
+        fileCopyShare.invalidate()
         actions.dismiss()
         versionPreview.invalidate()
         thumbnails.invalidate()
@@ -120,6 +141,7 @@ struct BrowserView: View {
       }
     }
     .onDisappear {
+      fileCopyShare.invalidate()
       actions.dismiss()
       // A departed history sheet cannot hand work to a departed Browser.
       versionPreview.invalidatePending()
@@ -717,6 +739,21 @@ struct BrowserView: View {
           || item.isEncryptedBoundary
       )
       .accessibilityIdentifier("files.preview")
+    }
+    if store.ordinaryFileCopyAvailable,
+      (try? OrdinaryFileCopyReader.validateSource(item)) != nil
+    {
+      FileActionButton(
+        title: "Share a copy", systemImage: "square.and.arrow.up", inline: fullWidth,
+        dispatch: dispatch
+      ) {
+        guard scenePhase == .active, current(),
+          let access = try? store.fileCopyAccess(for: item, in: sceneID)
+        else { return }
+        fileCopyShare.start(access, in: store)
+      }
+      .disabled(fileCopyShare.preparing)
+      .accessibilityIdentifier("files.share-copy")
     }
     if !store.isUITest && FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
