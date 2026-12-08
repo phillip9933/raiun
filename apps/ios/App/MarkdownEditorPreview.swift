@@ -7,6 +7,37 @@ struct MarkdownPreviewBlock {
     case heading(Int)
     case code
     case divider
+    case table(Table)
+  }
+
+  struct Table: Equatable {
+    struct Row: Equatable {
+      let identity: Int
+      let isHeader: Bool
+      var cells: [Int: AttributedString] = [:]
+    }
+
+    let columns: [PresentationIntent.TableColumn]
+    var rows: [Row] = []
+
+    var fitsGrid: Bool {
+      // Keep the eager grid bounded. Larger tables remain readable as wrapping rows.
+      columns.count <= 16 && rows.count <= 80
+    }
+
+    mutating func append(
+      _ content: AttributedString, row: PresentationIntent.IntentType, column: Int
+    ) {
+      if rows.last?.identity != row.identity {
+        rows.append(Row(identity: row.identity, isHeader: row.kind == .tableHeaderRow))
+      }
+      rows[rows.count - 1].cells[column, default: AttributedString()] += content
+    }
+
+    func heading(for column: Int) -> AttributedString? {
+      guard let header = rows.first, header.isHeader else { return nil }
+      return header.cells[column]
+    }
   }
 
   let content: AttributedString
@@ -35,24 +66,30 @@ struct MarkdownPreviewBlock {
     }
 
     var markedListItems: Set<Int> = []
-    return parsed.runs[\.presentationIntent].map { intent, range in
+    var blocks: [Self] = []
+    var table: Table?
+    var tableIdentity: Int?
+    var tableLayout: (marker: String?, indent: Int, quoted: Bool) = (nil, 0, false)
+
+    func finishTable() {
+      guard let table else { return }
+      blocks.append(
+        Self(
+          content: AttributedString(), kind: .table(table), marker: tableLayout.marker,
+          indent: tableLayout.indent, quoted: tableLayout.quoted))
+    }
+
+    for (intent, range) in parsed.runs[\.presentationIntent] {
       let chain = intent?.components ?? []
       // A text block is the innermost component. Normalize the hierarchy before
       // finding the nearest list item and its containing list.
       let components: [PresentationIntent.IntentType]
       switch chain.first?.kind {
-      case .paragraph, .header, .codeBlock, .thematicBreak:
+      case .paragraph, .header, .codeBlock, .thematicBreak, .tableCell:
         components = Array(chain.reversed())
       default:
         components = chain
       }
-      let kind: Kind =
-        switch components.last?.kind {
-        case .header(let level): .heading(level)
-        case .codeBlock: .code
-        case .thematicBreak: .divider
-        default: .paragraph
-        }
       let listItems = components.indices.filter {
         if case .listItem = components[$0].kind { return true }
         return false
@@ -63,10 +100,39 @@ struct MarkdownPreviewBlock {
       {
         marker = components[..<index].last?.kind == .orderedList ? "\(ordinal)." : "•"
       }
-      return Self(
-        content: inertText(parsed[range]), kind: kind, marker: marker,
-        indent: listItems.count, quoted: components.contains { $0.kind == .blockQuote })
+      let quoted = components.contains { $0.kind == .blockQuote }
+      let content = inertText(parsed[range])
+      if let cell = components.last, case .tableCell(let column) = cell.kind,
+        let row = components.dropLast().last,
+        let tableIntent = components.dropLast(2).last,
+        case .table(let columns) = tableIntent.kind, columns.indices.contains(column)
+      {
+        if tableIdentity != tableIntent.identity {
+          finishTable()
+          table = Table(columns: columns)
+          tableIdentity = tableIntent.identity
+          tableLayout = (marker, listItems.count, quoted)
+        }
+        table?.append(content, row: row, column: column)
+        continue
+      }
+
+      finishTable()
+      table = nil
+      tableIdentity = nil
+      let kind: Kind =
+        switch components.last?.kind {
+        case .header(let level): .heading(level)
+        case .codeBlock: .code
+        case .thematicBreak: .divider
+        default: .paragraph
+        }
+      blocks.append(
+        Self(
+          content: content, kind: kind, marker: marker, indent: listItems.count, quoted: quoted))
     }
+    finishTable()
+    return blocks
   }
 
   private static func inertText(_ block: AttributedSubstring) -> AttributedString {
@@ -123,6 +189,76 @@ struct MarkdownEditorPreview: View {
       Divider().accessibilityHidden(true)
     case .paragraph:
       Text(block.content)
+    case .table(let table):
+      MarkdownPreviewTable(table: table)
+    }
+  }
+}
+
+private struct MarkdownPreviewTable: View {
+  let table: MarkdownPreviewBlock.Table
+
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 144
+
+  var body: some View {
+    if table.fitsGrid && !dynamicTypeSize.isAccessibilitySize {
+      ScrollView(.horizontal) {
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(table.rows.indices, id: \.self) { index in
+            let row = table.rows[index]
+            HStack(alignment: .top, spacing: 0) {
+              ForEach(table.columns.indices, id: \.self) { column in
+                let (alignment, textAlignment) = cellAlignment(for: column)
+                cellText(row, column: column)
+                  .multilineTextAlignment(textAlignment)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .padding(8)
+                  .frame(width: columnWidth, alignment: alignment)
+              }
+            }
+            .background(row.isHeader ? Color.secondary.opacity(0.12) : Color.clear)
+            Divider().accessibilityHidden(true)
+          }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+      }
+    } else {
+      LazyVStack(alignment: .leading, spacing: 8) {
+        ForEach(table.rows.indices, id: \.self) { index in
+          let row = table.rows[index]
+          ForEach(row.cells.keys.sorted(), id: \.self) { column in
+            if row.isHeader {
+              cellText(row, column: column)
+            } else {
+              VStack(alignment: .leading, spacing: 2) {
+                if let heading = table.heading(for: column), !heading.characters.isEmpty {
+                  Text(heading).font(.body.bold())
+                } else {
+                  Text(verbatim: "\(column + 1).").font(.body.bold())
+                }
+                cellText(row, column: column)
+              }
+              .accessibilityElement(children: .combine)
+            }
+          }
+          Divider().accessibilityHidden(true)
+        }
+      }
+    }
+  }
+
+  private func cellText(_ row: MarkdownPreviewBlock.Table.Row, column: Int) -> some View {
+    Text(row.cells[column] ?? AttributedString())
+      .font(row.isHeader ? .body.bold() : .body)
+      .accessibilityAddTraits(row.isHeader ? .isHeader : [])
+  }
+
+  private func cellAlignment(for column: Int) -> (Alignment, TextAlignment) {
+    switch table.columns[column].alignment {
+    case .center: (.center, .center)
+    case .right: (.trailing, .trailing)
+    default: (.leading, .leading)
     }
   }
 }
