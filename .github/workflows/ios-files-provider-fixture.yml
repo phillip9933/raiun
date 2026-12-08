@@ -1,0 +1,172 @@
+name: iOS Files Provider fixture
+
+on:
+  push:
+    branches:
+      - work/ios-files-provider-fixture-20261209
+    paths:
+      - .github/workflows/ios-files-provider-fixture.yml
+      - apps/ios/Prototypes/FilesProvider/**
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: Files Provider fixture / Xcode 16.4
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out fixture source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Record source and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-fixture-evidence"
+          mkdir -p "$evidence"
+          {
+            printf 'commit=%s\nrunner_image=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
+            sw_vers
+            uname -m
+            test -d "$DEVELOPER_DIR"
+            xcodebuild -version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            python3 --version
+          } 2>&1 | tee "$evidence/preflight.log"
+          git ls-files -z .github/workflows/ios-files-provider-fixture.yml apps/ios/Prototypes/FilesProvider \
+            | xargs -0 shasum -a 256 > "$evidence/source-sha256.txt"
+
+      - name: Build unsigned simulator fixture
+        id: build
+        shell: bash
+        working-directory: apps/ios/Prototypes/FilesProvider
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-fixture-evidence"
+          {
+            python3 verify.py
+            xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixture -configuration Debug \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/files-fixture-derived" \
+              -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          } 2>&1 | tee "$evidence/xcodebuild.log"
+
+      - name: Check built host and extension metadata
+        id: metadata
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: apps/ios/Prototypes/FilesProvider
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-fixture-evidence"
+          mkdir -p "$evidence"
+          app="$RUNNER_TEMP/files-fixture-derived/Build/Products/Debug-iphonesimulator/FilesFixture.app"
+          extension="$app/PlugIns/FilesFixtureProvider.appex"
+          {
+            printf 'build=%s\n' "$BUILD_OUTCOME"
+            for component in "$app" "$extension"; do
+              if [[ -d "$component" ]]; then
+                printf 'Present: %s\n' "${component##*/}"
+                ls -l "$component"
+              else
+                printf 'Absent: %s\n' "${component##*/}"
+              fi
+            done
+            if [[ "$BUILD_OUTCOME" == success ]]; then
+              python3 verify.py --app "$app"
+              plutil -convert xml1 -o "$evidence/host-info.plist" "$app/Info.plist"
+              plutil -convert xml1 -o "$evidence/extension-info.plist" "$extension/Info.plist"
+              file "$app/FilesFixture" "$extension/FilesFixtureProvider"
+            fi
+          } 2>&1 | tee "$evidence/bundle-metadata.log"
+
+      - name: Probe disposable simulator registration (optional)
+        id: registration
+        if: ${{ success() && contains(github.event.head_commit.message, '[files-fixture-registration]') }}
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-fixture-evidence"
+          app="$RUNNER_TEMP/files-fixture-derived/Build/Products/Debug-iphonesimulator/FilesFixture.app"
+          bundle=local.raiun.rehearsal.files.dec09
+          {
+            xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
+            runtime="$(python3 - "$evidence/simulator-runtimes.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              runtimes = json.load(stream)["runtimes"]
+          matches = [
+              runtime["identifier"]
+              for runtime in runtimes
+              if runtime["isAvailable"]
+              and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+              and runtime["version"] == "18.5"
+          ]
+          if len(matches) != 1:
+              raise SystemExit("Exactly one available iOS 18.5 simulator runtime is required.")
+          print(matches[0])
+          PY
+            )"
+            device="$(xcrun simctl create RaiunFilesFixture com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")"
+            cleanup_simulator() {
+              xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+              xcrun simctl delete "$device" || true
+            }
+            trap cleanup_simulator EXIT
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" "$bundle" --raiun-files-fixture-registration
+            container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
+            receipt="$container/Library/Caches/raiun-files-fixture-registration.txt"
+            for ((attempt = 0; attempt < 30; attempt++)); do
+              if [[ -f "$receipt" ]]; then break; fi
+              sleep 1
+            done
+            if [[ ! -f "$receipt" ]]; then
+              echo "No synthetic domain receipt after 30 seconds."
+              exit 1
+            fi
+            cp "$receipt" "$evidence/registration-receipt.txt"
+            cat "$receipt"
+            test "$(cat "$receipt")" = REGISTERED_AND_REMOVED
+          } 2>&1 | tee "$evidence/simulator-registration.log"
+
+      - name: Record phase outcomes
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          METADATA_OUTCOME: ${{ steps.metadata.outcome }}
+          REGISTRATION_OUTCOME: ${{ steps.registration.outcome }}
+        run: |
+          evidence="$RUNNER_TEMP/files-fixture-evidence"
+          mkdir -p "$evidence"
+          {
+            printf '%s\n' '### iOS Files Provider fixture'
+            printf -- '- Unsigned build: %s\n' "$BUILD_OUTCOME"
+            printf -- '- Built bundle metadata: %s\n' "$METADATA_OUTCOME"
+            printf -- '- Optional simulator domain registration and removal: %s\n' "$REGISTRATION_OUTCOME"
+            printf '%s\n' 'Files UI, picker, hydration, and physical-device acceptance were outside this workflow.'
+          } | tee "$evidence/outcomes.md" "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload fixture logs and metadata
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-files-fixture-${{ github.sha }}
+          path: ${{ runner.temp }}/files-fixture-evidence/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,28 @@
+# iOS Files provider rehearsal
+
+This standalone Debug iOS Simulator project embeds a replicated Apple File Provider extension. The host can add, check, and remove a single synthetic Files location. It uses separate local bundle IDs and has no runtime network, accounts, credential access, shared container, signing configuration, or link to the Raiun application.
+
+The location contains **Sample Folder → Synthetic.txt**. The file contains the UTF-8 bytes of `Raiun File Provider synthetic rehearsal.` followed by one newline. The extension enumerates its fixed tree, supplies an immutable working-set snapshot, and rejects unknown IDs, unknown cursors, stale versions, and mutations. Hydration creates a unique protected file in the domain manager's temporary directory on the correct volume and hands it to Apple. The same-volume and protection behavior requires a native run. [Apple's replicated File Provider sample](https://developer.apple.com/documentation/fileprovider/synchronizing-files-using-file-provider-extensions) · [Apple content handoff](https://developer.apple.com/documentation/fileprovider/nsfileproviderreplicatedextension/fetchcontents(for:version:request:completionhandler:))
+
+## Build
+
+Run the following from this directory on a macOS runner with Xcode 16 or later and the iOS Simulator SDK.
+
+```sh
+./build-simulator.sh
+```
+
+The script creates a unique temporary build directory and prints its path. Keep `build.log` with the check results. It checks the embedded extension, bundle metadata, executable files and supported platform after Xcode builds. It does not install or launch the app. The project can be copied to an isolated GitHub macOS job as-is. It has no package downloads, Xcode project generator, Git dependency or need for the production checkout. Both target source sets require Debug simulator compilation.
+
+`python3 verify.py` checks source wiring and the extension plist on Linux or macOS. `bash -n build-simulator.sh` checks the build script syntax. Both passed on the Linux authoring host. That host has no Swift compiler or Xcode. Swift compilation, macOS package inspection, domain registration, extension launch and hydration remain unverified.
+
+## Native check
+
+Use a disposable simulator on the oldest available supported iOS runtime and one current runtime. Install the resulting `FilesFixture.app` using Xcode or `xcrun simctl install <disposable-simulator-id> <path-to-FilesFixture.app>`.
+
+1. Launch **FilesFixture** and select **Add Files Location**. Check for **Synthetic location registered**. Open Files → Browse → Locations. If needed, use Edit to enable **Raiun Files Rehearsal**.
+2. Open **Sample Folder → Synthetic.txt** and verify the displayed text. With a second app's system document picker, choose **Synthetic.txt** and verify the imported copy's exact bytes. Test that the remote file cannot be renamed, edited or deleted and that a new file cannot be saved to the location.
+3. Close the host and reopen the file from Files. Capture whether the system reuses a hydrated copy. Reopen the host and select **Remove Files Location**. Check for **Synthetic location absent**, then return to Files and the picker. Try to reopen the previously held provider location. Check an imported copy separately because the other app owns that copy.
+4. Re-add the domain and repeat the open, then remove the domain. Record each outcome, simulator runtime, Xcode/SDK version, and any extension-load or File Provider error domain and code. Keep synthetic source and payload identities with the evidence.
+
+The built extension declares `com.apple.fileprovider-nonui` and enumeration support. Apple's current iOS sample also uses a team-configured document App Group. This rehearsal shares no files between host and extension and ships without that key or entitlement. Unsigned simulator packaging can be checked independently. Simulator registration and localization in Files depend on the selected runtime accepting that extension configuration. If installation, `NSFileProviderManager.add`, or first extension activation fails, preserve that stage and the Apple error separately. A provisioned device test with a unique document group would be a separate step. The rehearsal does not use the development-only File Provider testing entitlement or request App ID registration. [Apple sample provisioning](https://developer.apple.com/documentation/fileprovider/synchronizing-files-using-file-provider-extensions) · [Apple extension point](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionpointidentifier)
