@@ -73,7 +73,7 @@ public struct EncryptedFolderRootProofClient: Sendable {
     let client = OpenCloudClient(account: account, transport: transport)
     let current = try await client.confirmOrdinaryVaultSpace(
       locator.space, credential: credential)
-    try await client.checkVaultParent(
+    try await client.checkExactOrdinaryFolder(
       locator.parent, expectedID: locator.parentID, in: current, credential: credential)
 
     let response = try await EncryptedRootMetadata.fetch(

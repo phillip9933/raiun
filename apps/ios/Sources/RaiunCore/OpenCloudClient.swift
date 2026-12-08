@@ -47,6 +47,30 @@ public struct OpenCloudClient: Sendable {
   func confirmOrdinaryVaultSpace(
     _ captured: CloudSpace, credential: AccessCredential
   ) async throws -> CloudSpace {
+    guard try await matchesOrdinarySpace(captured, credential: credential, admits: { _ in true })
+    else { throw EncryptedSpaceProofError.staleLocator }
+    return captured
+  }
+
+  /// Verify the origin of a local draft. This proves where the draft starts,
+  /// without granting authority for a subsequent upload.
+  public func verifyNewTextDraftFolder(
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
+  ) async throws {
+    guard !expectedID.isEmpty else { throw CloudError.invalidResponse }
+    try EndpointPolicy(server: account.server).resource(folder, in: space.davRoot)
+    guard try await matchesOrdinarySpace(
+      space, credential: credential,
+      admits: { $0.driveType?.isPersonalOrProject == true && $0.root?.deleted?.state == nil })
+    else { throw OrdinaryPlacementError.unverifiedMetadata }
+    try await checkExactOrdinaryFolder(
+      folder, expectedID: expectedID, in: space, credential: credential)
+    try Task.checkCancellation()
+  }
+
+  private func matchesOrdinarySpace(
+    _ captured: CloudSpace, credential: AccessCredential, admits: (Drive) -> Bool
+  ) async throws -> Bool {
     // Include encrypted and trashed entries in the uniqueness check. A second
     // drive must not be able to advertise the same physical DAV root.
     let matches: [(id: String, root: DriveRoot, ordinary: Bool)] = try await listGraphSpaces(
@@ -60,15 +84,14 @@ public struct OpenCloudClient: Sendable {
       else { return nil }
       try policy.davRoot(root.webDavUrl)
       return (
-        drive.id, root, !drive.isVault && !drive.name.isEmpty && root.deleted?.state != "trashed"
+        drive.id, root,
+        !drive.isVault && !drive.name.isEmpty && root.deleted?.state != "trashed" && admits(drive)
       )
     }
-    guard matches.count == 1, let current = matches.first, current.ordinary,
-      current.id.utf8.elementsEqual(captured.id.utf8),
-      current.root.id.utf8.elementsEqual(captured.rootItemID.utf8),
-      EncryptedRootMetadata.sameCollection(current.root.webDavUrl, captured.davRoot)
-    else { throw EncryptedSpaceProofError.staleLocator }
-    return captured
+    guard matches.count == 1, let current = matches.first, current.ordinary else { return false }
+    return current.id.utf8.elementsEqual(captured.id.utf8)
+      && current.root.id.utf8.elementsEqual(captured.rootItemID.utf8)
+      && EncryptedRootMetadata.sameCollection(current.root.webDavUrl, captured.davRoot)
   }
 
   public func listEncryptedSpaces(credential: AccessCredential) async throws
@@ -150,7 +173,8 @@ public struct OpenCloudClient: Sendable {
     at parent: URL, parentID: String, in space: CloudSpace, credential: AccessCredential
   ) async throws -> [EncryptedFolderLocator] {
     let current = try await confirmOrdinaryVaultSpace(space, credential: credential)
-    try await checkVaultParent(parent, expectedID: parentID, in: current, credential: credential)
+    try await checkExactOrdinaryFolder(
+      parent, expectedID: parentID, in: current, credential: credential)
     let items = try await listing(
       parent, space: current, children: true, expectedID: parentID, credential: credential,
       requireOrdinaryMetadata: true, requireExactSelf: true, encryptedFoldersOnly: true)
@@ -378,7 +402,7 @@ public struct OpenCloudClient: Sendable {
     }
   }
 
-  func checkVaultParent(
+  func checkExactOrdinaryFolder(
     _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
   ) async throws {
     let policy = try EndpointPolicy(server: account.server)
@@ -398,9 +422,9 @@ public struct OpenCloudClient: Sendable {
         credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
       // A root parent may be captured from Graph before DAV supplies its full ID.
       // The listing already verified the exact root path and any repeated root ID.
-      let parentIsGraphRoot = index == 0 && expectedID.utf8.elementsEqual(space.rootItemID.utf8)
+      let targetIsGraphRoot = index == 0 && expectedID.utf8.elementsEqual(space.rootItemID.utf8)
       guard items.count == 1, let actual = items.first, actual.isFolder,
-        index != path.count - 1 || parentIsGraphRoot
+        index != path.count - 1 || targetIsGraphRoot
           || actual.id.utf8.elementsEqual(expectedID.utf8)
       else { throw CloudError.invalidResponse }
     }
@@ -620,8 +644,10 @@ private struct Drive: Decodable {
 // Unknown/malformed hints must not change ordinary listing or encrypted discovery admission.
 private struct DriveTypeHint: Decodable {
   let isProject: Bool?
+  let isPersonalOrProject: Bool
   init(from decoder: any Decoder) throws {
     let value = try? decoder.singleValueContainer().decode(String.self)
+    isPersonalOrProject = value == "personal" || value == "project"
     switch value {
     case "project": isProject = true
     case "personal", "virtual": isProject = false

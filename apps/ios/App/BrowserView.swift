@@ -13,6 +13,7 @@ struct BrowserView: View {
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
   @State private var scanDestination: OrdinaryFolderDestination?
+  @State private var textDraftDestination: OrdinaryFolderDestination?
   @State private var backupDestination: OrdinaryFolderDestination?
   @State private var photoBackupDestination: OrdinaryFolderDestination?
   @State private var incomingShareDestination: OrdinaryFolderDestination?
@@ -73,12 +74,16 @@ struct BrowserView: View {
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
-    .onChange(of: store.contextGeneration) { _, _ in thumbnails.invalidate() }
+    .onChange(of: store.contextGeneration) { _, _ in
+      thumbnails.invalidate()
+      textDraftDestination = nil
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
         actions.dismiss()
         versionPreview.invalidate()
         thumbnails.invalidate()
+        textDraftDestination = nil
       }
     }
     .onDisappear {
@@ -191,6 +196,12 @@ struct BrowserView: View {
                 folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
             }
             if !store.isUITest {
+              Button("New text draft", systemImage: "square.and.pencil") {
+                guard scenePhase == .active else { return }
+                textDraftDestination = store.folderDestination()
+              }
+              .disabled(scenePhase != .active || store.folderDestination() == nil)
+              .accessibilityIdentifier("files.new-text-draft")
               Button("Scan document", systemImage: "doc.viewfinder") {
                 scanDestination = store.folderDestination()
               }
@@ -236,6 +247,7 @@ struct BrowserView: View {
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
+    .sheet(item: $textDraftDestination) { PrepareNewTextDraftView(destination: $0) }
     .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
     .sheet(item: $photoBackupDestination) { destination in
       PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)

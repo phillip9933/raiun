@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public enum TextDraftError: Error, Equatable, LocalizedError, Sendable {
@@ -56,7 +55,7 @@ public struct SavedTextDraft: Sendable {
 @MainActor
 public final class TextDraftStore {
   private static let maximumRecordBytes = 6 * TextEditorDocument.maximumBytes + 48 * 1_024
-  private let library: URL
+  private let disk: ProtectedTextDraftDisk
 
   private struct Record: Codable {
     let version: Int
@@ -78,14 +77,14 @@ public final class TextDraftStore {
   }
 
   public init(library: URL) {
-    self.library = library
+    disk = ProtectedTextDraftDisk(library: library)
   }
 
   public func load(_ scope: TextDraftScope) throws -> SavedTextDraft? {
     let directory = try accountDirectory(scope.accountID)
-    guard try exists(directory, isDirectory: true) else { return nil }
+    guard try disk.exists(directory, isDirectory: true) else { return nil }
     let file = leaf(scope, in: directory)
-    guard try exists(file, isDirectory: false) else { return nil }
+    guard try disk.exists(file, isDirectory: false) else { return nil }
     do {
       let handle = try FileHandle(forReadingFrom: file)
       defer { try? handle.close() }
@@ -120,22 +119,10 @@ public final class TextDraftStore {
     try validate(record, scope: scope)
     let directory = try accountDirectory(scope.accountID)
     do {
-      if try !exists(directory, isDirectory: true) {
-        var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
-        #if os(iOS)
-          attributes[.protectionKey] = FileProtectionType.complete
-        #endif
-        try FileManager.default.createDirectory(
-          at: directory, withIntermediateDirectories: false, attributes: attributes)
-      }
+      try disk.createDirectory(directory)
       let bytes = try JSONEncoder().encode(record)
       guard bytes.count <= Self.maximumRecordBytes else { throw TextDraftError.invalidRecord }
-      #if os(iOS)
-        try bytes.write(
-          to: leaf(scope, in: directory), options: [.atomic, .completeFileProtection])
-      #else
-        try bytes.write(to: leaf(scope, in: directory), options: [.atomic])
-      #endif
+      try disk.write(bytes, to: leaf(scope, in: directory))
       return record.draft
     } catch let error as TextDraftError { throw error } catch { throw TextDraftError.localStorage }
   }
@@ -143,31 +130,23 @@ public final class TextDraftStore {
   public func discard(_ scope: TextDraftScope, expectedRevision: UUID) throws {
     guard let current = try load(scope) else { return }
     guard current.revision == expectedRevision else { throw TextDraftError.changed }
-    try remove(leaf(scope, in: accountDirectory(scope.accountID)))
+    try disk.remove(leaf(scope, in: accountDirectory(scope.accountID)))
   }
 
   /// Account removal retries this idempotently through the existing journal.
   public func removeAccount(_ accountID: String) throws {
-    let directory = try accountDirectory(accountID)
-    guard try exists(directory, isDirectory: true) else { return }
-    try remove(directory)
+    try disk.removeAccount(accountID, prefix: "text-drafts-")
+    try NewTextDraftStore(library: disk.library).removeAccount(accountID)
   }
 
   private func accountDirectory(_ accountID: String) throws -> URL {
-    guard UUID(uuidString: accountID) != nil, library.isFileURL, library.query == nil,
-      library.fragment == nil
-    else { throw TextDraftError.invalidScope }
-    return library.appendingPathComponent("text-drafts-" + digest(accountID), isDirectory: true)
+    try disk.accountDirectory(accountID, prefix: "text-drafts-")
   }
 
   private func leaf(_ scope: TextDraftScope, in directory: URL) -> URL {
     let identity = [scope.server.absoluteString, scope.space.id, scope.item.id].joined(
       separator: "\0")
-    return directory.appendingPathComponent(digest(identity) + ".json")
-  }
-
-  private func digest(_ text: String) -> String {
-    SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    return directory.appendingPathComponent(disk.digest(identity) + ".json")
   }
 
   private func validate(_ record: Record, scope: TextDraftScope) throws {
@@ -183,30 +162,6 @@ public final class TextDraftStore {
         record.originalURL, in: scope.space.davRoot, allowRoot: false)
       try TextEditorDocument.validateText(record.text)
     } catch { throw TextDraftError.invalidRecord }
-  }
-
-  private func exists(_ url: URL, isDirectory: Bool) throws -> Bool {
-    do {
-      let values = try url.resourceValues(forKeys: [
-        .isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey,
-      ])
-      guard values.isSymbolicLink == false,
-        isDirectory ? values.isDirectory == true : values.isRegularFile == true
-      else { throw TextDraftError.invalidRecord }
-      return true
-    } catch let error as CocoaError
-      where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile
-    { return false } catch let error as TextDraftError { throw error } catch {
-      throw TextDraftError.localStorage
-    }
-  }
-
-  private func remove(_ url: URL) throws {
-    do { try FileManager.default.removeItem(at: url) } catch let error as CocoaError
-      where error.code == .fileNoSuchFile
-    {
-      // Retry after an already completed removal.
-    } catch { throw TextDraftError.localStorage }
   }
 
   private func same(_ lhs: String, _ rhs: String) -> Bool { lhs.utf8.elementsEqual(rhs.utf8) }

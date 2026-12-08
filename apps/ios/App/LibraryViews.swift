@@ -4,7 +4,11 @@ import SwiftUI
 struct OfflineView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var pendingRemoval: OfflineRecord?
+  @State private var textDraftAccess: NewTextDraftAccess?
+  @State private var showTextDraftError = false
 
   var body: some View {
     Group {
@@ -39,8 +43,29 @@ struct OfflineView: View {
       }
     }
     .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
+    .toolbar {
+      if store.selectedAccount != nil && !store.isUITest {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Text drafts") { openTextDrafts() }
+            .accessibilityIdentifier("offline.text-drafts")
+            .disabled(
+              scenePhase != .active || !store.contentIsReady || store.recoveryRequired
+                || store.recoveryInProgress)
+        }
+      }
+    }
+    .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
+    .alert("Text drafts", isPresented: $showTextDraftError) {
+      Button("Close", role: .cancel) {}
+    } message: {
+      Text(LocalTextDraftsView.listFailure)
+    }
     .onChange(of: store.selectedAccount) { _, _ in
       pendingRemoval = nil
+    }
+    .onChange(of: store.contextGeneration) { _, _ in clearTextDrafts() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { clearTextDrafts() }
     }
     .confirmationDialog(
       "Remove downloaded file?",
@@ -56,6 +81,22 @@ struct OfflineView: View {
     } message: {
       Text("This removes the saved copy from this device. The server file stays available.")
     }
+  }
+
+  private func openTextDrafts() {
+    guard scenePhase == .active else { return }
+    do {
+      let access = try store.openLocalTextDrafts(ownerScene: sceneID)
+      guard store.isLocalTextDraftAccessCurrent(access) else { return }
+      textDraftAccess = access
+    } catch {
+      showTextDraftError = true
+    }
+  }
+
+  private func clearTextDrafts() {
+    showTextDraftError = false
+    textDraftAccess = nil
   }
 }
 

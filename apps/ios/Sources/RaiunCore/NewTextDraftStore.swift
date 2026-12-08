@@ -1,0 +1,267 @@
+import Darwin
+import Foundation
+
+public struct NewTextDraftSummary: Identifiable, Sendable {
+  public let id: UUID
+  public let revision: UUID
+  public let origin: NewTextDraftOrigin
+  public let filename: String
+}
+
+public struct SavedNewTextDraft: Sendable {
+  public let summary: NewTextDraftSummary
+  public let body: Data
+}
+
+public struct NewTextDraftInventory: Sendable {
+  public let drafts: [NewTextDraftSummary]
+  /// Header, name, type or length failures. The store validates body text on open.
+  public let unreadableCount: Int
+}
+
+public enum NewTextDraftError: Error, Equatable, Sendable {
+  case invalidFilename, inventoryLimit
+}
+
+/// The caller must admit the account and unlocked scene before each operation.
+/// Store within the existing private Library with backup exclusion.
+@MainActor
+public final class NewTextDraftStore {
+  private static let prefix = "new-text-drafts-"
+  private static let maximumHeaderBytes = 24 * 1_024
+  static let maximumRecords = 128
+  private let disk: ProtectedTextDraftDisk
+
+  private struct Header: Codable {
+    let version: Int
+    let id: UUID
+    let revision: UUID
+    let origin: NewTextDraftOrigin
+    let basename: String
+    let bodyLength: Int
+
+    var summary: NewTextDraftSummary {
+      NewTextDraftSummary(id: id, revision: revision, origin: origin, filename: basename + ".txt")
+    }
+  }
+
+  public init(library: URL) {
+    disk = ProtectedTextDraftDisk(library: library)
+  }
+
+  public func list(account: CloudAccount) throws -> NewTextDraftInventory {
+    let directory = try accountDirectory(account)
+    var drafts: [NewTextDraftSummary] = []
+    var unreadable = 0
+    for name in try entryNames(in: directory) {
+      guard let id = UUID(uuidString: String(name.dropLast(6))),
+        name == leafName(id)
+      else {
+        unreadable += 1
+        continue
+      }
+      do {
+        if let (header, _) = try read(id, in: directory, account: account, includeBody: false) {
+          drafts.append(header.summary)
+        } else {
+          unreadable += 1
+        }
+      } catch TextDraftError.invalidRecord {
+        unreadable += 1
+      }
+    }
+    return NewTextDraftInventory(
+      drafts: drafts.sorted { $0.id.uuidString < $1.id.uuidString }, unreadableCount: unreadable)
+  }
+
+  public func load(_ id: UUID, account: CloudAccount) throws -> SavedNewTextDraft? {
+    guard let (header, body) = try read(
+      id, in: accountDirectory(account), account: account, includeBody: true)
+    else { return nil }
+    return SavedNewTextDraft(summary: header.summary, body: body)
+  }
+
+  public func create(
+    account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data
+  ) throws -> SavedNewTextDraft {
+    try origin.validate(for: account)
+    let directory = try accountDirectory(account)
+    guard try entryNames(in: directory).count < Self.maximumRecords else {
+      throw NewTextDraftError.inventoryLimit
+    }
+    let id = UUID()
+    guard try !disk.exists(file(id, in: directory), isDirectory: false) else {
+      throw TextDraftError.changed
+    }
+    return try write(id, origin: origin, basename: basename, body: body, in: directory)
+  }
+
+  public func replace(
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID, basename: String, body: Data
+  ) throws -> SavedNewTextDraft {
+    let directory = try accountDirectory(account)
+    let current = try checkedRecord(id, in: directory, account: account, revision: expectedRevision)
+    return try write(id, origin: current.origin, basename: basename, body: body, in: directory)
+  }
+
+  public func discard(_ id: UUID, account: CloudAccount, expectedRevision: UUID) throws {
+    let directory = try accountDirectory(account)
+    _ = try checkedRecord(id, in: directory, account: account, revision: expectedRevision)
+    try disk.remove(file(id, in: directory))
+  }
+
+  /// Account deletion retries this operation through the removal journal.
+  public func removeAccount(_ accountID: String) throws {
+    try disk.removeAccount(accountID, prefix: Self.prefix)
+  }
+
+  private func checkedRecord(
+    _ id: UUID, in directory: URL, account: CloudAccount, revision: UUID
+  ) throws -> Header {
+    guard let (header, _) = try read(id, in: directory, account: account, includeBody: true),
+      header.revision == revision
+    else { throw TextDraftError.changed }
+    return header
+  }
+
+  private func accountDirectory(_ account: CloudAccount) throws -> URL {
+    let directory = try disk.accountDirectory(account.id, prefix: Self.prefix)
+    guard account.server.absoluteString.utf8.count <= 4_096 else {
+      throw TextDraftError.invalidScope
+    }
+    do { try EndpointPolicy.validate(account.server) } catch {
+      throw TextDraftError.invalidScope
+    }
+    guard try disk.exists(disk.library, isDirectory: true) else {
+      throw TextDraftError.localStorage
+    }
+    _ = try disk.exists(directory, isDirectory: true)
+    return directory
+  }
+
+  private func leafName(_ id: UUID) -> String { id.uuidString.lowercased() + ".draft" }
+
+  private func file(_ id: UUID, in directory: URL) -> URL {
+    directory.appendingPathComponent(leafName(id), isDirectory: false)
+  }
+
+  private func entryNames(in directory: URL) throws -> [String] {
+    guard try disk.exists(directory, isDirectory: true) else { return [] }
+    let descriptor = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    guard descriptor >= 0 else { throw TextDraftError.localStorage }
+    guard let stream = Darwin.fdopendir(descriptor) else {
+      Darwin.close(descriptor)
+      throw TextDraftError.localStorage
+    }
+    defer { Darwin.closedir(stream) }
+    var names: [String] = []
+    while true {
+      errno = 0
+      guard let entry = Darwin.readdir(stream) else {
+        guard errno == 0 else { throw TextDraftError.localStorage }
+        return names
+      }
+      let capacity = MemoryLayout.size(ofValue: entry.pointee.d_name)
+      let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) {
+          String(validatingCString: $0)
+        }
+      }
+      if name == "." || name == ".." { continue }
+      guard names.count < Self.maximumRecords else { throw NewTextDraftError.inventoryLimit }
+      // Count invalid UTF-8 names as unreadable entries.
+      names.append(name ?? "")
+    }
+  }
+
+  private func read(
+    _ id: UUID, in directory: URL, account: CloudAccount, includeBody: Bool
+  ) throws -> (Header, Data)? {
+    let path = file(id, in: directory)
+    guard try disk.exists(path, isDirectory: false) else { return nil }
+    let descriptor = Darwin.open(path.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard descriptor >= 0 else {
+      throw errno == ELOOP ? TextDraftError.invalidRecord : TextDraftError.localStorage
+    }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var info = stat()
+    guard Darwin.fstat(descriptor, &info) == 0 else { throw TextDraftError.localStorage }
+    guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+      throw TextDraftError.invalidRecord
+    }
+    let length = try readExactly(4, from: handle).reduce(UInt32(0)) {
+      ($0 << 8) | UInt32($1)
+    }
+    guard (1...Self.maximumHeaderBytes).contains(Int(length)) else {
+      throw TextDraftError.invalidRecord
+    }
+    let bytes = try readExactly(Int(length), from: handle)
+    let header: Header
+    do {
+      header = try JSONDecoder().decode(Header.self, from: bytes)
+      try header.origin.validate(for: account)
+      try Self.validateBasename(header.basename)
+    } catch { throw TextDraftError.invalidRecord }
+    guard header.version == 1, header.id == id,
+      (0...TextEditorDocument.maximumBytes).contains(header.bodyLength),
+      Int64(info.st_size) == Int64(4 + Int(length) + header.bodyLength)
+    else { throw TextDraftError.invalidRecord }
+    let body = includeBody ? try readExactly(header.bodyLength, from: handle) : Data()
+    do { try Self.validateBody(body) } catch { throw TextDraftError.invalidRecord }
+    return (header, body)
+  }
+
+  private func readExactly(_ count: Int, from handle: FileHandle) throws -> Data {
+    var result = Data()
+    while result.count < count {
+      let chunk: Data?
+      do { chunk = try handle.read(upToCount: count - result.count) } catch {
+        throw TextDraftError.localStorage
+      }
+      guard let chunk, !chunk.isEmpty else { throw TextDraftError.invalidRecord }
+      result.append(chunk)
+    }
+    return result
+  }
+
+  private func write(
+    _ id: UUID, origin: NewTextDraftOrigin, basename: String, body: Data, in directory: URL
+  ) throws -> SavedNewTextDraft {
+    try Self.validateBasename(basename)
+    try Self.validateBody(body)
+    let header = Header(
+      version: 1, id: id, revision: UUID(), origin: origin, basename: basename,
+      bodyLength: body.count)
+    do {
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.withoutEscapingSlashes]
+      let metadata = try encoder.encode(header)
+      guard metadata.count <= Self.maximumHeaderBytes else { throw TextDraftError.invalidRecord }
+      var length = UInt32(metadata.count).bigEndian
+      var bytes = withUnsafeBytes(of: &length) { Data($0) }
+      bytes.append(metadata)
+      bytes.append(body)
+      try disk.createDirectory(directory)
+      try disk.write(bytes, to: file(id, in: directory))
+    } catch let error as TextDraftError { throw error } catch { throw TextDraftError.localStorage }
+    return SavedNewTextDraft(summary: header.summary, body: body)
+  }
+
+  private static func validateBasename(_ basename: String) throws {
+    guard basename.utf8.count <= 251, !basename.contains("."), !basename.contains("%"),
+      !basename.contains(":"), !basename.contains("?"), !basename.contains("#")
+    else { throw NewTextDraftError.invalidFilename }
+    do { try EndpointPolicy.validateName(basename) } catch {
+      throw NewTextDraftError.invalidFilename
+    }
+  }
+
+  private static func validateBody(_ body: Data) throws {
+    guard body.count <= TextEditorDocument.maximumBytes else { throw TextEditorError.oversized }
+    guard let text = String(validating: body, as: UTF8.self), Data(text.utf8) == body else {
+      throw TextEditorError.malformedUTF8
+    }
+    try TextEditorDocument.validateText(text)
+  }
+}

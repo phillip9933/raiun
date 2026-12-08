@@ -93,6 +93,9 @@ the chosen name before it stages the upload. The transfer also checks the name
 before its conditional PUT. The sheet releases its copy if the user cancels
 or leaves the active scene during review. A conflict in transfer history has
 no source copy to reuse. An uncertain upload result cannot open this choice.
+Protection against a file created between the last check and the PUT depends
+on the server enforcing the conditional request through final creation.
+OpenCloud 9.0 does not carry this request condition through every storage step.
 
 Picker uploads prepare their protected copy and check the destination without
 a background assertion. The native adapter rechecks the originating scene,
@@ -417,6 +420,17 @@ Saving prepares an account-owned upload with the original or explicitly
 adopted ETag as the replacement condition. Only the acknowledged transfer
 can remove the exact submitted draft revision. Native and live acceptance
 remain pending.
+
+Files → Add can start a plain-text draft after the app verifies the selected
+personal or project Space, the exact folder, and its ordinary DAV ancestry.
+An explicit save stores the text locally. The Offline tab can reopen it for
+the admitted account and scene while server discovery is unavailable.
+Each record has a local ID, a revision and the original account, Space and
+folder. The origin records where the draft began and carries no server access.
+The store writes a versioned header and up to 256 KiB of UTF-8 text in one
+protected file in the existing backup-excluded Library. Inventory reads
+headers and file lengths for up to 128 entries per account. Opening a draft
+also checks its text. The account removal journal clears both types of draft.
 
 ## Removal and recovery
 

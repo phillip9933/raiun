@@ -54,7 +54,10 @@ a text label. Select a shared folder to check its current identity and server
 permissions, then see its files and folders. Select a child folder to open
 it. Use the native Back button to return to the parent. **Refresh** starts a
 new check. The sheet clears the list when the account or scene loses access.
-Opening a shared file remains pending.
+Eligible small plain-text files inside an ordinary shared folder can open in
+a read-only preview after Raiun verifies the same file and its read permission.
+Select Hide or Unhide to change whether an ordinary shared folder appears for
+the current account. Show hidden folders restores access to those controls.
 
 ### Read-only Deleted files
 

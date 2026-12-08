@@ -1,0 +1,267 @@
+import Darwin
+import Foundation
+import XCTest
+
+@testable import RaiunCore
+
+@MainActor
+final class NewTextDraftStoreTests: XCTestCase {
+  private let server = URL(string: "https://cloud.example.test/install")!
+  private let ownerID = "11111111-1111-4111-8111-111111111abc"
+  private let secondID = "22222222-2222-4222-8222-222222222222"
+
+  func testOfflineReopenRetainsBytesAndOriginWithOptimisticRevisions() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let body = Data("\u{feff}cafe\u{301}\r\n".utf8)
+    let writer = NewTextDraftStore(library: library)
+    let first = try writer.create(account: owner, origin: origin, basename: "Notes", body: body)
+    let id = first.summary.id
+    let reopened = NewTextDraftStore(library: library)
+    let summary = try XCTUnwrap(reopened.list(account: owner).drafts.first)
+    XCTAssertEqual(summary.filename, "Notes.txt")
+    XCTAssertEqual(summary.origin.folderID, origin.folderID)
+    XCTAssertEqual(summary.origin.folderURL.absoluteString, origin.folderURL.absoluteString)
+    XCTAssertEqual(try reopened.load(id, account: owner)?.body, body)
+
+    let next = try reopened.replace(
+      id, account: owner, expectedRevision: summary.revision, basename: "Renamed", body: Data())
+    XCTAssertEqual(next.summary.id, id)
+    XCTAssertEqual(next.summary.filename, "Renamed.txt")
+    XCTAssertEqual(next.summary.origin.rootID, origin.rootID)
+    XCTAssertEqual(next.summary.origin.folderURL.absoluteString, origin.folderURL.absoluteString)
+    XCTAssertNotEqual(next.summary.revision, summary.revision)
+    XCTAssertThrowsError(
+      try writer.replace(
+        id, account: owner, expectedRevision: summary.revision, basename: "Stale", body: body)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    XCTAssertThrowsError(try writer.discard(id, account: owner, expectedRevision: summary.revision)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertEqual(try reopened.load(id, account: owner)?.body, Data())
+    try reopened.discard(id, account: owner, expectedRevision: next.summary.revision)
+    XCTAssertNil(try reopened.load(id, account: owner))
+    XCTAssertThrowsError(
+      try writer.discard(id, account: owner, expectedRevision: next.summary.revision)
+    ) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+  }
+
+  func testAccountAndServerAliasesCannotReadOrRebindDrafts() async throws {
+    let library = try temporaryLibrary()
+    let store = NewTextDraftStore(library: library)
+    let owner = account()
+    let second = account(id: secondID)
+    let accountAlias = account(id: ownerID.uppercased())
+    let serverAlias = account(server: "https://CLOUD.example.test/install")
+    let origin = try destination(for: owner)
+    let first = try store.create(account: owner, origin: origin, basename: "Owner", body: Data())
+    let other = try store.create(
+      account: second, origin: destination(for: second), basename: "Other", body: Data())
+    XCTAssertNil(try store.load(first.summary.id, account: second))
+    XCTAssertNil(try store.load(first.summary.id, account: accountAlias))
+    let inventory = try store.list(account: serverAlias)
+    XCTAssertTrue(inventory.drafts.isEmpty)
+    XCTAssertEqual(inventory.unreadableCount, 1)
+    XCTAssertThrowsError(try store.load(first.summary.id, account: serverAlias))
+    XCTAssertThrowsError(
+      try store.create(account: serverAlias, origin: origin, basename: "Rebound", body: Data())
+    ) { XCTAssertEqual($0 as? TextDraftError, .invalidScope) }
+    XCTAssertThrowsError(
+      try store.discard(
+        first.summary.id, account: serverAlias, expectedRevision: first.summary.revision))
+
+    // The existing account-removal journal calls TextDraftStore.
+    try TextDraftStore(library: library).removeAccount(ownerID)
+    try TextDraftStore(library: library).removeAccount(ownerID)
+    XCTAssertTrue(try store.list(account: owner).drafts.isEmpty)
+    XCTAssertEqual(try store.load(other.summary.id, account: second)?.body, Data())
+  }
+
+  func testRejectsUnsafeNamesMalformedBodiesAndOversizeWithoutReplacingCurrentRecord()
+    async throws
+  {
+    let store = NewTextDraftStore(library: try temporaryLibrary())
+    let owner = account()
+    let origin = try destination(for: owner)
+    let maximum = Data(repeating: 120, count: TextEditorDocument.maximumBytes)
+    let saved = try store.create(account: owner, origin: origin, basename: "最大", body: maximum)
+    let id = saved.summary.id
+    let revision = saved.summary.revision
+    for name in ["", " ", "../escape", "side\\step", "%252F", "note.md", "note.txt", "x?x", "\0"] {
+      XCTAssertThrowsError(
+        try store.replace(id, account: owner, expectedRevision: revision, basename: name, body: Data())
+      ) { XCTAssertEqual($0 as? NewTextDraftError, .invalidFilename) }
+    }
+    let rejectedBodies: [(Data, TextEditorError)] = [
+      (Data(repeating: 120, count: maximum.count + 1), .oversized),
+      (Data([0xc0, 0x80]), .malformedUTF8),
+      (Data([0x00]), .binaryContent),
+    ]
+    for (body, failure) in rejectedBodies {
+      XCTAssertThrowsError(
+        try store.replace(id, account: owner, expectedRevision: revision, basename: "Edit", body: body)
+      ) { XCTAssertEqual($0 as? TextEditorError, failure) }
+    }
+    XCTAssertEqual(try store.load(id, account: owner)?.body, maximum)
+    XCTAssertEqual(try store.load(id, account: owner)?.summary.revision, revision)
+  }
+
+  func testAtomicReplacementFailureKeepsPredecessor() async throws {
+    try XCTSkipIf(Darwin.geteuid() == 0, "This fixture requires normal filesystem permissions.")
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let first = try store.create(
+      account: owner, origin: destination(for: owner), basename: "First", body: Data([120]))
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let path = draftFile(first.summary.id, directory: directory)
+    let bytes = try Data(contentsOf: path)
+    let files = FileManager.default
+    try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+    defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+    XCTAssertThrowsError(
+      try store.replace(
+        first.summary.id, account: owner, expectedRevision: first.summary.revision,
+        basename: "Second", body: Data([121]))
+    ) { XCTAssertEqual($0 as? TextDraftError, .localStorage) }
+    XCTAssertEqual(try Data(contentsOf: path), bytes)
+    XCTAssertEqual(try store.load(first.summary.id, account: owner)?.body, first.body)
+  }
+
+  func testCorruptHeaderAndBodyAreRetainedAndValidSiblingsRemainVisible() async throws {
+    let library = try temporaryLibrary()
+    let store = NewTextDraftStore(library: library)
+    let owner = account()
+    let origin = try destination(for: owner)
+    let headerDraft = try store.create(
+      account: owner, origin: origin, basename: "Header", body: Data([120]))
+    let bodyDraft = try store.create(
+      account: owner, origin: origin, basename: "Body", body: Data([120]))
+    let healthy = try store.create(
+      account: owner, origin: origin, basename: "Healthy", body: Data())
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let headerFile = draftFile(headerDraft.summary.id, directory: directory)
+    let invalidPrefix = Data([0xff, 0xff, 0xff, 0xff])
+    try invalidPrefix.write(to: headerFile)
+    let bodyFile = draftFile(bodyDraft.summary.id, directory: directory)
+    var invalidBody = try Data(contentsOf: bodyFile)
+    invalidBody[invalidBody.count - 1] = 0xff
+    try invalidBody.write(to: bodyFile)
+    let inventory = try store.list(account: owner)
+    XCTAssertEqual(inventory.unreadableCount, 1)
+    XCTAssertEqual(Set(inventory.drafts.map(\.id)), [bodyDraft.summary.id, healthy.summary.id])
+    for saved in [headerDraft, bodyDraft] {
+      XCTAssertThrowsError(try store.load(saved.summary.id, account: owner))
+      XCTAssertThrowsError(
+        try store.replace(
+          saved.summary.id, account: owner, expectedRevision: saved.summary.revision,
+          basename: "Replacement", body: Data()))
+      XCTAssertThrowsError(
+        try store.discard(
+          saved.summary.id, account: owner, expectedRevision: saved.summary.revision))
+    }
+    XCTAssertEqual(try Data(contentsOf: headerFile), invalidPrefix)
+    XCTAssertEqual(try Data(contentsOf: bodyFile), invalidBody)
+  }
+
+  func testDraftAndAccountSymlinksAreRefusedWithoutDeletingTheirTargets() async throws {
+    let library = try temporaryLibrary()
+    let files = FileManager.default
+    let store = NewTextDraftStore(library: library)
+    let owner = account()
+    let saved = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Saved", body: Data())
+    let directory = try XCTUnwrap(
+      files.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let held = library.appendingPathComponent("held", isDirectory: true)
+    try files.moveItem(at: directory, to: held)
+    try files.createSymbolicLink(at: directory, withDestinationURL: held)
+    XCTAssertThrowsError(try store.list(account: owner))
+    XCTAssertThrowsError(try store.load(saved.summary.id, account: owner))
+    XCTAssertThrowsError(try store.removeAccount(owner.id))
+    try files.removeItem(at: directory)
+    try files.moveItem(at: held, to: directory)
+
+    let file = draftFile(saved.summary.id, directory: directory)
+    let outside = library.appendingPathComponent("outside")
+    try files.moveItem(at: file, to: outside)
+    let original = try Data(contentsOf: outside)
+    try files.createSymbolicLink(at: file, withDestinationURL: outside)
+    XCTAssertThrowsError(try store.load(saved.summary.id, account: owner))
+    XCTAssertEqual(try store.list(account: owner).unreadableCount, 1)
+    try store.removeAccount(owner.id)
+    XCTAssertEqual(try Data(contentsOf: outside), original)
+  }
+
+  func testInventoryRefusesAnOverLimitDirectory() async throws {
+    let library = try temporaryLibrary()
+    let store = NewTextDraftStore(library: library)
+    let owner = account()
+    let origin = try destination(for: owner)
+    _ = try store.create(account: owner, origin: origin, basename: "Saved", body: Data())
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    for entry in 0..<(NewTextDraftStore.maximumRecords - 1) {
+      try Data().write(to: directory.appendingPathComponent("invalid-\(entry)"))
+    }
+    XCTAssertEqual(
+      try store.list(account: owner).unreadableCount, NewTextDraftStore.maximumRecords - 1)
+    XCTAssertThrowsError(
+      try store.create(account: owner, origin: origin, basename: "Another", body: Data())
+    ) { XCTAssertEqual($0 as? NewTextDraftError, .inventoryLimit) }
+    try Data().write(to: directory.appendingPathComponent("overflow"))
+    XCTAssertThrowsError(try store.list(account: owner)) {
+      XCTAssertEqual($0 as? NewTextDraftError, .inventoryLimit)
+    }
+  }
+
+  func testOriginRejectsVaultAndByteDistinctAncestryAndRequiresExactRootIdentity() async throws {
+    let owner = account()
+    let root = server.appendingPathComponent("dav/spaces/caf\u{e9}")
+    let space = CloudSpace(id: "drive", name: "Personal", davRoot: root, rootItemID: "root")
+    let otherRoot = server.appendingPathComponent("dav/spaces/cafe\u{301}")
+    for folder in [
+      folder(at: otherRoot.appendingPathComponent("Folder")),
+      folder(at: root.appendingPathComponent("private.vault/Folder")),
+      folder(at: root, id: "different"),
+      folder(at: root.appendingPathComponent("Folder"), id: "root"),
+    ] {
+      XCTAssertThrowsError(try NewTextDraftOrigin(account: owner, space: space, folder: folder))
+    }
+    XCTAssertNoThrow(
+      try NewTextDraftOrigin(account: owner, space: space, folder: folder(at: root, id: "root")))
+  }
+
+  private func account(id: String? = nil, server address: String? = nil) -> CloudAccount {
+    CloudAccount(
+      id: id ?? ownerID, server: address.map { URL(string: $0)! } ?? server, displayName: "Fixture")
+  }
+
+  private func destination(for account: CloudAccount) throws -> NewTextDraftOrigin {
+    let root = account.server.appendingPathComponent("dav/spaces/personal")
+    let space = CloudSpace(id: "drive", name: "Personal", davRoot: root, rootItemID: "root")
+    return try NewTextDraftOrigin(
+      account: account, space: space, folder: folder(at: root.appendingPathComponent("Folder")))
+  }
+
+  private func folder(at url: URL, id: String = "folder") -> CloudItem {
+    CloudItem(
+      id: id, name: "Folder", url: url, isFolder: true, size: nil, modifiedAt: nil, etag: nil)
+  }
+
+  private func temporaryLibrary() throws -> URL {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: path) }
+    return path
+  }
+
+  private func draftFile(_ id: UUID, directory: URL) -> URL {
+    directory.appendingPathComponent(id.uuidString.lowercased() + ".draft")
+  }
+}

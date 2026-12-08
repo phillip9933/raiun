@@ -1,0 +1,492 @@
+import Foundation
+import RaiunCore
+import SwiftUI
+import UIKit
+
+struct PrepareNewTextDraftView: View {
+  let destination: OrdinaryFolderDestination
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var verificationAttempt = UUID()
+  @State private var closing = false
+  @State private var session: NewTextDraftSession?
+  @State private var failure: LocalizedStringKey?
+
+  private var current: Bool {
+    guard !closing, scenePhase == .active else { return false }
+    if let session { return store.isLocalTextDraftSessionCurrent(session) }
+    return store.folderDestinationIsCurrent(destination)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if current {
+          if let session {
+            NewTextDraftEditor(session: session, title: "New text draft", close: close)
+              .id(session.id)
+          } else {
+            verificationForm
+          }
+        }
+      }
+    }
+    .task(id: verificationAttempt) { await verifyFolder() }
+    .onChange(of: current, initial: true) { _, isCurrent in
+      if !isCurrent { close() }
+    }
+    .onDisappear { clear() }
+  }
+
+  private var verificationForm: some View {
+    Form {
+      TextDraftOriginSection(
+        account: destination.session.account.displayName,
+        server: destination.session.account.server,
+        space: destination.space.name, folder: destination.folderName)
+      if let failure {
+        Section {
+          Text(failure).accessibilityIdentifier("text-draft.verification-error")
+          Button("Retry") {
+            self.failure = nil
+            verificationAttempt = UUID()
+          }
+        }
+      } else {
+        Section { ProgressView("Verifying folder…") }
+      }
+    }
+    .navigationTitle("New text draft")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Cancel", role: .cancel, action: close)
+      }
+    }
+  }
+
+  private func close() {
+    guard !closing else { return }
+    closing = true
+    clear()
+    dismiss()
+  }
+
+  private func clear() {
+    session = nil
+    failure = nil
+  }
+
+  private func verifyFolder() async {
+    guard current, session == nil else { return }
+    do {
+      let prepared = try await store.prepareNewTextDraft(in: destination, ownerScene: sceneID)
+      guard !Task.isCancelled, current, store.isLocalTextDraftSessionCurrent(prepared) else {
+        return
+      }
+      session = prepared
+    } catch {
+      guard !Task.isCancelled, current else { return }
+      if error is URLError || error as? CloudError == .network {
+        failure = "Connect to verify this folder before starting a text draft."
+      } else {
+        failure = "This folder could not be verified for a text draft."
+      }
+    }
+  }
+}
+
+struct LocalTextDraftsView: View {
+  static let listFailure: LocalizedStringKey =
+    "Text drafts could not be listed. Unlock your device and try again."
+
+  let access: NewTextDraftAccess
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var inventory: NewTextDraftInventory?
+  @State private var failure: LocalizedStringKey?
+  @State private var pendingRemoval: NewTextDraftSummary?
+  @State private var session: NewTextDraftSession?
+
+  private var current: Bool {
+    scenePhase == .active && store.isLocalTextDraftAccessCurrent(access)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if current {
+          if let session {
+            NewTextDraftEditor(session: session, title: "Text draft", close: closeEditor)
+              .id(session.id)
+          } else {
+            draftList
+          }
+        }
+      }
+    }
+    .task { refresh() }
+    .onChange(of: current, initial: true) { _, isCurrent in
+      if !isCurrent {
+        clear()
+        dismiss()
+      }
+    }
+    .onDisappear { clear() }
+  }
+
+  private var draftList: some View {
+    List {
+      if let failure {
+        Section {
+          Text(failure).accessibilityIdentifier("text-drafts.error")
+          Button("Retry") { refresh() }
+        }
+      }
+      if let inventory {
+        if inventory.unreadableCount > 0 {
+          Section { Text("Some text drafts could not be read.") }
+        }
+        if inventory.drafts.isEmpty && inventory.unreadableCount == 0 {
+          ContentUnavailableView("No text drafts on this device.", systemImage: "doc.text")
+        }
+        ForEach(inventory.drafts) { summary in
+          Button {
+            open(summary)
+          } label: {
+            VStack(alignment: .leading) {
+              Text(verbatim: summary.filename).foregroundStyle(.primary)
+              Text(verbatim: summary.origin.spaceName).font(.caption).foregroundStyle(.secondary)
+              Text(verbatim: summary.origin.folderName).font(.caption).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+          }
+          .contextMenu {
+            Button("Delete", systemImage: "trash", role: .destructive) { pendingRemoval = summary }
+          }
+          .accessibilityAction(named: Text("Delete")) { pendingRemoval = summary }
+        }
+      }
+    }
+    .accessibilityIdentifier("screen.text-drafts")
+    .navigationTitle("Text drafts")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Close", role: .cancel) { dismiss() }
+      }
+    }
+    .confirmationDialog(
+      "Delete text draft?",
+      isPresented: Binding(
+        get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+      titleVisibility: .visible, presenting: pendingRemoval
+    ) { summary in
+      Button("Delete", role: .destructive) { remove(summary) }
+    } message: { summary in
+      Text(verbatim: summary.filename)
+    }
+    .privacySensitive()
+  }
+
+  private func refresh() {
+    guard current else { return }
+    failure = nil
+    pendingRemoval = nil
+    do {
+      inventory = try store.localTextDrafts(access)
+    } catch {
+      inventory = nil
+      failure = Self.listFailure
+    }
+  }
+
+  private func open(_ summary: NewTextDraftSummary) {
+    guard current else { return }
+    do {
+      let opened = try store.openLocalTextDraft(summary, access: access)
+      guard store.isLocalTextDraftSessionCurrent(opened) else { return }
+      failure = nil
+      session = opened
+    } catch {
+      failure = error as? TextDraftError == .changed
+        ? "This draft changed. Reopen the editor to use the current draft."
+        : "This text draft could not be opened."
+    }
+  }
+
+  private func remove(_ summary: NewTextDraftSummary) {
+    guard current else { return }
+    do {
+      try store.deleteLocalTextDraft(summary, access: access)
+      refresh()
+    } catch {
+      failure = error as? TextDraftError == .changed
+        ? "This draft changed. Reopen the editor to use the current draft."
+        : "This text draft could not be deleted."
+    }
+  }
+
+  private func closeEditor() {
+    session = nil
+    refresh()
+  }
+
+  private func clear() {
+    pendingRemoval = nil
+    session = nil
+    inventory = nil
+    failure = nil
+  }
+}
+
+private struct NewTextDraftEditor: View {
+  let session: NewTextDraftSession
+  let title: LocalizedStringKey
+  let close: () -> Void
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var name = Data()
+  @State private var text = Data()
+  @State private var savedName = Data()
+  @State private var savedText = Data()
+  @State private var revision: UUID?
+  @State private var failure: LocalizedStringKey?
+  @State private var showSaved = false
+  @State private var confirmClose = false
+  @State private var rejectedFields: Set<Field> = []
+  @State private var closing = false
+  @State private var loaded = false
+  @FocusState private var focused: Field?
+
+  private enum Field: Hashable {
+    case name, text
+
+    var maximumBytes: Int {
+      switch self {
+      case .name: 251
+      case .text: TextEditorDocument.maximumBytes
+      }
+    }
+
+    var limitMessage: String {
+      switch self {
+      case .name: String(localized: "Enter a valid file name without an extension.")
+      case .text: String(localized: "The editor supports files up to 256 KiB.")
+      }
+    }
+  }
+
+  private var current: Bool {
+    !closing && scenePhase == .active && store.isLocalTextDraftSessionCurrent(session)
+  }
+
+  private var dirty: Bool {
+    name != savedName || text != savedText || !rejectedFields.isEmpty
+  }
+
+  var body: some View {
+    Group {
+      if current {
+        editorForm
+      }
+    }
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Close", role: .cancel) {
+          if dirty { confirmClose = true } else { exit() }
+        }
+        .accessibilityIdentifier("text-draft.close")
+      }
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Done") { focused = nil }
+      }
+    }
+    .interactiveDismissDisabled(dirty)
+    .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
+      Button("Save on this device") { if save() { exit() } }
+        .disabled(!rejectedFields.isEmpty)
+      Button("Discard unsaved edits", role: .destructive) { exit() }
+      Button("Cancel", role: .cancel) {}
+    }
+    .onAppear { restore() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { exit() }
+    }
+    .onChange(of: current, initial: true) { _, isCurrent in
+      if !isCurrent { exit() }
+    }
+    .onDisappear { clear() }
+    .privacySensitive()
+  }
+
+  private var editorForm: some View {
+    Form {
+      TextDraftOriginSection(
+        account: store.selectedAccount?.displayName ?? "", server: session.origin.server,
+        space: session.origin.spaceName, folder: session.origin.folderName)
+      Section {
+        TextField("File name", text: edit($name, field: .name))
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .focused($focused, equals: .name)
+          .accessibilityIdentifier("text-draft.name")
+        inputRejection(.name)
+      } footer: {
+        Text("Enter a file name. Raiun adds the .txt extension.")
+      }
+      Section("Plain text") {
+        TextEditor(text: edit($text, field: .text))
+          .font(.system(.body, design: .monospaced))
+          .frame(minHeight: 160)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .focused($focused, equals: .text)
+          .accessibilityLabel("Plain text")
+          .accessibilityIdentifier("text-draft.body")
+        inputRejection(.text)
+      }
+      Section {
+        Button("Save on this device") { _ = save() }
+          .disabled(
+            !current || name.isEmpty || !rejectedFields.isEmpty || (revision != nil && !dirty))
+          .accessibilityIdentifier("text-draft.save")
+        if let failure {
+          Text(failure).accessibilityIdentifier("text-draft.save-error")
+        } else if showSaved {
+          Text("Draft saved on this device.")
+            .accessibilityIdentifier("text-draft.saved")
+        }
+      } footer: {
+        Text("The editor supports files up to 256 KiB.")
+        Text("Unsaved changes will be lost if Raiun locks.")
+      }
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .accessibilityIdentifier("screen.text-draft")
+  }
+
+  @ViewBuilder private func inputRejection(_ field: Field) -> some View {
+    if rejectedFields.contains(field) {
+      Text(verbatim: field.limitMessage)
+    }
+  }
+
+  private func edit(_ value: Binding<Data>, field: Field) -> Binding<String> {
+    Binding(
+      get: { String(decoding: value.wrappedValue, as: UTF8.self) },
+      set: { updated in
+        guard current else { return }
+        failure = nil
+        showSaved = false
+        guard updated.utf8.count <= field.maximumBytes else {
+          rejectedFields.insert(field)
+          UIAccessibility.post(notification: .announcement, argument: field.limitMessage)
+          return
+        }
+        rejectedFields.remove(field)
+        value.wrappedValue = Data(updated.utf8)
+      })
+  }
+
+  private func restore() {
+    guard current, !loaded else { return }
+    loaded = true
+    guard let saved = session.saved else { return }
+    revision = saved.summary.revision
+    name = Data(saved.summary.filename.utf8.dropLast(4))
+    text = saved.body
+    savedName = name
+    savedText = text
+  }
+
+  private func save() -> Bool {
+    guard current, rejectedFields.isEmpty else { return false }
+    focused = nil
+    do {
+      let saved = try store.saveLocalTextDraft(
+        baseName: String(decoding: name, as: UTF8.self),
+        text: String(decoding: text, as: UTF8.self), in: session, revision: revision)
+      revision = saved.summary.revision
+      savedName = name
+      savedText = text
+      failure = nil
+      showSaved = true
+      return true
+    } catch {
+      failure = saveFailure(error)
+      showSaved = false
+      return false
+    }
+  }
+
+  private func saveFailure(_ error: Error) -> LocalizedStringKey {
+    if let draftError = error as? NewTextDraftError {
+      switch draftError {
+      case .invalidFilename: return "Enter a valid file name without an extension."
+      case .inventoryLimit: return "Remove a text draft before saving another."
+      }
+    }
+    if let textError = error as? TextEditorError {
+      return textError == .oversized
+        ? "The editor supports files up to 256 KiB." : "The text contains unsupported characters."
+    }
+    if error as? TextDraftError == .changed {
+      return "This draft changed. Reopen the editor to use the current draft."
+    }
+    return "The draft could not be saved. Check device storage and unlock Raiun."
+  }
+
+  private func exit() {
+    guard !closing else { return }
+    closing = true
+    clear()
+    close()
+  }
+
+  private func clear() {
+    focused = nil
+    confirmClose = false
+    rejectedFields = []
+    name = Data()
+    text = Data()
+    savedName = Data()
+    savedText = Data()
+    revision = nil
+    failure = nil
+    showSaved = false
+  }
+}
+
+private struct TextDraftOriginSection: View {
+  let account: String
+  let server: URL
+  let space: String
+  let folder: String
+
+  var body: some View {
+    Section("Destination") {
+      row("Account", value: account)
+      row("Server", value: server.absoluteString)
+      row("Space", value: space)
+      row("Folder", value: folder)
+    }
+  }
+
+  private func row(_ label: LocalizedStringKey, value: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(label).font(.caption).foregroundStyle(.secondary)
+      Text(verbatim: value)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
