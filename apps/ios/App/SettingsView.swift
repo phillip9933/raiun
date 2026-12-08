@@ -4,7 +4,6 @@ import UIKit
 struct SettingsView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.appLockSettingsActions) private var appLockSettingsActions
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
@@ -44,7 +43,6 @@ struct SettingsView: View {
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
-    .modifier(SettingsTabBarBackground(largeText: dynamicTypeSize.isAccessibilitySize))
     .sheet(isPresented: $addAccount) { LoginView() }
     .sheet(item: $editingAccent) { account in
       AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
@@ -75,26 +73,6 @@ struct SettingsView: View {
         && store.accounts == [UITestFiles.account]
     #else
       false
-    #endif
-  }
-}
-
-private struct SettingsTabBarBackground: ViewModifier {
-  let largeText: Bool
-
-  @ViewBuilder
-  func body(content: Content) -> some View {
-    #if compiler(>=6.2)
-      if #available(iOS 26, *), largeText {
-        content
-          .scrollEdgeEffectHidden(true, for: .bottom)
-          .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
-          .toolbarBackgroundVisibility(.visible, for: .tabBar)
-      } else {
-        content
-      }
-    #else
-      content
     #endif
   }
 }

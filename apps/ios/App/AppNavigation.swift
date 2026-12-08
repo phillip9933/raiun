@@ -6,6 +6,7 @@ struct AppNavigation<
   FilesContent: View, OfflineContent: View, TransfersContent: View, SettingsContent: View
 >: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var selection: Destination? = .files
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
@@ -77,6 +78,7 @@ struct AppNavigation<
           .tag(Optional(Destination.transfers))
           .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
         NavigationStack { settings }
+          .modifier(SettingsTabBarBackground(largeText: dynamicTypeSize.isAccessibilitySize))
           .tag(Optional(Destination.settings))
           .tabItem { Label("Settings", systemImage: "gearshape") }
       }
@@ -101,5 +103,25 @@ struct AppNavigation<
         .fixedSize(horizontal: false, vertical: true)
     }
     .font(.body)
+  }
+}
+
+private struct SettingsTabBarBackground: ViewModifier {
+  let largeText: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    #if compiler(>=6.2)
+      if #available(iOS 26, *), largeText {
+        content
+          .scrollEdgeEffectHidden(true, for: .bottom)
+          .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
+          .toolbarBackgroundVisibility(.visible, for: .tabBar)
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
   }
 }
