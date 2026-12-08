@@ -338,6 +338,24 @@ encrypted directory reads use the confirmed DAV identity. The linked build verif
 the proof before it opens an encrypted Space session. The encrypted Space
 browser offers read-only navigation and bounded text preview.
 
+### Project Space creation
+
+From Files Locations, View and history opens Create Space for the current
+account and window. The app checks the authenticated Graph subject and its
+effective create permission when the sheet opens and before dispatch. The
+reviewed name is the only field in the ordinary Graph create request.
+
+The protected account journal records the attempt before the admitted request.
+A valid server acknowledgement supplies the exact Space ID, root and Graph
+subject. It is saved before authenticated readback. Readback only publishes
+and clears the matching record after finding the exact project Space. A
+lost response remains unconfirmed and the app never sends an automatic
+second create. The user can review Locations and clear the local warning for
+that one completed attempt. A request admitted before a lifecycle change
+may still finish afterward. Account removal clears the protected local
+record. Native and live-server verification are pending.
+[OpenCloud v9.0.0 Graph handler](https://raw.githubusercontent.com/opencloud-eu/opencloud/v9.0.0/services/graph/pkg/service/v0/drives.go)
+
 ### Space membership
 
 The core refreshes Graph drive selection and verifies the project type and

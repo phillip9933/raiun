@@ -1,0 +1,120 @@
+name: iOS focused patch validation
+
+on:
+  push:
+    branches: [work/ios-parity-focused-20261209]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-parity-focused-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    name: Xcode 16.4 / iOS 18.5 focused checks
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EVIDENCE: ${{ github.workspace }}/ios-focused-evidence
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Identify exact source and run focused core tests
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$EVIDENCE/source.txt"
+          xcodebuild -version > "$EVIDENCE/toolchain.txt"
+          python3 -m unittest discover -s scripts/tests 2>&1 | tee "$EVIDENCE/ci-tests.log"
+          swift test --parallel --filter 'ProjectSpaceCreation|NewTextDraftStore|ServerNotification' \
+            2>&1 | tee "$EVIDENCE/core-tests.log"
+      - name: Build an ad hoc Simulator app and test bundle
+        id: build
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -resolvePackageDependencies \
+            2>&1 | tee "$EVIDENCE/resolve.log"
+          fixture=$(mktemp -d "$RUNNER_TEMP/RaiunFocused.XXXXXX")
+          cp Config/App.entitlements "$fixture/original.entitlements"
+          trap 'cp "$fixture/original.entitlements" Config/App.entitlements' EXIT
+          python3 - Config/App.entitlements <<'PY'
+          import plistlib
+          import secrets
+          import sys
+
+          path = sys.argv[1]
+          with open(path, "rb") as source:
+              entitlements = plistlib.load(source)
+          identity = f"F{secrets.token_hex(5)[:9].upper()}.app.raiun.ios"
+          entitlements["application-identifier"] = identity
+          entitlements["keychain-access-groups"] = [identity]
+          with open(path, "wb") as fixture:
+              plistlib.dump(entitlements, fixture)
+          PY
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunFocused" \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER= ARCHS=arm64 \
+            build-for-testing 2>&1 | tee "$EVIDENCE/simulator-build.log"
+          host="$RUNNER_TEMP/RaiunFocused/Build/Products/Debug-iphonesimulator/Raiun.app"
+          /usr/bin/codesign --verify "$host"
+          xcrun vtool -show-build "$host/Raiun" > "$EVIDENCE/simulator-platform.log"
+          grep -Eq '^[[:space:]]*minos[[:space:]]+18\.4(\.0)?[[:space:]]*$' \
+            "$EVIDENCE/simulator-platform.log"
+      - name: Check Notes and Notifications on a fresh iOS 18.5 simulator
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          simulator=$(xcrun simctl create Raiun-Focused \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro \
+            com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+          test -n "$simulator"
+          trap 'xcrun simctl shutdown "$simulator" || true; xcrun simctl delete "$simulator"' EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/simulator-boot.log"
+          result="$RUNNER_TEMP/RaiunFocused.xcresult"
+          set +e
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunFocused" \
+            -destination "platform=iOS Simulator,id=$simulator" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+            -only-testing:RaiunAppTests/OCNoteImportTests \
+            -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
+            -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
+            -only-testing:RaiunAppTests/AccountNotificationDismissalTests \
+            -only-testing:RaiunAppTests/NotificationDismissalControllerTests \
+            -resultBundlePath "$result" test-without-building 2>&1 | tee "$EVIDENCE/simulator-tests.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          xcrun xcresulttool get test-results tests --path "$result" > "$EVIDENCE/simulator-tests.json"
+          exit "$status"
+      - name: Record source formatting results
+        if: "!cancelled()"
+        run: |
+          set +e
+          swift format lint --strict --recursive App Sources Tests UITests AppTests \
+            > "$EVIDENCE/format-lint.log" 2>&1
+          status=$?
+          set -e
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios > "$EVIDENCE/format.patch"
+          exit "$status"
+      - name: Upload synthetic test and formatting evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-focused-${{ github.sha }}
+          path: ${{ env.EVIDENCE }}/
+          if-no-files-found: error
+          retention-days: 14

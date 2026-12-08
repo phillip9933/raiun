@@ -27,6 +27,8 @@ struct BrowserView: View {
   @State private var accountRecents: AccountSearchContext?
   @State private var accountNotifications: AccountSearchContext?
   @State private var notificationShares: AccountSearchContext?
+  @State private var projectSpaceCreation: ProjectSpaceCreationAccess?
+  @State private var projectSpacesToRefresh: ProjectSpaceCreationAccess?
   @State private var accountReceivedShares: AccountSearchContext?
   @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
@@ -55,6 +57,16 @@ struct BrowserView: View {
     guard scenePhase == .active, let sceneID, store.receivedSharesAreCurrent(context, in: sceneID)
     else { return }
     accountReceivedShares = context
+  }
+
+  private func refreshAfterProjectSpaceSheet() {
+    guard let access = projectSpacesToRefresh else { return }
+    projectSpacesToRefresh = nil
+    guard scenePhase == .active, store.projectSpaceRefreshIsCurrent(access) else { return }
+    Task { @MainActor in
+      guard scenePhase == .active, store.projectSpaceRefreshIsCurrent(access) else { return }
+      await store.refreshSpaces()
+    }
   }
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
@@ -88,6 +100,9 @@ struct BrowserView: View {
     .onChange(of: store.contextGeneration) { _, _ in
       thumbnails.invalidate()
       notificationShares = nil
+      projectSpaceCreation?.close()
+      projectSpaceCreation = nil
+      projectSpacesToRefresh = nil
       draftDestination = nil
       cloudNote = nil
     }
@@ -97,6 +112,9 @@ struct BrowserView: View {
         versionPreview.invalidate()
         thumbnails.invalidate()
         notificationShares = nil
+        projectSpaceCreation?.close()
+        projectSpaceCreation = nil
+        projectSpacesToRefresh = nil
         draftDestination = nil
         cloudNote = nil
       }
@@ -146,6 +164,14 @@ struct BrowserView: View {
               }
             }
           #endif
+          if store.selectedSpace == nil && !store.isUITest {
+            Button("Create Space", systemImage: "externaldrive.badge.plus") {
+              guard scenePhase == .active else { return }
+              projectSpaceCreation = store.projectSpaceCreationAccess(in: sceneID)
+            }
+            .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+            .accessibilityIdentifier("files.create-space")
+          }
           Button("Recents", systemImage: "clock") {
             accountRecents = store.recentContext()
           }
@@ -295,6 +321,15 @@ struct BrowserView: View {
         guard scenePhase == .active, store.notificationsContextIsCurrent(context) else { return }
         notificationShares = context
         accountNotifications = nil
+      }
+    }
+    .sheet(item: $projectSpaceCreation, onDismiss: refreshAfterProjectSpaceSheet) { access in
+      ProjectSpaceCreationHost(access: access) { reason in
+        switch reason {
+        case .created, .reviewSpaces: projectSpacesToRefresh = access
+        case .cancelled, .closed: break
+        }
+        projectSpaceCreation = nil
       }
     }
     .sheet(item: $accountReceivedShares) { context in

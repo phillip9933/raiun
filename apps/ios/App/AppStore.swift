@@ -80,6 +80,7 @@ final class AppStore: ObservableObject {
   let trashPurges = TrashPurgeCoordinator()
   let folderBackupRuns = FolderBackupRunCoordinator()
   var activeScanBatch: ScanBatchUpload?
+  var activeProjectSpaceCreations: Set<UUID> = []
   var activeNoteDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
@@ -474,6 +475,13 @@ final class AppStore: ObservableObject {
       guard contentIsReady, generation == epoch else { return }
       spaces = result
     } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
+  }
+
+  func installDiscoveredProjectSpace(_ space: CloudSpace, access: ProjectSpaceCreationAccess) {
+    guard projectSpaceCreationIsCurrent(access), space.isProject == true,
+      !spaces.contains(where: { $0.id == space.id })
+    else { return }
+    spaces.append(space)
   }
 
   func selectSpace(_ space: CloudSpace) async {

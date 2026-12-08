@@ -83,6 +83,14 @@ folder. Recent server events show plain text and local timestamps under the
 item, account and Space. Close remains visible. Refresh, Cancel check, access
 denied and a successful empty feed have separate states.
 
+### Project Space creation
+
+View and history in Files Locations offers Create Space. The sheet shows
+the account and server, takes one name and asks for review before creation.
+When the server acknowledges the request, Check again looks for the exact
+Space. If the earlier result is unconfirmed, Review Spaces opens Locations
+so the user can investigate before clearing the local warning.
+
 ### Server notifications
 
 View and history opens Notifications for the selected account. The native

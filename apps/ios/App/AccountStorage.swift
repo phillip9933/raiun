@@ -97,6 +97,7 @@ struct AccountStorage {
         try FileLibraryDisk.removeAccount(accountID)
         try accountAccentStorage().write(nil, for: accountID)
         try FolderShortcutStore().remove(accountID: accountID)
+        try projectSpaceCreationJournal().removeAccount(accountID: accountID)
         completedRemoval(accountID)
       }
     )
@@ -213,12 +214,13 @@ struct AccountStorage {
     ]
   }
 
-  func directory() throws -> URL {
+  func directory(createIfMissing: Bool = true) throws -> URL {
     guard
       let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
         .first
     else { throw LocalStorageError.unavailable }
     var url = base.appendingPathComponent("Raiun", isDirectory: true)
+    guard createIfMissing else { return url }
     try FileManager.default.createDirectory(
       at: url, withIntermediateDirectories: true,
       attributes: [.protectionKey: FileProtectionType.complete])
