@@ -134,7 +134,8 @@ public final class NewTextDraftStore {
   public func createNote(
     account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data
   ) throws -> SavedNewTextDraft {
-    try create(account: account, origin: origin, basename: basename, body: body, kind: .openCloudNote)
+    try create(
+      account: account, origin: origin, basename: basename, body: body, kind: .openCloudNote)
   }
 
   private func create(
@@ -202,8 +203,9 @@ public final class NewTextDraftStore {
     _ id: UUID, account: CloudAccount, attemptID: UUID
   ) throws {
     let directory = try accountDirectory(account)
-    guard let (current, body) = try read(
-      id, in: directory, account: account, includeBody: true, expectedKind: .openCloudNote),
+    guard
+      let (current, body) = try read(
+        id, in: directory, account: account, includeBody: true, expectedKind: .openCloudNote),
       current.notePublication?.attemptID == attemptID
     else { throw TextDraftError.changed }
     var header = current
@@ -226,8 +228,9 @@ public final class NewTextDraftStore {
     _ id: UUID, in directory: URL, account: CloudAccount, revision: UUID,
     expectedKind: NewTextDraftKind? = nil
   ) throws -> (Header, Data) {
-    guard let record = try read(
-      id, in: directory, account: account, includeBody: true, expectedKind: expectedKind),
+    guard
+      let record = try read(
+        id, in: directory, account: account, includeBody: true, expectedKind: expectedKind),
       record.0.revision == revision
     else { throw TextDraftError.changed }
     return record

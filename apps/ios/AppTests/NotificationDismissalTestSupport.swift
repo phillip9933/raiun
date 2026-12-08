@@ -32,7 +32,7 @@
     }
     func services(
       context: AccountSearchContext? = nil,
-      dismiss: @escaping @MainActor (String) async throws -> Void = { _ in }
+      dismiss: @escaping @MainActor ([String]) async throws -> Void = { _ in }
     ) -> NotificationDismissalServices {
       NotificationDismissalServices(
         context: context ?? self.context, current: { self.active },
@@ -58,16 +58,27 @@
 
   actor NotificationDismissalTestTransport: HTTPTransport {
     private var requests: [URLRequest] = []
+    private let inboxIDs: [String]
+    init(inboxIDs: [String] = ["selected"]) { self.inboxIDs = inboxIDs }
+
     func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
       requests.append(request)
       if request.httpMethod == "DELETE" { return HTTPResponse(status: 200, body: Data()) }
       guard request.httpMethod == "GET" else { throw CloudError.invalidResponse }
-      let body = Data(
-        "{\"ocs\":{\"meta\":{\"statuscode\":200},\"data\":[{\"notification_id\":\"selected\",\"datetime\":\"2026-10-03T12:00:00Z\"}]}}"
-          .utf8)
+      let rows = inboxIDs.map { ["notification_id": $0, "datetime": "2026-10-03T12:00:00Z"] }
+      let body = try JSONSerialization.data(
+        withJSONObject: ["ocs": ["meta": ["statuscode": 200], "data": rows]])
       return HTTPResponse(status: 200, body: body)
     }
+
     func methods() -> [String?] { requests.map(\.httpMethod) }
+
+    func deletedSelection() throws -> [String]? {
+      guard let body = requests.first(where: { $0.httpMethod == "DELETE" })?.httpBody else {
+        return nil
+      }
+      return try JSONDecoder().decode([String: [String]].self, from: body)["ids"]
+    }
   }
 
   actor NotificationDismissalGate<Value: Sendable> {

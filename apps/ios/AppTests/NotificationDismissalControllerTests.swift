@@ -14,7 +14,7 @@
       model.present(
         id: id,
         using: h.services { selected in
-          XCTAssertEqual(selected, "selected")
+          XCTAssertEqual(selected, ["selected"])
           h.authorizations += 1
         })
       XCTAssertFalse(model.canSelect(h.row, id: id))
@@ -24,7 +24,10 @@
       XCTAssertFalse(model.canSelect(global, id: id))
       model.choose(h.row, id: id)
       let cancelled = try XCTUnwrap(model.confirmation(id: id))
-      XCTAssertEqual(cancelled.record.subject, "Named notice <literal>")
+      guard case .notification(let record) = cancelled.selection else {
+        return XCTFail("Expected one selected notification")
+      }
+      XCTAssertEqual(record.subject, "Named notice <literal>")
       model.dismissConfirmation(id: id)
       XCTAssertNil(model.confirm(cancelled.id, id: id))
       XCTAssertEqual(h.authorizations, 0)
@@ -43,6 +46,59 @@
       model.observed([], id: id, boundary: model.inventoryBoundary)
       XCTAssertTrue(model.notice(id: id)?.contains("latest inbox") == true)
       model.close(id: id)
+    }
+
+    func testBulkIncludesOnlyReviewedDismissibleIDsAndRequiresFullReconciliation() async throws {
+      let h = NotificationDismissalHarness()
+      let model = h.store.notificationDismissals
+      let id = UUID()
+      let reviewed = NotificationDismissalHarness.rows(["first", "deprovision", "second"])
+      let newArrival = NotificationDismissalHarness.rows(["arrived-later"])[0]
+      model.present(
+        id: id,
+        using: h.services { ids in
+          XCTAssertEqual(ids, ["first", "second"])
+          h.authorizations += 1
+        })
+      XCTAssertFalse(model.canSelectAll(id: id))
+      model.observed([reviewed[1]], id: id, boundary: model.inventoryBoundary)
+      XCTAssertFalse(model.canSelectAll(id: id))
+      model.observed(reviewed, id: id, boundary: model.inventoryBoundary)
+      XCTAssertTrue(model.canSelectAll(id: id))
+      model.chooseAll(id: id)
+      let review = try XCTUnwrap(model.confirmation(id: id))
+      XCTAssertEqual(review.selection.ids, ["first", "second"])
+      let oldBoundary = model.inventoryBoundary
+      let task = try XCTUnwrap(model.confirm(review.id, id: id))
+      XCTAssertNil(model.confirm(review.id, id: id))
+      await task.value
+      XCTAssertTrue(model.hasAcknowledgement(id: id))
+      model.observed([newArrival], id: id, boundary: oldBoundary)
+      XCTAssertFalse(model.canSelectAll(id: id))
+      model.observed([reviewed[2], newArrival], id: id, boundary: model.inventoryBoundary)
+      XCTAssertFalse(model.canSelectAll(id: id))
+      XCTAssertTrue(model.notice(id: id)?.contains("still appear") == true)
+      model.observed([reviewed[1], newArrival], id: id, boundary: model.inventoryBoundary)
+      XCTAssertTrue(model.canSelectAll(id: id))
+      XCTAssertEqual(h.authorizations, 1)
+    }
+
+    func testBulkRefreshInvalidatesReviewAndRequestLimitRefusesWholeBatch() throws {
+      let h = NotificationDismissalHarness()
+      let model = h.store.notificationDismissals
+      let id = UUID()
+      model.present(id: id, using: h.services { _ in XCTFail("Sent an unreviewed batch") })
+      model.observed([h.row], id: id, boundary: model.inventoryBoundary)
+      model.chooseAll(id: id)
+      let old = try XCTUnwrap(model.confirmation(id: id))
+      let largeIDs = (0..<300).map { String(repeating: "a", count: 1_000) + String($0) }
+      let rows = NotificationDismissalHarness.rows(largeIDs)
+      model.observed(rows, id: id, boundary: model.inventoryBoundary)
+      XCTAssertNil(model.confirm(old.id, id: id))
+      XCTAssertFalse(model.canSelectAll(id: id))
+      XCTAssertTrue(model.canSelect(rows[0], id: id))
+      model.chooseAll(id: id)
+      XCTAssertNil(model.confirmation(id: id))
     }
 
     func testDismissedNoncooperativeWriteHoldsBusyAndOldReadCannotReconcileAfterReopen()
@@ -104,6 +160,7 @@
       let task = try XCTUnwrap(model.confirm(selected.id, id: id))
       await task.value
       XCTAssertEqual(h.authorizations, 1)
+      XCTAssertFalse(model.hasAcknowledgement(id: id))
       XCTAssertFalse(model.canSelect(h.row, id: id))
       model.observed([h.row], id: id, boundary: model.inventoryBoundary)
       XCTAssertFalse(model.canSelect(h.row, id: id))

@@ -255,8 +255,14 @@ View and history opens an account-scoped Notifications inbox. It uses the OCS
 notifications collection and checks the selected account and presentation
 lifetime before and after authorization and retrieval. Bounded server messages
 render as plain text. Closing, scene inactivity or changing accounts discards
-the result. Dismissal on the server, push notifications and scheduled polling
-remain pending. The core parser and hosted controller cases await native execution.
+the result. Mark as read and Mark all read confirm an exact snapshot of
+dismissible IDs. The service checks those IDs against a fresh inbox and sends
+one authenticated DELETE containing only the selected IDs. The global
+deprovision notice stays visible. Acknowledgement triggers a refreshed read in
+the original active presentation. An uncertain request requires an explicit
+refresh, and no dismissal request is automatically repeated. Share notices can
+open Shared with me for the same active account. Push notifications and
+scheduled polling remain pending.
 
 ### Ordinary media thumbnails
 

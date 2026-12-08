@@ -156,7 +156,9 @@ final class NewTextDraftStoreTests: XCTestCase {
     let id = draft.summary.id
     let revision = draft.summary.revision
     XCTAssertNil(draft.summary.notePublication)
-    XCTAssertThrowsError(try store.beginNotePublication(id, account: owner, expectedRevision: UUID())) {
+    XCTAssertThrowsError(
+      try store.beginNotePublication(id, account: owner, expectedRevision: UUID())
+    ) {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
     let marker = try store.beginNotePublication(id, account: owner, expectedRevision: revision)
@@ -169,7 +171,9 @@ final class NewTextDraftStoreTests: XCTestCase {
     XCTAssertEqual(restored.summary.revision, revision)
     XCTAssertEqual(restored.summary.notePublication, marker)
     XCTAssertEqual(try reopened.list(account: owner).drafts.first?.notePublication, marker)
-    XCTAssertThrowsError(try reopened.beginNotePublication(id, account: owner, expectedRevision: revision)) {
+    XCTAssertThrowsError(
+      try reopened.beginNotePublication(id, account: owner, expectedRevision: revision)
+    ) {
       XCTAssertEqual($0 as? TextDraftError, .changed)
     }
 

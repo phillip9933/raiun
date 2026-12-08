@@ -134,9 +134,11 @@ struct LocalTextDraftsView: View {
         if current {
           if let session {
             LocalDraftEditor(
-              session: session, title: session.kind == .plainText ? "Text draft" : "OpenCloud note draft",
-              close: closeEditor)
-              .id(session.id)
+              session: session,
+              title: session.kind == .plainText ? "Text draft" : "OpenCloud note draft",
+              close: closeEditor
+            )
+            .id(session.id)
           } else {
             draftList
           }

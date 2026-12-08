@@ -11,10 +11,12 @@ final class OCNoteEditableBridgeTests: XCTestCase {
 
   func testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime() async throws {
     let ready = expectation(description: "Editable note mounted")
-    let owner = makeOwner(editingAdmitted: { true }) { status in
-      XCTAssertEqual(status, .ready)
-      ready.fulfill()
-    }
+    let owner = makeOwner(
+      editingAdmitted: { true },
+      onStatus: { status in
+        XCTAssertEqual(status, .ready)
+        ready.fulfill()
+      })
     let window = try mount(owner)
     defer {
       owner.revoke()
@@ -79,10 +81,12 @@ final class OCNoteEditableBridgeTests: XCTestCase {
   func testRevokedEditingAdmissionSuppressesSnapshotAndPermanentlyRetires() async throws {
     let admission = OCNoteTestAdmission()
     let ready = expectation(description: "Editable note mounted")
-    let owner = makeOwner(editingAdmitted: { admission.isCurrent }) { status in
-      XCTAssertEqual(status, .ready)
-      ready.fulfill()
-    }
+    let owner = makeOwner(
+      editingAdmitted: { admission.isCurrent },
+      onStatus: { status in
+        XCTAssertEqual(status, .ready)
+        ready.fulfill()
+      })
     let window = try mount(owner)
     defer {
       owner.revoke()

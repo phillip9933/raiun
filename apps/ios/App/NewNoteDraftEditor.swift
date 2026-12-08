@@ -126,7 +126,7 @@ struct NewNoteDraftEditor: View {
           Button(checkingPublication ? "Cancel" : "Stop upload", role: .cancel) {
             uploadTask.cancel()
           }
-            .accessibilityIdentifier("note-draft.stop-upload")
+          .accessibilityIdentifier("note-draft.stop-upload")
         }
         if let message {
           Text(message)
@@ -317,7 +317,8 @@ struct NewNoteDraftEditor: View {
     }
     snapshot { bytes in
       guard let bytes, bytes == baseline else {
-        message = bytes == nil ? "This note could not be edited." : "Save the draft before uploading."
+        message =
+          bytes == nil ? "This note could not be edited." : "Save the draft before uploading."
         return
       }
       do {
@@ -389,7 +390,8 @@ struct NewNoteDraftEditor: View {
         publication = nil
         uploadUncertain = false
         message =
-          occupied ? "A file with this name already exists in the destination." : "Destination checked."
+          occupied
+          ? "A file with this name already exists in the destination." : "Destination checked."
       } catch {
         if current && uploadID == marker.attemptID && !Task.isCancelled {
           message = "The previous upload could not be checked. Try checking the destination again."

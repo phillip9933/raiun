@@ -87,8 +87,10 @@ denied and a successful empty feed have separate states.
 
 View and history opens Notifications for the selected account. The native
 sheet shows its account and server, recent subjects and message text, plus
-Refresh, Cancel and a persistent Close button. The inbox clears when the
-view loses its active scene or account.
+Refresh, Cancel and a persistent Close button. Mark all read reviews the
+number of dismissible notices currently listed. Each eligible notice also has
+its own Mark as read action. Share notices can open Shared with me. The inbox
+clears when the view loses its active scene or account.
 
 ### Ordinary text editing
 

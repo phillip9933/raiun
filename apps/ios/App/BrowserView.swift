@@ -26,6 +26,7 @@ struct BrowserView: View {
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
   @State private var accountNotifications: AccountSearchContext?
+  @State private var notificationShares: AccountSearchContext?
   @State private var accountReceivedShares: AccountSearchContext?
   @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
@@ -46,6 +47,14 @@ struct BrowserView: View {
 
   init(showSavedItems: (@MainActor () -> Void)? = nil) {
     self.showSavedItems = showSavedItems
+  }
+
+  private func showSharesFromNotification() {
+    guard let context = notificationShares else { return }
+    notificationShares = nil
+    guard scenePhase == .active, let sceneID, store.receivedSharesAreCurrent(context, in: sceneID)
+    else { return }
+    accountReceivedShares = context
   }
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
@@ -78,6 +87,7 @@ struct BrowserView: View {
     .onChange(of: grid) { _, _ in inlineActions.clear() }
     .onChange(of: store.contextGeneration) { _, _ in
       thumbnails.invalidate()
+      notificationShares = nil
       draftDestination = nil
       cloudNote = nil
     }
@@ -86,6 +96,7 @@ struct BrowserView: View {
         actions.dismiss()
         versionPreview.invalidate()
         thumbnails.invalidate()
+        notificationShares = nil
         draftDestination = nil
         cloudNote = nil
       }
@@ -279,8 +290,12 @@ struct BrowserView: View {
     .sheet(item: $accountRecents) { context in
       RecentsView(context: context) { search = "" }
     }
-    .sheet(item: $accountNotifications) { context in
-      NotificationsView(context: context)
+    .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
+      NotificationsView(context: context) {
+        guard scenePhase == .active, store.notificationsContextIsCurrent(context) else { return }
+        notificationShares = context
+        accountNotifications = nil
+      }
     }
     .sheet(item: $accountReceivedShares) { context in
       ReceivedSharesView(context: context)

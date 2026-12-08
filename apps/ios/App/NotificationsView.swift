@@ -4,16 +4,19 @@ import SwiftUI
 
 struct NotificationsView: View {
   let context: AccountSearchContext
+  let openShares: () -> Void
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
-    NotificationsContent(context: context, dismissal: store.notificationDismissals)
+    NotificationsContent(
+      context: context, dismissal: store.notificationDismissals, openShares: openShares)
   }
 }
 
 private struct NotificationsContent: View {
   let context: AccountSearchContext
   @ObservedObject var dismissal: NotificationDismissalController
+  let openShares: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -84,6 +87,12 @@ private struct NotificationsContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("notifications.empty")
             } else {
+              Section {
+                Button("Mark all read") { dismissal.chooseAll(id: presentationID) }
+                  .frame(minHeight: 44)
+                  .disabled(!dismissal.canSelectAll(id: presentationID))
+                  .accessibilityIdentifier("notifications.dismiss.all")
+              }
               Section("Messages") {
                 ForEach(controller.records, id: \.key) { entry in
                   VStack(alignment: .leading, spacing: 8) {
@@ -94,6 +103,13 @@ private struct NotificationsContent: View {
                     if !entry.message.isEmpty { Text(verbatim: entry.message).font(.body) }
                     Text(entry.recordedAt, format: .dateTime.year().month().day().hour().minute())
                       .font(.body).foregroundStyle(RaiunTheme.mutedText)
+                    if entry.isShare {
+                      Button("Shared with me", systemImage: "person.2", action: openShares)
+                        .buttonStyle(.borderless)
+                        .frame(minHeight: 44)
+                        .disabled(dismissal.busy)
+                        .accessibilityIdentifier("notifications.open-shares.\(entry.id)")
+                    }
                     if entry.id.utf8.elementsEqual("deprovision".utf8) {
                       Text("This server-wide notice cannot be marked read here.")
                         .font(.body).foregroundStyle(RaiunTheme.mutedText)
@@ -148,26 +164,29 @@ private struct NotificationsContent: View {
       }
     }
     .confirmationDialog(
-      "Mark this notification as read?",
+      confirmationTitle,
       isPresented: Binding(
         get: { available && dismissal.confirmation(id: presentationID) != nil },
         set: { if !$0 { dismissal.dismissConfirmation(id: presentationID) } }
       ), titleVisibility: .visible, presenting: dismissal.confirmation(id: presentationID)
     ) { confirmation in
-      Button("Mark as read") {
-        guard available else {
-          close()
-          return
-        }
-        if dismissal.confirm(confirmation.id, id: presentationID) != nil { controller.cancel() }
+      Button(confirmationAction(confirmation.selection)) {
+        confirm(confirmation)
       }
       .accessibilityIdentifier("notifications.dismiss.confirm")
       Button("Cancel", role: .cancel) { dismissal.dismissConfirmation(id: presentationID) }
     } message: { confirmation in
-      Text(
-        verbatim:
-          "Account: \(context.account.displayName)\nServer: \(context.account.server.host ?? "")\nUser: \(context.account.username)\nNotification: \(confirmation.record.subject.isEmpty ? "Notification" : confirmation.record.subject)\nID: \(confirmation.record.id)\n\(confirmation.record.message)\nThis changes only the inbox notice, not the underlying share or file."
-      )
+      switch confirmation.selection {
+      case .notification(let record):
+        Text(
+          verbatim:
+            "Account: \(context.account.displayName)\nServer: \(context.account.server.host ?? "")\nUser: \(context.account.username)\nNotification: \(record.subject.isEmpty ? "Notification" : record.subject)\nID: \(record.id)\n\(record.message)\nThis changes only the inbox notice, not the underlying share or file."
+        )
+      case .all(let ids):
+        Text(
+          "Account: \(context.account.displayName)\nServer: \(context.account.server.host ?? "")\nUser: \(context.account.username)\nNotifications selected: \(ids.count)"
+        )
+      }
     }
     .task(id: scenePhase) {
       guard !Task.isCancelled else { return }
@@ -192,6 +211,36 @@ private struct NotificationsContent: View {
     .onDisappear {
       dismissal.close(id: presentationID)
       controller.invalidate()
+    }
+  }
+
+  private var confirmationTitle: LocalizedStringKey {
+    if case .all? = dismissal.confirmation(id: presentationID)?.selection {
+      return "Mark all displayed notifications as read?"
+    }
+    return "Mark this notification as read?"
+  }
+
+  private func confirmationAction(_ selection: NotificationDismissalController.Selection)
+    -> LocalizedStringKey
+  {
+    switch selection {
+    case .notification: "Mark as read"
+    case .all: "Mark all read"
+    }
+  }
+
+  private func confirm(_ confirmation: NotificationDismissalController.Confirmation) {
+    guard available else {
+      close()
+      return
+    }
+    guard let work = dismissal.confirm(confirmation.id, id: presentationID) else { return }
+    controller.cancel()
+    Task { @MainActor in
+      await work.value
+      guard available, dismissal.hasAcknowledgement(id: presentationID) else { return }
+      refresh()
     }
   }
 
