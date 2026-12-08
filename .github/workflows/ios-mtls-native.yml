@@ -97,7 +97,8 @@ jobs:
               -maximum-test-execution-time-allowance 120 \
               -derivedDataPath "$scratch/build" \
               -resultBundlePath "${EVIDENCE_DIR:?Set the evidence directory}/NativeTLS.xcresult" \
-              -only-testing:RaiunCoreTests/ClientCertificateProbeNativeTests
+              -only-testing:RaiunCoreTests/ClientCertificateProbeNativeTests \
+              -only-testing:RaiunCoreTests/ClientCertificateProbeScopeTests
           ) 2>&1 | tee "$EVIDENCE_DIR/xcodebuild.log" || test_status=$?
           if [[ -f "$scratch/keys/events.jsonl" ]]; then
             cp "$scratch/keys/events.jsonl" "$EVIDENCE_DIR/tls-events.jsonl"

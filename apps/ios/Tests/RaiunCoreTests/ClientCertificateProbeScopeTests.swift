@@ -37,6 +37,20 @@ final class ClientCertificateProbeScopeTests: XCTestCase {
     }
   }
 
+  func testTaskChallengeMustBelongToTheOriginalHEAD() throws {
+    let server = try XCTUnwrap(URL(string: "https://cloud.example.test/installation"))
+    let scope = try ClientCertificateProbeScope(server: server)
+    var request = URLRequest(url: server)
+    XCTAssertFalse(scope.admitsTaskRequest(request))
+    request.httpMethod = "HEAD"
+    XCTAssertTrue(scope.admitsTaskRequest(request))
+    request.url = server.appendingPathComponent("different")
+    XCTAssertFalse(scope.admitsTaskRequest(request))
+    request.url = URL(string: "https://other.example.test/installation")
+    XCTAssertFalse(scope.admitsTaskRequest(request))
+    XCTAssertFalse(scope.admitsTaskRequest(nil))
+  }
+
   private func origin(
     host: String = "cloud.example.test", port: Int = 443, scheme: String = "https"
   ) -> URLProtectionSpace {

@@ -67,6 +67,12 @@ struct ClientCertificateProbeScope: Sendable {
     return space.host.lowercased() == host && effectivePort == port
   }
 
+  func admitsTaskRequest(_ request: URLRequest?) -> Bool {
+    request?.httpMethod == "HEAD"
+      && request?.url?.absoluteString.utf8.elementsEqual(endpoint.server.absoluteString.utf8)
+        == true
+  }
+
   private static func isCanonicalDNSName(_ host: String) -> Bool {
     // Compare ASCII DNS labels only. Do not fold Unicode or strip a terminal dot.
     !host.isEmpty && !host.hasPrefix(".") && !host.hasSuffix(".") && !host.contains("..")
@@ -112,10 +118,34 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
     completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
       Void
   ) {
+    respond(to: challenge, callback: "session", completionHandler: completionHandler)
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
+      Void
+  ) {
+    guard scope.admitsTaskRequest(task.originalRequest),
+      scope.admitsTaskRequest(task.currentRequest)
+    else {
+      handshake.withLock { $0 = .refused }
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    // Foundation can deliver the TLS challenges through either callback.
+    respond(to: challenge, callback: "task", completionHandler: completionHandler)
+  }
+
+  private func respond(
+    to challenge: URLAuthenticationChallenge, callback: String,
+    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
+      Void
+  ) {
     let space = challenge.protectionSpace
     let disposition: URLSession.AuthChallengeDisposition = handshake.withLock { state in
       #if DEBUG && os(iOS) && targetEnvironment(simulator)
-        trace(challenge, state: state, callback: "session")
+        trace(challenge, state: state, callback: callback)
       #endif
       if challenge.previousFailureCount == 0, scope.admits(space) {
         switch (state, space.authenticationMethod) {
@@ -142,20 +172,6 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
       return .cancelAuthenticationChallenge
     }
     completionHandler(disposition, disposition == .useCredential ? credential : nil)
-  }
-
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
-    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
-      Void
-  ) {
-    handshake.withLock { state in
-      #if DEBUG && os(iOS) && targetEnvironment(simulator)
-        trace(challenge, state: state, callback: "task")
-      #endif
-      state = .refused
-    }
-    completionHandler(.cancelAuthenticationChallenge, nil)
   }
 
   private func evaluateSystemTrust(_ trust: SecTrust) -> Bool {
