@@ -315,6 +315,12 @@ step. The About heading now uses the body text style. It keeps the native
 section header and wraps vertically. A new native audit and visual review
 are pending.
 
+The iOS 27.2 SE capture showed About content through the floating tab bar at
+an accessibility text size. The audit returned a contrast finding without an
+element label. On iOS 26 and later, Settings uses a solid system tab-bar
+background at accessibility text sizes. A new check must confirm how the
+bar and scrolling content render together.
+
 
 ## Public-link form audit follow-up
 

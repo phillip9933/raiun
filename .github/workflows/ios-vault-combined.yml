@@ -215,6 +215,20 @@ jobs:
             fi
             if [[ "$test_status" == 0 ]]; then test_status="$settings_status"; fi
           fi
+          if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+            xcrun simctl ui "$simulator" content_size large
+            lock_result="$RUNNER_TEMP/RaiunAppLockSE.xcresult"
+            lock_status=0
+            xcodebuild "${test_arguments[@]}" \
+              -only-testing:RaiunUITests/AppLockJourneyTests/testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal \
+              -resultBundlePath "$lock_result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/app-lock-se.log" || lock_status=$?
+            if [[ -d "$lock_result" ]]; then
+              xcrun xcresulttool export attachments --path "$lock_result" \
+                --output-path "$RAIUN_VAULT_EVIDENCE/app-lock-se-attachments"
+            fi
+            if [[ "$test_status" == 0 ]]; then test_status="$lock_status"; fi
+          fi
           exit "$test_status"
       - name: Build and inspect an unsigned Vault-linked iPhone Release
         id: device
