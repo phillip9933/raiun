@@ -1,0 +1,129 @@
+name: Native synthetic iOS background download checks
+
+on:
+  push:
+    branches: [work/ios-background-native-preflight-20261209]
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    name: Background URLSession / iOS 18.5
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      EVIDENCE: ${{ github.workspace }}/ios-background-native-evidence
+    defaults:
+      run:
+        working-directory: apps/ios/Prototypes/BackgroundDownloadProbe
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record fixture sources and verify portable boundaries
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD > "$EVIDENCE/source.txt"
+          xcodebuild -version > "$EVIDENCE/toolchain.txt"
+          xcrun simctl list runtimes -j > "$EVIDENCE/simulator-runtimes.json"
+          python3 -m unittest test_loopback test_verify_container 2>&1 | tee "$EVIDENCE/python-tests.log"
+          swift test 2>&1 | tee "$EVIDENCE/swift-tests.log"
+      - name: Exercise the native daemon with the fixed loopback fixture
+        run: |
+          set -euo pipefail
+          fixture_port=18765
+          if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
+            echo 'The fixed synthetic loopback port is already in use.'
+            exit 1
+          fi
+          python3 -u loopback.py > "$EVIDENCE/loopback.log" 2>&1 &
+          fixture_pid=$!
+          simulator=""
+          cleanup_simulator() {
+            if [[ -n "$simulator" ]]; then
+              xcrun simctl shutdown "$simulator" >> "$EVIDENCE/cleanup.log" 2>&1 || true
+              if xcrun simctl delete "$simulator" >> "$EVIDENCE/cleanup.log" 2>&1; then
+                simulator=""
+              else
+                return 1
+              fi
+            fi
+          }
+          cleanup() {
+            cleanup_simulator || true
+            kill "$fixture_pid" 2>/dev/null || true
+            wait "$fixture_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in {1..24}; do
+            kill -0 "$fixture_pid"
+            if grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"; then break; fi
+            sleep 0.25
+          done
+          grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"
+          lsof -nP -a -p "$fixture_pid" -iTCP:"$fixture_port" -sTCP:LISTEN \
+            | tee "$EVIDENCE/loopback-listener.txt"
+          grep -Fq '127.0.0.1:18765 (LISTEN)' "$EVIDENCE/loopback-listener.txt"
+          ! grep -Fq '*:18765' "$EVIDENCE/loopback-listener.txt"
+          bundle=app.raiun.scratch.background-download-probe
+          host="$RUNNER_TEMP/RaiunBackgroundProbe/Build/Products/Debug-iphonesimulator/BackgroundDownloadProbe.app"
+          status=0
+          for route in normal slow; do
+            simulator=$(xcrun simctl create "RaiunBackground-$route" \
+              com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro \
+              com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+            printf '%s\n' "$simulator" > "$EVIDENCE/$route-simulator.txt"
+            xcrun simctl boot "$simulator"
+            xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/$route-boot.log"
+            args=(
+              -project BackgroundDownloadProbe.xcodeproj -scheme BackgroundDownloadProbe
+              -configuration Debug -destination "platform=iOS Simulator,id=$simulator"
+              -derivedDataPath "$RUNNER_TEMP/RaiunBackgroundProbe" -disableAutomaticPackageResolution
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            )
+            if [[ "$route" == normal ]]; then
+              xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
+            fi
+            xcrun simctl install "$simulator" "$host"
+            container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
+            test ! -e "$container/Library/Application Support/BackgroundDownloadProbe"
+            result="$RUNNER_TEMP/RaiunBackground-$route.xcresult"
+            method=testAdmitAndQueueNormalDownload
+            if [[ "$route" == slow ]]; then method=testRetireSlowDownloadAndLeaveForeground; fi
+            outcome=0
+            xcodebuild "${args[@]}" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES \
+              -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+              "-only-testing:BackgroundDownloadProbeUITests/BackgroundDownloadProbeUITests/$method" \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$EVIDENCE/$route-test.log" || outcome=$?
+            if [[ -d "$result" ]]; then
+              xcrun xcresulttool get test-results tests --path "$result" \
+                > "$EVIDENCE/$route-tests.json" || outcome=1
+              xcrun xcresulttool export attachments --path "$result" \
+                --output-path "$EVIDENCE/$route-attachments" || outcome=1
+            fi
+            if [[ "$outcome" == 0 ]]; then
+              container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
+              python3 verify_container.py "$container" "$route" \
+                > "$EVIDENCE/$route-verification.json" 2> "$EVIDENCE/$route-verification-error.txt" || outcome=1
+            fi
+            xcrun simctl spawn "$simulator" log show --last 10m --info --style compact \
+              --predicate 'subsystem == "app.raiun.background-download-probe.v1"' \
+              > "$EVIDENCE/$route-native.log" 2> "$EVIDENCE/$route-native-log-error.txt" || outcome=1
+            cleanup_simulator || exit 1
+            printf '%s\n' "$outcome" > "$EVIDENCE/$route-verdict.txt"
+            if [[ "$outcome" != 0 ]]; then status=1; fi
+          done
+          exit "$status"
+      - name: Upload synthetic iOS lifecycle evidence
+        if: "!cancelled()"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-background-native-${{ github.sha }}
+          path: ios-background-native-evidence/
+          if-no-files-found: error
+          retention-days: 7

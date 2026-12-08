@@ -3,7 +3,7 @@
 
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from time import sleep
+from time import sleep, time
 
 HOST = "127.0.0.1"
 PORT = 18765
@@ -55,7 +55,8 @@ class Handler(BaseHTTPRequestHandler):
             reply = Reply(400)
         else:
             reply = fixture_reply(self.path, self.headers)
-        print(f"fixture status {reply.status}", flush=True)
+        route = self.path if self.path in {"/normal", "/slow"} else "other"
+        print(f"fixture response start {route} {reply.status} {time():.3f}", flush=True)
         if reply.delay:
             sleep(reply.delay)
         self.send_response(reply.status)
@@ -66,6 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(reply.body)
+            print(f"fixture response sent {route} {reply.status} {time():.3f}", flush=True)
         except (BrokenPipeError, ConnectionResetError):
             # Closing the fixture app may cancel the pending OS request.
             pass

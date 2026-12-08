@@ -15,7 +15,7 @@
       productRefGroup = B00000000000000000000003;
       projectDirPath = "";
       projectRoot = "";
-      targets = (B00000000000000000000004);
+      targets = (B00000000000000000000004, B00000000000000000000016);
     };
     B00000000000000000000002 = {
       isa = PBXGroup;
@@ -24,6 +24,7 @@
         B00000000000000000000007,
         B00000000000000000000008,
         B00000000000000000000009,
+        B00000000000000000000018,
         B00000000000000000000003,
       );
       sourceTree = "<group>";
@@ -31,7 +32,7 @@
     B00000000000000000000003 = {
       isa = PBXGroup;
       name = Products;
-      children = (B00000000000000000000005);
+      children = (B00000000000000000000005, B00000000000000000000017);
       sourceTree = "<group>";
     };
     B00000000000000000000004 = {
@@ -113,6 +114,63 @@
         TARGETED_DEVICE_FAMILY = "1,2";
       };
       name = Debug;
+    };
+
+    B00000000000000000000016 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = B0000000000000000000001C;
+      buildPhases = (B0000000000000000000001A);
+      buildRules = ();
+      dependencies = (B0000000000000000000001B);
+      name = BackgroundDownloadProbeUITests;
+      productName = BackgroundDownloadProbeUITests;
+      productReference = B00000000000000000000017;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    B00000000000000000000017 = {
+      isa = PBXFileReference; explicitFileType = wrapper.cfbundle;
+      path = BackgroundDownloadProbeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    B00000000000000000000018 = {
+      isa = PBXFileReference; lastKnownFileType = sourcecode.swift;
+      path = UITests/BackgroundDownloadProbeUITests.swift; sourceTree = SOURCE_ROOT;
+    };
+    B00000000000000000000019 = { isa = PBXBuildFile; fileRef = B00000000000000000000018; };
+    B0000000000000000000001A = {
+      isa = PBXSourcesBuildPhase;
+      buildActionMask = 2147483647;
+      files = (B00000000000000000000019);
+      runOnlyForDeploymentPostprocessing = 0;
+    };
+    B0000000000000000000001B = {
+      isa = PBXTargetDependency; target = B00000000000000000000004; targetProxy = B0000000000000000000001E;
+    };
+    B0000000000000000000001C = {
+      isa = XCConfigurationList;
+      buildConfigurations = (B0000000000000000000001D);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Debug;
+    };
+    B0000000000000000000001D = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CODE_SIGNING_ALLOWED = NO;
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = app.raiun.scratch.background-download-probe.uitests;
+        PRODUCT_NAME = BackgroundDownloadProbeUITests;
+        SUPPORTED_PLATFORMS = iphonesimulator;
+        SWIFT_STRICT_CONCURRENCY = complete;
+        TARGETED_DEVICE_FAMILY = "1,2";
+        TEST_TARGET_NAME = BackgroundDownloadProbe;
+      };
+      name = Debug;
+    };
+    B0000000000000000000001E = {
+      isa = PBXContainerItemProxy;
+      containerPortal = B00000000000000000000001;
+      proxyType = 1;
+      remoteGlobalIDString = B00000000000000000000004;
+      remoteInfo = BackgroundDownloadProbe;
     };
   };
   rootObject = B00000000000000000000001;
