@@ -82,28 +82,19 @@ final class FilesFixtureOptInTests: XCTestCase {
     in files: XCUIApplication, browse: XCUIElement
   ) throws {
     if proveBrowseRoot(files, browse: browse, stage: "initial") { return }
-    guard isStockLocalFolder(files, browse: browse) else {
+
+    // Apple documents tapping Browse again when its Browse screen is absent.
+    guard files.state == .runningForeground, browse.isSelected else {
       throw FixtureTestError.unprovenBrowseLocationsRoot
     }
-
-    let back = files.navigationBars.buttons.matching(NSPredicate(
-      format: "label IN %@", ["Back", "Browse"]))
-    let backMatches = back.count
-    print("FILES_BROWSE_RECOVERY_V1 namedBackMatches=\(backMatches)")
-    guard backMatches <= 1 else { throw FixtureTestError.unprovenBrowseLocationsRoot }
-    if backMatches == 1, back.firstMatch.isHittable {
-      back.firstMatch.tap()
-      if proveBrowseRoot(files, browse: browse, stage: "named-back") { return }
-    }
-
-    // The exact stock On My iPhone screen is the only view admitted to this gesture.
-    guard isStockLocalFolder(files, browse: browse) else {
-      throw FixtureTestError.unprovenBrowseLocationsRoot
-    }
-    let edge = files.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.38))
-    let end = files.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.38))
-    edge.press(forDuration: 0.05, thenDragTo: end)
-    guard proveBrowseRoot(files, browse: browse, stage: "edge-back") else {
+    let selectedBrowse = files.tabBars.buttons.matching(NSPredicate(format: "label == %@", "Browse"))
+    let matches = selectedBrowse.count
+    print("FILES_BROWSE_RECOVERY_V1 selectedBrowseMatches=\(matches)")
+    guard matches == 1, selectedBrowse.firstMatch.isSelected,
+      selectedBrowse.firstMatch.isEnabled, selectedBrowse.firstMatch.isHittable
+    else { throw FixtureTestError.unprovenBrowseLocationsRoot }
+    selectedBrowse.firstMatch.tap()
+    guard proveBrowseRoot(files, browse: selectedBrowse.firstMatch, stage: "browse-tab-retap") else {
       throw FixtureTestError.unprovenBrowseLocationsRoot
     }
   }
@@ -125,20 +116,6 @@ final class FilesFixtureOptInTests: XCTestCase {
         + "browseNav=\(navigation) stockLocalRow=\(localRow) proved=\(proved)"
     )
     return proved
-  }
-
-  @MainActor
-  private func isStockLocalFolder(_ files: XCUIApplication, browse: XCUIElement) -> Bool {
-    guard files.state == .runningForeground, browse.isSelected,
-      files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations")).count == 0,
-      files.navigationBars.matching(identifier: "Browse").count == 0,
-      files.navigationBars.buttons.matching(NSPredicate(
-        format: "identifier == %@", "TopOverflowBarButtonItem")).count == 1
-    else { return false }
-    let titleBars = files.navigationBars.matching(identifier: "On My iPhone").count
-    let titles = files.staticTexts.matching(NSPredicate(format: "label == %@", "On My iPhone"))
-    return titleBars == 1
-      || (titleBars == 0 && titles.count == 1 && titles.firstMatch.isHittable && !stockLocalRows(in: files))
   }
 
   @MainActor
