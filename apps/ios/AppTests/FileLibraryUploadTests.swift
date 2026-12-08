@@ -161,6 +161,40 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
+  func testChangedReviewedPickerSourceNeverGetsCredentialsOrSendsARequest() async throws {
+    for rejectedCheck in [1, 2] {
+      let root = try temporaryRoot()
+      let source = try sourceFile(root)
+      let backend = LibraryUploadBackend()
+      let library = makeLibrary(root, backend: backend)
+      library.admit(accountID)
+      var validations = 0
+      var released = false
+      let name = "report (1).txt"
+      let id = try XCTUnwrap(
+        library.upload(
+          source: source, name: name, destination: space().davRoot.appendingPathComponent(name),
+          space: space(), account: account(),
+          credential: {
+            XCTFail("A changed source reached credential acquisition")
+            return .bearer("synthetic-token")
+          },
+          validatePickerSource: {
+            validations += 1
+            if validations == rejectedCheck { throw UploadPickerError.changedCopy }
+          },
+          sourceFinished: { released = true }))
+
+      await library.waitForAccountTask(id)
+      let (requests, _, _) = await backend.snapshot()
+      XCTAssertEqual(validations, rejectedCheck)
+      XCTAssertTrue(released)
+      XCTAssertTrue(requests.isEmpty)
+      XCTAssertEqual(try readHistory(root).first?.status, .failed)
+      XCTAssertTrue(try stagedNames(root).isEmpty)
+    }
+  }
+
   func testCancelUploadConflictsKeepsOtherAccountsLaterConflictsAndUncertainUploads() async throws {
     let root = try temporaryRoot()
     let source = try sourceFile(root)

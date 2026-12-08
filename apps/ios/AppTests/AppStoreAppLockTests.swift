@@ -92,29 +92,64 @@
     }
 
     func testOldPickerDestinationAndContextStayInvalidAfterSameAccountReadmission() async throws {
-      let store = AppStore()
-      store.adoptUITest(
-        account: UITestFiles.account, space: UITestFiles.space,
-        items: UITestFiles.items, sampleMode: false)
+      let h = try AppLockHostedHarness(self)
+      let account = UITestFiles.account
+      let space = UITestFiles.space
+      let store = h.store
+      store.adoptUITest(account: account, space: space, items: UITestFiles.items, sampleMode: false)
       let context = try XCTUnwrap(store.searchContext())
+      let folder = try XCTUnwrap(store.folder)
+      let breadcrumb = try XCTUnwrap(store.breadcrumbs.last)
+      XCTAssertEqual(folder, space.davRoot)
+      XCTAssertEqual(breadcrumb.url, folder)
+      XCTAssertEqual(breadcrumb.itemID, space.rootItemID)
       let destination = UploadDestination(
-        account: UITestFiles.account, space: UITestFiles.space, folder: UITestFiles.root,
-        generation: store.contextGeneration)
+        account: account, space: space, folder: folder,
+        folderItemID: breadcrumb.itemID, generation: store.contextGeneration)
+
+      let unownedRoot = h.root.appendingPathComponent("picker-fixture", isDirectory: true)
+        .resolvingSymlinksInPath().standardizedFileURL
+      let sourceDirectory = unownedRoot.appendingPathComponent("tmp", isDirectory: true)
+      try FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+      let source = sourceDirectory.appendingPathComponent("unowned-picker-source.txt")
+      let contents = Data("private fixture bytes".utf8)
+      try contents.write(to: source)
+      let unownedPicker = UploadPickerCopies(testContainer: unownedRoot)
+      let copy = try unownedPicker.accept(url: source, accountID: account.id)
+      let receipt = unownedRoot.appendingPathComponent(
+        "Library/Application Support/Raiun/PickerCopies/\(copy.accountID)/"
+          + copy.id.uuidString.lowercased() + ".json")
+      let receiptBytes = try Data(contentsOf: receipt)
+      let files = h.root.appendingPathComponent("files", isDirectory: true)
+
       store.appLock.lock()
       let preparation = try store.appLock.beginHostedPreparation()
       _ = try store.appLock.commitHostedPreparation(preparation)
-      store.adoptUITest(
-        account: UITestFiles.account, space: UITestFiles.space,
-        items: UITestFiles.items, sampleMode: false)
+      store.adoptUITest(account: account, space: space, items: UITestFiles.items, sampleMode: false)
       XCTAssertFalse(store.searchContextIsCurrent(context))
       XCTAssertNotEqual(store.contextGeneration, destination.generation)
-      var released = false
-      XCTAssertThrowsError(
-        try store.upload(
-          source: URL(fileURLWithPath: "/unowned-test-source"), name: "sample.txt",
-          destination: destination, sourceFinished: { released = true }))
-      XCTAssertFalse(released)
-      XCTAssertTrue(store.library.transfers.isEmpty)
+      XCTAssertNotNil(store.appLock.activeSceneRevision(h.scene))
+      let transferIDs = store.library.transfers.map(\.id)
+      let originalStorage = try FileManager.default.contentsOfDirectory(atPath: files.path).sorted()
+
+      do {
+        _ = try await store.reviewPickerUpload(
+          copy, name: "sample.txt", destination: destination, ownerScene: h.scene)
+        XCTFail("A stale destination produced a picker upload review")
+      } catch UploadAdmissionError.destinationChanged {
+        // Rejected at the service's admission boundary, before source validation.
+      } catch {
+        XCTFail("Expected destinationChanged, got \(error)")
+      }
+
+      XCTAssertEqual(store.library.transfers.map(\.id), transferIDs)
+      XCTAssertTrue(transferIDs.isEmpty)
+      XCTAssertEqual(try Data(contentsOf: source), contents)
+      XCTAssertEqual(try Data(contentsOf: receipt), receiptBytes)
+      XCTAssertEqual(
+        try FileManager.default.contentsOfDirectory(atPath: files.path).sorted(), originalStorage)
+      try unownedPicker.requireUnchanged(copy, accountID: account.id)
+      try unownedPicker.release(copy)
     }
 
     func testRemovalReceiptsRequireSuccessfulDeletionAndFullJournalCommit() throws {

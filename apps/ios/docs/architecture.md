@@ -85,6 +85,15 @@ hosted/native, strict audits, unsigned Release and physical checks remain pendin
 
 Ordinary download is foreground-only. It sends `If-Match` with identity encoding, refuses redirects, validates status, ETag and expected byte count, and streams to an exclusive protected staging file. It publishes without replacing an existing file only after validation. Offline catalog metadata and opaque file names are account-scoped, protected and backup-excluded. Removing an Offline item deletes the local copy only. Upload uses a protected private stage and fresh item/folder context; a user-picked file is copied into an app-owned location with a protected receipt and file-identity checks. The foreground uploader uses conditional requests and bounded responses, refuses redirects and does not retry automatically. Create-only upload also does a HEAD preflight before conditional PUT; the preflight alone is not atomic. Transfer history records state and resource metadata, not credentials. Interrupted work is marked interrupted, not resumed.
 
+The Upload sheet checks the ordinary folder and filename before it starts
+a picker transfer. A validated occupied HEAD result can offer one numbered
+name. The same account, folder, active scene and unchanged private picker copy
+must still be available when the user selects **Keep Both**. The sheet checks
+the chosen name before it stages the upload. The transfer also checks the name
+before its conditional PUT. The sheet releases its copy if the user cancels
+or leaves the active scene during review. A conflict in transfer history has
+no source copy to reuse. An uncertain upload result cannot open this choice.
+
 Picker uploads prepare their protected copy and check the destination without
 a background assertion. The native adapter rechecks the originating scene,
 protected data, account and destination on the main actor before it submits the

@@ -38,6 +38,14 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
+### Keep Both for a picker upload
+
+When the destination contains the chosen filename, **Upload file** shows one
+alternate filename next to **Keep Both** and **Cancel**. The user must select
+**Keep Both** to upload under that exact name. If the server also has the
+alternate name, the app reports the conflict without choosing another name.
+**Cancel** closes the sheet and releases its temporary copy.
+
 ### Shared with me
 
 Open **Shared with me** from View and history. The sheet shows the current

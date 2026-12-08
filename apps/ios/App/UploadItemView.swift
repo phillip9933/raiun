@@ -10,6 +10,7 @@ struct UploadDestination: Identifiable, Sendable {
   let account: SavedAccount
   let space: CloudSpace
   let folder: URL?
+  let folderItemID: String?
   let generation: UUID
 }
 
@@ -29,11 +30,14 @@ struct UploadItemView: View {
   let destination: UploadDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @StateObject private var selection = UploadSelection()
   @ObservedObject private var copies = UploadPickerCopies.shared
   @State private var pickerPresented = false
   @State private var name = ""
+  @State private var checking: Task<Void, Never>?
+  @State private var conflict: PickerUploadReview?
 
   private var contextAvailable: Bool {
     store.contentIsReady && store.contextGeneration == destination.generation
@@ -85,6 +89,7 @@ struct UploadItemView: View {
           }
           .disabled(
             !contextAvailable || store.loading
+              || checking != nil || conflict != nil
               || (store.isUITest && !UploadPickerUITestMode.enabled) || selection.closed
           )
           .accessibilityIdentifier("upload.choose")
@@ -95,6 +100,7 @@ struct UploadItemView: View {
           Section {
             TextField("File name", text: $name)
               .textInputAutocapitalization(.never).autocorrectionDisabled()
+              .disabled(checking != nil || conflict != nil)
               .accessibilityIdentifier("upload.name")
           } header: {
             Text("File name").foregroundStyle(RaiunTheme.mutedText)
@@ -104,6 +110,18 @@ struct UploadItemView: View {
           Text(
             "Keep Raiun open while the file is prepared and uploaded. Follow progress or cancel in Transfers."
           )
+        }
+        if checking != nil {
+          Section { ProgressView("Checking the destination…") }
+        }
+        if let alternate = conflict?.alternateName {
+          Section {
+            Text("A file with this name already exists. Upload your copy with the name below?")
+            Text(verbatim: alternate)
+              .accessibilityIdentifier("upload.alternate-name")
+          } header: {
+            Text("File already exists").foregroundStyle(RaiunTheme.mutedText)
+          }
         }
         if let message = selection.message ?? validationMessage {
           Section { Label(message, systemImage: "exclamationmark.triangle") }
@@ -128,17 +146,23 @@ struct UploadItemView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel", role: .cancel) {
-            if selection.abandon() { dismiss() }
+            close()
           }
           .accessibilityIdentifier("upload.cancel")
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Upload") { enqueue() }
-            .disabled(
-              selection.copy == nil || selection.closed || validationMessage != nil || store.loading
-                || store.isUITest
-            )
-            .accessibilityIdentifier("upload.submit")
+          Button(action: submit) {
+            if conflict == nil {
+              Text("Upload")
+            } else {
+              Text("Keep Both")
+            }
+          }
+          .disabled(
+            selection.copy == nil || selection.closed || validationMessage != nil || store.loading
+              || store.isUITest || checking != nil || scenePhase != .active
+          )
+          .accessibilityIdentifier(conflict == nil ? "upload.submit" : "upload.keep-both")
         }
       }
       // Explicit Cancel releases the owned copy before dismissing this confirmation.
@@ -158,15 +182,13 @@ struct UploadItemView: View {
         }
       }
       .onChange(of: contextAvailable) { _, available in
-        if !available {
-          if selection.abandon() {
-            dismiss()
-          } else {
-            store.library.message = UploadPickerError.cleanup.localizedDescription
-          }
-        }
+        if !available { close() }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active, checking != nil || conflict != nil { close() }
       }
       .onDisappear {
+        retireReview()
         if !selection.abandon() {
           store.library.message = UploadPickerError.cleanup.localizedDescription
         }
@@ -185,22 +207,74 @@ struct UploadItemView: View {
     return folder.lastPathComponent
   }
 
-  private func enqueue() {
-    guard contextAvailable, !selection.closed, validationMessage == nil, let copy = selection.copy
+  private func submit() {
+    guard contextAvailable, !selection.closed, validationMessage == nil, checking == nil,
+      let copy = selection.copy
     else { return }
-    do {
-      try store.upload(
-        source: copy.url, name: name, destination: destination, ownerScene: sceneID
-      ) {
-        try UploadPickerCopies.shared.release(copy)
+    let requestedName = name
+    let confirmedReview = conflict
+    selection.message = nil
+    checking = Task { @MainActor in
+      defer { checking = nil }
+      do {
+        if let confirmedReview {
+          try await enqueue(review: confirmedReview, keepBoth: true)
+        } else {
+          let review = try await store.reviewPickerUpload(
+            copy, name: requestedName, destination: destination, ownerScene: sceneID)
+          guard !Task.isCancelled, !selection.closed, selection.copy?.id == copy.id else { return }
+          if review.alternateName != nil {
+            conflict = review
+          } else {
+            try await enqueue(review: review, keepBoth: false)
+          }
+        }
+      } catch {
+        guard !Task.isCancelled, !selection.closed else { return }
+        reportUploadError(error)
       }
+    }
+  }
+
+  private func enqueue(review: PickerUploadReview, keepBoth: Bool) async throws {
+    guard contextAvailable, !selection.closed, scenePhase == .active, let copy = selection.copy
+    else { throw CancellationError() }
+    try await store.upload(copy, review: review, keepBoth: keepBoth) {
       selection.handedOff = true
       selection.copy = nil
       dismiss()
-    } catch let error as CloudError {
-      selection.message = error.localizedDescription
-    } catch {
-      selection.message = "The upload could not be queued. Check the destination and your sign-in."
+    }
+  }
+
+  private func reportUploadError(_ error: any Error) {
+    switch error {
+    case let problem as CloudError: selection.message = problem.localizedDescription
+    case let problem as UploadPickerError: selection.message = problem.localizedDescription
+    case let problem as FileUploadError:
+      selection.message =
+        problem == .destinationOccupied
+        ? String(localized: "A file with this name already exists in the destination.")
+        : problem.localizedDescription
+    case let problem as UploadAdmissionError: selection.message = problem.localizedDescription
+    case is CancellationError:
+      selection.message = String(localized: "The destination check was cancelled.")
+    default:
+      selection.message = String(
+        localized: "The upload could not be queued. Check the destination and your sign-in.")
+    }
+  }
+
+  private func retireReview() {
+    checking?.cancel()
+    conflict = nil
+  }
+
+  private func close() {
+    retireReview()
+    if selection.abandon() {
+      dismiss()
+    } else {
+      store.library.message = UploadPickerError.cleanup.localizedDescription
     }
   }
 }

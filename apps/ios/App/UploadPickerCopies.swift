@@ -155,6 +155,23 @@ final class UploadPickerCopies: ObservableObject {
     }
   }
 
+  func requireUnchanged(_ copy: UploadPickerCopy, accountID: String) throws {
+    guard let account = UUID(uuidString: accountID), copy.record.phase == .ready,
+      copy.accountID == account.uuidString.lowercased(), failed[copy.id] == nil
+    else { throw UploadPickerError.changedCopy }
+    let url = try sourceURL(copy.record)
+    guard FileVersionsContext.sameURL(url, copy.url) else { throw UploadPickerError.changedCopy }
+    let parent = try directory(url.deletingLastPathComponent(), create: false)
+    guard parent >= 0 else { throw UploadPickerError.changedCopy }
+    defer { Darwin.close(parent) }
+    let descriptor = Darwin.openat(parent, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard descriptor >= 0 else { throw UploadPickerError.changedCopy }
+    defer { Darwin.close(descriptor) }
+    guard try fingerprint(descriptor: descriptor, parent: parent, name: url.lastPathComponent)
+      == copy.record.fingerprint
+    else { throw UploadPickerError.changedCopy }
+  }
+
   func release(_ copy: UploadPickerCopy) throws {
     do {
       let url = try sourceURL(copy.record)

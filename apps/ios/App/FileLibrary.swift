@@ -89,14 +89,14 @@ final class FileLibrary: ObservableObject {
     }
   }
   private enum UploadInput {
-    case file(URL)
+    case file(URL, validatePickerSource: @MainActor () throws -> Void)
     case generated(UploadBytes)
     case backup(FolderBackupFile, FolderBackupSource, CloudAccount)
     case photoBackup(PhotoBackupReview.Candidate, PhotoBackupAccess, @Sendable () -> Bool)
     case incomingShare(ShareHandoffMetadata, ShareHandoffStore)
 
     var fileURL: URL? {
-      if case .file(let url) = self { return url }
+      if case .file(let url, _) = self { return url }
       return nil
     }
 
@@ -344,6 +344,10 @@ final class FileLibrary: ObservableObject {
     }
   }
 
+  func pickerUploadDestinationIsOccupied(_ request: URLRequest) async throws -> Bool {
+    try await uploader.createDestinationIsOccupied(request)
+  }
+
   /// Enqueues preparation and upload together. The caller retains its source grant or
   /// private picker copy until this transfer stops. The original source is never removed.
   @discardableResult
@@ -351,10 +355,11 @@ final class FileLibrary: ObservableObject {
     source: URL, name: String, destination: URL, space: CloudSpace, account: SavedAccount,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
+    validatePickerSource: @escaping @MainActor () throws -> Void = {},
     sourceFinished: @escaping @MainActor () throws -> Void = {}
   ) -> String? {
     enqueueUpload(
-      source: .file(source), name: name, destination: destination, space: space, account: account,
+      source: .file(source, validatePickerSource: validatePickerSource), name: name, destination: destination, space: space, account: account,
       contentType: "application/octet-stream", condition: .createOnly,
       credential: credential, sourceFinished: sourceFinished, acknowledged: nil,
       manualUploadIsCurrent: manualUploadIsCurrent)
@@ -523,11 +528,14 @@ final class FileLibrary: ObservableObject {
       }
       let file: StagedUploadFile
       switch source {
-      case .file(let url):
+      case .file(let url, let validatePickerSource):
+        try validatePickerSource()
         // Private picker copies need no grant; false does not mean access was denied.
         scopedAccess = url.startAccessingSecurityScopedResource()
         file = try await staging.importFile(
           from: url, accountID: entry.accountID, maximumBytes: .max, progress: progress)
+        prepared = file
+        try validatePickerSource()
       case .generated(let bytes):
         guard let data = bytes.data else { throw UploadStagingError.invalidSource }
         file = try await staging.importData(

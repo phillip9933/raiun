@@ -36,6 +36,20 @@
       XCTAssertEqual(scenes.revision, removedRevision)
     }
 
+    func testPickerSceneReviewExpiresAfterInactiveRoundTripInMultiwindowMode() throws {
+      let h = try AppLockHostedHarness(self)
+      let time = ProcessInfo.processInfo.systemUptime
+      let origin = h.access.registerScene(state: .active, at: time)
+      let another = h.access.registerScene(state: .active, at: time)
+      let revision = try XCTUnwrap(h.access.activeSceneRevision(origin))
+
+      h.access.sceneChanged(origin, to: .inactive, at: time + 1)
+      XCTAssertNil(h.access.activeSceneRevision(origin))
+      XCTAssertTrue(h.access.sceneIsActive(another))
+      h.access.sceneChanged(origin, to: .active, at: time + 2)
+      XCTAssertNotEqual(try XCTUnwrap(h.access.activeSceneRevision(origin)), revision)
+    }
+
     func testQueuedActivationCannotPrepareAfterNewerBackground() async throws {
       let h = try AppLockHostedHarness(self, enabled: true, delay: .oneMinute)
       await h.store.restore()

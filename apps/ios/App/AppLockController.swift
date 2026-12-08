@@ -247,6 +247,10 @@ final class AppLockController: ObservableObject {
     scenes.state(of: scene) == .active
   }
 
+  func activeSceneRevision(_ scene: AppLockSceneState.ID) -> UUID? {
+    sceneIsActive(scene) ? scenes.revision : nil
+  }
+
   /// Synchronous inputs only; attaching native scene observers is a separate integration.
   func registerScene(
     state: AppLockSceneState.Activation, at time: TimeInterval

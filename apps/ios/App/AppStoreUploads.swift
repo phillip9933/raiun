@@ -11,44 +11,147 @@ struct OrdinaryFolderDestination: Identifiable {
   let folderItemID: String
 }
 
+@MainActor
+struct PickerUploadReview {
+  let originalName: String
+  let alternateName: String?
+  fileprivate let copyID: UUID
+  fileprivate let destination: UploadDestination
+  fileprivate let isCurrent: @MainActor @Sendable () -> Bool
+
+  static func suggestedName(afterConflictWith name: String) -> String? {
+    let path = name as NSString
+    let suffix = path.pathExtension
+    let alternate = suffix.isEmpty
+      ? name + " (1)" : path.deletingPathExtension + " (1)." + suffix
+    return alternate.utf8.count <= 255 ? alternate : nil
+  }
+
+  fileprivate func reviewedName(keepBoth: Bool) throws -> String {
+    if keepBoth, let alternateName { return alternateName }
+    if !keepBoth, alternateName == nil { return originalName }
+    throw UploadAdmissionError.destinationChanged
+  }
+}
+
 extension AppStore {
-  func upload(
-    source: URL, name: String, destination: UploadDestination,
-    ownerScene: AppLockSceneState.ID? = nil,
-    sourceFinished: @escaping @MainActor () throws -> Void
-  ) throws {
+  func reviewPickerUpload(
+    _ copy: UploadPickerCopy, name: String, destination: UploadDestination,
+    ownerScene: AppLockSceneState.ID?
+  ) async throws -> PickerUploadReview {
     let admission = try appLock.captureAdmission()
-    guard let ownerScene else { throw UploadAdmissionError.destinationChanged }
+    guard let ownerScene, let revision = appLock.activeSceneRevision(ownerScene),
+      let folder = destination.folder, let folderID = destination.folderItemID
+    else { throw UploadAdmissionError.destinationChanged }
     let isCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
       guard let self else { return false }
-      return UIApplication.shared.applicationState == .active
-        && UIApplication.shared.isProtectedDataAvailable
-        && self.appLock.sceneIsActive(ownerScene)
-        && self.appLock.accepts(admission) && self.contextGeneration == destination.generation
-        && !self.isUITest && !self.loading && !self.recoveryRequired && !self.recoveryInProgress
-        && self.accounts.contains(destination.account)
-        && self.selectedAccount == destination.account
-        && self.spaces.contains(destination.space) && self.selectedSpace == destination.space
-        && self.folder == destination.folder
+      return self.appLock.accepts(admission)
+        && self.appLock.activeSceneRevision(ownerScene) == revision
+        && self.pickerUploadDestinationIsCurrent(destination)
     }
     guard isCurrent() else { throw UploadAdmissionError.destinationChanged }
+    try UploadPickerCopies.shared.requireUnchanged(copy, accountID: destination.account.id)
     let client = makeClient(destination.account)
-    let url = try client.childURL(
-      name: name, parent: destination.folder ?? destination.space.davRoot,
-      in: destination.space)
+    let occupied = try await checkPickerName(
+      name, copy: copy, client: client, destination: destination, folder: folder,
+      folderID: folderID, isCurrent: isCurrent)
+    try UploadPickerCopies.shared.requireUnchanged(copy, accountID: destination.account.id)
+    var alternateName: String?
+    if occupied {
+      guard let alternate = PickerUploadReview.suggestedName(afterConflictWith: name),
+        (try? client.childURL(name: alternate, parent: folder, in: destination.space)) != nil
+      else { throw UploadAdmissionError.alternateUnavailable }
+      alternateName = alternate
+    }
+    return PickerUploadReview(
+      originalName: name, alternateName: alternateName, copyID: copy.id,
+      destination: destination, isCurrent: isCurrent)
+  }
+
+  func upload(
+    _ copy: UploadPickerCopy, review: PickerUploadReview, keepBoth: Bool,
+    onQueued: @MainActor () -> Void
+  ) async throws {
+    let destination = review.destination
+    guard !Task.isCancelled, review.isCurrent(), review.copyID == copy.id,
+      let folder = destination.folder, let folderID = destination.folderItemID
+    else { throw UploadAdmissionError.destinationChanged }
     let account = destination.account
+    let name = try review.reviewedName(keepBoth: keepBoth)
+    let copies = UploadPickerCopies.shared
+    try copies.requireUnchanged(copy, accountID: account.id)
+    let client = makeClient(account)
+    if keepBoth {
+      let occupied = try await checkPickerName(
+        name, copy: copy, client: client, destination: destination, folder: folder,
+        folderID: folderID, isCurrent: review.isCurrent)
+      guard !occupied else { throw FileUploadError.destinationOccupied }
+      try copies.requireUnchanged(copy, accountID: account.id)
+    }
+    let url = try client.childURL(name: name, parent: folder, in: destination.space)
     let identifier = library.upload(
-      source: source, name: name, destination: url, space: destination.space, account: account,
-      manualUploadIsCurrent: isCurrent,
-      credential: { [weak self] in
+      source: copy.url, name: name, destination: url, space: destination.space, account: account,
+      manualUploadIsCurrent: review.isCurrent,
+      credential: { [weak self, isCurrent = review.isCurrent] in
         guard let self, isCurrent() else { throw CancellationError() }
-        let credential = try await self.credential(account)
-        try self.appLock.require(admission)
+        let authorization = try await self.credential(account)
         guard isCurrent() else { throw CancellationError() }
-        return credential
+        try await self.network {
+          guard await isCurrent() else { throw CancellationError() }
+          try await client.checkOrdinaryUploadFolder(
+            folder, expectedID: folderID, in: destination.space, credential: authorization)
+        }
+        guard isCurrent() else { throw CancellationError() }
+        return authorization
       },
-      sourceFinished: sourceFinished)
+      validatePickerSource: {
+        try copies.requireUnchanged(copy, accountID: account.id)
+      },
+      sourceFinished: { try copies.release(copy) })
     guard identifier != nil else { throw UploadAdmissionError.notQueued }
+    onQueued()
+  }
+
+  private func checkPickerName(
+    _ name: String, copy: UploadPickerCopy, client: OpenCloudClient,
+    destination: UploadDestination, folder: URL, folderID: String,
+    isCurrent: @escaping @MainActor @Sendable () -> Bool
+  ) async throws -> Bool {
+    let url = try client.childURL(name: name, parent: folder, in: destination.space)
+    let authorization = try await credential(destination.account)
+    guard isCurrent() else { throw CancellationError() }
+    let request = try client.uploadRequest(
+      to: url, in: destination.space, length: copy.size, contentType: "application/octet-stream",
+      condition: .createOnly, credential: authorization)
+    let occupied = try await network { [library] in
+      guard await isCurrent() else { throw CancellationError() }
+      try await client.checkOrdinaryUploadFolder(
+        folder, expectedID: folderID, in: destination.space, credential: authorization)
+      guard await isCurrent() else { throw CancellationError() }
+      return try await library.pickerUploadDestinationIsOccupied(request)
+    }
+    try Task.checkCancellation()
+    guard isCurrent() else { throw CancellationError() }
+    return occupied
+  }
+
+  func pickerUploadDestinationIsCurrent(_ destination: UploadDestination) -> Bool {
+    let account = destination.account
+    let space = destination.space
+    guard let folder = destination.folder, let folderID = destination.folderItemID,
+      !folderID.isEmpty, let selectedAccount, let selectedSpace, let currentFolder = self.folder
+    else { return false }
+    return UIApplication.shared.applicationState == .active
+      && UIApplication.shared.isProtectedDataAvailable && contentIsReady
+      && contextGeneration == destination.generation
+      && !isUITest && !loading && !recoveryRequired && !recoveryInProgress
+      && accounts.contains(account) && selectedAccount == account
+      && selectedAccount.id.utf8.elementsEqual(account.id.utf8)
+      && FileVersionsContext.sameURL(selectedAccount.server, account.server)
+      && selectedSpace == space && FileVersionsContext.sameSpace(selectedSpace, space)
+      && spaces.contains(where: { $0 == space && FileVersionsContext.sameSpace($0, space) })
+      && FileVersionsContext.sameURL(currentFolder, folder)
+      && breadcrumbs.last?.itemID.utf8.elementsEqual(folderID.utf8) == true
   }
 
   func folderDestination() -> OrdinaryFolderDestination? {
@@ -137,13 +240,17 @@ extension AppStore {
   }
 }
 
-private enum UploadAdmissionError: LocalizedError {
-  case destinationChanged, notQueued
+enum UploadAdmissionError: LocalizedError {
+  case destinationChanged, notQueued, alternateUnavailable
 
   var errorDescription: String? {
     switch self {
-    case .destinationChanged: "This folder changed. Close Upload and choose the destination again."
-    case .notQueued: "The upload could not start. Check available storage and unlock your device."
+    case .destinationChanged:
+      String(localized: "This folder changed. Close Upload and choose the destination again.")
+    case .alternateUnavailable:
+      String(localized: "A file with this name already exists. Enter a shorter name or cancel.")
+    case .notQueued:
+      String(localized: "The upload could not start. Check available storage and unlock your device.")
     }
   }
 }

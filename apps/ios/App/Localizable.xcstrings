@@ -106,6 +106,76 @@
         }
       }
     },
+    "A file with this name already exists. Enter a shorter name or cancel.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Datei mit diesem Namen ist bereits vorhanden. Gib einen kürzeren Namen ein oder brich ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existe un archivo con ese nombre. Introduce un nombre más corto o cancela."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier porte déjà ce nom. Saisissez un nom plus court ou annulez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ名前のファイルがすでにあります。短い名前を入力するか、キャンセルしてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe um ficheiro com este nome. Introduz um nome mais curto ou cancela."
+          }
+        }
+      }
+    },
+    "A file with this name already exists. Upload your copy with the name below?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Datei mit diesem Namen ist bereits vorhanden. Möchtest du deine Kopie unter dem folgenden Namen hochladen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existe un archivo con ese nombre. ¿Subir tu copia con el nombre que se muestra abajo?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier porte déjà ce nom. Téléverser votre copie avec le nom ci-dessous ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ名前のファイルがすでにあります。以下の名前でコピーをアップロードしますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe um ficheiro com este nome. Carregar a tua cópia com o nome abaixo?"
+          }
+        }
+      }
+    },
     "About": {
       "extractionState": "manual",
       "localizations": {
@@ -1856,6 +1926,41 @@
         }
       }
     },
+    "File already exists": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei bereits vorhanden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo ya existe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier existe déjà"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルがすでにあります"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ficheiro já existe"
+          }
+        }
+      }
+    },
     "File name": {
       "extractionState": "manual",
       "localizations": {
@@ -2202,6 +2307,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "JPEG utiliza uma página. Para mais páginas, utilize PDF ou Lote JPEG."
+          }
+        }
+      }
+    },
+    "Keep Both": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beide behalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar ambos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver les deux"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "両方を残す"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter ambos"
           }
         }
       }
@@ -4761,6 +4901,41 @@
         }
       }
     },
+    "The destination check was cancelled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Prüfung des Ziels wurde abgebrochen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se canceló la comprobación del destino."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vérification de la destination a été annulée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存先の確認をキャンセルしました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação do destino foi cancelada."
+          }
+        }
+      }
+    },
     "The saved item is unavailable.": {
       "extractionState": "manual",
       "localizations": {
@@ -4897,6 +5072,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "O servidor não devolveu itens partilhados."
+          }
+        }
+      }
+    },
+    "The upload could not be queued. Check the destination and your sign-in.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Upload konnte nicht eingeplant werden. Prüfe das Ziel und deine Anmeldung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo poner la subida en cola. Comprueba el destino y tu inicio de sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de mettre le téléversement en file d’attente. Vérifiez la destination et votre connexion."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップロードをキューに追加できませんでした。保存先とサインインを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível colocar o carregamento em fila. Verifica o destino e a tua sessão."
+          }
+        }
+      }
+    },
+    "The upload could not start. Check available storage and unlock your device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Upload konnte nicht gestartet werden. Prüfe den freien Speicherplatz und entsperre dein Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar la subida. Comprueba el espacio disponible y desbloquea el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le téléversement n’a pas pu démarrer. Vérifiez l’espace disponible et déverrouillez votre appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップロードを開始できませんでした。空き容量を確認し、デバイスのロックを解除してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível iniciar o carregamento. Verifica o espaço disponível e desbloqueia o dispositivo."
           }
         }
       }
@@ -6305,6 +6550,41 @@
         }
       }
     },
+    "Checking the destination…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel wird geprüft …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando el destino…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification de la destination…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存先を確認中…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificar o destino…"
+          }
+        }
+      }
+    },
     "Choose a range of 1 to 31 days in date order.": {
       "extractionState": "manual",
       "localizations": {
@@ -7633,6 +7913,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este dispositivo restringe o acesso a Fotografias."
+          }
+        }
+      }
+    },
+    "This folder changed. Close Upload and choose the destination again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ordner hat sich geändert. Schließe den Upload und wähle das Ziel erneut aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta carpeta ha cambiado. Cierra Subir y vuelve a elegir el destino."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier a changé. Fermez le téléversement et choisissez de nouveau la destination."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダが変更されました。アップロードを閉じて、保存先を選び直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pasta mudou. Fecha o carregamento e escolhe novamente o destino."
           }
         }
       }

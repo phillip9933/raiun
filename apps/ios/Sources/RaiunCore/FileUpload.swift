@@ -97,29 +97,11 @@ public struct FileUploader: Sendable {
     do {
       try Task.checkCancellation()
       try checkAdmission()
-      if validated.createOnly {
-        var head = request
-        head.httpMethod = "HEAD"
-        for field in ["Content-Length", "Content-Type", "If-None-Match"] {
-          head.setValue(nil, forHTTPHeaderField: field)
-        }
-        head.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        let response = try await preflight.send(
-          head, maximumResponseBytes: Self.maximumResponseBytes)
-        guard let responseURL = response.url,
-          responseURL.absoluteString.utf8.elementsEqual(validated.destination.absoluteString.utf8),
-          response.contentRange == nil
-        else { throw FileUploadError.invalidResponse }
-        guard response.body.count <= Self.maximumResponseBytes else {
-          throw CloudError.responseTooLarge
-        }
-        guard response.body.isEmpty else { throw FileUploadError.invalidResponse }
-        try Task.checkCancellation()
-        try checkAdmission()
-        guard response.status == 404 else {
-          if [200, 204].contains(response.status) { throw FileUploadError.destinationOccupied }
-          throw CloudError.http(response.status)
-        }
+      if validated.createOnly,
+        try await createDestinationIsOccupied(
+          request, destination: validated.destination, checkAdmission: checkAdmission)
+      {
+        throw FileUploadError.destinationOccupied
       }
       try original.verify()
       try Task.checkCancellation()
@@ -151,6 +133,41 @@ public struct FileUploader: Sendable {
       if let error = error as? FileUploadError { throw error }
       if let error = error as? CloudError { throw error }
       throw CloudError.network
+    }
+  }
+
+  /// Read-only check for a foreground confirmation. The eventual upload checks again.
+  public func createDestinationIsOccupied(_ request: URLRequest) async throws -> Bool {
+    let validated = try UploadRequest(request)
+    guard validated.createOnly else { throw FileUploadError.invalidRequest }
+    return try await createDestinationIsOccupied(request, destination: validated.destination)
+  }
+
+  private func createDestinationIsOccupied(
+    _ request: URLRequest, destination: URL, checkAdmission: @Sendable () throws -> Void = {}
+  ) async throws -> Bool {
+    try Task.checkCancellation()
+    var head = request
+    head.httpMethod = "HEAD"
+    for field in ["Content-Length", "Content-Type", "If-None-Match"] {
+      head.setValue(nil, forHTTPHeaderField: field)
+    }
+    head.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+    let response = try await preflight.send(head, maximumResponseBytes: Self.maximumResponseBytes)
+    guard let responseURL = response.url,
+      responseURL.absoluteString.utf8.elementsEqual(destination.absoluteString.utf8),
+      response.contentRange == nil
+    else { throw FileUploadError.invalidResponse }
+    guard response.body.count <= Self.maximumResponseBytes else {
+      throw CloudError.responseTooLarge
+    }
+    guard response.body.isEmpty else { throw FileUploadError.invalidResponse }
+    try Task.checkCancellation()
+    try checkAdmission()
+    switch response.status {
+    case 404: return false
+    case 200, 204: return true
+    default: throw CloudError.http(response.status)
     }
   }
 }

@@ -8,6 +8,7 @@ import XCTest
 private actor UploadFixture: FileUploadTransport, HTTPTransport {
   enum Finish: Sendable { case success, cancelled, networkFailure, replaceSource }
   let headStatus: Int
+  let subsequentHeadStatus: Int?
   let headURL: URL?
   let headBody: Data
   let status: Int
@@ -21,12 +22,14 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
   private var sourceURLs: [URL] = []
 
   init(
-    headStatus: Int = 404, headURL: URL? = nil, headBody: Data = Data(),
+    headStatus: Int = 404, subsequentHeadStatus: Int? = nil,
+    headURL: URL? = nil, headBody: Data = Data(),
     status: Int = 201, responseURL: URL? = nil,
     responseBytes: Int = 0, changeDuringPreflight: URL? = nil, finish: Finish = .success,
     progressValues: [FileUploadProgress] = [], onPreflight: @escaping @Sendable () -> Void = {}
   ) {
     self.headStatus = headStatus
+    self.subsequentHeadStatus = subsequentHeadStatus
     self.headURL = headURL
     self.headBody = headBody
     self.status = status
@@ -44,7 +47,8 @@ private actor UploadFixture: FileUploadTransport, HTTPTransport {
       try Data("changed".utf8).write(to: source, options: .atomic)
     }
     onPreflight()
-    return HTTPResponse(status: headStatus, body: headBody, url: headURL ?? request.url)
+    let status = requests.count > 1 ? subsequentHeadStatus ?? headStatus : headStatus
+    return HTTPResponse(status: status, body: headBody, url: headURL ?? request.url)
   }
 
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int)
@@ -117,6 +121,80 @@ final class FileUploadTests: XCTestCase {
     XCTAssertNil(requests[1].httpBodyStream)
     XCTAssertEqual(sources, [source.resolvingSymlinksInPath()])
     XCTAssertEqual(try Data(contentsOf: source), Data("abcdef".utf8))
+  }
+
+  func testPickerConflictReviewChecksOriginalAndTheApprovedNameWithoutSendingPUT() async throws {
+    let original = try request()
+    let client = OpenCloudClient(
+      account: CloudAccount(id: "account", server: server, displayName: "Synthetic"))
+    let space = CloudSpace(id: "space", name: "Personal", davRoot: root, rootItemID: "root")
+    let approvedURL = try client.childURL(name: "original (1).txt", parent: root, in: space)
+    let approved = try client.uploadRequest(
+      to: approvedURL, in: space, length: 6, contentType: "text/plain",
+      condition: .createOnly, credential: .bearer("synthetic-token"))
+    let originalFixture = UploadFixture(headStatus: 200)
+    let originalUploader = FileUploader(transport: originalFixture, preflight: originalFixture)
+    let occupied = try await originalUploader.createDestinationIsOccupied(original)
+    XCTAssertTrue(occupied)
+    let (originalRequests, originalSources) = await originalFixture.captured()
+    XCTAssertEqual(originalRequests.map(\.httpMethod), ["HEAD"])
+    XCTAssertEqual(originalRequests.first?.url, original.url)
+    XCTAssertTrue(originalSources.isEmpty)
+
+    let approvedFixture = UploadFixture()
+    let uploader = FileUploader(transport: approvedFixture, preflight: approvedFixture)
+    let alternateOccupied = try await uploader.createDestinationIsOccupied(approved)
+    XCTAssertFalse(alternateOccupied)
+    let source = try preparedSource()
+    _ = try await uploader.upload(request: approved, source: source)
+    let (approvedRequests, approvedSources) = await approvedFixture.captured()
+    XCTAssertEqual(approvedRequests.map(\.httpMethod), ["HEAD", "HEAD", "PUT"])
+    XCTAssertEqual(approvedRequests.compactMap(\.url), [approvedURL, approvedURL, approvedURL])
+    XCTAssertEqual(approvedRequests.last?.value(forHTTPHeaderField: "If-None-Match"), "*")
+    XCTAssertNil(approvedRequests.last?.value(forHTTPHeaderField: "If-Match"))
+    XCTAssertEqual(approvedSources, [source.resolvingSymlinksInPath()])
+  }
+
+  func testNewCollisionAfterApprovedNameCheckDoesNotSubmitPUT() async throws {
+    let fixture = UploadFixture(subsequentHeadStatus: 204)
+    let uploader = FileUploader(transport: fixture, preflight: fixture)
+    let approved = try request()
+    let occupied = try await uploader.createDestinationIsOccupied(approved)
+    XCTAssertFalse(occupied)
+    do {
+      _ = try await uploader.upload(request: approved, source: preparedSource())
+      XCTFail("The alternate became occupied before the upload")
+    } catch {
+      XCTAssertEqual(error as? FileUploadError, .destinationOccupied)
+    }
+    let (requests, sources) = await fixture.captured()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "HEAD"])
+    XCTAssertEqual(requests.map(\.url), [approved.url, approved.url])
+    XCTAssertTrue(sources.isEmpty)
+  }
+
+  func testPickerConflictReviewRejectsAmbiguousOrReplacementChecksWithoutUploading() async throws {
+    let invalidRequests = [
+      try request(), try request(), try request(condition: .replace(expectedETag: "\"v1\"")),
+    ]
+    let fixtures = [
+      UploadFixture(headStatus: 403), UploadFixture(headStatus: 200, headURL: root),
+      UploadFixture(headStatus: 200),
+    ]
+    for (index, fixture) in fixtures.enumerated() {
+      do {
+        _ = try await FileUploader(transport: fixture, preflight: fixture)
+          .createDestinationIsOccupied(invalidRequests[index])
+        XCTFail("An untrustworthy request or response produced a conflict decision")
+      } catch {
+        if index == 0 { XCTAssertEqual(error as? CloudError, .http(403)) }
+        if index == 1 { XCTAssertEqual(error as? FileUploadError, .invalidResponse) }
+        if index == 2 { XCTAssertEqual(error as? FileUploadError, .invalidRequest) }
+      }
+      let (requests, sources) = await fixture.captured()
+      XCTAssertEqual(requests.map(\.httpMethod), index == 2 ? [] : ["HEAD"])
+      XCTAssertTrue(sources.isEmpty)
+    }
   }
 
   func testRevocationDuringPreflightDoesNotStartPUT() async throws {

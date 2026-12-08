@@ -188,7 +188,7 @@ struct BrowserView: View {
               }
               uploadDestination = UploadDestination(
                 account: account, space: space, folder: store.folder,
-                generation: store.contextGeneration)
+                folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
             }
             if !store.isUITest {
               Button("Scan document", systemImage: "doc.viewfinder") {

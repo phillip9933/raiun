@@ -39,6 +39,34 @@
       XCTAssertEqual(try Data(contentsOf: original), Data("abcdef".utf8))
     }
 
+    func testReviewRequiresOriginalCopyAndAccountEvenForIdenticalReplacementBytes() throws {
+      let root = try container()
+      let picked = try file(root, "tmp/picked.txt")
+      let store = UploadPickerCopies(testContainer: root)
+      let copy = try store.accept(url: picked, accountID: account)
+
+      XCTAssertNoThrow(try store.requireUnchanged(copy, accountID: account))
+      XCTAssertThrowsError(try store.requireUnchanged(copy, accountID: otherAccount))
+      XCTAssertEqual(store.failedCount, 0)
+
+      try Data("abcdef".utf8).write(to: picked, options: .atomic)
+      XCTAssertThrowsError(try store.requireUnchanged(copy, accountID: account))
+      XCTAssertThrowsError(try store.release(copy))
+      XCTAssertEqual(try Data(contentsOf: picked), Data("abcdef".utf8))
+    }
+
+    func testKeepBothSuggestsOneLiteralFilenameAndRefusesNamesOverTheByteLimit() {
+      XCTAssertEqual(PickerUploadReview.suggestedName(afterConflictWith: "report.pdf"), "report (1).pdf")
+      XCTAssertEqual(PickerUploadReview.suggestedName(afterConflictWith: "report"), "report (1)")
+      XCTAssertEqual(
+        PickerUploadReview.suggestedName(afterConflictWith: "report (1).pdf"), "report (1) (1).pdf")
+      let decomposed = "cafe\u{0301}.txt"
+      let proposed = PickerUploadReview.suggestedName(afterConflictWith: decomposed)
+      XCTAssertEqual(proposed.map { Data($0.utf8) }, Data("cafe\u{0301} (1).txt".utf8))
+      let tooLong = String(repeating: "é", count: 127)
+      XCTAssertNil(PickerUploadReview.suggestedName(afterConflictWith: tooLong))
+    }
+
     func testAcceptedCopyAndReceiptReportCompleteProtectionOnPhysicalDevice() throws {
       try requirePhysicalFileProtectionTest()
       let root = try container()
