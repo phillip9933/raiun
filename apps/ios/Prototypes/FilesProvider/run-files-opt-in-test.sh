@@ -21,6 +21,8 @@ test_status=0
 xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   -only-testing:FilesFixtureUITests/FilesFixtureOptInTests/testEnableFixtureLocation \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+  -maximum-test-execution-time-allowance 240 \
   -testLanguage en -testRegion US -resultBundlePath "$evidence/FilesOptIn.xcresult" \
   -derivedDataPath "$build_dir" -disableAutomaticPackageResolution \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test \

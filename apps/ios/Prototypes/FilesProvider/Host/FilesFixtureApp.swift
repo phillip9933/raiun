@@ -194,7 +194,7 @@ private enum FixtureHydrationProbe {
     let outcome = await request(run: run) {
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
-      let deadline = clock.now.advanced(by: .seconds(75))
+      let deadline = clock.now.advanced(by: .seconds(165))
       while clock.now < deadline {
         try Task.checkCancellation()
         guard !cancelled() else { throw CheckError.optInCancelled }

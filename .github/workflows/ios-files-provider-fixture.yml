@@ -181,7 +181,7 @@ jobs:
     name: Files opt-in on iPhone SE / iOS 27.2
     if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') }}
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 37
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -190,12 +190,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Enable and exercise the synthetic Files location
+      - name: Boot disposable iOS 27.2 simulator
+        id: opt-in-device
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/files-opt-in-evidence"
-          result="$RUNNER_TEMP/files-opt-in-results"
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
           mkdir -p "$evidence"
           git ls-files -z .github/workflows/ios-files-provider-fixture.yml apps/ios/Prototypes/FilesProvider \
@@ -203,29 +204,94 @@ jobs:
           xcodebuild -version | tee "$evidence/toolchain.txt"
           xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
           device="$(xcrun simctl create RaiunFilesOptIn com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")"
-          cleanup_simulator() {
-            xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
-            xcrun simctl delete "$device"
-          }
-          trap cleanup_simulator EXIT
+          printf 'udid=%s\n' "$device" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          status=0
-          apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh "$device" "$result" || status=$?
+
+      - name: Exercise the public Files opt-in
+        id: opt-in-probe
+        if: ${{ steps.opt-in-device.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        env:
+          DEVICE: ${{ steps.opt-in-device.outputs.udid }}
+        run: |
+          apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+            "$DEVICE" "$RUNNER_TEMP/files-opt-in-results"
+
+      - name: Export bounded Files opt-in diagnostics
+        if: ${{ always() }}
+        timeout-minutes: 4
+        shell: bash
+        env:
+          PROBE_OUTCOME: ${{ steps.opt-in-probe.outcome }}
+          BOOT_OUTCOME: ${{ steps.opt-in-device.outcome }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-opt-in-evidence"
+          result="$RUNNER_TEMP/files-opt-in-results"
+          mkdir -p "$evidence"
+          printf 'boot=%s\nprobe=%s\n' "$BOOT_OUTCOME" "$PROBE_OUTCOME" > "$evidence/opt-in-phases.txt"
           if [[ -d "$result" ]]; then
             find "$result" -maxdepth 1 -type f -exec cp {} "$evidence/" \;
-            if [[ -d "$result/FilesOptIn.xcresult" ]]; then
-              xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
-                > "$evidence/opt-in-tests.json" || true
-            fi
           fi
-          exit "$status"
+          if [[ -f "$result/opt-in-xcodebuild.log" ]]; then
+            awk '/FILES_FIXTURE_MENU_DIAGNOSTIC_V1 reason=/ {sub(/^.*FILES_FIXTURE_MENU_DIAGNOSTIC_V1 /, ""); print}' \
+              "$result/opt-in-xcodebuild.log" > "$evidence/files-menu-diagnostics.txt"
+          fi
+          if [[ -d "$result/FilesOptIn.xcresult" ]]; then
+            xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
+              > "$evidence/opt-in-tests.json" || true
+            attachments="$RUNNER_TEMP/files-opt-in-attachments"
+            xcrun xcresulttool export attachments --path "$result/FilesOptIn.xcresult" \
+              --output-path "$attachments" > "$evidence/opt-in-attachment-export.log" 2>&1 || true
+            python3 - "$attachments" "$evidence" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          source, evidence = map(Path, sys.argv[1:])
+          pattern = (
+              r"reason=(?:ambiguous-menu-items|too-many-panels|no-unique-exact-action)\n"
+              r"priorExactEditButtons=[0-9]+\n"
+              r"menuItem\.exactEdit=[0-9]+\nbutton\.exactEdit=[0-9]+\n"
+              r"cell\.exactEdit=[0-9]+\nstaticText\.exactEdit=[0-9]+\n"
+              r"allowedLabels=Edit\|Edit Locations\|Edit Sidebar\n?"
+          )
+          for item in source.iterdir() if source.is_dir() else []:
+              if not item.is_file() or item.stat().st_size > 1024:
+                  continue
+              try:
+                  content = item.read_text(encoding="utf-8")
+              except UnicodeError:
+                  continue
+              if re.fullmatch(pattern, content):
+                  (evidence / "files-menu-diagnostics-attachment.txt").write_text(content)
+                  break
+          PY
+          fi
 
       - name: Upload Files opt-in evidence
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: raiun-ios-files-opt-in-${{ github.sha }}
           path: ${{ runner.temp }}/files-opt-in-evidence/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Remove the disposable opt-in simulator
+        if: ${{ always() && steps.opt-in-device.outputs.udid != '' }}
+        timeout-minutes: 3
+        shell: bash
+        env:
+          DEVICE: ${{ steps.opt-in-device.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$DEVICE" >/dev/null 2>&1 || true
+          xcrun simctl delete "$DEVICE"
+
+      - name: Report native opt-in failure
+        if: ${{ always() && steps.opt-in-probe.outcome != 'success' }}
+        shell: bash
+        run: exit 1

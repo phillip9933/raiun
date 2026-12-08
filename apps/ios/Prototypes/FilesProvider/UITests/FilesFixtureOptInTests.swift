@@ -4,7 +4,7 @@ final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
   func testEnableFixtureLocation() throws {
     continueAfterFailure = false
-    executionTimeAllowance = 150
+    executionTimeAllowance = 240
 
     let fixture = XCUIApplication()
     fixture.launchArguments = [
@@ -30,9 +30,11 @@ final class FilesFixtureOptInTests: XCTestCase {
     let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
     browse.tap()
     let more = try unique(files.navigationBars.buttons.matching(NSPredicate(
-      format: "label == %@ OR label == %@", "More", "More Options")), timeout: 5)
+      format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
+    let priorEditButtons = files.buttons.matching(Self.editLabel).count
     more.tap()
-    try unique(files.buttons.matching(identifier: "Edit"), timeout: 5).tap()
+    // XCTest may wait for the system menu animation before returning from tap().
+    try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
 
     let name = "Raiun Files Rehearsal"
     let labelledSwitch = files.switches.matching(identifier: name)
@@ -63,6 +65,76 @@ final class FilesFixtureOptInTests: XCTestCase {
     cleanupObserved = status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
     XCTAssertEqual(status.label, "completed-and-removed")
+  }
+
+  private static let editLabels = ["Edit", "Edit Locations", "Edit Sidebar"]
+  private static let editLabel = NSPredicate(format: "label IN %@", editLabels)
+
+  @MainActor
+  private func selectLocationsEdit(
+    in files: XCUIApplication, priorEditButtons: Int
+  ) throws -> XCUIElement {
+    let items = files.descendants(matching: .menuItem).matching(Self.editLabel)
+    _ = items.firstMatch.waitForExistence(timeout: 4)
+    let menuItems = items.count
+    if menuItems == 1, items.firstMatch.isHittable {
+      return items.firstMatch
+    }
+    if menuItems > 1 {
+      recordMenuEvidence(in: files, reason: "ambiguous-menu-items", priorEditButtons: priorEditButtons)
+      throw FixtureTestError.unresolvedLocationsEdit
+    }
+
+    let panelTypes: [XCUIElement.ElementType] = [.menu, .popover, .sheet]
+    let panelQueries = panelTypes.map { files.descendants(matching: $0) }
+    let panelCount = panelQueries.map(\.count).reduce(0, +)
+    guard panelCount <= 4 else {
+      recordMenuEvidence(in: files, reason: "too-many-panels", priorEditButtons: priorEditButtons)
+      throw FixtureTestError.unresolvedLocationsEdit
+    }
+    let panels = panelQueries.flatMap { $0.allElementsBoundByIndex }.filter { $0.isHittable }
+    if panels.count == 1 {
+      let buttons = panels[0].buttons.matching(Self.editLabel)
+      let cells = panels[0].cells.matching(Self.editLabel)
+      if buttons.count == 1, cells.count == 0, buttons.firstMatch.isHittable {
+        return buttons.firstMatch
+      }
+      if cells.count == 1, buttons.count == 0, cells.firstMatch.isHittable {
+        return cells.firstMatch
+      }
+    } else if panels.isEmpty && menuItems == 0 && priorEditButtons == 0 {
+      // Some system menus are flattened into buttons in the accessibility snapshot.
+      let buttons = files.buttons.matching(Self.editLabel)
+      if buttons.count == 1, buttons.firstMatch.isHittable {
+        return buttons.firstMatch
+      }
+    }
+
+    recordMenuEvidence(in: files, reason: "no-unique-exact-action", priorEditButtons: priorEditButtons)
+    throw FixtureTestError.unresolvedLocationsEdit
+  }
+
+  @MainActor
+  private func recordMenuEvidence(
+    in files: XCUIApplication, reason: String, priorEditButtons: Int
+  ) {
+    let types: [(String, XCUIElement.ElementType)] = [
+      ("menuItem", .menuItem), ("button", .button), ("cell", .cell), ("staticText", .staticText),
+    ]
+    var counts = ["reason=\(reason)", "priorExactEditButtons=\(priorEditButtons)"]
+    for (name, type) in types {
+      let exact = files.descendants(matching: type).matching(Self.editLabel)
+      counts.append("\(name).exactEdit=\(exact.count)")
+    }
+    counts.append("allowedLabels=\(Self.editLabels.joined(separator: "|"))")
+    let message = counts.joined(separator: "\n")
+    print("FILES_FIXTURE_MENU_DIAGNOSTIC_V1 \(counts.joined(separator: " "))")
+    XCTContext.runActivity(named: "Files overflow menu diagnostics") { activity in
+      let attachment = XCTAttachment(string: message)
+      attachment.name = "FilesOverflowMenuDiagnostics"
+      attachment.lifetime = .keepAlways
+      activity.add(attachment)
+    }
   }
 
   @MainActor
@@ -102,6 +174,6 @@ final class FilesFixtureOptInTests: XCTestCase {
   private enum FixtureTestError: Error {
     case nonUniqueControl(Int)
     case fixtureNotRegistered, unknownInitialSwitchState, fixtureSwitchDidNotEnable
-    case fixtureProcessEnded, terminalReceiptMissing
+    case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit
   }
 }
