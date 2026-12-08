@@ -1,0 +1,175 @@
+name: iPhone SE Settings layout check
+
+on:
+  push:
+    branches: [work/ios-settings-stable-preflight-20261209]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-settings-stable-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    name: iPhone SE / iOS 27.2 Settings
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      EVIDENCE: ${{ github.workspace }}/ios-settings-layout-evidence
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Record exact source and toolchain
+        run: |
+          mkdir -p "$EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$EVIDENCE/source.txt"
+          xcodebuild -version > "$EVIDENCE/toolchain.txt"
+      - name: Prepare the verified VaultBridge SDK and notices
+        id: vault
+        if: "!cancelled()"
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.100.0 \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          cargo +1.100.0 fetch --locked --manifest-path VaultBridge/Cargo.toml
+          sdk="$RUNNER_TEMP/RaiunFocusedVaultSDK"
+          python3 scripts/check_vault_bridge_apple.py --output "$sdk" \
+            2>&1 | tee "$EVIDENCE/vault-sdk.log"
+          python3 scripts/verify_linked_vault.py --sdk "$sdk" > "$RUNNER_TEMP/focused-vault-libraries.txt"
+          mkdir -p VaultBridge/Generated
+          test ! -e VaultBridge/Generated/VaultBridgeNotices
+          /usr/bin/ditto "$sdk/Notices-v1" VaultBridge/Generated/VaultBridgeNotices
+          {
+            IFS= read -r device
+            IFS= read -r simulator
+          } < "$RUNNER_TEMP/focused-vault-libraries.txt"
+          printf 'RAIUN_VAULT_SIMULATOR_LIBRARY=%s\n' "$simulator" >> "$GITHUB_ENV"
+          cp "$sdk/manifest.json" "$EVIDENCE/vault-sdk-manifest.json"
+      - name: Build an ad hoc Simulator app and test bundle
+        id: build
+        if: "!cancelled() && steps.vault.outcome == 'success'"
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -resolvePackageDependencies \
+            2>&1 | tee "$EVIDENCE/resolve.log"
+          fixture=$(mktemp -d "$RUNNER_TEMP/RaiunFocused.XXXXXX")
+          cp Config/App.entitlements "$fixture/original.entitlements"
+          trap 'cp "$fixture/original.entitlements" Config/App.entitlements' EXIT
+          python3 - Config/App.entitlements <<'PY'
+          import plistlib
+          import secrets
+          import sys
+
+          path = sys.argv[1]
+          with open(path, "rb") as source:
+              entitlements = plistlib.load(source)
+          identity = f"F{secrets.token_hex(5)[:9].upper()}.app.raiun.ios"
+          entitlements["application-identifier"] = identity
+          entitlements["keychain-access-groups"] = [identity]
+          with open(path, "wb") as fixture:
+              plistlib.dump(entitlements, fixture)
+          PY
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunFocused" \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER= ARCHS=arm64 \
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
+            build-for-testing 2>&1 | tee "$EVIDENCE/simulator-build.log"
+          host="$RUNNER_TEMP/RaiunFocused/Build/Products/Debug-iphonesimulator/Raiun.app"
+          /usr/bin/codesign --verify "$host"
+          xcrun vtool -show-build "$host/Raiun" > "$EVIDENCE/simulator-platform.log"
+          grep -Eq '^[[:space:]]*minos[[:space:]]+18\.0(\.0)?[[:space:]]*$' \
+            "$EVIDENCE/simulator-platform.log"
+      - name: Validate scrolled Settings on a fresh iPhone SE
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          simulator=$(xcrun simctl create Raiun-Settings-Layout \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation \
+            com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          test -n "$simulator"
+          trap 'xcrun simctl shutdown "$simulator" || true; xcrun simctl delete "$simulator"' EXIT
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/simulator-boot.log"
+          args=(
+            -project Raiun.xcodeproj -scheme Raiun -configuration Debug
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages"
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunFocused"
+            -destination "platform=iOS Simulator,id=$simulator"
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY"
+            -parallel-testing-enabled NO -test-timeouts-enabled YES
+            -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
+          )
+          outcome=0
+          for mode in Upper Lower Default; do
+            category=accessibility-extra-large
+            method="testScrolledAbout${mode}AtAccessibilityTextSize"
+            if [[ "$mode" == Default ]]; then
+              category=large
+              method=testScrolledAboutAtDefaultTextSize
+            fi
+            xcrun simctl ui "$simulator" content_size "$category"
+            xcrun simctl ui "$simulator" content_size | tee "$EVIDENCE/$mode-size-before.txt"
+            grep -Fxq "$category" "$EVIDENCE/$mode-size-before.txt"
+            started_ns=$(python3 -c 'import time; print(time.time_ns())')
+            result="$RUNNER_TEMP/RaiunSettings${mode}.xcresult"
+            status=0
+            xcodebuild "${args[@]}" \
+              "-only-testing:RaiunUITests/SettingsJourneyTests/$method" \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$EVIDENCE/$mode.log" || status=$?
+            xcrun simctl ui "$simulator" content_size > "$EVIDENCE/$mode-size-after.txt"
+            if [[ -d "$result" ]]; then
+              xcrun xcresulttool get test-results tests --path "$result" \
+                > "$EVIDENCE/$mode-tests.json" || status=1
+              xcrun xcresulttool export attachments --path "$result" \
+                --output-path "$EVIDENCE/$mode-attachments" || status=1
+            fi
+            if ! PYTHONPATH=scripts python3 - "$simulator" "$started_ns" "$mode" <<'PYTHON' \
+              > "$EVIDENCE/$mode-geometry-receipt.json"; then
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          from ci import collect_geometry_files, output
+
+          simulator, started_ns, mode = sys.argv[1:]
+          container = Path(output("xcrun", "simctl", "get_app_container", simulator, "app.raiun.ios", "data"))
+          evidence = Path(os.environ["EVIDENCE"])
+          name = "settingsFull.json"
+          print(json.dumps(collect_geometry_files(
+              container / "Library/Caches/SettingsSectionGeometry", evidence / f"{mode}-geometry",
+              [name], {name: int(started_ns)},
+          )))
+          PYTHON
+              status=1
+            fi
+            printf '%s\n' "$status" > "$EVIDENCE/$mode-verdict.txt"
+            if [[ "$status" != 0 ]]; then outcome=1; fi
+          done
+          exit "$outcome"
+      - name: Check Swift formatting
+        if: "!cancelled()"
+        run: |
+          swift format lint --strict --recursive App Sources Tests UITests AppTests \
+            2>&1 | tee "$EVIDENCE/format-lint.log"
+      - name: Upload native Settings evidence
+        if: "!cancelled()"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-settings-stable-${{ github.sha }}
+          path: ios-settings-layout-evidence/
+          if-no-files-found: error
+          retention-days: 7

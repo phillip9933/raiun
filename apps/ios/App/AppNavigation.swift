@@ -109,14 +109,21 @@ struct AppNavigation<
 private struct SettingsTabBarBackground: ViewModifier {
   let largeText: Bool
 
+  private var backgroundStyle: AnyShapeStyle {
+    largeText
+      ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(Material.bar)
+  }
+
   @ViewBuilder
   func body(content: Content) -> some View {
     #if compiler(>=6.2)
-      if #available(iOS 26, *), largeText {
+      if #available(iOS 26, *) {
+        // Keep the Settings navigation stack mounted when the system changes text size.
+        // Replacing the stack can reset the Form's scroll position.
         content
-          .scrollEdgeEffectHidden(true, for: .bottom)
-          .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
-          .toolbarBackgroundVisibility(.visible, for: .tabBar)
+          .scrollEdgeEffectHidden(largeText, for: .bottom)
+          .toolbarBackground(backgroundStyle, for: .tabBar)
+          .toolbarBackgroundVisibility(largeText ? .visible : .automatic, for: .tabBar)
       } else {
         content
       }
