@@ -60,6 +60,7 @@ class ArchiveCheckTests(unittest.TestCase):
                 self.plist(bundle / f"AppAuth_{name}.bundle/PrivacyInfo.xcprivacy", privacy)
             self.write(bundle / "AppAuth-LICENSE.txt", b"Synthetic license\n")
             self.write(bundle / "THIRD_PARTY_NOTICES.md", b"Synthetic notices\n")
+            shutil.copytree(check.ci.APP_ROOT / "Resources/OCNoteVendor", bundle / "OCNoteVendor")
             plugin = bundle / "PlugIns/RaiunShareExtension.appex"
             self.plist(plugin / "Info.plist", self.share)
             self.plist(plugin / "PrivacyInfo.xcprivacy", privacy)
@@ -91,9 +92,18 @@ class ArchiveCheckTests(unittest.TestCase):
         self.assertEqual(result["identity"]["CFBundleIdentifier"], "app.raiun.ios")
         self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 4)
         self.assertEqual(len(result["bundle_checks"]["notices"]), 2)
+        self.assertEqual(len(result["bundle_checks"]["ocnote_assets"]["files"]), 4)
         self.assertEqual(result["bundle_checks"]["synthetic_markers"]["expected"], "absent from Release")
         self.assertEqual(result["bundle_checks"]["camera_usage_description"], self.camera_purpose)
         self.assertEqual(result["bundle_checks"]["photos_usage_description"], self.photos_purpose)
+
+    def test_archive_rejects_replaced_ocnote_runtime_asset_of_same_length(self):
+        asset = self.app / "OCNoteVendor/editor.js"
+        content = bytearray(asset.read_bytes())
+        content[-1] ^= 1
+        asset.write_bytes(content)
+        with self.assertRaisesRegex(ValueError, "OpenCloud Notes resource differs from the pin"):
+            self.inspect()
 
     def test_archive_rejects_extension_with_changed_activation(self):
         path = self.app / "PlugIns/RaiunShareExtension.appex/Info.plist"

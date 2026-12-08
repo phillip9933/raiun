@@ -930,6 +930,21 @@ final class AppStore: ObservableObject {
     try await registeredOperation { _ in try await operation() }
   }
 
+  func readLocalOCNote(
+    _ urls: [URL], access: LocalOCNoteAccess, revision: UUID,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> Data {
+    try await registeredOperation { _ in
+      try await OCNoteImport.read(
+        selection: urls,
+        requireCurrentScene: {
+          guard self.isLocalOCNoteReadCurrent(access, revision: revision) else {
+            throw CancellationError()
+          }
+        }, requireCurrentAttempt: requireCurrentAttempt)
+    }
+  }
+
   /// A completed write may need reconciliation when its result can no longer be published.
   func networkMutation<Receipt: Sendable>(
     _ operation: @escaping @Sendable () async throws -> Receipt,

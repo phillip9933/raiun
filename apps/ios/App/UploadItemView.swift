@@ -173,7 +173,7 @@ struct UploadItemView: View {
       // Explicit Cancel releases the owned copy before dismissing this confirmation.
       .interactiveDismissDisabled()
       .sheet(isPresented: $pickerPresented) {
-        UploadDocumentPicker { urls in
+        RaiunDocumentPicker { urls in
           pickerPresented = false
           selection.receive(urls, accountID: destination.account.id, admitted: contextAvailable)
           if let copy = selection.copy { name = copy.url.lastPathComponent }
@@ -338,14 +338,17 @@ private final class UploadSelection: ObservableObject {
   }
 }
 
-private struct UploadDocumentPicker: UIViewControllerRepresentable {
+struct RaiunDocumentPicker: UIViewControllerRepresentable {
+  var contentTypes: [UTType] = [.data]
+  var asCopy = true
+  var accessibilityIdentifier = "upload.document-picker"
   let onSelected: @MainActor ([URL]) -> Void
   let onCancel: @MainActor () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(onSelected: onSelected, onCancel: onCancel) }
   func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
-    picker.view.accessibilityIdentifier = "upload.document-picker"
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
+    picker.view.accessibilityIdentifier = accessibilityIdentifier
     picker.allowsMultipleSelection = false
     picker.delegate = context.coordinator
     return picker

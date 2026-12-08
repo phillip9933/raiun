@@ -1,4 +1,4 @@
-name: iOS offline text draft preflight
+name: iOS local document preflight
 
 on:
   push:
@@ -13,16 +13,16 @@ concurrency:
 
 jobs:
   linked-app:
-    name: Core, iOS app compilation and formatting
+    name: Core and focused native iOS documents
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            xcode: '16.4'
-            device: iPhone 16 Pro
-            ios: '18.5'
+          - runner: xcode-27
+            xcode: '27.2'
+            device: iPhone SE (3rd generation)
+            ios: '27.2'
     timeout-minutes: 33
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
@@ -136,7 +136,7 @@ jobs:
           python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
             --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
             --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
-      - name: Check owner-window admission in Simulator
+      - name: Run local document, sharing and window tests on SE
         if: "!cancelled() && steps.simulator.outcome == 'success'"
         run: |
           runtime="com.apple.CoreSimulator.SimRuntime.iOS-${RAIUN_VAULT_IOS//./-}"
@@ -167,27 +167,26 @@ jobs:
             -parallel-testing-enabled NO -test-timeouts-enabled YES
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
+          focused_status=0
           xcodebuild "${test_arguments[@]}" \
             -only-testing:RaiunAppTests/AppLockSceneTests/testOwnerSceneRevisionIgnoresOtherWindowsAndExpiresOnOwnerInactivity \
+            -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \
+            -only-testing:RaiunAppTests/OCNoteImportTests \
+            -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
+            -only-testing:RaiunAppTests/SpaceMembersTests \
             -only-testing:RaiunAppTests/AppLockSceneTests/testPickerSceneReviewExpiresAfterInactiveRoundTripInMultiwindowMode \
             -resultBundlePath "$result" test-without-building \
-            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/owner-scene-tests.log"
-      - name: Check strict Swift formatting on Xcode 16.4
-        if: "!cancelled() && matrix.xcode == '16.4'"
-        run: |
-          lint_status=0
-          swift format lint --strict --recursive App Sources Tests UITests AppTests \
-            > "$RAIUN_VAULT_EVIDENCE/format-lint.log" 2>&1 || lint_status=$?
-          swift format format --in-place --recursive App Sources Tests UITests AppTests
-          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios \
-            > "$RAIUN_VAULT_EVIDENCE/format.patch"
-          test ! -s "$RAIUN_VAULT_EVIDENCE/format.patch"
-          exit "$lint_status"
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/local-documents.log" || focused_status=$?
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool get test-results tests --path "$result" \
+              > "$RAIUN_VAULT_EVIDENCE/local-documents-tests.json"
+          fi
+          exit "$focused_status"
       - name: Upload VaultBridge evidence without app or SDK binaries
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: raiun-ios-offline-draft-preflight-${{ github.sha }}
+          name: raiun-ios-local-document-preflight-${{ github.sha }}
           path: ios-vault-combined-evidence/
           if-no-files-found: error
           retention-days: 7

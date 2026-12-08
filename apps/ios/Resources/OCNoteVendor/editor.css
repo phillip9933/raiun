@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; }
+body { margin: 0; font: 1rem/1.5 Roboto, sans-serif; }
+.ProseMirror { padding: 0.75rem 1rem; min-height: calc(100vh - 1.5rem); outline-offset: -0.125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ProseMirror p { margin: 0 0 0.6em; }
+.ProseMirror h1, .ProseMirror h2, .ProseMirror h3 { line-height: 1.25; }
+.ProseMirror blockquote { margin-inline: 0; padding-inline-start: 0.75rem; border-inline-start: 0.2rem solid currentColor; }
+.ProseMirror pre { background: color-mix(in srgb, currentColor 9%, transparent); padding: 0.5rem; white-space: pre-wrap; }
+.ProseMirror table { border-collapse: collapse; max-width: 100%; }
+.ProseMirror td, .ProseMirror th { border: 1px solid currentColor; padding: 0.3rem; }
+.ProseMirror [data-type=taskList] { list-style: none; padding-inline-start: 1.5rem; }
+.ProseMirror [data-type=taskItem] { display: flex; align-items: baseline; gap: 0.35rem; }
+.ProseMirror .note-link { text-decoration: underline; }
+.ProseMirror .note-image { display: block; border: 1px solid currentColor; border-radius: 0.35rem; padding: 0.55rem; }

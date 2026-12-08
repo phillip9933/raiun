@@ -334,13 +334,17 @@ browser offers read-only navigation and bounded text preview.
 
 ### Space membership
 
-The read-only core refreshes Graph drive selection and verifies an explicit
-project type and the captured root before requesting its permissions.
-Only ordinary internal user and group grants enter the member list. Existing
-roles and currently assignable roles/actions are separate values. The
-project-only native sheet keeps the current account, Space and active
-presentation while it checks members. Membership changes, native execution
-and live verification remain pending.
+The core refreshes Graph drive selection and verifies the project type and
+captured root before requesting its permissions. Only ordinary internal user
+and group grants enter the member list. Existing roles and currently
+assignable roles and actions are separate values. A role change captures one
+direct grant and one listed role for confirmation. It checks the selected
+account, project, grant, recipient and advertised update permission again
+before submitting the role. The acknowledgement and a fresh membership list
+must both match the new role. A lost response can leave the result uncertain.
+Refresh the member list before offering a new change in that case. The
+project-only native sheet owns account, App Lock and active scene checks.
+Native role confirmation and live verification remain pending.
 
 ### Folder backup
 
@@ -431,6 +435,21 @@ The store writes a versioned header and up to 256 KiB of UTF-8 text in one
 protected file in the existing backup-excluded Library. Inventory reads
 headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
+
+### Local OpenCloud Notes
+
+Offline → Open local note uses the native one-document picker. The caller
+holds only a pending grant while the picker dismisses. An active, admitted
+scene then reads a bounded UTF-8 `.ocnote` through coordinated File Provider
+access. The read closes its source and grant before the app presents the note.
+The source stays unchanged. The local viewer needs no cloud credential.
+
+The native viewer verifies and loads the byte-identical Android 1.7.1 Notes
+assets through a fixed custom WebKit scheme. The nonpersistent WebView permits
+one owned navigation and a read-only message-channel load. The asset handler,
+content rules and page policy restrict navigation and other resources. App
+Lock, scene changes and dismissal revoke the request and close the viewer.
+Editing, exporting and server-hosted Notes remain separate work.
 
 ## Removal and recovery
 
