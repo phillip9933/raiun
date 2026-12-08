@@ -227,3 +227,10 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   directly listed files with a strong ETag and an encoded length that fits
   the 128 KiB plaintext preview limit. The client returns ciphertext in
   memory for the separate authenticated decoder.
+
+## DEV-LIMIT(IOS-021) Shared with me inventory
+
+One foreground check accepts up to 32 pages, 10,000 rows and 16 MiB of
+response data. Each page has a 4 MiB limit. A failed check discards its partial
+inventory. Share content preview, folder access and visibility changes
+require further work. The current screen reads Graph metadata only.

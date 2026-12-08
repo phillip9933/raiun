@@ -24,6 +24,7 @@ struct BrowserView: View {
   @State private var accountFavorites: AccountSearchContext?
   @State private var accountRecents: AccountSearchContext?
   @State private var accountNotifications: AccountSearchContext?
+  @State private var accountReceivedShares: AccountSearchContext?
   @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
   @State private var itemSharing: ItemSharingContext?
@@ -135,6 +136,14 @@ struct BrowserView: View {
           }
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.notifications")
+          if !store.isUITest {
+            Button("Shared with me", systemImage: "person.2") {
+              guard scenePhase == .active else { return }
+              accountReceivedShares = store.searchContext()
+            }
+            .disabled(store.searchContext() == nil)
+            .accessibilityIdentifier("files.received-shares")
+          }
           if let showSavedFolder, !store.isUITest {
             Button("Saved Folders", systemImage: "folder") { showSavedFolder() }
               .disabled(store.searchContext() == nil)
@@ -249,6 +258,9 @@ struct BrowserView: View {
     }
     .sheet(item: $accountNotifications) { context in
       NotificationsView(context: context)
+    }
+    .sheet(item: $accountReceivedShares) { context in
+      ReceivedSharesView(context: context)
     }
     .sheet(item: $spaceMembers) { context in
       SpaceMembersView(context: context)

@@ -35,6 +35,14 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
+### Shared with me
+
+Open **Shared with me** from View and history. The sheet shows the current
+account and the files and folders returned by the server. Hidden shares have
+a text label. **Refresh** starts a new check. The sheet clears the list when
+the account or scene loses access. Opening a shared item needs a separate
+check of its current mount and server permissions.
+
 ### Read-only Deleted files
 
 View and history opens Deleted files for the selected Space. The sheet shows

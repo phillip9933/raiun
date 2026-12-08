@@ -22,6 +22,7 @@ UI matrix and four incomplete SE journeys.
 | SwiftUI app and screens | `App/` | Account and Space browsing, search, favorites, recents, preview, uploads, public links and settings. |
 | Account state and credentials | `App/AppStore.swift`, `App/AccountStorage.swift`, `App/OAuthSession.swift` | Account admission, Keychain credentials, OIDC session binding and journaled removal. |
 | File lifecycle | `App/FileLibrary.swift`, `App/ActiveTransferContinuation.swift`, `App/UploadPickerCopies.swift`, `App/LocalPreviewPresenter.swift` | Foreground transfer admission, limited picker upload continuation, offline catalog and private file lifetimes. |
+| Shared with me | `App/ReceivedSharesView.swift`, `Sources/RaiunCore/ReceivedSharesClient.swift` | Account-scoped Graph inventory with no persisted rows or DAV access. |
 | Shared Swift contracts | `Sources/RaiunCore/` | OpenCloud protocols, transport and URL policy; transfer staging; search, favorites, recents, sharing and storage contracts. |
 | Test targets | `Tests/RaiunCoreTests/`, `AppTests/`, `UITests/` | Protocol, persistence, app lifecycle and native interaction checks. CI execution status is recorded in PARITY.md. |
 
