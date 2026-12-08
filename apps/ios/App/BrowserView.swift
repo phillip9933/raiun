@@ -264,6 +264,11 @@ struct BrowserView: View {
               }
               .disabled(scenePhase != .active || store.folderDestination() == nil)
               .accessibilityIdentifier("files.new-text-draft")
+              Button("New Markdown draft", systemImage: "doc.text") {
+                createDraft(.markdown)
+              }
+              .disabled(scenePhase != .active || store.folderDestination() == nil)
+              .accessibilityIdentifier("files.new-markdown-draft")
               Button("New OpenCloud note draft", systemImage: "note.text") {
                 createDraft(.openCloudNote)
               }

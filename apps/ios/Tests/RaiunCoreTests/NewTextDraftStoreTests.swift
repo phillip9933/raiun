@@ -10,6 +10,106 @@ final class NewTextDraftStoreTests: XCTestCase {
   private let ownerID = "11111111-1111-4111-8111-111111111abc"
   private let secondID = "22222222-2222-4222-8222-222222222222"
 
+  func testMarkdownTypedStoragePublicationAndReplayProtection() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("\u{feff}# cafe\u{301}\r\n".utf8)
+    let draft = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Readme", body: body,
+      kind: .markdown)
+    let id = draft.summary.id
+    let revision = draft.summary.revision
+    XCTAssertEqual(draft.summary.filename, "Readme.md")
+    XCTAssertNil(draft.summary.publicationGeneration)
+    XCTAssertNil(try store.load(id, account: owner))
+    XCTAssertNil(try store.loadNote(id, account: owner))
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let path = draftFile(id, directory: directory)
+    let wire = try Data(contentsOf: path)
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    let header = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    XCTAssertEqual(header["version"] as? Int, 4)
+    XCTAssertEqual(header["kind"] as? String, "markdown")
+    XCTAssertEqual(Data(wire.dropFirst(4 + length)), body)
+    let reopened = NewTextDraftStore(library: library)
+    XCTAssertEqual(try reopened.load(id, account: owner, kind: .markdown)?.body, body)
+    XCTAssertEqual(try reopened.list(account: owner).drafts.first?.kind, .markdown)
+    XCTAssertThrowsError(
+      try reopened.beginTextPublication(
+        id, account: owner, expectedRevision: revision, expectedPublicationGeneration: nil)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let marker = try reopened.beginPublication(
+      id, account: owner, expectedRevision: revision, expectedPublicationGeneration: nil,
+      kind: .markdown)
+    XCTAssertEqual(marker.filename, "Readme.md")
+    XCTAssertEqual(marker.originalRevision, revision)
+    let marked = try XCTUnwrap(store.load(id, account: owner, kind: .markdown))
+    XCTAssertEqual(marked.summary.textPublication, marker)
+    XCTAssertNil(marked.summary.notePublication)
+    XCTAssertEqual(marked.summary.revision, revision)
+    XCTAssertEqual(marked.body, body)
+    XCTAssertNotNil(marked.summary.publicationGeneration)
+    XCTAssertThrowsError(try store.discard(id, account: owner, expectedRevision: revision)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    let edited = try store.replace(
+      id, account: owner, expectedRevision: revision, basename: "Edited", body: body,
+      kind: .markdown)
+    XCTAssertEqual(edited.summary.filename, "Edited.md")
+    XCTAssertEqual(edited.summary.textPublication, marker)
+    XCTAssertEqual(edited.summary.publicationGeneration, marked.summary.publicationGeneration)
+    XCTAssertThrowsError(
+      try store.clearPublication(id, account: owner, attemptID: UUID(), kind: .markdown)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    try store.clearPublication(id, account: owner, attemptID: marker.attemptID, kind: .markdown)
+    let cleared = try XCTUnwrap(reopened.load(id, account: owner, kind: .markdown))
+    XCTAssertNil(cleared.summary.textPublication)
+    XCTAssertEqual(cleared.summary.revision, edited.summary.revision)
+    XCTAssertEqual(cleared.summary.publicationGeneration, marked.summary.publicationGeneration)
+    XCTAssertThrowsError(
+      try reopened.beginPublication(
+        id, account: owner, expectedRevision: cleared.summary.revision,
+        expectedPublicationGeneration: nil, kind: .markdown)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let retry = try reopened.beginPublication(
+      id, account: owner, expectedRevision: cleared.summary.revision,
+      expectedPublicationGeneration: cleared.summary.publicationGeneration, kind: .markdown)
+    XCTAssertEqual(retry.filename, "Edited.md")
+    XCTAssertNotEqual(retry.attemptID, marker.attemptID)
+  }
+
+  func testMarkdownRejectsLegacyTypedFormatWithoutRewritingRecord() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("# Title".utf8)
+    let draft = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Note", body: body,
+      kind: .markdown)
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let path = draftFile(draft.summary.id, directory: directory)
+    let wire = try Data(contentsOf: path)
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    var header = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    for version in [1, 2, 3] {
+      header["version"] = version
+      let metadata = try JSONSerialization.data(withJSONObject: header)
+      var size = UInt32(metadata.count).bigEndian
+      var invalid = withUnsafeBytes(of: &size) { Data($0) }
+      invalid.append(metadata)
+      invalid.append(body)
+      try invalid.write(to: path)
+      XCTAssertEqual(try store.list(account: owner).unreadableCount, 1)
+      XCTAssertThrowsError(try store.load(draft.summary.id, account: owner, kind: .markdown))
+      XCTAssertEqual(try Data(contentsOf: path), invalid)
+    }
+  }
+
   func testOfflineReopenRetainsBytesAndOriginWithOptimisticRevisions() async throws {
     let library = try temporaryLibrary()
     let owner = account()
@@ -208,6 +308,19 @@ final class NewTextDraftStoreTests: XCTestCase {
       }
       XCTAssertEqual(edited.summary.publicationGeneration, current.summary.publicationGeneration)
     }
+  }
+
+  func testNoteCopyRejectsEquivalentOriginalNameAndRetainsExactDistinctBytes() async throws {
+    for name in ["Café", "CAFÉ", "Cafe\u{0301}", "Café.ocnote", "../Copy"] {
+      XCTAssertThrowsError(
+        try NewTextDraftStore.noteCopyFilename(name, differentFrom: "Café.ocnote")
+      ) {
+        XCTAssertEqual($0 as? NewTextDraftError, .invalidFilename)
+      }
+    }
+    let name = "Cafe\u{0301} Copy"
+    let filename = try NewTextDraftStore.noteCopyFilename(name, differentFrom: "Café.ocnote")
+    XCTAssertTrue(filename.utf8.elementsEqual((name + ".ocnote").utf8))
   }
 
   func testPlainPublicationPromotesLegacyRecordAndRequiresMatchingReconciliation() async throws {

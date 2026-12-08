@@ -21,7 +21,7 @@ final class NewTextDraftSession {
   let origin: NewTextDraftOrigin
   let kind: NewTextDraftKind
   private let persisted: SavedNewTextDraft?
-  var saved: SavedNewTextDraft? { kind == .plainText ? persisted : nil }
+  var saved: SavedNewTextDraft? { kind == .openCloudNote ? nil : persisted }
   var savedNote: SavedNewTextDraft? { kind == .openCloudNote ? persisted : nil }
   fileprivate let access: NewTextDraftAccess
   fileprivate let destination: OrdinaryFolderDestination?
@@ -121,11 +121,7 @@ extension AppStore {
   ) throws -> NewTextDraftSession {
     try requireLocalTextDraftAccess(access)
     let disk = try localTextDraftDisk()
-    let saved =
-      switch summary.kind {
-      case .plainText: try disk.load(summary.id, account: access.cloudAccount)
-      case .openCloudNote: try disk.loadNote(summary.id, account: access.cloudAccount)
-      }
+    let saved = try disk.load(summary.id, account: access.cloudAccount, kind: summary.kind)
     guard let saved, saved.summary.revision == summary.revision, saved.summary.kind == summary.kind
     else { throw TextDraftError.changed }
     return NewTextDraftSession(
@@ -135,7 +131,7 @@ extension AppStore {
   func saveLocalTextDraft(
     baseName: String, text: String, in session: NewTextDraftSession, revision: UUID?
   ) throws -> SavedNewTextDraft {
-    guard session.kind == .plainText else { throw TextDraftError.changed }
+    guard session.kind != .openCloudNote else { throw TextDraftError.changed }
     guard text.utf8.count <= TextEditorDocument.maximumBytes else {
       throw TextEditorError.oversized
     }
@@ -160,24 +156,13 @@ extension AppStore {
     let account = session.access.cloudAccount
     if let draftID = session.draftID, let revision {
       guard activeDraftUploads[draftID] == nil else { throw TextDraftError.changed }
-      switch session.kind {
-      case .plainText:
-        return try disk.replace(
-          draftID, account: account, expectedRevision: revision, basename: baseName, body: body)
-      case .openCloudNote:
-        return try disk.replaceNote(
-          draftID, account: account, expectedRevision: revision, basename: baseName, body: body)
-      }
+      return try disk.replace(
+        draftID, account: account, expectedRevision: revision, basename: baseName, body: body,
+        kind: session.kind)
     }
     guard session.draftID == nil, revision == nil else { throw TextDraftError.changed }
-    let saved =
-      switch session.kind {
-      case .plainText:
-        try disk.create(account: account, origin: session.origin, basename: baseName, body: body)
-      case .openCloudNote:
-        try disk.createNote(
-          account: account, origin: session.origin, basename: baseName, body: body)
-      }
+    let saved = try disk.create(
+      account: account, origin: session.origin, basename: baseName, body: body, kind: session.kind)
     session.draftID = saved.summary.id
     return saved
   }
@@ -238,9 +223,11 @@ extension AppStore {
   }
 
   func uploadDraft(
-    _ review: DraftUploadReview, session: NewTextDraftSession
+    _ review: DraftUploadReview, session: NewTextDraftSession,
+    requireOrigin: @escaping @MainActor @Sendable () throws -> Void = {}
   ) async throws -> ScanBatchUpload.Outcome {
     try Task.checkCancellation()
+    try requireOrigin()
     guard activeDraftUploads[review.draftID] == nil else { throw TextDraftError.changed }
     let record = try checkedDraftUpload(review, session: session)
     let destination = review.destination
@@ -262,6 +249,7 @@ extension AppStore {
         checkAdmission: { try lease.require() }, receipt: receipt,
         beforeSubmit: {
           try lease.require()
+          try requireOrigin()
           guard try self.checkedDraftUpload(review, session: session).body == expectedBytes else {
             throw TextDraftError.changed
           }
@@ -272,9 +260,11 @@ extension AppStore {
         },
         credential: {
           try lease.require()
+          try requireOrigin()
           _ = try self.checkedDraftUpload(review, session: session)
           let credential = try await self.credential(account)
           try lease.require()
+          try requireOrigin()
           _ = try self.checkedDraftUpload(review, session: session)
           try await client.verifyNewTextDraftFolder(
             destination.folder, expectedID: destination.folderItemID, in: destination.space,
@@ -322,10 +312,7 @@ extension AppStore {
   {
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
-    switch session.kind {
-    case .plainText: return try disk.load(draftID, account: account)
-    case .openCloudNote: return try disk.loadNote(draftID, account: account)
-    }
+    return try disk.load(draftID, account: account, kind: session.kind)
   }
 
   private func beginDraftPublication(_ review: DraftUploadReview, session: NewTextDraftSession)
@@ -333,16 +320,9 @@ extension AppStore {
   {
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
-    switch session.kind {
-    case .plainText:
-      return try disk.beginTextPublication(
-        review.draftID, account: account, expectedRevision: review.revision,
-        expectedPublicationGeneration: review.publicationGeneration)
-    case .openCloudNote:
-      return try disk.beginNotePublication(
-        review.draftID, account: account, expectedRevision: review.revision,
-        expectedPublicationGeneration: review.publicationGeneration)
-    }
+    return try disk.beginPublication(
+      review.draftID, account: account, expectedRevision: review.revision,
+      expectedPublicationGeneration: review.publicationGeneration, kind: session.kind)
   }
 
   private func clearDraftPublication(
@@ -350,12 +330,8 @@ extension AppStore {
   ) throws {
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
-    switch session.kind {
-    case .plainText:
-      try disk.clearTextPublication(draftID, account: account, attemptID: marker.attemptID)
-    case .openCloudNote:
-      try disk.clearNotePublication(draftID, account: account, attemptID: marker.attemptID)
-    }
+    try disk.clearPublication(
+      draftID, account: account, attemptID: marker.attemptID, kind: session.kind)
   }
 
   func draftPublication(_ session: NewTextDraftSession) throws -> NewNotePublicationMarker? {
@@ -406,7 +382,7 @@ extension AppStore {
 extension NewTextDraftSummary {
   fileprivate var publication: NewNotePublicationMarker? {
     switch kind {
-    case .plainText: textPublication
+    case .plainText, .markdown: textPublication
     case .openCloudNote: notePublication
     }
   }
@@ -416,13 +392,14 @@ extension NewTextDraftKind {
   fileprivate var uploadContentType: String {
     switch self {
     case .plainText: "text/plain; charset=utf-8"
+    case .markdown: "text/markdown; charset=utf-8"
     case .openCloudNote: "application/octet-stream"
     }
   }
 
   fileprivate var uploadByteLimit: Int64 {
     switch self {
-    case .plainText: Int64(TextEditorDocument.maximumBytes)
+    case .plainText, .markdown: Int64(TextEditorDocument.maximumBytes)
     case .openCloudNote: Int64(OCNoteImport.maximumBytes)
     }
   }

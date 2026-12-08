@@ -38,6 +38,12 @@ final class ExistingCloudNoteSession: Identifiable {
   func close() { admission.revoke() }
 }
 
+struct CloudNoteCopySnapshot: Identifiable, Sendable {
+  let id = UUID()
+  let bytes: Data
+  let originalDraftRevision: UUID?
+}
+
 struct ExistingCloudNoteReview: Identifiable {
   let id = UUID()
   let sessionID: UUID
@@ -209,6 +215,56 @@ extension AppStore {
       return .saved
     case .notSent, .occupied: return preflight.requiresRefresh ? .needsRefresh : .notSent
     case .unknown: return .unconfirmed
+    }
+  }
+
+  func saveExistingNoteCopy(
+    _ copy: CloudNoteCopySnapshot, basename: String, destination: OrdinaryFolderDestination,
+    ownerScene: AppLockSceneState.ID?, session: ExistingCloudNoteSession
+  ) async throws -> ScanBatchUpload.Outcome {
+    let filename = try NewTextDraftStore.noteCopyFilename(
+      basename, differentFrom: session.selection.target.item.name)
+    try OCNoteImport.validateBytes(copy.bytes)
+    let requireOriginal: @MainActor @Sendable () throws -> Void = {
+      try self.requireExistingNoteCopy(
+        copy, filename: filename, destination: destination, scene: ownerScene, session: session)
+    }
+    try requireOriginal()
+    let copySession = try await prepareNewTextDraft(
+      in: destination, ownerScene: ownerScene, kind: .openCloudNote)
+    try requireOriginal()
+    let saved = try saveLocalNoteDraft(
+      baseName: basename, body: copy.bytes, in: copySession, revision: nil)
+    do {
+      let review = try reviewDraftUpload(copySession, revision: saved.summary.revision)
+      return try await uploadDraft(review, session: copySession, requireOrigin: requireOriginal)
+    } catch {
+      // The separate draft already exists. The original draft stays as it was.
+      return .notSent
+    }
+  }
+
+  private func requireExistingNoteCopy(
+    _ copy: CloudNoteCopySnapshot, filename: String, destination: OrdinaryFolderDestination,
+    scene: AppLockSceneState.ID?, session: ExistingCloudNoteSession
+  ) throws {
+    try requireExistingNoteEditor(session)
+    let target = session.selection.target
+    guard session.selection.access.ownsScene(scene),
+      activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil,
+      let sourceFolder = target.folder,
+      FileVersionsContext.sameURL(sourceFolder, destination.folder),
+      FileVersionsContext.sameSpace(target.space, destination.space),
+      folderDestinationIsCurrent(destination)
+    else { throw UploadAdmissionError.destinationChanged }
+    let saved = try existingNoteDraftStore().loadCloudNote(session.scope)
+    guard saved?.revision == copy.originalDraftRevision,
+      saved.map({ isExistingNoteDraftCurrent($0, session: session) }) != false
+    else { throw TextDraftError.changed }
+    let client = makeClient(target.session.account)
+    let url = try client.childURL(name: filename, parent: destination.folder, in: target.space)
+    guard !FileVersionsContext.sameURL(url, target.item.url) else {
+      throw NewTextDraftError.invalidFilename
     }
   }
 

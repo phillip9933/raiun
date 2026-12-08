@@ -16,6 +16,7 @@ struct ExistingCloudNoteEditor: View {
   @State private var mountedBytes: Data?
   @State private var savedDraft: SavedCloudNoteDraft?
   @State private var review: ExistingCloudNoteReview?
+  @State private var copySnapshot: CloudNoteCopySnapshot?
   @State private var confirmReplacement = false
   @State private var confirmation: Confirmation?
   @State private var work: Task<Void, Never>?
@@ -47,6 +48,7 @@ struct ExistingCloudNoteEditor: View {
   }
   private var inputAdmitted: Bool {
     current && !latestOnly && !replaced && !reloadRequired && baseline != nil && !busy
+      && copySnapshot == nil
   }
   private var closeTitle: LocalizedStringKey { replaced ? "Done" : "Close" }
   private var item: CloudItem { session.selection.target.item }
@@ -90,6 +92,9 @@ struct ExistingCloudNoteEditor: View {
           .disabled(busy)
           .accessibilityIdentifier("cloud-note-editor.close")
       }
+    }
+    .sheet(item: $copySnapshot) { copy in
+      ExistingCloudNoteCopySheet(session: session, snapshot: copy)
     }
     .alert("Save changes to this note?", isPresented: $confirmReplacement, presenting: review) {
       pending in
@@ -156,6 +161,9 @@ struct ExistingCloudNoteEditor: View {
     Button("Save to server", action: prepareReplacement)
       .disabled(!inputAdmitted)
       .accessibilityIdentifier("cloud-note-editor.review-save")
+    Button("Save as", action: openCopy)
+      .disabled(!inputAdmitted || store.folderDestination() == nil)
+      .accessibilityIdentifier("cloud-note-editor.save-as")
     if savedDraft != nil {
       Button("Discard draft", role: .destructive) { confirmation = .discard }
         .disabled(busy)
@@ -303,6 +311,13 @@ struct ExistingCloudNoteEditor: View {
     }
   }
 
+  private func openCopy() {
+    snapshot { bytes in
+      copySnapshot = CloudNoteCopySnapshot(
+        bytes: bytes, originalDraftRevision: savedDraft?.revision)
+    }
+  }
+
   private func prepareReplacement() {
     snapshot { bytes in
       do {
@@ -403,6 +418,7 @@ struct ExistingCloudNoteEditor: View {
     mountedBytes = nil
     savedDraft = nil
     review = nil
+    copySnapshot = nil
     confirmation = nil
   }
 
