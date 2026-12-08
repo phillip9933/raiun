@@ -186,6 +186,9 @@ jobs:
             -only-testing:RaiunAppTests/FolderShortcutStoreTests \
             -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests \
             -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \
+            -only-testing:RaiunAppTests/OCNoteImportTests \
+            -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
+            -only-testing:RaiunAppTests/SpaceMembersTests \
             -only-testing:RaiunAppTests/InternalSharingControllerTests \
             -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \
             -only-testing:RaiunAppTests/AccountGuestPermissionMutationTests \

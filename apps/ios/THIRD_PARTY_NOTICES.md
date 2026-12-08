@@ -23,3 +23,11 @@ The SDK manifest records the exact crate archives, Apple slices and toolchain.
 The app's `VaultBridgeNotices` directory contains the versioned dependency
 licenses, Rust library notices and the EME attribution from that SDK. The linked
 app preflight compares these bytes with the SDK manifest.
+
+## OpenCloud Notes editor assets
+
+The app bundles the exact Notes assets from Raiun Android 1.7.1, commit
+[`361fdb7`](https://github.com/phillip9933/raiun/tree/361fdb7f7cff81a4ea61697fa3cea306a58c3729/apps/android/feature/files/src/main/assets/ocnote).
+The bundle uses Tiptap 3.32.0 and the OpenCloud Web 8.3.0 note schema. License
+and attribution text is in the [unchanged published notice](Resources/OCNoteVendor/NOTICE.txt),
+packed in the app as `OCNoteVendor/NOTICE.txt`.

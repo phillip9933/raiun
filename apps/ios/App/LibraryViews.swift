@@ -9,6 +9,8 @@ struct OfflineView: View {
   @State private var pendingRemoval: OfflineRecord?
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
+  @State private var noteAccess: LocalOCNoteAccess?
+  @State private var showLocalNoteError = false
 
   var body: some View {
     Group {
@@ -46,26 +48,44 @@ struct OfflineView: View {
     .toolbar {
       if store.selectedAccount != nil && !store.isUITest {
         ToolbarItem(placement: .topBarTrailing) {
-          Button("Text drafts") { openTextDrafts() }
-            .accessibilityIdentifier("offline.text-drafts")
-            .disabled(
-              scenePhase != .active || !store.contentIsReady || store.recoveryRequired
-                || store.recoveryInProgress)
+          Menu("Offline actions", systemImage: "ellipsis.circle") {
+            Button("Text drafts", systemImage: "doc.text") { openTextDrafts() }
+              .accessibilityIdentifier("offline.text-drafts")
+            Button("Open local note", systemImage: "note.text") { openLocalNote() }
+              .accessibilityIdentifier("offline.open-local-note")
+          }
+          .accessibilityIdentifier("offline.actions")
+          .disabled(
+            scenePhase != .active || !store.contentIsReady || store.recoveryRequired
+              || store.recoveryInProgress)
         }
       }
     }
     .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
+    .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
     .alert("Text drafts", isPresented: $showTextDraftError) {
       Button("Close", role: .cancel) {}
     } message: {
       Text(LocalTextDraftsView.listFailure)
     }
+    .alert("Local note", isPresented: $showLocalNoteError) {
+      Button("Close", role: .cancel) {}
+    } message: {
+      Text("This local note could not be opened.")
+    }
     .onChange(of: store.selectedAccount) { _, _ in
       pendingRemoval = nil
     }
-    .onChange(of: store.contextGeneration) { _, _ in clearTextDrafts() }
+    .onChange(of: store.contextGeneration) { _, _ in
+      clearTextDrafts()
+      noteAccess = nil
+      showLocalNoteError = false
+    }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { clearTextDrafts() }
+      if phase != .active {
+        clearTextDrafts()
+        showLocalNoteError = false
+      }
     }
     .confirmationDialog(
       "Remove downloaded file?",
@@ -91,6 +111,15 @@ struct OfflineView: View {
       textDraftAccess = access
     } catch {
       showTextDraftError = true
+    }
+  }
+
+  private func openLocalNote() {
+    guard scenePhase == .active else { return }
+    do {
+      noteAccess = try store.captureLocalOCNoteAccess(ownerScene: sceneID)
+    } catch {
+      showLocalNoteError = true
     }
   }
 

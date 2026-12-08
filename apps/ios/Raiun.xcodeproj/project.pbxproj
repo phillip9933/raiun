@@ -19,6 +19,7 @@
 		A5000000000000000000001C /* Share strings in Resources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000001B; };
 		A60000000000000000000001 /* VaultCodecOwner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000002; };
 		A60000000000000000000003 /* VaultBridgeNotices in Resources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000004; };
+		A70000000000000000000001 /* OCNoteVendor in Resources */ = {isa = PBXBuildFile; fileRef = A70000000000000000000002; };
 /* End PBXBuildFile section */
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000003 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A10000000000000000000005; remoteInfo = Raiun; };
@@ -56,6 +57,7 @@
 		A5000000000000000000001B /* Share strings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A60000000000000000000002 /* VaultCodecOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBridge/Swift/VaultCodecOwner.swift; sourceTree = SOURCE_ROOT; };
 		A60000000000000000000004 /* VaultBridgeNotices */ = {isa = PBXFileReference; lastKnownFileType = folder; path = VaultBridge/Generated/VaultBridgeNotices; sourceTree = SOURCE_ROOT; };
+		A70000000000000000000002 /* OCNoteVendor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/OCNoteVendor; sourceTree = SOURCE_ROOT; };
 		A5000000000000000000000B /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -70,7 +72,7 @@
 		A5000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
-		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */, A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */, A50000000000000000000016 /* ShareExtension */, A60000000000000000000002 /* VaultCodecOwner.swift */,); sourceTree = "<group>"; };
+		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */, A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */, A50000000000000000000016 /* ShareExtension */, A60000000000000000000002 /* VaultCodecOwner.swift */, A70000000000000000000002 /* OCNoteVendor */,); sourceTree = "<group>"; };
 		A10000000000000000000010 /* Config */ = {isa = PBXGroup; children = (A1000000000000000000000A, A10000000000000000000008, A10000000000000000000009, A20000000000000000000004, A30000000000000000000005, A30000000000000000000004, A5000000000000000000000A, A5000000000000000000000B,); path = Config; sourceTree = "<group>"; };
 		A10000000000000000000011 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000006, A10000000000000000000007, A20000000000000000000003, A50000000000000000000009,); name = Products; sourceTree = "<group>"; };
 		A50000000000000000000016 /* ShareExtension */ = {isa = PBXGroup; children = (A50000000000000000000005, A50000000000000000000006, A50000000000000000000007, A50000000000000000000008, A50000000000000000000018, A5000000000000000000001B,); path = ShareExtension; sourceTree = "<group>"; };
@@ -147,7 +149,7 @@
 		};
 /* End PBXProject section */
 /* Begin PBXResourcesBuildPhase section */
-		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000003, A30000000000000000000007, A60000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000003, A30000000000000000000007, A60000000000000000000003, A70000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000018 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A2000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A5000000000000000000001A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000019, A5000000000000000000001C,); runOnlyForDeploymentPostprocessing = 0; };

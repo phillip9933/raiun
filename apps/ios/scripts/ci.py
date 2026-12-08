@@ -17,6 +17,13 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
 RESOLVED_PACKAGES = APP_ROOT / "Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 SETTINGS_GEOMETRY_FILES = ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json", "settingsFull.json"]
+OCNOTE_SOURCE = "361fdb7f7cff81a4ea61697fa3cea306a58c3729"
+OCNOTE_ASSETS = {
+    "index.html": (435, "1722e82d698d34948514ac68bcf40888b803be0baef75b5b9ef5d0a2f8668488"),
+    "editor.css": (1103, "be8887a85f0a439970d0b43ee339da8d3a9530ee6a75603ac632b40f67e45cfa"),
+    "editor.js": (458226, "1b23c9c31372e45acf70078a6772ac882bd1ec5708e8d976dfe723dbe56ebfca"),
+    "NOTICE.txt": (8235, "0d9f3d897cc1f57ad7f3aca48a270d79cee515e4c2c3cf7105b049d5f217e6f7"),
+}
 
 
 def output(*arguments):
@@ -87,6 +94,22 @@ def inspect_packages(packages, original_lock):
     return {"pins": pins, "lock_sha256": hashlib.sha256(original_lock).hexdigest(), "checkout_revision": revision}
 
 
+def inspect_ocnote_assets(bundle):
+    directory = bundle / "OCNoteVendor"
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("The built app is missing its OpenCloud Notes resources")
+    if {path.name for path in directory.iterdir()} != OCNOTE_ASSETS.keys():
+        raise ValueError("The built OpenCloud Notes resource contents differ from the pin")
+    files = []
+    for name, (size, digest) in OCNOTE_ASSETS.items():
+        file = directory / name
+        if (file.is_symlink() or not file.is_file() or file.stat().st_size != size
+                or hashlib.sha256(file.read_bytes()).hexdigest() != digest):
+            raise ValueError(f"The built OpenCloud Notes resource differs from the pin: {name}")
+        files.append({"name": name, "bytes": size, "sha256": digest})
+    return {"android_source": OCNOTE_SOURCE, "files": files}
+
+
 def inspect_bundle(bundle, checkout):
     # Compare parsed manifests because Xcode can convert XML plists to binary.
     manifests = {
@@ -111,6 +134,7 @@ def inspect_bundle(bundle, checkout):
         evidence["notices"].append({"path": relative, "sha256": hashlib.sha256(content).hexdigest()})
     if (bundle / "AppAuth-LICENSE.txt").read_bytes() != (checkout / "LICENSE").read_bytes():
         raise ValueError("Bundled AppAuth license differs from the resolved dependency")
+    evidence["ocnote_assets"] = inspect_ocnote_assets(bundle)
     debug = bundle.parent.name.startswith("Debug-")
     # Xcode 16+ can put Debug app code in a companion dylib and leave a stub
     # executable. Inspect both, retaining a positive Debug control for each flag.

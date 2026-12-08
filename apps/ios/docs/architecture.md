@@ -436,6 +436,21 @@ protected file in the existing backup-excluded Library. Inventory reads
 headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
 
+### Local OpenCloud Notes
+
+Offline → Open local note uses the native one-document picker. The caller
+holds only a pending grant while the picker dismisses. An active, admitted
+scene then reads a bounded UTF-8 `.ocnote` through coordinated File Provider
+access. The read closes its source and grant before the app presents the note.
+The source stays unchanged. The local viewer needs no cloud credential.
+
+The native viewer verifies and loads the byte-identical Android 1.7.1 Notes
+assets through a fixed custom WebKit scheme. The nonpersistent WebView permits
+one owned navigation and a read-only message-channel load. The asset handler,
+content rules and page policy restrict navigation and other resources. App
+Lock, scene changes and dismissal revoke the request and close the viewer.
+Editing, exporting and server-hosted Notes remain separate work.
+
 ## Removal and recovery
 
 Account removal first blocks new work, cancels and awaits account tasks, then stores a durable removal tombstone before deleting credentials and per-account offline, picker, preview, text-draft, favorites, recents and transfer data. Recovery replays pending removals before account access; failure blocks account use until recovery succeeds. Startup cleanup is scoped to Raiun-owned files and validated receipts. A server mutation already accepted cannot be undone by local cancellation or cleanup.
