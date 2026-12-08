@@ -92,6 +92,14 @@ server result is uncertain, Transfers retains the existing instruction to check
 the destination. The assertion adds no storage or credential access. New work,
 automatic restart and separate background sessions are outside this path.
 
+**Cancel upload conflicts** uses the account's protected transfer history. It
+captures the IDs of finished uploads with a confirmed occupied destination from
+the create-only HEAD check. Confirmation rechecks the active scene, selected
+account, App Lock admission, transfer state and local recovery. One atomic
+write marks the captured conflicts as cancelled before the UI shows the change.
+These records stay in history until **Clear transfers**. The action sends no
+requests and leaves files, active transfers and uncertain uploads in place.
+
 Folder backup saves a Files directory grant and settings in the account's
 protected, backup-excluded data. Review enumerates bounded relative paths and
 applies exclusions and optional date grouping. A separate confirmation starts

@@ -5430,6 +5430,181 @@
         }
       }
     },
+    "Cancel upload conflicts": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload-Konflikte abbrechen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar conflictos de subida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler les envois en conflit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "競合したアップロードをキャンセル"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar carregamentos em conflito"
+          }
+        }
+      }
+    },
+    "Cancel upload conflicts?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload-Konflikte abbrechen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cancelar las subidas en conflicto?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler les envois en conflit ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "競合したアップロードをキャンセルしますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar os carregamentos em conflito?"
+          }
+        }
+      }
+    },
+    "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markieren Sie Uploads, die durch vorhandene Zieldateien blockiert wurden, als abgebrochen. Sie bleiben im Übertragungsverlauf, bis Sie diesen leeren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marca como canceladas las subidas bloqueadas por archivos existentes en el destino. Permanecen en el historial de transferencias hasta que lo borres."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les envois bloqués par des fichiers déjà présents à destination seront marqués comme annulés. Ils resteront dans l’historique des transferts jusqu’à son effacement."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存先に同じ名前のファイルがあり、送信できなかったアップロードをキャンセル済みにします。履歴を消去するまで、転送履歴に残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marca como cancelados os carregamentos bloqueados por ficheiros existentes no destino. Estes permanecem no histórico de transferências até o limpar."
+          }
+        }
+      }
+    },
+    "Upload conflict cancelled": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload wegen Konflikts abgebrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subida en conflicto cancelada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi en conflit annulé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "競合したアップロードをキャンセル済み"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregamento em conflito cancelado"
+          }
+        }
+      }
+    },
+    "Upload conflicts could not be cancelled. Unlock your device and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload-Konflikte konnten nicht abgebrochen werden. Entsperren Sie Ihr Gerät und versuchen Sie es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron cancelar las subidas en conflicto. Desbloquea el dispositivo y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’annuler les envois en conflit. Déverrouillez votre appareil et réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "競合したアップロードをキャンセルできませんでした。デバイスのロックを解除して、もう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível cancelar os carregamentos em conflito. Desbloqueie o dispositivo e tente novamente."
+          }
+        }
+      }
+    },
     "Check Transfers and the destination for the files that were sent.": {
       "extractionState": "manual",
       "localizations": {

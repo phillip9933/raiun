@@ -26,9 +26,14 @@ struct TransferEntry: Codable, Identifiable, Sendable {
 
   var transferDirection: Direction { direction ?? .download }
 
+  /// Occupied destinations are recorded only when the create-only HEAD stops the PUT.
+  var isConfirmedUploadConflict: Bool {
+    transferDirection == .upload && uploadFailure == .occupiedDestination
+  }
+
   var canClearHistory: Bool {
     status == .completed || status == .alreadyPresent
-      || (status == .cancelled && transferDirection == .download)
+      || (status == .cancelled && (transferDirection == .download || isConfirmedUploadConflict))
   }
 }
 
@@ -808,6 +813,57 @@ final class FileLibrary: ObservableObject {
       guard tasks[entry.id]?.accountID == accountID else { continue }
       cancel(entry.id)
     }
+  }
+
+  struct UploadConflictCancellation {
+    fileprivate let accountID: String
+    fileprivate let admission: AppLockController.Admission
+    fileprivate let records: Set<String>
+  }
+
+  func hasCancellableUploadConflicts(accountID: String) -> Bool {
+    canCancelUploadConflicts(accountID: accountID)
+      && history.contains { isSettledUploadConflict($0, accountID: accountID) }
+  }
+
+  func captureUploadConflictCancellation(
+    accountID: String, admission: AppLockController.Admission
+  ) -> UploadConflictCancellation? {
+    guard accessController.accepts(admission), canCancelUploadConflicts(accountID: accountID)
+    else { return nil }
+    let records = Set(
+      history.filter { isSettledUploadConflict($0, accountID: accountID) }.map(\.id))
+    guard !records.isEmpty else { return nil }
+    return UploadConflictCancellation(accountID: accountID, admission: admission, records: records)
+  }
+
+  func cancelUploadConflicts(_ request: UploadConflictCancellation) {
+    guard accessController.accepts(request.admission),
+      canCancelUploadConflicts(accountID: request.accountID)
+    else { return }
+    var replacement = history
+    var changed = false
+    for index in replacement.indices where request.records.contains(replacement[index].id) {
+      guard isSettledUploadConflict(replacement[index], accountID: request.accountID)
+      else { continue }
+      replacement[index].status = .cancelled
+      changed = true
+    }
+    guard changed else { return }
+    do { try persistTransfers(replacing: replacement) } catch {
+      message = String(
+        localized: "Upload conflicts could not be cancelled. Unlock your device and try again.")
+    }
+  }
+
+  private func canCancelUploadConflicts(accountID: String) -> Bool {
+    accountID == activeAccountID && isAccountAdmitted(accountID)
+      && !recoveryAccounts.contains(accountID)
+  }
+
+  private func isSettledUploadConflict(_ entry: TransferEntry, accountID: String) -> Bool {
+    entry.accountID == accountID && entry.status == .failed
+      && entry.isConfirmedUploadConflict && tasks[entry.id] == nil
   }
 
   struct HistoryClear {

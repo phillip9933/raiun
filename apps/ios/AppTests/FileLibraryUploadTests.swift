@@ -161,6 +161,127 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 
+  func testCancelUploadConflictsKeepsOtherAccountsLaterConflictsAndUncertainUploads() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let other = SavedAccount(
+      id: "22222222-2222-4222-8222-222222222222", server: account().server,
+      username: "other-synthetic", displayName: "Other Synthetic")
+    let legacyUpload = entry(.cancelled, direction: .upload)
+    let interruptedUpload = entry(.interrupted, direction: .upload)
+    try JSONEncoder().encode([legacyUpload, interruptedUpload])
+      .write(to: root.appendingPathComponent("transfers.json"))
+    let backend = LibraryUploadBackend(
+      headStatus: { $0.url?.lastPathComponent == "uncertain.txt" ? 404 : 200 },
+      putStatus: { _ in 500 })
+    let library = makeLibrary(root, backend: backend)
+    try library.restore(accounts: [account(), other])
+    library.selectAccount(accountID)
+    let admission = try library.accessController.captureAdmission()
+    let conflict = try XCTUnwrap(enqueue(library, source: source))
+    let uncertain = try XCTUnwrap(enqueue(library, source: source, name: "uncertain.txt"))
+    let otherConflict = try XCTUnwrap(enqueue(library, source: source, owner: other))
+    for id in [conflict, uncertain, otherConflict] { await library.waitForAccountTask(id) }
+    let request = try XCTUnwrap(
+      library.captureUploadConflictCancellation(accountID: accountID, admission: admission))
+    let laterConflict = try XCTUnwrap(enqueue(library, source: source, name: "later.txt"))
+    await library.waitForAccountTask(laterConflict)
+    let active = try XCTUnwrap(enqueue(library, source: source, name: "active.txt"))
+    let activeStatus = { library.transfers.first(where: { $0.id == active })?.status }
+    XCTAssertEqual(activeStatus(), .preparing)
+
+    library.cancelUploadConflicts(request)
+
+    XCTAssertEqual(activeStatus(), .preparing)
+    await library.waitForAccountTask(active)
+    let history = Dictionary(uniqueKeysWithValues: try readHistory(root).map { ($0.id, $0) })
+    XCTAssertEqual(history[conflict]?.status, .cancelled)
+    XCTAssertEqual(history[conflict]?.uploadFailure, .occupiedDestination)
+    for id in [uncertain, otherConflict, laterConflict, active] {
+      XCTAssertEqual(history[id]?.status, .failed)
+    }
+    XCTAssertNil(history[uncertain]?.uploadFailure)
+    XCTAssertEqual(history[legacyUpload.id]?.status, .cancelled)
+    XCTAssertEqual(history[interruptedUpload.id]?.status, .interrupted)
+    XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    let (requests, _, _) = await backend.snapshot()
+    XCTAssertEqual(
+      requests.filter { $0.httpMethod == "PUT" }.compactMap { $0.url?.lastPathComponent },
+      ["uncertain.txt"])
+
+    let clear = try XCTUnwrap(library.captureHistoryClear(accountID: accountID, admission: admission))
+    await library.clearHistory(clear) { true }
+    XCTAssertEqual(Set(try readHistory(root).map(\.id)), Set(history.keys).subtracting([conflict]))
+  }
+
+  func testCancelUploadConflictsRequiresCurrentAccountAndAppLockAdmission() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let library = makeLibrary(root, backend: LibraryUploadBackend(headStatus: { _ in 204 }))
+    library.admit(accountID)
+    library.selectAccount(accountID)
+    let id = try XCTUnwrap(enqueue(library, source: source))
+    await library.waitForAccountTask(id)
+    let access = library.accessController
+    let admission = try access.captureAdmission()
+    let request = try XCTUnwrap(
+      library.captureUploadConflictCancellation(accountID: accountID, admission: admission))
+    library.selectAccount(nil)
+    library.cancelUploadConflicts(request)
+    XCTAssertEqual(try readHistory(root).first?.status, .failed)
+
+    access.lock()
+    let preparation = try access.beginHostedPreparation()
+    let newAdmission = try access.commitHostedPreparation(preparation)
+    library.selectAccount(accountID)
+    library.cancelUploadConflicts(request)
+    XCTAssertEqual(try readHistory(root).first?.status, .failed)
+    let current = try XCTUnwrap(
+      library.captureUploadConflictCancellation(accountID: accountID, admission: newAdmission))
+    library.cancelUploadConflicts(current)
+    XCTAssertEqual(try readHistory(root).first?.status, .cancelled)
+  }
+
+  func testCancelUploadConflictsWaitsForRecoveryAndPublishesOnlyAfterPersistence() async throws {
+    let root = try temporaryRoot()
+    let source = try sourceFile(root)
+    let historyURL = root.appendingPathComponent("transfers.json")
+    let library = makeLibrary(root, backend: LibraryUploadBackend(headStatus: { _ in 200 }))
+    library.admit(accountID)
+    library.selectAccount(accountID)
+    let first = try XCTUnwrap(enqueue(library, source: source))
+    await library.waitForAccountTask(first)
+    let admission = try library.accessController.captureAdmission()
+    let request = try XCTUnwrap(
+      library.captureUploadConflictCancellation(accountID: accountID, admission: admission))
+    let cleanupPending = try XCTUnwrap(
+      enqueue(library, source: source, sourceFinished: { throw FixtureError.cleanup }))
+    await library.waitForAccountTask(cleanupPending)
+    XCTAssertTrue(library.pendingLocalRecoveryAccounts.contains(accountID))
+    XCTAssertNil(
+      library.captureUploadConflictCancellation(accountID: accountID, admission: admission))
+    library.cancelUploadConflicts(request)
+    XCTAssertEqual(try readHistory(root).map(\.status), [.failed, .failed])
+    XCTAssertTrue(library.retryLocalCleanup(accountID: accountID))
+
+    let priorHistory = root.appendingPathComponent("saved-transfers.json")
+    try FileManager.default.moveItem(at: historyURL, to: priorHistory)
+    try FileManager.default.createDirectory(at: historyURL, withIntermediateDirectories: false)
+    library.cancelUploadConflicts(request)
+    XCTAssertEqual(library.transfers.map(\.status), [.failed, .failed])
+    XCTAssertEqual(
+      library.message,
+      String(localized: "Upload conflicts could not be cancelled. Unlock your device and try again."))
+    try FileManager.default.removeItem(at: historyURL)
+    try FileManager.default.moveItem(at: priorHistory, to: historyURL)
+
+    library.cancelUploadConflicts(request)
+    let persisted = Dictionary(uniqueKeysWithValues: try readHistory(root).map { ($0.id, $0.status) })
+    XCTAssertEqual(persisted[first], .cancelled)
+    XCTAssertEqual(persisted[cleanupPending], .failed)
+  }
+
   func testImmediateCancellationTracksPreparationBeforeFirstAwaitAndReleasesSourceOnce()
     async throws
   {
@@ -619,16 +740,16 @@ final class FileLibraryUploadTests: XCTestCase {
   }
 
   private func enqueue(
-    _ library: FileLibrary, source: URL,
+    _ library: FileLibrary, source: URL, name: String = "uploaded.txt", owner: SavedAccount? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential = {
       .bearer("synthetic-token")
     },
     sourceFinished: @escaping @MainActor () throws -> Void = {}
   ) -> String? {
     library.upload(
-      source: source, name: "uploaded.txt",
-      destination: space().davRoot.appendingPathComponent("uploaded.txt"),
-      space: space(), account: account(), credential: credential, sourceFinished: sourceFinished)
+      source: source, name: name, destination: space().davRoot.appendingPathComponent(name),
+      space: space(), account: owner ?? account(), credential: credential,
+      sourceFinished: sourceFinished)
   }
 
   private func makeLibrary(_ root: URL, backend: LibraryUploadBackend) -> FileLibrary {

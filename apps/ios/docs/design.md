@@ -15,7 +15,10 @@ The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and *
 In **Transfers**, **Cancel active transfers** opens a confirmation when the
 selected account has uploads or downloads in progress. The confirmation warns
 that the server may have saved an upload. The action keeps the transfer history
-so users can check each result. **Clear transfers** asks for separate confirmation.
+so users can check each result. **Cancel upload conflicts** asks for confirmation
+when an existing file blocked at least one upload before it was sent. The action
+marks those uploads as cancelled and keeps them in history. **Clear transfers**
+asks for separate confirmation.
 It waits for the selected account's captured transfers to stop, then removes
 eligible history. Uncertain uploads and entries that need attention stay visible.
 A running backup or pending local cleanup prevents the clear. Native layout

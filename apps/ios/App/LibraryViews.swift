@@ -67,11 +67,12 @@ struct TransfersView: View {
   @State private var historyClearTask: Task<Void, Never>?
 
   private enum BulkAction: Equatable {
-    case cancel, clear
+    case cancel, cancelConflicts, clear
 
     var label: LocalizedStringKey {
       switch self {
       case .cancel: "Cancel active transfers"
+      case .cancelConflicts: "Cancel upload conflicts"
       case .clear: "Clear transfers"
       }
     }
@@ -79,6 +80,7 @@ struct TransfersView: View {
     var title: LocalizedStringKey {
       switch self {
       case .cancel: "Cancel active transfers?"
+      case .cancelConflicts: "Cancel upload conflicts?"
       case .clear: "Clear transfers?"
       }
     }
@@ -90,6 +92,7 @@ struct TransfersView: View {
     let accountID: String
     let generation: UUID
     let admission: AppLockController.Admission
+    let conflicts: FileLibrary.UploadConflictCancellation?
   }
 
   private var entries: [TransferEntry] {
@@ -164,6 +167,17 @@ struct TransfersView: View {
         }
       }
       ToolbarItem(placement: .topBarTrailing) {
+        if let accountID = store.selectedAccount?.id,
+          library.hasCancellableUploadConflicts(accountID: accountID)
+        {
+          Button("Cancel upload conflicts", systemImage: "exclamationmark.circle") {
+            confirm(.cancelConflicts)
+          }
+          .disabled(historyClearTask != nil)
+          .accessibilityIdentifier("transfers.cancel-upload-conflicts")
+        }
+      }
+      ToolbarItem(placement: .topBarTrailing) {
         if entries.contains(where: { $0.status.isActive || $0.canClearHistory }) {
           Button("Clear transfers", systemImage: "trash") { confirm(.clear) }
             .disabled(historyClearTask != nil)
@@ -190,6 +204,10 @@ struct TransfersView: View {
         Text(
           "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again."
         )
+      case .cancelConflicts:
+        Text(
+          "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them."
+        )
       case .clear:
         Text(
           "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available."
@@ -204,9 +222,17 @@ struct TransfersView: View {
       let admission = try? store.appLock.captureAdmission()
     else { return }
     if action == .clear, !canClear(accountID: account.id) { return }
+    var conflicts: FileLibrary.UploadConflictCancellation?
+    if action == .cancelConflicts {
+      guard historyClearTask == nil,
+        let capture = library.captureUploadConflictCancellation(
+          accountID: account.id, admission: admission)
+      else { return }
+      conflicts = capture
+    }
     pendingCancellation = CancellationScope(
       action: action, accountID: account.id, generation: store.contextGeneration,
-      admission: admission)
+      admission: admission, conflicts: conflicts)
   }
 
   private func perform(_ scope: CancellationScope) {
@@ -216,6 +242,10 @@ struct TransfersView: View {
     switch scope.action {
     case .cancel:
       library.cancelActiveTransfers(accountID: scope.accountID, admission: scope.admission)
+    case .cancelConflicts:
+      if historyClearTask == nil, let conflicts = scope.conflicts {
+        library.cancelUploadConflicts(conflicts)
+      }
     case .clear:
       guard historyClearTask == nil, canClear(accountID: scope.accountID),
         let request = library.captureHistoryClear(
@@ -285,11 +315,15 @@ struct TransfersView: View {
       case .completed: return "Upload complete"
       case .alreadyPresent: return "Already present in the destination"
       case .failed:
-        if entry.uploadFailure == .occupiedDestination {
+        if entry.isConfirmedUploadConflict {
           return String(localized: "A file with this name already exists in the destination.")
         }
         return "Upload failed — check the destination before trying again"
-      case .cancelled: return "Upload cancelled — check the destination before trying again"
+      case .cancelled:
+        if entry.isConfirmedUploadConflict {
+          return String(localized: "Upload conflict cancelled")
+        }
+        return "Upload cancelled — check the destination before trying again"
       case .interrupted: return "Upload interrupted — check the destination before trying again"
       case .downloading: return "Preparing upload"
       }
