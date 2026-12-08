@@ -27,14 +27,24 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
     files.activate()
-    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
-    browse.tap()
+    do {
+      let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+      if !browse.isSelected { browse.tap() }
+      try reachBrowseLocationsRoot(in: files, browse: browse)
+    } catch {
+      _ = captureFilesIfForeground(files, named: "FilesBrowseRootFailure")
+      throw error
+    }
     let more = try unique(files.navigationBars.buttons.matching(NSPredicate(
       format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
     let priorEditButtons = files.buttons.matching(Self.editLabel).count
     more.tap()
-    // XCTest may wait for the system menu animation before returning from tap().
-    try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
+    do {
+      try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
+    } catch {
+      _ = captureOverflowIfForeground(files)
+      throw error
+    }
 
     let name = "Raiun Files Rehearsal"
     let labelledSwitch = files.switches.matching(identifier: name)
@@ -65,6 +75,80 @@ final class FilesFixtureOptInTests: XCTestCase {
     cleanupObserved = status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
     XCTAssertEqual(status.label, "completed-and-removed")
+  }
+
+  @MainActor
+  private func reachBrowseLocationsRoot(
+    in files: XCUIApplication, browse: XCUIElement
+  ) throws {
+    if proveBrowseRoot(files, browse: browse, stage: "initial") { return }
+    guard isStockLocalFolder(files, browse: browse) else {
+      throw FixtureTestError.unprovenBrowseLocationsRoot
+    }
+
+    let back = files.navigationBars.buttons.matching(NSPredicate(
+      format: "label IN %@", ["Back", "Browse"]))
+    let backMatches = back.count
+    print("FILES_BROWSE_RECOVERY_V1 namedBackMatches=\(backMatches)")
+    guard backMatches <= 1 else { throw FixtureTestError.unprovenBrowseLocationsRoot }
+    if backMatches == 1, back.firstMatch.isHittable {
+      back.firstMatch.tap()
+      if proveBrowseRoot(files, browse: browse, stage: "named-back") { return }
+    }
+
+    // The exact stock On My iPhone screen is the only view admitted to this gesture.
+    guard isStockLocalFolder(files, browse: browse) else {
+      throw FixtureTestError.unprovenBrowseLocationsRoot
+    }
+    let edge = files.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.38))
+    let end = files.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.38))
+    edge.press(forDuration: 0.05, thenDragTo: end)
+    guard proveBrowseRoot(files, browse: browse, stage: "edge-back") else {
+      throw FixtureTestError.unprovenBrowseLocationsRoot
+    }
+  }
+
+  @MainActor
+  private func proveBrowseRoot(
+    _ files: XCUIApplication, browse: XCUIElement, stage: String
+  ) -> Bool {
+    let locations = files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations"))
+    _ = locations.firstMatch.waitForExistence(timeout: 4)
+    let selected = browse.isSelected
+    let header = locations.count
+    let navigation = files.navigationBars.matching(identifier: "Browse").count
+    // The stock row independently corroborates the Locations view on a compact screen.
+    let localRow = stockLocalRows(in: files)
+    let proved = selected && header == 1 && (navigation == 1 || localRow)
+    print(
+      "FILES_BROWSE_ROOT_V1 stage=\(stage) browseSelected=\(selected) locations=\(header) "
+        + "browseNav=\(navigation) stockLocalRow=\(localRow) proved=\(proved)"
+    )
+    return proved
+  }
+
+  @MainActor
+  private func isStockLocalFolder(_ files: XCUIApplication, browse: XCUIElement) -> Bool {
+    guard files.state == .runningForeground, browse.isSelected,
+      files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations")).count == 0,
+      files.navigationBars.matching(identifier: "Browse").count == 0,
+      files.navigationBars.buttons.matching(NSPredicate(
+        format: "identifier == %@", "TopOverflowBarButtonItem")).count == 1
+    else { return false }
+    let titleBars = files.navigationBars.matching(identifier: "On My iPhone").count
+    let titles = files.staticTexts.matching(NSPredicate(format: "label == %@", "On My iPhone"))
+    return titleBars == 1
+      || (titleBars == 0 && titles.count == 1 && titles.firstMatch.isHittable && !stockLocalRows(in: files))
+  }
+
+  @MainActor
+  private func stockLocalRows(in files: XCUIApplication) -> Bool {
+    let name = "On My iPhone"
+    let buttons = files.buttons.matching(NSPredicate(format: "label == %@", name))
+    let cells = files.cells.containing(.staticText, identifier: name)
+    let buttonCount = buttons.count
+    let cellCount = cells.count
+    return buttonCount <= 1 && cellCount <= 1 && (buttonCount == 1 || cellCount == 1)
   }
 
   @MainActor
@@ -115,15 +199,24 @@ final class FilesFixtureOptInTests: XCTestCase {
 
   @MainActor
   private func captureOverflowIfForeground(_ files: XCUIApplication) -> Bool {
+    captureFilesIfForeground(files, named: "FilesOverflowAfterPublicTap")
+  }
+
+  @MainActor
+  private func captureFilesIfForeground(_ files: XCUIApplication, named name: String) -> Bool {
     guard files.state == .runningForeground else { return false }
     let attachment = XCTAttachment(
       data: files.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
-    attachment.name = "FilesOverflowAfterPublicTap"
+    attachment.name = name
     attachment.lifetime = .keepAlways
-    XCTContext.runActivity(named: "Capture Files after overflow tap") { activity in
+    XCTContext.runActivity(named: "Capture foreground Files state") { activity in
       activity.add(attachment)
     }
-    print("FILES_OVERFLOW_SCREENSHOT_V1 captured")
+    if name == "FilesOverflowAfterPublicTap" {
+      print("FILES_OVERFLOW_SCREENSHOT_V1 captured")
+    } else {
+      print("FILES_BROWSE_ROOT_SCREENSHOT_V1 captured")
+    }
     return true
   }
 
@@ -267,6 +360,6 @@ final class FilesFixtureOptInTests: XCTestCase {
   private enum FixtureTestError: Error {
     case nonUniqueControl(Int)
     case fixtureNotRegistered, unknownInitialSwitchState, fixtureSwitchDidNotEnable
-    case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit
+    case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit, unprovenBrowseLocationsRoot
   }
 }

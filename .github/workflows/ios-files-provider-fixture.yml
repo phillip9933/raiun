@@ -248,6 +248,9 @@ jobs:
             awk '/FILES_OVERFLOW_(SCREENSHOT|OBSERVATION|CLEANUP)_V1 / {
                    sub(/^.*FILES_OVERFLOW_/, "FILES_OVERFLOW_"); print
                  }' "$result/opt-in-xcodebuild.log" > "$evidence/files-overflow-receipts.txt"
+            awk '/FILES_BROWSE_(ROOT|RECOVERY|ROOT_SCREENSHOT)_V1 / {
+                   sub(/^.*FILES_BROWSE_/, "FILES_BROWSE_"); print
+                 }' "$result/opt-in-xcodebuild.log" > "$evidence/files-browse-root-receipts.txt"
           fi
           if [[ -d "$result/FilesOptIn.xcresult" ]]; then
             xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
@@ -282,25 +285,30 @@ jobs:
           log = evidence / "opt-in-attachment-export.log"
           uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
           png = re.compile(
-              rf'^File: ({uid}\.png), suggested name: "FilesOverflowAfterPublicTap'
+              rf'^File: ({uid}\.png), suggested name: "(FilesOverflowAfterPublicTap|FilesBrowseRootFailure)'
               rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
           )
           candidates = [
-              match.group(1)
+              match.groups()
               for line in log.read_text(encoding="utf-8").splitlines()
               if (match := png.fullmatch(line))
           ] if log.is_file() else []
-          screenshot = "not-exported"
-          if len(candidates) == 1:
-              captured = source / candidates[0]
-              if captured.is_file() and 8 <= captured.stat().st_size <= 16 * 1024 * 1024:
-                  data = captured.read_bytes()
-                  if data.startswith(b"\x89PNG\r\n\x1a\n"):
-                      (evidence / "FilesOverflowAfterPublicTap.png").write_bytes(data)
-                      screenshot = "exported"
-          elif candidates:
-              screenshot = "ambiguous"
-          (evidence / "files-overflow-screenshot-status.txt").write_text(screenshot + "\n")
+          for name, report in (
+              ("FilesOverflowAfterPublicTap", "files-overflow-screenshot-status.txt"),
+              ("FilesBrowseRootFailure", "files-browse-root-screenshot-status.txt"),
+          ):
+              matches = [filename for filename, suggested in candidates if suggested == name]
+              screenshot = "not-exported"
+              if len(matches) == 1:
+                  captured = source / matches[0]
+                  if captured.is_file() and 8 <= captured.stat().st_size <= 16 * 1024 * 1024:
+                      data = captured.read_bytes()
+                      if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                          (evidence / f"{name}.png").write_bytes(data)
+                          screenshot = "exported"
+              elif matches:
+                  screenshot = "ambiguous"
+              (evidence / report).write_text(screenshot + "\n")
           PY
           fi
 
