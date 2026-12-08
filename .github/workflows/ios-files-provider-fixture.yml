@@ -131,14 +131,14 @@ jobs:
             xcrun simctl boot "$device"
             xcrun simctl bootstatus "$device" -b
             xcrun simctl install "$device" "$app"
-            options=()
-            if [[ "${RUN_HYDRATION}" == true ]]; then
+            if [[ "$RUN_HYDRATION" == true ]]; then
               printf '%s\n' interrupted > "$evidence/hydration-phase.txt"
+              python3 apps/ios/Prototypes/FilesProvider/probe-hydration-simulator.py \
+                "$device" "$evidence"
             else
-              options+=(--registration-only)
+              python3 apps/ios/Prototypes/FilesProvider/probe-hydration-simulator.py \
+                "$device" "$evidence" --registration-only
             fi
-            python3 apps/ios/Prototypes/FilesProvider/probe-hydration-simulator.py \
-              "$device" "$evidence" "${options[@]}"
           } 2>&1 | tee "$evidence/simulator-registration.log"
 
       - name: Record phase outcomes
