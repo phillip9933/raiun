@@ -12,14 +12,14 @@ struct FolderShortcutStore {
     var reportKeychainFailure: ((String, OSStatus) -> Void)? = nil
   #endif
 
-  func read(id: UUID, account: CloudAccount) throws -> SavedFolderShortcut {
+  func read(id: UUID, account: CloudAccount) throws -> SavedShortcut {
     guard let record = try all(account: account).first(where: { $0.id == id }) else {
       throw FolderShortcutError.unavailable
     }
     return record
   }
 
-  func all(account: CloudAccount) throws -> [SavedFolderShortcut] {
+  func all(account: CloudAccount) throws -> [SavedShortcut] {
     var query = try query(accountID: account.id)
     query[kSecReturnData] = true
     query[kSecMatchLimit] = kSecMatchLimitOne
@@ -33,10 +33,10 @@ struct FolderShortcutStore {
       (1...Self.maximumBytes).contains(bytes.count)
     else { throw FolderShortcutError.storage }
     let decoder = JSONDecoder()
-    let records: [SavedFolderShortcut]
-    if let shelf = try? decoder.decode([SavedFolderShortcut].self, from: bytes) {
+    let records: [SavedShortcut]
+    if let shelf = try? decoder.decode([SavedShortcut].self, from: bytes) {
       records = shelf
-    } else if let legacy = try? decoder.decode(SavedFolderShortcut.self, from: bytes) {
+    } else if let legacy = try? decoder.decode(SavedShortcut.self, from: bytes) {
       records = [legacy]
     } else {
       throw FolderShortcutError.storage
@@ -48,14 +48,14 @@ struct FolderShortcutStore {
     return records
   }
 
-  func save(_ record: SavedFolderShortcut, account: CloudAccount) throws {
+  func save(_ record: SavedShortcut, account: CloudAccount) throws {
     try record.requireAccount(account)
     let existing = try all(account: account)
-    let records = [record] + existing.filter { !$0.matchesFolder(record) }
+    let records = [record] + existing.filter { !$0.matchesItem(record) }
     try write(records, accountID: account.id)
   }
 
-  func remove(id: UUID, account: CloudAccount) throws -> [SavedFolderShortcut] {
+  func remove(id: UUID, account: CloudAccount) throws -> [SavedShortcut] {
     let records = try all(account: account)
     guard records.contains(where: { $0.id == id }) else { throw FolderShortcutError.unavailable }
     let remaining = records.filter { $0.id != id }
@@ -67,7 +67,7 @@ struct FolderShortcutStore {
     return remaining
   }
 
-  private func write(_ records: [SavedFolderShortcut], accountID: String) throws {
+  private func write(_ records: [SavedShortcut], accountID: String) throws {
     let bytes = try JSONEncoder().encode(records)
     guard records.count <= Self.maximumRecords, bytes.count <= Self.maximumBytes else {
       throw FolderShortcutError.limitReached

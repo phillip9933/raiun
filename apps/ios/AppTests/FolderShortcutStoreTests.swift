@@ -14,7 +14,7 @@ final class FolderShortcutStoreTests: XCTestCase {
       username: "synthetic", displayName: "Synthetic")
     let context = AccountSearchContext(account: account, generation: store.contextGeneration)
     do {
-      try await store.withSavedFolderShortcut(UUID(), context: context) { _, _ in
+      try await store.withSavedShortcut(UUID(), context: context) { _, _ in
         XCTFail("A sealed app must not publish an ordinary folder.")
       }
       XCTFail("A replay must first obtain App Lock admission.")
@@ -36,11 +36,11 @@ final class FolderShortcutStoreTests: XCTestCase {
     let store = makeKeychainStore()
     defer { XCTAssertNoThrow(try store.remove(accountID: account.id), "Fixture cleanup") }
 
-    let old = try SavedFolderShortcut(account: account, space: space, folder: folder)
+    let old = try SavedShortcut(account: account, space: space, item: folder)
     try store.save(old, account: account)
     XCTAssertEqual(try store.read(id: old.id, account: account).id, old.id)
 
-    let replacement = try SavedFolderShortcut(account: account, space: space, folder: folder)
+    let replacement = try SavedShortcut(account: account, space: space, item: folder)
     try store.save(replacement, account: account)
     XCTAssertThrowsError(try store.read(id: old.id, account: account)) {
       XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
@@ -54,7 +54,7 @@ final class FolderShortcutStoreTests: XCTestCase {
   }
 
   @MainActor
-  func testLegacySlotMigratesToMultipleFoldersAndOnlySelectedRemoval() throws {
+  func testLegacyFolderSlotMigratesToMixedItemsAndOnlySelectedRemoval() throws {
     let server = URL(string: "https://shortcut.example.test")!
     let account = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
     let space = CloudSpace(
@@ -62,12 +62,12 @@ final class FolderShortcutStoreTests: XCTestCase {
       rootItemID: "root")
     let store = makeKeychainStore()
     defer { XCTAssertNoThrow(try store.remove(accountID: account.id), "Fixture cleanup") }
-    func record(_ name: String) throws -> SavedFolderShortcut {
-      try SavedFolderShortcut(
+    func record(_ name: String, isFolder: Bool = true) throws -> SavedShortcut {
+      try SavedShortcut(
         account: account, space: space,
-        folder: CloudItem(
+        item: CloudItem(
           id: "id-\(name)", name: name, url: space.davRoot.appendingPathComponent(name),
-          isFolder: true, size: nil, modifiedAt: nil, etag: nil))
+          isFolder: isFolder, size: nil, modifiedAt: nil, etag: nil))
     }
     let legacy = try record("Old folder")
     let raw = try JSONEncoder().encode(legacy)
@@ -87,7 +87,7 @@ final class FolderShortcutStoreTests: XCTestCase {
     }
     XCTAssertEqual(try store.all(account: account).map(\.displayName), ["Old folder"])
 
-    let other = try record("New folder")
+    let other = try record("New file", isFolder: false)
     try store.save(other, account: account)
     let foreign = CloudAccount(id: UUID().uuidString, server: server, displayName: "Other account")
     XCTAssertThrowsError(try store.read(id: legacy.id, account: foreign)) {
@@ -100,6 +100,7 @@ final class FolderShortcutStoreTests: XCTestCase {
       XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
     }
     XCTAssertEqual(try store.all(account: account).map(\.id), [other.id, legacy.id])
+    XCTAssertEqual(try store.all(account: account).map(\.isFolder), [false, true])
     XCTAssertEqual(try store.read(id: other.id, account: account).spaceLabel, "Personal")
     XCTAssertEqual(try store.remove(id: legacy.id, account: account).map(\.id), [other.id])
     XCTAssertThrowsError(try store.read(id: legacy.id, account: account)) {

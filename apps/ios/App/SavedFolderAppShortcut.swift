@@ -3,8 +3,8 @@ import Combine
 import Foundation
 
 struct OpenSavedFoldersIntent: AppIntent {
-  static let title: LocalizedStringResource = "Open Saved Folders"
-  static let description = IntentDescription("Open the Saved Folders list in Raiun.")
+  static let title: LocalizedStringResource = "Open Saved Items"
+  static let description = IntentDescription("Open the Saved Items list in Raiun.")
   @available(*, deprecated)
   static var openAppWhenRun: Bool { true }
   #if compiler(>=6.2)
@@ -16,7 +16,7 @@ struct OpenSavedFoldersIntent: AppIntent {
   @MainActor
   func perform() async throws -> some IntentResult {
     // DEV-LIMIT(IOS-019): A scene that is not ready needs a new user action.
-    SavedFolderShortcutRequest.deliver()
+    SavedShortcutRequest.deliver()
     return .result()
   }
 }
@@ -25,22 +25,24 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
       intent: OpenSavedFoldersIntent(),
-      phrases: ["Open saved folders in \(.applicationName)"],
-      shortTitle: "Saved Folders",
-      systemImageName: "folder")
+      phrases: [
+        "Open saved items in \(.applicationName)", "Open saved folders in \(.applicationName)",
+      ],
+      shortTitle: "Saved Items",
+      systemImageName: "bookmark")
   }
 }
 
 /// A list request delivered synchronously to an admitted scene.
 @MainActor
-final class SavedFolderShortcutRequest {
-  static let requests = PassthroughSubject<SavedFolderShortcutRequest, Never>()
+final class SavedShortcutRequest {
+  static let requests = PassthroughSubject<SavedShortcutRequest, Never>()
   private var claimed = false
 
   private init() {}
 
   static func deliver() {
-    requests.send(SavedFolderShortcutRequest())
+    requests.send(SavedShortcutRequest())
   }
 
   func claim() -> Bool {

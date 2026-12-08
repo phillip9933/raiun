@@ -2,7 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct BrowserView: View {
-  private let showSavedFolder: (@MainActor () -> Void)?
+  private let showSavedItems: (@MainActor () -> Void)?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
@@ -41,8 +41,8 @@ struct BrowserView: View {
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
 
-  init(showSavedFolder: (@MainActor () -> Void)? = nil) {
-    self.showSavedFolder = showSavedFolder
+  init(showSavedItems: (@MainActor () -> Void)? = nil) {
+    self.showSavedItems = showSavedItems
   }
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
@@ -144,8 +144,8 @@ struct BrowserView: View {
             .disabled(store.searchContext() == nil)
             .accessibilityIdentifier("files.received-shares")
           }
-          if let showSavedFolder, !store.isUITest {
-            Button("Saved Folders", systemImage: "folder") { showSavedFolder() }
+          if let showSavedItems, !store.isUITest {
+            Button("Saved Items", systemImage: "bookmark") { showSavedItems() }
               .disabled(store.searchContext() == nil)
               .accessibilityIdentifier("files.saved-folders")
           }
@@ -668,23 +668,24 @@ struct BrowserView: View {
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.edit-text")
     }
-    if showSavedFolder != nil && !store.isUITest && item.isFolder && !item.isEncryptedBoundary {
+    if showSavedItems != nil && !store.isUITest && !item.isEncryptedBoundary {
       FileActionButton(
-        title: "Save folder", systemImage: "folder.badge.plus",
+        title: item.isFolder ? "Save folder" : "Save file shortcut",
+        systemImage: item.isFolder ? "folder.badge.plus" : "bookmark",
         inline: fullWidth, dispatch: dispatch
       ) {
         guard scenePhase == .active, current() else { return }
         do {
-          _ = try store.saveFolderShortcut(item)
-          store.message = String(localized: "Saved folder updated.")
+          _ = try store.saveShortcut(item)
+          store.message = String(localized: "Saved shortcut updated.")
         } catch FolderShortcutError.limitReached {
-          store.message = String(localized: "Remove a saved folder before adding another.")
+          store.message = String(localized: "Remove a saved item before adding another.")
         } catch {
-          store.message = String(localized: "Could not save this folder.")
+          store.message = String(localized: "Could not save this shortcut.")
         }
       }
       .disabled(store.searchContext() == nil)
-      .accessibilityIdentifier("files.set-saved-folder")
+      .accessibilityIdentifier(item.isFolder ? "files.set-saved-folder" : "files.set-saved-file")
     }
     FavoritesFileActions(
       item: item, model: store.favorites, inline: fullWidth,

@@ -9,26 +9,26 @@ struct RootView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @ObservedObject private var pickerCopies = UploadPickerCopies.shared
-  @State private var folderPrompt: SavedFolderPrompt?
-  @State private var folderToOpen: SavedFolderSelection?
+  @State private var shortcutPrompt: SavedShortcutPrompt?
+  @State private var shortcutToOpen: SavedShortcutSelection?
   @State private var filesRequest: UUID?
 
-  private struct SavedFolderScene {
+  private struct SavedShortcutScene {
     let sceneEpoch: UUID
     let context: AccountSearchContext
     let admission: AppLockController.Admission
   }
 
-  private struct SavedFolderPrompt: Identifiable {
+  private struct SavedShortcutPrompt: Identifiable {
     let id = UUID()
-    let scene: SavedFolderScene
-    let records: [SavedFolderShortcut]
+    let scene: SavedShortcutScene
+    let records: [SavedShortcut]
   }
 
-  private struct SavedFolderSelection: Identifiable {
+  private struct SavedShortcutSelection: Identifiable {
     let id = UUID()
-    let scene: SavedFolderScene
-    let folderID: UUID
+    let scene: SavedShortcutScene
+    let shortcutID: UUID
   }
 
   init(admittedShortcutScene: @escaping @MainActor () -> UUID? = { nil }) {
@@ -52,7 +52,7 @@ struct RootView: View {
         LoginView()
       } else {
         AppNavigation(filesRequest: filesRequest) {
-          BrowserView(showSavedFolder: { showSavedFolders() })
+          BrowserView(showSavedItems: { showSavedItems() })
         } offline: {
           OfflineView()
         } transfers: {
@@ -62,31 +62,31 @@ struct RootView: View {
         }
       }
     }
-    .onReceive(SavedFolderShortcutRequest.requests) { request in
-      showSavedFolders(request)
+    .onReceive(SavedShortcutRequest.requests) { request in
+      showSavedItems(request)
     }
-    .task(id: folderToOpen?.id) {
-      if let prompt = folderToOpen { await openSavedFolder(prompt) }
+    .task(id: shortcutToOpen?.id) {
+      if let prompt = shortcutToOpen { await openSavedItem(prompt) }
     }
-    .onChange(of: store.contextGeneration) { _, _ in clearFolderShortcut() }
+    .onChange(of: store.contextGeneration) { _, _ in clearSavedShortcut() }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { clearFolderShortcut() }
+      if phase != .active { clearSavedShortcut() }
     }
-    .sheet(item: $folderPrompt) { prompt in
-      SavedFoldersView(
+    .sheet(item: $shortcutPrompt) { prompt in
+      SavedItemsView(
         records: prompt.records,
-        open: { folderID in
-          guard folderPrompt?.id == prompt.id, savedFolderSceneIsCurrent(prompt.scene) else {
+        open: { shortcutID in
+          guard shortcutPrompt?.id == prompt.id, savedShortcutSceneIsCurrent(prompt.scene) else {
             return
           }
-          folderToOpen = SavedFolderSelection(scene: prompt.scene, folderID: folderID)
-          folderPrompt = nil
+          shortcutToOpen = SavedShortcutSelection(scene: prompt.scene, shortcutID: shortcutID)
+          shortcutPrompt = nil
         },
-        remove: { folderID in
-          guard folderPrompt?.id == prompt.id, savedFolderSceneIsCurrent(prompt.scene) else {
+        remove: { shortcutID in
+          guard shortcutPrompt?.id == prompt.id, savedShortcutSceneIsCurrent(prompt.scene) else {
             throw FolderShortcutError.unavailable
           }
-          return try store.removeSavedFolder(folderID, context: prompt.scene.context)
+          return try store.removeSavedItem(shortcutID, context: prompt.scene.context)
         })
     }
     .background(
@@ -126,48 +126,54 @@ struct RootView: View {
     }
   }
 
-  private func showSavedFolders(_ request: SavedFolderShortcutRequest? = nil) {
-    guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), folderPrompt == nil,
-      folderToOpen == nil, store.message == nil, library.message == nil,
+  private func showSavedItems(_ request: SavedShortcutRequest? = nil) {
+    guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), shortcutPrompt == nil,
+      shortcutToOpen == nil, store.message == nil, library.message == nil,
       let context = store.searchContext(), let admission = try? store.appLock.captureAdmission(),
       request?.claim() ?? true
     else { return }
     do {
-      folderPrompt = SavedFolderPrompt(
-        scene: SavedFolderScene(sceneEpoch: sceneEpoch, context: context, admission: admission),
-        records: try store.savedFolders(context: context))
+      shortcutPrompt = SavedShortcutPrompt(
+        scene: SavedShortcutScene(sceneEpoch: sceneEpoch, context: context, admission: admission),
+        records: try store.savedItems(context: context))
     } catch {
-      store.message = String(localized: "Could not read saved folders.")
+      store.message = String(localized: "Could not read saved items.")
     }
   }
 
-  private func clearFolderShortcut() {
-    folderPrompt = nil
-    folderToOpen = nil
+  private func clearSavedShortcut() {
+    shortcutPrompt = nil
+    shortcutToOpen = nil
   }
 
-  private func savedFolderSceneIsCurrent(_ scene: SavedFolderScene) -> Bool {
+  private func savedShortcutSceneIsCurrent(_ scene: SavedShortcutScene) -> Bool {
     scenePhase == .active && admittedShortcutScene() == scene.sceneEpoch
       && store.appLock.accepts(scene.admission) && store.searchContextIsCurrent(scene.context)
   }
 
-  private func openSavedFolder(_ selection: SavedFolderSelection) async {
+  private func openSavedItem(_ selection: SavedShortcutSelection) async {
     defer {
-      if folderToOpen?.id == selection.id { clearFolderShortcut() }
+      if shortcutToOpen?.id == selection.id { clearSavedShortcut() }
     }
     let scene = selection.scene
     do {
-      guard savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id else { return }
-      try await store.withSavedFolderShortcut(selection.folderID, context: scene.context) {
+      guard savedShortcutSceneIsCurrent(scene), shortcutToOpen?.id == selection.id else { return }
+      try await store.withSavedShortcut(selection.shortcutID, context: scene.context) {
         location, children in
-        guard savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id else { return }
+        guard savedShortcutSceneIsCurrent(scene), shortcutToOpen?.id == selection.id else { return }
         try store.installSearchLocation(
           location, context: scene.context, verifiedFolderChildren: children)
         filesRequest = UUID()
+        if !location.item.isFolder {
+          store.preview(location.item) {
+            scenePhase == .active && admittedShortcutScene() == scene.sceneEpoch
+              && store.appLock.accepts(scene.admission)
+          }
+        }
       }
     } catch {
-      if !Task.isCancelled, savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id {
-        store.message = String(localized: "The saved folder is unavailable.")
+      if !Task.isCancelled, savedShortcutSceneIsCurrent(scene), shortcutToOpen?.id == selection.id {
+        store.message = String(localized: "The saved item is unavailable.")
       }
     }
   }

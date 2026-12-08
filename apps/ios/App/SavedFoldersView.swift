@@ -1,17 +1,17 @@
 import RaiunCore
 import SwiftUI
 
-struct SavedFoldersView: View {
+struct SavedItemsView: View {
   @Environment(\.dismiss) private var dismiss
-  @State private var records: [SavedFolderShortcut]
-  @State private var pendingRemoval: SavedFolderShortcut?
+  @State private var records: [SavedShortcut]
+  @State private var pendingRemoval: SavedShortcut?
   @State private var removeFailed = false
   let open: (UUID) -> Void
-  let remove: (UUID) throws -> [SavedFolderShortcut]
+  let remove: (UUID) throws -> [SavedShortcut]
 
   init(
-    records: [SavedFolderShortcut], open: @escaping (UUID) -> Void,
-    remove: @escaping (UUID) throws -> [SavedFolderShortcut]
+    records: [SavedShortcut], open: @escaping (UUID) -> Void,
+    remove: @escaping (UUID) throws -> [SavedShortcut]
   ) {
     _records = State(initialValue: records)
     self.open = open
@@ -23,32 +23,32 @@ struct SavedFoldersView: View {
       Group {
         if records.isEmpty {
           ContentUnavailableView {
-            Label("No saved folders", systemImage: "folder")
+            Label("No saved items", systemImage: "bookmark")
           } description: {
-            Text("Save a folder from its actions in Files.")
+            Text("Save a file or folder shortcut from its actions in Files.")
           }
         } else {
           List {
             if removeFailed {
-              Text("Could not remove the saved folder.")
+              Text("Could not remove the saved item.")
                 .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(records) { folder in row(folder) }
+            ForEach(records) { item in row(item) }
           }
         }
       }
-      .navigationTitle("Saved Folders")
+      .navigationTitle("Saved Items")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
       }
-      .alert(item: $pendingRemoval) { folder in
+      .alert(item: $pendingRemoval) { item in
         Alert(
-          title: Text("Remove saved folder?"),
-          message: Text("Remove \(folder.displayName) from Saved Folders."),
+          title: Text("Remove saved item?"),
+          message: Text("Remove \(item.displayName) from Saved Items."),
           primaryButton: .destructive(Text("Remove")) {
             do {
-              records = try remove(folder.id)
+              records = try remove(item.id)
               removeFailed = false
             } catch { removeFailed = true }
           },
@@ -58,15 +58,15 @@ struct SavedFoldersView: View {
     .privacySensitive()
   }
 
-  private func row(_ folder: SavedFolderShortcut) -> some View {
-    let path = [folder.spaceLabel, folder.parentPath].compactMap { $0 }
+  private func row(_ item: SavedShortcut) -> some View {
+    let path = [item.spaceLabel, item.parentPath].compactMap { $0 }
       .filter { !$0.isEmpty }.joined(separator: " / ")
     return Button {
-      open(folder.id)
+      open(item.id)
     } label: {
       Label {
         VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: folder.displayName)
+          Text(verbatim: item.displayName)
             .fixedSize(horizontal: false, vertical: true)
           if !path.isEmpty {
             Text(verbatim: path)
@@ -75,14 +75,14 @@ struct SavedFoldersView: View {
           }
         }
       } icon: {
-        Image(systemName: "folder")
+        Image(systemName: item.isFolder ? "folder" : "doc")
       }
     }
     .swipeActions(allowsFullSwipe: false) {
       Button(role: .destructive) {
-        pendingRemoval = folder
+        pendingRemoval = item
       } label: {
-        Label("Remove saved folder", systemImage: "trash")
+        Label("Remove saved item", systemImage: "trash")
       }
     }
   }

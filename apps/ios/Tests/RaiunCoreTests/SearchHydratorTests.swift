@@ -372,17 +372,18 @@ final class SearchHydratorTests: XCTestCase {
     let folder = CloudItem(
       id: "folder-id", name: "Private folder label", url: url, isFolder: true,
       size: nil, modifiedAt: nil, etag: nil)
-    let saved = try SavedFolderShortcut(account: owner, space: space, folder: folder)
+    let saved = try SavedShortcut(account: owner, space: space, item: folder)
     let encoded = try JSONEncoder().encode(saved)
     let text = String(decoding: encoded, as: UTF8.self)
     XCTAssertFalse(text.contains(owner.displayName))
-    let restored = try JSONDecoder().decode(SavedFolderShortcut.self, from: encoded)
+    let restored = try JSONDecoder().decode(SavedShortcut.self, from: encoded)
     XCTAssertEqual(restored.id, saved.id)
+    XCTAssertTrue(restored.isFolder)
     XCTAssertEqual(restored.displayName, folder.name)
     XCTAssertEqual(restored.spaceLabel, space.name)
     XCTAssertEqual(restored.parentPath, "Parent")
     XCTAssertNotEqual(
-      try SavedFolderShortcut(account: owner, space: space, folder: folder).id, saved.id)
+      try SavedShortcut(account: owner, space: space, item: folder).id, saved.id)
 
     let parents = [rootRow(), row(parent, id: "parent", folder: true)]
     let parentRow = row(parent, id: "parent", folder: true)
@@ -417,12 +418,41 @@ final class SearchHydratorTests: XCTestCase {
     }
   }
 
+  func testSavedFileShortcutRefusesAReplacementFolderOrVault() async throws {
+    let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
+    let url = space.davRoot.appendingPathComponent("Plan.txt")
+    let item = CloudItem(
+      id: "plan", name: "Plan.txt", url: url, isFolder: false, size: 4, modifiedAt: nil,
+      etag: "\"v1\"")
+    let saved = try SavedShortcut(account: owner, space: space, item: item)
+    let encoded = try JSONEncoder().encode(saved)
+    let restored = try JSONDecoder().decode(SavedShortcut.self, from: encoded)
+    XCTAssertFalse(restored.isFolder)
+    let correct = HydrationTransport([discovery(), listing([rootRow(), row(url, id: item.id)])])
+    let location = try await restored.resolve(
+      account: owner, credential: credential, transport: correct)
+    XCTAssertEqual(location.item.id, item.id)
+    XCTAssertEqual(location.parentFolder, space.davRoot)
+
+    for changed in [
+      row(url, id: "other"),
+      row(url, id: item.id, folder: true),
+      row(url, id: item.id, encrypted: true),
+    ] {
+      let transport = HydrationTransport([discovery(), listing([rootRow(), changed])])
+      do {
+        _ = try await restored.resolve(account: owner, credential: credential, transport: transport)
+        XCTFail("The previous file must not open a replacement or vault.")
+      } catch { XCTAssertTrue(error is SearchHydrationError || error is CloudError) }
+    }
+  }
+
   func testSavedFolderShortcutRefusesAccountOrServerChangeBeforeDiscovery() async throws {
     let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
     let folder = CloudItem(
       id: "folder", name: "Folder", url: space.davRoot.appendingPathComponent("Folder"),
       isFolder: true, size: nil, modifiedAt: nil, etag: nil)
-    let saved = try SavedFolderShortcut(account: owner, space: space, folder: folder)
+    let saved = try SavedShortcut(account: owner, space: space, item: folder)
     let mismatches = [
       CloudAccount(id: UUID().uuidString, server: server, displayName: owner.displayName),
       CloudAccount(

@@ -2,10 +2,10 @@ import Foundation
 import RaiunCore
 
 extension AppStore {
-  func preview(_ item: CloudItem) {
+  func preview(_ item: CloudItem, whileCurrent: @escaping @MainActor () -> Bool = { true }) {
     do {
       try Task.checkCancellation()
-      guard let session = searchContext(), let space = selectedSpace,
+      guard whileCurrent(), let session = searchContext(), let space = selectedSpace,
         items.contains(item), !item.isFolder, !item.isEncryptedBoundary
       else { throw OnlinePreviewError.unavailable }
       // Sample mode must stop before services, file ownership or credentials.
@@ -15,9 +15,9 @@ extension AppStore {
       let admission = recents.admissionTicket
       try onlinePreview.start(
         target: target, library: library, admission: admission,
-        current: { self.onlinePreviewContextIsCurrent(target) },
+        current: { whileCurrent() && self.onlinePreviewContextIsCurrent(target) },
         accountCurrent: {
-          admission == self.recents.admissionTicket
+          whileCurrent() && admission == self.recents.admissionTicket
             && self.recentsAccountMatchesSelected(session.account)
             && !self.recoveryRequired && !self.recoveryInProgress
             && self.accounts.contains(session.account)

@@ -6,16 +6,16 @@ import XCTest
 final class SavedFolderShortcutRequestTests: XCTestCase {
   @MainActor
   func testRequestIsNotReplayedToALaterSceneAndHasOnlyOneClaim() {
-    SavedFolderShortcutRequest.deliver()
+    SavedShortcutRequest.deliver()
 
     var firstClaims: [Bool] = []
-    let first = SavedFolderShortcutRequest.requests.sink { request in
+    let first = SavedShortcutRequest.requests.sink { request in
       firstClaims.append(request.claim())
       firstClaims.append(request.claim())
     }
     XCTAssertTrue(firstClaims.isEmpty)
 
-    SavedFolderShortcutRequest.deliver()
+    SavedShortcutRequest.deliver()
     XCTAssertEqual(firstClaims, [true, false])
     withExtendedLifetime(first) {}
   }
