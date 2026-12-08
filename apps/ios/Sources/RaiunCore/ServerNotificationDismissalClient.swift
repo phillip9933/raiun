@@ -13,6 +13,10 @@ public struct ServerNotificationDismissalSelection: Sendable, CustomStringConver
     server = account.server
     self.ids = ids
   }
+  public static func validateIDs(_ ids: [String]) throws {
+    _ = try ServerNotificationDismissalPolicy.payload(ids)
+  }
+
   public var description: String { "ServerNotificationDismissalSelection(<redacted>)" }
   public var debugDescription: String { description }
 }

@@ -120,10 +120,11 @@ extension AppStore {
   ) throws -> NewTextDraftSession {
     try requireLocalTextDraftAccess(access)
     let disk = try localTextDraftDisk()
-    let saved = switch summary.kind {
-    case .plainText: try disk.load(summary.id, account: access.cloudAccount)
-    case .openCloudNote: try disk.loadNote(summary.id, account: access.cloudAccount)
-    }
+    let saved =
+      switch summary.kind {
+      case .plainText: try disk.load(summary.id, account: access.cloudAccount)
+      case .openCloudNote: try disk.loadNote(summary.id, account: access.cloudAccount)
+      }
     guard let saved, saved.summary.revision == summary.revision, saved.summary.kind == summary.kind
     else { throw TextDraftError.changed }
     return NewTextDraftSession(
@@ -137,7 +138,8 @@ extension AppStore {
     guard text.utf8.count <= TextEditorDocument.maximumBytes else {
       throw TextEditorError.oversized
     }
-    return try saveLocalDraft(baseName: baseName, body: Data(text.utf8), in: session, revision: revision)
+    return try saveLocalDraft(
+      baseName: baseName, body: Data(text.utf8), in: session, revision: revision)
   }
 
   func saveLocalNoteDraft(
@@ -167,12 +169,14 @@ extension AppStore {
       }
     }
     guard session.draftID == nil, revision == nil else { throw TextDraftError.changed }
-    let saved = switch session.kind {
-    case .plainText:
-      try disk.create(account: account, origin: session.origin, basename: baseName, body: body)
-    case .openCloudNote:
-      try disk.createNote(account: account, origin: session.origin, basename: baseName, body: body)
-    }
+    let saved =
+      switch session.kind {
+      case .plainText:
+        try disk.create(account: account, origin: session.origin, basename: baseName, body: body)
+      case .openCloudNote:
+        try disk.createNote(
+          account: account, origin: session.origin, basename: baseName, body: body)
+      }
     session.draftID = saved.summary.id
     return saved
   }

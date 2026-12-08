@@ -281,6 +281,41 @@
         }
       }
     },
+    "Marking the selected notifications as read…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgewählte Benachrichtigungen werden als gelesen markiert …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcando las notificaciones seleccionadas como leídas…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marquage des notifications sélectionnées comme lues…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した通知を既読にしています…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A marcar as notificações selecionadas como lidas…"
+          }
+        }
+      }
+    },
     "Member": {
       "extractionState": "manual",
       "localizations": {
@@ -1782,6 +1817,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cor da conta de %@"
+          }
+        }
+      }
+    },
+    "Account: %@\nServer: %@\nUser: %@\nNotifications selected: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto: %1$@\nServer: %2$@\nBenutzer: %3$@\nAusgewählte Benachrichtigungen: %4$lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuenta: %1$@\nServidor: %2$@\nUsuario: %3$@\nNotificaciones seleccionadas: %4$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte : %1$@\nServeur : %2$@\nUtilisateur : %3$@\nNotifications sélectionnées : %4$lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウント: %1$@\nサーバー: %2$@\nユーザー: %3$@\n選択した通知数: %4$lld"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta: %1$@\nServidor: %2$@\nUtilizador: %3$@\nNotificações selecionadas: %4$lld"
           }
         }
       }
@@ -7386,6 +7456,41 @@
         }
       }
     },
+    "The selected notifications no longer appear in the latest inbox.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ausgewählten Benachrichtigungen sind im aktualisierten Posteingang nicht mehr vorhanden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las notificaciones seleccionadas ya no aparecen en la bandeja de entrada actualizada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les notifications sélectionnées ne figurent plus dans la boîte de réception mise à jour."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した通知は、更新後の受信トレイに表示されていません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As notificações selecionadas já não aparecem na caixa de entrada atualizada."
+          }
+        }
+      }
+    },
     "The server may have saved a file. Check Transfers and the destination.": {
       "extractionState": "manual",
       "localizations": {
@@ -9031,6 +9136,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancelar os carregamentos em conflito?"
+          }
+        }
+      }
+    },
+    "Mark all displayed notifications as read?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle angezeigten Benachrichtigungen als gelesen markieren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Marcar como leídas todas las notificaciones mostradas?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marquer toutes les notifications affichées comme lues ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示された通知をすべて既読にしますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcar todas as notificações apresentadas como lidas?"
+          }
+        }
+      }
+    },
+    "Mark all read": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle als gelesen markieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcar todas como leídas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout marquer comme lu"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて既読にする"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcar todas como lidas"
           }
         }
       }
@@ -12253,6 +12428,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guardar neste dispositivo"
+          }
+        }
+      }
+    },
+    "Some selected notifications still appear in the latest inbox. No repeat request was sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige ausgewählte Benachrichtigungen sind weiterhin im aktualisierten Posteingang vorhanden. Die Anfrage wurde nicht erneut gesendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas notificaciones seleccionadas siguen apareciendo en la bandeja de entrada actualizada. No se ha repetido la solicitud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines notifications sélectionnées figurent encore dans la boîte de réception mise à jour. La demande n’a pas été répétée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した通知の一部が更新後も受信トレイに残っています。リクエストは再送信していません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas notificações selecionadas continuam a aparecer na caixa de entrada atualizada. O pedido não foi repetido."
           }
         }
       }

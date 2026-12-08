@@ -7,7 +7,7 @@ struct NotificationDismissalServices {
   let context: AccountSearchContext
   let current: @MainActor () -> Bool
   let invalidations: AnyPublisher<Void, Never>
-  let dismiss: @MainActor (String) async throws -> Void
+  let dismiss: @MainActor ([String]) async throws -> Void
 }
 
 extension AppStore {
@@ -24,27 +24,27 @@ extension AppStore {
         self?.notificationsContextIsCurrent(context) == true && sceneIsActive()
           && self?.isUITest == false
       }, invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-      dismiss: { [weak self] id in
+      dismiss: { [weak self] ids in
         guard let self else { throw AccountNotificationsError.unavailable }
         try await self.checkedNotificationDismissal(
-          id, context: context, sceneIsActive: sceneIsActive,
+          ids, context: context, sceneIsActive: sceneIsActive,
           authorization: { try await self.credential(saved) },
           dismiss: { credential in
             try await client.dismiss(
-              ServerNotificationDismissalSelection(account: account, ids: [id]),
+              ServerNotificationDismissalSelection(account: account, ids: ids),
               credential: credential)
           })
       })
   }
 
   func checkedNotificationDismissal(
-    _ id: String, context: AccountSearchContext, sceneIsActive: @MainActor () -> Bool,
+    _ ids: [String], context: AccountSearchContext, sceneIsActive: @MainActor () -> Bool,
     authorization: @MainActor () async throws -> AccessCredential,
     dismiss: @escaping @Sendable (AccessCredential) async throws ->
       ServerNotificationDismissalReceipt
   ) async throws {
     try requireNotificationDismissal(context, sceneIsActive: sceneIsActive)
-    try NotificationDismissalController.validateID(id)
+    try ServerNotificationDismissalSelection.validateIDs(ids)
     let credential: AccessCredential
     do { credential = try await authorization() } catch {
       try requireNotificationDismissal(context, sceneIsActive: sceneIsActive)
@@ -65,7 +65,7 @@ extension AppStore {
     }
     guard receipt.accountID.utf8.elementsEqual(context.account.id.utf8),
       receipt.server.absoluteString.utf8.elementsEqual(context.account.server.absoluteString.utf8),
-      receipt.ids.count == 1, receipt.ids[0].utf8.elementsEqual(id.utf8)
+      receipt.ids.elementsEqual(ids, by: { $0.utf8.elementsEqual($1.utf8) })
     else { throw ServerNotificationDismissalError.outcomeUncertain }
     do { try requireNotificationDismissal(context, sceneIsActive: sceneIsActive) } catch {
       // The server acknowledgement must not become a known cancellation after context loss.

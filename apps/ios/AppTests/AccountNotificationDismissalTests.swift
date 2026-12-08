@@ -17,7 +17,7 @@
         for id in ["deprovision", "selected"] {
           do {
             try await h.store.checkedNotificationDismissal(
-              id, context: context, sceneIsActive: { id == "deprovision" },
+              [id], context: context, sceneIsActive: { id == "deprovision" },
               authorization: {
                 h.authorizations += 1
                 return .bearer("fixture-only")
@@ -46,7 +46,7 @@
       let account = CloudAccount(
         id: h.account.id, server: h.account.server, displayName: h.account.displayName)
       try await h.store.checkedNotificationDismissal(
-        "selected", context: h.context, sceneIsActive: { true },
+        ["selected"], context: h.context, sceneIsActive: { true },
         authorization: {
           h.authorizations += 1
           return .bearer("fixture-only")
@@ -61,6 +61,31 @@
       XCTAssertEqual(methods, ["GET", "DELETE"])
     }
 
+    func testBulkUsesOneExactDeleteEvenWhenFreshInboxHasMoreRows() async throws {
+      let h = NotificationDismissalHarness()
+      let ids = ["reviewed-second", "reviewed-first"]
+      let transport = NotificationDismissalTestTransport(
+        inboxIDs: ["reviewed-first", "deprovision", "reviewed-second", "arrived-later"])
+      let client = h.client(transport)
+      let account = CloudAccount(
+        id: h.account.id, server: h.account.server, displayName: h.account.displayName)
+      try await h.store.checkedNotificationDismissal(
+        ids, context: h.context, sceneIsActive: { true },
+        authorization: {
+          h.authorizations += 1
+          return .bearer("fixture-only")
+        },
+        dismiss: {
+          try await client.dismiss(
+            ServerNotificationDismissalSelection(account: account, ids: ids), credential: $0)
+        })
+      XCTAssertEqual(h.authorizations, 1)
+      let methods = await transport.methods()
+      let deleted = try await transport.deletedSelection()
+      XCTAssertEqual(methods, ["GET", "DELETE"])
+      XCTAssertEqual(deleted, ids)
+    }
+
     func testAccountLoadingAndSceneChangeDuringCredentialCannotEnterNetwork() async throws {
       for kind in 0..<3 {
         let h = NotificationDismissalHarness()
@@ -73,7 +98,7 @@
           id: h.account.id, server: h.account.server, displayName: h.account.displayName)
         let work = Task {
           try await h.store.checkedNotificationDismissal(
-            "selected", context: context, sceneIsActive: { h.active },
+            ["selected"], context: context, sceneIsActive: { h.active },
             authorization: { await gate.value() },
             dismiss: {
               try await client.dismiss(
@@ -116,7 +141,7 @@
         addTeardownBlock { await gate.release(receipt) }
         let work = Task {
           try await h.store.checkedNotificationDismissal(
-            "selected", context: context, sceneIsActive: { h.active },
+            ["selected"], context: context, sceneIsActive: { h.active },
             authorization: { .bearer("fixture-only") },
             dismiss: { _ in
               let returned = await gate.value()
@@ -146,7 +171,7 @@
         credential: .bearer("fixture-only"))
       do {
         try await h.store.checkedNotificationDismissal(
-          "different", context: h.context, sceneIsActive: { true },
+          ["different"], context: h.context, sceneIsActive: { true },
           authorization: { .bearer("fixture-only") }, dismiss: { _ in receipt })
         XCTFail("Wrong row acknowledgement accepted")
       } catch { XCTAssertEqual(error as? ServerNotificationDismissalError, .outcomeUncertain) }

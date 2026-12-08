@@ -200,6 +200,7 @@ jobs:
             -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \
             -only-testing:RaiunAppTests/AccountGuestPermissionMutationTests \
             -only-testing:RaiunAppTests/AccountNotificationDismissalTests \
+            -only-testing:RaiunAppTests/NotificationDismissalControllerTests \
             -only-testing:RaiunAppTests/FileVersionPreviewTests \
             -only-testing:RaiunAppTests/AppStoreAppLockTests \
             -only-testing:RaiunAppTests/AppLockSceneTests \

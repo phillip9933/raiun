@@ -86,9 +86,8 @@ final class OCNoteReadOnlyViewTests: XCTestCase {
     let late = expectation(description: "Late WebKit status")
     late.isInverted = true
     let admission = OCNoteTestAdmission()
-    let controller = makeOwner(Data(Self.note.utf8), admitted: { admission.isCurrent }) { _ in
-      late.fulfill()
-    }
+    let controller = makeOwner(
+      Data(Self.note.utf8), admitted: { admission.isCurrent }, status: { _ in late.fulfill() })
     controller.loadViewIfNeeded()
     controller.viewDidAppear(false)
     admission.isCurrent = false
