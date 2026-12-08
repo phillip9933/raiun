@@ -7,6 +7,8 @@ import XCTest
 
 @MainActor
 final class OCNoteReadOnlyViewTests: XCTestCase {
+  private static let initialLoadWait = TimeInterval(
+    OCNoteReadOnlyController.initialLoadTimeoutSeconds + 3)
   private static let note =
     #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Synthetic note","marks":[{"type":"bold"}]}]}]}"#
 
@@ -43,7 +45,7 @@ final class OCNoteReadOnlyViewTests: XCTestCase {
     let (window, previousKey) = try mount(controller)
     defer { unmount(window, previousKey: previousKey) }
 
-    let result = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
+    let result = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(result, .completed)
     let webView = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? WKWebView }.first)
     XCTAssertFalse(webView.isHidden)
@@ -77,7 +79,7 @@ final class OCNoteReadOnlyViewTests: XCTestCase {
     let (window, previousKey) = try mount(controller)
     defer { unmount(window, previousKey: previousKey) }
 
-    let result = await XCTWaiter().fulfillment(of: [rejected], timeout: 12)
+    let result = await XCTWaiter().fulfillment(of: [rejected], timeout: Self.initialLoadWait)
     XCTAssertEqual(result, .completed)
     XCTAssertTrue(controller.view.subviews.isEmpty)
   }

@@ -155,42 +155,43 @@ extension AppStore {
     let editorAdmission = session.admission
     let preflight = CloudNoteReplacementPreflight()
     let receipt = GeneratedUploadReceipt()
-    guard let transfer = library.upload(
-      generated: review.draft.encodedBytes, maximumBytes: Int64(VersionedCloudNote.maximumBytes),
-      contentType: VersionedCloudNote.contentType, name: target.item.name,
-      destination: target.item.url, space: target.space, account: account,
-      condition: .replace(expectedETag: review.draft.baseETag),
-      checkAdmission: {
-        try lease.require()
-        try editorAdmission.require()
-      },
-      receipt: receipt,
-      beforeSubmit: {
-        try lease.require()
-        try self.requireExistingNoteReview(review, session: session)
-      },
-      credential: {
-        try lease.require()
-        try self.requireExistingNoteReview(review, session: session)
-        let credential = try await self.credential(account)
-        try self.requireExistingNoteReview(review, session: session)
-        do {
-          try await self.network {
-            try await client.checkCloudNoteForReplacement(
-              item, in: space, credential: credential)
+    guard
+      let transfer = library.upload(
+        generated: review.draft.encodedBytes, maximumBytes: Int64(VersionedCloudNote.maximumBytes),
+        contentType: VersionedCloudNote.contentType, name: target.item.name,
+        destination: target.item.url, space: target.space, account: account,
+        condition: .replace(expectedETag: review.draft.baseETag),
+        checkAdmission: {
+          try lease.require()
+          try editorAdmission.require()
+        },
+        receipt: receipt,
+        beforeSubmit: {
+          try lease.require()
+          try self.requireExistingNoteReview(review, session: session)
+        },
+        credential: {
+          try lease.require()
+          try self.requireExistingNoteReview(review, session: session)
+          let credential = try await self.credential(account)
+          try self.requireExistingNoteReview(review, session: session)
+          do {
+            try await self.network {
+              try await client.checkCloudNoteForReplacement(
+                item, in: space, credential: credential)
+            }
+          } catch let error as CloudError {
+            switch error {
+            case .preconditionRequired, .http(404), .http(409), .http(412), .invalidResponse:
+              preflight.requiresRefresh = true
+            default: break
+            }
+            throw error
           }
-        } catch let error as CloudError {
-          switch error {
-          case .preconditionRequired, .http(404), .http(409), .http(412), .invalidResponse:
-            preflight.requiresRefresh = true
-          default: break
-          }
-          throw error
-        }
-        try lease.require()
-        try self.requireExistingNoteReview(review, session: session)
-        return credential
-      })
+          try lease.require()
+          try self.requireExistingNoteReview(review, session: session)
+          return credential
+        })
     else { return .notSent }
     let library = library
     await withTaskCancellationHandler {

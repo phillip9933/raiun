@@ -117,7 +117,8 @@ struct ExistingCloudNoteEditor: View {
       Button("Cancel", role: .cancel) {}
     } message: { action in
       if action == .rebase {
-        Text("Review the latest note first. Saving the draft to the server will replace this version.")
+        Text(
+          "Review the latest note first. Saving the draft to the server will replace this version.")
       }
     }
     .task { prepare() }
@@ -179,8 +180,11 @@ struct ExistingCloudNoteEditor: View {
   private func prepare() {
     guard current, owner == nil, !failed else { return }
     savedDraft = session.initialDraft
-    let bytes = latestOnly ? session.source.encodedBytes : savedDraft?.encodedBytes
-      ?? session.source.encodedBytes
+    let bytes =
+      latestOnly
+      ? session.source.encodedBytes
+      : savedDraft?.encodedBytes
+        ?? session.source.encodedBytes
     mount(bytes, editable: !latestOnly)
   }
 

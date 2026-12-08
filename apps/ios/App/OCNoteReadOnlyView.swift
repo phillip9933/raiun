@@ -54,6 +54,8 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       {"trigger":{"url-filter":"^file://"},"action":{"type":"block"}}
     ]
     """#
+  // The initial local page also waits for WebKit to launch its helper processes.
+  static let initialLoadTimeoutSeconds = 25
   private static let maxDocumentBytes = 262_144
   private static let expectedAssets: Set<String> = [
     OCNoteReadOnlyAssets.page,
@@ -132,7 +134,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     self.assets = assets
     phase = .preparing
     deadline = Task { @MainActor [weak self] in
-      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      do { try await Task.sleep(for: .seconds(Self.initialLoadTimeoutSeconds)) } catch { return }
       self?.finish(.unavailable)
     }
     prepareRules()

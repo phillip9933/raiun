@@ -6,15 +6,18 @@ import XCTest
 
 @MainActor
 final class OCNoteEditableBridgeTests: XCTestCase {
+  private static let initialLoadWait = TimeInterval(
+    OCNoteReadOnlyController.initialLoadTimeoutSeconds + 3)
   private static let note =
     #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Notes 📝"}]}]}"#
 
   func testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime() async throws {
     let ready = expectation(description: "Editable note mounted")
+    var status: OCNoteReadOnlyController.Status?
     let owner = makeOwner(
       editingAdmitted: { true },
-      onStatus: { status in
-        XCTAssertEqual(status, .ready)
+      onStatus: { result in
+        status = result
         ready.fulfill()
       })
     let window = try mount(owner)
@@ -22,8 +25,11 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       owner.revoke()
       window.isHidden = true
     }
-    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
-    XCTAssertEqual(mounted, .completed)
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
+    guard mounted == .completed, status == .ready else {
+      XCTFail("The cold-start Notes bridge did not become ready.")
+      return
+    }
 
     let unchanged = expectation(description: "First snapshot preserves the source")
     XCTAssertTrue(
@@ -72,7 +78,7 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       owner.revoke()
       window.isHidden = true
     }
-    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(mounted, .completed)
     XCTAssertFalse(owner.sendFormatting(.bold))
     XCTAssertFalse(owner.requestSnapshot { _ in XCTFail("Read-only note published bytes") })
@@ -92,7 +98,7 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       owner.revoke()
       window.isHidden = true
     }
-    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(mounted, .completed)
 
     let late = expectation(description: "Revoked snapshot delivered")
