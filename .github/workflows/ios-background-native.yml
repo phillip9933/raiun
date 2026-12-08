@@ -34,15 +34,19 @@ jobs:
       - name: Exercise the native daemon with the fixed loopback fixture
         env:
           NORMAL_ONLY: ${{ contains(github.event.head_commit.message, '[background-normal-diagnostics]') }}
+          HTTPS_ONLY: ${{ contains(github.event.head_commit.message, '[background-https-control]') }}
         run: |
           set -euo pipefail
-          fixture_port=18765
-          if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
-            echo 'The fixed synthetic loopback port is already in use.'
-            exit 1
+          fixture_pid=""
+          if [[ "$HTTPS_ONLY" != true ]]; then
+            fixture_port=18765
+            if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
+              echo 'The fixed synthetic loopback port is already in use.'
+              exit 1
+            fi
+            python3 -u loopback.py > "$EVIDENCE/loopback.log" 2>&1 &
+            fixture_pid=$!
           fi
-          python3 -u loopback.py > "$EVIDENCE/loopback.log" 2>&1 &
-          fixture_pid=$!
           simulator=""
           cleanup_simulator() {
             if [[ -n "$simulator" ]]; then
@@ -56,25 +60,29 @@ jobs:
           }
           cleanup() {
             cleanup_simulator || true
-            kill "$fixture_pid" 2>/dev/null || true
-            wait "$fixture_pid" 2>/dev/null || true
+            if [[ -n "$fixture_pid" ]]; then
+              kill "$fixture_pid" 2>/dev/null || true
+              wait "$fixture_pid" 2>/dev/null || true
+            fi
           }
           trap cleanup EXIT
-          for attempt in {1..24}; do
-            kill -0 "$fixture_pid"
-            if grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"; then break; fi
-            sleep 0.25
-          done
-          grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"
-          lsof -nP -a -p "$fixture_pid" -iTCP:"$fixture_port" -sTCP:LISTEN \
-            | tee "$EVIDENCE/loopback-listener.txt"
-          grep -Fq '127.0.0.1:18765 (LISTEN)' "$EVIDENCE/loopback-listener.txt"
-          ! grep -Fq '*:18765' "$EVIDENCE/loopback-listener.txt"
+          if [[ -n "$fixture_pid" ]]; then
+            for attempt in {1..24}; do
+              kill -0 "$fixture_pid"
+              if grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"; then break; fi
+              sleep 0.25
+            done
+            grep -Fxq 'Synthetic iOS fixture on 127.0.0.1:18765' "$EVIDENCE/loopback.log"
+            lsof -nP -a -p "$fixture_pid" -iTCP:"$fixture_port" -sTCP:LISTEN \
+              | tee "$EVIDENCE/loopback-listener.txt"
+            grep -Fq '127.0.0.1:18765 (LISTEN)' "$EVIDENCE/loopback-listener.txt"
+            ! grep -Fq '*:18765' "$EVIDENCE/loopback-listener.txt"
+          fi
           bundle=app.raiun.scratch.background-download-probe
           host="$RUNNER_TEMP/RaiunBackgroundProbe/Build/Products/Debug-iphonesimulator/BackgroundDownloadProbe.app"
           status=0
           routes=(normal)
-          if [[ "$NORMAL_ONLY" != true ]]; then routes+=(slow); fi
+          if [[ "$NORMAL_ONLY" != true && "$HTTPS_ONLY" != true ]]; then routes+=(slow); fi
           for route in "${routes[@]}"; do
             simulator=$(xcrun simctl create "RaiunBackground-$route" \
               com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro \
@@ -110,7 +118,11 @@ jobs:
             test ! -e "$container/Library/Application Support/IsolatedBackgroundDownloadProbe"
             result="$RUNNER_TEMP/RaiunBackground-$route.xcresult"
             method=testAdmitAndQueueNormalDownload
-            if [[ "$route" == slow ]]; then method=testRetireSlowDownloadAndLeaveForeground; fi
+            if [[ "$HTTPS_ONLY" == true ]]; then
+              method=testPinnedHttpsTransportControl
+            elif [[ "$route" == slow ]]; then
+              method=testRetireSlowDownloadAndLeaveForeground
+            fi
             outcome=0
             xcodebuild "${args[@]}" \
               -parallel-testing-enabled NO -test-timeouts-enabled YES \
@@ -124,7 +136,46 @@ jobs:
               xcrun xcresulttool export attachments --path "$result" \
                 --output-path "$EVIDENCE/$route-attachments" || outcome=1
             fi
-            if [[ "$outcome" == 0 ]]; then
+            if [[ "$HTTPS_ONLY" == true ]]; then
+              python3 - "$simulator" "$bundle" <<'PYTHON' \
+                  > "$EVIDENCE/https-transport-receipt.json" || outcome=1
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          try:
+              raw = subprocess.check_output(
+                  ['xcrun', 'simctl', 'get_app_container', sys.argv[1], sys.argv[2], 'data'],
+                  text=True, timeout=20, stderr=subprocess.DEVNULL).strip()
+              root = Path(raw)
+              path = root / 'Library/Application Support/PinnedHTTPSControl/result.json'
+              if not root.is_absolute() or path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+                  raise ValueError('fixture receipt invalid')
+              receipt = json.loads(path.read_bytes())
+          except (OSError, ValueError, subprocess.SubprocessError):
+              print(json.dumps({'receipt': 'unavailable'}))
+              raise SystemExit(1)
+          if not isinstance(receipt, dict):
+              raise SystemExit(1)
+          expected = {
+              'url': 'https://raw.githubusercontent.com/phillip9933/raiun/8fbb263c9c1af39628d2b6bf6426d5323f79abe7/apps/ios/Prototypes/BackgroundDownloadProbe/Fixtures/https-control.txt',
+              'sha256': '6249f6731508571ab4ed561ebcc73e297d2eea6417df4285bc801a02a24fe189',
+              'expectedBytes': '4096',
+              'scope': 'active-simulator-transport-only',
+          }
+          outcomes = {key: receipt.get(key) for key in ('foreground', 'background')}
+          verified = {key: receipt.get(f'{key}VerifiedBytes') for key in outcomes}
+          if (any(receipt.get(key) != value for key, value in expected.items())
+              or any(value not in ('verified', 'failed', 'not-started') for value in outcomes.values())
+              or any(verified[key] != ('4096' if value == 'verified' else '0')
+                     for key, value in outcomes.items())):
+              print(json.dumps({'receipt': 'invalid'}))
+              raise SystemExit(1)
+          print(json.dumps(dict(expected, **outcomes, verifiedBytes=verified), indent=2))
+          if any(value != 'verified' for value in outcomes.values()):
+              raise SystemExit(1)
+          PYTHON
+            elif [[ "$outcome" == 0 ]]; then
               container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
               python3 verify_container.py "$container" "$route" \
                 > "$EVIDENCE/$route-verification.json" 2> "$EVIDENCE/$route-verification-error.txt" || outcome=1

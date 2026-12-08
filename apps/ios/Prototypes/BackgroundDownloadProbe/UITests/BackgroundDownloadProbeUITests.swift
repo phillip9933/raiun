@@ -76,4 +76,33 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
   }
+
+  @MainActor
+  func testPinnedHttpsTransportControl() {
+    continueAfterFailure = false
+    executionTimeAllowance = 120
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-pinned-https"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let admit = app.buttons["Admit synthetic account"]
+    XCTAssertTrue(admit.waitForExistence(timeout: 10))
+    admit.tap()
+    XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
+    let control = app.buttons["Run pinned HTTPS control"]
+    XCTAssertTrue(control.waitForExistence(timeout: 5))
+    control.tap()
+    let terminal = app.staticTexts["HTTPS comparison foreground=verified background=verified"]
+    let completed = terminal.waitForExistence(timeout: 80)
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "pinned-https-active-simulator"
+    image.lifetime = .keepAlways
+    add(image)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "pinned-https-active-simulator-hierarchy"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+    XCTAssertTrue(completed)
+    XCTAssertEqual(app.state, .runningForeground)
+  }
 }

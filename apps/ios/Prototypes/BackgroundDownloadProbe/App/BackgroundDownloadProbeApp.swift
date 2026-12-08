@@ -16,21 +16,36 @@ private struct ProbeView: View {
   @ObservedObject var probe: DownloadProbe
   @State private var route = Probe.Route.normal
 
+  private var pinnedHTTPSOnly: Bool {
+    ProcessInfo.processInfo.arguments.contains("--probe-pinned-https")
+  }
+
   var body: some View {
     Form {
-      Section("Synthetic loopback download") {
-        Picker("Response", selection: $route) {
-          ForEach(Probe.Route.allCases, id: \.self) { route in
-            Text(route.rawValue).tag(route)
-          }
+      if pinnedHTTPSOnly {
+        Section("Synthetic HTTPS comparison") {
+          Button("Admit synthetic account") { probe.setGate(.admitted) }
+          Button("Run pinned HTTPS control") { probe.runPinnedHTTPSControl() }
         }
-        Button("Admit synthetic account") { probe.setGate(.admitted) }
-        Button("Seal synthetic account") { probe.setGate(.sealed) }
-        Button("Retire synthetic account") { probe.setGate(.retired) }
-        Button("Check foreground loopback") { Task { await probe.checkForegroundLoopback() } }
-        Button("Queue one download") { probe.start(route) }
+      } else {
+        loopbackControls
       }
       Section("Last callback") { Text(probe.status) }
+    }
+  }
+
+  private var loopbackControls: some View {
+    Section("Synthetic loopback download") {
+      Picker("Response", selection: $route) {
+        ForEach(Probe.Route.allCases, id: \.self) { route in
+          Text(route.rawValue).tag(route)
+        }
+      }
+      Button("Admit synthetic account") { probe.setGate(.admitted) }
+      Button("Seal synthetic account") { probe.setGate(.sealed) }
+      Button("Retire synthetic account") { probe.setGate(.retired) }
+      Button("Check foreground loopback") { Task { await probe.checkForegroundLoopback() } }
+      Button("Queue one download") { probe.start(route) }
     }
   }
 }
@@ -43,6 +58,9 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
   private var wakeCompletions: [() -> Void] = []
   private var admittedInThisProcess = false
   private var checkingForeground = false
+  private lazy var httpsControl = HTTPSDownloadTransportControl { [weak self] status in
+    self?.report(status)
+  }
   private lazy var session: URLSession = {
     let config = URLSessionConfiguration.background(withIdentifier: Probe.sessionID)
     config.sessionSendsLaunchEvents = true
@@ -98,6 +116,14 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     } catch {
       report("Could not change the synthetic gate.")
     }
+  }
+
+  func runPinnedHTTPSControl() {
+    guard admittedInThisProcess,
+      UIApplication.shared.applicationState == .active,
+      ProcessInfo.processInfo.arguments.contains("--probe-pinned-https")
+    else { return }
+    httpsControl.run(pin: .repositoryFixture)
   }
 
   func checkForegroundLoopback() async {
