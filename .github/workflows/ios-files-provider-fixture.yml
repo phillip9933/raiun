@@ -13,11 +13,11 @@ permissions:
 
 jobs:
   fixture:
-    name: Files Provider fixture / Xcode 16.4
-    runs-on: macos-15
+    name: Files Provider fixture / Xcode 26.6
+    runs-on: macos-26
     timeout-minutes: 15
     env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - name: Check out fixture source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -112,14 +112,14 @@ jobs:
               for runtime in runtimes
               if runtime["isAvailable"]
               and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
-              and runtime["version"] == "18.5"
+              and runtime["version"] == "26.5"
           ]
           if len(matches) != 1:
-              raise SystemExit("Exactly one available iOS 18.5 simulator runtime is required.")
+              raise SystemExit("Exactly one available iOS 26.5 simulator runtime is required.")
           print(matches[0])
           PY
             )"
-            device="$(xcrun simctl create RaiunFilesFixture com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")"
+            device="$(xcrun simctl create RaiunFilesFixture com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
             cleanup_simulator() {
               xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
               xcrun simctl delete "$device" || true
