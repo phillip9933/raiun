@@ -115,6 +115,27 @@
       XCTAssertFalse(requests.contains { $0.httpMethod == "POST" })
     }
 
+    func testUpdateRequiresAFreshMatchingPermissionsRecordAfterAcknowledgement() async throws {
+      let h = try InternalSharingHarness()
+      await h.transport.setGrant(InternalSharingGrant(mask: 3))
+      let inspection = try await h.inspection()
+      let current = try XCTUnwrap(inspection.rows.first)
+      h.refreshFails = true
+      h.model.update(current, permissions: 19, using: h.services())
+      XCTAssertTrue(h.model.needsRefresh)
+      await h.model.drain()
+      XCTAssertTrue(h.model.needsRefresh)
+      await h.transport.setGrant(InternalSharingGrant(recipient: "different", mask: 19))
+      h.model.observedRefresh(try await h.inspection())
+      XCTAssertTrue(h.model.needsRefresh)
+      await h.transport.setGrant(InternalSharingGrant(mask: 19))
+      h.model.observedRefresh(try await h.inspection())
+      XCTAssertFalse(h.model.needsRefresh)
+      let writes = await h.transport.recorded().filter { $0.httpMethod == "PUT" }
+      XCTAssertEqual(writes.count, 1)
+      XCTAssertEqual(writes.first?.httpBody, Data("permissions=19".utf8))
+    }
+
     func testFailedRefreshKeepsAcknowledgementAndRejectsWrongGrantDespiteSameShareID() async throws
     {
       let h = try InternalSharingHarness()

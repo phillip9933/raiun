@@ -34,6 +34,33 @@ extension AppStore {
     }
   }
 
+  func updateInternalShare(
+    _ row: ItemShareRow, permissions: Int, context: ItemSharingContext,
+    from scene: AppLockSceneState.ID
+  ) async throws -> InternalShareAcknowledgement {
+    let admission = try appLock.captureAdmission()
+    try requireInternalShareEdit(context, from: scene, admission: admission)
+    let result = try await internalSharingOperation(context: context) { account, item, space, credential in
+      try await InternalSharesClient(account: account).updatePermissions(
+        row, permissions: permissions, for: item, in: space, credential: credential
+      ) {
+        try await self.requireInternalShareEdit(context, from: scene, admission: admission)
+      }
+    }
+    try requireInternalShareEdit(context, from: scene, admission: admission)
+    return result
+  }
+
+  private func requireInternalShareEdit(
+    _ context: ItemSharingContext, from scene: AppLockSceneState.ID,
+    admission: AppLockController.Admission
+  ) throws {
+    try appLock.require(admission)
+    guard appLock.sceneIsActive(scene), sharingContextIsCurrent(context) else {
+      throw AccountSharingError.unavailable
+    }
+  }
+
   private func internalSharingOperation<Value: Sendable>(
     context: ItemSharingContext, operation: @escaping InternalSharingOperation<Value>
   ) async throws -> Value {

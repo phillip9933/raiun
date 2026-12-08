@@ -12,6 +12,7 @@ struct InternalSharingServices {
   let search: (String) async throws -> RecipientSearchPage
   let create: (ShareRecipient, Int, RecipientSearchContext) async throws
     -> InternalShareAcknowledgement
+  let update: (ItemShareRow, Int) async throws -> InternalShareAcknowledgement
   let revoke: (ItemShareRow) async throws -> InternalShareAcknowledgement
   let refresh: () async -> ItemSharingInspection?
 }
@@ -35,6 +36,7 @@ final class InternalSharingController: ObservableObject {
 
   private enum ExpectedChange {
     case created(String, ShareRecipient, permissions: Int)
+    case updated(ItemShareRow, permissions: Int)
     case revoked(String)
   }
   private var expected: ExpectedChange?
@@ -109,6 +111,20 @@ final class InternalSharingController: ObservableObject {
         throw InternalShareError.outcomeUncertain
       }
       return .revoked(row.id)
+    }
+  }
+
+  func update(_ row: ItemShareRow, permissions: Int, using services: InternalSharingServices) {
+    guard InternalSharesClient.canUpdatePermissions(row, for: context.item),
+      case .recognizedBits(let old) = row.permissions, permissions != old,
+      InternalSharesClient.allowsCreatePermissions(permissions, forFolder: context.item.isFolder)
+    else { return }
+    mutate(using: services) {
+      let acknowledgement = try await services.update(row, permissions)
+      guard self.equal(acknowledgement.shareID, row.id) else {
+        throw InternalShareError.outcomeUncertain
+      }
+      return .updated(row, permissions: permissions)
     }
   }
 
@@ -212,18 +228,21 @@ final class InternalSharingController: ObservableObject {
     let verified: Bool
     switch expected {
     case .created(let id, let recipient, let permissions):
-      let rows = inspection.rows.filter { equal($0.id, id) }
-      verified =
-        rows.count == 1
-        && rows.contains {
-          $0.kind == (recipient.kind == .user ? .user : .group)
-            && $0.association == .inspectedResource && $0.isFolder == context.item.isFolder
-            && $0.resourceID.map { equal($0, context.item.id) } == true
-            && $0.recipientID.map { equal($0, recipient.id) } == true
-            && $0.permissions == .recognizedBits(permissions)
-        }
+      verified = refreshedGrant(
+        in: inspection, id: id, recipientID: recipient.id,
+        kind: recipient.kind == .user ? .user : .group, permissions: permissions) != nil
       if verified {
         notice = "Sharing creation confirmed. Other server rules can still affect access."
+      }
+    case .updated(let row, let permissions):
+      let matching = refreshedGrant(
+        in: inspection, id: row.id, recipientID: row.recipientID,
+        kind: row.kind, permissions: permissions)
+      verified = matching.map {
+        InternalSharesClient.canUpdatePermissions($0, for: context.item)
+      } == true
+      if verified {
+        notice = String(localized: "Share permissions updated.")
       }
     case .revoked(let id):
       verified = !inspection.rows.contains { equal($0.id, id) }
@@ -238,6 +257,20 @@ final class InternalSharingController: ObservableObject {
       notice =
         "The server acknowledged the change, but the list has not confirmed it. Refresh before another action."
     }
+  }
+
+  private func refreshedGrant(
+    in inspection: ItemSharingInspection, id: String, recipientID: String?,
+    kind: ItemShareKind, permissions: Int
+  ) -> ItemShareRow? {
+    let rows = inspection.rows.filter { equal($0.id, id) }
+    guard let recipientID, rows.count == 1, let row = rows.first, row.kind == kind,
+      row.association == .inspectedResource, row.isFolder == context.item.isFolder,
+      row.resourceID.map({ equal($0, context.item.id) }) == true,
+      row.recipientID.map({ equal($0, recipientID) }) == true,
+      row.permissions == .recognizedBits(permissions)
+    else { return nil }
+    return row
   }
 
   private func matches(_ result: RecipientSearchContext) -> Bool {

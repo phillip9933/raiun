@@ -8,21 +8,21 @@ enum InternalShareResponseParser {
     _ response: HTTPResponse, item: CloudItem, recipient: ShareRecipient, permissions: Int
   ) throws -> InternalShareAcknowledgement {
     let root = try object(response)
-    try envelope(root, response: response)
-    guard var ocs = root["ocs"] as? [String: Any], let value = ocs["data"] as? [String: Any]
-    else { throw CloudError.invalidResponse }
-    ocs["data"] = [value]
-    var converted = root
-    converted["ocs"] = ocs
-    let rows = try ItemSharingParser.rows(
-      HTTPResponse(
-        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
-      resourceID: item.id)
-    guard rows.count == 1, let row = rows.first else { throw CloudError.invalidResponse }
-    try InternalSharePolicy.managed(row, item: item)
+    let row = try singleGrant(root, response: response, item: item)
     guard row.kind == (recipient.kind == .user ? .user : .group),
       let returnedRecipient = row.recipientID,
       InternalSharePolicy.equal(returnedRecipient, recipient.id),
+      row.permissions == .recognizedBits(permissions)
+    else { throw CloudError.invalidResponse }
+    return InternalShareAcknowledgement(shareID: row.id)
+  }
+
+  static func updated(
+    _ response: HTTPResponse, grant: ItemShareRow, item: CloudItem, permissions: Int
+  ) throws -> InternalShareAcknowledgement {
+    let root = try object(response)
+    let row = try singleGrant(root, response: response, item: item, confirmingUpdate: true)
+    guard row.hasOrdinaryRecipient, InternalSharePolicy.sameGrantIdentity(grant, row),
       row.permissions == .recognizedBits(permissions)
     else { throw CloudError.invalidResponse }
     return InternalShareAcknowledgement(shareID: row.id)
@@ -35,6 +35,39 @@ enum InternalShareResponseParser {
     let rows = try ItemSharingParser.rows(response, resourceID: resourceID)
     guard rows.isEmpty else { throw CloudError.invalidResponse }
     return InternalShareAcknowledgement(shareID: shareID)
+  }
+
+  private static func singleGrant(
+    _ root: [String: Any], response: HTTPResponse, item: CloudItem,
+    confirmingUpdate: Bool = false
+  ) throws -> ItemShareRow {
+    try envelope(root, response: response)
+    guard var ocs = root["ocs"] as? [String: Any], let value = ocs["data"] as? [String: Any]
+    else { throw CloudError.invalidResponse }
+    if confirmingUpdate {
+      if let meta = ocs["meta"] as? [String: Any], let status = meta["status"],
+        (status as? String) != "ok"
+      { throw CloudError.invalidResponse }
+      // Reva returns matching item_source and file_source aliases. Conflicting
+      // identifiers cannot confirm which resource was changed.
+      for key in ["item_source", "file_source"] {
+        if let raw = value[key], !(raw is NSNull) {
+          guard let resource = try ItemSharingParser.text(raw),
+            InternalSharePolicy.equal(resource, item.id)
+          else { throw CloudError.invalidResponse }
+        }
+      }
+    }
+    ocs["data"] = [value]
+    var converted = root
+    converted["ocs"] = ocs
+    let rows = try ItemSharingParser.rows(
+      HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
+      resourceID: item.id)
+    guard rows.count == 1, let row = rows.first else { throw CloudError.invalidResponse }
+    try InternalSharePolicy.managed(row, item: item)
+    return row
   }
 
   private static func envelope(_ root: [String: Any], response: HTTPResponse) throws {

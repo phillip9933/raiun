@@ -35,6 +35,10 @@ UI matrix and four incomplete SE journeys.
 - Account colors use separate protected preference files in the app data root. A color change leaves the account ID and connection data intact. Account removal deletes the color preference with the other local account data.
 - `URLSessionTransport` uses an ephemeral session without cookies, credential storage, disk cache or redirects. HTTPS certificate checks stay enabled; there is no trust bypass or mTLS client-certificate flow. `EndpointPolicy` binds Graph and DAV requests to the account server and expected API/Space paths. OIDC issuer discovery may identify a different HTTPS origin, but the issuer is checked and kept distinct from the OpenCloud resource server.
 - Actions recheck account, item and navigation context around asynchronous work. Destructive and sharing actions use fresh resource identity and strong ETags where supported. After-send cancellation may leave server state changed; uncertain mutations are not automatically retried.
+- Ordinary grant edits submit only a permission mask for a proved direct user
+  or group on the selected item. The app checks admission from the scene that
+  opened the edit. The response and a refreshed share list must confirm the
+  account, grant and exact mask. Guest permissions use a separate flow.
 - Current ordinary-file transfer, preview and mutation paths refuse vault boundaries. Vault unlock and encrypted offline access remain pending.
 
 ## App Lock integration candidate

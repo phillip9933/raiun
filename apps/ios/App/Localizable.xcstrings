@@ -1506,6 +1506,41 @@
         }
       }
     },
+    "Edit share permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freigaberechte bearbeiten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar los permisos de uso compartido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier les droits de partage"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有権限を編集"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar permissões de partilha"
+          }
+        }
+      }
+    },
     "Edit text": {
       "extractionState": "manual",
       "localizations": {
@@ -3847,6 +3882,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partilha"
+          }
+        }
+      }
+    },
+    "Sharing details changed. Refresh before changing access.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Freigabedetails haben sich geändert. Aktualisiere sie, bevor du den Zugriff änderst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los datos del uso compartido han cambiado. Actualízalos antes de cambiar el acceso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les informations de partage ont changé. Actualisez-les avant de modifier l’accès."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有情報が変更されました。アクセス権を変更する前に更新してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os detalhes da partilha mudaram. Atualize-os antes de alterar o acesso."
           }
         }
       }
@@ -6688,6 +6758,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partilhe um ficheiro com o Raiun a partir de outra aplicação e volte aqui para o enviar."
+          }
+        }
+      }
+    },
+    "Share permissions updated.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freigaberechte wurden aktualisiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se actualizaron los permisos de uso compartido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les droits de partage ont été mis à jour."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有権限を更新しました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As permissões de partilha foram atualizadas."
           }
         }
       }

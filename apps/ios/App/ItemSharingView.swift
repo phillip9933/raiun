@@ -15,6 +15,7 @@ private struct ItemSharingContent: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var inspection: ItemSharingInspection?
   @State private var loading = false
   @State private var failure: (message: String, canRetry: Bool)?
@@ -28,7 +29,15 @@ private struct ItemSharingContent: View {
   @State private var creatingLink = false
   @State private var creatingInternalShare = false
   @State private var revokingShare: ItemShareRow?
+  @State private var permissionEdit: PermissionEdit?
   @State private var guestForm: GuestInvitationFormContext?
+
+  private struct PermissionEdit: Identifiable {
+    let id = UUID()
+    let row: ItemShareRow
+    let permissions: Int
+    let scene: AppLockSceneState.ID
+  }
 
   init(context: ItemSharingContext, guestCreate: GuestInvitationCreateController) {
     self.context = context
@@ -102,6 +111,18 @@ private struct ItemSharingContent: View {
                         Color(uiColor: actionsUnavailable ? .secondaryLabel : .label))
                   }.disabled(actionsUnavailable)
                 } else if InternalSharingController.canRevoke(row, item: inspection.item) {
+                  if InternalSharesClient.canUpdatePermissions(row, for: inspection.item) {
+                    Button("Edit share permissions", systemImage: "slider.horizontal.3") {
+                      guard scenePhase == .active, let sceneID, store.appLock.sceneIsActive(sceneID),
+                        case .recognizedBits(let permissions) = row.permissions
+                      else { return }
+                      clearGuestChoices()
+                      permissionEdit = PermissionEdit(
+                        row: row, permissions: permissions, scene: sceneID)
+                    }
+                    .disabled(actionsUnavailable)
+                    .accessibilityIdentifier("sharing.internal-edit")
+                  }
                   Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {
                     clearGuestChoices()
                     revokingShare = row
@@ -168,7 +189,7 @@ private struct ItemSharingContent: View {
       .refreshable {
         if available && !loading && !links.busy && !internalSharing.busy && !guests.busy
           && !guestCreate.busy && !guestManagement.busy
-          && !guestManagement.hasForm(id: context.id) && guestForm == nil
+          && !guestManagement.hasForm(id: context.id) && guestForm == nil && permissionEdit == nil
         {
           _ = await load()
         }
@@ -213,6 +234,18 @@ private struct ItemSharingContent: View {
             internalSharing.create(permissions: permissions, using: internalServices)
           }, onCancel: { creatingInternalShare = false })
       }
+      .sheet(item: $permissionEdit) { edit in
+        InternalShareEditView(
+          context: context, share: edit.row, permissions: edit.permissions,
+          current: { editIsCurrent(edit) },
+          onSave: { permissions in
+            guard editIsCurrent(edit) else { return }
+            internalSharing.update(
+              edit.row, permissions: permissions, using: internalServices(updatingFrom: edit.scene))
+            permissionEdit = nil
+          },
+          onCancel: { permissionEdit = nil })
+      }
       .confirmationDialog(
         revokingShare?.kind == .publicLink ? "Revoke this public link?" : "Revoke this share?",
         isPresented: Binding(get: { revokingShare != nil }, set: { if !$0 { revokingShare = nil } })
@@ -239,6 +272,7 @@ private struct ItemSharingContent: View {
           creatingLink = false
           creatingInternalShare = false
           revokingShare = nil
+          permissionEdit = nil
           links.invalidate()
           internalSharing.invalidate()
           guests.invalidate()
@@ -250,7 +284,7 @@ private struct ItemSharingContent: View {
       .onDisappear {
         // A child form can cover this sheet on compact layouts. It has no active
         // operation until explicit confirmation; account invalidation closes both views.
-        if !creatingLink && !creatingInternalShare && guestForm == nil
+        if !creatingLink && !creatingInternalShare && guestForm == nil && permissionEdit == nil
           && !guestManagement.hasForm(id: context.id)
         {
           links.invalidate()
@@ -262,6 +296,7 @@ private struct ItemSharingContent: View {
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          permissionEdit = nil
           closeGuestForm()
           guests.invalidate()
           guestCreate.close(presentationID: context.id)
@@ -269,6 +304,11 @@ private struct ItemSharingContent: View {
         }
       }
     }
+  }
+
+  private func editIsCurrent(_ edit: PermissionEdit) -> Bool {
+    permissionEdit?.id == edit.id && available && !actionsUnavailable
+      && scenePhase == .active && sceneID == edit.scene && store.appLock.sceneIsActive(edit.scene)
   }
 
   private var actionsUnavailable: Bool {
@@ -289,9 +329,13 @@ private struct ItemSharingContent: View {
       refresh: services.refresh, copy: services.copy)
   }
 
-  private var internalServices: InternalSharingServices {
+  private var internalServices: InternalSharingServices { internalServices(updatingFrom: nil) }
+
+  private func internalServices(updatingFrom scene: AppLockSceneState.ID?) -> InternalSharingServices {
     InternalSharingServices(
-      current: { store.sharingContextIsCurrent(context) },
+      current: {
+        store.sharingContextIsCurrent(context) && scene.map(store.appLock.sceneIsActive) != false
+      },
       canBegin: {
         !loading && failure == nil && !links.busy && !links.needsRefresh && !guests.busy
           && !guestCreate.busy && !guestManagement.busy
@@ -300,6 +344,11 @@ private struct ItemSharingContent: View {
       create: { recipient, permissions, selectionContext in
         try await store.createInternalShare(
           recipient, permissions: permissions, recipientContext: selectionContext, context: context)
+      },
+      update: { row, permissions in
+        guard let scene else { throw AccountSharingError.unavailable }
+        return try await store.updateInternalShare(
+          row, permissions: permissions, context: context, from: scene)
       },
       revoke: { try await store.revokeInternalShare($0, context: context) },
       refresh: { await load() })

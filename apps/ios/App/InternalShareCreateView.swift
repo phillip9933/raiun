@@ -65,7 +65,9 @@ struct InternalShareCreateView: View {
         } header: {
           caption("New share")
         }
-        permissionSection
+        InternalSharePermissionSection(
+          folder: context.item.isFolder, enabled: ready, prefix: "internal-share-create",
+          permissions: $permissions)
       }
       .font(.body)
       .navigationTitle("Share with people")
@@ -85,40 +87,6 @@ struct InternalShareCreateView: View {
         if !current { queryFocused = false }
       }
     }
-  }
-
-  private var permissionSection: some View {
-    Section {
-      Text("Can view and download")
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("internal-share-create.permissions")
-      permissionToggle("Can edit", bit: 2, identifier: "edit")
-      if context.item.isFolder {
-        permissionToggle("Can add files", bit: 4, identifier: "add")
-        permissionToggle("Can delete", bit: 8, identifier: "delete")
-      }
-      permissionToggle("Can share", bit: 16, identifier: "share")
-    } header: {
-      Text("Permissions")
-    } footer: {
-      Text("Other shares and Space membership can provide additional access.")
-        .fixedSize(horizontal: false, vertical: true)
-    }
-  }
-
-  private func permissionToggle(
-    _ title: LocalizedStringKey, bit: Int, identifier: String
-  ) -> some View {
-    Toggle(
-      title,
-      isOn: Binding(
-        get: { permissions & bit != 0 },
-        set: { enabled in
-          guard ready else { return }
-          permissions = enabled ? permissions | bit : permissions & ~bit
-        }))
-    .disabled(!ready)
-    .accessibilityIdentifier("internal-share-create.permission.\(identifier)")
   }
 
   private var searchSection: some View {

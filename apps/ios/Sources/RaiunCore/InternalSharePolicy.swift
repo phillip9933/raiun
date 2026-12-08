@@ -36,13 +36,16 @@ enum InternalSharePolicy {
   }
 
   static func sameGrant(_ left: ItemShareRow, _ right: ItemShareRow) -> Bool {
+    sameGrantIdentity(left, right) && left.permissions == right.permissions
+  }
+
+  static func sameGrantIdentity(_ left: ItemShareRow, _ right: ItemShareRow) -> Bool {
     guard let leftRecipient = left.recipientID, let rightRecipient = right.recipientID,
       let leftResource = left.resourceID, let rightResource = right.resourceID
     else { return false }
     return equal(left.id, right.id) && left.kind == right.kind
       && equal(leftRecipient, rightRecipient) && equal(leftResource, rightResource)
-      && left.isFolder == right.isFolder && left.permissions == right.permissions
-      && left.association == right.association
+      && left.isFolder == right.isFolder && left.association == right.association
   }
 
   static func equal(_ left: String, _ right: String) -> Bool {

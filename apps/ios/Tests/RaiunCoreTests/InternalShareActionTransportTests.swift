@@ -86,6 +86,49 @@
       XCTAssertTrue(requests.isEmpty)
     }
 
+    func testNativePermissionUpdateAdmitsOnlySingleGrantRouteAndCanonicalPermissionsField()
+      async throws
+    {
+      let server = serverURL()
+      let update = try InternalShareActionPolicy.updateRequest(
+        server: server, shareID: "grant/id+%2F", permissions: 19,
+        credential: .bearer("synthetic-token"))
+      install(update.url!, .body(200, [:], Data("updated".utf8), finish: true))
+      var invalid: [URLRequest] = []
+      for body in [
+        "permissions=+1", "permissions=01", "permissions=+", "permissions=2", "permissions=33",
+        "%70ermissions=1", "permissions=%31", "permissions=1&permissions=1", "permissions=1&name=a",
+        "permissions=1&role=a", "permissions=1&expireDate=", "permissions=1&password=a",
+      ] {
+        var changed = update
+        changed.httpBody = Data(body.utf8)
+        invalid.append(changed)
+      }
+      for segment in ["", "/pending/grant", "/grant/id", "/grant%2fid", "/%2E%2E"] {
+        var changed = update
+        changed.url = URL(string: server.absoluteString + "/" + InternalShareActionPolicy.route
+          + segment + "?format=json")
+        invalid.append(changed)
+      }
+      var changed = update
+      changed.setValue(nil, forHTTPHeaderField: "Content-Type")
+      invalid.append(changed)
+      for candidate in invalid {
+        do {
+          _ = try await transport(server).send(candidate, maximumResponseBytes: 32)
+          XCTFail("An invalid update reached the native sender")
+        } catch { XCTAssertEqual(error as? CloudError, .invalidEndpoint) }
+      }
+      let response = try await transport(server).send(update, maximumResponseBytes: 32)
+      XCTAssertEqual(response.body, Data("updated".utf8))
+      let requests = FavoriteActionProtocol.state.withLock {
+        $0.requests.filter { $0.url == update.url }
+      }
+      XCTAssertEqual(requests.count, 1)
+      XCTAssertEqual(requests.first?.httpMethod, "PUT")
+      XCTAssertNil(requests.first?.value(forHTTPHeaderField: "Cookie"))
+    }
+
     func testSameAndCrossOriginRedirectsAreRefusedWithPositiveFoundationControl() async throws {
       for foreign in [false, true] {
         let server = serverURL()

@@ -51,6 +51,18 @@
         grant = nil
         return try ocs([])
       }
+      if request.httpMethod == "PUT" {
+        guard let current = grant, path.hasSuffix("/shares/\(current.id)"),
+          let bytes = request.httpBody,
+          let form = String(data: bytes, encoding: .utf8), form.hasPrefix("permissions="),
+          let mask = Int(form.dropFirst("permissions=".count)), form == "permissions=\(mask)"
+        else { throw CloudError.invalidResponse }
+        let updated = InternalSharingGrant(
+          id: current.id, recipient: current.recipient, kind: current.kind, mask: mask,
+          resource: current.resource, folder: current.folder)
+        grant = updated
+        return try ocs(row(updated), url: request.url)
+      }
       if path.hasSuffix("/capabilities") {
         return try ocs(["capabilities": ["files_sharing": ["api_enabled": true]]])
       }
@@ -98,16 +110,17 @@
     private func row(_ grant: InternalSharingGrant) -> [String: Any] {
       [
         "id": grant.id, "share_type": grant.kind, "share_with": grant.recipient,
+        "share_with_user_type": 0,
         "item_source": grant.resource ?? data.item.id, "permissions": grant.mask,
         "item_type": grant.folder ? "folder" : "file",
       ]
     }
-    private func ocs(_ object: Any) throws -> HTTPResponse {
+    private func ocs(_ object: Any, url: URL? = nil) throws -> HTTPResponse {
       HTTPResponse(
         status: 200,
         body: try JSONSerialization.data(withJSONObject: [
           "ocs": ["meta": ["statuscode": 100], "data": object]
-        ]))
+        ]), url: url)
     }
   }
 
@@ -163,6 +176,14 @@
         canBegin: { self.admitted && !self.model.busy },
         search: search ?? { try await self.search($0) },
         create: create ?? { try await self.create($0, $1, $2) },
+        update: {
+          try await InternalSharesClient(
+            account: self.data.cloud, metadataTransport: self.transport,
+            actionTransport: self.transport
+          ).updatePermissions(
+            $0, permissions: $1, for: self.data.item, in: self.data.space,
+            credential: .bearer("synthetic-only"))
+        },
         revoke: {
           try await InternalSharesClient(
             account: self.data.cloud, metadataTransport: self.transport,

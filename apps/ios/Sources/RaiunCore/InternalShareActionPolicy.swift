@@ -11,6 +11,22 @@ enum InternalShareActionPolicy {
     server: URL, shareID: String? = nil, fields: [String: String]? = nil,
     credential: AccessCredential
   ) throws -> URLRequest {
+    try request(
+      server: server, method: shareID == nil ? "POST" : "DELETE", shareID: shareID,
+      body: fields.map(form), credential: credential)
+  }
+
+  static func updateRequest(
+    server: URL, shareID: String, permissions: Int, credential: AccessCredential
+  ) throws -> URLRequest {
+    try request(
+      server: server, method: "PUT", shareID: shareID,
+      body: Data("permissions=\(permissions)".utf8), credential: credential)
+  }
+
+  private static func request(
+    server: URL, method: String, shareID: String?, body: Data?, credential: AccessCredential
+  ) throws -> URLRequest {
     _ = try EndpointPolicy(server: server)
     guard
       var parts = URLComponents(
@@ -22,8 +38,8 @@ enum InternalShareActionPolicy {
     parts.percentEncodedQuery = "format=json"
     guard let url = parts.url else { throw CloudError.invalidEndpoint }
     var request = URLRequest(url: url)
-    request.httpMethod = shareID == nil ? "POST" : "DELETE"
-    request.httpBody = fields.map(form)
+    request.httpMethod = method
+    request.httpBody = body
     request.httpShouldHandleCookies = false
     request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
     request.setValue("true", forHTTPHeaderField: "OCS-APIRequest")
@@ -31,7 +47,7 @@ enum InternalShareActionPolicy {
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
     request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
-    if fields != nil {
+    if body != nil {
       request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     }
     try admit(request, server: server)
@@ -74,19 +90,38 @@ enum InternalShareActionPolicy {
         let source = String(data: body, encoding: .utf8)
       else { throw CloudError.invalidEndpoint }
       try admitForm(source, body: body)
-    } else if request.httpMethod == "DELETE" {
-      let prefix = base + "/"
-      guard request.httpBody == nil, request.value(forHTTPHeaderField: "Content-Type") == nil,
-        parts.percentEncodedPath.utf8.starts(with: prefix.utf8)
-      else { throw CloudError.invalidEndpoint }
-      let encoded = String(parts.percentEncodedPath.dropFirst(prefix.count))
-      guard !encoded.contains("/"), let decoded = encoded.removingPercentEncoding,
-        let canonical = try? InternalSharePolicy.encodedID(decoded),
-        canonical.utf8.elementsEqual(encoded.utf8)
+    } else if request.httpMethod == "DELETE" || request.httpMethod == "PUT" {
+      try admitSharePath(parts.percentEncodedPath, base: base)
+      if request.httpMethod == "PUT" {
+        try admitPermissionsUpdate(request)
+        return
+      }
+      guard request.httpBody == nil, request.value(forHTTPHeaderField: "Content-Type") == nil
       else { throw CloudError.invalidEndpoint }
     } else {
       throw CloudError.invalidEndpoint
     }
+  }
+
+  private static func admitSharePath(_ path: String, base: String) throws {
+    let prefix = base + "/"
+    guard path.utf8.starts(with: prefix.utf8) else { throw CloudError.invalidEndpoint }
+    let encoded = String(path.dropFirst(prefix.count))
+    guard !encoded.contains("/"), let decoded = encoded.removingPercentEncoding,
+      let canonical = try? InternalSharePolicy.encodedID(decoded),
+      canonical.utf8.elementsEqual(encoded.utf8)
+    else { throw CloudError.invalidEndpoint }
+  }
+
+  private static func admitPermissionsUpdate(_ request: URLRequest) throws {
+    let prefix = "permissions="
+    guard request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded",
+      let body = request.httpBody, body.count <= prefix.utf8.count + 2,
+      let source = String(data: body, encoding: .utf8), source.hasPrefix(prefix),
+      let permissions = Int(source.dropFirst(prefix.count)),
+      InternalSharePolicy.permissions(permissions, folder: true),
+      body == Data("\(prefix)\(permissions)".utf8)
+    else { throw CloudError.invalidEndpoint }
   }
 
   private static func admitForm(_ source: String, body: Data) throws {

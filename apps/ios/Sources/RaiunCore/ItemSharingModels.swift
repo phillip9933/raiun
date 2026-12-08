@@ -48,6 +48,9 @@ public struct ItemShareRow: Sendable {
   /// Bounded server text, without interpreting an unknown format as no expiry.
   public let expiration: String?
   public let isFolder: Bool?
+  // OCS can represent legacy guest accounts as user shares. Keep the extra
+  // evidence for permission edits without changing how other actions list rows.
+  var hasOrdinaryRecipient = false
 }
 
 /// One live, bounded inspection. This is not an effective-permissions inventory,

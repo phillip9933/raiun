@@ -62,6 +62,7 @@ enum InternalShareFixtures {
       id: id, source: item.id, type: kind, permissions: permissions)
     row["share_with"] = recipient
     row["item_type"] = item.isFolder ? "folder" : "file"
+    if kind == 0 { row["share_with_user_type"] = 0 }
     return row
   }
 

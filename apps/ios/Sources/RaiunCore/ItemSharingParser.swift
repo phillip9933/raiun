@@ -93,7 +93,8 @@ enum ItemSharingParser {
           displayName: try text(row["share_with_displayname"]),
           additionalInfo: try text(row["share_with_additional_info"]), permissions: permissions,
           label: try text(row["name"]), expiration: try text(row["expiration"], maximum: 128),
-          isFolder: itemType == "folder" ? true : itemType == "file" ? false : nil))
+          isFolder: itemType == "folder" ? true : itemType == "file" ? false : nil,
+          hasOrdinaryRecipient: hasOrdinaryRecipient(row["share_with_user_type"], kind: kind)))
     }
     try Task.checkCancellation()
     return result
@@ -165,6 +166,12 @@ enum ItemSharingParser {
     return try integer(value, maximum: Int(maximum))
   }
 
+  private static func hasOrdinaryRecipient(_ subtype: Any?, kind: ItemShareKind) -> Bool {
+    guard kind == .user || kind == .group else { return false }
+    guard let subtype else { return kind == .group }
+    return (try? optionalInteger(subtype, maximum: Int32.max)) == 0
+  }
+
   private static func integer(_ value: Any, maximum: Int) throws -> Int {
     let source: String
     if let text = value as? String {
@@ -181,7 +188,7 @@ enum ItemSharingParser {
     return result
   }
 
-  private static func text(_ value: Any?, required: Bool = false, maximum: Int = 4_096) throws
+  static func text(_ value: Any?, required: Bool = false, maximum: Int = 4_096) throws
     -> String?
   {
     guard let value, !(value is NSNull) else {
