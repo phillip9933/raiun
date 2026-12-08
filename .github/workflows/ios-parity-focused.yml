@@ -33,7 +33,7 @@ jobs:
           git rev-parse HEAD HEAD:apps/ios > "$EVIDENCE/source.txt"
           xcodebuild -version > "$EVIDENCE/toolchain.txt"
           python3 -m unittest discover -s scripts/tests 2>&1 | tee "$EVIDENCE/ci-tests.log"
-          swift test --parallel --filter 'ProjectSpaceCreation|NewTextDraftStore|CloudNoteDraftStore|ServerNotification' \
+          swift test --parallel --filter 'ProjectSpaceCreation|NewTextDraftStore|CloudNoteDraftStore|ServerNotification|OrdinaryFileCopyReader' \
             2>&1 | tee "$EVIDENCE/core-tests.log"
       - name: Prepare the verified VaultBridge SDK and notices
         id: vault
@@ -118,6 +118,7 @@ jobs:
             -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
             -only-testing:RaiunAppTests/AccountNotificationDismissalTests \
             -only-testing:RaiunAppTests/NotificationDismissalControllerTests \
+            -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -resultBundlePath "$result" test-without-building 2>&1 | tee "$EVIDENCE/simulator-tests.log"
           status=${PIPESTATUS[0]}
           set -e

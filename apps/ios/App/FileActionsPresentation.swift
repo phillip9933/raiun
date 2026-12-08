@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 
 /// A browser snapshot identifies a target for presentation. Services recheck admission.
-struct FileActionsTarget: Identifiable {
+struct FileActionsTarget: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace

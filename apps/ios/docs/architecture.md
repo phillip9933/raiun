@@ -264,6 +264,16 @@ refresh, and no dismissal request is automatically repeated. Share notices can
 open Shared with me for the same active account. Push notifications and
 scheduled polling remain pending.
 
+### Share an ordinary file copy
+
+Files actions can prepare an ordinary file up to 16 MiB for the system share
+sheet when App Lock is off. The reader checks the current account, Space,
+item, strong version and exact response length before returning the bytes.
+The originating window supplies a named attachment through NSItemProvider.
+Raiun holds the copy in memory and revokes future reads when ownership ends.
+A recipient can keep bytes it has already received. iPhone and iPad share
+sheet behavior, target filename and live-server acceptance remain pending.
+
 ### Editing an existing ordinary OpenCloud Note
 
 The ordinary Notes viewer reads the exact file with a strong ETag and a
