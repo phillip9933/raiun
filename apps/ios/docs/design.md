@@ -304,6 +304,13 @@ full visibility checks and strict audit. The isolated About probe uses the same
 role query. These changes need native validation;
 they do not clear the separate contrast and Dynamic Type findings.
 
+The iOS 18.5 phone audit in run `47264222841` identified the About heading
+for partial Dynamic Type support. The measured heading frame stayed the same
+at Extra Small, Small and Medium while the body-sized Theme text grew at each
+step. The About heading now uses the body text style. It keeps the native
+section header and wraps vertically. A new native audit and visual review
+are pending.
+
 
 ## Public-link form audit follow-up
 
