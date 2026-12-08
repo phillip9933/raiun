@@ -99,7 +99,11 @@
       try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
       XCTAssertEqual(driver.expirations.count, 1)
       let expire = try XCTUnwrap(driver.expirations.first)
-      driver.foreground = false
+      let scene = try XCTUnwrap(driver.ownerScene)
+      let access = library.accessController
+      access.sceneChanged(scene, to: .background, at: ProcessInfo.processInfo.systemUptime)
+      XCTAssertFalse(access.sceneIsActive(scene))
+      XCTAssertTrue(driver.ended.isEmpty)
       expire()
       XCTAssertEqual(
         driver.ended, [.init(rawValue: 1)], "Expiration ends the assertion synchronously.")
