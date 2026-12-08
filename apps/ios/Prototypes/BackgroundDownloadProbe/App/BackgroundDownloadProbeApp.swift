@@ -145,14 +145,23 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
 
   private func recordTransportError(_ error: any Error, phase: String) {
     let failure = error as NSError
-    logger.info("Fixture \(phase, privacy: .public) error code: \(failure.code, privacy: .public)")
+    logTransportError(failure, phase: phase, level: "top")
     if let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
-      switch underlying.domain {
-      case NSURLErrorDomain, NSOSStatusErrorDomain, NSPOSIXErrorDomain, "kCFErrorDomainCFNetwork":
-        logger.info("Fixture underlying \(underlying.domain, privacy: .public): \(underlying.code, privacy: .public)")
-      default: logger.info("Fixture underlying error domain was outside the fixed allowlist.")
-      }
+      logTransportError(underlying, phase: phase, level: "underlying")
     }
+  }
+
+  private func logTransportError(_ failure: NSError, phase: String, level: String) {
+    let domain: String
+    switch failure.domain {
+    case NSURLErrorDomain, NSOSStatusErrorDomain, NSPOSIXErrorDomain, NSCocoaErrorDomain,
+      "kCFErrorDomainCFNetwork", "NSBackgroundSessionErrorDomain":
+      domain = failure.domain
+    default: domain = "other"
+    }
+    logger.info(
+      "Fixture transport \(phase, privacy: .public) \(level, privacy: .public): \(domain, privacy: .public) \(failure.code, privacy: .public)"
+    )
   }
 
   func start(_ route: Probe.Route) {

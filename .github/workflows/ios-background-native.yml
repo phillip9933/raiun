@@ -32,6 +32,8 @@ jobs:
           python3 -m unittest test_loopback test_verify_container 2>&1 | tee "$EVIDENCE/python-tests.log"
           swift test 2>&1 | tee "$EVIDENCE/swift-tests.log"
       - name: Exercise the native daemon with the fixed loopback fixture
+        env:
+          NORMAL_ONLY: ${{ contains(github.event.head_commit.message, '[background-normal-diagnostics]') }}
         run: |
           set -euo pipefail
           fixture_port=18765
@@ -71,7 +73,9 @@ jobs:
           bundle=app.raiun.scratch.background-download-probe
           host="$RUNNER_TEMP/RaiunBackgroundProbe/Build/Products/Debug-iphonesimulator/BackgroundDownloadProbe.app"
           status=0
-          for route in normal slow; do
+          routes=(normal)
+          if [[ "$NORMAL_ONLY" != true ]]; then routes+=(slow); fi
+          for route in "${routes[@]}"; do
             simulator=$(xcrun simctl create "RaiunBackground-$route" \
               com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro \
               com.apple.CoreSimulator.SimRuntime.iOS-18-5)
@@ -128,6 +132,24 @@ jobs:
             xcrun simctl spawn "$simulator" log show --last 10m --info --style compact \
               --predicate 'subsystem == "app.raiun.background-download-probe.v1"' \
               > "$EVIDENCE/$route-native.log" 2> "$EVIDENCE/$route-native-log-error.txt" || outcome=1
+            daemon_predicate='process == "nsurlsessiond" AND (eventMessage CONTAINS "app.raiun.scratch.background-download-probe" OR eventMessage CONTAINS "app.raiun.background-download-probe.v1")'
+            # Report counts for the exact fixture identity without exporting Apple event text.
+            if ! xcrun simctl spawn "$simulator" log show --last 3m --info --debug --style ndjson \
+              --predicate "$daemon_predicate" 2>/dev/null | awk '
+                /"eventMessage"/ {
+                  ++events
+                  line = tolower($0)
+                  if (line ~ /permission|denied|not permitted|not allowed|entitlement/) ++permission
+                  if (line ~ /xpc|connection invalid|connection interrupted/) ++ipc
+                  if (line ~ /app transport security|insecure|https/) ++transport
+                  if (line ~ /127\.0\.0\.1|loopback/) ++loopback
+                }
+                END {
+                  printf "events=%d\npermission=%d\nIPC=%d\ntransport=%d\nloopback=%d\n",
+                    events, permission, ipc, transport, loopback
+                }' > "$EVIDENCE/$route-daemon-counts.txt"; then
+              printf '%s\n' unavailable > "$EVIDENCE/$route-daemon-counts.txt"
+            fi
             cleanup_simulator || exit 1
             printf '%s\n' "$outcome" > "$EVIDENCE/$route-verdict.txt"
             if [[ "$outcome" != 0 ]]; then status=1; fi
