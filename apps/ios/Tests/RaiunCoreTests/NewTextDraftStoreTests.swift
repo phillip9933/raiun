@@ -50,6 +50,101 @@ final class NewTextDraftStoreTests: XCTestCase {
     }
   }
 
+  func testPlainTextWritesLegacyHeaderWithoutKind() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("Plain text\n".utf8)
+    let draft = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Notes", body: body)
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let wire = try Data(contentsOf: draftFile(draft.summary.id, directory: directory))
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    let header = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    XCTAssertEqual(header["version"] as? Int, 1)
+    XCTAssertNil(header["kind"])
+    XCTAssertEqual(Data(wire.dropFirst(4 + length)), body)
+    let loaded = try XCTUnwrap(store.load(draft.summary.id, account: owner))
+    XCTAssertEqual(loaded.summary.kind, .plainText)
+    XCTAssertEqual(loaded.summary.basename, "Notes")
+    XCTAssertNil(try store.loadNote(draft.summary.id, account: owner))
+  }
+
+  func testNoteUsesSeparateByteAccessAndPreservesRevisionAndCleanupRules() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let store = NewTextDraftStore(library: library)
+    let body = Data("{\"type\":\"doc\",\"content\":[],\"marker\":\"cafe\u{301}\"}\r\n".utf8)
+    let first = try store.createNote(account: owner, origin: origin, basename: "Plan", body: body)
+    let id = first.summary.id
+    let revision = first.summary.revision
+    let reopened = NewTextDraftStore(library: library)
+    let summary = try XCTUnwrap(reopened.list(account: owner).drafts.first)
+    XCTAssertEqual(summary.kind, .openCloudNote)
+    XCTAssertEqual(summary.basename, "Plan")
+    XCTAssertEqual(summary.filename, "Plan.ocnote")
+    XCTAssertNil(try reopened.load(id, account: owner))
+    XCTAssertEqual(try reopened.loadNote(id, account: owner)?.body, body)
+    XCTAssertThrowsError(
+      try store.replace(id, account: owner, expectedRevision: revision, basename: "Raw", body: body)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    for invalid in [Data([0xc3]), Data([0xef, 0xbb, 0xbf])] {
+      XCTAssertThrowsError(
+        try store.replaceNote(
+          id, account: owner, expectedRevision: revision, basename: "Plan", body: invalid)
+      ) { XCTAssertEqual($0 as? TextEditorError, .malformedUTF8) }
+    }
+    let next = try store.replaceNote(
+      id, account: owner, expectedRevision: revision, basename: "Renamed", body: body)
+    XCTAssertEqual(next.summary.filename, "Renamed.ocnote")
+    XCTAssertNotEqual(next.summary.revision, revision)
+    XCTAssertThrowsError(try reopened.discard(id, account: owner, expectedRevision: revision)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertEqual(try reopened.loadNote(id, account: owner)?.body, body)
+    try reopened.discard(id, account: owner, expectedRevision: next.summary.revision)
+    XCTAssertNil(try reopened.loadNote(id, account: owner))
+    let remaining = try store.createNote(
+      account: owner, origin: origin, basename: "Remaining", body: body)
+    try TextDraftStore(library: library).removeAccount(owner.id)
+    XCTAssertNil(try reopened.loadNote(remaining.summary.id, account: owner))
+  }
+
+  func testUnsupportedNoteHeaderRemainsUnreadableAndUnmodified() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("{}".utf8)
+    let draft = try store.createNote(
+      account: owner, origin: destination(for: owner), basename: "Unknown", body: body)
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let path = draftFile(draft.summary.id, directory: directory)
+    let wire = try Data(contentsOf: path)
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    let original = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    XCTAssertEqual(original["version"] as? Int, 2)
+    for (kind, version) in [("unknown", 2), ("openCloudNote", 1)] {
+      var changed = original
+      changed["kind"] = kind
+      changed["version"] = version
+      let header = try JSONSerialization.data(withJSONObject: changed)
+      var size = UInt32(header.count).bigEndian
+      var corrupt = withUnsafeBytes(of: &size) { Data($0) }
+      corrupt.append(header)
+      corrupt.append(body)
+      try corrupt.write(to: path)
+      XCTAssertEqual(try store.list(account: owner).unreadableCount, 1)
+      XCTAssertThrowsError(try store.load(draft.summary.id, account: owner))
+      XCTAssertThrowsError(try store.loadNote(draft.summary.id, account: owner))
+      XCTAssertEqual(try Data(contentsOf: path), corrupt)
+    }
+  }
+
   func testAccountAndServerAliasesCannotReadOrRebindDrafts() async throws {
     let library = try temporaryLibrary()
     let store = NewTextDraftStore(library: library)

@@ -5,6 +5,7 @@ import UIKit
 
 struct PrepareNewTextDraftView: View {
   let destination: OrdinaryFolderDestination
+  let kind: NewTextDraftKind
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -14,6 +15,15 @@ struct PrepareNewTextDraftView: View {
   @State private var closing = false
   @State private var session: NewTextDraftSession?
   @State private var failure: LocalizedStringKey?
+
+  init(destination: OrdinaryFolderDestination, kind: NewTextDraftKind = .plainText) {
+    self.destination = destination
+    self.kind = kind
+  }
+
+  private var title: LocalizedStringKey {
+    kind == .plainText ? "New text draft" : "New OpenCloud note draft"
+  }
 
   private var current: Bool {
     guard !closing, scenePhase == .active else { return false }
@@ -26,7 +36,7 @@ struct PrepareNewTextDraftView: View {
       Group {
         if current {
           if let session {
-            NewTextDraftEditor(session: session, title: "New text draft", close: close)
+            LocalDraftEditor(session: session, title: title, close: close)
               .id(session.id)
           } else {
             verificationForm
@@ -59,7 +69,7 @@ struct PrepareNewTextDraftView: View {
         Section { ProgressView("Verifying folder…") }
       }
     }
-    .navigationTitle("New text draft")
+    .navigationTitle(Text(title))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
@@ -83,7 +93,8 @@ struct PrepareNewTextDraftView: View {
   private func verifyFolder() async {
     guard current, session == nil else { return }
     do {
-      let prepared = try await store.prepareNewTextDraft(in: destination, ownerScene: sceneID)
+      let prepared = try await store.prepareNewTextDraft(
+        in: destination, ownerScene: sceneID, kind: kind)
       guard !Task.isCancelled, current, store.isLocalTextDraftSessionCurrent(prepared) else {
         return
       }
@@ -91,9 +102,9 @@ struct PrepareNewTextDraftView: View {
     } catch {
       guard !Task.isCancelled, current else { return }
       if error is URLError || error as? CloudError == .network {
-        failure = "Connect to verify this folder before starting a text draft."
+        failure = "Connect to verify this folder before starting a draft."
       } else {
-        failure = "This folder could not be verified for a text draft."
+        failure = "This folder could not be verified for a draft."
       }
     }
   }
@@ -101,7 +112,7 @@ struct PrepareNewTextDraftView: View {
 
 struct LocalTextDraftsView: View {
   static let listFailure: LocalizedStringKey =
-    "Text drafts could not be listed. Unlock your device and try again."
+    "Drafts could not be listed. Unlock your device and try again."
 
   let access: NewTextDraftAccess
 
@@ -122,7 +133,9 @@ struct LocalTextDraftsView: View {
       Group {
         if current {
           if let session {
-            NewTextDraftEditor(session: session, title: "Text draft", close: closeEditor)
+            LocalDraftEditor(
+              session: session, title: session.kind == .plainText ? "Text draft" : "OpenCloud note draft",
+              close: closeEditor)
               .id(session.id)
           } else {
             draftList
@@ -150,10 +163,10 @@ struct LocalTextDraftsView: View {
       }
       if let inventory {
         if inventory.unreadableCount > 0 {
-          Section { Text("Some text drafts could not be read.") }
+          Section { Text("Some drafts could not be read.") }
         }
         if inventory.drafts.isEmpty && inventory.unreadableCount == 0 {
-          ContentUnavailableView("No text drafts on this device.", systemImage: "doc.text")
+          ContentUnavailableView("No drafts on this device.", systemImage: "doc.text")
         }
         ForEach(inventory.drafts) { summary in
           Button {
@@ -174,7 +187,7 @@ struct LocalTextDraftsView: View {
       }
     }
     .accessibilityIdentifier("screen.text-drafts")
-    .navigationTitle("Text drafts")
+    .navigationTitle("Drafts")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
@@ -182,7 +195,7 @@ struct LocalTextDraftsView: View {
       }
     }
     .confirmationDialog(
-      "Delete text draft?",
+      "Delete draft?",
       isPresented: Binding(
         get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
       titleVisibility: .visible, presenting: pendingRemoval
@@ -216,7 +229,7 @@ struct LocalTextDraftsView: View {
     } catch TextDraftError.changed {
       refreshChangedDrafts()
     } catch {
-      failure = "This text draft could not be opened."
+      failure = "This draft could not be opened."
     }
   }
 
@@ -228,7 +241,7 @@ struct LocalTextDraftsView: View {
     } catch TextDraftError.changed {
       refreshChangedDrafts()
     } catch {
-      failure = "This text draft could not be deleted."
+      failure = "This draft could not be deleted."
     }
   }
 
@@ -252,10 +265,25 @@ struct LocalTextDraftsView: View {
   }
 }
 
+private struct LocalDraftEditor: View {
+  let session: NewTextDraftSession
+  let title: LocalizedStringKey
+  let close: @MainActor () -> Void
+
+  var body: some View {
+    switch session.kind {
+    case .plainText:
+      NewTextDraftEditor(session: session, title: title, close: close)
+    case .openCloudNote:
+      NewNoteDraftEditor(session: session, title: title, close: close)
+    }
+  }
+}
+
 private struct NewTextDraftEditor: View {
   let session: NewTextDraftSession
   let title: LocalizedStringKey
-  let close: () -> Void
+  let close: @MainActor () -> Void
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
@@ -411,7 +439,7 @@ private struct NewTextDraftEditor: View {
     loaded = true
     guard let saved = session.saved else { return }
     revision = saved.summary.revision
-    name = Data(saved.summary.filename.utf8.dropLast(4))
+    name = Data(saved.summary.basename.utf8)
     text = saved.body
     savedName = name
     savedText = text
@@ -475,7 +503,7 @@ private struct NewTextDraftEditor: View {
   }
 }
 
-private struct TextDraftOriginSection: View {
+struct TextDraftOriginSection: View {
   let account: String
   let server: URL
   let space: String

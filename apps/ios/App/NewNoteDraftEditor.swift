@@ -1,0 +1,327 @@
+import Foundation
+import RaiunCore
+import SwiftUI
+
+@MainActor
+struct NewNoteDraftEditor: View {
+  let session: NewTextDraftSession
+  let title: LocalizedStringKey
+  let close: @MainActor () -> Void
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.colorScheme) private var colorScheme
+  @FocusState private var nameFocused: Bool
+  @State private var owner: OCNoteReadOnlyController?
+  @State private var ownerID: UUID?
+  @State private var name = ""
+  @State private var savedName = ""
+  @State private var nameTooLong = false
+  @State private var revision: UUID?
+  @State private var originalBytes: Data?
+  @State private var baseline: Data?
+  @State private var busy = false
+  @State private var editorFailure: LocalizedStringKey?
+  @State private var message: LocalizedStringKey?
+  @State private var confirmClose = false
+  @State private var closing = false
+
+  private static let emptyNote = Data(#"{"type":"doc","content":[{"type":"paragraph"}]}"#.utf8)
+  private static let maximumBasenameBytes = 248
+
+  private var current: Bool {
+    !closing && scenePhase == .active && session.kind == .openCloudNote
+      && store.isLocalTextDraftSessionCurrent(session)
+  }
+
+  private var inputAdmitted: Bool { current && baseline != nil && !busy }
+  private var canSave: Bool { !name.isEmpty && !nameTooLong }
+  private var nameChanged: Bool { nameTooLong || !name.utf8.elementsEqual(savedName.utf8) }
+
+  init(
+    session: NewTextDraftSession, title: LocalizedStringKey, close: @escaping @MainActor () -> Void
+  ) {
+    self.session = session
+    self.title = title
+    self.close = close
+  }
+
+  var body: some View {
+    Group {
+      if current {
+        editorForm
+      }
+    }
+    .navigationTitle(title)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Close", role: .cancel, action: requestClose)
+          .accessibilityIdentifier("note-draft.close")
+      }
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Done") { nameFocused = false }
+      }
+    }
+    .interactiveDismissDisabled()
+    .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
+      Button("Save on this device") { save(andClose: true) }
+        .disabled(!inputAdmitted || !canSave)
+      Button("Discard unsaved edits", role: .destructive, action: exit)
+      Button("Cancel", role: .cancel) {}
+    }
+    .onAppear(perform: mount)
+    .onChange(of: current, initial: true) { _, isCurrent in
+      if !isCurrent { exit() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { exit() }
+    }
+    .onDisappear(perform: clear)
+    .privacySensitive()
+  }
+
+  private var editorForm: some View {
+    Form {
+      TextDraftOriginSection(
+        account: store.selectedAccount?.displayName ?? "", server: session.origin.server,
+        space: session.origin.spaceName, folder: session.origin.folderName)
+      Section {
+        TextField("File name", text: nameInput)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .focused($nameFocused)
+          .disabled(busy)
+          .accessibilityIdentifier("note-draft.name")
+        if nameTooLong {
+          Text("Enter a valid file name without an extension.")
+        }
+      } footer: {
+        Text("Raiun adds the .ocnote extension.")
+      }
+      Section {
+        editorContent
+        ViewThatFits(in: .horizontal) {
+          HStack { editorControls }
+          VStack(alignment: .leading, spacing: 12) { editorControls }
+        }
+        if let message {
+          Text(message)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("note-draft.message")
+        }
+      } footer: {
+        Text("The editor supports files up to 256 KiB.")
+        Text("Unsaved changes are discarded when this window becomes inactive or Raiun locks.")
+      }
+    }
+    .accessibilityIdentifier("screen.note-draft")
+  }
+
+  private var editorContent: some View {
+    ZStack(alignment: .topLeading) {
+      if let owner {
+        OCNoteReadOnlyView(owner: owner)
+          .frame(height: 240)
+          .opacity(baseline == nil ? 0 : 1)
+          .allowsHitTesting(inputAdmitted)
+          .accessibilityHidden(baseline == nil)
+          .accessibilityIdentifier("note-draft.body")
+      }
+      if let editorFailure {
+        Text(editorFailure)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("note-draft.editor-error")
+      } else if baseline == nil {
+        ProgressView("Opening note…")
+      }
+    }
+  }
+
+  @ViewBuilder private var editorControls: some View {
+    OCNoteFormattingMenu(format: format)
+      .disabled(!inputAdmitted)
+      .accessibilityIdentifier("note-draft.format")
+    Button("Save on this device") { save(andClose: false) }
+      .buttonStyle(.borderedProminent)
+      .fixedSize(horizontal: false, vertical: true)
+      .disabled(!inputAdmitted || !canSave)
+      .accessibilityIdentifier("note-draft.save")
+  }
+
+  private var nameInput: Binding<String> {
+    Binding(
+      get: { name },
+      set: { value in
+        guard current, !busy else { return }
+        nameTooLong = value.utf8.count > Self.maximumBasenameBytes
+        if !nameTooLong { name = value }
+        message = nil
+      })
+  }
+
+  private func mount() {
+    guard current, owner == nil else { return }
+    let saved = session.savedNote
+    name = saved?.summary.basename ?? ""
+    savedName = name
+    revision = saved?.summary.revision
+    let bytes = saved?.body ?? Self.emptyNote
+    originalBytes = bytes
+    let id = UUID()
+    ownerID = id
+    let dark = colorScheme == .dark
+    let presentation = OCNoteReadOnlyController.Presentation(
+      label: String(localized: "Editable note"), imageLabel: String(localized: "Image"),
+      foreground: dark ? 0xFF_FFFF : 0, background: dark ? 0 : 0xFF_FFFF, dark: dark)
+    let admitted: @MainActor () -> Bool = { current && ownerID == id }
+    owner = OCNoteReadOnlyController(
+      document: bytes, presentation: presentation, admitted: admitted,
+      editingAdmitted: admitted, onStatus: { status in receive(status, ownerID: id) })
+  }
+
+  private func receive(_ status: OCNoteReadOnlyController.Status, ownerID id: UUID) {
+    guard current, ownerID == id else { return }
+    switch status {
+    case .ready:
+      let started = owner?.requestSnapshot { bytes in
+        guard current, ownerID == id else { return }
+        guard let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil else {
+          failEditor("This note could not be edited.")
+          return
+        }
+        baseline = bytes
+      }
+      if started != true { failEditor("This note could not be edited.") }
+    case .unsupported:
+      failEditor("This note uses an unsupported format.")
+    case .unavailable:
+      failEditor("This note could not be displayed.")
+    }
+  }
+
+  private func format(_ command: OCNoteFormattingCommand) {
+    guard inputAdmitted, let owner, let id = ownerID else { return }
+    busy = true
+    message = nil
+    let started = owner.sendFormatting(command) { applied in
+      guard current, ownerID == id else { return }
+      busy = false
+      if !applied { message = "Formatting could not be applied." }
+    }
+    if !started {
+      busy = false
+      message = "Formatting could not be applied."
+    }
+  }
+
+  private func requestClose() {
+    guard current else {
+      exit()
+      return
+    }
+    if busy || nameChanged {
+      confirmClose = true
+      return
+    }
+    guard inputAdmitted else {
+      exit()
+      return
+    }
+    snapshot { bytes in
+      if let bytes, bytes == baseline {
+        exit()
+      } else {
+        confirmClose = true
+      }
+    }
+  }
+
+  private func save(andClose: Bool) {
+    guard inputAdmitted, canSave else { return }
+    message = nil
+    snapshot { bytes in
+      guard let bytes, let baseline, let originalBytes else {
+        message = "This note could not be edited."
+        return
+      }
+      // The editor can normalize JSON without changing the note.
+      let body = bytes == baseline ? originalBytes : bytes
+      do {
+        let saved = try store.saveLocalNoteDraft(
+          baseName: name, body: body, in: session, revision: revision)
+        revision = saved.summary.revision
+        savedName = saved.summary.basename
+        self.baseline = bytes
+        self.originalBytes = saved.body
+        message = "Draft saved on this device."
+        if andClose { exit() }
+      } catch is CancellationError {
+        exit()
+      } catch {
+        if error as? TextDraftError == .changed {
+          message = "This draft changed. Reopen the editor to use the current draft."
+        } else if error as? NewTextDraftError == .invalidFilename {
+          message = "Enter a valid file name without an extension."
+        } else if error as? NewTextDraftError == .inventoryLimit {
+          message = "Remove a text draft before saving another."
+        } else {
+          message = "The draft could not be saved. Check device storage and unlock Raiun."
+        }
+      }
+    }
+  }
+
+  private func snapshot(_ completion: @escaping @MainActor (Data?) -> Void) {
+    guard inputAdmitted, let owner, let id = ownerID else { return }
+    nameFocused = false
+    busy = true
+    let started = owner.requestSnapshot { bytes in
+      guard current, ownerID == id else { return }
+      busy = false
+      guard let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil else {
+        completion(nil)
+        return
+      }
+      completion(bytes)
+    }
+    if !started {
+      busy = false
+      completion(nil)
+    }
+  }
+
+  private func failEditor(_ failure: LocalizedStringKey) {
+    ownerID = nil
+    owner?.revoke()
+    owner = nil
+    baseline = nil
+    editorFailure = failure
+    busy = false
+  }
+
+  private func exit() {
+    guard !closing else { return }
+    closing = true
+    clear()
+    close()
+  }
+
+  private func clear() {
+    ownerID = nil
+    owner?.revoke()
+    owner = nil
+    originalBytes = nil
+    baseline = nil
+    revision = nil
+    name = ""
+    savedName = ""
+    nameTooLong = false
+    nameFocused = false
+    busy = false
+    confirmClose = false
+    editorFailure = nil
+    message = nil
+  }
+}

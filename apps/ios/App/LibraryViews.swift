@@ -49,7 +49,7 @@ struct OfflineView: View {
       if store.selectedAccount != nil && !store.isUITest {
         ToolbarItem(placement: .topBarTrailing) {
           Menu("Offline actions", systemImage: "ellipsis.circle") {
-            Button("Text drafts", systemImage: "doc.text") { openTextDrafts() }
+            Button("Drafts", systemImage: "doc.text") { openTextDrafts() }
               .accessibilityIdentifier("offline.text-drafts")
             Button("Open local note", systemImage: "note.text") { openLocalNote() }
               .accessibilityIdentifier("offline.open-local-note")
@@ -63,7 +63,7 @@ struct OfflineView: View {
     }
     .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
     .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
-    .alert("Text drafts", isPresented: $showTextDraftError) {
+    .alert("Drafts", isPresented: $showTextDraftError) {
       Button("Close", role: .cancel) {}
     } message: {
       Text(LocalTextDraftsView.listFailure)

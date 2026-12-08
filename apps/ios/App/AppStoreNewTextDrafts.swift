@@ -19,19 +19,24 @@ struct NewTextDraftAccess: Identifiable, Sendable {
 final class NewTextDraftSession {
   let id = UUID()
   let origin: NewTextDraftOrigin
-  let saved: SavedNewTextDraft?
+  let kind: NewTextDraftKind
+  private let persisted: SavedNewTextDraft?
+  var saved: SavedNewTextDraft? { kind == .plainText ? persisted : nil }
+  var savedNote: SavedNewTextDraft? { kind == .openCloudNote ? persisted : nil }
   fileprivate let access: NewTextDraftAccess
   fileprivate let destination: OrdinaryFolderDestination?
   fileprivate var draftID: UUID?
 
   fileprivate init(
     access: NewTextDraftAccess, origin: NewTextDraftOrigin,
-    destination: OrdinaryFolderDestination? = nil, saved: SavedNewTextDraft? = nil
+    destination: OrdinaryFolderDestination? = nil, saved: SavedNewTextDraft? = nil,
+    kind: NewTextDraftKind = .plainText
   ) {
     self.access = access
     self.origin = origin
     self.destination = destination
-    self.saved = saved
+    self.kind = kind
+    persisted = saved
     draftID = saved?.summary.id
   }
 }
@@ -68,7 +73,8 @@ extension AppStore {
   }
 
   func prepareNewTextDraft(
-    in destination: OrdinaryFolderDestination, ownerScene: AppLockSceneState.ID?
+    in destination: OrdinaryFolderDestination, ownerScene: AppLockSceneState.ID?,
+    kind: NewTextDraftKind = .plainText
   ) async throws -> NewTextDraftSession {
     let access = try openLocalTextDrafts(ownerScene: ownerScene)
     guard folderDestinationIsCurrent(destination), destination.session.account == access.account
@@ -91,7 +97,7 @@ extension AppStore {
     let origin = try NewTextDraftOrigin(
       account: access.cloudAccount, space: space, folderID: folderID, folderURL: folder,
       folderName: destination.folderName)
-    return NewTextDraftSession(access: access, origin: origin, destination: destination)
+    return NewTextDraftSession(access: access, origin: origin, destination: destination, kind: kind)
   }
 
   func localTextDrafts(_ access: NewTextDraftAccess) throws -> NewTextDraftInventory {
@@ -103,30 +109,59 @@ extension AppStore {
     _ summary: NewTextDraftSummary, access: NewTextDraftAccess
   ) throws -> NewTextDraftSession {
     try requireLocalTextDraftAccess(access)
-    guard let saved = try localTextDraftDisk().load(summary.id, account: access.cloudAccount),
-      saved.summary.revision == summary.revision
+    let disk = try localTextDraftDisk()
+    let saved = switch summary.kind {
+    case .plainText: try disk.load(summary.id, account: access.cloudAccount)
+    case .openCloudNote: try disk.loadNote(summary.id, account: access.cloudAccount)
+    }
+    guard let saved, saved.summary.revision == summary.revision, saved.summary.kind == summary.kind
     else { throw TextDraftError.changed }
-    return NewTextDraftSession(access: access, origin: saved.summary.origin, saved: saved)
+    return NewTextDraftSession(
+      access: access, origin: saved.summary.origin, saved: saved, kind: summary.kind)
   }
 
   func saveLocalTextDraft(
     baseName: String, text: String, in session: NewTextDraftSession, revision: UUID?
   ) throws -> SavedNewTextDraft {
-    try Task.checkCancellation()
-    guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
+    guard session.kind == .plainText else { throw TextDraftError.changed }
     guard text.utf8.count <= TextEditorDocument.maximumBytes else {
       throw TextEditorError.oversized
     }
+    return try saveLocalDraft(baseName: baseName, body: Data(text.utf8), in: session, revision: revision)
+  }
+
+  func saveLocalNoteDraft(
+    baseName: String, body: Data, in session: NewTextDraftSession, revision: UUID?
+  ) throws -> SavedNewTextDraft {
+    guard session.kind == .openCloudNote else { throw TextDraftError.changed }
+    try OCNoteImport.validateBytes(body)
+    return try saveLocalDraft(baseName: baseName, body: body, in: session, revision: revision)
+  }
+
+  private func saveLocalDraft(
+    baseName: String, body: Data, in session: NewTextDraftSession, revision: UUID?
+  ) throws -> SavedNewTextDraft {
+    try Task.checkCancellation()
+    guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
     let disk = try localTextDraftDisk()
     let account = session.access.cloudAccount
-    let body = Data(text.utf8)
     if let draftID = session.draftID, let revision {
-      return try disk.replace(
-        draftID, account: account, expectedRevision: revision, basename: baseName, body: body)
+      switch session.kind {
+      case .plainText:
+        return try disk.replace(
+          draftID, account: account, expectedRevision: revision, basename: baseName, body: body)
+      case .openCloudNote:
+        return try disk.replaceNote(
+          draftID, account: account, expectedRevision: revision, basename: baseName, body: body)
+      }
     }
     guard session.draftID == nil, revision == nil else { throw TextDraftError.changed }
-    let saved = try disk.create(
-      account: account, origin: session.origin, basename: baseName, body: body)
+    let saved = switch session.kind {
+    case .plainText:
+      try disk.create(account: account, origin: session.origin, basename: baseName, body: body)
+    case .openCloudNote:
+      try disk.createNote(account: account, origin: session.origin, basename: baseName, body: body)
+    }
     session.draftID = saved.summary.id
     return saved
   }

@@ -1,11 +1,26 @@
 import Darwin
 import Foundation
 
+public enum NewTextDraftKind: String, Codable, Equatable, Sendable {
+  case plainText
+  case openCloudNote
+
+  fileprivate var fileExtension: String {
+    switch self {
+    case .plainText: "txt"
+    case .openCloudNote: "ocnote"
+    }
+  }
+}
+
 public struct NewTextDraftSummary: Identifiable, Sendable {
   public let id: UUID
   public let revision: UUID
   public let origin: NewTextDraftOrigin
-  public let filename: String
+  public let basename: String
+  public let kind: NewTextDraftKind
+
+  public var filename: String { basename + "." + kind.fileExtension }
 }
 
 public struct SavedNewTextDraft: Sendable {
@@ -39,9 +54,16 @@ public final class NewTextDraftStore {
     let origin: NewTextDraftOrigin
     let basename: String
     let bodyLength: Int
+    // The legacy reader rejects version 2, so it cannot open note JSON as text.
+    let kind: NewTextDraftKind?
 
     var summary: NewTextDraftSummary {
-      NewTextDraftSummary(id: id, revision: revision, origin: origin, filename: basename + ".txt")
+      NewTextDraftSummary(
+        id: id, revision: revision, origin: origin, basename: basename, kind: kind ?? .plainText)
+    }
+
+    var hasSupportedFormat: Bool {
+      (version == 1 && kind == nil) || (version == 2 && kind == .openCloudNote)
     }
   }
 
@@ -75,15 +97,39 @@ public final class NewTextDraftStore {
   }
 
   public func load(_ id: UUID, account: CloudAccount) throws -> SavedNewTextDraft? {
+    try load(id, account: account, kind: .plainText)
+  }
+
+  public func loadNote(_ id: UUID, account: CloudAccount) throws -> SavedNewTextDraft? {
+    try load(id, account: account, kind: .openCloudNote)
+  }
+
+  private func load(
+    _ id: UUID, account: CloudAccount, kind: NewTextDraftKind
+  ) throws -> SavedNewTextDraft? {
     guard
       let (header, body) = try read(
-        id, in: accountDirectory(account), account: account, includeBody: true)
+        id, in: accountDirectory(account), account: account, includeBody: true,
+        expectedKind: kind)
     else { return nil }
     return SavedNewTextDraft(summary: header.summary, body: body)
   }
 
   public func create(
     account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data
+  ) throws -> SavedNewTextDraft {
+    try create(account: account, origin: origin, basename: basename, body: body, kind: .plainText)
+  }
+
+  public func createNote(
+    account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data
+  ) throws -> SavedNewTextDraft {
+    try create(account: account, origin: origin, basename: basename, body: body, kind: .openCloudNote)
+  }
+
+  private func create(
+    account: CloudAccount, origin: NewTextDraftOrigin, basename: String, body: Data,
+    kind: NewTextDraftKind
   ) throws -> SavedNewTextDraft {
     try origin.validate(for: account)
     let directory = try accountDirectory(account)
@@ -94,15 +140,34 @@ public final class NewTextDraftStore {
     guard try !disk.exists(file(id, in: directory), isDirectory: false) else {
       throw TextDraftError.changed
     }
-    return try write(id, origin: origin, basename: basename, body: body, in: directory)
+    return try write(id, origin: origin, basename: basename, body: body, kind: kind, in: directory)
   }
 
   public func replace(
     _ id: UUID, account: CloudAccount, expectedRevision: UUID, basename: String, body: Data
   ) throws -> SavedNewTextDraft {
+    try replace(
+      id, account: account, expectedRevision: expectedRevision, basename: basename, body: body,
+      kind: .plainText)
+  }
+
+  public func replaceNote(
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID, basename: String, body: Data
+  ) throws -> SavedNewTextDraft {
+    try replace(
+      id, account: account, expectedRevision: expectedRevision, basename: basename, body: body,
+      kind: .openCloudNote)
+  }
+
+  private func replace(
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID, basename: String, body: Data,
+    kind: NewTextDraftKind
+  ) throws -> SavedNewTextDraft {
     let directory = try accountDirectory(account)
-    let current = try checkedRecord(id, in: directory, account: account, revision: expectedRevision)
-    return try write(id, origin: current.origin, basename: basename, body: body, in: directory)
+    let current = try checkedRecord(
+      id, in: directory, account: account, revision: expectedRevision, expectedKind: kind)
+    return try write(
+      id, origin: current.origin, basename: basename, body: body, kind: kind, in: directory)
   }
 
   public func discard(_ id: UUID, account: CloudAccount, expectedRevision: UUID) throws {
@@ -117,9 +182,11 @@ public final class NewTextDraftStore {
   }
 
   private func checkedRecord(
-    _ id: UUID, in directory: URL, account: CloudAccount, revision: UUID
+    _ id: UUID, in directory: URL, account: CloudAccount, revision: UUID,
+    expectedKind: NewTextDraftKind? = nil
   ) throws -> Header {
-    guard let (header, _) = try read(id, in: directory, account: account, includeBody: true),
+    guard let (header, _) = try read(
+      id, in: directory, account: account, includeBody: true, expectedKind: expectedKind),
       header.revision == revision
     else { throw TextDraftError.changed }
     return header
@@ -176,7 +243,8 @@ public final class NewTextDraftStore {
   }
 
   private func read(
-    _ id: UUID, in directory: URL, account: CloudAccount, includeBody: Bool
+    _ id: UUID, in directory: URL, account: CloudAccount, includeBody: Bool,
+    expectedKind: NewTextDraftKind? = nil
   ) throws -> (Header, Data)? {
     let path = file(id, in: directory)
     guard try disk.exists(path, isDirectory: false) else { return nil }
@@ -202,14 +270,19 @@ public final class NewTextDraftStore {
     do {
       header = try JSONDecoder().decode(Header.self, from: bytes)
       try header.origin.validate(for: account)
-      try Self.validateBasename(header.basename)
+      try Self.validateBasename(header.basename, kind: header.summary.kind)
     } catch { throw TextDraftError.invalidRecord }
-    guard header.version == 1, header.id == id,
+    guard header.hasSupportedFormat, header.id == id,
       (0...TextEditorDocument.maximumBytes).contains(header.bodyLength),
       Int64(info.st_size) == Int64(4 + Int(length) + header.bodyLength)
     else { throw TextDraftError.invalidRecord }
+    if let expectedKind, header.summary.kind != expectedKind { return nil }
     let body = includeBody ? try readExactly(header.bodyLength, from: handle) : Data()
-    do { try Self.validateBody(body) } catch { throw TextDraftError.invalidRecord }
+    if includeBody {
+      do { try Self.validateBody(body, kind: header.summary.kind) } catch {
+        throw TextDraftError.invalidRecord
+      }
+    }
     return (header, body)
   }
 
@@ -227,13 +300,14 @@ public final class NewTextDraftStore {
   }
 
   private func write(
-    _ id: UUID, origin: NewTextDraftOrigin, basename: String, body: Data, in directory: URL
+    _ id: UUID, origin: NewTextDraftOrigin, basename: String, body: Data,
+    kind: NewTextDraftKind, in directory: URL
   ) throws -> SavedNewTextDraft {
-    try Self.validateBasename(basename)
-    try Self.validateBody(body)
+    try Self.validateBasename(basename, kind: kind)
+    try Self.validateBody(body, kind: kind)
     let header = Header(
-      version: 1, id: id, revision: UUID(), origin: origin, basename: basename,
-      bodyLength: body.count)
+      version: kind == .plainText ? 1 : 2, id: id, revision: UUID(), origin: origin,
+      basename: basename, bodyLength: body.count, kind: kind == .plainText ? nil : kind)
     do {
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.withoutEscapingSlashes]
@@ -249,18 +323,22 @@ public final class NewTextDraftStore {
     return SavedNewTextDraft(summary: header.summary, body: body)
   }
 
-  private static func validateBasename(_ basename: String) throws {
-    guard basename.utf8.count <= 251, !basename.contains("."), !basename.contains("%"),
-      !basename.contains(":"), !basename.contains("?"), !basename.contains("#")
+  private static func validateBasename(_ basename: String, kind: NewTextDraftKind) throws {
+    let maximumBasenameBytes = 255 - 1 - kind.fileExtension.utf8.count
+    guard basename.utf8.count <= maximumBasenameBytes, !basename.contains("."),
+      !basename.contains("%"), !basename.contains(":"), !basename.contains("?"),
+      !basename.contains("#")
     else { throw NewTextDraftError.invalidFilename }
     do { try EndpointPolicy.validateName(basename) } catch {
       throw NewTextDraftError.invalidFilename
     }
   }
 
-  private static func validateBody(_ body: Data) throws {
+  private static func validateBody(_ body: Data, kind: NewTextDraftKind) throws {
     guard body.count <= TextEditorDocument.maximumBytes else { throw TextEditorError.oversized }
-    guard let text = String(validating: body, as: UTF8.self), Data(text.utf8) == body else {
+    guard kind == .plainText || !body.starts(with: [0xef, 0xbb, 0xbf]),
+      let text = String(validating: body, as: UTF8.self), Data(text.utf8) == body
+    else {
       throw TextEditorError.malformedUTF8
     }
     try TextEditorDocument.validateText(text)

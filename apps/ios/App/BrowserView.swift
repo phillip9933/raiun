@@ -14,7 +14,7 @@ struct BrowserView: View {
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
   @State private var scanDestination: OrdinaryFolderDestination?
-  @State private var textDraftDestination: OrdinaryFolderDestination?
+  @State private var draftDestination: DraftDestination?
   @State private var backupDestination: OrdinaryFolderDestination?
   @State private var photoBackupDestination: OrdinaryFolderDestination?
   @State private var incomingShareDestination: OrdinaryFolderDestination?
@@ -78,7 +78,7 @@ struct BrowserView: View {
     .onChange(of: grid) { _, _ in inlineActions.clear() }
     .onChange(of: store.contextGeneration) { _, _ in
       thumbnails.invalidate()
-      textDraftDestination = nil
+      draftDestination = nil
       cloudNote = nil
     }
     .onChange(of: scenePhase) { _, phase in
@@ -86,7 +86,7 @@ struct BrowserView: View {
         actions.dismiss()
         versionPreview.invalidate()
         thumbnails.invalidate()
-        textDraftDestination = nil
+        draftDestination = nil
         cloudNote = nil
       }
     }
@@ -201,11 +201,15 @@ struct BrowserView: View {
             }
             if !store.isUITest {
               Button("New text draft", systemImage: "square.and.pencil") {
-                guard scenePhase == .active else { return }
-                textDraftDestination = store.folderDestination()
+                createDraft(.plainText)
               }
               .disabled(scenePhase != .active || store.folderDestination() == nil)
               .accessibilityIdentifier("files.new-text-draft")
+              Button("New OpenCloud note draft", systemImage: "note.text") {
+                createDraft(.openCloudNote)
+              }
+              .disabled(scenePhase != .active || store.folderDestination() == nil)
+              .accessibilityIdentifier("files.new-note-draft")
               Button("Scan document", systemImage: "doc.viewfinder") {
                 scanDestination = store.folderDestination()
               }
@@ -251,7 +255,9 @@ struct BrowserView: View {
     }
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
-    .sheet(item: $textDraftDestination) { PrepareNewTextDraftView(destination: $0) }
+    .sheet(item: $draftDestination) {
+      PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
+    }
     .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
     .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
     .sheet(item: $photoBackupDestination) { destination in
@@ -804,6 +810,17 @@ struct BrowserView: View {
     } else {
       preview(item)
     }
+  }
+
+  private struct DraftDestination: Identifiable {
+    let id = UUID()
+    let folder: OrdinaryFolderDestination
+    let kind: NewTextDraftKind
+  }
+
+  private func createDraft(_ kind: NewTextDraftKind) {
+    guard scenePhase == .active, let folder = store.folderDestination() else { return }
+    draftDestination = DraftDestination(folder: folder, kind: kind)
   }
 
   private func preview(_ item: CloudItem) {

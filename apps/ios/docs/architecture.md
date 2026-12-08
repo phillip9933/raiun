@@ -447,6 +447,13 @@ protected file in the existing backup-excluded Library. Inventory reads
 headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
 
+An OpenCloud note draft uses the same protected directory and account removal
+journal. Plain text keeps its existing record format. Note records have a
+separate version with an explicit kind, and only the rich editor can load
+or edit their bodies. Saving checks the draft revision and preserves the
+stored bytes when the editor snapshot is unchanged. Offline → Drafts lists
+both kinds for the active account.
+
 ### OpenCloud Notes
 
 Offline → Open local note uses the native one-document picker. The caller
