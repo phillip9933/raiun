@@ -358,11 +358,14 @@ def main():
                    "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "120",
                    "-maximum-test-execution-time-allowance", "120"]
         large_text_test = "RaiunUITests/RaiunUITests/testAccessibilityTextRemainsNavigable"
-        settings_large_text_test = "RaiunUITests/SettingsJourneyTests/testScrolledAboutAtAccessibilityTextSize"
+        settings_large_text_tests = [
+            "RaiunUITests/SettingsJourneyTests/testScrolledAboutUpperAtAccessibilityTextSize",
+            "RaiunUITests/SettingsJourneyTests/testScrolledAboutLowerAtAccessibilityTextSize",
+        ]
         search_maximum_text_test = "RaiunUITests/SearchJourneyTests/testSearchResultsAtSettledMaximumTextSize"
         files_maximum_text_test = "RaiunUITests/FileMaximumTextTests/testAllFiveFilesRemainReadableAtSettledMaximumTextSize"
         phase("native-ui-tests", common + testing + [f"-skip-testing:{large_text_test}",
-              f"-skip-testing:{settings_large_text_test}",
+              *[f"-skip-testing:{name}" for name in settings_large_text_tests],
               f"-skip-testing:{search_maximum_text_test}",
               f"-skip-testing:{files_maximum_text_test}",
               "-resultBundlePath", str(results[0])])
@@ -421,7 +424,7 @@ def main():
         require_phase("accessibility-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])
         large_geometry_started_ns = time.time_ns()
         phase("native-large-text-tests", common + testing + [f"-only-testing:{large_text_test}",
-              f"-only-testing:{settings_large_text_test}",
+              *[f"-only-testing:{name}" for name in settings_large_text_tests],
               "-resultBundlePath", str(results[1])])
         export_native_result(results[1])
         phase("post-large-text-size-observed", ["xcrun", "simctl", "ui", device_id, "content_size"])

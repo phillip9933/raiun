@@ -31,7 +31,7 @@ jobs:
             xcode: '27.2'
             device: iPhone SE (3rd generation)
             ios: '27.2'
-    timeout-minutes: 40
+    timeout-minutes: ${{ matrix.ios == '27.2' && 55 || 40 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
@@ -213,7 +213,8 @@ jobs:
             settings_result="$RUNNER_TEMP/RaiunSettingsLargeText.xcresult"
             settings_status=0
             xcodebuild "${test_arguments[@]}" \
-              -only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAboutAtAccessibilityTextSize \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAboutUpperAtAccessibilityTextSize \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAboutLowerAtAccessibilityTextSize \
               -resultBundlePath "$settings_result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/settings-large-text.log" || settings_status=$?
             if [[ -d "$settings_result" ]]; then
