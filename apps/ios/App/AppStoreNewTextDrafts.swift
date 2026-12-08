@@ -47,6 +47,7 @@ struct DraftUploadReview: Identifiable, Sendable {
   let destination: OrdinaryFolderDestination
   fileprivate let draftID: UUID
   fileprivate let revision: UUID
+  fileprivate let publicationGeneration: UUID?
   fileprivate let sessionID: UUID
   fileprivate let url: URL
 }
@@ -233,7 +234,7 @@ extension AppStore {
       name: name, parent: destination.folder, in: destination.space)
     return DraftUploadReview(
       filename: name, destination: destination, draftID: draftID, revision: revision,
-      sessionID: session.id, url: url)
+      publicationGeneration: saved.summary.publicationGeneration, sessionID: session.id, url: url)
   }
 
   func uploadDraft(
@@ -311,6 +312,7 @@ extension AppStore {
     guard
       let record = try loadDraft(review.draftID, session: session),
       record.summary.revision == review.revision, record.summary.publication == nil,
+      record.summary.publicationGeneration == review.publicationGeneration,
       record.summary.filename.utf8.elementsEqual(review.filename.utf8)
     else { throw TextDraftError.changed }
     return record
@@ -334,10 +336,12 @@ extension AppStore {
     switch session.kind {
     case .plainText:
       return try disk.beginTextPublication(
-        review.draftID, account: account, expectedRevision: review.revision)
+        review.draftID, account: account, expectedRevision: review.revision,
+        expectedPublicationGeneration: review.publicationGeneration)
     case .openCloudNote:
       return try disk.beginNotePublication(
-        review.draftID, account: account, expectedRevision: review.revision)
+        review.draftID, account: account, expectedRevision: review.revision,
+        expectedPublicationGeneration: review.publicationGeneration)
     }
   }
 

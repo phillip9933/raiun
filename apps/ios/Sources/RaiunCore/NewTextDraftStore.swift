@@ -24,6 +24,7 @@ public typealias NewTextPublicationMarker = NewNotePublicationMarker
 public struct NewTextDraftSummary: Identifiable, Sendable {
   public let id: UUID
   public let revision: UUID
+  public let publicationGeneration: UUID?
   public let origin: NewTextDraftOrigin
   public let basename: String
   public let kind: NewTextDraftKind
@@ -61,6 +62,7 @@ public final class NewTextDraftStore {
     var version: Int
     let id: UUID
     let revision: UUID
+    var publicationGeneration: UUID?
     let origin: NewTextDraftOrigin
     let basename: String
     let bodyLength: Int
@@ -82,12 +84,14 @@ public final class NewTextDraftStore {
 
     var summary: NewTextDraftSummary {
       NewTextDraftSummary(
-        id: id, revision: revision, origin: origin, basename: basename, kind: kind ?? .plainText,
+        id: id, revision: revision, publicationGeneration: publicationGeneration, origin: origin,
+        basename: basename, kind: kind ?? .plainText,
         notePublication: notePublication, textPublication: textPublication)
     }
 
     var hasSupportedFormat: Bool {
-      (version == 1 && kind == nil && notePublication == nil && textPublication == nil)
+      (version == 1 && kind == nil && notePublication == nil && textPublication == nil
+        && publicationGeneration == nil)
         || (version == 2 && kind == .openCloudNote && textPublication == nil)
         || (version == 3 && kind == .plainText && notePublication == nil)
     }
@@ -196,30 +200,38 @@ public final class NewTextDraftStore {
     return try write(
       id, origin: current.origin, basename: basename, body: body, kind: kind,
       notePublication: current.notePublication, textPublication: current.textPublication,
-      in: directory)
+      publicationGeneration: current.publicationGeneration, in: directory)
   }
 
   /// Records the exact version that may be published before attempting a server write.
   public func beginNotePublication(
-    _ id: UUID, account: CloudAccount, expectedRevision: UUID
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID,
+    expectedPublicationGeneration: UUID?
   ) throws -> NewNotePublicationMarker {
     try beginPublication(
-      id, account: account, expectedRevision: expectedRevision, kind: .openCloudNote)
+      id, account: account, expectedRevision: expectedRevision,
+      expectedPublicationGeneration: expectedPublicationGeneration, kind: .openCloudNote)
   }
 
   public func beginTextPublication(
-    _ id: UUID, account: CloudAccount, expectedRevision: UUID
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID,
+    expectedPublicationGeneration: UUID?
   ) throws -> NewTextPublicationMarker {
-    try beginPublication(id, account: account, expectedRevision: expectedRevision, kind: .plainText)
+    try beginPublication(
+      id, account: account, expectedRevision: expectedRevision,
+      expectedPublicationGeneration: expectedPublicationGeneration, kind: .plainText)
   }
 
   private func beginPublication(
-    _ id: UUID, account: CloudAccount, expectedRevision: UUID, kind: NewTextDraftKind
+    _ id: UUID, account: CloudAccount, expectedRevision: UUID,
+    expectedPublicationGeneration: UUID?, kind: NewTextDraftKind
   ) throws -> NewNotePublicationMarker {
     let directory = try accountDirectory(account)
     let (current, body) = try checkedRecord(
       id, in: directory, account: account, revision: expectedRevision, expectedKind: kind)
-    guard current.publication == nil else { throw TextDraftError.changed }
+    guard current.publication == nil,
+      current.publicationGeneration == expectedPublicationGeneration
+    else { throw TextDraftError.changed }
     let marker = NewNotePublicationMarker(
       attemptID: UUID(), filename: current.summary.filename, originalRevision: current.revision)
     var header = current
@@ -227,6 +239,7 @@ public final class NewTextDraftStore {
       header.version = 3
       header.kind = .plainText
     }
+    header.publicationGeneration = marker.attemptID
     header.publication = marker
     try persist(header, body: body, in: directory)
     return marker
@@ -396,15 +409,17 @@ public final class NewTextDraftStore {
   private func write(
     _ id: UUID, origin: NewTextDraftOrigin, basename: String, body: Data,
     kind: NewTextDraftKind, notePublication: NewNotePublicationMarker? = nil,
-    textPublication: NewTextPublicationMarker? = nil, in directory: URL
+    textPublication: NewTextPublicationMarker? = nil, publicationGeneration: UUID? = nil,
+    in directory: URL
   ) throws -> SavedNewTextDraft {
     try Self.validateBasename(basename, kind: kind)
     try Self.validateBody(body, kind: kind)
+    let legacyPlainText = kind == .plainText && textPublication == nil && publicationGeneration == nil
     let header = Header(
-      version: kind == .plainText ? (textPublication == nil ? 1 : 3) : 2,
-      id: id, revision: UUID(), origin: origin,
+      version: kind == .plainText ? (legacyPlainText ? 1 : 3) : 2,
+      id: id, revision: UUID(), publicationGeneration: publicationGeneration, origin: origin,
       basename: basename, bodyLength: body.count,
-      kind: kind == .plainText && textPublication == nil ? nil : kind,
+      kind: legacyPlainText ? nil : kind,
       notePublication: notePublication, textPublication: textPublication)
     try persist(header, body: body, in: directory)
     return SavedNewTextDraft(summary: header.summary, body: body)
