@@ -971,19 +971,25 @@ struct ItemDetailsView: View {
             }.disabled(store.isUITest)
           }
         }
-        Section("Details") {
-          LabeledContent("Name", value: item.name)
+        Section {
+          detail("Name", value: item.name)
           if let size = item.size {
-            LabeledContent(
-              "Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+            detail("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
           }
           if let modified = item.modifiedAt {
-            LabeledContent(
-              "Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
+            detail("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
           }
         }
       }.navigationTitle("Details")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+  }
+
+  private func detail(_ label: LocalizedStringKey, value: String) -> some View {
+    LabeledContent(label) {
+      Text(verbatim: value)
+        .foregroundStyle(RaiunTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 }
