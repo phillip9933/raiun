@@ -142,6 +142,8 @@ private enum FixtureHydrationProbe {
   }
 
   static func request() async {
+    guard let run = runID else { return }
+    let outcome: String
     do {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
       let pending = NSFileProviderDomain(
@@ -151,29 +153,46 @@ private enum FixtureHydrationProbe {
       guard let manager = NSFileProviderManager(for: admitted) else {
         throw CheckError.managerUnavailable
       }
+      log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
       try await manager.requestDownloadForItem(
         withIdentifier: FixtureDomain.documentIdentifier, requestedRange: nil)
-      log.notice("FIXTURE_MANAGER_REQUEST_COMPLETED_V1")
+      outcome = "completed"
     } catch {
       let failure = error as NSError
-      log.error(
-        "FIXTURE_MANAGER_REQUEST_FAILED_V1 \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
-      )
+      outcome = "failed \(failure.domain) \(failure.code)"
     }
+    save(outcome, stage: "manager", run: run)
   }
 
   static func cleanup() async {
+    guard let run = runID else { return }
+    log.notice("FIXTURE_HYDRATION_END_V2 \(run, privacy: .public)")
+    let outcome: String
     do {
       if let admitted = try await domain() {
         _ = try await NSFileProviderManager.remove(admitted, mode: .removeAll)
       }
       guard try await domain() == nil else { throw CheckError.domainPresentAfterRemove }
-      log.notice("FIXTURE_HYDRATION_DOMAIN_ABSENT_V1")
+      outcome = "domain-absent"
     } catch {
       let failure = error as NSError
-      log.error(
-        "FIXTURE_HYDRATION_CLEANUP_FAILED_V1 \(failure.domain, privacy: .public) \(failure.code, privacy: .public)"
-      )
+      outcome = "failed \(failure.domain) \(failure.code)"
+    }
+    save(outcome, stage: "cleanup", run: run)
+  }
+
+  private static var runID: String? {
+    ProcessInfo.processInfo.arguments.last
+      .flatMap { UUID(uuidString: $0) }?.uuidString.lowercased()
+  }
+
+  private static func save(_ outcome: String, stage: String, run: String) {
+    let file = URL.cachesDirectory.appendingPathComponent(
+      "raiun-files-fixture-hydration-\(stage)-\(run).txt")
+    do {
+      try Data((outcome + "\n").utf8).write(to: file, options: .atomic)
+    } catch {
+      // The runner reports a missing receipt independently of unified logging.
     }
   }
 
