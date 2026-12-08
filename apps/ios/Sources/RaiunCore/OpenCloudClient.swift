@@ -117,7 +117,7 @@ public struct OpenCloudClient: Sendable {
 
   func verifiedCreatedProjectSpace(
     _ receipt: CloudSpace, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> CloudSpace? {
     let matches: [(drive: Drive, root: DriveRoot)] = try await listGraphSpaces(
       credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent
@@ -145,7 +145,7 @@ public struct OpenCloudClient: Sendable {
 
   private func listGraphSpaces<Space>(
     credential: AccessCredential, requireCompleteResponse: Bool = false,
-    requireCurrent: @Sendable () async throws -> Void = {},
+    requireCurrent: (@Sendable () async throws -> Void)? = nil,
     project: (Drive, EndpointPolicy) throws -> Space?
   ) async throws -> [Space] {
     let policy = try EndpointPolicy(server: account.server)

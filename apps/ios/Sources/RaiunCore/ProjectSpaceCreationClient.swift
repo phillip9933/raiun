@@ -95,7 +95,7 @@ public struct ProjectSpaceCreationClient: Sendable {
   /// Checks the authenticated identity and re-reads the Space list. It never sends a create.
   public func verify(
     _ receipt: ProjectSpaceCreationReceipt, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> CloudSpace? {
     guard receipt.accountID.utf8.elementsEqual(account.id.utf8),
       receipt.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
@@ -112,16 +112,9 @@ public struct ProjectSpaceCreationClient: Sendable {
     guard userID.utf8.elementsEqual(receipt.graphUserID.utf8) else {
       throw CloudError.invalidResponse
     }
-    return try await verifySpace(
-      receipt.space, credential: credential, requireCurrent: requireCurrent)
-  }
-
-  private func verifySpace(
-    _ space: CloudSpace, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
-  ) async throws -> CloudSpace? {
-    try await OpenCloudClient(account: account, transport: transport).verifiedCreatedProjectSpace(
-      space, credential: credential, requireCurrent: requireCurrent)
+    return try await OpenCloudClient(account: account, transport: transport)
+      .verifiedCreatedProjectSpace(
+        receipt.space, credential: credential, requireCurrent: requireCurrent)
   }
 
   /// Returns the current Graph subject without requiring permission to create a Space.
