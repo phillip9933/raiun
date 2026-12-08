@@ -115,8 +115,37 @@ public struct OpenCloudClient: Sendable {
     }
   }
 
+  func verifiedCreatedProjectSpace(
+    _ receipt: CloudSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> CloudSpace? {
+    let matches: [(drive: Drive, root: DriveRoot)] = try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent
+    ) { drive, policy in
+      guard let root = drive.root else { return nil }
+      let sameID = drive.id.utf8.elementsEqual(receipt.id.utf8)
+      let actual = root.webDavUrl.cloudPathSegments
+      let expected = receipt.davRoot.cloudPathSegments
+      let sameDAVPath =
+        actual.count == expected.count
+        && zip(actual, expected).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) }
+      guard sameID || sameDAVPath else { return nil }
+      try policy.davRoot(root.webDavUrl)
+      return (drive, root)
+    }
+    guard matches.count == 1, let (drive, root) = matches.first,
+      drive.driveType?.isProject == true, drive.contentType == nil, root.deleted == nil,
+      drive.id.utf8.elementsEqual(receipt.id.utf8),
+      drive.name.utf8.elementsEqual(receipt.name.utf8),
+      root.id.utf8.elementsEqual(receipt.rootItemID.utf8),
+      root.webDavUrl.absoluteString.utf8.elementsEqual(receipt.davRoot.absoluteString.utf8)
+    else { return nil }
+    return receipt
+  }
+
   private func listGraphSpaces<Space>(
     credential: AccessCredential, requireCompleteResponse: Bool = false,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil,
     project: (Drive, EndpointPolicy) throws -> Space?
   ) async throws -> [Space] {
     let policy = try EndpointPolicy(server: account.server)
@@ -127,11 +156,18 @@ public struct OpenCloudClient: Sendable {
     while let url = next {
       try Task.checkCancellation()
       try policy.graphPage(url)
-      guard visited.insert(url).inserted, visited.count <= 1_000 else {
+      let maximumPages = requireCurrent == nil ? 1_000 : 32
+      guard visited.insert(url).inserted, visited.count <= maximumPages else {
         throw CloudError.invalidResponse
       }
+      if let requireCurrent { try await requireCurrent() }
       let response = try await execute(
         request(url, method: "GET", credential: credential), expected: [200])
+      if let requireCurrent {
+        try await requireCurrent()
+        guard response.url?.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) == true
+        else { throw CloudError.invalidResponse }
+      }
       if requireCompleteResponse, response.contentRange != nil { throw CloudError.invalidResponse }
       let page: DrivePage
       do { page = try JSONDecoder().decode(DrivePage.self, from: response.body) } catch {

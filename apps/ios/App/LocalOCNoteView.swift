@@ -67,6 +67,7 @@ struct LocalOCNoteView: View {
   @State private var showFolderPicker = false
   @State private var confirmClose = false
   @State private var notice: LocalizedStringKey?
+  @State private var cloudEditor: ExistingCloudNoteSession?
 
   init(access: LocalOCNoteAccess) {
     self.access = access
@@ -146,9 +147,14 @@ struct LocalOCNoteView: View {
             .accessibilityIdentifier("local-note.close")
         }
         ToolbarItem(placement: .primaryAction) {
-          if cloudSelection == nil && copy == nil && ready && !editable {
-            Button("Edit", action: beginEditing)
-              .accessibilityIdentifier("local-note.edit")
+          if copy == nil && ready && !editable {
+            if cloudSelection == nil {
+              Button("Edit", action: beginEditing)
+                .accessibilityIdentifier("local-note.edit")
+            } else {
+              Button("Edit note", action: openCloudEditor)
+                .accessibilityIdentifier("cloud-note.edit")
+            }
           }
         }
       }
@@ -168,6 +174,11 @@ struct LocalOCNoteView: View {
           accessibilityIdentifier: "local-note.folder-picker",
           onSelected: { selectFolder($0, attempt: copy.attempt) },
           onCancel: { cancelFolderPicker(copy.attempt) })
+      }
+    }
+    .sheet(item: $cloudEditor) { session in
+      NavigationStack {
+        ExistingCloudNoteEditor(session: session, close: finishCloudEditor)
       }
     }
     .alert("Close this note?", isPresented: $confirmClose) {
@@ -455,6 +466,28 @@ struct LocalOCNoteView: View {
     mount(document, revision: readRevision, editable: true)
   }
 
+  private func openCloudEditor() {
+    guard cloudEditor == nil, let cloudSelection, let document, let readRevision,
+      currentRead(readRevision)
+    else { return }
+    do {
+      cloudEditor = try store.existingCloudNoteSession(
+        cloudSelection, revision: readRevision, originalBytes: document)
+    } catch {
+      notice = "This note could not be edited."
+    }
+  }
+
+  private func finishCloudEditor(_ refresh: Bool) {
+    cloudEditor = nil
+    guard refresh, let cloudSelection else { return }
+    close()
+    Task { @MainActor in
+      guard store.cloudOCNoteIsCurrent(cloudSelection) else { return }
+      await store.refreshFolder()
+    }
+  }
+
   private func preserveEditableSnapshot() {
     let retryBytes = editable ? document : nil
     detachOwner()
@@ -663,6 +696,8 @@ struct LocalOCNoteView: View {
     readRevision = nil
     pickerPresented = false
     showFolderPicker = false
+    cloudEditor?.close()
+    cloudEditor = nil
     copy?.attempt.revoke()
     copy = nil
     work?.cancel()

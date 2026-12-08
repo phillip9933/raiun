@@ -264,6 +264,22 @@ refresh, and no dismissal request is automatically repeated. Share notices can
 open Shared with me for the same active account. Push notifications and
 scheduled polling remain pending.
 
+### Editing an existing ordinary OpenCloud Note
+
+The ordinary Notes viewer reads the exact file with a strong ETag and a
+256 KiB limit. Edit note opens the pinned editor with an account-bound,
+protected local draft. The app keeps the original bytes when the editor's
+initial normalization is the only difference. Drafts record the item, project
+root, original URL, version and revision. A newer server version opens before
+the app offers to apply the exact local draft to that version.
+
+Save to server reviews the file and Space. The upload queue rechecks ordinary
+item and ancestor metadata and submits one conditional PUT with the saved
+version. The local draft survives a stopped or unconfirmed request. A
+definite acknowledgement removes only the submitted draft revision. After a
+version or uncertain result, open the note again before submitting another
+change. Native and live acceptance remain pending.
+
 ### Ordinary media thumbnails
 
 The preview client uses the same DAV preview query as Android and limits the
@@ -337,6 +353,24 @@ checks the full match or the one exact repeated-root form. Subsequent
 encrypted directory reads use the confirmed DAV identity. The linked build verifies
 the proof before it opens an encrypted Space session. The encrypted Space
 browser offers read-only navigation and bounded text preview.
+
+### Project Space creation
+
+From Files Locations, View and history opens Create Space for the current
+account and window. The app checks the authenticated Graph subject and its
+effective create permission when the sheet opens and before dispatch. The
+reviewed name is the only field in the ordinary Graph create request.
+
+The protected account journal records the attempt before the admitted request.
+A valid server acknowledgement supplies the exact Space ID, root and Graph
+subject. It is saved before authenticated readback. Readback only publishes
+and clears the matching record after finding the exact project Space. A
+lost response remains unconfirmed and the app never sends an automatic
+second create. The user can review Locations and clear the local warning for
+that one completed attempt. A request admitted before a lifecycle change
+may still finish afterward. Account removal clears the protected local
+record. Native and live-server verification are pending.
+[OpenCloud v9.0.0 Graph handler](https://raw.githubusercontent.com/opencloud-eu/opencloud/v9.0.0/services/graph/pkg/service/v0/drives.go)
 
 ### Space membership
 

@@ -30,7 +30,7 @@ public struct TextEditorReader: Sendable {
 
   /// Checks the captured note before the caller obtains an account credential.
   public static func validateCloudNoteSource(_ item: CloudItem) throws {
-    _ = try cloudNoteVersion(item)
+    _ = try VersionedCloudNote.sourceVersion(item)
   }
 
   /// Returns the original bytes for the read-only Notes viewer. The caller must
@@ -38,8 +38,16 @@ public struct TextEditorReader: Sendable {
   public func readCloudNote(
     for item: CloudItem, in space: CloudSpace, credential: AccessCredential
   ) async throws -> Data {
+    let note = try await readVersionedCloudNote(for: item, in: space, credential: credential)
+    return note.encodedBytes
+  }
+
+  /// Returns the snapshot and the exact version accepted by the checked reader.
+  public func readVersionedCloudNote(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> VersionedCloudNote {
     try Task.checkCancellation()
-    let version = try Self.cloudNoteVersion(item)
+    let version = try VersionedCloudNote.sourceVersion(item)
     let (bytes, _) = try await download(
       for: item, in: space, credential: credential, version: version
     ) {
@@ -50,19 +58,7 @@ public struct TextEditorReader: Sendable {
       guard ["application/json", "application/octet-stream", "text/plain"].contains(mediaType)
       else { throw TextEditorError.notEditable }
     }
-    guard !bytes.starts(with: [0xef, 0xbb, 0xbf]),
-      let text = String(validating: bytes, as: UTF8.self), Data(text.utf8) == bytes
-    else { throw TextEditorError.malformedUTF8 }
-    try TextEditorDocument.validateText(text)
-    return bytes
-  }
-
-  private static func cloudNoteVersion(_ item: CloudItem) throws -> String {
-    let name = item.url.lastPathComponent
-    guard (name as NSString).pathExtension.lowercased() == "ocnote",
-      (item.name as NSString).pathExtension.lowercased() == "ocnote"
-    else { throw TextEditorError.notEditable }
-    return try TextEditorDocument.validateSource(item)
+    return try VersionedCloudNote(item: item, bytes: bytes, verifiedETag: version)
   }
 
   private func download(

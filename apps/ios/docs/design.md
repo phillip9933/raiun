@@ -83,6 +83,14 @@ folder. Recent server events show plain text and local timestamps under the
 item, account and Space. Close remains visible. Refresh, Cancel check, access
 denied and a successful empty feed have separate states.
 
+### Project Space creation
+
+View and history in Files Locations offers Create Space. The sheet shows
+the account and server, takes one name and asks for review before creation.
+When the server acknowledges the request, Check again looks for the exact
+Space. If the earlier result is unconfirmed, Review Spaces opens Locations
+so the user can investigate before clearing the local warning.
+
 ### Server notifications
 
 View and history opens Notifications for the selected account. The native
@@ -99,6 +107,13 @@ A protected local draft records in-progress edits. If the server file changed
 since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
+
+### Existing OpenCloud Notes
+
+The ordinary note viewer opens in reading mode. Edit note shows the captured
+account, server, Space and filename. Save on this device keeps a protected
+draft. Save to server reviews the exact file before replacing its verified
+version. For an older draft, the view displays the current server note first.
 
 ### Guest invitations
 
