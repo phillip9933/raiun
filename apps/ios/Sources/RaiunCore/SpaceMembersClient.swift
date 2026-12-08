@@ -26,10 +26,12 @@ public struct SpaceMembersListing: Sendable {
   public let allowedRoles: [SpaceMemberRole]?
   public let allowedActions: [String]?
   let server: URL?
+  let inviteRecipientCounts: [Data: Int]?
 
   init(
     accountID: String, space: CloudSpace, members: [SpaceMember],
-    allowedRoles: [SpaceMemberRole]?, allowedActions: [String]?, server: URL? = nil
+    allowedRoles: [SpaceMemberRole]?, allowedActions: [String]?, server: URL? = nil,
+    inviteRecipientCounts: [Data: Int]? = nil
   ) {
     self.accountID = accountID
     self.space = space
@@ -37,10 +39,11 @@ public struct SpaceMembersListing: Sendable {
     self.allowedRoles = allowedRoles
     self.allowedActions = allowedActions
     self.server = server
+    self.inviteRecipientCounts = inviteRecipientCounts
   }
 }
 
-/// Read project Space membership and apply confirmed role changes.
+/// Read project Space membership and apply confirmed single-member changes.
 public struct SpaceMembersClient: Sendable {
   private let account: CloudAccount
   private let metadataTransport: any HTTPTransport
@@ -80,7 +83,8 @@ public struct SpaceMembersClient: Sendable {
     try Task.checkCancellation()
     return SpaceMembersListing(
       accountID: account.id, space: fresh, members: parsed.members,
-      allowedRoles: parsed.roles, allowedActions: parsed.actions, server: account.server)
+      allowedRoles: parsed.roles, allowedActions: parsed.actions, server: account.server,
+      inviteRecipientCounts: parsed.recipientCounts)
   }
 
   private func request(_ url: URL, credential: AccessCredential) throws -> URLRequest {
@@ -180,5 +184,59 @@ extension SpaceMembersClient {
       try Task.checkCancellation()
       return verified
     } catch { throw SpaceMemberRoleChangeError.outcomeUncertain }
+  }
+
+  /// Submits one confirmed invite and verifies its new grant before publishing a result.
+  public func inviteMember(
+    _ invitation: SpaceMemberInvitation, credential: AccessCredential,
+    directory: SpaceMemberInviteDirectoryClient? = nil,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> SpaceMembersListing {
+    try Task.checkCancellation()
+    let recipient = invitation.recipient
+    guard recipient.accountID.utf8.elementsEqual(account.id.utf8),
+      recipient.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    else { throw SpaceMemberInvitationError.changed }
+
+    let current = try await list(
+      in: invitation.space, credential: credential, requireCurrent: requireCurrent)
+    let fresh = try current.prepareInvitation(recipient: recipient, roleID: invitation.role.id)
+    let directory = directory ?? SpaceMemberInviteDirectoryClient(account: account)
+    guard fresh.role.name.utf8.elementsEqual(invitation.role.name.utf8),
+      try await directory.revalidate(
+        recipient, in: current, credential: credential, requireCurrent: requireCurrent) != nil
+    else { throw SpaceMemberInvitationError.changed }
+
+    let endpoint = try SpaceMembersEndpoint(server: account.server, driveID: current.space.id, invite: true)
+    var mutation = try request(endpoint.url, credential: credential)
+    mutation.httpMethod = "POST"
+    mutation.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    mutation.httpBody = try SpaceMembersEndpoint.inviteBody(
+      role: fresh.role.id, id: recipient.id, kind: recipient.kind)
+    try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    do {
+      let response = try await permissionsTransport.send(
+        mutation, maximumResponseBytes: SpaceMembersParser.maximumBytes)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      guard
+        response.url?.absoluteString.utf8.elementsEqual(endpoint.url.absoluteString.utf8) == true
+      else { throw SpaceMemberInvitationError.outcomeUncertain }
+      let created = try SpaceMembersParser.invitedMember(response)
+      guard invitation.matches(created) else { throw SpaceMemberInvitationError.outcomeUncertain }
+
+      let verified = try await list(
+        in: current.space, credential: credential, requireCurrent: requireCurrent)
+      guard verified.space.sameInvitationScope(current.space),
+        verified.inviteRecipientCounts?[Data(recipient.id.utf8)] == 1,
+        verified.members.contains(where: { $0.key == created.key && invitation.matches($0) })
+      else { throw SpaceMemberInvitationError.outcomeUncertain }
+      try await requireCurrent()
+      try Task.checkCancellation()
+      return verified
+    } catch { throw SpaceMemberInvitationError.outcomeUncertain }
   }
 }

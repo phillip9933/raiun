@@ -297,6 +297,62 @@
       XCTAssertEqual(SpaceMemberLabels.name(h.member), "Name <literal>")
     }
 
+    func testStaleInvitationConfirmCannotSubmitReplacementReview() async throws {
+      let h = MembersHarness()
+      let context = try XCTUnwrap(h.store.spaceMembersContext())
+      let listing = SpaceMembersListing(
+        accountID: h.account.id, space: h.space, members: [],
+        allowedRoles: [SpaceMemberRole(id: "reader", name: "Can view")],
+        allowedActions: ["libre.graph/driveItem/permissions/create"], server: h.account.server,
+        inviteRecipientCounts: [:])
+      let directory = SpaceMemberInviteDirectoryClient(
+        account: CloudAccount(id: h.account.id, server: h.account.server, displayName: "Synthetic"),
+        transport: InvitationDirectoryFixture())
+      var sent = [String]()
+      let services = SpaceMembersServices(
+        current: { true }, invalidations: h.changes.eraseToAnyPublisher(), list: { listing },
+        invitation: SpaceMemberInvitationServices(
+          search: { rows, query, kind in
+            try await directory.search(
+              query: query, kind: kind, in: rows, credential: .bearer("synthetic"),
+              requireCurrent: {})
+          },
+          send: { plan in
+            sent.append(plan.recipient.id)
+            return listing
+          }))
+      let model = SpaceMembersController()
+      model.enterActiveScene()
+      await model.load(context: context, using: services)?.value
+      model.openInvitation()
+      model.editInvitation(query: "Everyone", kind: .group)
+      model.searchInvitation(context: context, using: services)
+      try await membersWait { model.draft?.results?.count == 2 }
+      let firstDraft = try XCTUnwrap(model.draft)
+      let results = try XCTUnwrap(firstDraft.results)
+      let role = try XCTUnwrap(model.invitationRoles.first)
+      model.selectInvitationRecipient(results[0], draftID: firstDraft.id)
+      model.selectInvitationRole(role, draftID: firstDraft.id)
+      XCTAssertNil(model.draft?.role)
+      model.selectInvitationRole(role, draftID: try XCTUnwrap(model.draft?.id))
+      model.reviewInvitation(draftID: try XCTUnwrap(model.draft?.id))
+      let firstReview = try XCTUnwrap(model.draft?.review?.id)
+      model.editInvitationReview(reviewID: firstReview)
+      model.selectInvitationRecipient(results[1], draftID: try XCTUnwrap(model.draft?.id))
+      model.selectInvitationRole(role, draftID: try XCTUnwrap(model.draft?.id))
+      model.reviewInvitation(draftID: try XCTUnwrap(model.draft?.id))
+      let secondReview = try XCTUnwrap(model.draft?.review?.id)
+      XCTAssertNotEqual(firstReview, secondReview)
+
+      model.sendInvitation(reviewID: firstReview, context: context, using: services)
+      XCTAssertEqual(model.phase, .loaded)
+      XCTAssertEqual(model.draft?.review?.id, secondReview)
+      XCTAssertTrue(sent.isEmpty)
+      model.sendInvitation(reviewID: secondReview, context: context, using: services)
+      try await membersWait { model.invitationSent }
+      XCTAssertEqual(sent, [results[1].id])
+    }
+
     private func assertRefused(_ h: MembersHarness, context: SpaceMembersContext) async throws {
       do {
         _ = try await h.store.checkedSpaceMembers(
@@ -351,6 +407,15 @@
     ) -> SpaceMembersServices {
       SpaceMembersServices(
         current: { self.active }, invalidations: changes.eraseToAnyPublisher(), list: list)
+    }
+  }
+
+  private struct InvitationDirectoryFixture: HTTPTransport {
+    func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+      let body = Data(
+        #"{"value":[{"id":"first","displayName":"First group"},{"id":"second","displayName":"Second group"}]}"#
+          .utf8)
+      return HTTPResponse(status: 200, body: body, url: request.url)
     }
   }
 

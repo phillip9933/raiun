@@ -346,6 +346,17 @@ Refresh the member list before offering a new change in that case. The
 project-only native sheet owns account, App Lock and active scene checks.
 Native role confirmation and live verification remain pending.
 
+Add member requires the server's explicit create action and a supported role
+with a distinct label. The app searches the same server's Graph directory for
+an ordinary member or group. Review ties the exact directory identity and
+role to the current project and scene. Before dispatch, the app refreshes
+the project and its scoped permissions and revalidates the selected directory
+identity. An existing grant for that identity blocks the invite. The operation
+requires a matching response and a fresh membership list with the exact new
+grant. When a request may have reached the server, refresh before trying again.
+OpenCloud 9 creates share metadata and the storage grant in separate steps.
+Native and live validation and removing members remain open.
+
 ### Folder backup
 
 A profile binds a user-approved folder bookmark to the exact account and

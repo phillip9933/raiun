@@ -4,15 +4,16 @@ import RaiunCore
 
 @MainActor
 final class SpaceMembersController: @preconcurrency ObservableObject {
-  enum Phase: Equatable { case idle, loading, loaded, changingRole, cancelled, failed, unavailable }
+  enum Phase: Equatable { case idle, loading, loaded, changingRole, inviting, cancelled, failed, unavailable }
 
   private enum Operation: Equatable {
-    case list, changeRole
+    case list, changeRole, invite
 
     var phase: Phase {
       switch self {
       case .list: .loading
       case .changeRole: .changingRole
+      case .invite: .inviting
       }
     }
   }
@@ -23,12 +24,42 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   private(set) var sceneIsActive = false
   private(set) var roleChanged = false
   private var roleChangesSupported = false
+  private var invitationsSupported = false
+  private(set) var invitationSent = false
+  private(set) var draft: InvitationDraft?
+  private var directoryTask: Task<Void, Never>?
+  private var directoryTicket = UUID()
+
+  struct InvitationDraft {
+    var id = UUID()
+    var query = ""
+    var kind: SpaceMember.Kind = .user
+    var searching = false
+    var results: [SpaceMemberInviteRecipient]?
+    var recipient: SpaceMemberInviteRecipient?
+    var role: SpaceMemberRole?
+    var review: InvitationReview?
+    var message: String?
+  }
+
+  struct InvitationReview {
+    let id = UUID()
+    let plan: SpaceMemberInvitation
+  }
 
   private var epoch = UUID()
   private var task: Task<Void, Never>?
   private var observation: AnyCancellable?
 
-  var isWorking: Bool { phase == .loading || phase == .changingRole }
+  var isMutating: Bool { phase == .changingRole || phase == .inviting }
+  var isWorking: Bool { phase == .loading || isMutating }
+
+  var canOpenInvitation: Bool {
+    sceneIsActive && phase == .loaded && invitationsSupported && listing?.canInviteMember == true
+      && !invitationRoles.isEmpty
+  }
+
+  var invitationRoles: [SpaceMemberRole] { listing?.invitationRoles ?? [] }
 
   func enterActiveScene() {
     guard phase != .unavailable else { return }
@@ -61,7 +92,7 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   }
 
   private func roleListing(for member: SpaceMember) -> SpaceMembersListing? {
-    guard sceneIsActive, phase == .loaded, roleChangesSupported, let listing,
+    guard sceneIsActive, phase == .loaded, draft == nil, roleChangesSupported, let listing,
       !member.name.utf8.elementsEqual(member.identityID.utf8)
     else { return nil }
     // Keep opaque IDs private. A displayed name must identify one row before editing.
@@ -104,6 +135,7 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
     publish(.failed, failure: Self.roleChangeMessage(error))
   }
 
+  @discardableResult
   private func run(
     context: SpaceMembersContext, using services: SpaceMembersServices, operation: Operation,
     perform: @escaping @MainActor () async throws -> SpaceMembersListing
@@ -145,7 +177,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
         }
         self.publish(
           .loaded, listing: rows, roleChangesSupported: services.changeRole != nil,
-          roleChanged: operation == .changeRole)
+          roleChanged: operation == .changeRole,
+          invitationsSupported: services.invitation != nil, invitationSent: operation == .invite)
       } catch {
         guard let self, self.epoch == ticket, self.sceneIsActive else { return }
         guard services.current() else {
@@ -154,6 +187,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
         }
         if operation == .changeRole {
           self.publish(.failed, failure: Self.roleChangeMessage(error))
+        } else if operation == .invite {
+          self.publish(.failed, failure: Self.invitationMessage(error))
         } else if error is CancellationError || Task.isCancelled {
           self.publish(.cancelled)
         } else {
@@ -173,7 +208,7 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   }
 
   func cancel() {
-    guard phase != .unavailable, phase != .changingRole else { return }
+    guard phase != .unavailable, !isMutating else { return }
     clear(.cancelled)
   }
 
@@ -193,15 +228,204 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
 
   private func publish(
     _ phase: Phase, listing: SpaceMembersListing? = nil, failure: String? = nil,
-    roleChangesSupported: Bool = false, roleChanged: Bool = false
+    roleChangesSupported: Bool = false, roleChanged: Bool = false,
+    invitationsSupported: Bool = false, invitationSent: Bool = false
   ) {
     self.phase = phase
     self.listing = listing
     self.failure = failure
     self.roleChangesSupported = roleChangesSupported
     self.roleChanged = roleChanged
+    self.invitationsSupported = invitationsSupported
+    self.invitationSent = invitationSent
+    resetDirectorySearch()
+    draft = nil
     // Notify after the full state change so reentrant invalidation cannot restore old records.
     objectWillChange.send()
+  }
+
+  func openInvitation() {
+    guard canOpenInvitation, draft == nil else { return }
+    draft = InvitationDraft()
+    objectWillChange.send()
+  }
+
+  func editInvitation(query: String, kind: SpaceMember.Kind) {
+    guard sceneIsActive, phase == .loaded, let draft, draft.review == nil else { return }
+    resetDirectorySearch()
+    self.draft = InvitationDraft(query: query, kind: kind)
+    objectWillChange.send()
+  }
+
+  func closeInvitation() {
+    guard draft != nil else { return }
+    resetDirectorySearch()
+    draft = nil
+    objectWillChange.send()
+  }
+
+  func searchInvitation(context: SpaceMembersContext, using services: SpaceMembersServices) {
+    guard canOpenInvitation, let listing, context.accepts(listing), let invitation = services.invitation,
+      let draft, !draft.searching, draft.review == nil
+    else { return }
+    guard services.current() else {
+      invalidate()
+      return
+    }
+    resetDirectorySearch()
+    let ticket = directoryTicket
+    self.draft = InvitationDraft(query: draft.query, kind: draft.kind, searching: true)
+    objectWillChange.send()
+    guard directoryTicket == ticket else { return }
+    guard services.current() else {
+      invalidate()
+      return
+    }
+
+    directoryTask = Task { [weak self] in
+      do {
+        try Task.checkCancellation()
+        guard let self, self.directoryTicket == ticket else { return }
+        guard services.current() else {
+          self.invalidate()
+          return
+        }
+        let hits = try await invitation.search(listing, draft.query, draft.kind)
+        try Task.checkCancellation()
+        guard self.directoryTicket == ticket else { return }
+        guard services.current() else {
+          self.invalidate()
+          return
+        }
+        self.finishDirectorySearch(hits, ticket: ticket)
+      } catch {
+        guard let self, self.directoryTicket == ticket, !Task.isCancelled else { return }
+        guard services.current() else {
+          self.invalidate()
+          return
+        }
+        self.invitationSearchFailed()
+      }
+    }
+  }
+
+  func invitationSearchFailed() {
+    guard sceneIsActive, phase == .loaded, let draft else { return }
+    resetDirectorySearch()
+    self.draft = InvitationDraft(
+      query: draft.query, kind: draft.kind,
+      message: String(localized: "Directory search failed. Check the search and try again."))
+    objectWillChange.send()
+  }
+
+  private func finishDirectorySearch(_ hits: [SpaceMemberInviteRecipient], ticket: UUID) {
+    guard directoryTicket == ticket, var draft else { return }
+    let matchingKind = hits.filter { $0.kind == draft.kind }
+    let distinct = SpaceMemberInviteRecipient.selectable(matchingKind)
+    draft.searching = false
+    draft.results = distinct
+    if distinct.count != hits.count {
+      draft.message = String(localized: "Some results could not be identified by name.")
+    }
+    self.draft = draft
+    directoryTask = nil
+    objectWillChange.send()
+  }
+
+  func selectInvitationRecipient(_ recipient: SpaceMemberInviteRecipient, draftID: UUID) {
+    guard canOpenInvitation, var draft, draft.id == draftID, draft.review == nil,
+      let current = draft.results?.first(where: {
+        $0.key == recipient.key && $0.name.utf8.elementsEqual(recipient.name.utf8)
+      })
+    else { return }
+    draft.id = UUID()
+    draft.recipient = current
+    draft.role = nil
+    self.draft = draft
+    objectWillChange.send()
+  }
+
+  func selectInvitationRole(_ role: SpaceMemberRole, draftID: UUID) {
+    guard canOpenInvitation, var draft, draft.id == draftID, draft.review == nil,
+      draft.recipient != nil,
+      let current = invitationRoles.first(where: {
+        $0.key == role.key && $0.name.utf8.elementsEqual(role.name.utf8)
+      })
+    else { return }
+    draft.id = UUID()
+    draft.role = current
+    self.draft = draft
+    objectWillChange.send()
+  }
+
+  func reviewInvitation(draftID: UUID) {
+    guard canOpenInvitation, let listing, var draft, draft.id == draftID, draft.review == nil,
+      let recipient = draft.recipient, let role = draft.role
+    else { return }
+    do {
+      let plan = try listing.prepareInvitation(recipient: recipient, roleID: role.id)
+      draft.review = InvitationReview(plan: plan)
+      draft.message = nil
+    } catch {
+      draft.message = Self.invitationMessage(error)
+    }
+    self.draft = draft
+    objectWillChange.send()
+  }
+
+  func editInvitationReview(reviewID: UUID) {
+    guard canOpenInvitation, var draft, draft.review?.id == reviewID else { return }
+    draft.id = UUID()
+    draft.review = nil
+    self.draft = draft
+    objectWillChange.send()
+  }
+
+  func sendInvitation(
+    reviewID: UUID, context: SpaceMembersContext, using services: SpaceMembersServices
+  ) {
+    guard canOpenInvitation, let listing, context.accepts(listing),
+      let review = draft?.review, review.id == reviewID, let invitation = services.invitation
+    else { return }
+    let confirmed = review.plan
+    guard services.current() else {
+      invalidate()
+      return
+    }
+    do {
+      let plan = try listing.prepareInvitation(
+        recipient: confirmed.recipient, roleID: confirmed.role.id)
+      guard plan.role.name.utf8.elementsEqual(confirmed.role.name.utf8) else {
+        throw SpaceMemberInvitationError.changed
+      }
+      run(context: context, using: services, operation: .invite) {
+        try await invitation.send(confirmed)
+      }
+    } catch {
+      invitationOpeningFailed(error)
+    }
+  }
+
+  func invitationOpeningFailed(_ error: Error) {
+    guard sceneIsActive, phase == .loaded else { return }
+    publish(.failed, failure: Self.invitationMessage(error))
+  }
+
+  private func resetDirectorySearch() {
+    directoryTicket = UUID()
+    directoryTask?.cancel()
+    directoryTask = nil
+  }
+
+  private static func invitationMessage(_ error: Error) -> String {
+    switch error as? SpaceMemberInvitationError {
+    case .alreadyGranted:
+      String(localized: "This recipient already has a grant in this Space.")
+    case .changed, .unavailable:
+      String(localized: "The invitation is no longer available. Refresh before trying again.")
+    default:
+      String(localized: "The invitation could not be confirmed. Refresh to check Space members.")
+    }
   }
 
   private static func roleChangeMessage(_ error: Error) -> String {

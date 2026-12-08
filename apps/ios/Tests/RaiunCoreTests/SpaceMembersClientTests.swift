@@ -474,6 +474,161 @@ extension SpaceMembersClientTests {
   }
 }
 
+extension SpaceMembersClientTests {
+  func testInviteOnlyOneCanonicalRecipientAndReadBackTheExactNewGrant() async throws {
+    for group in [false, true] {
+      let invitation = try await Self.invitation(group: group)
+      let created = Self.roleMember(role: Self.editor, group: group)
+      let transport = SpaceMembersRecordingTransport([
+        try Self.project(), try Self.inviteList([]), try Self.directoryReply(group: group),
+        try Self.inviteReceipt([created]), try Self.project(), try Self.inviteList([created]),
+      ])
+      let result = try await Self.client(transport).inviteMember(
+        invitation, credential: .bearer("synthetic-token"), directory: Self.directory(transport),
+        requireCurrent: {})
+      XCTAssertEqual(result.members.map(\.id), ["grant:member"])
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "GET", "POST", "GET", "GET"])
+      let request = requests[3]
+      XCTAssertEqual(request.url?.absoluteString, Self.inviteURL.absoluteString)
+      let body = try XCTUnwrap(request.httpBody)
+      let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+      XCTAssertEqual(Set(payload.keys), ["roles", "recipients"])
+      XCTAssertEqual(payload["roles"] as? [String], [Self.editor])
+      XCTAssertEqual(
+        payload["recipients"] as? [[String: String]],
+        [["objectId": "identity", "@libre.graph.recipient.type": group ? "group" : "user"]])
+      XCTAssertNoThrow(try SpaceMembersEndpoint.admit(request, server: SpaceMembersFixtures.server))
+
+      let bodyString = try XCTUnwrap(String(data: body, encoding: .utf8))
+      for invalid in [
+        bodyString.replacingOccurrences(of: "\"objectId\":", with: "\"sendInvitation\":true,\"objectId\":"),
+        bodyString.replacingOccurrences(of: group ? "\"group\"" : "\"user\"", with: "\"guest\""),
+      ] {
+        var unapproved = request
+        unapproved.httpBody = Data(invalid.utf8)
+        XCTAssertThrowsError(
+          try SpaceMembersEndpoint.admit(unapproved, server: SpaceMembersFixtures.server))
+      }
+    }
+  }
+
+  func testInviteStopsOnExistingOpaqueGrantUnusableCollectionOrChangedRecipient() async throws {
+    let invitation = try await Self.invitation()
+    let hiddenGuest: [String: Any] = [
+      "id": "other-grant", "roles": [SpaceMembersFixtures.viewer],
+      "grantedToV2": ["user": ["id": "identity", "@libre.graph.userType": "Guest"]],
+    ]
+    let ambiguous: [String: Any] = ["id": "opaque-grant", "invitation": ["email": "fixture"]]
+    let ambiguousRoles = try SpaceMembersFixtures.response([
+      "value": [], SpaceMembersFixtures.actionKey: ["libre.graph/driveItem/permissions/create"],
+      SpaceMembersFixtures.roleKey: [
+        ["id": Self.editor, "displayName": "Editor"], ["id": "other-role", "displayName": "Éditor"],
+      ],
+    ])
+    let cases: [(responses: [HTTPResponse], error: SpaceMemberInvitationError, gets: Int)] = [
+      ([try Self.inviteList([hiddenGuest])], .alreadyGranted, 2),
+      ([try Self.inviteList([ambiguous])], .unavailable, 2),
+      ([try Self.memberList([])], .unavailable, 2),
+      ([ambiguousRoles], .unavailable, 2),
+      ([try Self.inviteList([]), try Self.directoryReply(name: "Renamed")], .changed, 3),
+      ([try Self.inviteList([]), try Self.directoryReply(ambiguousName: true)], .changed, 3),
+    ]
+    for test in cases {
+      let transport = SpaceMembersRecordingTransport([try Self.project()] + test.responses)
+      do {
+        _ = try await Self.client(transport).inviteMember(
+          invitation, credential: .bearer("synthetic-token"), directory: Self.directory(transport),
+          requireCurrent: {})
+        XCTFail("Ineligible invitation reached a confirmed result")
+      } catch { XCTAssertEqual(error as? SpaceMemberInvitationError, test.error) }
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), Array(repeating: "GET", count: test.gets))
+    }
+  }
+
+  func testUncertainInviteDoesNotRetryOrAcceptAnUnverifiedGrant() async throws {
+    let invitation = try await Self.invitation()
+    let created = Self.roleMember(role: Self.editor)
+    var differentGrant = created
+    differentGrant["id"] = "different-grant"
+    let replies: [[HTTPResponse]] = [
+      [HTTPResponse(status: 409, body: Data(), url: Self.inviteURL)],
+      [try Self.inviteReceipt([created, differentGrant])],
+      [try Self.inviteReceipt([Self.roleMember(role: Self.editor, identity: "foreign")])],
+      [try Self.inviteReceipt([created]), try Self.project(),
+       try Self.inviteList([differentGrant])],
+      [try Self.inviteReceipt([created]), try Self.project(),
+       try Self.inviteList([created, differentGrant])],
+    ]
+    for reply in replies {
+      let transport = SpaceMembersRecordingTransport([
+        try Self.project(), try Self.inviteList([]), try Self.directoryReply(),
+      ] + reply)
+      do {
+        _ = try await Self.client(transport).inviteMember(
+          invitation, credential: .bearer("synthetic-token"), directory: Self.directory(transport),
+          requireCurrent: {})
+        XCTFail("An uncertain invite was published")
+      } catch { XCTAssertEqual(error as? SpaceMemberInvitationError, .outcomeUncertain) }
+      let (requests, _) = await transport.recorded()
+      XCTAssertEqual(requests.filter { $0.httpMethod == "POST" }.count, 1)
+    }
+  }
+
+  private static let inviteURL = URL(
+    string: "https://members.example.test/install/graph/v1beta1/drives/space%21root/root/invite")!
+
+  private static func invitation(group: Bool = false) async throws -> SpaceMemberInvitation {
+    let transport = SpaceMembersRecordingTransport([
+      try project(), try inviteList([]), try directoryReply(group: group),
+    ])
+    let credential = AccessCredential.bearer("synthetic-token")
+    let listing = try await client(transport).list(
+      in: SpaceMembersFixtures.space, credential: credential)
+    let recipients = try await directory(transport).search(
+      query: "Identity", kind: group ? .group : .user, in: listing, credential: credential,
+      requireCurrent: {})
+    return try listing.prepareInvitation(recipient: XCTUnwrap(recipients.first), roleID: editor)
+  }
+
+  private static func directory(
+    _ transport: SpaceMembersRecordingTransport
+  ) -> SpaceMemberInviteDirectoryClient {
+    .init(account: SpaceMembersFixtures.account, transport: transport)
+  }
+
+  private static func directoryReply(
+    group: Bool = false, name: String = "Identity", ambiguousName: Bool = false
+  ) throws -> HTTPResponse {
+    let server = SpaceMembersFixtures.server
+    let path = group ? "graph/v1.0/groups" : "graph/v1.0/users"
+    var parts = try XCTUnwrap(
+      URLComponents(url: server.appendingPathComponent(path), resolvingAgainstBaseURL: false))
+    parts.queryItems = [URLQueryItem(name: "$search", value: "\"Identity\"")]
+    var row = ["id": "identity", "displayName": name]
+    if !group { row["userType"] = "Member" }
+    var rows = [row]
+    if ambiguousName {
+      row["id"] = "different-identity"
+      row["displayName"] = "  Ídentity  "
+      rows.append(row)
+    }
+    return HTTPResponse(
+      status: 200, body: try JSONSerialization.data(withJSONObject: ["value": rows]),
+      url: try XCTUnwrap(parts.url))
+  }
+
+  private static func inviteList(_ rows: [[String: Any]]) throws -> HTTPResponse {
+    try memberList(rows, actions: ["libre.graph/driveItem/permissions/create"])
+  }
+
+  private static func inviteReceipt(_ rows: [[String: Any]]) throws -> HTTPResponse {
+    HTTPResponse(
+      status: 200, body: try JSONSerialization.data(withJSONObject: ["value": rows]), url: inviteURL)
+  }
+}
+
 private actor SpaceMemberAdmissionGate {
   private var checks = 0
   private let stopAt: Int

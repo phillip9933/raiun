@@ -49,6 +49,9 @@ struct SpaceMembersView: View {
           case .changingRole:
             ProgressView("Changing role…")
               .accessibilityIdentifier("space-members.changing-role")
+          case .inviting:
+            ProgressView("Adding member…")
+              .accessibilityIdentifier("space-members.inviting")
           case .cancelled:
             Text("Check cancelled. Use Refresh to check again.")
               .fixedSize(horizontal: false, vertical: true)
@@ -59,7 +62,11 @@ struct SpaceMembersView: View {
               .accessibilityIdentifier("space-members.error")
           case .loaded:
             if let listing = controller.listing {
-              members(listing)
+              if let draft = controller.draft {
+                invitationComposer(draft)
+              } else {
+                members(listing)
+              }
             }
           case .unavailable:
             EmptyView()
@@ -89,11 +96,11 @@ struct SpaceMembersView: View {
         }
         .buttonStyle(.borderedProminent).tint(Color(uiColor: .label))
         .accessibilityIdentifier("space-members.close")
-        .disabled(controller.phase == .changingRole)
+        .disabled(controller.isMutating)
         .padding().background(.bar)
       }
     }
-    .interactiveDismissDisabled(controller.phase == .changingRole)
+    .interactiveDismissDisabled(controller.isMutating)
     .alert(
       "Change role?",
       isPresented: Binding(
@@ -156,6 +163,19 @@ struct SpaceMembersView: View {
       Text("Role changed.")
         .accessibilityIdentifier("space-members.role-changed")
     }
+    if controller.invitationSent {
+      Text("Member added.")
+        .accessibilityIdentifier("space-members.invite-added")
+    }
+    if controller.canOpenInvitation {
+      Button("Add member") {
+        guard available else { return }
+        confirmation = nil
+        controller.openInvitation()
+      }
+      .frame(minHeight: 44)
+      .accessibilityIdentifier("space-members.invite-open")
+    }
     if listing.members.isEmpty {
       Text("The server reported no members when this project Space was checked.")
         .fixedSize(horizontal: false, vertical: true)
@@ -166,6 +186,152 @@ struct SpaceMembersView: View {
           memberRow(member, in: listing)
         }
       }
+    }
+  }
+
+  @ViewBuilder private func invitationComposer(
+    _ draft: SpaceMembersController.InvitationDraft
+  ) -> some View {
+    if let review = draft.review {
+      Section("Review Space access") {
+        Text(verbatim: review.plan.recipient.name).font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(review.plan.recipient.kind == .group ? "Group" : "Member")
+          .foregroundStyle(RaiunTheme.mutedText)
+        Text("Role: \(review.plan.role.name)")
+          .fixedSize(horizontal: false, vertical: true)
+        Button("Add member") { sendInvitation(reviewID: review.id) }
+          .frame(minHeight: 44)
+          .accessibilityIdentifier("space-members.invite-confirm")
+        Button("Edit selection") { controller.editInvitationReview(reviewID: review.id) }
+          .frame(minHeight: 44)
+      }
+    } else {
+      Section("Find a member or group") {
+        Picker(
+          "Search for",
+          selection: Binding(
+            get: { controller.draft?.kind == .group },
+            set: {
+              controller.editInvitation(
+                query: controller.draft?.query ?? "", kind: $0 ? .group : .user)
+            })
+        ) {
+          Text("Member").tag(false)
+          Text("Group").tag(true)
+        }
+        .accessibilityIdentifier("space-members.invite-kind")
+
+        TextField(
+          "Name",
+          text: Binding(
+            get: { controller.draft?.query ?? "" },
+            set: { controller.editInvitation(query: $0, kind: controller.draft?.kind ?? .user) })
+        )
+        .submitLabel(.search)
+        .onSubmit(searchInvitation)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("space-members.invite-query")
+        Button("Search directory", action: searchInvitation)
+          .frame(minHeight: 44)
+          .disabled(
+            draft.searching
+              || draft.query.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count < 2)
+          .accessibilityIdentifier("space-members.invite-search")
+        if draft.searching {
+          ProgressView("Searching directory…")
+        }
+      }
+      invitationResults(draft)
+      if let recipient = draft.recipient {
+        invitationRolePicker(draft, recipient: recipient)
+      }
+      if let message = draft.message {
+        Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+
+    Button("Cancel invitation", role: .cancel) { controller.closeInvitation() }
+      .frame(minHeight: 44)
+      .accessibilityIdentifier("space-members.invite-cancel")
+  }
+
+  @ViewBuilder private func invitationResults(
+    _ draft: SpaceMembersController.InvitationDraft
+  ) -> some View {
+    if let results = draft.results {
+      Section("Search results") {
+        if results.isEmpty {
+          Text("No selectable results. Try a different name.")
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        ForEach(results, id: \.key) { recipient in
+          Button {
+            guard available else { return }
+            controller.selectInvitationRecipient(recipient, draftID: draft.id)
+          } label: {
+            invitationChoice(recipient.name, selected: draft.recipient?.key == recipient.key)
+          }
+          .accessibilityAddTraits(draft.recipient?.key == recipient.key ? .isSelected : [])
+        }
+      }
+    }
+  }
+
+  private func invitationRolePicker(
+    _ draft: SpaceMembersController.InvitationDraft, recipient: SpaceMemberInviteRecipient
+  ) -> some View {
+    Section("Choose a role") {
+      Text(verbatim: recipient.name).font(.headline)
+        .fixedSize(horizontal: false, vertical: true)
+      ForEach(controller.invitationRoles, id: \.key) { role in
+        Button {
+          guard available else { return }
+          controller.selectInvitationRole(role, draftID: draft.id)
+        } label: {
+          invitationChoice(role.name, selected: draft.role?.key == role.key)
+        }
+        .accessibilityAddTraits(draft.role?.key == role.key ? .isSelected : [])
+      }
+      Button("Review invitation") {
+        guard available else { return }
+        controller.reviewInvitation(draftID: draft.id)
+      }
+      .disabled(draft.role == nil)
+      .frame(minHeight: 44)
+      .accessibilityIdentifier("space-members.invite-review")
+    }
+  }
+
+  private func invitationChoice(_ name: String, selected: Bool) -> some View {
+    HStack(alignment: .firstTextBaseline) {
+      Text(verbatim: name).fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 8)
+      if selected {
+        Image(systemName: "checkmark").accessibilityHidden(true)
+      }
+    }
+    .frame(minHeight: 44)
+    .contentShape(Rectangle())
+  }
+
+  private func searchInvitation() {
+    guard available, controller.sceneIsActive, controller.draft != nil else { return }
+    do {
+      controller.searchInvitation(context: context, using: try makeServices())
+    } catch {
+      controller.invitationSearchFailed()
+    }
+  }
+
+  private func sendInvitation(reviewID: UUID) {
+    guard available, controller.sceneIsActive, controller.draft?.review?.id == reviewID else {
+      return
+    }
+    do {
+      controller.sendInvitation(reviewID: reviewID, context: context, using: try makeServices())
+    } catch {
+      controller.invitationOpeningFailed(SpaceMemberInvitationError.unavailable)
     }
   }
 

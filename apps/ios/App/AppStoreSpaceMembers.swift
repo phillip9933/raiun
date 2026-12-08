@@ -34,21 +34,31 @@ struct SpaceMembersContext: Identifiable, Sendable {
 }
 
 @MainActor
+struct SpaceMemberInvitationServices {
+  let search: @MainActor (SpaceMembersListing, String, SpaceMember.Kind) async throws
+    -> [SpaceMemberInviteRecipient]
+  let send: @MainActor (SpaceMemberInvitation) async throws -> SpaceMembersListing
+}
+
+@MainActor
 struct SpaceMembersServices {
   let current: @MainActor () -> Bool
   let invalidations: AnyPublisher<Void, Never>
   let list: @MainActor () async throws -> SpaceMembersListing
   let changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)?
+  let invitation: SpaceMemberInvitationServices?
 
   init(
     current: @escaping @MainActor () -> Bool, invalidations: AnyPublisher<Void, Never>,
     list: @escaping @MainActor () async throws -> SpaceMembersListing,
-    changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? = nil
+    changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? = nil,
+    invitation: SpaceMemberInvitationServices? = nil
   ) {
     self.current = current
     self.invalidations = invalidations
     self.list = list
     self.changeRole = changeRole
+    self.invitation = invitation
   }
 }
 
@@ -80,9 +90,11 @@ extension AppStore {
     try requireSpaceMembers(context, sceneIsActive: sceneIsActive)
     let account = context.session.account
     let space = context.space
-    let client = SpaceMembersClient(
-      account: CloudAccount(
-        id: account.id, server: account.server, displayName: account.displayName))
+    let cloudAccount = CloudAccount(
+      id: account.id, server: account.server, displayName: account.displayName)
+    let client = SpaceMembersClient(account: cloudAccount)
+    let admission = spaceMemberActionAdmission(
+      context: context, sceneIsActive: sceneIsActive, ownerScene: ownerScene)
     return SpaceMembersServices(
       current: { self.spaceMembersContextIsCurrent(context) && sceneIsActive() && !self.isUITest },
       invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -92,18 +104,24 @@ extension AppStore {
           authorization: { try await self.credential(account) },
           list: { try await client.list(in: space, credential: $0) })
       },
-      changeRole: spaceMemberRoleUpdater(
-        client: client, context: context, sceneIsActive: sceneIsActive, ownerScene: ownerScene))
+      changeRole: admission.map { requireCurrent in
+        spaceMemberRoleUpdater(client: client, context: context, requireCurrent: requireCurrent)
+      },
+      invitation: admission.map { requireCurrent in
+        spaceMemberInviter(
+          client: client, directory: SpaceMemberInviteDirectoryClient(account: cloudAccount),
+          context: context, requireCurrent: requireCurrent)
+      })
   }
 
-  private func spaceMemberRoleUpdater(
-    client: SpaceMembersClient, context: SpaceMembersContext,
-    sceneIsActive: @escaping @MainActor @Sendable () -> Bool, ownerScene: AppLockSceneState.ID?
-  ) -> (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? {
+  private func spaceMemberActionAdmission(
+    context: SpaceMembersContext, sceneIsActive: @escaping @MainActor @Sendable () -> Bool,
+    ownerScene: AppLockSceneState.ID?
+  ) -> (@MainActor @Sendable () throws -> Void)? {
     guard let ownerScene, let revision = appLock.ownerSceneRevision(ownerScene),
       let admission = try? appLock.captureAdmission()
     else { return nil }
-    let requireCurrent: @MainActor @Sendable () throws -> Void = {
+    return {
       try self.requireSpaceMembers(context, sceneIsActive: sceneIsActive)
       guard self.appLock.accepts(admission),
         self.appLock.ownerSceneRevision(ownerScene) == revision,
@@ -111,6 +129,12 @@ extension AppStore {
         UIApplication.shared.isProtectedDataAvailable
       else { throw CancellationError() }
     }
+  }
+
+  private func spaceMemberRoleUpdater(
+    client: SpaceMembersClient, context: SpaceMembersContext,
+    requireCurrent: @escaping @MainActor @Sendable () throws -> Void
+  ) -> @MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing {
     return { change in
       try requireCurrent()
       guard SpaceMembersContext.sameSpace(change.space, context.space) else {
@@ -131,6 +155,46 @@ extension AppStore {
         throw SpaceMemberRoleChangeError.outcomeUncertain
       }
     }
+  }
+
+  private func spaceMemberInviter(
+    client: SpaceMembersClient, directory: SpaceMemberInviteDirectoryClient,
+    context: SpaceMembersContext, requireCurrent: @escaping @MainActor @Sendable () throws -> Void
+  ) -> SpaceMemberInvitationServices {
+    SpaceMemberInvitationServices(
+      search: { listing, query, kind in
+        try requireCurrent()
+        guard context.accepts(listing), listing.canInviteMember
+        else { throw SpaceMemberInvitationError.changed }
+        let credential = try await self.credential(context.session.account)
+        try requireCurrent()
+        let recipients = try await self.network {
+          try await directory.search(
+            query: query, kind: kind, in: listing, credential: credential,
+            requireCurrent: { try await requireCurrent() })
+        }
+        try requireCurrent()
+        return recipients
+      },
+      send: { invitation in
+        try requireCurrent()
+        guard SpaceMembersContext.sameSpace(invitation.space, context.space) else {
+          throw SpaceMemberInvitationError.changed
+        }
+        let credential = try await self.credential(context.session.account)
+        try requireCurrent()
+        let updated = try await self.networkMutation(
+          {
+            try await client.inviteMember(
+              invitation, credential: credential, directory: directory,
+              requireCurrent: { try await requireCurrent() })
+          }, onRetired: { _ in SpaceMemberInvitationError.outcomeUncertain })
+        do {
+          try requireCurrent()
+          guard context.accepts(updated) else { throw SpaceMembersError.unavailable }
+          return updated
+        } catch { throw SpaceMemberInvitationError.outcomeUncertain }
+      })
   }
 
   func checkedSpaceMembers(
