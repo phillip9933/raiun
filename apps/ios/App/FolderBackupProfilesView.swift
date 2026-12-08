@@ -112,7 +112,7 @@ struct FolderBackupProfilesView: View {
         )
       }
     }
-    .task(id: scenePhase) { if ready && snapshot == nil { load() } }
+    .task(id: ready) { if ready && snapshot == nil { load() } }
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
     .onDisappear { invalidate() }
@@ -145,8 +145,14 @@ struct FolderBackupProfilesView: View {
         Button("Back up now") { approval = profile }
           .disabled(!ready || inspected.plan.candidates.isEmpty)
       }
-      Button("Review source files") { inspect(profile) }
+      let hasReview = inspected?.plan.profileID == profile.id
+      let showReminder = profile.needsReview && !hasReview
+      let reviewTitle: LocalizedStringKey = showReminder ? "Review again" : "Review source files"
+      Button(reviewTitle) { inspect(profile) }
         .disabled(!ready || profile.paused || profile.destinationItemID == nil)
+      if showReminder {
+        Button("Dismiss review reminder") { dismissReviewReminder(profile) }.disabled(!ready)
+      }
       Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
       Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
         .disabled(!ready)
@@ -187,11 +193,22 @@ struct FolderBackupProfilesView: View {
   }
 
   private func inspect(_ profile: FolderBackupProfile) {
-    guard ready, let expected = snapshot?.revision, !profile.paused,
+    guard ready, let revision = snapshot?.revision, !profile.paused,
       profile.destinationItemID != nil
     else { return }
     failure = nil
     inspected = nil
+    summary = nil
+    let pending: SavedFolderBackupProfiles
+    do {
+      pending = try store.setFolderBackupReviewRequired(
+        true, profileID: profile.id, session: session, expectedRevision: revision)
+    } catch {
+      failure = Self.message(error)
+      return
+    }
+    snapshot = pending
+    guard let expected = pending.revision else { return }
     task = Task {
       defer { task = nil }
       do {
@@ -208,11 +225,26 @@ struct FolderBackupProfilesView: View {
         guard current, scenePhase == .active,
           try store.folderBackupProfiles(session: session).revision == expected
         else { throw FolderBackupProfileError.changed }
+        if result.candidates.isEmpty {
+          snapshot = try store.setFolderBackupReviewRequired(
+            false, profileID: profile.id, session: session, expectedRevision: expected)
+        }
         inspected = Inspection(plan: result, revision: expected)
       } catch {
         if current { failure = Self.message(error) }
       }
     }
+  }
+
+  private func dismissReviewReminder(_ profile: FolderBackupProfile) {
+    guard ready, let expected = snapshot?.revision else { return }
+    failure = nil
+    inspected = nil
+    summary = nil
+    do {
+      snapshot = try store.setFolderBackupReviewRequired(
+        false, profileID: profile.id, session: session, expectedRevision: expected)
+    } catch { failure = Self.message(error) }
   }
 
   private func confirmDestination(
@@ -247,7 +279,11 @@ struct FolderBackupProfilesView: View {
         defer { uploading = nil }
         do {
           let report = try await active.value
-          if current { summary = report }
+          if current && scenePhase == .active {
+            summary = report
+            snapshot = try store.setFolderBackupReviewRequired(
+              false, profileID: profile.id, session: session, expectedRevision: inspected.revision)
+          }
         } catch {
           if current {
             failure =

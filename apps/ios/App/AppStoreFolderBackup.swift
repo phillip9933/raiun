@@ -26,6 +26,15 @@ extension AppStore {
       profiles, for: account, expectedRevision: expectedRevision)
   }
 
+  func setFolderBackupReviewRequired(
+    _ required: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).setReviewRequired(
+      required, profileID: profileID, for: account, expectedRevision: expectedRevision)
+  }
+
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination
@@ -100,6 +109,7 @@ extension AppStore {
     guard profile.destinationItemID != nil else {
       throw FolderBackupProfileError.destinationNeedsConfirmation
     }
+    guard profile.needsReview else { throw FolderBackupProfileError.changed }
     return try folderBackupRuns.start {
       try await self.runFolderBackup(preparation, session: session, revision: revision)
     }

@@ -111,6 +111,69 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     }
   }
 
+  func testAReviewReminderSurvivesRelaunchAndAStaleReviewCannotClearIt() throws {
+    let (library, store) = try fixture()
+    let first = account()
+    let second = account()
+    let selected = try profile(for: first).confirmingDestination(itemID: "destination")
+    let other = try profile(for: first).confirmingDestination(itemID: "other-destination")
+    let saved = try store.write([selected, other], for: first, expectedRevision: nil)
+    try store.write([profile(for: second)], for: second, expectedRevision: nil)
+
+    let relaunched = FolderBackupProfileStore(library: library)
+    XCTAssertEqual(try relaunched.read(for: first).profiles.map(\.needsReview), [false, false])
+    let pending = try store.setReviewRequired(
+      true, profileID: selected.id, for: first, expectedRevision: XCTUnwrap(saved.revision))
+    XCTAssertEqual(try relaunched.read(for: first).profiles.map(\.needsReview), [true, false])
+    XCTAssertEqual(try relaunched.read(for: second).profiles.map(\.needsReview), [false])
+
+    let oldReview = try XCTUnwrap(pending.revision)
+    let restarted = try relaunched.setReviewRequired(
+      true, profileID: selected.id, for: first, expectedRevision: oldReview)
+    XCTAssertNotEqual(restarted.revision, oldReview)
+    XCTAssertThrowsError(
+      try store.setReviewRequired(
+        false, profileID: selected.id, for: first, expectedRevision: oldReview)
+    ) { XCTAssertEqual($0 as? FolderBackupProfileError, .changed) }
+
+    try relaunched.setReviewRequired(
+      false, profileID: selected.id, for: first, expectedRevision: XCTUnwrap(restarted.revision))
+    XCTAssertEqual(try store.read(for: first).profiles.map(\.needsReview), [false, false])
+  }
+
+  func testReviewReminderPreservesPauseAndRequiresAConfirmedDestination() throws {
+    let (_, store) = try fixture()
+    let account = account()
+    let legacy = try profile(for: account)
+    let saved = try store.write([legacy], for: account, expectedRevision: nil)
+    XCTAssertThrowsError(
+      try store.setReviewRequired(
+        true, profileID: legacy.id, for: account, expectedRevision: XCTUnwrap(saved.revision))
+    ) { XCTAssertEqual($0 as? FolderBackupProfileError, .destinationNeedsConfirmation) }
+
+    let confirmed = legacy.confirmingDestination(itemID: "destination")
+    let bound = try store.write([confirmed], for: account, expectedRevision: saved.revision)
+    let pending = try store.setReviewRequired(
+      true, profileID: legacy.id, for: account, expectedRevision: XCTUnwrap(bound.revision))
+    let awaitingReview = try XCTUnwrap(pending.profiles.first)
+    let paused = try store.write(
+      [awaitingReview.withPaused(true)], for: account, expectedRevision: pending.revision)
+    let reloaded = try XCTUnwrap(store.read(for: account).profiles.first)
+    XCTAssertTrue(reloaded.paused)
+    XCTAssertTrue(reloaded.needsReview)
+    XCTAssertThrowsError(
+      try store.setReviewRequired(
+        true, profileID: legacy.id, for: account, expectedRevision: XCTUnwrap(paused.revision))
+    ) { XCTAssertEqual($0 as? FolderBackupPreparationError, .paused) }
+
+    let resumed = try store.write(
+      [reloaded.withPaused(false)], for: account, expectedRevision: paused.revision)
+    let restored = try XCTUnwrap(resumed.profiles.first)
+    XCTAssertFalse(restored.paused)
+    XCTAssertTrue(restored.needsReview)
+    XCTAssertEqual(restored.destinationItemID, confirmed.destinationItemID)
+  }
+
   func testLegacyDestinationCanBeConfirmedWithoutLosingBackupSettings() throws {
     let (_, store) = try fixture()
     let account = account()

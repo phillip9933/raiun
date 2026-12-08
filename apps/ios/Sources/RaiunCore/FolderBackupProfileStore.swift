@@ -27,6 +27,10 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public let dateOrganization: String
   public let timeZoneIdentifier: String
   public let paused: Bool
+  // An absent flag in an older profile means there is no pending review.
+  private var pendingReview: Bool? = nil
+
+  public var needsReview: Bool { pendingReview == true }
 
   public init(
     id: UUID = UUID(), name: String, source: FolderBackupSource, space: CloudSpace,
@@ -51,14 +55,22 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       id: id, name: name, source: source, space: space, destination: destination,
       destinationItemID: destinationItemID, exclusions: exclusions,
       dateOrganization: dateOrganization,
-      timeZoneIdentifier: timeZoneIdentifier, paused: value)
+      timeZoneIdentifier: timeZoneIdentifier, paused: value
+    ).requiringReview(needsReview)
   }
 
   public func confirmingDestination(itemID: String) -> Self {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
       destinationItemID: itemID, exclusions: exclusions, dateOrganization: dateOrganization,
-      timeZoneIdentifier: timeZoneIdentifier, paused: paused)
+      timeZoneIdentifier: timeZoneIdentifier, paused: paused
+    ).requiringReview(needsReview)
+  }
+
+  fileprivate func requiringReview(_ required: Bool) -> Self {
+    var profile = self
+    profile.pendingReview = required ? true : nil
+    return profile
   }
 
   func validate(for account: CloudAccount) throws {
@@ -151,6 +163,27 @@ public struct FolderBackupProfileStore {
       try bytes.write(to: leaf, options: [.atomic, .completeFileProtection])
     } catch { throw FolderBackupProfileError.storage }
     return SavedFolderBackupProfiles(revision: record.revision, profiles: profiles)
+  }
+
+  @discardableResult
+  public func setReviewRequired(
+    _ required: Bool, profileID: UUID, for account: CloudAccount, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID })
+    else { throw FolderBackupProfileError.changed }
+    if required {
+      guard !profile.paused else { throw FolderBackupPreparationError.paused }
+      guard profile.destinationItemID != nil else {
+        throw FolderBackupProfileError.destinationNeedsConfirmation
+      }
+    } else if !profile.needsReview {
+      return snapshot
+    }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? $0.requiringReview(required) : $0 },
+      for: account, expectedRevision: expectedRevision)
   }
 
   public func removeAccount(_ id: String) throws {

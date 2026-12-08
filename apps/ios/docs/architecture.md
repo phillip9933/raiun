@@ -333,6 +333,14 @@ The planner checks that each planned file has a distinct destination and
 that a file and folder never share a planned path. The foreground run
 rechecks the ordinary Space and folder scope before submitting each file.
 Provider revocation and system scheduling remain pending.
+
+Starting a review saves one Boolean in the protected profile. If the app
+closes before the review or backup completes, the reminder offers a new scan.
+Each scan checks the current profile revision and renews Files access. A run
+still requires a new review and explicit confirmation. An empty review,
+a completed run while the screen is active, or dismissal of the reminder
+clears the flag. The file list stays in memory.
+
 [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
 
 ### Photo backup review
