@@ -41,7 +41,8 @@ extension AppStore {
     let admission = try appLock.captureAdmission()
     try requireInternalShareEdit(context, from: scene, admission: admission)
     let result = try await internalSharingOperation(context: context) { account, item, space, credential in
-      try await InternalSharesClient(account: account).updatePermissions(
+      try await self.requireInternalShareEdit(context, from: scene, admission: admission)
+      return try await InternalSharesClient(account: account).updatePermissions(
         row, permissions: permissions, for: item, in: space, credential: credential
       ) {
         try await self.requireInternalShareEdit(context, from: scene, admission: admission)
