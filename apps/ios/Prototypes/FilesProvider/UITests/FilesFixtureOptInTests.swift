@@ -96,6 +96,14 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
     cleanupObserved = status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
+    let receipt = fixture.staticTexts["fixture-opt-in-request-receipt"]
+    if receipt.exists {
+      let label = receipt.label
+      let pattern = #"^(completed|request-timeout|unrecognized|failed (NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|other) -?[0-9]+)$"#
+      if label.range(of: pattern, options: .regularExpression) != nil {
+        recordObservation("FILES_OPT_IN_MANAGER_V1 \(label)")
+      }
+    }
     XCTAssertEqual(status.label, "completed-and-removed")
   }
 

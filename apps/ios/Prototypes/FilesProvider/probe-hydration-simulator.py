@@ -205,7 +205,12 @@ def observe_ui_opt_in(device, evidence):
         "observation": "skipped-cleanup-unverified", "fetchEntered": False, "verifiedStaging": False,
     }
     try:
-        container = Path(simulator("get_app_container", device, BUNDLE, "data", timeout=15).strip())
+        try:
+            value = simulator("get_app_container", device, BUNDLE, "data", timeout=15)
+        except subprocess.TimeoutExpired:
+            # XCTest can leave the host briefly busy. This query has no side effect.
+            value = simulator("get_app_container", device, BUNDLE, "data", timeout=25)
+        container = Path(value.strip())
         if not container.is_absolute():
             outcomes["receiptCollection"] = "invalid-container"
         else:

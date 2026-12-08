@@ -136,6 +136,7 @@ private struct FixtureOptInView: View {
   @State private var confirmed = false
   @State private var cancelled = false
   @State private var domainReceipt = ""
+  @State private var requestReceipt = ""
 
   var body: some View {
     Form {
@@ -150,13 +151,17 @@ private struct FixtureOptInView: View {
       if !domainReceipt.isEmpty {
         Text(verbatim: domainReceipt).accessibilityIdentifier("fixture-opt-in-domain-receipt")
       }
+      if !requestReceipt.isEmpty {
+        Text(verbatim: requestReceipt).accessibilityIdentifier("fixture-opt-in-request-receipt")
+      }
       Button("Cancel synthetic probe") { cancelled = true }
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
     }
     .task {
       await FixtureHydrationProbe.runOptIn(
-        confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 })
+        confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 },
+        reportRequest: { requestReceipt = $0 })
     }
   }
 }
@@ -204,7 +209,8 @@ private enum FixtureHydrationProbe {
   static func runOptIn(
     confirmed: @escaping @MainActor () -> Bool,
     cancelled: @escaping @MainActor () -> Bool,
-    update: @escaping @MainActor (String) -> Void
+    update: @escaping @MainActor (String) -> Void,
+    reportRequest: @escaping @MainActor (String) -> Void
   ) async {
     guard !started, let run = runID else { return }
     started = true
@@ -227,6 +233,7 @@ private enum FixtureHydrationProbe {
       throw CheckError.optInTimedOut
     }
     save(outcome, stage: "manager", run: run)
+    reportRequest(publicRequestReceipt(outcome))
     if outcome == "completed" {
       try? await Task.sleep(for: .seconds(12))
     }
@@ -236,6 +243,17 @@ private enum FixtureHydrationProbe {
     } else {
       update("cleanup-failed")
     }
+  }
+
+  private static func publicRequestReceipt(_ outcome: String) -> String {
+    if outcome == "completed" || outcome == "request-timeout" { return outcome }
+    let fields = outcome.split(separator: " ")
+    guard fields.count == 3, fields[0] == "failed", let code = Int(fields[2]) else {
+      return "unrecognized"
+    }
+    let domains = ["NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain", "NSURLErrorDomain"]
+    let domain = domains.contains(String(fields[1])) ? String(fields[1]) : "other"
+    return "failed \(domain) \(code)"
   }
 
   private static func request(
