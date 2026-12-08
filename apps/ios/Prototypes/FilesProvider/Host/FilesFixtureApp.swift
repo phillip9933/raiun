@@ -13,6 +13,8 @@ struct FilesFixtureApp: App {
       } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-combined") {
         Text("Checking the synthetic Files document…")
           .task { await FixtureHydrationProbe.runCombined() }
+      } else if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-ui-enable") {
+        FixtureOptInView()
       } else {
         FixtureControls()
       }
@@ -129,6 +131,28 @@ private enum FixtureRegistrationProbe {
   }
 }
 
+private struct FixtureOptInView: View {
+  @State private var status = "registering"
+  @State private var confirmed = false
+  @State private var cancelled = false
+
+  var body: some View {
+    Form {
+      Text(verbatim: status).accessibilityIdentifier("fixture-opt-in-status")
+      Button("Continue after Files opt-in") { confirmed = true }
+        .accessibilityIdentifier("fixture-opt-in-continue")
+        .disabled(status != "waiting-for-files-opt-in" || confirmed)
+      Button("Cancel synthetic probe") { cancelled = true }
+        .accessibilityIdentifier("fixture-opt-in-cancel")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled)
+    }
+    .task {
+      await FixtureHydrationProbe.runOptIn(
+        confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 })
+    }
+  }
+}
+
 // The app owns registration, hydration, and cleanup in one process.
 @MainActor
 private enum FixtureHydrationProbe {
@@ -137,6 +161,7 @@ private enum FixtureHydrationProbe {
 
   private enum CheckError: Error {
     case domainAlreadyPresent, domainMissingAfterAdd, domainPresentAfterRemove, managerUnavailable
+    case optInTimedOut, optInCancelled
   }
 
   private static var started = false
@@ -156,20 +181,65 @@ private enum FixtureHydrationProbe {
       // Manager completion may precede extension work.
       try? await Task.sleep(for: .seconds(12))
     }
-    await cleanup(run: run)
+    _ = await cleanup(run: run)
   }
 
-  private static func request(run: String) async -> String {
+  static func runOptIn(
+    confirmed: @escaping @MainActor () -> Bool,
+    cancelled: @escaping @MainActor () -> Bool,
+    update: @escaping @MainActor (String) -> Void
+  ) async {
+    guard !started, let run = runID else { return }
+    started = true
+    let outcome = await request(run: run) {
+      update("waiting-for-files-opt-in")
+      let clock = ContinuousClock()
+      let deadline = clock.now.advanced(by: .seconds(75))
+      while clock.now < deadline {
+        try Task.checkCancellation()
+        guard !cancelled() else { throw CheckError.optInCancelled }
+        if confirmed() {
+          guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
+          if admitted.userEnabled {
+            update("requesting")
+            return admitted
+          }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+      }
+      throw CheckError.optInTimedOut
+    }
+    save(outcome, stage: "manager", run: run)
+    if outcome == "completed" {
+      try? await Task.sleep(for: .seconds(12))
+    }
+    let removed = await cleanup(run: run)
+    if removed {
+      update(outcome == "completed" ? "completed-and-removed" : "request-failed-domain-absent")
+    } else {
+      update("cleanup-failed")
+    }
+  }
+
+  private static func request(
+    run: String, beforeRequest: (@MainActor () async throws -> NSFileProviderDomain)? = nil
+  ) async -> String {
     do {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
       let pending = NSFileProviderDomain(
         identifier: FixtureDomain.identifier, displayName: FixtureDomain.displayName)
       try await NSFileProviderManager.add(pending)
-      guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
+      guard let registered = try await domain() else { throw CheckError.domainMissingAfterAdd }
+      log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
+      let admitted: NSFileProviderDomain
+      if let beforeRequest {
+        admitted = try await beforeRequest()
+      } else {
+        admitted = registered
+      }
       guard let manager = NSFileProviderManager(for: admitted) else {
         throw CheckError.managerUnavailable
       }
-      log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
       return await ManagerRequest().wait(for: manager)
     } catch {
       let failure = error as NSError
@@ -177,7 +247,7 @@ private enum FixtureHydrationProbe {
     }
   }
 
-  private static func cleanup(run: String) async {
+  private static func cleanup(run: String) async -> Bool {
     log.notice("FIXTURE_HYDRATION_END_V2 \(run, privacy: .public)")
     let outcome: String
     do {
@@ -191,6 +261,7 @@ private enum FixtureHydrationProbe {
       outcome = "failed \(failure.domain) \(failure.code)"
     }
     save(outcome, stage: "cleanup", run: run)
+    return outcome == "domain-absent"
   }
 
   @MainActor

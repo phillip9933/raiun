@@ -196,14 +196,51 @@ def run_probe(device, evidence, registration_only=False, skip_provider_log=False
     return passed
 
 
+
+def observe_ui_opt_in(device, evidence):
+    # One invocation on a fresh disposable simulator, matching FilesFixtureOptInTests.
+    run = "83efc813-88af-412c-be90-798e0bcb8109"
+    outcomes = {
+        "managerRequest": "unobserved", "cleanup": "unobserved",
+        "observation": "skipped-cleanup-unverified", "fetchEntered": False, "verifiedStaging": False,
+    }
+    try:
+        container = Path(simulator("get_app_container", device, BUNDLE, "data", timeout=15).strip())
+        if not container.is_absolute():
+            outcomes["receiptCollection"] = "invalid-container"
+        else:
+            cache = container / "Library" / "Caches"
+            for stage, key, allowed in (
+                ("manager", "managerRequest", {"completed", "request-timeout"}),
+                ("cleanup", "cleanup", {"domain-absent"}),
+            ):
+                receipt = f"raiun-files-fixture-hydration-{stage}-{run}.txt"
+                status = read_receipt(cache, receipt, evidence, f"opt-in-{stage}-receipt.txt", allowed)
+                if status is not None:
+                    outcomes[key] = status
+    except (subprocess.SubprocessError, OSError) as error:
+        outcomes["receiptCollection"] = simulator_error(evidence, "opt-in-container", error)
+
+    if outcomes["cleanup"] == "domain-absent":
+        observed, entered, staged = extension_observation(device, evidence, run)
+        outcomes.update(observation=observed, fetchEntered=entered, verifiedStaging=staged)
+
+    report = json.dumps(outcomes, indent=2) + "\n"
+    (evidence / "opt-in-hydration-outcomes.json").write_text(report, encoding="utf-8")
+    print(report, end="")
+    return outcomes["managerRequest"] == "completed" and outcomes["verifiedStaging"]
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", type=uuid.UUID, help="UUID of a fresh, booted disposable simulator")
     parser.add_argument("evidence", type=Path, help="Directory for synthetic logs and outcomes")
     parser.add_argument("--registration-only", action="store_true")
     parser.add_argument("--skip-provider-log", action="store_true")
+    parser.add_argument("--observe-ui-opt-in", action="store_true")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
+    if args.observe_ui_opt_in:
+        raise SystemExit(0 if observe_ui_opt_in(str(args.device).upper(), args.evidence) else 1)
     raise SystemExit(0 if run_probe(
         str(args.device).upper(), args.evidence, args.registration_only, args.skip_provider_log
     ) else 1)

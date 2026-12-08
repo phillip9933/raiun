@@ -176,3 +176,56 @@ jobs:
           path: ${{ runner.temp }}/files-fixture-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  files-opt-in:
+    name: Files opt-in on iPhone SE / iOS 27.2
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Check out fixture source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Enable and exercise the synthetic Files location
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/files-opt-in-evidence"
+          result="$RUNNER_TEMP/files-opt-in-results"
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          mkdir -p "$evidence"
+          git ls-files -z .github/workflows/ios-files-provider-fixture.yml apps/ios/Prototypes/FilesProvider \
+            | xargs -0 shasum -a 256 > "$evidence/source-sha256.txt"
+          xcodebuild -version | tee "$evidence/toolchain.txt"
+          xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
+          device="$(xcrun simctl create RaiunFilesOptIn com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")"
+          cleanup_simulator() {
+            xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+            xcrun simctl delete "$device"
+          }
+          trap cleanup_simulator EXIT
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          status=0
+          apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh "$device" "$result" || status=$?
+          if [[ -d "$result" ]]; then
+            find "$result" -maxdepth 1 -type f -exec cp {} "$evidence/" \;
+            if [[ -d "$result/FilesOptIn.xcresult" ]]; then
+              xcrun xcresulttool get test-results tests --path "$result/FilesOptIn.xcresult" \
+                > "$evidence/opt-in-tests.json" || true
+            fi
+          fi
+          exit "$status"
+
+      - name: Upload Files opt-in evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-files-opt-in-${{ github.sha }}
+          path: ${{ runner.temp }}/files-opt-in-evidence/
+          if-no-files-found: error
+          retention-days: 7

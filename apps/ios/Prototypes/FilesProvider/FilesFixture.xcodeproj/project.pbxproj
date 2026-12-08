@@ -14,8 +14,8 @@
     F10000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Provider/FixtureItem.swift; sourceTree = "<group>"; };
     F10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Provider/main.swift; sourceTree = "<group>"; };
     F10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Provider/Info.plist; sourceTree = "<group>"; };
-    F1000000000000000000000A = {isa = PBXGroup; name = Products; children = (F10000000000000000000001, F10000000000000000000002,); sourceTree = "<group>"; };
-    F1000000000000000000000B = {isa = PBXGroup; children = (F10000000000000000000003, F10000000000000000000004, F10000000000000000000005, F10000000000000000000006, F10000000000000000000007, F10000000000000000000008, F10000000000000000000009, F1000000000000000000000A,); sourceTree = "<group>"; };
+    F1000000000000000000000A = {isa = PBXGroup; name = Products; children = (F10000000000000000000001, F10000000000000000000002, F10000000000000000000040,); sourceTree = "<group>"; };
+    F1000000000000000000000B = {isa = PBXGroup; children = (F10000000000000000000003, F10000000000000000000004, F10000000000000000000005, F10000000000000000000006, F10000000000000000000007, F10000000000000000000008, F10000000000000000000009, F1000000000000000000000A, F10000000000000000000041,); sourceTree = "<group>"; };
 /* Build files and phases */
     F10000000000000000000010 = {isa = PBXBuildFile; fileRef = F10000000000000000000003; };
     F10000000000000000000011 = {isa = PBXBuildFile; fileRef = F10000000000000000000004; };
@@ -57,7 +57,11 @@
     };
     F10000000000000000000024 = {
       isa = PBXProject;
-      attributes = {LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+      attributes = {
+        LastSwiftUpdateCheck = 1600;
+        LastUpgradeCheck = 1600;
+        TargetAttributes = { F10000000000000000000046 = {TestTargetID = F10000000000000000000022; }; };
+      };
       buildConfigurationList = F10000000000000000000038;
       compatibilityVersion = "Xcode 14.0";
       developmentRegion = en;
@@ -67,7 +71,7 @@
       productRefGroup = F1000000000000000000000A;
       projectDirPath = "";
       projectRoot = "";
-      targets = (F10000000000000000000022, F10000000000000000000023,);
+      targets = (F10000000000000000000022, F10000000000000000000023, F10000000000000000000046,);
     };
 /* Configurations */
     F10000000000000000000030 = {
@@ -128,6 +132,28 @@
     F10000000000000000000038 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000030, F10000000000000000000031,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
     F10000000000000000000039 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000032, F10000000000000000000033,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
     F1000000000000000000003A = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000034, F10000000000000000000035,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+/* Optional Files opt-in UI testing */
+    F10000000000000000000040 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = FilesFixtureUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    F10000000000000000000041 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/FilesFixtureOptInTests.swift; sourceTree = "<group>"; };
+    F10000000000000000000042 = {isa = PBXBuildFile; fileRef = F10000000000000000000041; };
+    F10000000000000000000043 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F10000000000000000000042,); runOnlyForDeploymentPostprocessing = 0; };
+    F10000000000000000000044 = {isa = PBXContainerItemProxy; containerPortal = F10000000000000000000024; proxyType = 1; remoteGlobalIDString = F10000000000000000000022; remoteInfo = FilesFixture; };
+    F10000000000000000000045 = {isa = PBXTargetDependency; target = F10000000000000000000022; targetProxy = F10000000000000000000044; };
+    F10000000000000000000046 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = F10000000000000000000049;
+      buildPhases = (F10000000000000000000043, F1000000000000000000004A,);
+      buildRules = ();
+      dependencies = (F10000000000000000000045,);
+      name = FilesFixtureUITests;
+      productName = FilesFixtureUITests;
+      productReference = F10000000000000000000040;
+      productType = "com.apple.product-type.bundle.ui-testing";
+    };
+    F10000000000000000000047 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = FilesFixture; }; name = Debug; };
+    F10000000000000000000048 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = FilesFixture; }; name = Release; };
+    F10000000000000000000049 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000047, F10000000000000000000048,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+    F1000000000000000000004A = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   };
   rootObject = F10000000000000000000024;
 }

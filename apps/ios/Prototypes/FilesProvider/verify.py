@@ -40,13 +40,14 @@ def verify_source():
     objects = declaration.findall(project)
     check(len(objects) == len(set(objects)), "Duplicate project object IDs")
     check(set(references.findall(project)) == set(objects), "Unresolved project object IDs")
-    scheme = ET.parse(ROOT / "FilesFixture.xcodeproj/xcshareddata/xcschemes/FilesFixture.xcscheme")
-    for target in scheme.findall(".//BuildableReference"):
-        check(target.attrib["BlueprintIdentifier"] in objects, "Unknown scheme target")
+    for path in (ROOT / "FilesFixture.xcodeproj/xcshareddata/xcschemes").glob("*.xcscheme"):
+        scheme = ET.parse(path)
+        for target in scheme.findall(".//BuildableReference"):
+            check(target.attrib["BlueprintIdentifier"] in objects, "Unknown scheme target")
     code = re.findall(r"path = ([A-Za-z/]+\.swift);", project)
     actual = {
         path.relative_to(ROOT).as_posix()
-        for part in ("Host", "Provider", "Shared")
+        for part in ("Host", "Provider", "Shared", "UITests")
         for path in (ROOT / part).glob("*.swift")
     }
     check(set(code) == actual, "Unexpected Swift source wiring")
