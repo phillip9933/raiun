@@ -67,7 +67,7 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
           guard version.contentVersion == item.itemVersion.contentVersion,
                 version.metadataVersion == item.itemVersion.metadataVersion
           else {
-            throw fixtureError(.versionNoLongerAvailable)
+            throw fixtureError(.noSuchItem)
           }
         }
         try Self.requireProgress(progress)
