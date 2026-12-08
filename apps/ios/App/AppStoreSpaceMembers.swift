@@ -122,7 +122,7 @@ extension AppStore {
         {
           try await client.updateRole(
             change, credential: credential, requireCurrent: { try await requireCurrent() })
-        }, onRetired: { _, _ in SpaceMemberRoleChangeError.outcomeUncertain })
+        }, onRetired: { _ in SpaceMemberRoleChangeError.outcomeUncertain })
       do {
         try requireCurrent()
         guard context.accepts(updated) else { throw SpaceMembersError.unavailable }
