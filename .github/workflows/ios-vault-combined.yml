@@ -19,6 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - runner: macos-15
+            xcode: '16.4'
+            device: iPhone 16 Pro
+            ios: '18.5'
           - runner: macos-26
             xcode: '26.6'
             device: iPhone 17 Pro
@@ -82,13 +86,60 @@ jobs:
         id: simulator
         if: "!cancelled() && steps.resolve.outcome == 'success'"
         run: |
+          # Xcode embeds Simulator entitlements during an ad-hoc build. The
+          # hosted tests exercise Security.framework in this app process.
+          fixture=$(mktemp -d "$RUNNER_TEMP/RaiunKeychainFixture.XXXXXX")
+          cp Config/App.entitlements "$fixture/original.entitlements"
+          trap 'cp "$fixture/original.entitlements" Config/App.entitlements' EXIT
+          application_id=$(python3 - "$fixture/original.entitlements" Config/App.entitlements <<'PY'
+          import plistlib
+          import secrets
+          import sys
+
+          with open(sys.argv[1], "rb") as source:
+              entitlements = plistlib.load(source)
+          application_id = f"F{secrets.token_hex(5)[:9].upper()}.app.raiun.ios"
+          entitlements["application-identifier"] = application_id
+          entitlements["keychain-access-groups"] = [application_id]
+          with open(sys.argv[2], "wb") as fixture:
+              plistlib.dump(entitlements, fixture)
+          print(application_id)
+          PY
+          )
+          plutil -lint -- Config/App.entitlements
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER= ARCHS=arm64 \
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
             build-for-testing 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-build.log"
+          cp "$fixture/original.entitlements" Config/App.entitlements
+          trap - EXIT
+
+          host="$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app"
+          /usr/bin/codesign --verify "$host"
+          /usr/bin/codesign -dvv "$host" 2> "$fixture/signature.txt"
+          grep -Fxq 'Signature=adhoc' "$fixture/signature.txt"
+          xcrun segedit "$host/Raiun" -extract __TEXT __entitlements "$fixture/embedded.plist"
+          xcrun segedit "$host/Raiun" -extract __TEXT __ents_der "$fixture/embedded.der"
+          python3 - "$application_id" "$fixture/embedded.plist" "$fixture/embedded.der" <<'PY' \
+            > "$RAIUN_VAULT_EVIDENCE/simulator-keychain-fixture.json"
+          import json
+          import plistlib
+          from pathlib import Path
+          import sys
+
+          application_id, plist_path, der_path = sys.argv[1:]
+          entitlements = plistlib.loads(Path(plist_path).read_bytes().rstrip(b"\0"))
+          groups = entitlements.get("keychain-access-groups")
+          if entitlements.get("application-identifier") != application_id or groups != [application_id]:
+              raise SystemExit("Simulator host is missing its per-run Keychain identity")
+          if application_id.encode("ascii") not in Path(der_path).read_bytes():
+              raise SystemExit("Simulator host is missing its DER Keychain identity")
+          print(json.dumps({"applicationIdentifier": application_id, "keychainAccessGroups": groups}))
+          PY
           link_map=$(find "$RUNNER_TEMP/RaiunSimulator" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
           python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
             --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
@@ -148,7 +199,7 @@ jobs:
             xcrun xcresulttool export attachments --path "$result" \
               --output-path "$RAIUN_VAULT_EVIDENCE/vault-unlock-attachments"
           fi
-          if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+          if [[ "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ]]; then
             xcrun simctl ui "$simulator" content_size accessibility-extra-large
             xcrun simctl ui "$simulator" content_size | tee "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
             grep -qx 'accessibility-extra-large' "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
@@ -166,8 +217,10 @@ jobs:
           fi
           exit "$test_status"
       - name: Build and inspect an unsigned Vault-linked iPhone Release
+        id: device
         if: '!cancelled() && steps.resolve.outcome == ''success'''
         run: |
+          git diff --exit-code HEAD -- Config/App.entitlements
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Release \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunDevice" \
@@ -193,6 +246,52 @@ jobs:
           checkout = Path(os.environ["RUNNER_TEMP"], "RaiunPackages/checkouts/AppAuth-iOS")
           print(json.dumps(inspect_bundle(app, checkout)))
           PY
+      - name: Inspect the unsigned linked iPhone archive
+        if: "!cancelled() && matrix.xcode == '27.2' && steps.device.outcome == 'success'"
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Release \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            -derivedDataPath "$RUNNER_TEMP/RaiunDevice" -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/RaiunLinked.xcarchive" CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= ARCHS=arm64 \
+            "RAIUN_VAULT_DEVICE_LIBRARY=$RAIUN_VAULT_DEVICE_LIBRARY" archive \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/iphone-archive.log"
+          archive_app="$RUNNER_TEMP/RaiunLinked.xcarchive/Products/Applications/Raiun.app"
+          archive_map=$(find "$RUNNER_TEMP/RaiunDevice/Build/Intermediates.noindex/ArchiveIntermediates" \
+            -type f -name 'Raiun-LinkMap-arm64.txt' -print)
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
+            --bundle "$archive_app" --platform device --link-map "$archive_map" \
+            > "$RAIUN_VAULT_EVIDENCE/iphone-archive-link.json"
+          python3 - <<'PY' > "$RAIUN_VAULT_EVIDENCE/iphone-archive-inspection.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, "scripts")
+          from archive_check import inspect_archive, inspect_platform
+
+          runner = Path(os.environ["RUNNER_TEMP"])
+          archive = runner / "RaiunLinked.xcarchive"
+          checkout = runner / "RaiunPackages/checkouts/AppAuth-iOS"
+          reference = runner / "RaiunDevice/Build/Products/Release-iphoneos/Raiun.app"
+          evidence = Path(os.environ["RAIUN_VAULT_EVIDENCE"])
+          result = inspect_archive(archive, checkout, reference)
+          result["platform"] = inspect_platform(archive / "Products/Applications/Raiun.app/Raiun", evidence)
+          print(json.dumps(result))
+          PY
+      - name: Check strict Swift formatting on Xcode 16.4
+        if: "!cancelled() && matrix.xcode == '16.4'"
+        run: |
+          lint_status=0
+          swift format lint --strict --recursive App Sources Tests UITests AppTests \
+            > "$RAIUN_VAULT_EVIDENCE/format-lint.log" 2>&1 || lint_status=$?
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios \
+            > "$RAIUN_VAULT_EVIDENCE/format.patch"
+          test ! -s "$RAIUN_VAULT_EVIDENCE/format.patch"
+          exit "$lint_status"
       - name: Upload VaultBridge evidence without app or SDK binaries
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

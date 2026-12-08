@@ -16,6 +16,12 @@ These are repository configuration requirements, not evidence that the current s
 
 For this Vault-linked checkout, [generate the Apple SDK and build the Simulator target](VaultBridge/README.md#build-the-linked-app-for-simulator). The launcher supports browser authorization and server username/app-password sign-in. Use a development server and synthetic data. Do not enter personal production credentials during development checks.
 
+The [linked validation workflow](../../.github/workflows/ios-vault-combined.yml)
+checks iOS 18.5, 26.5 and 27.2 with pinned Xcode versions. Hosted Keychain
+tests use a temporary logical identity in the disposable Simulator Debug
+app. The device Release and archive checks use unsigned builds. The archive
+check verifies the app, Share extension, VaultBridge symbols and notices.
+
 ## Test and check
 
 From this directory, run the Swift package tests. They run without the generated Vault SDK:
