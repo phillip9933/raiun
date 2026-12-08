@@ -59,8 +59,7 @@ public struct SpaceMembersClient: Sendable {
   public func list(
     in space: CloudSpace, credential: AccessCredential,
     requireCurrent: @Sendable () async throws -> Void = {}
-  ) async throws -> SpaceMembersListing
-  {
+  ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     let policy = try EndpointPolicy(server: account.server)
     try policy.davRoot(space.davRoot)
@@ -142,7 +141,8 @@ extension SpaceMembersClient {
 
     let current = try await list(
       in: change.space, credential: credential, requireCurrent: requireCurrent)
-    let refreshed = try current.prepareRoleChange(permissionID: change.member.id, roleID: change.role.id)
+    let refreshed = try current.prepareRoleChange(
+      permissionID: change.member.id, roleID: change.role.id)
     guard refreshed.member.sameGrant(as: change.member),
       refreshed.member.name.utf8.elementsEqual(change.member.name.utf8),
       refreshed.member.roles.elementsEqual(change.member.roles, by: SpaceMemberRoleChange.same),
@@ -165,7 +165,8 @@ extension SpaceMembersClient {
         mutation, maximumResponseBytes: SpaceMembersParser.maximumBytes)
       try await requireCurrent()
       try Task.checkCancellation()
-      guard response.url?.absoluteString.utf8.elementsEqual(endpoint.url.absoluteString.utf8) == true
+      guard
+        response.url?.absoluteString.utf8.elementsEqual(endpoint.url.absoluteString.utf8) == true
       else { throw SpaceMemberRoleChangeError.outcomeUncertain }
       let updated = try SpaceMembersParser.updatedMember(response)
       guard change.matchesUpdate(updated) else { throw SpaceMemberRoleChangeError.outcomeUncertain }

@@ -81,7 +81,9 @@ enum SpaceMembersParser {
 
   static func updatedMember(_ response: HTTPResponse) throws -> SpaceMember {
     let row = try object(response)
-    guard row["value"] == nil, let member = try member(row) else { throw CloudError.invalidResponse }
+    guard row["value"] == nil, let member = try member(row) else {
+      throw CloudError.invalidResponse
+    }
     return member
   }
 

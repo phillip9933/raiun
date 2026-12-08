@@ -446,10 +446,20 @@ The source stays unchanged. The local viewer needs no cloud credential.
 
 The native viewer verifies and loads the byte-identical Android 1.7.1 Notes
 assets through a fixed custom WebKit scheme. The nonpersistent WebView permits
-one owned navigation and a read-only message-channel load. The asset handler,
+one owned navigation and opens read-only by default. The asset handler,
 content rules and page policy restrict navigation and other resources. App
 Lock, scene changes and dismissal revoke the request and close the viewer.
-Editing, exporting and server-hosted Notes remain separate work.
+The **Edit** action starts a new admitted WebKit session. Formatting uses a
+fixed command list. Save a copy requests a bounded snapshot and compares it
+with the initial editor snapshot to preserve unchanged input bytes.
+
+To save a copy, the user chooses a new name and a folder in Files. The app
+creates an owner-only stage and publishes with an exclusive same-directory
+link. An occupied destination or a provider that rejects exclusive
+publication prevents the copy.
+The app verifies the resulting file before reporting success and does not
+automatically repeat an uncertain publish. Provider behavior still requires
+physical verification. Server-hosted Notes remain separate work.
 
 ## Removal and recovery
 

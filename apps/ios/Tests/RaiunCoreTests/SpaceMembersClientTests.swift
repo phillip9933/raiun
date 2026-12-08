@@ -309,7 +309,8 @@ extension SpaceMembersClientTests {
     var multiRole = Self.roleMember()
     multiRole["roles"] = [SpaceMembersFixtures.viewer, Self.editor]
     let barred = [
-      try Self.memberList([Self.roleMember()], actions: ["libre.graph/driveItem/permissions/create"]),
+      try Self.memberList(
+        [Self.roleMember()], actions: ["libre.graph/driveItem/permissions/create"]),
       try Self.memberList([Self.roleMember()], actions: nil),
       try Self.memberList([Self.roleMember()], allowEditor: false),
       try Self.memberList([legacy]), try Self.memberList([inherited]),
@@ -383,7 +384,10 @@ extension SpaceMembersClientTests {
       [try Self.acknowledgement(Self.roleMember(role: Self.editor, identity: "other"))],
       [try Self.acknowledgement(Self.roleMember())],
       [try Self.acknowledgement(valid), try Self.project(), try Self.memberList([])],
-      [try Self.acknowledgement(valid), try Self.project(), try Self.memberList([Self.roleMember()])],
+      [
+        try Self.acknowledgement(valid), try Self.project(),
+        try Self.memberList([Self.roleMember()]),
+      ],
     ]
     for replies in paths {
       let transport = SpaceMembersRecordingTransport(
@@ -408,7 +412,8 @@ extension SpaceMembersClientTests {
       let gate = SpaceMemberAdmissionGate(stopAt: stopAt)
       do {
         _ = try await Self.client(transport).updateRole(
-          change, credential: .bearer("synthetic-token"), requireCurrent: { try await gate.check() })
+          change, credential: .bearer("synthetic-token"), requireCurrent: { try await gate.check() }
+        )
         XCTFail("Admission loss published a result")
       } catch {
         if stopAt == 5 {
@@ -418,13 +423,15 @@ extension SpaceMembersClientTests {
         }
       }
       let (requests, _) = await transport.recorded()
-      XCTAssertEqual(requests.map(\.httpMethod), stopAt == 5 ? ["GET", "GET"] : ["GET", "GET", "PATCH"])
+      XCTAssertEqual(
+        requests.map(\.httpMethod), stopAt == 5 ? ["GET", "GET"] : ["GET", "GET", "PATCH"])
     }
   }
 
   private static let editor = "2d3a4544-0e5d-4126-9e4c-895cc4054358"
   private static let updateURL = URL(
-    string: "https://members.example.test/install/graph/v1beta1/drives/space%21root/root/permissions/grant%3Amember"
+    string:
+      "https://members.example.test/install/graph/v1beta1/drives/space%21root/root/permissions/grant%3Amember"
   )!
 
   private static func roleChange(group: Bool = false) async throws -> SpaceMemberRoleChange {
@@ -443,7 +450,8 @@ extension SpaceMembersClientTests {
   private static func roleMember(
     role: String = SpaceMembersFixtures.viewer, group: Bool = false, identity: String = "identity"
   ) -> [String: Any] {
-    let recipient = group
+    let recipient =
+      group
       ? ["group": ["id": identity, "displayName": "Team"]]
       : ["user": ["id": identity, "displayName": "Alice", "@libre.graph.userType": "Member"]]
     return ["id": "grant:member", "roles": [role], "grantedToV2": recipient]

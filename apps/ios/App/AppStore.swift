@@ -945,6 +945,27 @@ final class AppStore: ObservableObject {
     }
   }
 
+  func exportLocalOCNote(
+    bytes: Data, basename: String, selection: [URL], access: LocalOCNoteAccess, revision: UUID,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> String {
+    let saved = try await registeredOperation(
+      onRetired: { _, _ in OCNoteExportError.publishUncertain },
+      { _ in
+        try await OCNoteExport.save(
+          bytes: bytes, basename: basename, selection: selection,
+          requireCurrentScene: {
+            guard self.isLocalOCNoteReadCurrent(access, revision: revision) else {
+              throw CancellationError()
+            }
+          }, requireCurrentAttempt: requireCurrentAttempt)
+      })
+    guard !Task.isCancelled, isLocalOCNoteReadCurrent(access, revision: revision) else {
+      throw OCNoteExportError.publishUncertain
+    }
+    return saved
+  }
+
   /// A completed write may need reconciliation when its result can no longer be published.
   func networkMutation<Receipt: Sendable>(
     _ operation: @escaping @Sendable () async throws -> Receipt,

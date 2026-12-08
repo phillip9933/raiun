@@ -113,9 +113,10 @@ final class MarkdownEditorPreviewTests: XCTestCase {
     XCTAssertEqual(firstRow.cells[2].map { String($0.characters) }, "2")
     let emphasized = try XCTUnwrap(table.rows.last?.cells[1])
     XCTAssertEqual(String(emphasized.characters), "In stock")
-    XCTAssertTrue(emphasized.runs.contains {
-      $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
-    })
+    XCTAssertTrue(
+      emphasized.runs.contains {
+        $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true
+      })
   }
 
   func testTableLinksImagesAndHTMLStayInert() throws {

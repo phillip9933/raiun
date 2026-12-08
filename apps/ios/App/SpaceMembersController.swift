@@ -65,9 +65,11 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
       !member.name.utf8.elementsEqual(member.identityID.utf8)
     else { return nil }
     // Keep opaque IDs private. A displayed name must identify one row before editing.
-    guard !listing.members.contains(where: {
-      SpaceMemberLabels.name($0) == member.name && $0.key != member.key
-    }) else { return nil }
+    guard
+      !listing.members.contains(where: {
+        SpaceMemberLabels.name($0) == member.name && $0.key != member.key
+      })
+    else { return nil }
     return listing
   }
 
@@ -82,9 +84,11 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
       fresh.member.identityID.utf8.elementsEqual(confirmed.member.identityID.utf8),
       fresh.member.name.utf8.elementsEqual(confirmed.member.name.utf8),
       fresh.member.kind == confirmed.member.kind,
-      fresh.member.roles.elementsEqual(confirmed.member.roles, by: {
-        $0.utf8.elementsEqual($1.utf8)
-      }),
+      fresh.member.roles.elementsEqual(
+        confirmed.member.roles,
+        by: {
+          $0.utf8.elementsEqual($1.utf8)
+        }),
       fresh.role.name.utf8.elementsEqual(confirmed.role.name.utf8)
     else {
       roleChangeOpeningFailed(SpaceMemberRoleChangeError.changed)

@@ -32,9 +32,12 @@ public struct SpaceMemberRoleChange: Sendable {
 extension SpaceMembersListing {
   private static let updateAction = "libre.graph/driveItem/permissions/update"
 
-  public func prepareRoleChange(permissionID: String, roleID: String) throws -> SpaceMemberRoleChange {
+  public func prepareRoleChange(permissionID: String, roleID: String) throws
+    -> SpaceMemberRoleChange
+  {
     guard let server,
-      allowedActions?.contains(where: { SpaceMemberRoleChange.same($0, Self.updateAction) }) == true,
+      allowedActions?.contains(where: { SpaceMemberRoleChange.same($0, Self.updateAction) })
+        == true,
       let allowedRoles,
       let role = allowedRoles.first(where: { SpaceMemberRoleChange.same($0.id, roleID) }),
       let member = members.first(where: { SpaceMemberRoleChange.same($0.id, permissionID) }),

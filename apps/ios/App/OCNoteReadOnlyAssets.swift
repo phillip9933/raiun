@@ -77,7 +77,8 @@ final class OCNoteReadOnlyAssets: NSObject, WKURLSchemeHandler {
   func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
     let id = ObjectIdentifier(task)
     guard active.insert(id).inserted else { return }
-    guard browser === webView, admitted?() == true, allows(task.request), let url = task.request.url,
+    guard browser === webView, admitted?() == true, allows(task.request),
+      let url = task.request.url,
       let document = documents[url.absoluteString],
       let response = HTTPURLResponse(
         url: url, statusCode: 200, httpVersion: "HTTP/1.1",

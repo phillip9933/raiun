@@ -188,6 +188,8 @@ jobs:
             -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \
             -only-testing:RaiunAppTests/OCNoteImportTests \
             -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
+            -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
+            -only-testing:RaiunAppTests/OCNoteExportTests \
             -only-testing:RaiunAppTests/SpaceMembersTests \
             -only-testing:RaiunAppTests/InternalSharingControllerTests \
             -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \

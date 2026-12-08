@@ -61,7 +61,17 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     OCNoteReadOnlyAssets.base + "editor.css",
   ]
 
+  private struct EditOperation {
+    let ticket: UUID
+    let completion: @MainActor (Bool, Data?) -> Void
+  }
+
   private let presentation: Presentation
+  private let editOwner = UUID().uuidString
+  private var editingAdmission: (@MainActor () -> Bool)?
+  private var editOperation: EditOperation?
+  private var editDeadline: Task<Void, Never>?
+  private var snapshotID = 0
   private var admission: (@MainActor () -> Bool)?
   private var onStatus: (@MainActor (Status) -> Void)?
   private var document: Data?
@@ -85,6 +95,16 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     super.init(nibName: nil, bundle: nil)
   }
 
+  /// The editing admission is separate from view admission. Losing either retires the session.
+  convenience init(
+    document: Data, presentation: Presentation, admitted: @escaping @MainActor () -> Bool,
+    editingAdmitted: @escaping @MainActor () -> Bool,
+    onStatus: @escaping @MainActor (Status) -> Void
+  ) {
+    self.init(document: document, presentation: presentation, admitted: admitted, onStatus: onStatus)
+    editingAdmission = editingAdmitted
+  }
+
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("Use the admitted note initializer") }
 
@@ -93,7 +113,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     guard phase == .idle, recheckAdmission() else { return }
     guard let document, String(data: document, encoding: .utf8) != nil,
       !document.starts(with: [0xEF, 0xBB, 0xBF])
-    else { finish(.unsupported); return }
+    else {
+      finish(.unsupported)
+      return
+    }
 
     guard presentation.label.utf8.count <= 512, presentation.imageLabel.utf8.count <= 512 else {
       finish(.unavailable)
@@ -101,7 +124,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     }
 
     let assets = OCNoteReadOnlyAssets()
-    guard assets.verified else { finish(.unavailable); return }
+    guard assets.verified else {
+      finish(.unavailable)
+      return
+    }
     self.assets = assets
     phase = .preparing
     deadline = Task { @MainActor [weak self] in
@@ -119,8 +145,15 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
   @discardableResult
   func recheckAdmission() -> Bool {
     guard phase != .retired else { return false }
-    guard admission?() == true else { revoke(); return false }
+    guard scopeIsCurrent else {
+      revoke()
+      return false
+    }
     return true
+  }
+
+  private var scopeIsCurrent: Bool {
+    admission?() == true && (editingAdmission?() ?? true)
   }
 
   private func prepareRules() {
@@ -148,7 +181,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
           return
         }
         self.ruleDirectory = directory
-        guard let rules else { self.finish(.unavailable); return }
+        guard let rules else {
+          self.finish(.unavailable)
+          return
+        }
         self.open(using: rules)
       }
     }
@@ -183,7 +219,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
     browser = webView
-    assets.install(on: webView) { [weak self] in self?.admission?() == true }
+    assets.install(on: webView) { [weak self] in self?.scopeIsCurrent == true }
     phase = .initialAction
     var request = URLRequest(url: url)
     request.httpShouldHandleCookies = false
@@ -198,7 +234,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     guard phase == .initialAction, action.targetFrame?.isMainFrame == true,
       !action.shouldPerformDownload, action.request.httpMethod == "GET",
       action.request.url?.absoluteString == OCNoteReadOnlyAssets.page
-    else { finish(.unavailable); return .cancel }
+    else {
+      finish(.unavailable)
+      return .cancel
+    }
     phase = .initialResponse
     return .allow
   }
@@ -210,7 +249,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     guard phase == .initialResponse, response.isForMainFrame, response.canShowMIMEType,
       response.response.mimeType == "text/html",
       response.response.url?.absoluteString == OCNoteReadOnlyAssets.page
-    else { finish(.unavailable); return .cancel }
+    else {
+      finish(.unavailable)
+      return .cancel
+    }
     phase = .loadingPage
     return .allow
   }
@@ -221,21 +263,33 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       webView.url?.absoluteString == OCNoteReadOnlyAssets.page,
       assets?.served == Self.expectedAssets, let document,
       let source = String(data: document, encoding: .utf8)
-    else { finish(.unavailable); return }
+    else {
+      finish(.unavailable)
+      return
+    }
 
     self.navigation = nil
     self.document = nil
     phase = .loadingNote
-    webView.callAsyncJavaScript(
-      Self.bridge, arguments: [
-        "page": OCNoteReadOnlyAssets.page, "source": source,
-        "label": presentation.label, "imageLabel": presentation.imageLabel,
-        "foreground": Self.cssColor(presentation.foreground),
-        "background": Self.cssColor(presentation.background), "dark": presentation.dark,
-      ], in: nil, contentWorld: .page
-    ) { [weak self] result in
-      guard let self, self.phase == .loadingNote, self.recheckAdmission(),
-        self.browser?.url?.absoluteString == OCNoteReadOnlyAssets.page
+    var arguments: [String: Any] = [
+      "page": OCNoteReadOnlyAssets.page, "source": source,
+      "label": presentation.label, "imageLabel": presentation.imageLabel,
+      "foreground": Self.cssColor(presentation.foreground),
+      "background": Self.cssColor(presentation.background), "dark": presentation.dark,
+    ]
+    let bridge: String
+    if editingAdmission != nil {
+      bridge = OCNoteEditableBridge.bootstrap
+      arguments["owner"] = editOwner
+      arguments["maxBytes"] = Self.maxDocumentBytes
+      arguments["commands"] = OCNoteFormattingCommand.allCases.map(\.rawValue)
+    } else {
+      bridge = Self.bridge
+    }
+    webView.callAsyncJavaScript(bridge, arguments: arguments, in: nil, in: .page) {
+      [weak self, weak webView] result in
+      guard let self, let webView, self.phase == .loadingNote, self.recheckAdmission(),
+        self.ownsPage(webView)
       else { return }
       switch result {
       case .success(let value):
@@ -311,6 +365,101 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
   ) { decisionHandler(.deny) }
 
+  /// Only a live editable session queues formatting. The bridge serializes this with snapshots.
+  @discardableResult
+  func sendFormatting(
+    _ command: OCNoteFormattingCommand, queued: (@MainActor (Bool) -> Void)? = nil
+  ) -> Bool {
+    beginEditOperation("command", value: command.rawValue, expectedSnapshotID: nil) { success, _ in
+      queued?(success)
+    }
+  }
+
+  /// A successful request resolves once with bounded UTF-8 bytes or nil on failure.
+  /// Revocation invalidates the request and discards its callback.
+  @discardableResult
+  func requestSnapshot(_ completion: @escaping @MainActor (Data?) -> Void) -> Bool {
+    guard snapshotID < Int(Int32.max) else { return false }
+    let nextID = snapshotID + 1
+    return beginEditOperation("snapshot", value: nextID, expectedSnapshotID: nextID) { _, data in
+      completion(data)
+    }
+  }
+
+  private func ownsPage(_ webView: WKWebView) -> Bool {
+    browser === webView && webView.url?.absoluteString == OCNoteReadOnlyAssets.page
+  }
+
+  private func editArguments(_ operation: String, value: Any) -> [String: Any] {
+    ["page": OCNoteReadOnlyAssets.page, "owner": editOwner, "operation": operation, "value": value]
+  }
+
+  private func beginEditOperation(
+    _ operation: String, value: Any, expectedSnapshotID: Int?,
+    completion: @escaping @MainActor (Bool, Data?) -> Void
+  ) -> Bool {
+    guard phase == .visible, editingAdmission != nil, recheckAdmission(), editOperation == nil,
+      let browser, ownsPage(browser)
+    else { return false }
+
+    let ticket = UUID()
+    if let expectedSnapshotID {
+      snapshotID = expectedSnapshotID
+      // Let UIKit finish input before the editor blurs and waits one frame for its snapshot.
+      browser.endEditing(true)
+    }
+    editOperation = EditOperation(ticket: ticket, completion: completion)
+    editDeadline = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      self?.finishEditOperation(ticket, data: nil, successful: false)
+    }
+    browser.callAsyncJavaScript(
+      OCNoteEditableBridge.call, arguments: editArguments(operation, value: value),
+      in: nil, in: .page
+    ) { [weak self, weak browser] result in
+      guard let self, let browser, self.editOperation?.ticket == ticket,
+        self.recheckAdmission(), self.ownsPage(browser)
+      else { return }
+
+      switch result {
+      case .success(let reply):
+        if let expectedSnapshotID {
+          let data = Self.snapshotBytes(reply, id: expectedSnapshotID)
+          self.finishEditOperation(ticket, data: data, successful: data != nil)
+        } else {
+          self.finishEditOperation(ticket, data: nil, successful: reply as? String == "queued")
+        }
+      case .failure:
+        self.finishEditOperation(ticket, data: nil, successful: false)
+      }
+    }
+    return true
+  }
+
+  private func finishEditOperation(_ ticket: UUID, data: Data?, successful: Bool) {
+    guard phase == .visible, recheckAdmission(), let operation = editOperation,
+      operation.ticket == ticket
+    else { return }
+    guard let browser, ownsPage(browser) else {
+      revoke()
+      return
+    }
+
+    editOperation = nil
+    editDeadline?.cancel()
+    editDeadline = nil
+    // A failed command or an oversized snapshot leaves the admitted editor available for retry.
+    operation.completion(successful, data)
+  }
+
+  private static func snapshotBytes(_ reply: Any?, id: Int) -> Data? {
+    guard let envelope = reply as? [String: String], envelope.count == 2,
+      envelope["id"] == String(id), let document = envelope["document"],
+      document.utf8.count <= Self.maxDocumentBytes
+    else { return nil }
+    return Data(document.utf8)
+  }
+
   private func finish(_ status: Status) {
     guard recheckAdmission() else { return }
     let callback = onStatus
@@ -328,7 +477,12 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
 
   func revoke() {
     guard phase != .retired else { return }
+    let retiringEditPage = editingAdmission != nil && (phase == .loadingNote || phase == .visible)
     phase = .retired
+    editDeadline?.cancel()
+    editDeadline = nil
+    editOperation = nil
+    editingAdmission = nil
     onStatus = nil
     admission = nil
     document = nil
@@ -337,6 +491,11 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     assets?.retire()
     assets = nil
     browser?.isHidden = true
+    if retiringEditPage, let browser, ownsPage(browser) {
+      browser.callAsyncJavaScript(
+        OCNoteEditableBridge.call, arguments: editArguments("retire", value: ""),
+        in: nil, in: .page, completionHandler: nil)
+    }
     browser?.navigationDelegate = nil
     browser?.uiDelegate = nil
     browser?.stopLoading()

@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Synchronization
 import UIKit
+import UniformTypeIdentifiers
 
 private final class LocalOCNoteAttempt: Sendable {
   private enum State: Equatable {
@@ -56,6 +57,43 @@ struct LocalOCNoteView: View {
   @State private var ready = false
   @State private var failure: LocalizedStringKey?
 
+  @State private var ownerID: UUID?
+  @State private var editable = false
+  @State private var document: Data?
+  @State private var baseline: Data?
+  @State private var editorBusy = false
+  @State private var copy: CopyRequest?
+  @State private var showFolderPicker = false
+  @State private var confirmClose = false
+  @State private var notice: LocalizedStringKey?
+
+  private struct CopyRequest {
+    enum Phase: Equatable { case naming, picking, waiting, writing, resume }
+
+    let bytes: Data
+    let attempt = LocalOCNoteAttempt()
+    var name = ""
+    var nameTooLong = false
+    var folder: URL?
+    var phase: Phase = .naming
+  }
+
+  private var inputAdmitted: Bool {
+    editable && ready && baseline != nil && !editorBusy && readIsCurrent
+  }
+
+  private var copyName: String? {
+    guard let copy, !copy.nameTooLong else { return nil }
+    let name = copy.name
+    guard !name.isEmpty, !name.hasPrefix("."),
+      name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+      !name.contains("/"), !name.contains("\\"), !name.contains(":"),
+      !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    else { return nil }
+    let filename = name.lowercased().hasSuffix(".ocnote") ? name : name + ".ocnote"
+    return filename.utf8.count <= 255 ? filename : nil
+  }
+
   private var accessIsCurrent: Bool {
     store.localOCNoteAccessIsCurrent(access)
   }
@@ -67,29 +105,29 @@ struct LocalOCNoteView: View {
 
   var body: some View {
     NavigationStack {
-      ZStack {
+      Group {
         if !closed && accessIsCurrent && readIsCurrent {
-          if let owner {
-            OCNoteReadOnlyView(owner: owner)
-              .accessibilityHidden(!ready)
-          }
-          if let failure {
-            Text(failure)
-              .padding()
-              .accessibilityIdentifier("local-note.error")
-          } else if !ready {
-            ProgressView("Opening local note…")
+          if let copy {
+            copyForm(copy.phase)
+          } else {
+            noteContent
           }
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .privacySensitive()
-      .navigationTitle("Local note")
+      .navigationTitle(copy == nil ? Text("Local note") : Text("Save a copy"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Close", role: .cancel, action: close)
+          Button("Close", role: .cancel, action: requestClose)
             .accessibilityIdentifier("local-note.close")
+        }
+        ToolbarItem(placement: .primaryAction) {
+          if copy == nil && ready && !editable {
+            Button("Edit", action: beginEditing)
+              .accessibilityIdentifier("local-note.edit")
+          }
         }
       }
     }
@@ -100,6 +138,25 @@ struct LocalOCNoteView: View {
         contentTypes: OCNoteImport.pickerContentTypes, asCopy: false,
         accessibilityIdentifier: "local-note.document-picker", onSelected: didSelect,
         onCancel: cancelPicker)
+    }
+    .sheet(isPresented: $showFolderPicker, onDismiss: folderPickerDismissed) {
+      if let copy {
+        RaiunDocumentPicker(
+          contentTypes: [.folder], asCopy: false,
+          accessibilityIdentifier: "local-note.folder-picker",
+          onSelected: { selectFolder($0, attempt: copy.attempt) },
+          onCancel: { cancelFolderPicker(copy.attempt) })
+      }
+    }
+    .alert("Close this note?", isPresented: $confirmClose) {
+      Button("Discard unsaved edits", role: .destructive, action: close)
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      if copy?.phase == .writing {
+        Text("A copy may already exist. Check the selected folder before trying again.")
+      } else {
+        Text("Edits that have not been saved to a copy will be lost.")
+      }
     }
     .task { advance() }
     .onChange(of: accessIsCurrent, initial: true) { _, current in
@@ -131,6 +188,87 @@ struct LocalOCNoteView: View {
       close()
     }
     .onDisappear { retire() }
+  }
+
+  private var noteContent: some View {
+    VStack(spacing: 0) {
+      ZStack {
+        if let owner, let ownerID {
+          OCNoteReadOnlyView(owner: owner)
+            .id(ownerID)
+            .allowsHitTesting(!editable || inputAdmitted)
+            .accessibilityHidden(!ready || (editable && !inputAdmitted))
+        }
+        if let failure {
+          VStack {
+            Text(failure).accessibilityIdentifier("local-note.error")
+            if owner == nil && editable && document != nil {
+              Button("Retry", action: retryEditor)
+            }
+          }
+          .padding()
+        } else if !ready || (editable && baseline == nil) {
+          ProgressView("Opening local note…")
+        }
+      }
+      if let notice {
+        Text(notice)
+          .padding()
+          .accessibilityIdentifier("local-note.notice")
+      }
+      if editable && ready && baseline != nil {
+        ViewThatFits {
+          HStack { editorControls }
+          VStack { editorControls }
+        }
+        .padding().frame(maxWidth: .infinity).background(.bar)
+      }
+    }
+  }
+
+  @ViewBuilder private var editorControls: some View {
+    Menu("Formatting") {
+      Button("Bold") { format(.bold) }
+      Button("Italic") { format(.italic) }
+      Button("Heading") { format(.heading) }
+      Button("Bulleted list") { format(.bullets) }
+    }
+    .disabled(!inputAdmitted)
+    Button("Save a copy", action: prepareCopy)
+      .buttonStyle(.borderedProminent)
+      .disabled(!inputAdmitted)
+      .accessibilityIdentifier("local-note.save-copy")
+  }
+
+  private func copyForm(_ phase: CopyRequest.Phase) -> some View {
+    Form {
+      if phase == .naming {
+        Section {
+          TextField(
+            "File name",
+            text: Binding(
+              get: { copy?.name ?? "" },
+              set: { updateCopyName($0) }))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .accessibilityIdentifier("local-note.copy-name")
+          if copy?.nameTooLong == true || (copy?.name.isEmpty == false && copyName == nil) {
+            Text("Enter a valid file name.")
+              .accessibilityIdentifier("local-note.copy-name-error")
+          }
+        } footer: {
+          Text("Raiun adds the .ocnote extension.")
+        }
+        Button("Choose folder", action: showCopyFolderPicker)
+          .disabled(copyName == nil)
+          .accessibilityIdentifier("local-note.choose-folder")
+      } else if phase == .writing {
+        ProgressView("Saving a copy…")
+      }
+      if phase != .writing {
+        Button("Cancel", role: .cancel, action: cancelCopy)
+      }
+    }
   }
 
   private func didSelect(_ urls: [URL]) {
@@ -166,6 +304,14 @@ struct LocalOCNoteView: View {
     guard attempt.isCurrent, accessIsCurrent, scenePhase == .active,
       let revision = store.localOCNoteReadRevision(access)
     else { return }
+    if let copy {
+      switch copy.phase {
+      case .waiting: writeCopy(copy, revision: revision)
+      case .resume: resumeEditor(copy, revision: revision)
+      default: break
+      }
+      return
+    }
     if !pickerStarted {
       pickerStarted = true
       pickerPresented = true
@@ -192,10 +338,7 @@ struct LocalOCNoteView: View {
           close()
           return
         }
-        owner = OCNoteReadOnlyController(
-          document: document, presentation: presentation,
-          admitted: { currentRead(revision) },
-          onStatus: { status in receiveStatus(status, revision: revision) })
+        mount(document, revision: revision, editable: false)
       } catch {
         guard attempt.isCurrent else { return }
         guard currentRead(revision) else {
@@ -212,27 +355,256 @@ struct LocalOCNoteView: View {
       && store.isLocalOCNoteReadCurrent(access, revision: revision)
   }
 
-  private var presentation: OCNoteReadOnlyController.Presentation {
+  private func presentation(editable: Bool) -> OCNoteReadOnlyController.Presentation {
     let dark = colorScheme == .dark
     return .init(
-      label: String(localized: "Read-only note"), imageLabel: String(localized: "Image"),
+      label: editable ? String(localized: "Editable note") : String(localized: "Read-only note"),
+      imageLabel: String(localized: "Image"),
       foreground: dark ? 0xFF_FFFF : 0, background: dark ? 0 : 0xFF_FFFF, dark: dark)
   }
 
-  private func receiveStatus(_ status: OCNoteReadOnlyController.Status, revision: UUID) {
-    guard currentRead(revision) else {
-      close()
-      return
+  private func mount(_ bytes: Data, revision: UUID, editable: Bool) {
+    detachOwner()
+    document = bytes
+    self.editable = editable
+    readRevision = revision
+    failure = nil
+    let id = UUID()
+    ownerID = id
+    let admitted: @MainActor () -> Bool = {
+      ownerID == id && currentRead(revision)
     }
+    let onStatus: @MainActor (OCNoteReadOnlyController.Status) -> Void = { status in
+      guard admitted() else { return }
+      receiveStatus(status, revision: revision, ownerID: id)
+    }
+    let presentation = presentation(editable: editable)
+    if editable {
+      owner = OCNoteReadOnlyController(
+        document: bytes, presentation: presentation, admitted: admitted,
+        editingAdmitted: { admitted() && self.editable }, onStatus: onStatus)
+    } else {
+      owner = OCNoteReadOnlyController(
+        document: bytes, presentation: presentation, admitted: admitted, onStatus: onStatus)
+    }
+  }
+
+  private func detachOwner() {
+    ownerID = nil
+    owner?.revoke()
+    owner = nil
+    document = nil
+    baseline = nil
+    editorBusy = false
+    ready = false
+  }
+
+  private func receiveStatus(
+    _ status: OCNoteReadOnlyController.Status, revision: UUID, ownerID: UUID
+  ) {
     switch status {
     case .ready:
       ready = true
+      if editable { captureBaseline(revision: revision, ownerID: ownerID) }
     case .unsupported:
-      owner = nil
+      preserveEditableSnapshot()
       failure = "This note uses an unsupported format."
     case .unavailable:
-      owner = nil
+      preserveEditableSnapshot()
       failure = "This note could not be displayed."
+    }
+  }
+
+  private func beginEditing() {
+    guard !editable, ready, copy == nil, let document, let readRevision, currentRead(readRevision)
+    else { return }
+    notice = nil
+    mount(document, revision: readRevision, editable: true)
+  }
+
+  private func preserveEditableSnapshot() {
+    let retryBytes = editable ? document : nil
+    detachOwner()
+    document = retryBytes
+  }
+
+  private func retryEditor() {
+    guard editable, owner == nil, let document, let readRevision, currentRead(readRevision)
+    else { return }
+    mount(document, revision: readRevision, editable: true)
+  }
+
+  private func captureBaseline(revision: UUID, ownerID: UUID) {
+    guard let owner else { return }
+    let started = owner.requestSnapshot { bytes in
+      guard self.ownerID == ownerID, currentRead(revision) else { return }
+      if let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil {
+        baseline = bytes
+      } else {
+        editingFailed(revision: revision)
+      }
+    }
+    if !started { editingFailed(revision: revision) }
+  }
+
+  private func editingFailed(revision: UUID) {
+    guard let document, currentRead(revision) else { return }
+    mount(document, revision: revision, editable: false)
+    notice = "This note could not be edited."
+  }
+
+  private func format(_ command: OCNoteFormattingCommand) {
+    guard inputAdmitted, let owner, let ownerID, let readRevision else { return }
+    notice = nil
+    editorBusy = true
+    let started = owner.sendFormatting(command) { queued in
+      guard self.ownerID == ownerID, currentRead(readRevision) else { return }
+      editorBusy = false
+      if !queued { reportEditorError("Formatting could not be applied.", owner: owner) }
+    }
+    if !started {
+      editorBusy = false
+      reportEditorError("Formatting could not be applied.", owner: owner)
+    }
+  }
+
+  private func prepareCopy() {
+    guard inputAdmitted, let owner, let ownerID, let readRevision, let baseline, let document
+    else { return }
+    notice = nil
+    editorBusy = true
+    let started = owner.requestSnapshot { bytes in
+      guard self.ownerID == ownerID, currentRead(readRevision) else { return }
+      editorBusy = false
+      guard let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil else {
+        reportEditorError("The note could not be prepared for copying.", owner: owner)
+        return
+      }
+      // The pinned editor can normalize JSON. Preserve the imported bytes when its state agrees
+      // with the baseline captured before native input was admitted.
+      let snapshot = bytes == baseline ? document : bytes
+      copy = CopyRequest(bytes: snapshot)
+      detachOwner()
+    }
+    if !started {
+      editorBusy = false
+      reportEditorError("The note could not be prepared for copying.", owner: owner)
+    }
+  }
+
+  private func reportEditorError(_ message: LocalizedStringKey, owner: OCNoteReadOnlyController) {
+    if owner.recheckAdmission() {
+      notice = message
+    } else {
+      preserveEditableSnapshot()
+      failure = message
+    }
+  }
+
+  private func updateCopyName(_ name: String) {
+    let tooLong = name.utf8.count > 255
+    copy?.nameTooLong = tooLong
+    if !tooLong { copy?.name = name }
+  }
+
+  private func showCopyFolderPicker() {
+    guard copy?.phase == .naming, copyName != nil,
+      let readRevision, currentRead(readRevision)
+    else { return }
+    copy?.phase = .picking
+    self.readRevision = nil
+    showFolderPicker = true
+  }
+
+  private func selectFolder(_ urls: [URL], attempt: LocalOCNoteAttempt) {
+    guard copy?.attempt === attempt, copy?.phase == .picking, accessIsCurrent,
+      scenePhase != .background, attempt.acceptSelection()
+    else { return }
+    if urls.count == 1, let folder = urls.first {
+      copy?.folder = folder
+    } else {
+      notice = "Choose one folder."
+    }
+    showFolderPicker = false
+  }
+
+  private func cancelFolderPicker(_ attempt: LocalOCNoteAttempt) {
+    guard copy?.attempt === attempt, copy?.phase == .picking, attempt.cancelSelection()
+    else { return }
+    showFolderPicker = false
+  }
+
+  private func folderPickerDismissed() {
+    guard copy?.phase == .picking, !closed else { return }
+    copy?.phase = copy?.folder == nil ? .resume : .waiting
+    advance()
+  }
+
+  private func cancelCopy() {
+    guard let copy, copy.phase != .writing else { return }
+    copy.attempt.revoke()
+    if copy.phase == .picking {
+      showFolderPicker = false
+    } else {
+      self.copy?.phase = .resume
+      advance()
+    }
+  }
+
+  private func writeCopy(_ request: CopyRequest, revision: UUID) {
+    guard let folder = request.folder, let name = copyName, request.attempt.isCurrent else {
+      notice = "This note copy could not be saved."
+      resumeEditor(request, revision: revision)
+      return
+    }
+    readRevision = revision
+    copy?.phase = .writing
+    work = Task {
+      defer { work = nil }
+      do {
+        let savedName = try await store.exportLocalOCNote(
+          bytes: request.bytes, basename: name, selection: [folder], access: access,
+          revision: revision, requireCurrentAttempt: { try request.attempt.requireCurrent() })
+        try request.attempt.requireCurrent()
+        guard currentRead(revision), copy?.attempt === request.attempt else { return }
+        guard savedName.utf8.elementsEqual(name.utf8) else {
+          throw OCNoteExportError.publishUncertain
+        }
+        notice = "Note copy saved."
+      } catch {
+        guard currentRead(revision), request.attempt.isCurrent, !Task.isCancelled,
+          copy?.attempt === request.attempt
+        else { return }
+        notice = exportFailure(error)
+      }
+      resumeEditor(request, revision: revision)
+    }
+  }
+
+  private func resumeEditor(_ request: CopyRequest, revision: UUID) {
+    guard attempt.isCurrent, copy?.attempt === request.attempt, accessIsCurrent,
+      scenePhase == .active, store.isLocalOCNoteReadCurrent(access, revision: revision)
+    else { return }
+    request.attempt.revoke()
+    copy = nil
+    mount(request.bytes, revision: revision, editable: true)
+  }
+
+  private func exportFailure(_ error: Error) -> LocalizedStringKey {
+    switch error as? OCNoteExportError {
+    case .destinationExists?: "A file with this name already exists. Choose a different name."
+    case .publishUncertain?, .cleanupFailed(publishMayHaveOccurred: true)?:
+      "A copy may already exist. Check the selected folder before trying again."
+    case .exclusivePublishUnavailable?: "This folder does not support creating a copy safely."
+    default: "This note copy could not be saved."
+    }
+  }
+
+  private func requestClose() {
+    if editable || copy != nil {
+      confirmClose = true
+    } else {
+      close()
     }
   }
 
@@ -257,11 +629,14 @@ struct LocalOCNoteView: View {
     pendingURL = nil
     readRevision = nil
     pickerPresented = false
+    showFolderPicker = false
+    copy?.attempt.revoke()
+    copy = nil
     work?.cancel()
     work = nil
-    owner?.revoke()
-    owner = nil
-    ready = false
+    detachOwner()
+    confirmClose = false
     failure = nil
+    notice = nil
   }
 }

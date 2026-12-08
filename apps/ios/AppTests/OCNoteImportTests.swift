@@ -35,9 +35,11 @@ final class OCNoteImportTests: XCTestCase {
     let fixture = ProviderFixture(accessor: accessor)
     let result = try OCNoteImport.readSelection([selection], provider: fixture.provider) {}
     XCTAssertEqual(result, expected)
-    XCTAssertEqual(fixture.events.withLock { $0 }, [
-      .start(selection), .coordinate(selection), .stop(selection),
-    ])
+    XCTAssertEqual(
+      fixture.events.withLock { $0 },
+      [
+        .start(selection), .coordinate(selection), .stop(selection),
+      ])
     XCTAssertEqual(try Data(contentsOf: selection), Data("different".utf8))
     XCTAssertEqual(try Data(contentsOf: accessor), expected)
   }
@@ -58,7 +60,8 @@ final class OCNoteImportTests: XCTestCase {
       root.appendingPathComponent("note.json"),
     ]
     for selection in [[], [note, note]] + unsafe.map({ [$0] }) {
-      XCTAssertThrowsError(try OCNoteImport.readSelection(selection, provider: fixture.provider) {}) {
+      XCTAssertThrowsError(try OCNoteImport.readSelection(selection, provider: fixture.provider) {})
+      {
         XCTAssertEqual($0 as? OCNoteImportError, .invalidSelection)
       }
     }
@@ -78,16 +81,20 @@ final class OCNoteImportTests: XCTestCase {
     XCTAssertEqual(denied.events.withLock { $0 }, [.start(note)])
 
     let revoked = ProviderFixture(accessor: note)
-    XCTAssertThrowsError(try OCNoteImport.readSelection([note], provider: revoked.provider) {
-      throw CancellationError()
-    }) {
+    XCTAssertThrowsError(
+      try OCNoteImport.readSelection([note], provider: revoked.provider) {
+        throw CancellationError()
+      }
+    ) {
       XCTAssertTrue($0 is CancellationError)
     }
     XCTAssertEqual(revoked.events.withLock { $0 }, [])
 
-    XCTAssertThrowsError(try OCNoteImport.readSelection([note], provider: revoked.provider) {
-      if revoked.events.withLock({ $0.contains(.coordinate(note)) }) { throw CancellationError() }
-    }) {
+    XCTAssertThrowsError(
+      try OCNoteImport.readSelection([note], provider: revoked.provider) {
+        if revoked.events.withLock({ $0.contains(.coordinate(note)) }) { throw CancellationError() }
+      }
+    ) {
       XCTAssertTrue($0 is CancellationError)
     }
     XCTAssertEqual(revoked.events.withLock { $0 }, [.start(note), .coordinate(note), .stop(note)])
@@ -112,7 +119,8 @@ final class OCNoteImportTests: XCTestCase {
       XCTAssertThrowsError(try OCNoteImport.readSelection([note], provider: fixture.provider) {}) {
         XCTAssertEqual($0 as? OCNoteImportError, .invalidFile)
       }
-      XCTAssertEqual(fixture.events.withLock { $0 }, [.start(note), .coordinate(note), .stop(note)])
+      XCTAssertEqual(
+        fixture.events.withLock { $0 }, [.start(note), .coordinate(note), .stop(note)])
     }
 
     let fixture = ProviderFixture(accessor: note)
@@ -154,7 +162,9 @@ final class OCNoteImportTests: XCTestCase {
 
 private final class ProviderFixture: Sendable {
   enum Event: Equatable, Sendable {
-    case start(URL), coordinate(URL), stop(URL)
+    case start(URL)
+    case coordinate(URL)
+    case stop(URL)
   }
 
   let events = Mutex<[Event]>([])

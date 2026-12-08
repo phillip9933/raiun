@@ -1,0 +1,161 @@
+enum OCNoteFormattingCommand: String, CaseIterable {
+  case bold, italic, underline, strike, heading, bullets, numbered, tasks, quote, undo, redo
+}
+
+enum OCNoteEditableBridge {
+  static let bootstrap = #"""
+    const key = '__raiunOCNoteEditSession';
+    const emptyResponseLimit = 64;
+    const envelopeLimit = maxBytes * 6 + 128;
+    const encoder = new TextEncoder();
+    const ownsPage = () => window === top && location.href === page;
+    if (!ownsPage() || !document.querySelector('#editor') || Object.hasOwn(window, key)) {
+      throw new Error('Unexpected note page');
+    }
+    const channel = new MessageChannel();
+    const port = channel.port1;
+    let status = 'loading';
+    let pending;
+    let lastSnapshotID = 0;
+
+    function conclude(value, failed = false) {
+      if (!pending) return;
+      const request = pending;
+      pending = undefined;
+      clearTimeout(request.timeout);
+      if (failed) request.reject(value);
+      else request.resolve(value);
+    }
+
+    function retire() {
+      if (status === 'retired') return;
+      status = 'retired';
+      port.close();
+      const editor = document.querySelector('.ProseMirror');
+      if (editor) {
+        editor.contentEditable = 'false';
+        editor.inert = true;
+      }
+      conclude(new Error('Note session unavailable'), true);
+    }
+
+    function exchange(kind, request, ms) {
+      if (pending) throw new Error('Overlapping note operation');
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          if (kind === 'snapshot') conclude(new Error('Note snapshot unavailable'), true);
+          else retire();
+        }, ms);
+        pending = { kind, id: request.id, resolve, reject, timeout };
+        try { port.postMessage(JSON.stringify(request)); } catch { retire(); }
+      });
+    }
+
+    function exactKeys(value, expected) {
+      return value && typeof value === 'object' && !Array.isArray(value) &&
+        Object.keys(value).length === expected.length &&
+        expected.every(key => Object.hasOwn(value, key));
+    }
+
+    port.onmessage = ({ data }) => {
+      if (!ownsPage() || typeof data !== 'string') {
+        retire();
+        return;
+      }
+      if (data.length > envelopeLimit || encoder.encode(data).length > envelopeLimit) {
+        // A pasted document may exceed the transfer ceiling. Keep the page editable.
+        if (status !== 'ready') retire();
+        return;
+      }
+      try {
+        const reply = JSON.parse(data);
+        if (data.length <= emptyResponseLimit && exactKeys(reply, ['type'])) {
+          if (status === 'loading' && pending?.kind === 'load' && reply.type === 'ready') {
+            const editor = document.querySelector('.ProseMirror');
+            if (!editor?.isContentEditable ||
+                getComputedStyle(editor).whiteSpace !== 'pre-wrap') throw new Error();
+            status = 'ready';
+            conclude('ready');
+            return;
+          }
+          if (reply.type === 'unsupported') {
+            if (status === 'loading' && pending?.kind === 'load') conclude('unsupported');
+            retire();
+            return;
+          }
+        }
+        if (status === 'ready') {
+          // Tiptap posts each change before a requested snapshot. Never send changes to native.
+          if (exactKeys(reply, ['type', 'document']) && reply.type === 'change' &&
+              typeof reply.document === 'string') return;
+          if (exactKeys(reply, ['type', 'id', 'document']) && reply.type === 'snapshot' &&
+              Number.isSafeInteger(reply.id) && reply.id > 0 && reply.id <= lastSnapshotID &&
+              typeof reply.document === 'string' && reply.document.isWellFormed()) {
+            // A response to a request that timed out cannot resolve a newer request.
+            if (pending?.kind !== 'snapshot' || reply.id !== pending.id) return;
+            if (reply.document.length > maxBytes || encoder.encode(reply.document).length > maxBytes) {
+              conclude(new Error('Note snapshot unavailable'), true);
+            } else {
+              conclude({ id: String(reply.id), document: reply.document });
+            }
+            return;
+          }
+        }
+      } catch {
+        retire();
+        return;
+      }
+      retire();
+    };
+
+    Object.defineProperty(window, key, { value: async (ticket, operation, value) => {
+      if (ticket !== owner || !ownsPage()) throw new Error('Unexpected note session');
+      if (operation === 'retire') {
+        retire();
+        return 'retired';
+      }
+      if (status !== 'ready' || pending) throw new Error('Note session unavailable');
+      if (operation === 'command') {
+        if (!commands.includes(value)) throw new Error('Unknown formatting command');
+        port.postMessage(JSON.stringify({ type: 'command', command: value }));
+        return 'queued';
+      }
+      if (operation !== 'snapshot' || !Number.isSafeInteger(value) || value <= lastSnapshotID) {
+        throw new Error('Invalid snapshot request');
+      }
+      lastSnapshotID = value;
+      const snapshot = await exchange('snapshot', { type: 'snapshot', id: value }, 1800);
+      if (status !== 'ready' || !ownsPage()) {
+        retire();
+        throw new Error('Unexpected note session');
+      }
+      return snapshot;
+    }});
+
+    port.start();
+    try {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: 'raiun-ocnote', ports: [channel.port2],
+      }));
+      const outcome = await exchange('load', {
+        type: 'load', document: source, readOnly: false,
+        label, imageLabel, foreground, background, dark,
+      }, 9000);
+      if (!ownsPage() || (outcome === 'ready' && status !== 'ready')) throw new Error();
+      return outcome;
+    } catch {
+      retire();
+      throw new Error('Note session unavailable');
+    }
+    """#
+
+  static let call = #"""
+    if (window !== top || location.href !== page ||
+        typeof window.__raiunOCNoteEditSession !== 'function') {
+      throw new Error('Unexpected note page');
+    }
+    const result = await window.__raiunOCNoteEditSession(owner, operation, value);
+    if (window !== top || location.href !== page) throw new Error('Unexpected note page');
+    return result;
+    """#
+}

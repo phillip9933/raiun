@@ -347,7 +347,8 @@ struct RaiunDocumentPicker: UIViewControllerRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator(onSelected: onSelected, onCancel: onCancel) }
   func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-    let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
+    let picker = UIDocumentPickerViewController(
+      forOpeningContentTypes: contentTypes, asCopy: asCopy)
     picker.view.accessibilityIdentifier = accessibilityIdentifier
     picker.allowsMultipleSelection = false
     picker.delegate = context.coordinator

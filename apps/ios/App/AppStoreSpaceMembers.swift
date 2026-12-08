@@ -105,7 +105,8 @@ extension AppStore {
     else { return nil }
     let requireCurrent: @MainActor @Sendable () throws -> Void = {
       try self.requireSpaceMembers(context, sceneIsActive: sceneIsActive)
-      guard self.appLock.accepts(admission), self.appLock.ownerSceneRevision(ownerScene) == revision,
+      guard self.appLock.accepts(admission),
+        self.appLock.ownerSceneRevision(ownerScene) == revision,
         UIApplication.shared.applicationState == .active,
         UIApplication.shared.isProtectedDataAvailable
       else { throw CancellationError() }
