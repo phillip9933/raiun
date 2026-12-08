@@ -39,9 +39,10 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 Open **Shared with me** from View and history. The sheet shows the current
 account and the files and folders returned by the server. Hidden shares have
-a text label. **Refresh** starts a new check. The sheet clears the list when
-the account or scene loses access. Opening a shared item needs a separate
-check of its current mount and server permissions.
+a text label. Select a shared folder to check its current identity and server
+permissions, then see its immediate files and folders. **Refresh** starts a
+new check. The sheet clears the list when the account or scene loses access.
+Opening a shared file and browsing deeper folders remain pending.
 
 ### Read-only Deleted files
 

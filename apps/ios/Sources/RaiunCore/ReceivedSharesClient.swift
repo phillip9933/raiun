@@ -1,14 +1,31 @@
 import Foundation
 
-/// A display row. It carries no DAV path, credentials, or permission to open a share.
+/// A display row. Its private selection identity must be revalidated before opening.
 public struct ReceivedShare: Identifiable, Sendable {
   public let id: Data
   public let name: String
   public let isFolder: Bool
   public let isHidden: Bool
+  fileprivate let selection: Selection
+
+  fileprivate struct Selection: Equatable, Sendable {
+    let accountID: Data
+    let server: Data
+    let remoteID: Data
+    let driveID: Data?
+    let advertisedURL: Data?
+    let isDeleted: Bool
+  }
 }
 
-/// Reads the finite Graph inventory for the current account without mounting files or folders.
+public struct ReceivedShareFolderEntry: Identifiable, Sendable {
+  public let id: Data
+  public let name: String
+  public let isFolder: Bool
+  public let size: Int64?
+}
+
+/// Reads received share metadata and the immediate contents of a freshly proved folder.
 public struct ReceivedSharesClient: Sendable {
   // DEV-LIMIT(IOS-021): The foreground inventory has a fixed transport and row budget.
   private static let maximumPageBytes = 4 * 1_024 * 1_024
@@ -52,7 +69,7 @@ public struct ReceivedSharesClient: Sendable {
       try await requireCurrent()
       try Task.checkCancellation()
       let limit = min(remaining, Self.maximumPageBytes)
-      let response = try await page(at: url, authorization: authorization, maximumBytes: limit)
+      let response = try await read(url, authorization: authorization, maximumBytes: limit)
       remaining -= response.body.count
       let page: Page
       do {
@@ -65,7 +82,7 @@ public struct ReceivedSharesClient: Sendable {
       }
       for item in page.value {
         try Task.checkCancellation()
-        let row = try item.displayRow(policy: policy)
+        let row = try item.displayRow(account: account, policy: policy)
         guard identifiers.insert(row.id).inserted else { throw CloudError.invalidResponse }
         inventory.append(row)
       }
@@ -76,26 +93,34 @@ public struct ReceivedSharesClient: Sendable {
     return inventory
   }
 
-  private func page(at url: URL, authorization: String, maximumBytes: Int) async throws
-    -> HTTPResponse
-  {
+  func read(
+    _ url: URL, authorization: String, depth: String? = nil, maximumBytes: Int
+  ) async throws -> HTTPResponse {
     var request = URLRequest(url: url)
-    request.httpMethod = "GET"
+    request.httpMethod = depth == nil ? "GET" : "PROPFIND"
+    if let depth {
+      request.setValue(depth, forHTTPHeaderField: "Depth")
+      request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
+      request.httpBody = Data(ReceivedShareDAV.properties.utf8)
+    }
     request.httpShouldHandleCookies = false
     request.setValue(authorization, forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    request.setValue(
+      depth == nil ? "application/json" : "application/xml", forHTTPHeaderField: "Accept")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     let response = try await transport.send(request, maximumResponseBytes: maximumBytes)
     try Task.checkCancellation()
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
-    guard response.status == 200 else { throw CloudError.http(response.status) }
+    guard response.status == (depth == nil ? 200 : 207) else {
+      throw CloudError.http(response.status)
+    }
     guard response.contentRange == nil,
       response.url?.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) == true
     else { throw CloudError.invalidResponse }
     return response
   }
 
-  private static func nextPage(_ reference: String?, relativeTo url: URL) throws -> URL? {
+  static func nextPage(_ reference: String?, relativeTo url: URL) throws -> URL? {
     guard let reference else { return nil }
     guard (1...16_384).contains(reference.utf8.count),
       reference.utf8.elementsEqual(reference.trimmingCharacters(in: .whitespacesAndNewlines).utf8),
@@ -115,14 +140,19 @@ public struct ReceivedSharesClient: Sendable {
     }
   }
 
-  private struct WireItem: Decodable {
-    struct Facet: Decodable {
-      private enum CodingKeys: String, CodingKey { case childCount }
+  struct Facet: Decodable {
+    private enum CodingKeys: String, CodingKey { case childCount }
 
-      init(from decoder: Decoder) throws {
-        _ = try decoder.container(keyedBy: CodingKeys.self)
-      }
+    init(from decoder: Decoder) throws {
+      _ = try decoder.container(keyedBy: CodingKeys.self)
     }
+  }
+
+  struct Parent: Decodable {
+    let driveId: String?
+  }
+
+  private struct WireItem: Decodable {
 
     struct Remote: Decodable {
       let id: String
@@ -130,6 +160,8 @@ public struct ReceivedSharesClient: Sendable {
       let folder: Facet?
       let file: Facet?
       let webDavUrl: URL?
+      let parentReference: Parent?
+      let deleted: Facet?
     }
 
     let id: String
@@ -137,14 +169,15 @@ public struct ReceivedSharesClient: Sendable {
     let folder: Facet?
     let file: Facet?
     let remoteItem: Remote
+    let deleted: Facet?
     let hidden: Bool?
 
     enum CodingKeys: String, CodingKey {
-      case id, name, folder, file, remoteItem
+      case id, name, folder, file, remoteItem, deleted
       case hidden = "@UI.Hidden"
     }
 
-    func displayRow(policy: EndpointPolicy) throws -> ReceivedShare {
+    func displayRow(account: CloudAccount, policy: EndpointPolicy) throws -> ReceivedShare {
       let displayName =
         name.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         ?? remoteItem.name
@@ -157,7 +190,13 @@ public struct ReceivedSharesClient: Sendable {
         try policy.sameOrigin(location)
       }
       return ReceivedShare(
-        id: Data(id.utf8), name: displayName, isFolder: isFolder, isHidden: hidden == true)
+        id: Data(id.utf8), name: displayName, isFolder: isFolder, isHidden: hidden == true,
+        selection: ReceivedShare.Selection(
+          accountID: Data(account.id.utf8), server: Data(account.server.absoluteString.utf8),
+          remoteID: Data(remoteItem.id.utf8),
+          driveID: remoteItem.parentReference?.driveId.map { Data($0.utf8) },
+          advertisedURL: remoteItem.webDavUrl.map { Data($0.absoluteString.utf8) },
+          isDeleted: deleted != nil || remoteItem.deleted != nil))
     }
 
     private static func validText(_ value: String) -> Bool {
@@ -165,5 +204,35 @@ public struct ReceivedSharesClient: Sendable {
         && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         && !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
     }
+  }
+}
+
+extension ReceivedSharesClient {
+  /// Opens only the selected folder. Returned rows carry no location or authority to open a child.
+  public func browseFolder(
+    _ selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void = {}
+  ) async throws -> [ReceivedShareFolderEntry] {
+    try Task.checkCancellation()
+    guard selected.isFolder, !selected.selection.isDeleted,
+      selected.selection.accountID == Data(account.id.utf8),
+      selected.selection.server == Data(account.server.absoluteString.utf8)
+    else { throw CloudError.http(404) }
+    let current = try await list(credential: credential, requireCurrent: requireCurrent)
+      .first { $0.id == selected.id }
+    guard let current, current.isFolder, current.selection == selected.selection else {
+      throw CloudError.http(404)
+    }
+    guard !current.name.lowercased().hasSuffix(".vault") else {
+      throw CloudError.vaultUnsupported
+    }
+    let remoteID = String(decoding: current.selection.remoteID, as: UTF8.self)
+    guard let drive = current.selection.driveID else { throw CloudError.invalidResponse }
+    let driveID = String(decoding: drive, as: UTF8.self)
+    let proof = ReceivedShareFolderProof(
+      client: self, policy: try EndpointPolicy(server: account.server))
+    return try await proof.browse(
+      driveID: driveID, remoteID: remoteID, discoveryURL: current.selection.advertisedURL,
+      authorization: credential.header(), requireCurrent: requireCurrent)
   }
 }

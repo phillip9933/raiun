@@ -86,18 +86,15 @@ struct ReceivedSharesView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       ForEach(rows) { row in
-        Label {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: row.name)
-            if row.isHidden { Text("Hidden").font(.subheadline) }
+        if row.isFolder {
+          NavigationLink {
+            ReceivedShareFolderView(context: context, folder: row)
+          } label: {
+            ReceivedShareRow(name: row.name, isFolder: true, isHidden: row.isHidden)
           }
-          .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-          Image(systemName: row.isFolder ? "folder" : "doc")
-            .accessibilityHidden(true)
+        } else {
+          ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(row.isFolder ? Text("Folder") : Text("File"))
       }
     }
   }
@@ -126,6 +123,109 @@ struct ReceivedSharesView: View {
   }
 }
 
+private struct ReceivedShareRow: View {
+  let name: String
+  let isFolder: Bool
+  var isHidden = false
+
+  var body: some View {
+    Label {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(verbatim: name)
+        if isHidden { Text("Hidden").font(.subheadline) }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: isFolder ? "folder" : "doc").accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityValue(isFolder ? Text("Folder") : Text("File"))
+  }
+}
+
+private struct ReceivedShareFolderView: View {
+  let context: AccountSearchContext
+  let folder: ReceivedShare
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
+  @State private var refreshID = UUID()
+  @State private var status: Status = .loading
+
+  private enum Status {
+    case loading, loaded([ReceivedShareFolderEntry]), failed
+  }
+
+  private struct Request: Equatable, Sendable {
+    let refreshID: UUID
+    let sceneID: AppLockSceneState.ID?
+  }
+
+  private var currentScene: AppLockSceneState.ID? {
+    guard scenePhase == .active, let sceneID,
+      store.receivedSharesAreCurrent(context, in: sceneID)
+    else { return nil }
+    return sceneID
+  }
+
+  var body: some View {
+    let request = Request(refreshID: refreshID, sceneID: currentScene)
+    List {
+      if request.sceneID == nil {
+        Text("Shared items are unavailable.").fixedSize(horizontal: false, vertical: true)
+      } else {
+        switch status {
+        case .loading:
+          ProgressView("Checking shared folder…")
+        case .failed:
+          Text("Shared folder could not be opened.").fixedSize(horizontal: false, vertical: true)
+        case .loaded(let rows):
+          if rows.isEmpty {
+            Text("The server returned no items in this folder.")
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          ForEach(rows, id: \.id) { row in
+            ReceivedShareRow(name: row.name, isFolder: row.isFolder)
+          }
+        }
+      }
+    }
+    .task(id: request) { await load(request) }
+    .privacySensitive()
+    .opaqueNavigationBarOnModernIOS()
+    .navigationTitle(request.sceneID == nil ? Text("Shared with me") : Text(verbatim: folder.name))
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Refresh", systemImage: "arrow.clockwise") {
+          status = .loading
+          refreshID = UUID()
+        }
+        .disabled(request.sceneID == nil)
+      }
+    }
+  }
+
+  private func load(_ request: Request) async {
+    guard !Task.isCancelled, request.refreshID == refreshID else { return }
+    status = .loading
+    guard let scene = request.sceneID else { return }
+    do {
+      let rows = try await store.receivedShareFolder(folder, context: context, in: scene)
+      guard canPublish(request) else { return }
+      status = .loaded(rows)
+    } catch {
+      guard canPublish(request) else { return }
+      status = .failed
+    }
+  }
+
+  private func canPublish(_ request: Request) -> Bool {
+    !Task.isCancelled && request.refreshID == refreshID && currentScene == request.sceneID
+  }
+}
+
 extension AppStore {
   func receivedSharesAreCurrent(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID
@@ -136,6 +236,25 @@ extension AppStore {
   func receivedShares(_ context: AccountSearchContext, in scene: AppLockSceneState.ID) async throws
     -> [ReceivedShare]
   {
+    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
+      try await client.list(credential: credential, requireCurrent: requireCurrent)
+    }
+  }
+
+  func receivedShareFolder(
+    _ folder: ReceivedShare, context: AccountSearchContext, in scene: AppLockSceneState.ID
+  ) async throws -> [ReceivedShareFolderEntry] {
+    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
+      try await client.browseFolder(folder, credential: credential, requireCurrent: requireCurrent)
+    }
+  }
+
+  private func withReceivedShareClient<Result: Sendable>(
+    _ context: AccountSearchContext, in scene: AppLockSceneState.ID,
+    perform: @escaping @Sendable (
+      ReceivedSharesClient, AccessCredential, @Sendable () async throws -> Void
+    ) async throws -> Result
+  ) async throws -> Result {
     try Task.checkCancellation()
     guard receivedSharesAreCurrent(context, in: scene) else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
@@ -145,7 +264,7 @@ extension AppStore {
     let client = ReceivedSharesClient(
       account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
     let rows = try await checkedSearchResult(context: context) {
-      try await client.list(credential: authorization) {
+      try await perform(client, authorization) {
         try await self.requireReceivedShares(context, in: scene, admission: admission)
       }
     }
