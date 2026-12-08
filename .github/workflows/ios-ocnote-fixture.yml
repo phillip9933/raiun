@@ -73,7 +73,7 @@ jobs:
             shasum -a 256 "$app"/OCNote/*
           } 2>&1 | tee "$evidence/bundle-verification.log"
 
-      - name: Rehearse WebKit on a disposable iPhone 17 Pro (optional)
+      - name: Rehearse WebKit on a disposable iPhone SE (optional)
         id: handshake
         if: ${{ success() && contains(github.event.head_commit.message, '[ocnote-fixture-handshake]') }}
         continue-on-error: true
@@ -96,11 +96,11 @@ jobs:
               runtime["identifier"]
               for runtime in runtimes
               if runtime["isAvailable"]
-              and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+              and runtime["identifier"] == "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
               and runtime["version"] == "27.2"
           ]
           if len(matches) != 1:
-              raise SystemExit("Exactly one available iOS 27.2 Simulator runtime is required.")
+              raise SystemExit("The standard iOS 27.2 Simulator runtime for the iPhone SE is required.")
           print(matches[0])
           PY
             )"
