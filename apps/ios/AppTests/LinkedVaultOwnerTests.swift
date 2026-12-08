@@ -44,7 +44,8 @@ final class LinkedVaultOwnerTests: XCTestCase {
       XCTFail("A sealed owner decoded data")
     } catch VaultCodecError.unavailable {}
     do {
-      try await owner.withDecodedContent(ciphertext, expectedPlaintextLength: 1, scope: scope) { _ in
+      try await owner.withDecodedContent(ciphertext, expectedPlaintextLength: 1, scope: scope) {
+        _ in
         XCTFail("A sealed owner returned decrypted content")
       }
       XCTFail("A sealed owner admitted content decoding")

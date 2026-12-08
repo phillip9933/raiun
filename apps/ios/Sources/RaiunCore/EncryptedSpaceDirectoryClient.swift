@@ -12,10 +12,11 @@ enum EncryptedReadScope: Sendable {
   }
 
   func requireAccount(_ account: CloudAccount) throws {
-    let owner = switch self {
-    case .space(let locator): (locator.accountID, locator.server)
-    case .folder(let locator): (locator.accountID, locator.server)
-    }
+    let owner =
+      switch self {
+      case .space(let locator): (locator.accountID, locator.server)
+      case .folder(let locator): (locator.accountID, locator.server)
+      }
     guard owner.0.utf8.elementsEqual(account.id.utf8),
       owner.1.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
     else { throw EncryptedSpaceProofError.staleLocator }

@@ -231,10 +231,12 @@
       let h = try GuestManagementHarness()
       let form = try await h.form(revoking: true)
       let effects = GuestManagementEffects()
-      let service = h.services(canBegin: { false }) { _, _ in
-        effects.calls += 1
-        return h.receipt(form, draft: nil)
-      }
+      let service = h.services(
+        canBegin: { false },
+        { _, _ in
+          effects.calls += 1
+          return h.receipt(form, draft: nil)
+        })
       XCTAssertNil(h.model.send(form, draft: nil, using: service))
       let wrongSource = try h.base.context()
       XCTAssertNil(

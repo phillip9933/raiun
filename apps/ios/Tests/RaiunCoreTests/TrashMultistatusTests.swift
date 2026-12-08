@@ -82,11 +82,12 @@ final class TrashMultistatusTests: XCTestCase {
       "",
     ]
     let rows = try TrashFixtures.parse(
-      [TrashFixtures.row()] + timestamps.enumerated().map { index, value in
-        TrashFixtures.row(
-          TrashFixtures.bin + "/date-\(index)",
-          metadata: "<oc:trashbin-delete-datetime>\(value)</oc:trashbin-delete-datetime>")
-      })
+      [TrashFixtures.row()]
+        + timestamps.enumerated().map { index, value in
+          TrashFixtures.row(
+            TrashFixtures.bin + "/date-\(index)",
+            metadata: "<oc:trashbin-delete-datetime>\(value)</oc:trashbin-delete-datetime>")
+        })
     XCTAssertEqual(rows.count, timestamps.count + 1)
     XCTAssertTrue(rows.allSatisfy { $0.deletedAt == nil })
   }

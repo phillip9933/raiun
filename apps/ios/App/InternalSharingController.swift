@@ -10,8 +10,9 @@ struct InternalSharingServices {
   let current: () -> Bool
   let canBegin: () -> Bool
   let search: (String) async throws -> RecipientSearchPage
-  let create: (ShareRecipient, Int, RecipientSearchContext) async throws
-    -> InternalShareAcknowledgement
+  let create:
+    (ShareRecipient, Int, RecipientSearchContext) async throws
+      -> InternalShareAcknowledgement
   let update: (ItemShareRow, Int) async throws -> InternalShareAcknowledgement
   let revoke: (ItemShareRow) async throws -> InternalShareAcknowledgement
   let refresh: () async -> ItemSharingInspection?
@@ -92,7 +93,8 @@ final class InternalSharingController: ObservableObject {
   }
 
   func create(permissions: Int, using services: InternalSharingServices) {
-    guard InternalSharesClient.allowsCreatePermissions(permissions, forFolder: context.item.isFolder),
+    guard
+      InternalSharesClient.allowsCreatePermissions(permissions, forFolder: context.item.isFolder),
       let selection, let page, matches(page.context),
       selection.context.id == page.context.id,
       page.recipients.contains(where: { $0.key == selection.key })

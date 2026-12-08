@@ -9,14 +9,15 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
   func testOrderedSynchronousCallbacksAndLateCallbacksAreOneShot() async throws {
     let provider = FakeProvider()
     defer { provider.releaseCallbacks() }
-    try await PhotoBackupResourceRequest.run(current: { true }, sink: provider.write) {
-      data, done in
-      let stop = provider.register(data, done)
-      data(Data([1, 2]))
-      data(Data([3]))
-      done(true)
-      return stop
-    }
+    try await PhotoBackupResourceRequest.run(
+      current: { true }, sink: provider.write,
+      start: { data, done in
+        let stop = provider.register(data, done)
+        data(Data([1, 2]))
+        data(Data([3]))
+        done(true)
+        return stop
+      })
 
     provider.emit(Data([4]))
     provider.complete(false)
@@ -30,12 +31,12 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
     do {
       try await PhotoBackupResourceRequest.run(
         current: { true },
-        sink: { _ in throw UploadStagingError.sizeLimit }
-      ) { data, done in
-        let stop = provider.register(data, done)
-        data(Data([1]))
-        return stop
-      }
+        sink: { _ in throw UploadStagingError.sizeLimit },
+        start: { data, done in
+          let stop = provider.register(data, done)
+          data(Data([1]))
+          return stop
+        })
       XCTFail("A failed staging sink returned success")
     } catch {
       XCTAssertEqual(error as? UploadStagingError, .sizeLimit)
@@ -50,13 +51,14 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
     let provider = FakeProvider()
     defer { provider.releaseCallbacks() }
     do {
-      try await PhotoBackupResourceRequest.run(current: { true }, sink: provider.write) {
-        data, done in
-        let stop = provider.register(data, done)
-        data(Data([1]))
-        done(false)
-        return stop
-      }
+      try await PhotoBackupResourceRequest.run(
+        current: { true }, sink: provider.write,
+        start: { data, done in
+          let stop = provider.register(data, done)
+          data(Data([1]))
+          done(false)
+          return stop
+        })
       XCTFail("A failed PhotoKit request returned success")
     } catch {
       XCTAssertEqual(error as? PhotoBackupResourceReadError, .originalUnavailable)
@@ -74,12 +76,12 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
         sink: { bytes in
           provider.write(bytes)
           provider.emit(Data([2]))
-        }
-      ) { data, done in
-        let stop = provider.register(data, done)
-        data(Data([1]))
-        return stop
-      }
+        },
+        start: { data, done in
+          let stop = provider.register(data, done)
+          data(Data([1]))
+          return stop
+        })
       XCTFail("Overlapping callbacks returned success")
     } catch {
       XCTAssertEqual(error as? PhotoBackupResourceReadError, .callbackOrder)
@@ -94,14 +96,14 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
     defer { provider.releaseCallbacks() }
     do {
       try await PhotoBackupResourceRequest.run(
-        current: { provider.stillCurrent }, sink: provider.write
-      ) { data, done in
-        let stop = provider.register(data, done)
-        data(Data([1]))
-        provider.invalidate()
-        data(Data([2]))
-        return stop
-      }
+        current: { provider.stillCurrent }, sink: provider.write,
+        start: { data, done in
+          let stop = provider.register(data, done)
+          data(Data([1]))
+          provider.invalidate()
+          data(Data([2]))
+          return stop
+        })
       XCTFail("Revoked preparation returned success")
     } catch {
       XCTAssertEqual(error as? PhotoBackupResourceReadError, .scopeChanged)
@@ -116,13 +118,14 @@ final class PhotoBackupResourceRequestTests: XCTestCase {
     defer { provider.releaseCallbacks() }
     let (started, signal) = AsyncStream<Void>.makeStream()
     let task = Task {
-      try await PhotoBackupResourceRequest.run(current: { true }, sink: provider.write) {
-        data, done in
-        let stop = provider.register(data, done)
-        signal.yield(())
-        signal.finish()
-        return stop
-      }
+      try await PhotoBackupResourceRequest.run(
+        current: { true }, sink: provider.write,
+        start: { data, done in
+          let stop = provider.register(data, done)
+          signal.yield(())
+          signal.finish()
+          return stop
+        })
     }
     for await _ in started { task.cancel() }
     do {

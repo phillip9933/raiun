@@ -51,8 +51,10 @@ public struct EncryptedFolderRootProofClient: Sendable {
     try Task.checkCancellation()
     guard locator.accountID.utf8.elementsEqual(account.id.utf8),
       locator.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
-      [locator.accountID, locator.space.id, locator.space.rootItemID, locator.parentID,
-       locator.targetID].allSatisfy(Self.isValidID),
+      [
+        locator.accountID, locator.space.id, locator.space.rootItemID, locator.parentID,
+        locator.targetID,
+      ].allSatisfy(Self.isValidID),
       [locator.space.davRoot, locator.parent, locator.target].allSatisfy({
         $0.absoluteString.utf8.count <= 16_384
       })
@@ -63,7 +65,8 @@ public struct EncryptedFolderRootProofClient: Sendable {
     // Ordinary paths refuse .vault. Only the direct target may use this suffix.
     try policy.sameOrigin(locator.target)
     guard locator.target.cloudPathSegments.count == locator.parent.cloudPathSegments.count + 1,
-      EncryptedRootMetadata.sameCollection(locator.target.deletingLastPathComponent(), locator.parent),
+      EncryptedRootMetadata.sameCollection(
+        locator.target.deletingLastPathComponent(), locator.parent),
       !locator.target.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { throw EncryptedSpaceProofError.staleLocator }
 

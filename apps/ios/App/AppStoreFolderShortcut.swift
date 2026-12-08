@@ -25,7 +25,8 @@ extension AppStore {
     return try FolderShortcutStore().all(account: folderShortcutAccount(context))
   }
 
-  func removeSavedFolder(_ id: UUID, context: AccountSearchContext) throws -> [SavedFolderShortcut] {
+  func removeSavedFolder(_ id: UUID, context: AccountSearchContext) throws -> [SavedFolderShortcut]
+  {
     try requireSavedFolders(context)
     return try FolderShortcutStore().remove(id: id, account: folderShortcutAccount(context))
   }

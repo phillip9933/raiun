@@ -35,16 +35,18 @@ final class ReceivedSharesClientTests: XCTestCase {
     let requests = await transport.recorded()
     XCTAssertEqual(requests.map(\.url), [endpoint, next])
     XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
-    XCTAssertTrue(requests.allSatisfy {
-      !$0.httpShouldHandleCookies && $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
-        && $0.value(forHTTPHeaderField: "Authorization") != nil
-    })
+    XCTAssertTrue(
+      requests.allSatisfy {
+        !$0.httpShouldHandleCookies && $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
+          && $0.value(forHTTPHeaderField: "Authorization") != nil
+      })
   }
 
   func testRefusesPageEscapeBeforeSecondAuthenticatedRequest() async throws {
     for next in ["https://other.example.test/graph/v1beta1/me/drive/sharedWithMe", "/another"] {
       let transport = SearchFixtureTransport([
-        response("""
+        response(
+          """
           {"value":[],"@odata.nextLink":"\(next)"}
           """)
       ])
@@ -75,14 +77,21 @@ final class ReceivedSharesClientTests: XCTestCase {
 
   func testRefusesInvalidPagesWithoutPublishingEarlierRows() async throws {
     let next = try XCTUnwrap(URL(string: "?page=2", relativeTo: endpoint)?.absoluteURL)
-    let first = response("""
+    let first = response(
+      """
       {"value":[{"id":"mount-a","name":"Valid","remoteItem":{"id":"file-a","file":{}}}],
         "@odata.nextLink":"?page=2"}
       """)
     let invalid = [
-      response(#"{"value":[{"id":"mount-a","name":"Duplicate","remoteItem":{"id":"b","file":{}}}]}"#, at: next),
-      response(#"{"value":[{"id":"other","name":"Ambiguous","folder":{},"remoteItem":{"id":"b","file":{}}}]}"#, at: next),
-      response(#"{"value":[{"id":"other","name":"Malformed","remoteItem":{"id":"b","file":true}}]}"#, at: next),
+      response(
+        #"{"value":[{"id":"mount-a","name":"Duplicate","remoteItem":{"id":"b","file":{}}}]}"#,
+        at: next),
+      response(
+        #"{"value":[{"id":"other","name":"Ambiguous","folder":{},"remoteItem":{"id":"b","file":{}}}]}"#,
+        at: next),
+      response(
+        #"{"value":[{"id":"other","name":"Malformed","remoteItem":{"id":"b","file":true}}]}"#,
+        at: next),
       response(
         #"{"value":[{"id":"other","name":"Wrong server","remoteItem":{"id":"b","file":{},"webDavUrl":"https://foreign.example.test/dav/item"}}]}"#,
         at: next),

@@ -12,7 +12,9 @@ struct ReceivedSharesView: View {
   @State private var status: Status = .loading
 
   private enum Status {
-    case loading, loaded([ReceivedShare]), failed
+    case loading
+    case loaded([ReceivedShare])
+    case failed
   }
 
   private struct Request: Equatable, Sendable {
@@ -175,7 +177,9 @@ private struct ReceivedShareFolderView: View {
   @State private var status: Status = .loading
 
   private enum Status {
-    case loading, loaded([ReceivedShareNavigableEntry]), failed
+    case loading
+    case loaded([ReceivedShareNavigableEntry])
+    case failed
   }
 
   private struct Request: Equatable, Sendable {
@@ -312,7 +316,8 @@ extension AppStore {
     let authorization = try await credential(account)
     try requireReceivedShares(context, in: scene, admission: admission)
     let client = ReceivedSharesClient(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let rows = try await checkedSearchResult(context: context) {
       try await perform(client, authorization) {
         try await self.requireReceivedShares(context, in: scene, admission: admission)

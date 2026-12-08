@@ -77,7 +77,8 @@
         abs(bounds.width - viewport.width) <= 0.5, abs(bounds.height - viewport.height) <= 0.5,
         traits.userInterfaceStyle == style, traits.preferredContentSizeCategory == category
       else {
-        return XCTFail("The form did not complete layout in the requested visible window and traits")
+        return XCTFail(
+          "The form did not complete layout in the requested visible window and traits")
       }
       let format = UIGraphicsImageRendererFormat()
       format.scale = scene.screen.scale

@@ -59,7 +59,9 @@ public struct OpenCloudClient: Sendable {
         zip(rootParts, capturedParts).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) })
       else { return nil }
       try policy.davRoot(root.webDavUrl)
-      return (drive.id, root, !drive.isVault && !drive.name.isEmpty && root.deleted?.state != "trashed")
+      return (
+        drive.id, root, !drive.isVault && !drive.name.isEmpty && root.deleted?.state != "trashed"
+      )
     }
     guard matches.count == 1, let current = matches.first, current.ordinary,
       current.id.utf8.elementsEqual(captured.id.utf8),
@@ -398,7 +400,8 @@ public struct OpenCloudClient: Sendable {
       // The listing already verified the exact root path and any repeated root ID.
       let parentIsGraphRoot = index == 0 && expectedID.utf8.elementsEqual(space.rootItemID.utf8)
       guard items.count == 1, let actual = items.first, actual.isFolder,
-        index != path.count - 1 || parentIsGraphRoot || actual.id.utf8.elementsEqual(expectedID.utf8)
+        index != path.count - 1 || parentIsGraphRoot
+          || actual.id.utf8.elementsEqual(expectedID.utf8)
       else { throw CloudError.invalidResponse }
     }
   }

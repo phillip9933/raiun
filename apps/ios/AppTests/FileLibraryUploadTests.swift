@@ -210,7 +210,8 @@ final class FileLibraryUploadTests: XCTestCase {
       requests.filter { $0.httpMethod == "PUT" }.compactMap { $0.url?.lastPathComponent },
       ["uncertain.txt"])
 
-    let clear = try XCTUnwrap(library.captureHistoryClear(accountID: accountID, admission: admission))
+    let clear = try XCTUnwrap(
+      library.captureHistoryClear(accountID: accountID, admission: admission))
     await library.clearHistory(clear) { true }
     XCTAssertEqual(Set(try readHistory(root).map(\.id)), Set(history.keys).subtracting([conflict]))
   }
@@ -272,12 +273,14 @@ final class FileLibraryUploadTests: XCTestCase {
     XCTAssertEqual(library.transfers.map(\.status), [.failed, .failed])
     XCTAssertEqual(
       library.message,
-      String(localized: "Upload conflicts could not be cancelled. Unlock your device and try again."))
+      String(
+        localized: "Upload conflicts could not be cancelled. Unlock your device and try again."))
     try FileManager.default.removeItem(at: historyURL)
     try FileManager.default.moveItem(at: priorHistory, to: historyURL)
 
     library.cancelUploadConflicts(request)
-    let persisted = Dictionary(uniqueKeysWithValues: try readHistory(root).map { ($0.id, $0.status) })
+    let persisted = Dictionary(
+      uniqueKeysWithValues: try readHistory(root).map { ($0.id, $0.status) })
     XCTAssertEqual(persisted[first], .cancelled)
     XCTAssertEqual(persisted[cleanupPending], .failed)
   }

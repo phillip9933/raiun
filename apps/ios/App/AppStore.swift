@@ -935,9 +935,11 @@ final class AppStore: ObservableObject {
     _ operation: @escaping @Sendable () async throws -> Receipt,
     onRetired: @MainActor (Receipt) -> any Error
   ) async throws -> Receipt {
-    try await registeredOperation(onRetired: { receipt, _ in onRetired(receipt) }) { _ in
-      try await operation()
-    }
+    try await registeredOperation(
+      onRetired: { receipt, _ in onRetired(receipt) },
+      { _ in
+        try await operation()
+      })
   }
 
   /// The outer native-auth continuation and inner request stay owned until actual return.

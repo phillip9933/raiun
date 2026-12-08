@@ -133,19 +133,19 @@ extension AppStore {
     else { throw TrashPurgeError.staleTarget }
     return try trashPurges.start(
       context: context, current: { self.trashContextIsCurrent(context) },
-      invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher()
-    ) { dispatch in
-      try self.requireTrash(context)
-      let credential = try await authorization()
-      try self.requireTrash(context)
-      dispatch()
-      let acknowledgement = try await self.network { try await purge(credential) }
-      try self.requireTrash(context)
-      guard acknowledgement.accountID.utf8.elementsEqual(context.session.account.id.utf8),
-        acknowledgement.spaceID.utf8.elementsEqual(context.space.id.utf8),
-        acknowledgement.entryID.utf8.elementsEqual(entry.id.utf8)
-      else { throw TrashPurgeError.outcomeUncertain }
-    }
+      invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+      operation: { dispatch in
+        try self.requireTrash(context)
+        let credential = try await authorization()
+        try self.requireTrash(context)
+        dispatch()
+        let acknowledgement = try await self.network { try await purge(credential) }
+        try self.requireTrash(context)
+        guard acknowledgement.accountID.utf8.elementsEqual(context.session.account.id.utf8),
+          acknowledgement.spaceID.utf8.elementsEqual(context.space.id.utf8),
+          acknowledgement.entryID.utf8.elementsEqual(entry.id.utf8)
+        else { throw TrashPurgeError.outcomeUncertain }
+      })
   }
 
   private func requireTrash(_ context: TrashContext) throws {

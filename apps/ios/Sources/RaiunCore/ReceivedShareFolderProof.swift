@@ -141,8 +141,9 @@ struct ReceivedShareFolderProof {
     var target: URL?
     while let url = next {
       try policy.sameOrigin(url, allowQuery: true)
-      guard URLComponents(url: url, resolvingAgainstBaseURL: false)
-        .map({ Data($0.percentEncodedPath.utf8) }) == path,
+      guard
+        URLComponents(url: url, resolvingAgainstBaseURL: false)
+          .map({ Data($0.percentEncodedPath.utf8) }) == path,
         visited.insert(Data(url.absoluteString.utf8)).inserted
       else { throw CloudError.invalidResponse }
       guard visited.count <= Self.maximumMountPages, remaining > 0 else {

@@ -61,7 +61,11 @@
             Button {
               model.prepare(row.id, presentation: presentation.id, in: store)
             } label: {
-              Label { Text(verbatim: row.name) } icon: { Image(systemName: "lock") }
+              Label {
+                Text(verbatim: row.name)
+              } icon: {
+                Image(systemName: "lock")
+              }
             }
           }
         }
@@ -88,16 +92,28 @@
               Button {
                 model.enter(row.id, presentation: presentation.id, in: store)
               } label: {
-                Label { Text(verbatim: row.name) } icon: { Image(systemName: "folder") }
+                Label {
+                  Text(verbatim: row.name)
+                } icon: {
+                  Image(systemName: "folder")
+                }
               }
             } else if row.canPreview {
               Button {
                 model.preview(row.id, presentation: presentation.id, in: store)
               } label: {
-                Label { Text(verbatim: row.name) } icon: { Image(systemName: "doc.text") }
+                Label {
+                  Text(verbatim: row.name)
+                } icon: {
+                  Image(systemName: "doc.text")
+                }
               }
             } else {
-              Label { Text(verbatim: row.name) } icon: { Image(systemName: "doc") }
+              Label {
+                Text(verbatim: row.name)
+              } icon: {
+                Image(systemName: "doc")
+              }
             }
           }
         }

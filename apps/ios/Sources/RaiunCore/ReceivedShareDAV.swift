@@ -107,7 +107,8 @@ enum ReceivedShareDAV {
     let path = href.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard href.children.isEmpty, !path.isEmpty,
       !path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
-      let reference = URLComponents(string: path), reference.url?.absoluteString.utf8.elementsEqual(
+      let reference = URLComponents(string: path),
+      reference.url?.absoluteString.utf8.elementsEqual(
         path.utf8) == true
     else { throw CloudError.invalidResponse }
     if reference.scheme != nil, let url = reference.url { return url }
@@ -148,7 +149,8 @@ enum ReceivedShareDAV {
     else { throw CloudError.invalidResponse }
     let mediaType = contentType?.text.split(separator: ";", maxSplits: 1).first?
       .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let encrypted = mediaType == vaultMediaType
+    let encrypted =
+      mediaType == vaultMediaType
       || !(integrityID?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
     let length = properties["DAV:|getcontentlength"]
     let size = length.flatMap { Int64($0.text) }

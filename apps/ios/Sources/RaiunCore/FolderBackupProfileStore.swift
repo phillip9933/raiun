@@ -278,7 +278,9 @@ public struct FolderBackupProfileStore {
     guard profiles.count <= Self.maximumProfiles,
       Set(profiles.map(\.id)).count == profiles.count
     else { throw FolderBackupProfileError.invalidProfile }
-    try profiles.forEach { try $0.validate(for: account) }
+    for profile in profiles {
+      try profile.validate(for: account)
+    }
   }
 
   private func path(for id: String, create: Bool) throws -> URL {

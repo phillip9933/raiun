@@ -58,13 +58,15 @@ final class ReceivedShareFolderTests: XCTestCase {
     XCTAssertEqual(entries.map(\.size), [nil, 12])
     let requests = await transport.recorded()
     XCTAssertEqual(requests.map(\.url), [shares, graph, mounts, mountPage2, folder, folder])
-    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "GET", "GET", "PROPFIND", "PROPFIND"])
+    XCTAssertEqual(
+      requests.map(\.httpMethod), ["GET", "GET", "GET", "GET", "PROPFIND", "PROPFIND"])
     XCTAssertEqual(
       requests.map { $0.value(forHTTPHeaderField: "Depth") }, [nil, nil, nil, nil, "0", "1"])
-    XCTAssertTrue(requests.allSatisfy {
-      !$0.httpShouldHandleCookies && $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
-        && $0.value(forHTTPHeaderField: "Authorization") != nil
-    })
+    XCTAssertTrue(
+      requests.allSatisfy {
+        !$0.httpShouldHandleCookies && $0.value(forHTTPHeaderField: "Cache-Control") == "no-store"
+          && $0.value(forHTTPHeaderField: "Authorization") != nil
+      })
   }
 
   func testOnlyMatchingCollectionWithExplicitEffectivePermissionMayList() async throws {
@@ -74,8 +76,10 @@ final class ReceivedShareFolderTests: XCTestCase {
       (effective(id: "replacement"), .http(404)),
       (effective(parent: "storage$foreign"), .http(404)),
       (effective(address: "https://other.example.test/dav/spaces/other"), .invalidEndpoint),
-      (effective(address: account.server.absoluteString + "/dav/spaces/storage$foreign/folder"),
-        .invalidEndpoint),
+      (
+        effective(address: account.server.absoluteString + "/dav/spaces/storage$foreign/folder"),
+        .invalidEndpoint
+      ),
       (response("", url: graph, status: 410), .http(410)),
     ]
     for (graphResponse, error) in rejected {
@@ -149,7 +153,7 @@ final class ReceivedShareFolderTests: XCTestCase {
     let selected = try await selection()
     for stopAfter in [3, 4] {
       let transport = SearchFixtureTransport([
-        inventory(), effective(address: folder.absoluteString), dav(row()), dav(row())
+        inventory(), effective(address: folder.absoluteString), dav(row()), dav(row()),
       ])
       do {
         _ = try await client(transport).browseFolder(selected, credential: credential) {
@@ -368,7 +372,8 @@ final class ReceivedShareFolderTests: XCTestCase {
     let path = (href ?? folder.path).replacingOccurrences(of: " ", with: "%20")
     let type = isFolder ? "<d:collection/>" : ""
     let markerValue = marker.map { "<v:integrity-id>\($0)</v:integrity-id>" } ?? ""
-    let missingMarker = marker == nil && !omitMarker
+    let missingMarker =
+      marker == nil && !omitMarker
       ? """
       <d:propstat><d:prop><v:integrity-id/></d:prop>
       <d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>

@@ -33,7 +33,8 @@ struct InternalSharePermissionSection: View {
         set: { selected in
           guard enabled else { return }
           permissions = selected ? permissions | bit : permissions & ~bit
-        }))
+        })
+    )
     .disabled(!enabled)
     .accessibilityIdentifier("\(prefix).permission.\(identifier)")
   }

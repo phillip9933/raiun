@@ -26,7 +26,9 @@
     }
 
     enum Phase {
-      case closed, loading, inventory([Row]), password(space: String, rejected: Bool)
+      case closed, loading
+      case inventory([Row])
+      case password(space: String, rejected: Bool)
       case directory([Row], nested: Bool)
       case preview(name: String, text: String?)
       case unavailable
@@ -193,7 +195,8 @@
       let scope = VaultCodecScope(
         accountID: account.id, server: account.server, spaceID: proof.spaceID,
         rootID: proof.rootID, epoch: permit.id)
-      let active = Session(owner: VaultCodecOwner(scope: scope), scope: scope, root: proof.directory)
+      let active = Session(
+        owner: VaultCodecOwner(scope: scope), scope: scope, root: proof.directory)
       session = active
       phase = .loading
       operation = Task { @MainActor in

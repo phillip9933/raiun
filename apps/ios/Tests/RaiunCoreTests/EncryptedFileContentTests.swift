@@ -159,7 +159,8 @@ final class EncryptedFileContentTests: XCTestCase {
   ) async throws -> EncryptedDirectoryEntry {
     let locator = EncryptedSpaceFixtures.locator()
     let proof = try await EncryptedSpaceRootProofClient(
-      account: EncryptedSpaceFixtures.account, transport: SearchFixtureTransport([
+      account: EncryptedSpaceFixtures.account,
+      transport: SearchFixtureTransport([
         try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
         EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
       ])

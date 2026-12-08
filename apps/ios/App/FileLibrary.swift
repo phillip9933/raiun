@@ -577,11 +577,11 @@ final class FileLibrary: ObservableObject {
       }
       _ = try await uploader.upload(
         request: request, source: file.url, checkAdmission: checkUploadAdmission,
-        willSubmit: { submitted.withLock { $0 = true } }, start: start
-      ) { [weak self] progress in
-        await self?.recordUploadProgress(
-          id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
-      }
+        willSubmit: { submitted.withLock { $0 = true } }, start: start,
+        progress: { [weak self] progress in
+          await self?.recordUploadProgress(
+            id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
+        })
       // A known server acknowledgement takes precedence over later local cancellation or cleanup.
       status = .completed
       try requireAdmission(entry.accountID, admission: admission)

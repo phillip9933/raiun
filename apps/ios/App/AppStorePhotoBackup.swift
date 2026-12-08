@@ -34,9 +34,11 @@ extension AppStore {
   ) throws -> Task<FolderBackupSummary, Error> {
     let lease = PhotoBackupRunLease()
     try requirePhotoBackup(review, destination: destination, lease: lease)
-    return try folderBackupRuns.start(revoke: { lease.revoke() }) {
-      try await self.runPhotoBackup(review, destination: destination, lease: lease)
-    }
+    return try folderBackupRuns.start(
+      revoke: { lease.revoke() },
+      {
+        try await self.runPhotoBackup(review, destination: destination, lease: lease)
+      })
   }
 
   private func runPhotoBackup(

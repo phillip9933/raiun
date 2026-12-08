@@ -76,7 +76,8 @@ final class NestedVaultRootProofTests: XCTestCase {
       XCTAssertEqual(
         requests.map(\.httpMethod), ["GET", "PROPFIND", "PROPFIND", "PROPFIND", "PROPFIND"])
       XCTAssertEqual(Array(requests.dropFirst().map(\.url)), [space.davRoot, archive, parent, url])
-      XCTAssertTrue(requests.dropFirst().allSatisfy { $0.value(forHTTPHeaderField: "Depth") == "0" })
+      XCTAssertTrue(
+        requests.dropFirst().allSatisfy { $0.value(forHTTPHeaderField: "Depth") == "0" })
       let bounds = await transport.recordedBounds()
       XCTAssertEqual(bounds.last, 64 * 1_024)
     }
@@ -133,7 +134,8 @@ final class NestedVaultRootProofTests: XCTestCase {
     let wrongHref = archive.appendingPathComponent("Private.vault")
     let descendant = target.appendingPathComponent("opaque-child")
     let extraResponse = SearchFixtures.row(descendant.absoluteString, id: "opaque-child")
-    let withDescendant = EncryptedSpaceFixtures
+    let withDescendant =
+      EncryptedSpaceFixtures
       .xml(href: target.absoluteString, id: "selected-vault")
       .replacingOccurrences(of: "</d:multistatus>", with: extraResponse + "</d:multistatus>")
     let invalid = [
@@ -155,7 +157,8 @@ final class NestedVaultRootProofTests: XCTestCase {
       let requests = await transport.recorded()
       XCTAssertEqual(requests.count, 5)
       XCTAssertEqual(requests.last?.url, target)
-      XCTAssertTrue(requests.dropFirst().allSatisfy { $0.value(forHTTPHeaderField: "Depth") == "0" })
+      XCTAssertTrue(
+        requests.dropFirst().allSatisfy { $0.value(forHTTPHeaderField: "Depth") == "0" })
     }
 
     // A child with an alias-shaped name and ID still requires an exact child ID.
@@ -185,7 +188,8 @@ final class NestedVaultRootProofTests: XCTestCase {
       parentID: graphID, target: directChild, targetID: "selected-vault")
 
     let valid = SearchFixtureTransport([
-      SearchFixtures.spaces([graph]), folder(root, id: "storage$space!space"), proof(at: directChild),
+      SearchFixtures.spaces([graph]), folder(root, id: "storage$space!space"),
+      proof(at: directChild),
     ])
     let verified = try await fetch(selected, account: account, transport: valid)
     XCTAssertEqual(verified.opaqueProof, Data(EncryptedSpaceFixtures.token.utf8))
@@ -265,8 +269,10 @@ final class NestedVaultRootProofTests: XCTestCase {
     at target: URL, href: String? = nil, id: String = "selected-vault",
     token: String = EncryptedSpaceFixtures.token, xml: String? = nil, url: URL? = nil
   ) -> HTTPResponse {
-    let body = xml ?? EncryptedSpaceFixtures.xml(
-      href: href ?? target.absoluteString, id: id, proof: token)
+    let body =
+      xml
+      ?? EncryptedSpaceFixtures.xml(
+        href: href ?? target.absoluteString, id: id, proof: token)
     return HTTPResponse(status: 207, body: Data(body.utf8), url: url ?? target)
   }
 }

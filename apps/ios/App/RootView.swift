@@ -166,8 +166,7 @@ struct RootView: View {
         filesRequest = UUID()
       }
     } catch {
-      if !Task.isCancelled, savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id
-      {
+      if !Task.isCancelled, savedFolderSceneIsCurrent(scene), folderToOpen?.id == selection.id {
         store.message = String(localized: "The saved folder is unavailable.")
       }
     }

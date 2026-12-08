@@ -66,7 +66,9 @@ extension AppStore {
     do {
       receipt = try await networkMutation {
         try await mutate(credential)
-      } onRetired: { _ in GuestPermissionMutationError.outcomeUncertain }
+      } onRetired: { _ in
+        GuestPermissionMutationError.outcomeUncertain
+      }
     } catch {
       if (error as? GuestPermissionMutationError) == .outcomeUncertain { throw error }
       try requireGuestMutation(context, sceneIsActive: sceneIsActive)
