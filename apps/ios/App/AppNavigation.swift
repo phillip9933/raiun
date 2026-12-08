@@ -121,7 +121,7 @@ private struct SettingsTabBarBackground: ViewModifier {
         // Keep the Settings navigation stack mounted when the system changes text size.
         // Replacing the stack can reset the Form's scroll position.
         content
-          .scrollEdgeEffectHidden(largeText, for: .bottom)
+          .scrollEdgeEffectStyle(largeText ? .hard : .automatic, for: .bottom)
           .toolbarBackground(backgroundStyle, for: .tabBar)
           .toolbarBackgroundVisibility(largeText ? .visible : .automatic, for: .tabBar)
       } else {
