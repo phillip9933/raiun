@@ -1,0 +1,162 @@
+name: iOS synthetic Notes fixture
+
+on:
+  push:
+    branches:
+      - work/ios-ocnote-fixture-20261209
+    paths:
+      - .github/workflows/ios-ocnote-fixture.yml
+      - apps/ios/Prototypes/OCNote/**
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: Notes fixture / Xcode 26.6
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Check out fixture source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Record source and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ocnote-fixture-evidence"
+          mkdir -p "$evidence"
+          {
+            printf 'commit=%s\nrunner_image=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
+            sw_vers
+            uname -m
+            test -d "$DEVELOPER_DIR"
+            xcodebuild -version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            python3 --version
+            node --version
+          } 2>&1 | tee "$evidence/preflight.log"
+          git ls-files -z .github/workflows/ios-ocnote-fixture.yml apps/ios/Prototypes/OCNote \
+            | xargs -0 shasum -a 256 > "$evidence/source-sha256.txt"
+
+      - name: Build unsigned Simulator fixture
+        id: build
+        shell: bash
+        working-directory: apps/ios/Prototypes/OCNote
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ocnote-fixture-evidence"
+          {
+            python3 verify_fixture.py
+            xcodebuild -project Fixture.xcodeproj -scheme Fixture -configuration Debug \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/ocnote-fixture-derived" \
+              -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          } 2>&1 | tee "$evidence/xcodebuild.log"
+
+      - name: Verify the built Simulator bundle
+        id: bundle
+        if: ${{ steps.build.outcome == 'success' }}
+        shell: bash
+        working-directory: apps/ios/Prototypes/OCNote
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ocnote-fixture-evidence"
+          app="$RUNNER_TEMP/ocnote-fixture-derived/Build/Products/Debug-iphonesimulator/Fixture.app"
+          {
+            python3 verify_fixture.py --app "$app"
+            file "$app/Fixture"
+            shasum -a 256 "$app"/OCNote/*
+          } 2>&1 | tee "$evidence/bundle-verification.log"
+
+      - name: Rehearse WebKit on a disposable iPhone 17 Pro (optional)
+        id: handshake
+        if: ${{ success() && contains(github.event.head_commit.message, '[ocnote-fixture-handshake]') }}
+        continue-on-error: true
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ocnote-fixture-evidence"
+          app="$RUNNER_TEMP/ocnote-fixture-derived/Build/Products/Debug-iphonesimulator/Fixture.app"
+          bundle=app.raiun.ocnote.synthetic-rehearsal
+          {
+            xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
+            runtime="$(python3 - "$evidence/simulator-runtimes.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              runtimes = json.load(stream)["runtimes"]
+          matches = [
+              runtime["identifier"]
+              for runtime in runtimes
+              if runtime["isAvailable"]
+              and runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+              and runtime["version"] == "26.5"
+          ]
+          if len(matches) != 1:
+              raise SystemExit("Exactly one available iOS 26.5 Simulator runtime is required.")
+          print(matches[0])
+          PY
+            )"
+            device="$(xcrun simctl create RaiunOCNoteFixture com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+            cleanup_simulator() {
+              xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+              xcrun simctl delete "$device" || true
+            }
+            trap cleanup_simulator EXIT
+            xcrun simctl boot "$device"
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" "$bundle"
+            logged="$evidence/webkit-fixture.log"
+            for ((attempt = 0; attempt < 30; attempt++)); do
+              xcrun simctl spawn "$device" log show --last 2m --style compact \
+                --predicate 'subsystem == "app.raiun.ocnote.synthetic-rehearsal"' > "$logged"
+              if grep -Eq 'OCNOTE_FIXTURE_(PASS|FAIL)' "$logged"; then break; fi
+              sleep 1
+            done
+            cat "$logged"
+            if grep -q 'OCNOTE_FIXTURE_FAIL' "$logged"; then
+              printf '%s\n' 'FAILED' > "$evidence/handshake-receipt.txt"
+              exit 1
+            fi
+            if ! grep -q 'OCNOTE_FIXTURE_PASS' "$logged"; then
+              printf '%s\n' 'NO_TERMINAL_MARKER' > "$evidence/handshake-receipt.txt"
+              exit 1
+            fi
+            printf '%s\n' 'OCNOTE_FIXTURE_PASS' > "$evidence/handshake-receipt.txt"
+          } 2>&1 | tee "$evidence/simulator-handshake.log"
+
+      - name: Record independent outcomes
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          BUNDLE_OUTCOME: ${{ steps.bundle.outcome }}
+          HANDSHAKE_OUTCOME: ${{ steps.handshake.outcome }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/ocnote-fixture-evidence"
+          mkdir -p "$evidence"
+          {
+            printf '%s\n' '### iOS synthetic Notes fixture'
+            printf -- '- Unsigned build: %s\n' "$BUILD_OUTCOME"
+            printf -- '- Built bundle and pinned assets: %s\n' "$BUNDLE_OUTCOME"
+            printf -- '- Optional WebKit handshake: %s\n' "$HANDSHAKE_OUTCOME"
+            printf '%s\n' 'Provider, App Lock, app integration and physical acceptance are outside this fixture.'
+          } | tee "$evidence/outcomes.md" "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload fixture logs and receipt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-ocnote-fixture-${{ github.sha }}
+          path: ${{ runner.temp }}/ocnote-fixture-evidence/
+          if-no-files-found: error
+          retention-days: 7

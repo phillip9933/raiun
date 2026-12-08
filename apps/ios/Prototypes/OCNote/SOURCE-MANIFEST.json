@@ -1,0 +1,118 @@
+{
+  "status": "offline source assertions and JavaScript syntax checks passed",
+  "androidRelease": "android-v1.7.1",
+  "androidReleaseCommit": "361fdb7f7cff81a4ea61697fa3cea306a58c3729",
+  "iosBase": "09cc23da2ce5b7caccb709b52df7b2a54a0aa06a",
+  "androidAssetPathsPresentAtIOSBase": [],
+  "webSchemaReference": {
+    "version": "OpenCloud Web 8.3.0",
+    "commit": "ce856ac246eaafb63fe2d7d78402168d668f3376",
+    "path": "packages/web-pkg/src/editor/composables/strategies/tiptapJson.ts"
+  },
+  "tool": "Node v26.14.0",
+  "runtimeExecuted": false,
+  "files": {
+    "apps/android/feature/files/src/main/assets/ocnote/index.html": {
+      "role": "runtime served",
+      "bytes": 435,
+      "sha256": "1722e82d698d34948514ac68bcf40888b803be0baef75b5b9ef5d0a2f8668488",
+      "gitBlob": "0e59315c7c9ac1d9e5eb5c36844092cc4dd1a48b"
+    },
+    "apps/android/feature/files/src/main/assets/ocnote/editor.js": {
+      "role": "runtime served",
+      "bytes": 458226,
+      "sha256": "1b23c9c31372e45acf70078a6772ac882bd1ec5708e8d976dfe723dbe56ebfca",
+      "gitBlob": "8d085e52c42a80cd1432306da2767933de1b1cff"
+    },
+    "apps/android/feature/files/src/main/assets/ocnote/editor.css": {
+      "role": "runtime served",
+      "bytes": 1103,
+      "sha256": "be8887a85f0a439970d0b43ee339da8d3a9530ee6a75603ac632b40f67e45cfa",
+      "gitBlob": "925422b73a63d71abe433baa585dfe52e046ea36"
+    },
+    "apps/android/feature/files/src/main/assets/ocnote/NOTICE.txt": {
+      "role": "runtime bundled notice, not a served WebKit resource",
+      "bytes": 8235,
+      "sha256": "0d9f3d897cc1f57ad7f3aca48a270d79cee515e4c2c3cf7105b049d5f217e6f7",
+      "gitBlob": "9ac8c51ba7b56b97562488ec9395aeea5de399e5"
+    },
+    "apps/android/feature/files/ocnote/README.md": {
+      "role": "build provenance",
+      "bytes": 2868,
+      "sha256": "6916ce3baa591aa5445a5e0f4ced11cc142bdb9b53fceaf6036a4ee5ee91dfec",
+      "gitBlob": "a0a5adc7a4a2557489ac9cc54fac83352e4238dc"
+    },
+    "apps/android/feature/files/ocnote/build.mjs": {
+      "role": "build provenance",
+      "bytes": 2550,
+      "sha256": "4b5b3fe752df1cd57f7b2058b30501734e5b509c9e3cc9b93f53f5d561754e4d",
+      "gitBlob": "681e7100607495c8d651f8416e4266bc58ecaaf1"
+    },
+    "apps/android/feature/files/ocnote/editor.js": {
+      "role": "build provenance",
+      "bytes": 11105,
+      "sha256": "543deeafb66fe9606a2658bb23d41f4221c50fbc0b78fe16417fbb99bb11329a",
+      "gitBlob": "e61b8160edb1e2c9ab8bc1402efd052ef55a4775"
+    },
+    "apps/android/feature/files/ocnote/package.json": {
+      "role": "build provenance",
+      "bytes": 708,
+      "sha256": "c93c1ef1cec5afc618b5bf2b8dfe1f584a16e1fe293b2e174cdfab5f65faedfa",
+      "gitBlob": "e91a0909c6b5cc0be5cb19dd933ec5e21a6ad052"
+    },
+    "apps/android/feature/files/ocnote/pnpm-lock.yaml": {
+      "role": "build provenance",
+      "bytes": 30924,
+      "sha256": "e06ab74e3b48b396eee581803b48216a5e9174deb7eca0c25be7550afce9908b",
+      "gitBlob": "be744566a154a28faef85717c84b29a3b4eb3014"
+    },
+    "apps/android/feature/files/ocnote/pnpm-workspace.yaml": {
+      "role": "build provenance",
+      "bytes": 505,
+      "sha256": "a96c3e6f2baa7784822225cee5600a99bed22a8c39bcd4c123c5a4c1d6969e54",
+      "gitBlob": "164fbd78a58e6b2506c9c5f4baa5888981cc019e"
+    },
+    "apps/android/feature/files/src/main/kotlin/eu/opencloud/android/next/feature/files/OcNoteEditor.kt": {
+      "role": "Android integration reference",
+      "bytes": 15395,
+      "sha256": "83610fa370e001464a814747f648fdaaa559dfa324d4a48dac264bb81b8eb283",
+      "gitBlob": "b460572cf45791951aca7a0bfe59a89ffd8fc5bd"
+    },
+    "apps/android/feature/files/src/main/kotlin/eu/opencloud/android/next/feature/files/ExternalOcNoteScreen.kt": {
+      "role": "Android integration reference",
+      "bytes": 6154,
+      "sha256": "ed3dbdc0112c10c29aef2f3f32230f5d2962b95d73b2f96ae91cad64120fa08f",
+      "gitBlob": "1ab7cbea49927da9271b6d92ab0b88568643cc2a"
+    },
+    "apps/android/feature/files/src/main/kotlin/eu/opencloud/android/next/feature/files/NewFileFlow.kt": {
+      "role": "Android integration reference",
+      "bytes": 7267,
+      "sha256": "2c3dc5c4a9a0d1073af51559fdf95fe4c13938920857e932b35e8ffd460d13c4",
+      "gitBlob": "8b50fb6065b32c4fad8030356d32656dccf4fca7"
+    },
+    "apps/android/feature/files/src/androidTest/kotlin/eu/opencloud/android/next/feature/files/OcNoteEditorDeviceTest.kt": {
+      "role": "Android protocol and content fixture",
+      "bytes": 2364,
+      "sha256": "f378cb1026286814a46f6d398954d63e163b8d1d7807c23bd17bb4fd615cdba9",
+      "gitBlob": "cef33fe910c88578f27bfbcb74b8229368c682e3"
+    },
+    "apps/android/app/src/main/kotlin/eu/opencloud/android/next/ExternalOcNoteDocument.kt": {
+      "role": "Android provider and copy reference",
+      "bytes": 5525,
+      "sha256": "2e9e295e76657c44d30becbadf1b4b56c1e788efadf3a812ff50fb9ddfcb2ec1",
+      "gitBlob": "3b53f9719c243cac24dc3274140a26ff4af76413"
+    },
+    "apps/android/app/src/test/kotlin/eu/opencloud/android/next/ExternalOcNoteDocumentTest.kt": {
+      "role": "Android provider fixtures",
+      "bytes": 3529,
+      "sha256": "f24f3395610e6ecf40468875e5b21a9c7ab6706514b6801f9b0bcb5d57f1809f",
+      "gitBlob": "b63e7580059593041bf1a87d7081e1f1a8494fbf"
+    },
+    "apps/android/core/sync/src/main/kotlin/eu/opencloud/android/next/core/sync/TextDraftStore.kt": {
+      "role": "Android document byte bound",
+      "bytes": 6976,
+      "sha256": "d54641ef15004ec84209fc9ce3d9248d58ac052008cc318995b3a2a0aa7c75e5",
+      "gitBlob": "58b80a75e82879c24bc34e02a35130bf5b8cfb74"
+    }
+  }
+}
