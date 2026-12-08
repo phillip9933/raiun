@@ -1,0 +1,157 @@
+name: iOS offline text draft preflight
+
+on:
+  push:
+    branches: [work/ios-text-drafts-20261209]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-draft-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linked-app:
+    name: Core, iOS app compilation and formatting
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            xcode: '16.4'
+            device: iPhone 16 Pro
+            ios: '18.5'
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
+      RAIUN_VAULT_DEVICE: ${{ matrix.device }}
+      RAIUN_VAULT_IOS: ${{ matrix.ios }}
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve the locked Rust build inputs
+        run: |
+          mkdir -p "$RAIUN_VAULT_EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$RAIUN_VAULT_EVIDENCE/source.txt"
+          xcodebuild -version > "$RAIUN_VAULT_EVIDENCE/toolchain.txt"
+          printf 'RAIUN_VAULT_SDK_DIR=%s\n' "$RUNNER_TEMP/RaiunVaultBridgeSDK" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.100.0 \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          cargo +1.100.0 fetch --locked --manifest-path VaultBridge/Cargo.toml
+      - name: Prepare and verify the static Apple SDK and notices
+        run: |
+          python3 scripts/check_vault_bridge_apple.py --output "$RAIUN_VAULT_SDK_DIR" \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/vault-sdk.log"
+          cp "$RAIUN_VAULT_SDK_DIR/manifest.json" "$RAIUN_VAULT_EVIDENCE/vault-sdk-manifest.json"
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" > "$RUNNER_TEMP/vault-libraries.txt"
+          mkdir -p VaultBridge/Generated
+          test ! -e VaultBridge/Generated/VaultBridgeNotices
+          /usr/bin/ditto "$RAIUN_VAULT_SDK_DIR/Notices-v1" VaultBridge/Generated/VaultBridgeNotices
+          {
+            IFS= read -r device
+            IFS= read -r simulator
+          } < "$RUNNER_TEMP/vault-libraries.txt"
+          {
+            printf 'RAIUN_VAULT_DEVICE_LIBRARY=%s\n' "$device"
+            printf 'RAIUN_VAULT_SIMULATOR_LIBRARY=%s\n' "$simulator"
+          } >> "$GITHUB_ENV"
+      - name: Resolve the committed AppAuth package
+        id: resolve
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -resolvePackageDependencies \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
+      - name: Run standalone core tests on macOS
+        run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
+      - name: Build the Vault-linked app and test targets for Simulator
+        id: simulator
+        if: "!cancelled() && steps.resolve.outcome == 'success'"
+        run: |
+          # Xcode embeds Simulator entitlements during an ad-hoc build. The
+          # hosted tests exercise Security.framework in this app process.
+          fixture=$(mktemp -d "$RUNNER_TEMP/RaiunKeychainFixture.XXXXXX")
+          cp Config/App.entitlements "$fixture/original.entitlements"
+          trap 'cp "$fixture/original.entitlements" Config/App.entitlements' EXIT
+          application_id=$(python3 - "$fixture/original.entitlements" Config/App.entitlements <<'PY'
+          import plistlib
+          import secrets
+          import sys
+
+          with open(sys.argv[1], "rb") as source:
+              entitlements = plistlib.load(source)
+          application_id = f"F{secrets.token_hex(5)[:9].upper()}.app.raiun.ios"
+          entitlements["application-identifier"] = application_id
+          entitlements["keychain-access-groups"] = [application_id]
+          with open(sys.argv[2], "wb") as fixture:
+              plistlib.dump(entitlements, fixture)
+          print(application_id)
+          PY
+          )
+          plutil -lint -- Config/App.entitlements
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator" \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER= ARCHS=arm64 \
+            "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY" \
+            build-for-testing 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-build.log"
+          cp "$fixture/original.entitlements" Config/App.entitlements
+          trap - EXIT
+
+          host="$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app"
+          /usr/bin/codesign --verify "$host"
+          /usr/bin/codesign -dvv "$host" 2> "$fixture/signature.txt"
+          grep -Fxq 'Signature=adhoc' "$fixture/signature.txt"
+          xcrun segedit "$host/Raiun" -extract __TEXT __entitlements "$fixture/embedded.plist"
+          xcrun segedit "$host/Raiun" -extract __TEXT __ents_der "$fixture/embedded.der"
+          python3 - "$application_id" "$fixture/embedded.plist" "$fixture/embedded.der" <<'PY' \
+            > "$RAIUN_VAULT_EVIDENCE/simulator-keychain-fixture.json"
+          import json
+          import plistlib
+          from pathlib import Path
+          import sys
+
+          application_id, plist_path, der_path = sys.argv[1:]
+          entitlements = plistlib.loads(Path(plist_path).read_bytes().rstrip(b"\0"))
+          groups = entitlements.get("keychain-access-groups")
+          if entitlements.get("application-identifier") != application_id or groups != [application_id]:
+              raise SystemExit("Simulator host is missing its per-run Keychain identity")
+          if application_id.encode("ascii") not in Path(der_path).read_bytes():
+              raise SystemExit("Simulator host is missing its DER Keychain identity")
+          print(json.dumps({"applicationIdentifier": application_id, "keychainAccessGroups": groups}))
+          PY
+          link_map=$(find "$RUNNER_TEMP/RaiunSimulator" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
+            --bundle "$RUNNER_TEMP/RaiunSimulator/Build/Products/Debug-iphonesimulator/Raiun.app" \
+            --platform simulator --link-map "$link_map" > "$RAIUN_VAULT_EVIDENCE/simulator-link.json"
+      - name: Check strict Swift formatting on Xcode 16.4
+        if: "!cancelled() && matrix.xcode == '16.4'"
+        run: |
+          lint_status=0
+          swift format lint --strict --recursive App Sources Tests UITests AppTests \
+            > "$RAIUN_VAULT_EVIDENCE/format-lint.log" 2>&1 || lint_status=$?
+          swift format format --in-place --recursive App Sources Tests UITests AppTests
+          git -C "$GITHUB_WORKSPACE" diff --binary -- apps/ios \
+            > "$RAIUN_VAULT_EVIDENCE/format.patch"
+          test ! -s "$RAIUN_VAULT_EVIDENCE/format.patch"
+          exit "$lint_status"
+      - name: Upload VaultBridge evidence without app or SDK binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-offline-draft-preflight-${{ github.sha }}
+          path: ios-vault-combined-evidence/
+          if-no-files-found: error
+          retention-days: 7
