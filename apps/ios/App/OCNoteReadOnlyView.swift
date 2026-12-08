@@ -101,7 +101,8 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     editingAdmitted: @escaping @MainActor () -> Bool,
     onStatus: @escaping @MainActor (Status) -> Void
   ) {
-    self.init(document: document, presentation: presentation, admitted: admitted, onStatus: onStatus)
+    self.init(
+      document: document, presentation: presentation, admitted: admitted, onStatus: onStatus)
     editingAdmission = editingAdmitted
   }
 
@@ -304,11 +305,14 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     }
   }
 
-  func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation: WKNavigation!) {
+  func webView(
+    _ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation: WKNavigation!
+  ) {
     if browser === webView { finish(.unavailable) }
   }
 
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error)
+  {
     if browser === webView { finish(.unavailable) }
   }
 

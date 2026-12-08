@@ -447,7 +447,7 @@ protected file in the existing backup-excluded Library. Inventory reads
 headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
 
-### Local OpenCloud Notes
+### OpenCloud Notes
 
 Offline → Open local note uses the native one-document picker. The caller
 holds only a pending grant while the picker dismisses. An active, admitted
@@ -470,7 +470,13 @@ link. An occupied destination or a provider that rejects exclusive
 publication prevents the copy.
 The app verifies the resulting file before reporting success and does not
 automatically repeat an uncertain publish. Provider behavior still requires
-physical verification. Server-hosted Notes remain separate work.
+physical verification.
+
+From an ordinary project or Personal folder, tapping an existing `.ocnote`
+uses the same read-only viewer. Raiun verifies the exact browsing account,
+file, owner scene, current server identity, strong ETag and bounded response
+before handing bytes to WebKit. Cloud bytes stay in memory for the admitted
+viewer. Creation and editing of server notes remain open.
 
 ## Removal and recovery
 

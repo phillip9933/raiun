@@ -245,6 +245,67 @@ final class TextEditorReaderTests: XCTestCase {
     }
   }
 
+  func testCloudNoteReturnsOriginalBytesUsingCheckedConditionalGET() async throws {
+    let bytes = Data(#"{"type":"doc","content":[{"type":"paragraph"}]}"#.utf8)
+    let note = item(name: "Plan.OCNOTE", size: Int64(bytes.count))
+    let metadata = SearchFixtureTransport(FileVersionsFixtures.metadata(current: note))
+    let body = TextBodyTransport([
+      .metadata(response(note, extra: ["Content-Type": "application/octet-stream"])),
+      .chunk(bytes),
+    ])
+    let result = try await reader(metadata, body).readCloudNote(
+      for: note, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+    XCTAssertEqual(result, bytes)
+    let lookup = await metadata.recorded()
+    XCTAssertEqual(lookup.map(\.httpMethod), ["GET", "PROPFIND"])
+    let (requests, chunks) = await body.effects()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+    XCTAssertEqual(requests.first?.url, note.url)
+    XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+    XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+    XCTAssertEqual(chunks, 1)
+  }
+
+  func testCloudNoteRefusesOtherExtensionsBeforeNetwork() async throws {
+    let other = item(name: "Plan.json", size: 3)
+    let metadata = SearchFixtureTransport([])
+    let body = TextBodyTransport([])
+    do {
+      _ = try await reader(metadata, body).readCloudNote(
+        for: other, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+      XCTFail("Opened a non-note")
+    } catch {
+      XCTAssertEqual(error as? TextEditorError, .notEditable)
+    }
+    let lookup = await metadata.recorded()
+    XCTAssertTrue(lookup.isEmpty)
+    let (requests, _) = await body.effects()
+    XCTAssertTrue(requests.isEmpty)
+  }
+
+  func testCloudNoteRejectsWrongMediaTypeAndMalformedUTF8() async throws {
+    for (mediaType, bytes, expected) in [
+      ("text/html", Data("abc".utf8), TextEditorError.notEditable),
+      ("application/json", Data([0xc3]), .malformedUTF8),
+      ("application/json", Data([0xef, 0xbb, 0xbf]), .malformedUTF8),
+    ] {
+      let note = item(name: "Plan.ocnote", size: Int64(bytes.count))
+      let metadata = SearchFixtureTransport(FileVersionsFixtures.metadata(current: note))
+      let body = TextBodyTransport([
+        .metadata(response(note, extra: ["Content-Type": mediaType])), .chunk(bytes),
+      ])
+      do {
+        _ = try await reader(metadata, body).readCloudNote(
+          for: note, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+        XCTFail("Opened invalid note data")
+      } catch {
+        XCTAssertEqual(error as? TextEditorError, expected)
+      }
+      let (_, chunks) = await body.effects()
+      XCTAssertEqual(chunks, expected == .notEditable ? 0 : 1)
+    }
+  }
+
   private func reader(
     _ metadata: SearchFixtureTransport, _ body: TextBodyTransport
   ) -> TextEditorReader {

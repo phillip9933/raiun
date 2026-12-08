@@ -1,11 +1,26 @@
 import Darwin
 import Foundation
+import RaiunCore
 import Synchronization
 import XCTest
 
 @testable import Raiun
 
 final class OCNoteImportTests: XCTestCase {
+  func testBrowserRoutesOnlyOrdinaryNoteFilesToTheNotesViewer() {
+    func item(_ name: String, folder: Bool = false, encrypted: Bool = false) -> CloudItem {
+      CloudItem(
+        id: "synthetic", name: name,
+        url: URL(string: "https://example.test/dav/")!.appendingPathComponent(name),
+        isFolder: folder, size: 256, modifiedAt: nil, etag: "\"synthetic\"",
+        isEncryptedBoundary: encrypted)
+    }
+    XCTAssertTrue(CloudOCNoteSelection.usesNoteViewer(item("Plan.OCNOTE")))
+    XCTAssertFalse(CloudOCNoteSelection.usesNoteViewer(item("Plan.ocnote.txt")))
+    XCTAssertFalse(CloudOCNoteSelection.usesNoteViewer(item("Plan.ocnote", folder: true)))
+    XCTAssertFalse(CloudOCNoteSelection.usesNoteViewer(item("Plan.ocnote", encrypted: true)))
+  }
+
   func testUTF8AndExactByteLimit() throws {
     try OCNoteImport.validateBytes(Data())
     try OCNoteImport.validateBytes(Data("日本語 🐈\r\n".utf8))

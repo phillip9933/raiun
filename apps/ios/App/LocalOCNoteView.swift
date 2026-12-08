@@ -40,6 +40,7 @@ private final class LocalOCNoteAttempt: Sendable {
 
 struct LocalOCNoteView: View {
   let access: LocalOCNoteAccess
+  let cloudSelection: CloudOCNoteSelection?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -67,6 +68,16 @@ struct LocalOCNoteView: View {
   @State private var confirmClose = false
   @State private var notice: LocalizedStringKey?
 
+  init(access: LocalOCNoteAccess) {
+    self.access = access
+    cloudSelection = nil
+  }
+
+  init(cloudSelection: CloudOCNoteSelection) {
+    access = cloudSelection.access
+    self.cloudSelection = cloudSelection
+  }
+
   private struct CopyRequest {
     enum Phase: Equatable { case naming, picking, waiting, writing, resume }
 
@@ -76,6 +87,11 @@ struct LocalOCNoteView: View {
     var nameTooLong = false
     var folder: URL?
     var phase: Phase = .naming
+  }
+
+  private enum Source {
+    case files(URL)
+    case cloud(CloudOCNoteSelection)
   }
 
   private var inputAdmitted: Bool {
@@ -95,7 +111,13 @@ struct LocalOCNoteView: View {
   }
 
   private var accessIsCurrent: Bool {
-    store.localOCNoteAccessIsCurrent(access)
+    if let cloudSelection { return store.cloudOCNoteIsCurrent(cloudSelection) }
+    return store.localOCNoteAccessIsCurrent(access)
+  }
+
+  private var title: LocalizedStringKey {
+    if copy != nil { return "Save a copy" }
+    return cloudSelection == nil ? "Local note" : "Read-only note"
   }
 
   private var readIsCurrent: Bool {
@@ -116,7 +138,7 @@ struct LocalOCNoteView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .privacySensitive()
-      .navigationTitle(copy == nil ? Text("Local note") : Text("Save a copy"))
+      .navigationTitle(Text(title))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -124,7 +146,7 @@ struct LocalOCNoteView: View {
             .accessibilityIdentifier("local-note.close")
         }
         ToolbarItem(placement: .primaryAction) {
-          if copy == nil && ready && !editable {
+          if cloudSelection == nil && copy == nil && ready && !editable {
             Button("Edit", action: beginEditing)
               .accessibilityIdentifier("local-note.edit")
           }
@@ -208,7 +230,7 @@ struct LocalOCNoteView: View {
           }
           .padding()
         } else if !ready || (editable && baseline == nil) {
-          ProgressView("Opening local note…")
+          ProgressView("Opening note…")
         }
       }
       if let notice {
@@ -257,10 +279,11 @@ struct LocalOCNoteView: View {
             "File name",
             text: Binding(
               get: { copy?.name ?? "" },
-              set: { updateCopyName($0) }))
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityIdentifier("local-note.copy-name")
+              set: { updateCopyName($0) })
+          )
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .accessibilityIdentifier("local-note.copy-name")
           if copy?.nameTooLong == true || (copy?.name.isEmpty == false && copyName == nil) {
             Text("Enter a valid file name.")
               .accessibilityIdentifier("local-note.copy-name-error")
@@ -323,7 +346,12 @@ struct LocalOCNoteView: View {
     }
     if !pickerStarted {
       pickerStarted = true
-      pickerPresented = true
+      if let cloudSelection {
+        readRevision = revision
+        read(.cloud(cloudSelection), revision: revision)
+      } else {
+        pickerPresented = true
+      }
       return
     }
     // Some providers inactivate the scene while their UI returns. Hold only the URL until both
@@ -331,17 +359,23 @@ struct LocalOCNoteView: View {
     guard pickerDismissed, readRevision == nil, let url = pendingURL else { return }
     pendingURL = nil
     readRevision = revision
-    read(url, revision: revision)
+    read(.files(url), revision: revision)
   }
 
-  private func read(_ url: URL, revision: UUID) {
+  private func read(_ source: Source, revision: UUID) {
     let attempt = attempt
     work = Task {
       defer { work = nil }
       do {
-        let document = try await store.readLocalOCNote(
-          [url], access: access, revision: revision,
-          requireCurrentAttempt: { try attempt.requireCurrent() })
+        let document: Data
+        switch source {
+        case .files(let url):
+          document = try await store.readLocalOCNote(
+            [url], access: access, revision: revision,
+            requireCurrentAttempt: { try attempt.requireCurrent() })
+        case .cloud(let selection):
+          document = try await store.readCloudOCNote(selection, revision: revision)
+        }
         try attempt.requireCurrent()
         guard currentRead(revision) else {
           close()
@@ -354,13 +388,15 @@ struct LocalOCNoteView: View {
           close()
           return
         }
-        if !Task.isCancelled { failure = importFailure(error) }
+        if !Task.isCancelled {
+          failure = cloudSelection == nil ? importFailure(error) : "This note could not be displayed."
+        }
       }
     }
   }
 
   private func currentRead(_ revision: UUID) -> Bool {
-    attempt.isCurrent && scenePhase == .active && readRevision == revision
+    attempt.isCurrent && accessIsCurrent && scenePhase == .active && readRevision == revision
       && store.isLocalOCNoteReadCurrent(access, revision: revision)
   }
 
@@ -425,7 +461,8 @@ struct LocalOCNoteView: View {
   }
 
   private func beginEditing() {
-    guard !editable, ready, copy == nil, let document, let readRevision, currentRead(readRevision)
+    guard cloudSelection == nil, !editable, ready, copy == nil, let document,
+      let readRevision, currentRead(readRevision)
     else { return }
     notice = nil
     mount(document, revision: readRevision, editable: true)

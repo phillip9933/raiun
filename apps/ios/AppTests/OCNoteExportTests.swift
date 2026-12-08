@@ -40,11 +40,13 @@ final class OCNoteExportTests: XCTestCase {
     }
     let caseVariant = folder.appendingPathComponent("original.ocnote")
     if FileManager.default.fileExists(atPath: caseVariant.path) {
-      XCTAssertThrowsError(try save(caseVariant.lastPathComponent, to: folder, provider: provider)) {
+      XCTAssertThrowsError(try save(caseVariant.lastPathComponent, to: folder, provider: provider))
+      {
         XCTAssertEqual($0 as? OCNoteExportError, .destinationExists)
       }
     }
-    XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: alias.path), original.path)
+    XCTAssertEqual(
+      try FileManager.default.destinationOfSymbolicLink(atPath: alias.path), original.path)
     XCTAssertEqual(try Data(contentsOf: original), bytes)
     XCTAssertEqual(try names(in: folder), ["Alias.ocnote", "Original.ocnote"])
   }
@@ -53,20 +55,30 @@ final class OCNoteExportTests: XCTestCase {
     let folder = try fixtureDirectory()
     defer { try? FileManager.default.removeItem(at: folder) }
     let provider = OCNoteExport.Provider(
-      startAccess: { _ in XCTFail("Invalid input acquired access."); return false },
+      startAccess: { _ in
+        XCTFail("Invalid input acquired access.")
+        return false
+      },
       stopAccess: { _ in XCTFail("Unexpected scope release.") },
-      coordinate: { _, _ in XCTFail("Invalid input reached coordination."); return false })
-    for name in ["", ".ocnote", "../Escape.ocnote", "a/b.ocnote", "a\\b.ocnote",
-                 "a:b.ocnote", "text.json", "copy.ocnote ", "n\u{0000}.ocnote",
-                 String(repeating: "n", count: 256) + ".ocnote"] {
+      coordinate: { _, _ in
+        XCTFail("Invalid input reached coordination.")
+        return false
+      })
+    for name in [
+      "", ".ocnote", "../Escape.ocnote", "a/b.ocnote", "a\\b.ocnote",
+      "a:b.ocnote", "text.json", "copy.ocnote ", "n\u{0000}.ocnote",
+      String(repeating: "n", count: 256) + ".ocnote",
+    ] {
       XCTAssertThrowsError(try save(name, to: folder, provider: provider)) {
         XCTAssertEqual($0 as? OCNoteExportError, .invalidName)
       }
     }
     for selection in [[], [folder, folder]] {
-      XCTAssertThrowsError(try OCNoteExport.saveSelection(
-        bytes: bytes, basename: "Copy.ocnote", selection: selection, provider: provider,
-        requireCurrent: {})) {
+      XCTAssertThrowsError(
+        try OCNoteExport.saveSelection(
+          bytes: bytes, basename: "Copy.ocnote", selection: selection, provider: provider,
+          requireCurrent: {})
+      ) {
         XCTAssertEqual($0 as? OCNoteExportError, .invalidFolder)
       }
     }
@@ -99,10 +111,12 @@ final class OCNoteExportTests: XCTestCase {
     try bytes.write(to: unrelated)
     let provider = fixtureProvider()
 
-    XCTAssertThrowsError(try save("Copy.ocnote", to: folder, provider: provider) {
-      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-      if names.count > 1 { throw CancellationError() }
-    }) {
+    XCTAssertThrowsError(
+      try save("Copy.ocnote", to: folder, provider: provider) {
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        if names.count > 1 { throw CancellationError() }
+      }
+    ) {
       XCTAssertTrue($0 is CancellationError)
     }
     XCTAssertEqual(try names(in: folder), [unrelated.lastPathComponent])
@@ -115,14 +129,16 @@ final class OCNoteExportTests: XCTestCase {
     let provider = fixtureProvider()
     let sentinel = Data([42])
 
-    XCTAssertThrowsError(try save("Copy.ocnote", to: folder, provider: provider) {
-      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-      guard let stage = names.first else { return }
-      let url = folder.appendingPathComponent(stage)
-      try FileManager.default.removeItem(at: url)
-      try sentinel.write(to: url)
-      throw CancellationError()
-    }) {
+    XCTAssertThrowsError(
+      try save("Copy.ocnote", to: folder, provider: provider) {
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        guard let stage = names.first else { return }
+        let url = folder.appendingPathComponent(stage)
+        try FileManager.default.removeItem(at: url)
+        try sentinel.write(to: url)
+        throw CancellationError()
+      }
+    ) {
       XCTAssertEqual($0 as? OCNoteExportError, .cleanupFailed(publishMayHaveOccurred: false))
     }
     let remaining = try names(in: folder)
@@ -144,9 +160,11 @@ final class OCNoteExportTests: XCTestCase {
         scope.revoked.withLock { $0 = true }
         return true
       })
-    XCTAssertThrowsError(try save("Copy.ocnote", to: folder, provider: provider) {
-      if scope.revoked.withLock({ $0 }) { throw CancellationError() }
-    }) {
+    XCTAssertThrowsError(
+      try save("Copy.ocnote", to: folder, provider: provider) {
+        if scope.revoked.withLock({ $0 }) { throw CancellationError() }
+      }
+    ) {
       XCTAssertEqual($0 as? OCNoteExportError, .publishUncertain)
     }
     XCTAssertEqual(scope.access.withLock { $0 }, [folder, folder])
@@ -164,7 +182,10 @@ final class OCNoteExportTests: XCTestCase {
   private func fixtureProvider(replacement: URL? = nil) -> OCNoteExport.Provider {
     OCNoteExport.Provider(
       startAccess: { _ in true }, stopAccess: { _ in },
-      coordinate: { url, access in access(replacement ?? url); return true })
+      coordinate: { url, access in
+        access(replacement ?? url)
+        return true
+      })
   }
 
   private func names(in folder: URL) throws -> [String] {

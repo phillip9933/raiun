@@ -16,39 +16,45 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       ready.fulfill()
     }
     let window = try mount(owner)
-    defer { owner.revoke(); window.isHidden = true }
+    defer {
+      owner.revoke()
+      window.isHidden = true
+    }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
     XCTAssertEqual(mounted, .completed)
 
     let unchanged = expectation(description: "First snapshot preserves the source")
-    XCTAssertTrue(owner.requestSnapshot { bytes in
-      XCTAssertEqual(bytes, Data(Self.note.utf8))
-      unchanged.fulfill()
-    })
+    XCTAssertTrue(
+      owner.requestSnapshot { bytes in
+        XCTAssertEqual(bytes, Data(Self.note.utf8))
+        unchanged.fulfill()
+      })
     XCTAssertFalse(owner.requestSnapshot { _ in XCTFail("Overlapping snapshot published") })
     XCTAssertFalse(owner.sendFormatting(.heading))
     let first = await XCTWaiter().fulfillment(of: [unchanged], timeout: 3)
     XCTAssertEqual(first, .completed)
 
     let queued = expectation(description: "Known formatting command queued")
-    XCTAssertTrue(owner.sendFormatting(.heading) { success in
-      XCTAssertTrue(success)
-      queued.fulfill()
-    })
+    XCTAssertTrue(
+      owner.sendFormatting(.heading) { success in
+        XCTAssertTrue(success)
+        queued.fulfill()
+      })
     let formatted = await XCTWaiter().fulfillment(of: [queued], timeout: 3)
     XCTAssertEqual(formatted, .completed)
 
     let changed = expectation(description: "Second snapshot includes formatting")
-    XCTAssertTrue(owner.requestSnapshot { bytes in
-      guard let bytes, let text = String(data: bytes, encoding: .utf8) else {
-        XCTFail("Missing bounded UTF-8 snapshot")
+    XCTAssertTrue(
+      owner.requestSnapshot { bytes in
+        guard let bytes, let text = String(data: bytes, encoding: .utf8) else {
+          XCTFail("Missing bounded UTF-8 snapshot")
+          changed.fulfill()
+          return
+        }
+        XCTAssertTrue(text.contains(#""type":"heading""#))
+        XCTAssertTrue(text.contains("Notes 📝"))
         changed.fulfill()
-        return
-      }
-      XCTAssertTrue(text.contains(#""type":"heading""#))
-      XCTAssertTrue(text.contains("Notes 📝"))
-      changed.fulfill()
-    })
+      })
     let second = await XCTWaiter().fulfillment(of: [changed], timeout: 3)
     XCTAssertEqual(second, .completed)
   }
@@ -60,7 +66,10 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       ready.fulfill()
     }
     let window = try mount(owner)
-    defer { owner.revoke(); window.isHidden = true }
+    defer {
+      owner.revoke()
+      window.isHidden = true
+    }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
     XCTAssertEqual(mounted, .completed)
     XCTAssertFalse(owner.sendFormatting(.bold))
@@ -68,23 +77,26 @@ final class OCNoteEditableBridgeTests: XCTestCase {
   }
 
   func testRevokedEditingAdmissionSuppressesSnapshotAndPermanentlyRetires() async throws {
-    var editingAdmitted = true
+    let admission = OCNoteTestAdmission()
     let ready = expectation(description: "Editable note mounted")
-    let owner = makeOwner(editingAdmitted: { editingAdmitted }) { status in
+    let owner = makeOwner(editingAdmitted: { admission.isCurrent }) { status in
       XCTAssertEqual(status, .ready)
       ready.fulfill()
     }
     let window = try mount(owner)
-    defer { owner.revoke(); window.isHidden = true }
+    defer {
+      owner.revoke()
+      window.isHidden = true
+    }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: 12)
     XCTAssertEqual(mounted, .completed)
 
     let late = expectation(description: "Revoked snapshot delivered")
     late.isInverted = true
     XCTAssertTrue(owner.requestSnapshot { _ in late.fulfill() })
-    editingAdmitted = false
+    admission.isCurrent = false
     XCTAssertFalse(owner.recheckAdmission())
-    editingAdmitted = true
+    admission.isCurrent = true
     XCTAssertFalse(owner.requestSnapshot { _ in late.fulfill() })
     XCTAssertTrue(owner.view.subviews.isEmpty)
     let discarded = await XCTWaiter().fulfillment(of: [late], timeout: 2.2)
@@ -116,4 +128,9 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     window.isHidden = false
     return window
   }
+}
+
+@MainActor
+final class OCNoteTestAdmission {
+  var isCurrent = true
 }

@@ -85,13 +85,15 @@ final class OCNoteReadOnlyViewTests: XCTestCase {
   func testRevocationDuringPreparationCannotReopenOrSignal() async {
     let late = expectation(description: "Late WebKit status")
     late.isInverted = true
-    var admitted = true
-    let controller = makeOwner(Data(Self.note.utf8), admitted: { admitted }) { _ in late.fulfill() }
+    let admission = OCNoteTestAdmission()
+    let controller = makeOwner(Data(Self.note.utf8), admitted: { admission.isCurrent }) { _ in
+      late.fulfill()
+    }
     controller.loadViewIfNeeded()
     controller.viewDidAppear(false)
-    admitted = false
+    admission.isCurrent = false
     XCTAssertFalse(controller.recheckAdmission())
-    admitted = true
+    admission.isCurrent = true
     controller.viewDidAppear(false)
     let result = await XCTWaiter().fulfillment(of: [late], timeout: 1)
     XCTAssertEqual(result, .completed)

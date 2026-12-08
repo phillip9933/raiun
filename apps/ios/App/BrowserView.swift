@@ -6,6 +6,7 @@ struct BrowserView: View {
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
   @State private var newFolder = false
   @State private var folderName = ""
@@ -34,6 +35,7 @@ struct BrowserView: View {
   @StateObject private var thumbnails = BrowserThumbnails()
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
+  @State private var cloudNote: CloudOCNoteSelection?
   @State private var documentApps: FileActionsTarget?
   @State private var detail: CloudItem?
   @State private var addAccount = false
@@ -77,6 +79,7 @@ struct BrowserView: View {
     .onChange(of: store.contextGeneration) { _, _ in
       thumbnails.invalidate()
       textDraftDestination = nil
+      cloudNote = nil
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
@@ -84,6 +87,7 @@ struct BrowserView: View {
         versionPreview.invalidate()
         thumbnails.invalidate()
         textDraftDestination = nil
+        cloudNote = nil
       }
     }
     .onDisappear {
@@ -248,6 +252,7 @@ struct BrowserView: View {
     .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
     .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
     .sheet(item: $textDraftDestination) { PrepareNewTextDraftView(destination: $0) }
+    .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
     .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
     .sheet(item: $photoBackupDestination) { destination in
       PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
@@ -650,7 +655,7 @@ struct BrowserView: View {
       FileActionButton(
         title: "Preview", systemImage: "eye", inline: fullWidth,
         dispatch: dispatch
-      ) { store.preview(item) }
+      ) { preview(item) }
       .disabled(
         store.loading || store.recoveryRequired || store.recoveryInProgress
           || item.isEncryptedBoundary
@@ -797,7 +802,21 @@ struct BrowserView: View {
       search = ""
       Task { await store.openFolder(item) }
     } else {
+      preview(item)
+    }
+  }
+
+  private func preview(_ item: CloudItem) {
+    guard CloudOCNoteSelection.usesNoteViewer(item) else {
       store.preview(item)
+      return
+    }
+    guard scenePhase == .active, cloudNote == nil else { return }
+    do {
+      cloudNote = try store.captureCloudOCNote(item, ownerScene: sceneID)
+    } catch is CancellationError {
+    } catch {
+      store.message = String(localized: "This note could not be displayed.")
     }
   }
 }

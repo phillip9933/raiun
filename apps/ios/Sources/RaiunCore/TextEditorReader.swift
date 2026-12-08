@@ -21,6 +21,53 @@ public struct TextEditorReader: Sendable {
   ) async throws -> TextEditorDocument {
     try Task.checkCancellation()
     let version = try TextEditorDocument.validateSource(item)
+    let (bytes, responseType) = try await download(
+      for: item, in: space, credential: credential, version: version, mimeType: mimeType
+    ) { try TextEditorDocument.validateEligibility(for: item, mimeType: $0) }
+    return try TextEditorDocument(
+      item: item, bytes: bytes, verifiedETag: version, mimeType: responseType)
+  }
+
+  /// Checks the captured note before the caller obtains an account credential.
+  public static func validateCloudNoteSource(_ item: CloudItem) throws {
+    _ = try cloudNoteVersion(item)
+  }
+
+  /// Returns the original bytes for the read-only Notes viewer. The caller must
+  /// retain and recheck account, item, and lifecycle admission after this read.
+  public func readCloudNote(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> Data {
+    try Task.checkCancellation()
+    let version = try Self.cloudNoteVersion(item)
+    let (bytes, _) = try await download(for: item, in: space, credential: credential, version: version) {
+      mimeType in
+      guard let mimeType else { return }
+      let mediaType = mimeType.prefix { $0 != ";" }
+        .trimmingCharacters(in: .whitespaces).lowercased()
+      guard ["application/json", "application/octet-stream", "text/plain"].contains(mediaType)
+      else { throw TextEditorError.notEditable }
+    }
+    guard !bytes.starts(with: [0xef, 0xbb, 0xbf]),
+      let text = String(validating: bytes, as: UTF8.self), Data(text.utf8) == bytes
+    else { throw TextEditorError.malformedUTF8 }
+    try TextEditorDocument.validateText(text)
+    return bytes
+  }
+
+  private static func cloudNoteVersion(_ item: CloudItem) throws -> String {
+    let name = item.url.lastPathComponent
+    guard (name as NSString).pathExtension.lowercased() == "ocnote",
+      (item.name as NSString).pathExtension.lowercased() == "ocnote"
+    else { throw TextEditorError.notEditable }
+    return try TextEditorDocument.validateSource(item)
+  }
+
+  private func download(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    version: String, mimeType: String? = nil,
+    validateContentType: @escaping @Sendable (String?) throws -> Void
+  ) async throws -> (Data, String?) {
     guard let length = item.size else { throw TextEditorError.invalidSize }
     let request = try await client.checkedDownloadRequest(
       for: item, in: space, credential: credential)
@@ -28,14 +75,15 @@ public struct TextEditorReader: Sendable {
       request, expectedETag: version, expectedLength: length)
     try Task.checkCancellation()
     let buffer = TextDownloadBuffer(
-      item: item, source: source, version: version, length: length, mimeType: mimeType)
+      source: source, version: version, length: length, mimeType: mimeType,
+      validateContentType: validateContentType)
     do {
       try await transport.receive(
         request,
         validate: { try await buffer.accept($0) },
         consume: { try await buffer.append($0) })
       try Task.checkCancellation()
-      return try await buffer.document()
+      return try await buffer.finish()
     } catch {
       await buffer.discard()
       if error is CancellationError || (error as? URLError)?.code == .cancelled {
@@ -51,20 +99,23 @@ public struct TextEditorReader: Sendable {
 
 private actor TextDownloadBuffer {
   private enum State { case awaitingResponse, accepted, closed }
-  private let item: CloudItem
   private let source: URL
   private let version: String
   private let length: Int64
+  private let validateContentType: @Sendable (String?) throws -> Void
   private var mimeType: String?
   private var state = State.awaitingResponse
   private var bytes = Data()
 
-  init(item: CloudItem, source: URL, version: String, length: Int64, mimeType: String?) {
-    self.item = item
+  init(
+    source: URL, version: String, length: Int64, mimeType: String?,
+    validateContentType: @escaping @Sendable (String?) throws -> Void
+  ) {
     self.source = source
     self.version = version
     self.length = length
     self.mimeType = mimeType
+    self.validateContentType = validateContentType
   }
 
   func accept(_ metadata: FileDownloadMetadata) throws {
@@ -73,7 +124,7 @@ private actor TextDownloadBuffer {
       try FileDownloader.validate(
         metadata, source: source, expectedETag: version, expectedLength: length)
       mimeType = try metadata.header("Content-Type") ?? mimeType
-      try TextEditorDocument.validateEligibility(for: item, mimeType: mimeType)
+      try validateContentType(mimeType)
       state = .accepted
     } catch {
       discard()
@@ -95,13 +146,12 @@ private actor TextDownloadBuffer {
     }
   }
 
-  func document() throws -> TextEditorDocument {
+  func finish() throws -> (Data, String?) {
     defer { discard() }
     try Task.checkCancellation()
     guard state == .accepted else { throw FileDownloadError.invalidResponse }
     guard Int64(bytes.count) == length else { throw FileDownloadError.sizeMismatch }
-    return try TextEditorDocument(
-      item: item, bytes: bytes, verifiedETag: version, mimeType: mimeType)
+    return (bytes, mimeType)
   }
 
   func discard() {

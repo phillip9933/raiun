@@ -12362,37 +12362,37 @@
         }
       }
     },
-    "Opening local note…": {
+    "Opening note…": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokale Notiz wird geöffnet …"
+            "value": "Notiz wird geöffnet …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abriendo la nota local…"
+            "value": "Abriendo la nota…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouverture de la note locale…"
+            "value": "Ouverture de la note…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ローカルのメモを開いています…"
+            "value": "メモを開いています…"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "A abrir a nota local…"
+            "value": "A abrir a nota…"
           }
         }
       }
