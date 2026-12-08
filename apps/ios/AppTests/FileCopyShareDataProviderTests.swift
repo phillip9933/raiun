@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 import XCTest
+
 @testable import Raiun
 
 @MainActor
@@ -36,7 +37,9 @@ final class FileCopyShareDataProviderTests: XCTestCase {
 
   func testNativeDataProviderRevokesOnOwnerLossEvenIfOwnerReappears() async throws {
     let owner = Owner()
-    let session = try FileCopyShareDataProvider(data: Data([42]), name: "test.txt") { owner.isAdmitted }
+    let session = try FileCopyShareDataProvider(data: Data([42]), name: "test.txt") {
+      owner.isAdmitted
+    }
     let provider = session.makeItemProvider()
     owner.isAdmitted = false
 
@@ -79,7 +82,8 @@ final class FileCopyShareDataProviderTests: XCTestCase {
       }
     }
     let oversized = Data(count: FileCopyShareDataProvider.maximumBytes + 1)
-    XCTAssertThrowsError(try FileCopyShareDataProvider(data: oversized, name: "valid.txt") { true }) {
+    XCTAssertThrowsError(try FileCopyShareDataProvider(data: oversized, name: "valid.txt") { true })
+    {
       XCTAssertEqual($0 as? FileCopyShareDataProvider.AdmissionError, .tooLarge)
     }
   }

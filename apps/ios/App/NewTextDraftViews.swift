@@ -182,9 +182,15 @@ struct LocalTextDraftsView: View {
             .accessibilityElement(children: .combine)
           }
           .contextMenu {
-            Button("Delete", systemImage: "trash", role: .destructive) { pendingRemoval = summary }
+            if summary.textPublication == nil {
+              Button("Delete", systemImage: "trash", role: .destructive) { pendingRemoval = summary }
+            }
           }
-          .accessibilityAction(named: Text("Delete")) { pendingRemoval = summary }
+          .accessibilityActions {
+            if summary.textPublication == nil {
+              Button("Delete", role: .destructive) { pendingRemoval = summary }
+            }
+          }
         }
       }
     }
@@ -297,6 +303,7 @@ private struct NewTextDraftEditor: View {
   @State private var failure: LocalizedStringKey?
   @State private var showSaved = false
   @State private var confirmClose = false
+  @State private var publishing = false
   @State private var rejectedFields: Set<Field> = []
   @State private var closing = false
   @State private var loaded = false
@@ -341,6 +348,7 @@ private struct NewTextDraftEditor: View {
         Button("Close", role: .cancel) {
           if dirty { confirmClose = true } else { exit() }
         }
+        .disabled(publishing)
         .accessibilityIdentifier("text-draft.close")
       }
       ToolbarItemGroup(placement: .keyboard) {
@@ -348,7 +356,7 @@ private struct NewTextDraftEditor: View {
         Button("Done") { focused = nil }
       }
     }
-    .interactiveDismissDisabled(dirty)
+    .interactiveDismissDisabled(dirty || publishing)
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { if save() { exit() } }
         .disabled(!rejectedFields.isEmpty)
@@ -376,6 +384,7 @@ private struct NewTextDraftEditor: View {
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .focused($focused, equals: .name)
+          .disabled(publishing)
           .accessibilityIdentifier("text-draft.name")
         inputRejection(.name)
       } footer: {
@@ -389,13 +398,15 @@ private struct NewTextDraftEditor: View {
           .autocorrectionDisabled()
           .focused($focused, equals: .text)
           .accessibilityLabel("Plain text")
+          .disabled(publishing)
           .accessibilityIdentifier("text-draft.body")
         inputRejection(.text)
       }
       Section {
         Button("Save on this device") { _ = save() }
           .disabled(
-            !current || name.isEmpty || !rejectedFields.isEmpty || (revision != nil && !dirty)
+            !current || publishing || name.isEmpty || !rejectedFields.isEmpty
+              || (revision != nil && !dirty)
           )
           .accessibilityIdentifier("text-draft.save")
         if let failure {
@@ -407,6 +418,11 @@ private struct NewTextDraftEditor: View {
       } footer: {
         Text("The editor supports files up to 256 KiB.")
         Text("Unsaved changes are discarded when this window becomes inactive or Raiun locks.")
+      }
+      if let revision {
+        PlainTextDraftPublicationSection(
+          session: session, revision: revision, current: current, dirty: dirty,
+          dismissKeyboard: { focused = nil }, publishing: $publishing)
       }
     }
     .scrollDismissesKeyboard(.interactively)
@@ -448,7 +464,7 @@ private struct NewTextDraftEditor: View {
   }
 
   private func save() -> Bool {
-    guard current, rejectedFields.isEmpty else { return false }
+    guard current, !publishing, rejectedFields.isEmpty else { return false }
     focused = nil
     do {
       let saved = try store.saveLocalTextDraft(

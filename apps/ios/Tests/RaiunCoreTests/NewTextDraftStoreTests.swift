@@ -146,6 +146,74 @@ final class NewTextDraftStoreTests: XCTestCase {
     }
   }
 
+  func testPlainPublicationPromotesLegacyRecordAndRequiresMatchingReconciliation() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let store = NewTextDraftStore(library: library)
+    let body = Data("\u{feff}cafe\u{301}\r\n".utf8)
+    let draft = try store.create(
+      account: owner, origin: destination(for: owner), basename: "Text", body: body)
+    let id = draft.summary.id
+    let revision = draft.summary.revision
+    XCTAssertEqual(try NewTextDraftStore(library: library).load(id, account: owner)?.body, body)
+    XCTAssertThrowsError(
+      try store.beginTextPublication(id, account: owner, expectedRevision: UUID())
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let marker = try store.beginTextPublication(id, account: owner, expectedRevision: revision)
+    XCTAssertEqual(marker.filename, "Text.txt")
+    XCTAssertEqual(marker.originalRevision, revision)
+    let directory = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil).first)
+    let wire = try Data(contentsOf: draftFile(id, directory: directory))
+    let length = wire.prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+    let header = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(wire.dropFirst(4).prefix(length))) as? [String: Any])
+    XCTAssertEqual(header["version"] as? Int, 3)
+    XCTAssertEqual(header["kind"] as? String, "plainText")
+    XCTAssertNil(header["notePublication"])
+    XCTAssertEqual(Data(wire.dropFirst(4 + length)), body)
+    let reopened = NewTextDraftStore(library: library)
+    let restored = try XCTUnwrap(reopened.load(id, account: owner))
+    XCTAssertEqual(restored.body, body)
+    XCTAssertEqual(restored.summary.revision, revision)
+    XCTAssertEqual(restored.summary.textPublication, marker)
+    XCTAssertNil(restored.summary.notePublication)
+    XCTAssertEqual(try reopened.list(account: owner).drafts.first?.textPublication, marker)
+    XCTAssertThrowsError(
+      try reopened.beginTextPublication(id, account: owner, expectedRevision: revision)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    XCTAssertThrowsError(try reopened.discard(id, account: owner, expectedRevision: revision)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertThrowsError(try reopened.clearTextPublication(id, account: owner, attemptID: UUID())) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    XCTAssertThrowsError(
+      try reopened.clearNotePublication(id, account: owner, attemptID: marker.attemptID)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    let next = try reopened.replace(
+      id, account: owner, expectedRevision: revision, basename: "Renamed", body: Data("next".utf8))
+    XCTAssertEqual(next.summary.textPublication, marker)
+    XCTAssertThrowsError(
+      try reopened.beginTextPublication(id, account: owner, expectedRevision: next.summary.revision)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    try reopened.clearTextPublication(id, account: owner, attemptID: marker.attemptID)
+    let cleared = try XCTUnwrap(store.load(id, account: owner))
+    XCTAssertNil(cleared.summary.textPublication)
+    XCTAssertEqual(cleared.summary.revision, next.summary.revision)
+    XCTAssertEqual(cleared.body, next.body)
+    let retry = try store.beginTextPublication(
+      id, account: owner, expectedRevision: next.summary.revision)
+    XCTAssertNotEqual(retry.attemptID, marker.attemptID)
+    XCTAssertEqual(retry.filename, "Renamed.txt")
+    XCTAssertThrowsError(
+      try store.clearTextPublication(id, account: owner, attemptID: marker.attemptID)
+    ) { XCTAssertEqual($0 as? TextDraftError, .changed) }
+    try store.clearTextPublication(id, account: owner, attemptID: retry.attemptID)
+    try store.discard(id, account: owner, expectedRevision: next.summary.revision)
+    XCTAssertNil(try store.load(id, account: owner))
+  }
+
   func testPublicationMarkerSurvivesReopenRenameAndEditsUntilMatchingClear() async throws {
     let library = try temporaryLibrary()
     let owner = account()

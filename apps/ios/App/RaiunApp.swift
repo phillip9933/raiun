@@ -24,7 +24,9 @@ struct RaiunApp: App {
 
   @ViewBuilder private var rootContent: some View {
     #if DEBUG
-      if let mode = AccessibilityProbeView.Mode.requested {
+      if ProjectSpaceCreationUITestFixture.enabled {
+        ProjectSpaceCreationUITestFixture()
+      } else if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {
         AppLockRootView(store: store, owner: sceneHosts, preferredScheme: preferredScheme)

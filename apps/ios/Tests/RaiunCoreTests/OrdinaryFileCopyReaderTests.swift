@@ -116,13 +116,16 @@ final class OrdinaryFileCopyReaderTests: XCTestCase {
   private func item(size: Int64) -> CloudItem {
     let name = "Summary.pdf"
     return CloudItem(
-      id: "file-1", name: name, url: FileVersionsFixtures.space.davRoot.appendingPathComponent(name),
+      id: "file-1", name: name,
+      url: FileVersionsFixtures.space.davRoot.appendingPathComponent(name),
       isFolder: false, size: size, modifiedAt: nil, etag: "\"copy-v1\"")
   }
 
   private func headers(_ item: CloudItem, tag: String = "\"copy-v1\"") -> FileDownloadMetadata {
     return FileDownloadMetadata(
       url: item.url, status: 200,
-      headers: ["ETag": tag, "Content-Length": String(item.size ?? 0), "Content-Type": "application/pdf"])
+      headers: [
+        "ETag": tag, "Content-Length": String(item.size ?? 0), "Content-Type": "application/pdf",
+      ])
   }
 }

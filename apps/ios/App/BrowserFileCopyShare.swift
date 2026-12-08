@@ -25,7 +25,8 @@ extension AppStore {
     else { throw CancellationError() }
     let target = FileActionsTarget(session: context, space: space, folder: folder, item: item)
     let access = FileCopyAccess(
-      target: target, scene: scene, sceneRevision: revision, admission: try appLock.captureAdmission())
+      target: target, scene: scene, sceneRevision: revision,
+      admission: try appLock.captureAdmission())
     guard fileCopyIsCurrent(access) else { throw CancellationError() }
     return access
   }
@@ -47,12 +48,14 @@ extension AppStore {
     let account = access.target.session.account
     let (item, space) = (access.target.item, access.target.space)
     let reader = OrdinaryFileCopyReader(
-      account: CloudAccount(id: account.id, server: account.server, displayName: account.displayName))
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
     let credential = try await credential(account)
     try requireCurrent()
     let copy = try await network {
       try await reader.read(
-        for: item, in: space, credential: credential, requireCurrent: { try await requireCurrent() })
+        for: item, in: space, credential: credential, requireCurrent: { try await requireCurrent() }
+      )
     }
     try requireCurrent()
     return copy

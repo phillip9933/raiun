@@ -94,7 +94,7 @@ jobs:
           xcrun vtool -show-build "$host/Raiun" > "$EVIDENCE/simulator-platform.log"
           grep -Eq '^[[:space:]]*minos[[:space:]]+18\.4(\.0)?[[:space:]]*$' \
             "$EVIDENCE/simulator-platform.log"
-      - name: Check Notes and Notifications on a fresh iOS 18.5 simulator
+      - name: Check Notes, Notifications and project Space review on iOS 18.5
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: |
           simulator=$(xcrun simctl create Raiun-Focused \
@@ -120,11 +120,14 @@ jobs:
             -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
             -only-testing:RaiunAppTests/AccountNotificationDismissalTests \
             -only-testing:RaiunAppTests/NotificationDismissalControllerTests \
+            -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -resultBundlePath "$result" test-without-building 2>&1 | tee "$EVIDENCE/simulator-tests.log"
           status=${PIPESTATUS[0]}
           set -e
           xcrun xcresulttool get test-results tests --path "$result" > "$EVIDENCE/simulator-tests.json"
+          xcrun xcresulttool export attachments --path "$result" \
+            --output-path "$EVIDENCE/simulator-attachments"
           exit "$status"
       - name: Record source formatting results
         if: "!cancelled()"
