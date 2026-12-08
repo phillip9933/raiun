@@ -231,6 +231,11 @@ extension DownloadProbe: URLSessionDownloadDelegate {
   ) {
     MainActor.assumeIsolated {
       guard session.configuration.identifier == Probe.sessionID else { return }
+      if let failure = error as? URLError {
+        logger.info("Fixture URLSession completion code: \(failure.code.rawValue, privacy: .public)")
+      } else if error != nil {
+        logger.info("Fixture URLSession completion has an unclassified error.")
+      }
       completed(task, failed: error != nil)
     }
   }

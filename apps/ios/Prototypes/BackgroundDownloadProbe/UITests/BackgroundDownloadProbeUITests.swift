@@ -36,12 +36,13 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     admit.tap()
     XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
     // Use the existing native Form picker; do not introduce a launch bypass.
-    let response = app.buttons["Response"]
+    let response = app.buttons["Response, normal"]
     XCTAssertTrue(response.waitForExistence(timeout: 5))
     response.tap()
     let slow = app.buttons["slow"]
     XCTAssertTrue(slow.waitForExistence(timeout: 5))
     slow.tap()
+    XCTAssertTrue(app.buttons["Response, slow"].waitForExistence(timeout: 5))
     app.buttons["Queue one download"].tap()
     XCTAssertTrue(app.staticTexts["Queued a synthetic download."].waitForExistence(timeout: 5))
     app.buttons["Retire synthetic account"].tap()

@@ -86,10 +86,24 @@ jobs:
             )
             if [[ "$route" == normal ]]; then
               xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
+              python3 - "$host/Info.plist" <<'PYTHON' > "$EVIDENCE/transport-scope.json"
+          import json
+          from pathlib import Path
+          import plistlib
+          import sys
+
+          with Path(sys.argv[1]).open("rb") as plist_file:
+              bundle = plistlib.load(plist_file)
+          policy = bundle.get("NSAppTransportSecurity")
+          required = {"NSExceptionDomains": {"127.0.0.1": {"NSExceptionAllowsInsecureHTTPLoads": True}}}
+          if policy != required:
+              raise SystemExit("The installed synthetic probe lacks its exact loopback-only transport policy.")
+          print(json.dumps({"fixed_loopback_only": True, "arbitrary_loads": False}))
+          PYTHON
             fi
             xcrun simctl install "$simulator" "$host"
             container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
-            test ! -e "$container/Library/Application Support/BackgroundDownloadProbe"
+            test ! -e "$container/Library/Application Support/IsolatedBackgroundDownloadProbe"
             result="$RUNNER_TEMP/RaiunBackground-$route.xcresult"
             method=testAdmitAndQueueNormalDownload
             if [[ "$route" == slow ]]; then method=testRetireSlowDownloadAndLeaveForeground; fi
