@@ -9,11 +9,13 @@ permissions:
 
 jobs:
   simulator:
-    name: Background URLSession / iOS 18.5
-    runs-on: macos-15
+    name: Background URLSession / iOS Simulator
+    runs-on: ${{ contains(github.event.head_commit.message, '[background-https-se]') && 'xcode-27' || 'macos-15' }}
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DEVELOPER_DIR: ${{ contains(github.event.head_commit.message, '[background-https-se]') && '/Applications/Xcode_27.2.app/Contents/Developer' || '/Applications/Xcode_16.4.app/Contents/Developer' }}
+      RAIUN_PROBE_SIM_DEVICE: ${{ contains(github.event.head_commit.message, '[background-https-se]') && 'com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation' || 'com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro' }}
+      RAIUN_PROBE_SIM_RUNTIME: ${{ contains(github.event.head_commit.message, '[background-https-se]') && 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' || 'com.apple.CoreSimulator.SimRuntime.iOS-18-5' }}
       EVIDENCE: ${{ github.workspace }}/ios-background-native-evidence
     defaults:
       run:
@@ -85,8 +87,7 @@ jobs:
           if [[ "$NORMAL_ONLY" != true && "$HTTPS_ONLY" != true ]]; then routes+=(slow); fi
           for route in "${routes[@]}"; do
             simulator=$(xcrun simctl create "RaiunBackground-$route" \
-              com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro \
-              com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+              "$RAIUN_PROBE_SIM_DEVICE" "$RAIUN_PROBE_SIM_RUNTIME")
             printf '%s\n' "$simulator" > "$EVIDENCE/$route-simulator.txt"
             xcrun simctl boot "$simulator"
             xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/$route-boot.log"
@@ -140,6 +141,7 @@ jobs:
               python3 - "$simulator" "$bundle" <<'PYTHON' \
                   > "$EVIDENCE/https-transport-receipt.json" || outcome=1
           import json
+          import re
           from pathlib import Path
           import subprocess
           import sys
@@ -171,7 +173,11 @@ jobs:
                      for key, value in outcomes.items())):
               print(json.dumps({'receipt': 'invalid'}))
               raise SystemExit(1)
-          print(json.dumps(dict(expected, **outcomes, verifiedBytes=verified), indent=2))
+          diagnostics = {key: receipt.get(f'{key}Diagnostic') for key in outcomes}
+          pattern = r'(?:verified|redirect-rejected|response-rejected|not-started|transport (?:NSURLErrorDomain|other-domain) -?[0-9]+)'
+          if any(not isinstance(value, str) or not re.fullmatch(pattern, value) for value in diagnostics.values()):
+              raise SystemExit('Invalid bounded transport diagnostic')
+          print(json.dumps(dict(expected, **outcomes, verifiedBytes=verified, diagnostics=diagnostics), indent=2))
           if any(value != 'verified' for value in outcomes.values()):
               raise SystemExit(1)
           PYTHON

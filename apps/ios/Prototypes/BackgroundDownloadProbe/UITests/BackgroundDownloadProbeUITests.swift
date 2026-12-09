@@ -92,7 +92,9 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     let control = app.buttons["Run pinned HTTPS control"]
     XCTAssertTrue(control.waitForExistence(timeout: 5))
     control.tap()
-    let terminal = app.staticTexts["HTTPS comparison foreground=verified background=verified"]
+    let terminal = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "HTTPS comparison foreground=")
+    ).firstMatch
     let completed = terminal.waitForExistence(timeout: 80)
     let image = XCTAttachment(screenshot: app.screenshot())
     image.name = "pinned-https-active-simulator"
@@ -103,6 +105,7 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
     XCTAssertTrue(completed)
+    XCTAssertEqual(terminal.label, "HTTPS comparison foreground=verified background=verified")
     XCTAssertEqual(app.state, .runningForeground)
   }
 }

@@ -41,6 +41,7 @@ final class HTTPSDownloadTransportControl: NSObject {
   private var sessions: [URLSession] = []
   private var attempts: [ObjectIdentifier: Attempt] = [:]
   private var results: [String: String] = [:]
+  private var diagnostics: [String: String] = [:]
   private let report: (String) -> Void
 
   init(report: @escaping (String) -> Void) { self.report = report }
@@ -57,6 +58,7 @@ final class HTTPSDownloadTransportControl: NSObject {
     }
     self.pin = pin
     results.removeAll()
+    diagnostics.removeAll()
     queue(label: "foreground", config: .ephemeral, pin: pin)
     report("HTTPS foreground control queued.")
   }
@@ -130,7 +132,13 @@ final class HTTPSDownloadTransportControl: NSObject {
     results[attempt.label] = passed ? "verified" : "failed"
     if let failure = error as NSError? {
       let domain = failure.domain == NSURLErrorDomain ? "NSURLErrorDomain" : "other-domain"
-      report("HTTPS " + attempt.label + " error " + domain + " code " + String(failure.code))
+      diagnostics[attempt.label] = "transport " + domain + " " + String(failure.code)
+    } else if passed {
+      diagnostics[attempt.label] = "verified"
+    } else if attempt.redirected || !attempt.metricsVerified {
+      diagnostics[attempt.label] = "redirect-rejected"
+    } else {
+      diagnostics[attempt.label] = "response-rejected"
     }
     report("HTTPS " + attempt.label + " redirect metrics "
       + (attempt.metricsKnown ? "available" : "unavailable"))
@@ -171,6 +179,8 @@ final class HTTPSDownloadTransportControl: NSObject {
         "background": results["background"] ?? "missing",
         "url": pin.url.absoluteString, "sha256": pin.sha256,
         "expectedBytes": "4096",
+        "foregroundDiagnostic": diagnostics["foreground"] ?? "not-started",
+        "backgroundDiagnostic": diagnostics["background"] ?? "not-started",
         "foregroundVerifiedBytes": results["foreground"] == "verified" ? "4096" : "0",
         "backgroundVerifiedBytes": results["background"] == "verified" ? "4096" : "0",
         "scope": "active-simulator-transport-only",
