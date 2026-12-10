@@ -707,8 +707,9 @@ The Files summary uses generic activity labels. Native checks for the
 expanded view are pending.
 
 The iPhone uses native buttons in a bottom dock and keeps native sheets, SF
-typography and Dynamic Type. iPad keeps its native sidebar. Account identities and the protected
-editor, vault and transfer behavior follow their existing access rules.
+typography and Dynamic Type. The compact Files screen keeps its title on one
+line in the toolbar. iPad keeps its native sidebar. Account identities and
+the protected editor, vault and transfer behavior follow their access rules.
 Compare native light and dark captures and compact and large text before
 calling the new theme complete. The launcher adapts Android's Storm
 foreground and background to the iOS square asset. The cloud and

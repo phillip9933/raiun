@@ -20,10 +20,10 @@ final class OCNoteEditableBridgeTests: XCTestCase {
         status = result
         ready.fulfill()
       })
-    let window = try mount(owner)
+    let (window, previousKey) = try mount(owner)
     defer {
       owner.revoke()
-      window.isHidden = true
+      unmount(window, previousKey: previousKey)
     }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     guard mounted == .completed, status == .ready else {
@@ -73,10 +73,10 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       XCTAssertEqual(status, .ready)
       ready.fulfill()
     }
-    let window = try mount(owner)
+    let (window, previousKey) = try mount(owner)
     defer {
       owner.revoke()
-      window.isHidden = true
+      unmount(window, previousKey: previousKey)
     }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(mounted, .completed)
@@ -93,10 +93,10 @@ final class OCNoteEditableBridgeTests: XCTestCase {
         XCTAssertEqual(status, .ready)
         ready.fulfill()
       })
-    let window = try mount(owner)
+    let (window, previousKey) = try mount(owner)
     defer {
       owner.revoke()
-      window.isHidden = true
+      unmount(window, previousKey: previousKey)
     }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(mounted, .completed)
@@ -130,13 +130,34 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       document: document, presentation: presentation, admitted: { true }, onStatus: onStatus)
   }
 
-  private func mount(_ controller: OCNoteReadOnlyController) throws -> UIWindow {
+  private func mount(_ controller: OCNoteReadOnlyController) throws -> (UIWindow, UIWindow?) {
     let scene = try XCTUnwrap(
-      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive })
+    let previousKey = scene.windows.first { $0.isKeyWindow }
     let window = UIWindow(windowScene: scene)
+    window.frame = scene.coordinateSpace.bounds
     window.rootViewController = controller
-    window.isHidden = false
-    return window
+    // Formatting focuses the native WebKit editor, which needs a key window for keyboard input.
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
+    controller.view.layoutIfNeeded()
+    XCTAssertEqual(scene.activationState, .foregroundActive)
+    XCTAssertTrue(window.isKeyWindow)
+    XCTAssertFalse(window.isHidden)
+    XCTAssertTrue(window.rootViewController === controller)
+    XCTAssertTrue(controller.view.window === window)
+    XCTAssertGreaterThan(controller.view.bounds.width, 0)
+    XCTAssertGreaterThan(controller.view.bounds.height, 0)
+    XCTAssertEqual(controller.view.bounds.width, scene.coordinateSpace.bounds.width, accuracy: 0.5)
+    XCTAssertEqual(controller.view.bounds.height, scene.coordinateSpace.bounds.height, accuracy: 0.5)
+    return (window, previousKey)
+  }
+
+  private func unmount(_ window: UIWindow, previousKey: UIWindow?) {
+    window.isHidden = true
+    window.rootViewController = nil
+    previousKey?.makeKey()
   }
 }
 

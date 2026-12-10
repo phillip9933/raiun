@@ -28,6 +28,20 @@ skipped one physical-only case. The file-opening preference, PDF filter,
 size sort, View and history and upload picker tests passed.
 [iOS 26.5 simulator results](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097198798)
 
+The development build at `7304d43` passed the Xcode 26.6 arm64 build and
+bundle inspection. It installed through USB and launched on the same iPhone
+SE. The build includes the new Appearance pages and customizable dock.
+Physical dock interaction and visual acceptance are pending.
+[Redesigned iPhone build](https://github.com/phillip9933/raiun/actions/runs/48538494455)
+
+The older SE simulator log for `3264842` reported file hit-testing failures
+in the transfer-summary and App Lock Details journeys. The next Files layout
+uses an inline title on compact screens to add space above the list. The
+strict reachability and App Lock checks remain in place. It also reported
+failures in the native note editor tests. The next test fixture uses a visible
+key window and retains all snapshot and timeout checks. Exact reruns are
+pending. [Older SE simulator log](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097199276)
+
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.
 The native All spaces and Save as journeys passed on all three.

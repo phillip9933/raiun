@@ -7,6 +7,7 @@ struct BrowserView: View {
   private let clearQueryRequest: UUID?
 
   @EnvironmentObject private var store: AppStore
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
@@ -198,11 +199,14 @@ struct BrowserView: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
+    .background(RaiunTheme.canvas.ignoresSafeArea())
   }
 
   private var observedFiles: some View {
     filesLayout
       .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
+      .navigationBarTitleDisplayMode(horizontalSizeClass == .compact ? .inline : .automatic)
+      .opaqueNavigationBarOnModernIOS()
       .onReceive(store.objectWillChange) { _ in actions.dismiss() }
       .onChange(of: usesInlineActions) { _, inline in
         if inline {
