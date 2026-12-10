@@ -95,7 +95,10 @@ jobs:
             signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
             if [[ "$SYNTHETIC_APP_ID" == true ]]; then
               test "$HTTPS_ONLY" == true
-              test "$RAIUN_PROBE_SIM_RUNTIME" = com.apple.CoreSimulator.SimRuntime.iOS-27-2
+              case "$RAIUN_PROBE_SIM_RUNTIME" in
+                com.apple.CoreSimulator.SimRuntime.iOS-18-5|com.apple.CoreSimulator.SimRuntime.iOS-27-2) ;;
+                *) printf 'Unsupported HTTPS control runtime.\n' >&2; exit 1 ;;
+              esac
               test "$route" = normal
               signature_dir=$(mktemp -d "$RUNNER_TEMP/RaiunBackgroundSigning.XXXXXX")
               entitlements="$signature_dir/Host.entitlements"
