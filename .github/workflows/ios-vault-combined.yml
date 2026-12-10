@@ -234,6 +234,8 @@ jobs:
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
               -only-testing:RaiunAppTests/FavoritesMutationTests/testFolderFavoriteCanBeLocatedAndRemoved \
+              -only-testing:RaiunAppTests/VaultBiometricPromptGateTests \
+              -only-testing:RaiunAppTests/VaultBiometricKeychainTests \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryPagesSliceFilteredRowsWithoutGapsAndClampIndex \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryEmptyPageHasNoNavigationRange \
               -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \

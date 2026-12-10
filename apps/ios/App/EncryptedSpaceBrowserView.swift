@@ -8,7 +8,20 @@
     @Environment(\.raiunSceneID) private var sceneID
     private var display = BrowserFileDisplayPreferences()
     @ObservedObject var model: EncryptedSpaceBrowser
+    @State private var biometricConfirmation: BiometricConfirmation?
     let presentation: EncryptedSpaceBrowser.Presentation
+
+    private enum BiometricConfirmation {
+      case enroll
+      case forget
+
+      var title: LocalizedStringKey {
+        switch self {
+        case .enroll: "Enable biometric unlock for this vault?"
+        case .forget: "Forget biometric unlock for this vault?"
+        }
+      }
+    }
 
     init(model: EncryptedSpaceBrowser, presentation: EncryptedSpaceBrowser.Presentation) {
       self.model = model
@@ -38,10 +51,32 @@
             }
           }
         }
+        .confirmationDialog(
+          biometricConfirmation?.title ?? "Biometric unlock",
+          isPresented: Binding(
+            get: { biometricConfirmation != nil },
+            set: { if !$0 { biometricConfirmation = nil } }),
+          titleVisibility: .visible, presenting: biometricConfirmation
+        ) { confirmation in
+          switch confirmation {
+          case .enroll:
+            Button("Enable biometric unlock") { model.enrollBiometrics(presentation.id, in: store) }
+          case .forget:
+            Button("Forget biometric unlock", role: .destructive) {
+              model.forgetBiometrics(presentation.id, in: store)
+            }
+          }
+          Button("Cancel", role: .cancel) {}
+        }
         .privacySensitive()
       }
       .interactiveDismissDisabled()
       .onChange(of: scenePhase) { _, phase in
+        if phase == .inactive,
+          model.keepsBiometricAttemptCovered(presentation.id, owner: sceneID)
+        {
+          return
+        }
         if phase != .active { model.revoke(presentation.id) }
       }
       .onDisappear { model.revoke(presentation.id) }
@@ -80,6 +115,7 @@
           }
         }
       case .password(let space, let rejected):
+        let biometric = model.biometricAction(presentation.id, in: store) == .unlock
         VaultUnlockForm(
           space: space, rejected: rejected,
           password: Binding(
@@ -87,13 +123,21 @@
             set: { model.editPassword($0, presentation: presentation.id, in: store) }),
           onUnlock: { model.unlock(presentation.id, in: store) },
           onBack: { model.loadInventory(presentation.id, in: store) },
-          backTitle: presentation.isFolderInventory ? "Back to encrypted folders" : "Back to Spaces"
+          backTitle: presentation.isFolderInventory
+            ? "Back to encrypted folders" : "Back to Spaces",
+          biometricMessage: model.biometricMessage,
+          onBiometricUnlock: biometric
+            ? { model.unlockWithBiometrics(presentation.id, in: store) } : nil,
+          onForgetBiometrics: biometric ? { biometricConfirmation = .forget } : nil
         )
       case .directory(let rows, let nested):
         let visible = rows.filter { display.options.includes(name: $0.name) }
         let page = EncryptedSpaceBrowser.directoryPage(
           visible, index: model.directoryPageIndex)
         List {
+          if !nested {
+            biometricDirectoryActions
+          }
           if nested {
             Button("Parent folder", systemImage: "arrow.up") {
               model.up(presentation.id, in: store)
@@ -238,6 +282,27 @@
     }
   }
 
+  extension EncryptedSpaceBrowserView {
+    @ViewBuilder fileprivate var biometricDirectoryActions: some View {
+      let action = model.biometricAction(presentation.id, in: store)
+      if action == .enroll {
+        Button("Enable biometric unlock", systemImage: "touchid") {
+          biometricConfirmation = .enroll
+        }
+        .accessibilityIdentifier("vault.biometric.enroll")
+      }
+      if action == .forget {
+        Button("Forget biometric unlock", systemImage: "nosign") {
+          biometricConfirmation = .forget
+        }
+        .accessibilityIdentifier("vault.biometric.forget")
+      }
+      if let message = model.biometricMessage {
+        Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
   struct VaultUnlockForm: View {
     @Environment(\.raiunTheme) private var theme
     let space: String
@@ -246,6 +311,9 @@
     let onUnlock: () -> Void
     let onBack: () -> Void
     var backTitle: LocalizedStringKey = "Back to Spaces"
+    var biometricMessage: String? = nil
+    var onBiometricUnlock: (() -> Void)? = nil
+    var onForgetBiometrics: (() -> Void)? = nil
 
     var body: some View {
       Form {
@@ -263,8 +331,19 @@
           .privacySensitive()
           if rejected { Text("The password or vault proof could not be verified.") }
           Button("Unlock", action: onUnlock).disabled(password.isEmpty)
+          if let onBiometricUnlock {
+            Button("Unlock with biometrics", systemImage: "touchid", action: onBiometricUnlock)
+              .accessibilityIdentifier("vault.biometric.unlock")
+          }
+          if let biometricMessage {
+            Text(verbatim: biometricMessage).fixedSize(horizontal: false, vertical: true)
+          }
         }
         Button(backTitle, action: onBack)
+        if let onForgetBiometrics {
+          Button("Forget biometric unlock", role: .destructive, action: onForgetBiometrics)
+            .accessibilityIdentifier("vault.biometric.forget")
+        }
       }
     }
   }

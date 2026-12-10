@@ -30,10 +30,11 @@ proved token before it returns a new opaque verified session. The vault key
 stays in Rust. The bridge wipes admitted wrapping-key inputs and protects the
 decrypted record in zeroizing storage.
 
-iOS still needs a device-only, biometric-protected Keychain item and the
-foreground admission flow that owns its use. This bridge alone does not enroll
-biometrics or authorize an unlock. The synthetic Apple owner smoke exercises
-the linked key-seal round trip and rejection of a different DAV root.
+In the iOS candidate, the device-only Keychain item and foreground admission
+flow own enrollment and unlock. The bridge checks the record and proof. The
+synthetic Apple owner smoke exercises the linked key-seal round trip and
+rejection of a different DAV root. That smoke does not establish the native
+Keychain prompt or physical Touch ID and Face ID behavior.
 
 ## Required ownership before Swift integration
 

@@ -164,6 +164,11 @@ enum AppLockSceneHost {
       }
       let access = container.store.appLock
       sceneID = access.registerScene(state: activation, at: ProcessInfo.processInfo.systemUptime)
+      #if RAIUN_VAULT_LINKED
+        if let sceneID {
+          container.store.encryptedSpaceBrowser.biometricSceneChanged(.active, in: sceneID)
+        }
+      #endif
       access.objectWillChange.sink { [weak self] _ in self?.reconcile() }.store(in: &subscriptions)
       container.store.objectWillChange.sink { [weak self] _ in self?.reconcile() }
         .store(in: &subscriptions)
@@ -202,12 +207,21 @@ enum AppLockSceneHost {
         stopOwnedScanBatch()
         cover()
         #if RAIUN_VAULT_LINKED
-          container.store.encryptedSpaceBrowser.revoke()
+          if let sceneID {
+            container.store.encryptedSpaceBrowser.biometricSceneChanged(state, in: sceneID)
+          } else {
+            container.store.encryptedSpaceBrowser.revoke()
+          }
         #endif
       }
       if let sceneID {
         container.store.appLock.sceneChanged(
           sceneID, to: state, at: ProcessInfo.processInfo.systemUptime)
+        #if RAIUN_VAULT_LINKED
+          if state == .active {
+            container.store.encryptedSpaceBrowser.biometricSceneChanged(.active, in: sceneID)
+          }
+        #endif
       }
       // A same-host return need not generate another appearance/layout callback.
       reconcile()

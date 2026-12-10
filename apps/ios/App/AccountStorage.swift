@@ -99,6 +99,10 @@ struct AccountStorage {
         try data.write(to: file, options: [.atomic, .completeFileProtection])
       },
       deleteCredential: { accountID in
+        #if RAIUN_VAULT_LINKED
+          try VaultBiometricKeychain().forgetAccount(
+            accountKey: VaultBiometricKeychain.accountKey(forLocalAccountID: accountID))
+        #endif
         try removePassword(accountID: accountID)
         try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)

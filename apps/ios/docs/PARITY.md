@@ -146,6 +146,16 @@ name. It creates a separate file and asks for a different name when the
 destination is occupied. The choice belongs to the original active scene
 and account. Native picker, provider, and device acceptance are pending.
 
+The biometric unlock candidate offers per-vault enrollment after a password
+unlock. iOS protects the saved wrapping key with the enrolled device
+biometrics and a device passcode. The record stays on this device. Each
+biometric unlock is started by a tap, and Raiun checks the exact vault root
+and its proof again before displaying files. The password remains available.
+Changes to biometric enrollment invalidate access to the saved key. Native
+Keychain and physical prompt acceptance are pending.
+[Apple biometric item access](https://developer.apple.com/documentation/localauthentication/accessing-keychain-items-with-face-id-or-touch-id)
+[Apple enrollment invalidation](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometrycurrentset)
+
 Unlocked vault listings place folders before files and sort by name. They
 use the file display preferences for hidden files, filename extensions,
 and size. The displayed size is an estimate derived from the encrypted

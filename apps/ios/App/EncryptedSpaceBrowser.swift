@@ -1,7 +1,10 @@
 #if RAIUN_VAULT_LINKED
   import Combine
   import Foundation
+  import LocalAuthentication
   import RaiunCore
+  import Security
+  import UIKit
 
   // DEV-LIMIT(IOS-020): Native browsing requires an explicitly linked VaultBridge.
   @MainActor
@@ -116,7 +119,7 @@
       let revision: UUID
     }
 
-    private enum Locator {
+    private enum Locator: Sendable {
       case space(EncryptedSpaceLocator)
       case folder(EncryptedFolderLocator)
 
@@ -129,9 +132,11 @@
     }
 
     private struct UnlockProof {
+      let locator: Locator
       let name: String
       let spaceID: String
       let rootID: String
+      let rootURL: URL
       let opaqueProof: Data
       let directory: EncryptedDirectory
     }
@@ -145,8 +150,42 @@
     private struct Session {
       let owner: VaultCodecOwner
       let scope: VaultCodecScope
-      let root: EncryptedDirectory
+      let proof: UnlockProof
+      var root: EncryptedDirectory { proof.directory }
     }
+
+    enum BiometricAction: Equatable {
+      case unavailable, enroll, unlock, forget
+    }
+
+    private struct PendingBiometricPrompt {
+      let request: VaultBiometricPromptGate.Request
+      let authentication: BiometricKeychainRead
+    }
+
+    // The synchronization boundary is the OS-managed LAContext. The worker only
+    // uses it for one SecItemCopyMatching, and the main actor can invalidate it.
+    private final class BiometricKeychainRead: @unchecked Sendable {
+      private let context: LAContext
+
+      init() {
+        let context = LAContext()
+        context.localizedFallbackTitle = ""
+        context.touchIDAuthenticationAllowableReuseDuration = 0
+        self.context = context
+      }
+
+      func read(_ scope: VaultBiometricKeychain.Scope) throws -> VaultBiometricKeychain.Credential {
+        try VaultBiometricKeychain().read(for: scope, context: context)
+      }
+
+      func cancel() { context.invalidate() }
+    }
+
+    @Published private var biometricStatus: VaultBiometricKeychain.EnrollmentStatus = .unknown
+    @Published private(set) var biometricMessage: String?
+    private let biometricGate = VaultBiometricPromptGate()
+    private var biometricPrompt: PendingBiometricPrompt?
 
     @Published private var phase: Phase = .closed
     @Published private var password = ""
@@ -202,6 +241,8 @@
       clearPassword()
       directoryPageIndex = 0
       passwordProof = nil
+      biometricStatus = .unknown
+      biometricMessage = nil
       locatorRows.removeAll()
       phase = .loading
       operation = Task { @MainActor in
@@ -241,31 +282,287 @@
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let proof: UnlockProof
-          switch locator {
-          case .space(let selected):
-            let current = try await store.encryptedSpaceProof(selected, context: permit.context) {
-              try require(permit, in: store)
-            }
-            proof = UnlockProof(
-              name: current.locator.name, spaceID: current.locator.id,
-              rootID: current.locator.rootItemID, opaqueProof: current.opaqueProof,
-              directory: EncryptedDirectory(root: current))
-          case .folder(let selected):
-            let current = try await store.encryptedFolderProof(selected, context: permit.context) {
-              try require(permit, in: store)
-            }
-            proof = UnlockProof(
-              name: locator.name, spaceID: current.locator.space.id,
-              rootID: current.locator.targetID, opaqueProof: current.opaqueProof,
-              directory: EncryptedDirectory(root: current))
-          }
+          let proof = try await freshProof(for: locator, permit: permit, in: store)
           try require(permit, in: store)
-          passwordProof = proof
-          phase = .password(space: proof.name, rejected: false)
+          showPasswordForm(proof, permit: permit)
         } catch {
           if canUse(permit, in: store) { phase = .unavailable }
         }
+      }
+    }
+
+    private func freshProof(
+      for locator: Locator, permit: Admission, in store: AppStore
+    ) async throws -> UnlockProof {
+      switch locator {
+      case .space(let selected):
+        let current = try await store.encryptedSpaceProof(selected, context: permit.context) {
+          try require(permit, in: store)
+        }
+        return UnlockProof(
+          locator: locator, name: current.locator.name, spaceID: current.locator.id,
+          rootID: current.locator.rootItemID, rootURL: current.locator.advertisedRoot,
+          opaqueProof: current.opaqueProof, directory: EncryptedDirectory(root: current))
+      case .folder(let selected):
+        let current = try await store.encryptedFolderProof(selected, context: permit.context) {
+          try require(permit, in: store)
+        }
+        return UnlockProof(
+          locator: locator, name: locator.name, spaceID: current.locator.space.id,
+          rootID: current.locator.targetID, rootURL: current.locator.target,
+          opaqueProof: current.opaqueProof, directory: EncryptedDirectory(root: current))
+      }
+    }
+
+    private func codecScope(proof: UnlockProof, permit: Admission) -> VaultCodecScope {
+      let account = permit.context.account
+      return VaultCodecScope(
+        accountID: account.id, server: account.server, spaceID: proof.spaceID,
+        rootID: proof.rootID, epoch: permit.id, rootURL: proof.rootURL)
+    }
+
+    private func makeSession(proof: UnlockProof, permit: Admission) -> Session {
+      let scope = codecScope(proof: proof, permit: permit)
+      return Session(owner: VaultCodecOwner(scope: scope), scope: scope, proof: proof)
+    }
+
+    private func biometricScope(
+      _ scope: VaultCodecScope, account: SavedAccount
+    ) -> VaultBiometricKeychain.Scope? {
+      guard let frame = scope.biometricBinding else { return nil }
+      return .init(
+        accountKey: VaultBiometricKeychain.accountKey(forLocalAccountID: account.id),
+        canonicalScopeFrame: frame)
+    }
+
+    private func showPasswordForm(
+      _ proof: UnlockProof, permit: Admission, rejected: Bool = false
+    ) {
+      let scope = biometricScope(
+        codecScope(proof: proof, permit: permit), account: permit.context.account)
+      biometricStatus = scope.map { VaultBiometricKeychain().status(for: $0) } ?? .unknown
+      passwordProof = proof
+      phase = .password(space: proof.name, rejected: rejected)
+    }
+
+    func biometricAction(_ id: UUID, in store: AppStore) -> BiometricAction {
+      guard let permit = admitted(id, in: store), operation == nil, canUseImage(permit, in: store),
+        UIApplication.shared.isProtectedDataAvailable,
+        UIApplication.shared.applicationState == .active
+      else { return .unavailable }
+      switch phase {
+      case .password:
+        return biometricStatus == .enrolled ? .unlock : .unavailable
+      case .directory(_, nested: false):
+        guard let active = session,
+          biometricScope(active.scope, account: permit.context.account) != nil
+        else { return .unavailable }
+        if biometricStatus == .enrolled { return .forget }
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+          biometricStatus == .absent
+        else { return .unavailable }
+        context.invalidate()
+        return .enroll
+      default:
+        return .unavailable
+      }
+    }
+
+    func keepsBiometricAttemptCovered(_ presentation: UUID, owner: AppLockSceneState.ID?) -> Bool {
+      guard let pending = biometricPrompt, pending.request.presentationID == presentation,
+        pending.request.ownerScene == owner, session == nil, passwordProof == nil
+      else { return false }
+      return biometricGate.isPending(pending.request)
+    }
+
+    func biometricSceneChanged(
+      _ state: AppLockSceneState.Activation, in scene: AppLockSceneState.ID
+    ) {
+      if let pending = biometricPrompt {
+        let biometricState: VaultBiometricPromptGate.SceneState
+        switch state {
+        case .active: biometricState = .active
+        case .inactive: biometricState = .inactive
+        case .background: biometricState = .background
+        }
+        biometricGate.sceneChanged(biometricState, in: scene)
+        if keepsBiometricAttemptCovered(pending.request.presentationID, owner: scene) { return }
+        revoke(pending.request.presentationID)
+      } else if state != .active {
+        revoke()
+      }
+    }
+
+    func enrollBiometrics(_ id: UUID, in store: AppStore) {
+      guard biometricAction(id, in: store) == .enroll,
+        let permit = admitted(id, in: store), let active = session,
+        let keyScope = biometricScope(active.scope, account: permit.context.account)
+      else { return }
+      biometricMessage = nil
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        var wrapping = Data(count: VaultCodecOwner.biometricWrappingKeyBytes)
+        defer { wrapping.resetBytes(in: 0..<wrapping.count) }
+        do {
+          try requireImage(permit, in: store)
+          let status = wrapping.withUnsafeMutableBytes { bytes in
+            guard let pointer = bytes.baseAddress else { return errSecParam }
+            return SecRandomCopyBytes(kSecRandomDefault, bytes.count, pointer)
+          }
+          guard status == errSecSuccess else { throw VaultBiometricKeychain.Failure.unavailable }
+          let proof = try await freshProof(for: active.proof.locator, permit: permit, in: store)
+          try requireImage(permit, in: store)
+          guard codecScope(proof: proof, permit: permit) == active.scope else {
+            throw CancellationError()
+          }
+          let sealed = try await active.owner.sealBiometricKey(
+            wrappingKey: Array(wrapping), proof: proof.opaqueProof, scope: active.scope)
+          try requireImage(permit, in: store)
+          var credential = VaultBiometricKeychain.Credential(
+            wrappingKey: wrapping, sealedEnvelope: sealed)
+          wrapping = Data()
+          defer { credential.wipeWrappingKey() }
+          try VaultBiometricKeychain().enroll(&credential, for: keyScope)
+          biometricStatus = .enrolled
+        } catch {
+          if canUseImage(permit, in: store) {
+            biometricMessage = String(localized: "Biometric unlock could not be enabled.")
+          }
+        }
+      }
+    }
+
+    func forgetBiometrics(_ id: UUID, in store: AppStore) {
+      guard let permit = admitted(id, in: store), operation == nil, canUseImage(permit, in: store)
+      else { return }
+      let scope: VaultCodecScope?
+      if let active = session {
+        scope = active.scope
+      } else if let proof = passwordProof {
+        scope = codecScope(proof: proof, permit: permit)
+      } else {
+        scope = nil
+      }
+      guard let scope, let keyScope = biometricScope(scope, account: permit.context.account)
+      else { return }
+      do {
+        try VaultBiometricKeychain().forget(keyScope)
+        biometricStatus = .absent
+        biometricMessage = nil
+      } catch {
+        biometricMessage = String(localized: "The saved biometric unlock could not be cleared.")
+      }
+    }
+
+    func unlockWithBiometrics(_ id: UUID, in store: AppStore) {
+      guard biometricAction(id, in: store) == .unlock, let permit = admitted(id, in: store),
+        let origin = permit.imageScene?.id, let proof = passwordProof, session == nil,
+        directories.isEmpty, folderRows.isEmpty,
+        let keyScope = biometricScope(
+          codecScope(proof: proof, permit: permit), account: permit.context.account),
+        let request = biometricGate.begin(
+          presentationID: id, ownerScene: origin, ownerState: .active)
+      else { return }
+      let locator = proof.locator
+      clearPassword()
+      passwordProof = nil
+      biometricMessage = nil
+      phase = .loading
+      let authentication = BiometricKeychainRead()
+      biometricPrompt = PendingBiometricPrompt(request: request, authentication: authentication)
+      operation = Task { @MainActor in
+        defer {
+          finish(permit)
+          biometricGate.cancel(request)
+          if biometricPrompt?.request == request { biometricPrompt = nil }
+          authentication.cancel()
+        }
+        do {
+          try requireImage(permit, in: store)
+          guard biometricGate.isPending(request), UIApplication.shared.applicationState == .active,
+            UIApplication.shared.isProtectedDataAvailable
+          else { throw CancellationError() }
+          var credential = try await readBiometricCredential(using: authentication, scope: keyScope)
+          defer { credential.wipeWrappingKey() }
+          try require(permit, in: store)
+          guard let sceneRevision = store.appLock.ownerSceneRevision(origin),
+            UIApplication.shared.applicationState == .active,
+            UIApplication.shared.isProtectedDataAvailable,
+            biometricGate.consume(
+              request, presentationID: id, ownerScene: origin, ownerIsActive: true,
+              perform: { true }) == true
+          else { throw CancellationError() }
+          biometricPrompt = nil
+          let resumed = Admission(
+            id: id, context: permit.context, lock: permit.lock, folderParent: permit.folderParent,
+            imageScene: ImageScene(id: origin, revision: sceneRevision))
+          admission = resumed
+          let active = makeSession(proof: proof, permit: resumed)
+          guard active.scope.biometricBinding == keyScope.canonicalScopeFrame else {
+            throw CancellationError()
+          }
+          session = active
+          var wrapping = credential.takeWrappingKey()
+          defer { wrapping.resetBytes(in: 0..<wrapping.count) }
+          try await active.owner.openBiometricKey(
+            credential.sealedEnvelope, wrappingKey: Array(wrapping), proof: proof.opaqueProof,
+            scope: active.scope)
+          wrapping.resetBytes(in: 0..<wrapping.count)
+          try requireImage(resumed, in: store)
+
+          // Keep the authenticated handle private until a new live read proves
+          // the exact same root and token again. No wrapping key spans that read.
+          let current = try await freshProof(for: locator, permit: resumed, in: store)
+          try requireImage(resumed, in: store)
+          guard codecScope(proof: current, permit: resumed) == active.scope,
+            current.opaqueProof == proof.opaqueProof
+          else { throw CancellationError() }
+          session = Session(owner: active.owner, scope: active.scope, proof: current)
+          try await browse([current.directory], permit: resumed, in: store)
+        } catch {
+          biometricPrompt = nil
+          let owner = session?.owner
+          session = nil
+          await owner?.seal()
+          guard canUse(permit, in: store), store.appLock.sceneIsActive(origin),
+            UIApplication.shared.applicationState == .active
+          else {
+            revoke(permit.id)
+            return
+          }
+          biometricMessage = String(
+            localized: "Biometric unlock did not complete. Use the vault password.")
+          do {
+            let current = try await freshProof(for: locator, permit: permit, in: store)
+            try require(permit, in: store)
+            if let revision = store.appLock.ownerSceneRevision(origin) {
+              admission = Admission(
+                id: id, context: permit.context, lock: permit.lock,
+                folderParent: permit.folderParent,
+                imageScene: ImageScene(id: origin, revision: revision))
+            }
+            showPasswordForm(current, permit: permit)
+          } catch {
+            if canUse(permit, in: store) { phase = .unavailable }
+          }
+        }
+      }
+    }
+
+    private func readBiometricCredential(
+      using authentication: BiometricKeychainRead, scope: VaultBiometricKeychain.Scope
+    ) async throws -> VaultBiometricKeychain.Credential {
+      let worker = Task.detached(priority: .userInitiated) {
+        try Task.checkCancellation()
+        return try authentication.read(scope)
+      }
+      defer { authentication.cancel() }
+      return try await withTaskCancellationHandler {
+        try await worker.value
+      } onCancel: {
+        authentication.cancel()
+        worker.cancel()
       }
     }
 
@@ -286,12 +583,7 @@
       pendingPassword = input
       clearPassword()
       passwordProof = nil
-      let account = permit.context.account
-      let scope = VaultCodecScope(
-        accountID: account.id, server: account.server, spaceID: proof.spaceID,
-        rootID: proof.rootID, epoch: permit.id)
-      let active = Session(
-        owner: VaultCodecOwner(scope: scope), scope: scope, root: proof.directory)
+      let active = makeSession(proof: proof, permit: permit)
       session = active
       phase = .loading
       operation = Task { @MainActor in
@@ -311,8 +603,7 @@
           await active.owner.seal()
           if canUse(permit, in: store) {
             session = nil
-            passwordProof = proof
-            phase = .password(space: proof.name, rejected: true)
+            showPasswordForm(proof, permit: permit, rejected: true)
           }
         } catch {
           await failBrowse(permit, in: store)
@@ -430,6 +721,13 @@
       guard let active = admission, id == nil || id == active.id else { return }
       // Revoke before cancellation, actor hops, or any asynchronous draining.
       admission = nil
+      if let biometricPrompt {
+        biometricGate.cancel(biometricPrompt.request)
+        biometricPrompt.authentication.cancel()
+      }
+      biometricPrompt = nil
+      biometricStatus = .unknown
+      biometricMessage = nil
       pendingPassword?.wipe()
       pendingPassword = nil
       clearPassword()

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSFaceIDUsageDescription</key>
-    <string>Use Face ID to unlock protected app data.</string>
+    <string>Use Face ID to unlock protected app data and your chosen encrypted vaults.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
