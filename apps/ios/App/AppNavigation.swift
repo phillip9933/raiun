@@ -124,7 +124,7 @@ private struct ActiveTransferSummary: View {
   @EnvironmentObject private var library: FileLibrary
 
   let admittedScene: @MainActor () -> UUID?
-  let openTransfers: () -> Void
+  let openTransfers: @MainActor () -> Void
 
   private struct Owner: Hashable {
     let scene: UUID

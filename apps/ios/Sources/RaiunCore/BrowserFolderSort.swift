@@ -72,7 +72,7 @@ public struct BrowserFolderSort: Equatable, Sendable {
   }
 
   private static func compareNames(_ lhs: String, _ rhs: String) -> ComparisonResult {
-    lhs.compare(rhs, options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    compare(lhs.lowercased(), rhs.lowercased())
   }
 
   private static func compare<Value: Comparable>(_ lhs: Value, _ rhs: Value) -> ComparisonResult {
