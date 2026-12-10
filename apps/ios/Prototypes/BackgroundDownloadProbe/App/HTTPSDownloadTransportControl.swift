@@ -10,6 +10,8 @@ struct HTTPSFixturePin {
   let sha256: String
   let contentType: String
 
+  var isLocalTLS: Bool { url.absoluteString == "https://127.0.0.1:18765/normal" }
+
   var isCanonical: Bool {
     func hex(_ value: String, count: Int) -> Bool {
       value.utf8.count == count && value.utf8.allSatisfy {
@@ -38,6 +40,7 @@ final class HTTPSDownloadTransportControl: NSObject {
   }
 
   private var pin: HTTPSFixturePin?
+  private var localTLSStarted = false
   private var sessions: [URLSession] = []
   private var attempts: [ObjectIdentifier: Attempt] = [:]
   private var results: [String: String] = [:]
@@ -63,9 +66,24 @@ final class HTTPSDownloadTransportControl: NSObject {
     report("HTTPS foreground control queued.")
   }
 
+  func runLocalTLS() {
+    guard ProcessInfo.processInfo.arguments.contains("--probe-local-tls-control"),
+      UIApplication.shared.applicationState == .active, attempts.isEmpty, !localTLSStarted
+    else { return }
+    localTLSStarted = true
+    let pin = HTTPSFixturePin.localTLSFixture
+    self.pin = pin
+    results.removeAll()
+    diagnostics.removeAll()
+    queueBackground(pin: pin)
+    report("Local TLS background control queued.")
+  }
+
   private func queueBackground(pin: HTTPSFixturePin) {
     let background = URLSessionConfiguration.background(
-      withIdentifier: "app.raiun.scratch.https-transport-control.v1")
+      withIdentifier: pin.isLocalTLS
+        ? "app.raiun.scratch.local-tls-transport-control.v1"
+        : "app.raiun.scratch.https-transport-control.v1")
     background.isDiscretionary = false
     // This comparison is process-local. It does not request relaunch evidence.
     background.sessionSendsLaunchEvents = false
@@ -86,6 +104,9 @@ final class HTTPSDownloadTransportControl: NSObject {
     var request = URLRequest(url: pin.url)
     request.httpMethod = "GET"
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    if pin.isLocalTLS {
+      request.setValue(Probe.etag, forHTTPHeaderField: "If-Match")
+    }
     // Pinned SHA256 identifies these bytes. Raw hosting is not required
     // to implement the loopback fixture's custom strong ETag contract.
     session.downloadTask(with: request).resume()
@@ -103,10 +124,12 @@ final class HTTPSDownloadTransportControl: NSObject {
       headers.filter { $0.key.caseInsensitiveCompare(name) == .orderedSame }.map(\.value)
     }
     let contentTypes = values("Content-Type")
-    guard contentTypes.count == 1,
-      contentTypes[0].components(separatedBy: ";")[0]
-        .trimmingCharacters(in: .whitespaces).lowercased() == pin.contentType,
-      values("Content-Length") == ["4096"],
+    let expectedHeaders = pin.isLocalTLS
+      ? values("ETag") == [Probe.etag]
+      : contentTypes.count == 1
+        && contentTypes[0].components(separatedBy: ";")[0]
+          .trimmingCharacters(in: .whitespaces).lowercased() == pin.contentType
+    guard expectedHeaders, values("Content-Length") == ["4096"],
       values("Content-Range").isEmpty,
       values("Content-Encoding").isEmpty || values("Content-Encoding") == ["identity"]
     else { return }
@@ -128,11 +151,23 @@ final class HTTPSDownloadTransportControl: NSObject {
 
   private func finish(_ session: URLSession, task: URLSessionTask, error: (any Error)?) {
     guard let attempt = attempts.removeValue(forKey: ObjectIdentifier(session)) else { return }
+    let appIsActive = UIApplication.shared.applicationState == .active
+    let local = pin?.isLocalTLS == true
     let passed = error == nil && attempt.fileVerified && attempt.metricsVerified && !attempt.redirected
+      && (!local || appIsActive)
     results[attempt.label] = passed ? "verified" : "failed"
     if let failure = error as NSError? {
-      let domain = failure.domain == NSURLErrorDomain ? "NSURLErrorDomain" : "other-domain"
+      let boundedDomains = [
+        NSURLErrorDomain, NSOSStatusErrorDomain, NSPOSIXErrorDomain, NSCocoaErrorDomain,
+        "kCFErrorDomainCFNetwork", "NSBackgroundSessionErrorDomain",
+      ]
+      let domain = (local ? boundedDomains.contains(failure.domain) : failure.domain == NSURLErrorDomain)
+        ? failure.domain : "other-domain"
       diagnostics[attempt.label] = "transport " + domain + " " + String(failure.code)
+      if local, let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+        let underlyingDomain = boundedDomains.contains(underlying.domain) ? underlying.domain : "other-domain"
+        diagnostics["underlying"] = "transport " + underlyingDomain + " " + String(underlying.code)
+      }
     } else if passed {
       diagnostics[attempt.label] = "verified"
     } else if attempt.redirected || !attempt.metricsVerified {
@@ -157,8 +192,12 @@ final class HTTPSDownloadTransportControl: NSObject {
         report("HTTPS control terminal receipt failed.")
         return
       }
-      report("HTTPS comparison foreground=" + (results["foreground"] ?? "missing")
-        + " background=" + (results["background"] ?? "missing"))
+      if local {
+        report("Local TLS background=" + (results["background"] ?? "missing"))
+      } else {
+        report("HTTPS comparison foreground=" + (results["foreground"] ?? "missing")
+          + " background=" + (results["background"] ?? "missing"))
+      }
     }
   }
 
@@ -168,13 +207,14 @@ final class HTTPSDownloadTransportControl: NSObject {
       let manager = FileManager.default
       let support = try manager.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-      var root = support.appendingPathComponent("PinnedHTTPSControl", isDirectory: true)
+      let directory = pin.isLocalTLS ? "LocalTLSControl" : "PinnedHTTPSControl"
+      var root = support.appendingPathComponent(directory, isDirectory: true)
       try manager.createDirectory(at: root, withIntermediateDirectories: true,
         attributes: [.protectionKey: FileProtectionType.complete])
       var resource = URLResourceValues()
       resource.isExcludedFromBackup = true
       try root.setResourceValues(resource)
-      let receipt = [
+      var receipt = [
         "foreground": results["foreground"] ?? "missing",
         "background": results["background"] ?? "missing",
         "url": pin.url.absoluteString, "sha256": pin.sha256,
@@ -185,6 +225,13 @@ final class HTTPSDownloadTransportControl: NSObject {
         "backgroundVerifiedBytes": results["background"] == "verified" ? "4096" : "0",
         "scope": "active-simulator-transport-only",
       ]
+      if pin.isLocalTLS {
+        receipt["foreground"] = nil
+        receipt["foregroundDiagnostic"] = nil
+        receipt["foregroundVerifiedBytes"] = nil
+        receipt["scope"] = "active-simulator-local-tls-background-session"
+        receipt["underlyingDiagnostic"] = diagnostics["underlying"] ?? "none"
+      }
       try JSONEncoder().encode(receipt).write(
         to: root.appendingPathComponent("result.json"), options: [.atomic, .completeFileProtection])
       return true
@@ -246,6 +293,13 @@ extension HTTPSDownloadTransportControl: URLSessionDownloadDelegate {
 
 // Exact source pin supplied by the coordinator; no runtime endpoint override.
 extension HTTPSFixturePin {
+  static let localTLSFixture = HTTPSFixturePin(
+    commit: "",
+    url: URL(string: "https://127.0.0.1:18765/normal")!,
+    sha256: "fb44b319a7fba914a1c4ac948ed1c2fb47535d22d29de58131403629c3188a37",
+    contentType: ""
+  )
+
   static let repositoryFixture = HTTPSFixturePin(
     commit: "8fbb263c9c1af39628d2b6bf6426d5323f79abe7",
     url: URL(string: "https://raw.githubusercontent.com/phillip9933/raiun/8fbb263c9c1af39628d2b6bf6426d5323f79abe7/apps/ios/Prototypes/BackgroundDownloadProbe/Fixtures/https-control.txt")!,

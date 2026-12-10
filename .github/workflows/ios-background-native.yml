@@ -36,6 +36,7 @@ jobs:
       - name: Exercise the native daemon with the fixed loopback fixture
         env:
           NORMAL_ONLY: ${{ contains(github.event.head_commit.message, '[background-normal-diagnostics]') }}
+          LOCAL_TLS_ONLY: ${{ contains(github.event.head_commit.message, '[background-local-tls-control]') }}
           HELD_ONLY: ${{ contains(github.event.head_commit.message, '[background-held-https]') }}
           HTTPS_ONLY: ${{ contains(github.event.head_commit.message, '[background-https-control]') }}
           SYNTHETIC_APP_ID: ${{ contains(github.event.head_commit.message, '[background-synthetic-app-id]') }}
@@ -43,12 +44,13 @@ jobs:
           set -euo pipefail
           fixture_pid=""
           tls_dir=""
-          if [[ "$HELD_ONLY" == true ]]; then
+          if [[ "$LOCAL_TLS_ONLY" == true && "$HELD_ONLY" == true ]]; then exit 1; fi
+          if [[ "$HELD_ONLY" == true || "$LOCAL_TLS_ONLY" == true ]]; then
             test "$NORMAL_ONLY" != true && test "$HTTPS_ONLY" != true || exit 1
             SYNTHETIC_APP_ID=true
             source ./held_simulator_tls.sh
           fi
-          if [[ "$HTTPS_ONLY" != true && "$HELD_ONLY" != true ]]; then
+          if [[ "$HTTPS_ONLY" != true && "$HELD_ONLY" != true && "$LOCAL_TLS_ONLY" != true ]]; then
             fixture_port=18765
             if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
               echo 'The fixed synthetic loopback port is already in use.'
@@ -79,11 +81,17 @@ jobs:
                 printf '%s\n' '{"scope":"held-simulator-background-delivery","status":"did-not-complete","suspension_verified":false,"system_relaunch_verified":false}' \
                   > "$EVIDENCE/held-lifecycle-receipt.json"
               fi
-              held_tls_cleanup
             fi
+            if [[ "$LOCAL_TLS_ONLY" == true ]]; then
+              if [[ ! -s "$EVIDENCE/local-tls-receipt.json" ]]; then
+                printf '%s\n' '{"scope":"active-simulator-local-tls-background-session","status":"did-not-complete"}' \
+                  > "$EVIDENCE/local-tls-receipt.json"
+              fi
+            fi
+            if [[ "$HELD_ONLY" == true || "$LOCAL_TLS_ONLY" == true ]]; then held_tls_cleanup; fi
           }
           trap cleanup EXIT
-          if [[ "$HELD_ONLY" == true ]]; then
+          if [[ "$HELD_ONLY" == true || "$LOCAL_TLS_ONLY" == true ]]; then
             trap 'exit 130' INT
             trap 'exit 143' TERM
           fi
@@ -105,6 +113,8 @@ jobs:
           routes=(normal)
           if [[ "$HELD_ONLY" == true ]]; then
             routes=(held)
+          elif [[ "$LOCAL_TLS_ONLY" == true ]]; then
+            routes=(local-tls)
           elif [[ "$NORMAL_ONLY" != true && "$HTTPS_ONLY" != true ]]; then
             routes+=(slow)
           fi
@@ -116,12 +126,12 @@ jobs:
             xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/$route-boot.log"
             signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
             if [[ "$SYNTHETIC_APP_ID" == true ]]; then
-              test "$HTTPS_ONLY" == true || test "$HELD_ONLY" == true
+              test "$HTTPS_ONLY" == true || test "$HELD_ONLY" == true || test "$LOCAL_TLS_ONLY" == true
               case "$RAIUN_PROBE_SIM_RUNTIME" in
                 com.apple.CoreSimulator.SimRuntime.iOS-18-5|com.apple.CoreSimulator.SimRuntime.iOS-27-2) ;;
                 *) printf 'Unsupported HTTPS control runtime.\n' >&2; exit 1 ;;
               esac
-              test "$route" = normal || test "$route" = held
+              test "$route" = normal || test "$route" = held || test "$route" = local-tls
               signature_dir=$(mktemp -d "$RUNNER_TEMP/RaiunBackgroundSigning.XXXXXX")
               entitlements="$signature_dir/Host.entitlements"
               identity=$(python3 - "$entitlements" "$bundle" <<'PYTHON'
@@ -149,7 +159,7 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/RaiunBackgroundProbe" -disableAutomaticPackageResolution
               ARCHS=arm64 "${signing[@]}"
             )
-            if [[ "$route" == normal || "$route" == held ]]; then
+            if [[ "$route" != slow ]]; then
               xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
               python3 - "$host/Info.plist" <<'PYTHON' > "$EVIDENCE/transport-scope.json"
           import json
@@ -197,7 +207,7 @@ jobs:
           print(json.dumps({"mode": "ad-hoc-at-simulator-build", "embedded_identity_verified": True}))
           PYTHON
             fi
-            if [[ "$route" == held ]]; then held_tls_start; fi
+            if [[ "$route" == held || "$route" == local-tls ]]; then held_tls_start "$route"; fi
             xcrun simctl install "$simulator" "$host"
             container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
             test ! -e "$container/Library/Application Support/IsolatedBackgroundDownloadProbe"
@@ -205,6 +215,8 @@ jobs:
             method=testAdmitAndQueueNormalDownload
             if [[ "$HTTPS_ONLY" == true ]]; then
               method=testPinnedHttpsTransportControl
+            elif [[ "$route" == local-tls ]]; then
+              method=testLocalTLSBackgroundControlWhileActive
             elif [[ "$route" == held ]]; then
               method=testHeldHTTPSDownloadAfterHome
             elif [[ "$route" == slow ]]; then
@@ -267,6 +279,10 @@ jobs:
           if any(value != 'verified' for value in outcomes.values()):
               raise SystemExit(1)
           PYTHON
+            elif [[ "$route" == local-tls ]]; then
+              container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
+              python3 verify_local_tls.py "$container" \
+                > "$EVIDENCE/local-tls-receipt.json" || outcome=1
             elif [[ "$outcome" == 0 ]]; then
               container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
               python3 verify_container.py "$container" "$route" \
@@ -276,6 +292,9 @@ jobs:
               --predicate 'subsystem == "app.raiun.background-download-probe.v1"' \
               > "$EVIDENCE/$route-native.log" 2> "$EVIDENCE/$route-native-log-error.txt" || outcome=1
             daemon_predicate='process == "nsurlsessiond" AND (eventMessage CONTAINS "app.raiun.scratch.background-download-probe" OR eventMessage CONTAINS "app.raiun.background-download-probe.v1")'
+            if [[ "$route" == local-tls ]]; then
+              daemon_predicate='process == "nsurlsessiond" AND (eventMessage CONTAINS "app.raiun.scratch.background-download-probe" OR eventMessage CONTAINS "app.raiun.scratch.local-tls-transport-control.v1")'
+            fi
             # Report counts for the exact fixture identity without exporting Apple event text.
             if ! xcrun simctl spawn "$simulator" log show --last 3m --info --debug --style ndjson \
               --predicate "$daemon_predicate" 2>/dev/null | awk '

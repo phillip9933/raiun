@@ -132,6 +132,25 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
   }
 
   @MainActor
+  func testLocalTLSBackgroundControlWhileActive() {
+    continueAfterFailure = false
+    executionTimeAllowance = 120
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-local-tls-control"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    app.buttons["Admit synthetic account"].tap()
+    XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
+    app.buttons["Run local TLS control"].tap()
+    let terminal = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Local TLS background=")
+    ).firstMatch
+    XCTAssertTrue(terminal.waitForExistence(timeout: 75))
+    XCTAssertEqual(terminal.label, "Local TLS background=verified")
+    XCTAssertEqual(app.state, .runningForeground)
+  }
+
+  @MainActor
   func testPinnedHttpsTransportControl() {
     continueAfterFailure = false
     executionTimeAllowance = 120

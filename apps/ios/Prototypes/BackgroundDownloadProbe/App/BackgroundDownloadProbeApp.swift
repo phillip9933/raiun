@@ -26,7 +26,12 @@ private struct ProbeView: View {
 
   var body: some View {
     Form {
-      if pinnedHTTPSOnly {
+      if ProcessInfo.processInfo.arguments.contains("--probe-local-tls-control") {
+        Section("Synthetic local TLS control") {
+          Button("Admit synthetic account") { probe.setGate(.admitted) }
+          Button("Run local TLS control") { probe.runLocalTLSControl() }
+        }
+      } else if pinnedHTTPSOnly {
         Section("Synthetic HTTPS comparison") {
           Button("Admit synthetic account") { probe.setGate(.admitted) }
           Button("Run pinned HTTPS control") { probe.runPinnedHTTPSControl() }
@@ -136,6 +141,11 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
       ProcessInfo.processInfo.arguments.contains("--probe-pinned-https")
     else { return }
     httpsControl.run(pin: .repositoryFixture)
+  }
+
+  func runLocalTLSControl() {
+    guard admittedInThisProcess, UIApplication.shared.applicationState == .active else { return }
+    httpsControl.runLocalTLS()
   }
 
   func checkForegroundLoopback() async {
