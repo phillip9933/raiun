@@ -583,7 +583,7 @@ struct TextDraftOriginSection: View {
 
   private func row(_ label: LocalizedStringKey, value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(label).font(.caption).foregroundStyle(.secondary)
+      Text(label).font(.caption).foregroundStyle(RaiunTheme.mutedText)
       Text(verbatim: value)
     }
     .accessibilityElement(children: .combine)

@@ -651,3 +651,12 @@ Raiun checks the grant again before sending one removal and refreshes the list
 before showing success. A member may retain access through another grant.
 After an uncertain response, refresh the list before trying again. Native and
 live-server validation are pending.
+
+## Encrypted Markdown preview
+
+An unlocked vault can preview `.md` and `.markdown` files in memory. The vault
+checks the encrypted version and authenticates the whole file before supplying
+the text. Markdown up to 16 KiB uses the existing renderer with links and images
+disabled. Larger text within the vault's existing size limit appears as plain
+text. Preview access follows the vault's existing admission and scene lifecycle.
+Native and physical acceptance are pending.

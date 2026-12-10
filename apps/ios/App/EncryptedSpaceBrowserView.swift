@@ -117,13 +117,16 @@
             }
           }
         }
-      case .preview(let name, let text):
+      case .preview(let name, let preview):
         ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
+          LazyVStack(alignment: .leading, spacing: 12) {
             Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
-            if let text {
+            switch preview {
+            case .some(.plain(let text)):
               Text(verbatim: text)
-            } else {
+            case .some(.markdown(let blocks)):
+              MarkdownEditorPreview(blocks: blocks)
+            case .none:
               Text("This encrypted text file could not be previewed.")
             }
           }

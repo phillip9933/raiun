@@ -521,7 +521,7 @@ struct BrowserView: View {
             Label {
               VStack(alignment: .leading) {
                 Text(account.displayName).fontWeight(.semibold)
-                Text(account.server.host ?? "").font(.caption).foregroundStyle(.secondary)
+                Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
               }
             } icon: {
               Image(systemName: "person.crop.circle")

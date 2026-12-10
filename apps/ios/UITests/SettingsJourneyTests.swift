@@ -128,6 +128,9 @@ final class SettingsJourneyTests: XCTestCase {
         forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: movement)),
         withVelocity: .slow, thenHoldForDuration: 0.25)
     }
+    // A successful final drag has no next loop iteration to check its result.
+    let visible = usableFrame(app, form: form)
+    if anchors.allSatisfy({ fullyVisible($0, inside: visible) }) { return }
     capture(app, anchors: anchors, expectedSize: expectedSize, stage: stage + "-visibility-failed")
     XCTFail(
       "The required Settings content group did not become visible above navigation and bottom overlays within eight measured drags."

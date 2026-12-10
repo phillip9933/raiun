@@ -53,6 +53,28 @@
       XCTAssertNil(browser.start(in: store))
     }
 
+    func testVaultMarkdownUsesInertPreviewAndKeepsLargerTextReadable() throws {
+      typealias VaultPreview = EncryptedSpaceBrowser.TextPreview
+      XCTAssertTrue(VaultPreview.supports(name: "notes.TXT"))
+      XCTAssertTrue(VaultPreview.supports(name: "notes.MD"))
+      XCTAssertTrue(VaultPreview.supports(name: "notes.markdown"))
+      XCTAssertFalse(VaultPreview.supports(name: "notes.md.html"))
+      XCTAssertFalse(VaultPreview.supports(name: "photo.jpg"))
+      let source = "# Preview\n\n[A link](https://example.invalid/test)"
+      guard case .markdown(let blocks) = VaultPreview.render(source, name: "notes.MD") else {
+        return XCTFail("Eligible in-memory Markdown stayed unformatted.")
+      }
+      XCTAssertEqual(try XCTUnwrap(blocks.first).kind, .heading(1))
+      XCTAssertTrue(blocks.allSatisfy { block in
+        block.content.runs.allSatisfy { $0.link == nil && $0.imageURL == nil }
+      })
+      let large = String(repeating: "x", count: 16 * 1_024 + 1)
+      guard case .plain(let value) = VaultPreview.render(large, name: "large.md") else {
+        return XCTFail("Markdown parsing went beyond the presentation limit.")
+      }
+      XCTAssertEqual(value, large)
+    }
+
     private func assertClosed(_ phase: EncryptedSpaceBrowser.Phase) {
       guard case .closed = phase else { return XCTFail("Expected a closed vault presentation.") }
     }

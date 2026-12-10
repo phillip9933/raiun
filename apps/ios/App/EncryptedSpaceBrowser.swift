@@ -25,12 +25,31 @@
       var canPreview = false
     }
 
+    enum TextPreview {
+      case plain(String)
+      case markdown([MarkdownPreviewBlock])
+
+      static func supports(name: String) -> Bool {
+        (name as NSString).pathExtension.lowercased() == "txt"
+          || MarkdownPreviewBlock.supports(fileName: name)
+      }
+
+      static func render(_ text: String, name: String) -> Self {
+        // Keep Markdown parsing bounded during presentation. Larger authenticated
+        // text within the codec's existing limit remains readable as plain text.
+        if text.utf8.count <= 16 * 1_024 && MarkdownPreviewBlock.supports(fileName: name) {
+          return .markdown(MarkdownPreviewBlock.render(text))
+        }
+        return .plain(text)
+      }
+    }
+
     enum Phase {
       case closed, loading
       case inventory([Row])
       case password(space: String, rejected: Bool)
       case directory([Row], nested: Bool)
-      case preview(name: String, text: String?)
+      case preview(name: String, content: TextPreview?)
       case unavailable
     }
 
@@ -260,9 +279,11 @@
             try content.plainText()
           }
           try require(permit, in: store)
-          phase = .preview(name: name, text: text)
+          let content = TextPreview.render(text, name: name)
+          try require(permit, in: store)
+          phase = .preview(name: name, content: content)
         } catch {
-          if canUse(permit, in: store) { phase = .preview(name: name, text: nil) }
+          if canUse(permit, in: store) { phase = .preview(name: name, content: nil) }
         }
       }
     }
@@ -327,7 +348,7 @@
         try require(permit, in: store)
         let name = try await active.owner.decodeName(entry.encodedName, scope: active.scope)
         try require(permit, in: store)
-        let canPreview = entry.file != nil && name.lowercased().hasSuffix(".txt")
+        let canPreview = entry.file != nil && TextPreview.supports(name: name)
         let row = Row(
           id: UUID(), name: name, isFolder: entry.folder != nil, canPreview: canPreview)
         rows.append(FolderRow(row: row, directory: entry.folder, file: entry.file))
