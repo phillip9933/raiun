@@ -87,12 +87,6 @@
       case .tabs:
         AppNavigation {
           content.navigationTitle("Reference")
-        } offline: {
-          Text("Offline reference").font(.body)
-        } transfers: {
-          Text("Transfers reference").font(.body)
-        } settings: {
-          Text("Settings reference").font(.body)
         }
       case .list:
         NavigationStack {
@@ -161,12 +155,6 @@
       case .browserShell:
         AppNavigation {
           BrowserView()
-        } offline: {
-          Text("Offline reference").font(.body)
-        } transfers: {
-          Text("Transfers reference").font(.body)
-        } settings: {
-          Text("Settings reference").font(.body)
         }
       case .settingsAccounts, .settingsAppearance, .settingsAbout:
         SettingsSectionProbe(mode: mode)

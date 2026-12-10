@@ -35,6 +35,9 @@ struct AppNavigation: View {
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
   private let showSavedItems: @MainActor () -> Void
+  #if DEBUG
+    private let referenceContent: AnyView?
+  #endif
 
   init(
     filesRequest: UUID?, admittedScene: @escaping @MainActor () -> UUID?,
@@ -43,7 +46,19 @@ struct AppNavigation: View {
     self.filesRequest = filesRequest
     self.admittedScene = admittedScene
     self.showSavedItems = showSavedItems
+    #if DEBUG
+      referenceContent = nil
+    #endif
   }
+
+  #if DEBUG
+    init<ReferenceContent: View>(@ViewBuilder referenceContent: () -> ReferenceContent) {
+      filesRequest = nil
+      admittedScene = { nil }
+      showSavedItems = {}
+      self.referenceContent = AnyView(referenceContent())
+    }
+  #endif
 
   var body: some View {
     navigation
@@ -154,6 +169,31 @@ struct AppNavigation: View {
   }
 
   @ViewBuilder private func destinationView(compact: Bool) -> some View {
+    #if DEBUG
+      if let referenceContent {
+        NavigationStack { referenceDestination(referenceContent) }
+      } else {
+        appDestination(compact: compact)
+      }
+    #else
+      appDestination(compact: compact)
+    #endif
+  }
+
+  #if DEBUG
+    @ViewBuilder private func referenceDestination(_ content: AnyView) -> some View {
+      switch selection {
+      case .tab(.personal), .tab(.spaces):
+        content
+      case .tab(let tab):
+        Text(tab.title).font(.body)
+      case .settings:
+        Text("Settings reference").font(.body)
+      }
+    }
+  #endif
+
+  @ViewBuilder private func appDestination(compact: Bool) -> some View {
     switch selection {
     case .tab(.personal), .tab(.spaces):
       NavigationStack {
