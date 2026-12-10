@@ -22,6 +22,17 @@ final class OfflineCatalogTests: XCTestCase {
       spaceID: "personal", savedAt: Date(timeIntervalSince1970: 1_700_000_000))
   }
 
+  private func folderPin(
+    id: UUID = UUID(), accountID: String? = nil, spaceID: String = "personal",
+    folderID: String = "folder-id", path: String = "/dav/spaces/storage-id/Folder",
+    displayName: String = "Folder"
+  ) -> OfflineFolderPin {
+    OfflineFolderPin(
+      id: id, accountID: accountID ?? account, spaceID: spaceID, folderID: folderID,
+      folderURL: URL(string: "https://cloud.example.test\(path)")!, displayName: displayName,
+      pinnedAt: Date(timeIntervalSince1970: 1_700_000_000))
+  }
+
   private func withRoot(_ body: (URL) throws -> Void) throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "raiun-offline-\(UUID().uuidString)")
@@ -292,6 +303,170 @@ final class OfflineCatalogTests: XCTestCase {
       XCTAssertThrowsError(try catalog.commit(late, downloadedFile: pending))
       XCTAssertEqual(try catalog.read(accountID: otherAccount), [second])
       XCTAssertEqual(try Data(contentsOf: otherFile), Data("data".utf8))
+    }
+  }
+
+  func testLegacyV1SnapshotWithoutPinsStillReadsAndCombinedInventoryMatches() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let saved = record()
+      _ = try catalog.commit(saved, downloadedFile: stage(saved, in: catalog))
+      let index = root.appendingPathComponent(account).appendingPathComponent("catalog.json")
+      var legacy = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
+      XCTAssertNil(legacy["folderPins"])
+      legacy.removeValue(forKey: "folderPins")
+      try JSONSerialization.data(withJSONObject: legacy).write(to: index, options: .atomic)
+
+      let reopened = OfflineCatalog(root: root)
+      let inventory = try reopened.readInventory(accountID: account)
+      XCTAssertEqual(inventory.files, [saved])
+      XCTAssertTrue(inventory.folderPins.isEmpty)
+      XCTAssertEqual(try reopened.read(accountID: account), [saved])
+      XCTAssertTrue(try reopened.readFolderPins(accountID: account).isEmpty)
+    }
+  }
+
+  func testFolderPinPersistsAcrossRestartAndIsAccountScoped() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let pin = folderPin()
+      try catalog.pinFolder(pin)
+
+      let reopened = OfflineCatalog(root: root)
+      XCTAssertEqual(try reopened.readFolderPins(accountID: account), [pin])
+      XCTAssertTrue(try reopened.readFolderPins(accountID: otherAccount).isEmpty)
+      let combined = try reopened.readInventory(accountID: account)
+      XCTAssertTrue(combined.files.isEmpty)
+      XCTAssertEqual(combined.folderPins, [pin])
+    }
+  }
+
+  func testCatalogRejectsPersistedFolderPinForAnotherAccount() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      try catalog.pinFolder(folderPin())
+      let index = root.appendingPathComponent(account).appendingPathComponent("catalog.json")
+      var payload = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
+      var pins = try XCTUnwrap(payload["folderPins"] as? [[String: Any]])
+      pins[0]["accountID"] = otherAccount
+      payload["folderPins"] = pins
+      try JSONSerialization.data(withJSONObject: payload).write(to: index, options: .atomic)
+
+      XCTAssertThrowsError(try OfflineCatalog(root: root).readFolderPins(accountID: account)) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidCatalog)
+      }
+    }
+  }
+
+  func testFolderPinsRejectAmbiguousIDAndCanonicalLocationDuplicates() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = folderPin()
+      try catalog.pinFolder(first)
+
+      XCTAssertThrowsError(try catalog.pinFolder(folderPin(path: "/dav/spaces/storage-id/Else"))) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .duplicateRecord)
+      }
+      let duplicateUUID = folderPin(
+        id: first.id, folderID: "distinct-id", path: "/dav/spaces/storage-id/Unrelated")
+      XCTAssertThrowsError(try catalog.pinFolder(duplicateUUID)) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .duplicateRecord)
+      }
+      let explicitDefaultPort = OfflineFolderPin(
+        accountID: account, spaceID: "different-space", folderID: "other-id",
+        folderURL: URL(string: "https://cloud.example.test:443/dav/spaces/storage-id/Folder")!,
+        displayName: "Folder")
+      XCTAssertThrowsError(try catalog.pinFolder(explicitDefaultPort)) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .duplicateRecord)
+      }
+      XCTAssertEqual(try catalog.readFolderPins(accountID: account), [first])
+
+      let customServerPort = folderPin(
+        spaceID: "custom-port-space", folderID: "custom-port-id",
+        path: "/dav/spaces/storage-id/Folder-on-other-port")
+      let customPort = OfflineFolderPin(
+        accountID: account, spaceID: customServerPort.spaceID, folderID: customServerPort.folderID,
+        folderURL: URL(
+          string: "https://cloud.example.test:8443/dav/spaces/storage-id/Folder-on-other-port")!,
+        displayName: customServerPort.displayName)
+      try catalog.pinFolder(customPort)
+      XCTAssertEqual(try catalog.readFolderPins(accountID: account).count, 2)
+    }
+  }
+
+  func testExactUnpinCannotRemoveNewerSameTargetPinAndPreservesSavedFile() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let saved = record()
+      let storedFile = try catalog.commit(saved, downloadedFile: stage(saved, in: catalog))
+      let previous = folderPin()
+      try catalog.pinFolder(previous)
+      try catalog.removeFolderPin(previous)
+
+      let replacement = folderPin(displayName: "Renamed folder")
+      try catalog.pinFolder(replacement)
+      XCTAssertThrowsError(try catalog.removeFolderPin(previous)) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+      }
+      XCTAssertEqual(try catalog.readFolderPins(accountID: account), [replacement])
+      XCTAssertEqual(try catalog.read(accountID: account), [saved])
+      XCTAssertEqual(try Data(contentsOf: storedFile), Data("data".utf8))
+    }
+  }
+
+  func testFolderPinValidationAndInventoryLimit() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let invalid = [
+        OfflineFolderPin(
+          accountID: account, spaceID: "personal", folderID: "folder",
+          folderURL: URL(string: "http://cloud.example.test/dav/spaces/storage-id/Folder")!,
+          displayName: "Folder"),
+        folderPin(path: "/dav/spaces/storage-id/Folder.vault", displayName: "Folder"),
+        folderPin(path: "/dav/spaces/storage-id/%252e%252e/Folder"),
+        folderPin(path: "/dav/spaces/storage-id/Folder?query=1"),
+      ]
+      for pin in invalid {
+        XCTAssertThrowsError(try catalog.pinFolder(pin)) {
+          XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+        }
+      }
+
+      for index in 0..<100 {
+        try catalog.pinFolder(
+          folderPin(
+            folderID: "folder-\(index)", path: "/dav/spaces/storage-id/Folder-\(index)",
+            displayName: "Folder \(index)"))
+      }
+      XCTAssertThrowsError(
+        try catalog.pinFolder(
+          folderPin(folderID: "overflow", path: "/dav/spaces/storage-id/Overflow"))
+      ) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .tooManyFolderPins)
+      }
+      XCTAssertEqual(try catalog.readFolderPins(accountID: account).count, 100)
+    }
+  }
+
+  func testRemovingAccountClearsPinsAndPreventsResurrection() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let pin = folderPin()
+      let other = folderPin(
+        accountID: otherAccount, folderID: "other-folder",
+        path: "/dav/spaces/shared-id/Folder")
+      try catalog.pinFolder(pin)
+      try catalog.pinFolder(other)
+
+      try catalog.removeAccount(id: account)
+
+      XCTAssertTrue(try catalog.readFolderPins(accountID: account).isEmpty)
+      XCTAssertThrowsError(try catalog.pinFolder(pin)) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+      }
+      XCTAssertEqual(try catalog.readFolderPins(accountID: otherAccount), [other])
     }
   }
 }

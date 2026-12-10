@@ -21,7 +21,8 @@ public struct OfflineRecord: Codable, Identifiable, Hashable, Sendable {
 }
 
 public enum OfflineCatalogError: Error, Equatable {
-  case invalidRecord, invalidPath, invalidCatalog, invalidFile, duplicateRecord, cleanupFailed
+  case invalidRecord, invalidPath, invalidCatalog, invalidFile, duplicateRecord
+  case tooManyFolderPins, cleanupFailed
 }
 
 /// Private, account-scoped ordinary-file inventory. The caller serializes catalog
@@ -30,12 +31,14 @@ public struct OfflineCatalog {
   private struct Snapshot: Codable {
     var version = 1
     var records: [OfflineRecord] = []
+    var folderPins: [OfflineFolderPin]? = nil
     var pendingDeletionFiles: [String] = []
     var removingAccount = false
   }
 
   private let root: URL
   private let persist: (Data, URL) throws -> Void
+  private static let maximumFolderPins = 100
 
   public init(root: URL) {
     self.init(root: root, persist: Self.writeIndex)
@@ -72,8 +75,58 @@ public struct OfflineCatalog {
   }
 
   public func read(accountID: String) throws -> [OfflineRecord] {
+    try readInventory(accountID: accountID).files
+  }
+
+  public func readFolderPins(accountID: String) throws -> [OfflineFolderPin] {
+    try readInventory(accountID: accountID).folderPins
+  }
+
+  public func readInventory(accountID: String) throws -> (
+    files: [OfflineRecord], folderPins: [OfflineFolderPin]
+  ) {
     let account = try accountDirectory(accountID)
-    return try recover(account: account, accountID: accountID).records
+    let snapshot = try recover(account: account, accountID: accountID)
+    return (snapshot.records, snapshot.folderPins ?? [])
+  }
+
+  /// Adds a local refresh locator after validating its account, ordinary DAV
+  /// path and uniqueness. This does not contact or mutate the server.
+  public func pinFolder(_ pin: OfflineFolderPin) throws {
+    try pin.validate()
+    let account = try accountDirectory(pin.accountID)
+    var snapshot = try recover(account: account, accountID: pin.accountID)
+    guard !snapshot.removingAccount else { throw OfflineCatalogError.invalidRecord }
+    var pins = snapshot.folderPins ?? []
+    let target = pin.targetKey
+    let location = pin.locationKey
+    guard
+      !pins.contains(where: {
+        $0.id == pin.id || $0.targetKey == target || $0.locationKey == location
+      })
+    else { throw OfflineCatalogError.duplicateRecord }
+    guard pins.count < Self.maximumFolderPins else {
+      throw OfflineCatalogError.tooManyFolderPins
+    }
+    pins.append(pin)
+    snapshot.folderPins = pins
+    try save(snapshot, account: account)
+  }
+
+  /// Removes only the exact persisted pin supplied by the caller. A stale row
+  /// cannot remove a newer pin that happens to refer to the same folder.
+  public func removeFolderPin(_ pin: OfflineFolderPin) throws {
+    try pin.validate()
+    let account = try accountDirectory(pin.accountID)
+    var snapshot = try recover(account: account, accountID: pin.accountID)
+    guard !snapshot.removingAccount else { throw OfflineCatalogError.invalidRecord }
+    var pins = snapshot.folderPins ?? []
+    guard pins.filter({ $0 == pin }).count == 1 else {
+      throw OfflineCatalogError.invalidRecord
+    }
+    pins.removeAll { $0 == pin }
+    snapshot.folderPins = pins.isEmpty ? nil : pins
+    try save(snapshot, account: account)
   }
 
   public func fileURL(for record: OfflineRecord) throws -> URL {
@@ -159,6 +212,7 @@ public struct OfflineCatalog {
     var snapshot = Snapshot()
     snapshot.removingAccount = true
     snapshot.records = []
+    snapshot.folderPins = nil
     snapshot.pendingDeletionFiles = []
     try save(snapshot, account: account)
     _ = try recover(account: account, accountID: id)
@@ -202,8 +256,11 @@ public struct OfflineCatalog {
     let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
     guard snapshot.version == 1,
       Set(snapshot.records.map { canonical($0.id) }).count == snapshot.records.count,
+      (snapshot.folderPins?.count ?? 0) <= Self.maximumFolderPins,
+      Set((snapshot.folderPins ?? []).map(\.id)).count == (snapshot.folderPins?.count ?? 0),
       Set(snapshot.pendingDeletionFiles).count == snapshot.pendingDeletionFiles.count,
-      !(snapshot.removingAccount && !snapshot.records.isEmpty)
+      !(snapshot.removingAccount
+        && (!snapshot.records.isEmpty || !(snapshot.folderPins ?? []).isEmpty))
     else {
       throw OfflineCatalogError.invalidCatalog
     }
@@ -213,6 +270,19 @@ public struct OfflineCatalog {
         throw OfflineCatalogError.invalidCatalog
       }
     }
+    let pins = snapshot.folderPins ?? []
+    for pin in pins {
+      try pin.validate()
+      guard
+        OfflineFolderPin.canonicalUUID(pin.accountID)
+          == OfflineFolderPin.canonicalUUID(accountID)
+      else {
+        throw OfflineCatalogError.invalidCatalog
+      }
+    }
+    guard Set(pins.map(\.targetKey)).count == pins.count,
+      Set(pins.map(\.locationKey)).count == pins.count
+    else { throw OfflineCatalogError.invalidCatalog }
     let registered = Set(snapshot.records.map(fileName))
     guard
       snapshot.pendingDeletionFiles.allSatisfy({ validStoredName($0) && !registered.contains($0) })

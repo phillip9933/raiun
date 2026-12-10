@@ -35,6 +35,7 @@ struct OfflineView: View {
   @State private var noteAccess: LocalOCNoteAccess?
   @State private var showLocalNoteError = false
   @State private var showTemporaryFiles = false
+  @State private var folderPinsContext: AccountSearchContext?
 
   var body: some View {
     observedLibrary
@@ -138,6 +139,7 @@ struct OfflineView: View {
     libraryNavigation
       .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
       .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
+      .sheet(item: $folderPinsContext) { OfflineFolderPinsView(context: $0) }
       .sheet(isPresented: $showTemporaryFiles) {
         NavigationStack {
           TemporaryFilesSettingsView(previews: store.onlinePreview)
@@ -197,6 +199,7 @@ struct OfflineView: View {
         clearDownloadReview()
         clearSavedDownloadRefresh()
         showTemporaryFiles = false
+        folderPinsContext = nil
       }
       .onChange(of: store.selectedAccount) { _, _ in
         query = ""
@@ -213,6 +216,7 @@ struct OfflineView: View {
           clearDownloadReview()
           clearSavedDownloadRefresh()
           showTemporaryFiles = false
+          folderPinsContext = nil
         }
       }
       .onChange(of: store.contextGeneration) { _, _ in
@@ -223,6 +227,7 @@ struct OfflineView: View {
         noteAccess = nil
         showLocalNoteError = false
         showTemporaryFiles = false
+        folderPinsContext = nil
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
@@ -232,6 +237,7 @@ struct OfflineView: View {
           clearTextDrafts()
           showLocalNoteError = false
           showTemporaryFiles = false
+          folderPinsContext = nil
         }
       }
   }
@@ -339,6 +345,18 @@ struct OfflineView: View {
         Text("Size unavailable")
       }
       if summary.unknownSizeCount > 0 { Text("Some file sizes are unavailable.").font(.caption) }
+      if store.selectedAccount != nil && !store.isUITest {
+        Button("Pinned folders", systemImage: "pin") {
+          guard scenePhase == .active, let sceneID,
+            store.appLock.ownerSceneRevision(sceneID) != nil
+          else { return }
+          folderPinsContext = store.searchContext()
+        }
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+        .accessibilityValue(library.offlineFolderPins.count.formatted())
+        .accessibilityIdentifier("offline.pinned-folders")
+      }
       savedDownloadRefreshStatus
       if let review {
         Text("\(review.selection.records.count) selected")

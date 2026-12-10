@@ -142,6 +142,68 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
     XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
   }
 
+  func testPinnedFolderRefreshHydratesTheExactFolderAndBuildsABoundedManifest() async throws {
+    let discovery = try pinnedDiscovery()
+    let transport = SearchFixtureTransport(
+      [
+        discovery, discovery,
+        report(
+          space.davRoot, id: space.rootItemID,
+          children: [
+            row(root.url, id: root.id, folder: true)
+          ]),
+      ] + (try prefix()) + [
+        report(
+          root.url, id: root.id, children: [row(root.url.appendingPathComponent("a.txt"), id: "a")]),
+        report(root.url, id: root.id),
+      ])
+    let result = try await OpenCloudClient(account: pinAccount, transport: transport)
+      .reviewPinnedFolderOffline(pinnedFolder(), credential: SearchFixtures.credential) {}
+    XCTAssertEqual(result.accountID, pinAccount.id)
+    XCTAssertEqual(result.root.id, root.id)
+    XCTAssertEqual(result.files.map(\.id), ["a"])
+    XCTAssertEqual(result.totalBytes, 4)
+    let requests = await transport.recorded()
+    XCTAssertEqual(
+      requests.map(\.httpMethod),
+      ["GET", "GET", "PROPFIND", "GET"] + Array(repeating: "PROPFIND", count: 5))
+  }
+
+  func testPinnedFolderRejectsAReplacementAtItsOldLocation() async throws {
+    let discovery = try pinnedDiscovery()
+    let transport = SearchFixtureTransport([
+      discovery, discovery,
+      report(
+        space.davRoot, id: space.rootItemID,
+        children: [row(root.url, id: "replacement", folder: true)]),
+    ])
+    do {
+      _ = try await OpenCloudClient(account: pinAccount, transport: transport)
+        .reviewPinnedFolderOffline(pinnedFolder(), credential: SearchFixtures.credential) {}
+      XCTFail("A replacement folder received a refresh manifest.")
+    } catch { XCTAssertEqual(error as? SearchHydrationError, .staleResource) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PROPFIND"])
+  }
+
+  private var pinAccount: CloudAccount {
+    CloudAccount(
+      id: "11111111-1111-4111-8111-111111111111", server: SearchFixtures.server,
+      displayName: "Synthetic")
+  }
+
+  private func pinnedFolder() -> OfflineFolderPin {
+    OfflineFolderPin(
+      accountID: pinAccount.id, spaceID: space.id, folderID: root.id, folderURL: root.url,
+      displayName: root.name)
+  }
+
+  private func pinnedDiscovery() throws -> HTTPResponse {
+    let response = try XCTUnwrap(prefix().first)
+    let endpoint = try EndpointPolicy(server: pinAccount.server).graphEndpoint()
+    return HTTPResponse(status: response.status, body: response.body, url: endpoint)
+  }
+
   private func review(_ transport: SearchFixtureTransport) async throws
     -> OrdinaryFolderOfflineReview
   {

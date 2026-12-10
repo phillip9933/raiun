@@ -183,8 +183,10 @@ error, so live folders and files need a fresh browser sign-in.
 The follow-up uses inline Settings and Appearance titles on compact
 screens. Its light and dark Storm Settings card fills use the Android
 reference tones on native Form rows. Theme and accent contrast are
-covered in the Swift package. The revised titles and card colors need
-candidate iPhone and Simulator checks.
+covered in the Swift package. The development build at `89c0fb34` confirmed
+the inline titles and dark card color on the paired iPhone SE. All seven bottom navigation choices fit,
+and Cancel returned to Appearance from reorder mode without saving changes.
+The light appearance and maximum text size still need native checks.
 
 Ordinary project Spaces also offer **Edit description**, including an
 explicit confirmation when clearing an existing description. The client
@@ -206,6 +208,14 @@ local copy only after the download verifies. If the saved copy was removed
 or replaced while the refresh was running, the newer local state wins.
 Selecting the action starts a foreground refresh for that file only.
 Native and live-server acceptance remain pending.
+
+From a reviewed ordinary folder, **Pin and download** saves the pin and
+starts the reviewed download. Open **Pinned folders** in Offline to review
+the exact folder again and refresh its downloads while Raiun is active. The pin lives
+in the existing protected offline catalog. Unpinning leaves saved files on
+this device. Each refresh retains the existing tree and 20-file review
+bounds. It stops when the folder identity changes or when a newer local
+copy takes over. Automatic scheduling and native acceptance remain open.
 
 ### Android redesign screen comparison
 

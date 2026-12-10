@@ -287,6 +287,42 @@ public struct OpenCloudClient: Sendable {
     return review
   }
 
+  /// Finds a pinned folder at its reviewed location, then builds a new bounded
+  /// foreground download manifest. Stored metadata is only a lookup hint.
+  public func reviewPinnedFolderOffline(
+    _ pin: OfflineFolderPin, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> OrdinaryFolderOfflineReview {
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard pin.accountID.utf8.elementsEqual(account.id.utf8) else {
+      throw SearchHydrationError.invalidLocator
+    }
+    try pin.validate()
+    try EndpointPolicy(server: account.server).sameOrigin(pin.folderURL)
+    let scopedTransport = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
+    let scoped = OpenCloudClient(account: account, transport: scopedTransport)
+    let discovered = try await scoped.listSpaces(
+      credential: credential, requireCurrent: requireCurrent)
+    let matches = discovered.filter { $0.id.utf8.elementsEqual(pin.spaceID.utf8) }
+    guard matches.count == 1, let space = matches.first,
+      space.isPersonal == true || space.isProject == true
+    else { throw SearchHydrationError.invalidLocator }
+    let locator = SearchLocator(
+      accountID: account.id, space: space, resourceID: pin.folderID,
+      url: pin.folderURL, name: pin.displayName, isFolder: true)
+    let location = try await SearchHydrator(account: account, transport: scopedTransport)
+      .resolve(locator, credential: credential)
+    try await requireCurrent()
+    guard location.item.url.absoluteString.utf8.elementsEqual(pin.folderURL.absoluteString.utf8),
+      location.space.id.utf8.elementsEqual(pin.spaceID.utf8),
+      location.item.id.utf8.elementsEqual(pin.folderID.utf8),
+      location.item.isFolder, !location.item.isEncryptedBoundary
+    else { throw SearchHydrationError.staleResource }
+    return try await reviewOrdinaryFolderOffline(
+      location.item, in: location.space, credential: credential, requireCurrent: requireCurrent)
+  }
+
   /// Discover folder vaults separately from ordinary Files and write destinations.
   public func encryptedFolders(
     at parent: URL, parentID: String, in space: CloudSpace, credential: AccessCredential

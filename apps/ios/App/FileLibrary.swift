@@ -43,6 +43,7 @@ final class FileLibrary: ObservableObject {
   @Published private var visibleTransfers: [TransferEntry] = []
   @Published private var visibleUploadProgress: [String: FileUploadProgress] = [:]
   @Published private var visibleOffline: [OfflineRecord] = []
+  @Published private var visibleFolderPins: [OfflineFolderPin] = []
   @Published private var visibleMessage: String?
   @Published private var visibleRecoveryAccounts = Set<String>()
   var transfers: [TransferEntry] { accessController.contentIsReady ? visibleTransfers : [] }
@@ -50,6 +51,9 @@ final class FileLibrary: ObservableObject {
     accessController.contentIsReady ? visibleUploadProgress : [:]
   }
   var offline: [OfflineRecord] { accessController.contentIsReady ? visibleOffline : [] }
+  var offlineFolderPins: [OfflineFolderPin] {
+    accessController.contentIsReady ? visibleFolderPins : []
+  }
   var pendingLocalRecoveryAccounts: Set<String> {
     accessController.contentIsReady ? visibleRecoveryAccounts : []
   }
@@ -184,6 +188,7 @@ final class FileLibrary: ObservableObject {
     transferContinuation.endAll()
     progressValues.removeAll()
     visibleOffline = []
+    visibleFolderPins = []
     visibleMessage = nil
     publishProjections()
     return Drain(tasks: work)
@@ -211,6 +216,7 @@ final class FileLibrary: ObservableObject {
     visibleRecoveryAccounts = ready ? recoveryAccounts : []
     if !ready {
       visibleOffline = []
+      visibleFolderPins = []
       visibleMessage = nil
     }
   }
@@ -269,12 +275,18 @@ final class FileLibrary: ObservableObject {
     guard accessController.contentIsReady, !Task.isCancelled else {
       activeAccountID = nil
       visibleOffline = []
+      visibleFolderPins = []
       return
     }
     activeAccountID = accountID
     visibleOffline = []
+    visibleFolderPins = []
     guard let accountID, isAccountAdmitted(accountID) else { return }
-    do { visibleOffline = try catalog().read(accountID: accountID) } catch {
+    do {
+      let inventory = try catalog().readInventory(accountID: accountID)
+      visibleOffline = inventory.files
+      visibleFolderPins = inventory.folderPins
+    } catch {
       message = "Saved files could not be opened. Unlock your device and try again."
     }
   }
@@ -995,6 +1007,20 @@ final class FileLibrary: ObservableObject {
     pendingHistoryAccounts.remove(accountID)
     pendingDownloadCleanupAccounts.remove(accountID)
     refreshLocalRecoveryAccounts()
+  }
+
+  func pinOfflineFolder(_ pin: OfflineFolderPin, admission: AppLockController.Admission) throws {
+    try requireAdmission(pin.accountID, admission: admission)
+    guard activeAccountID == pin.accountID else { throw CancellationError() }
+    try catalog().pinFolder(pin)
+    selectAccount(pin.accountID)
+  }
+
+  func unpinOfflineFolder(_ pin: OfflineFolderPin, admission: AppLockController.Admission) throws {
+    try requireAdmission(pin.accountID, admission: admission)
+    guard activeAccountID == pin.accountID else { throw CancellationError() }
+    try catalog().removeFolderPin(pin)
+    selectAccount(pin.accountID)
   }
 
   func removeOffline(_ record: OfflineRecord) {

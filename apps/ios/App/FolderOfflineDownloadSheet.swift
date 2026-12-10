@@ -4,6 +4,7 @@ import SwiftUI
 
 struct FolderOfflineDownloadSheet: View {
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.dismiss) private var dismiss
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.scenePhase) private var scenePhase
@@ -12,6 +13,7 @@ struct FolderOfflineDownloadSheet: View {
   @ObservedObject var downloads: OrdinaryFileBatchDownload
   @State private var offer: FolderOfflineDownloadOffer?
   @State private var failure: LocalizedStringKey?
+  @State private var pinFailure = false
 
   private var current: Bool {
     scenePhase == .active && sceneID == access.scene
@@ -34,6 +36,7 @@ struct FolderOfflineDownloadSheet: View {
             .fixedSize(horizontal: false, vertical: true)
           if let offer {
             review(offer)
+            if !access.isPinReview && !running { pinAction(offer) }
           } else if failure == nil {
             ProgressView("Checking folder contents…")
           }
@@ -45,7 +48,7 @@ struct FolderOfflineDownloadSheet: View {
       }
       .scrollContentBackground(.hidden)
       .background(theme.canvas)
-      .navigationTitle("Download folder once")
+      .navigationTitle(access.isPinReview ? "Refresh pinned folder" : "Download folder once")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -86,13 +89,50 @@ struct FolderOfflineDownloadSheet: View {
         LabeledContent(
           "Size",
           value: ByteCountFormatter.string(fromByteCount: offer.totalBytes, countStyle: .file))
-        Button("Download") { start(offer) }
+        Button(access.isPinReview ? "Refresh files" : "Download") { start(offer) }
           .disabled(downloads.running || failure != nil)
           .accessibilityIdentifier("folder-offline.confirm")
       } footer: {
-        Text("This downloads the reviewed files once while Raiun stays open.")
-          .fixedSize(horizontal: false, vertical: true)
+        Text(
+          access.isPinReview
+            ? "Raiun refreshes the reviewed files while the app stays open."
+            : "This downloads the reviewed files once while Raiun stays open."
+        )
+        .fixedSize(horizontal: false, vertical: true)
       }
+    }
+  }
+
+  private func pinAction(_ offer: FolderOfflineDownloadOffer) -> some View {
+    Section {
+      if library.offlineFolderPins.contains(where: offer.matches) {
+        Label("Pinned for offline", systemImage: "pin.fill")
+      } else {
+        Button(
+          offer.count > 0 && report == nil ? "Pin and download" : "Pin for offline",
+          systemImage: "pin"
+        ) {
+          guard current, self.offer?.id == offer.id else { return }
+          do {
+            try store.pinReviewedOfflineFolder(offer)
+            pinFailure = false
+          } catch {
+            pinFailure = true
+            return
+          }
+          if offer.count > 0 && report == nil { start(offer) }
+        }
+        .disabled(downloads.running || failure != nil)
+        .accessibilityIdentifier("folder-offline.pin")
+      }
+      if pinFailure {
+        Text("Could not pin this folder.")
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("folder-offline.pin-error")
+      }
+    } footer: {
+      Text("Use Pinned folders in Offline to refresh its downloads while Raiun is open.")
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
