@@ -128,6 +128,18 @@ and review keep the browser’s current location. Camera backup runs in the
 foreground and requires explicit review before uploading. Native acceptance
 of the revised Appearance and Camera backup entry is pending.
 
+The ordinary TXT and Markdown editor offers **Save a copy to Files**.
+It snapshots the reviewed text, preserves its UTF-8 encoding mark and
+line endings, and lets the user select an iOS Files folder and confirm the
+name. It creates a separate file and asks for a different name when the
+destination is occupied. The choice belongs to the original active scene
+and account. Native picker, provider, and device acceptance are pending.
+
+Unlocked vault listings place folders before files and sort by name. They
+use the file display preferences for hidden files, filename extensions,
+and size. The displayed size is an estimate derived from the encrypted
+listing length. Native coverage of the new rows is pending.
+
 ### Android redesign screen comparison
 
 The current comparison uses Android's rendered references from the

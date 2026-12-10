@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import RaiunCore
 import Synchronization
 import XCTest
 
@@ -7,6 +8,75 @@ import XCTest
 
 final class OCNoteExportTests: XCTestCase {
   private let bytes = Data("{\"type\":\"doc\",\"content\":[]}\r\n".utf8)
+
+  func testTextCopiesPreserveReviewedBytesAndNeverReplaceAnExistingFile() throws {
+    let folder = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let original = Data([0xef, 0xbb, 0xbf]) + Data("# Cafe\u{301}\r\n日本語\n".utf8)
+    for suffix in ["txt", "md", "markdown"] {
+      let document = try textDocument(original, name: "Original." + suffix)
+      for (name, snapshot) in [
+        ("Unchanged." + suffix, document),
+        ("Edited." + suffix, try document.replacingText(document.text + "Added\r")),
+      ] {
+        XCTAssertEqual(
+          try OCNoteExport.saveTextSelection(
+            document: snapshot, basename: name, selection: [folder],
+            provider: fixtureProvider(), requireCurrent: {}), name)
+        let target = folder.appendingPathComponent(name)
+        XCTAssertEqual(try Data(contentsOf: target), snapshot.encodedBytes)
+        XCTAssertThrowsError(
+          try OCNoteExport.saveTextSelection(
+            document: snapshot, basename: name, selection: [folder],
+            provider: fixtureProvider(), requireCurrent: {})
+        ) {
+          XCTAssertEqual($0 as? OCNoteExportError, .destinationExists)
+        }
+        XCTAssertEqual(try Data(contentsOf: target), snapshot.encodedBytes)
+      }
+    }
+  }
+
+  func testTextNamesAreTypedAndInvalidNamesNeverAcquireAProviderGrant() throws {
+    let folder = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let provider = OCNoteExport.Provider(
+      startAccess: { _ in
+        XCTFail("Invalid text acquired access.")
+        return false
+      },
+      stopAccess: { _ in XCTFail("Unexpected scope release.") },
+      coordinate: { _, _ in
+        XCTFail("Invalid text reached coordination.")
+        return false
+      })
+    for (source, name) in [
+      ("source.txt", "Copy.md"), ("source.md", "Copy.txt"),
+      ("source.markdown", "Copy.md"), ("source.json", "Copy.json"),
+      ("source.txt", ".txt"), ("source.txt", "../Copy.txt"),
+      ("source.txt", "Copy.txt "), ("source.txt", "a:b.txt"),
+      ("source.txt", String(repeating: "n", count: 256) + ".txt"),
+    ] {
+      let document = try textDocument(Data("text".utf8), name: source)
+      XCTAssertThrowsError(
+        try OCNoteExport.saveTextSelection(
+          document: document, basename: name, selection: [folder], provider: provider,
+          requireCurrent: {})
+      ) {
+        XCTAssertEqual($0 as? OCNoteExportError, .invalidName)
+      }
+    }
+    XCTAssertEqual(try names(in: folder), [])
+  }
+
+  private func textDocument(_ bytes: Data, name: String) throws -> TextEditorDocument {
+    let item = CloudItem(
+      id: "synthetic-text", name: name,
+      url: URL(string: "https://cloud.example.test/dav/spaces/storage/source.txt")!,
+      isFolder: false, size: Int64(bytes.count), modifiedAt: nil, etag: "\"v1\"",
+      isEncryptedBoundary: false)
+    return try TextEditorDocument(item: item, bytes: bytes, verifiedETag: "\"v1\"")
+  }
 
   func testSaveCopiesExactBytesAndLeavesSourceAndExistingFileAlone() throws {
     let folder = try fixtureDirectory()

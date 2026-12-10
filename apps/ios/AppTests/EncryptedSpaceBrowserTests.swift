@@ -100,6 +100,37 @@
       XCTAssertEqual(value, large)
     }
 
+    func testEstimatedSizesUseListingLengthWithoutPreviewEligibility() throws {
+      typealias Browser = EncryptedSpaceBrowser
+      XCTAssertEqual(Browser.estimatedBytes(ciphertextBytes: 32, isFolder: false), 0)
+      XCTAssertEqual(Browser.estimatedBytes(ciphertextBytes: 49, isFolder: false), 1)
+      let large = try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: 1_000_000)
+      XCTAssertEqual(Browser.estimatedBytes(ciphertextBytes: large, isFolder: false), 1_000_000)
+      for malformed: Int64 in [-1, 0, 31, 33, 48] {
+        XCTAssertNil(Browser.estimatedBytes(ciphertextBytes: malformed, isFolder: false))
+      }
+      XCTAssertNil(Browser.estimatedBytes(ciphertextBytes: nil, isFolder: false))
+      XCTAssertNil(Browser.estimatedBytes(ciphertextBytes: 49, isFolder: true))
+    }
+
+    func testDirectoryOrderGroupsFoldersThenNamesAndStableMetadataTies() {
+      typealias Order = EncryptedSpaceBrowser.DirectoryOrder
+      let folder = Order(isFolder: true, name: "z", encodedName: "z", identity: Data([1]))
+      let file = Order(isFolder: false, name: "a", encodedName: "a", identity: Data([1]))
+      XCTAssertTrue(folder.precedes(file))
+      XCTAssertFalse(file.precedes(folder))
+      let names = ["b", "a", "A"].map {
+        Order(isFolder: false, name: $0, encodedName: "same", identity: Data([1]))
+      }
+      XCTAssertEqual(names.sorted { $0.precedes($1) }.map(\.name), ["A", "a", "b"])
+      let first = Order(isFolder: false, name: "a", encodedName: "a", identity: Data([2]))
+      let second = Order(isFolder: false, name: "a", encodedName: "b", identity: Data([1]))
+      let third = Order(isFolder: false, name: "a", encodedName: "b", identity: Data([2]))
+      XCTAssertTrue(first.precedes(second))
+      XCTAssertTrue(second.precedes(third))
+      XCTAssertFalse(third.precedes(third))
+    }
+
     private func assertClosed(_ phase: EncryptedSpaceBrowser.Phase) {
       guard case .closed = phase else { return XCTFail("Expected a closed vault presentation.") }
     }

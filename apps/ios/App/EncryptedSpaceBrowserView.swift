@@ -6,6 +6,7 @@
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.raiunSceneID) private var sceneID
+    private var display = BrowserFileDisplayPreferences()
     @ObservedObject var model: EncryptedSpaceBrowser
     let presentation: EncryptedSpaceBrowser.Presentation
 
@@ -81,20 +82,23 @@
           backTitle: presentation.isFolderInventory ? "Back to encrypted folders" : "Back to Spaces"
         )
       case .directory(let rows, let nested):
+        let visible = rows.filter { display.options.includes(name: $0.name) }
         List {
           if nested {
             Button("Parent folder", systemImage: "arrow.up") {
               model.up(presentation.id, in: store)
             }
           }
-          if rows.isEmpty { Text("This folder is empty") }
-          ForEach(rows) { row in
+          if visible.isEmpty {
+            Text(rows.isEmpty ? "This folder is empty" : "No matching files")
+          }
+          ForEach(visible) { row in
             if row.isFolder {
               Button {
                 model.enter(row.id, presentation: presentation.id, in: store)
               } label: {
                 Label {
-                  Text(verbatim: row.name)
+                  rowLabel(row)
                 } icon: {
                   Image(systemName: "folder")
                 }
@@ -104,14 +108,14 @@
                 model.preview(row.id, presentation: presentation.id, in: store, ownerScene: sceneID)
               } label: {
                 Label {
-                  Text(verbatim: row.name)
+                  rowLabel(row)
                 } icon: {
                   Image(systemName: "doc.text")
                 }
               }
             } else {
               Label {
-                Text(verbatim: row.name)
+                rowLabel(row)
               } icon: {
                 Image(systemName: "doc")
               }
@@ -155,6 +159,19 @@
           .padding()
         }
         .safeAreaInset(edge: .bottom) { backToFolder }
+      }
+    }
+
+    private func rowLabel(_ row: EncryptedSpaceBrowser.Row) -> some View {
+      VStack(alignment: .leading) {
+        Text(verbatim: display.options.name(row.name, isFolder: row.isFolder))
+        if display.showSize, let bytes = row.estimatedBytes {
+          Text(
+            "Estimated size: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        }
       }
     }
 

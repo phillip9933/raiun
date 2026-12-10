@@ -38,15 +38,23 @@ struct BrowserFileDisplay {
   var showHidden = false
 
   func includes(_ item: CloudItem, matching query: String) -> Bool {
-    (showHidden || item.name.unicodeScalars.first != ".")
-      && (query.isEmpty || item.name.localizedStandardContains(query))
+    includes(name: item.name, matching: query)
+  }
+
+  func includes(name: String, matching query: String = "") -> Bool {
+    (showHidden || name.unicodeScalars.first != ".")
+      && (query.isEmpty || name.localizedStandardContains(query))
   }
 
   func name(for item: CloudItem) -> String {
-    let scalars = item.name.unicodeScalars
-    guard !showExtensions, !item.isFolder, scalars.first != ".",
+    name(item.name, isFolder: item.isFolder)
+  }
+
+  func name(_ original: String, isFolder: Bool) -> String {
+    let scalars = original.unicodeScalars
+    guard !showExtensions, !isFolder, scalars.first != ".",
       let dot = scalars.lastIndex(of: ".")
-    else { return item.name }
+    else { return original }
     return String(scalars[..<dot])
   }
 }

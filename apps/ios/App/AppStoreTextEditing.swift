@@ -21,6 +21,18 @@ struct TextFileCopyReview: Identifiable, Sendable {
   var originalName: String { document.item.name }
 }
 
+/// An in-memory snapshot for a separately confirmed, user-selected Files destination.
+/// This does not grant permission to keep the ordinary editor open while inactive.
+struct TextFilesCopyReview: Identifiable, Sendable {
+  let id = UUID()
+  fileprivate let access: LocalOCNoteAccess
+  fileprivate let target: FileActionsTarget
+  fileprivate let document: TextEditorDocument
+
+  var originalName: String { document.item.name }
+  func ownsScene(_ scene: AppLockSceneState.ID?) -> Bool { access.ownsScene(scene) }
+}
+
 enum TextEditingAdmissionError: LocalizedError {
   case unavailable, notQueued
 
@@ -168,6 +180,84 @@ extension AppStore {
       // The copy is already in protected storage and can be opened from Offline.
       return .notSent
     }
+  }
+
+  func reviewTextFilesCopy(
+    text: String, session: TextEditingSession, resolvedDraftRevision: UUID? = nil,
+    ownerScene: AppLockSceneState.ID?
+  ) throws -> TextFilesCopyReview {
+    try requireTextEditingTarget(session.target)
+    let original = session.document
+    guard session.target.matches(original.item), let expectedETag = session.target.item.etag,
+      original.baseETag.utf8.elementsEqual(expectedETag.utf8),
+      OCNoteExport.textSuffix(for: original.item.name) != nil
+    else { throw TextEditingAdmissionError.unavailable }
+    if let saved = session.saved {
+      let requiresReview =
+        !saved.baseETag.utf8.elementsEqual(original.baseETag.utf8)
+        || !saved.originalURL.absoluteString.utf8.elementsEqual(
+          session.target.item.url.absoluteString.utf8)
+        || saved.hasUTF8BOM != original.hasUTF8BOM
+      guard !requiresReview || resolvedDraftRevision == saved.revision else {
+        throw TextEditingAdmissionError.unavailable
+      }
+    }
+    let review = TextFilesCopyReview(
+      access: try captureLocalOCNoteAccess(ownerScene: ownerScene), target: session.target,
+      document: try original.replacingText(text))
+    guard textFilesCopyReadRevision(review) != nil else { throw CancellationError() }
+    return review
+  }
+
+  /// A picker may temporarily own focus; only an active scene can confirm a write.
+  func textFilesCopyIsCurrent(_ review: TextFilesCopyReview) -> Bool {
+    localOCNoteAccessIsCurrent(review.access) && review.target.isCurrent(in: self)
+      && review.target.matches(review.document.item)
+  }
+
+  func textFilesCopyReadRevision(_ review: TextFilesCopyReview) -> UUID? {
+    guard textFilesCopyIsCurrent(review) else { return nil }
+    return localOCNoteReadRevision(review.access)
+  }
+
+  /// `basename` is the complete filename, including the original TXT/Markdown suffix.
+  /// The caller must revoke its attempt on cancel, background, scene or account changes.
+  /// After picker dismissal it must obtain a new active revision and explicit confirmation.
+  func saveTextFilesCopy(
+    _ review: TextFilesCopyReview, basename: String, selection: [URL], revision: UUID,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> String {
+    try requireTextFilesCopy(review, revision: revision)
+    try requireCurrentAttempt()
+    let saved = try await networkMutation(
+      {
+        try await self.writeTextFilesCopy(
+          review, basename: basename, selection: selection, revision: revision,
+          requireCurrentAttempt: requireCurrentAttempt)
+      }, onRetired: { _ in OCNoteExportError.publishUncertain })
+    do {
+      try requireTextFilesCopy(review, revision: revision)
+      try requireCurrentAttempt()
+    } catch {
+      throw OCNoteExportError.publishUncertain
+    }
+    return saved
+  }
+
+  private func writeTextFilesCopy(
+    _ review: TextFilesCopyReview, basename: String, selection: [URL], revision: UUID,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> String {
+    try await OCNoteExport.saveText(
+      document: review.document, basename: basename, selection: selection,
+      requireCurrentScene: { try self.requireTextFilesCopy(review, revision: revision) },
+      requireCurrentAttempt: requireCurrentAttempt)
+  }
+
+  private func requireTextFilesCopy(_ review: TextFilesCopyReview, revision: UUID) throws {
+    try Task.checkCancellation()
+    try requireTextEditingTarget(review.target)
+    guard textFilesCopyReadRevision(review) == revision else { throw CancellationError() }
   }
 
   private func requireTextEditingTarget(_ target: FileActionsTarget) throws {

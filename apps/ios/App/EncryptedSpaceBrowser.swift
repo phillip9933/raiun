@@ -22,7 +22,34 @@
       let id: UUID
       let name: String
       let isFolder: Bool
+      var estimatedBytes: Int64? = nil
       var canPreview = false
+    }
+
+    struct DirectoryOrder {
+      let isFolder: Bool
+      let name: String
+      let encodedName: String
+      let identity: Data
+
+      func precedes(_ other: Self) -> Bool {
+        if isFolder != other.isFolder { return isFolder }
+        let folded = name.compare(
+          other.name, options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        if folded != .orderedSame { return folded == .orderedAscending }
+        if !name.utf8.elementsEqual(other.name.utf8) {
+          return name.utf8.lexicographicallyPrecedes(other.name.utf8)
+        }
+        if !encodedName.utf8.elementsEqual(other.encodedName.utf8) {
+          return encodedName.utf8.lexicographicallyPrecedes(other.encodedName.utf8)
+        }
+        return identity.lexicographicallyPrecedes(other.identity)
+      }
+    }
+
+    static func estimatedBytes(ciphertextBytes: Int64?, isFolder: Bool) -> Int64? {
+      guard !isFolder, let ciphertextBytes else { return nil }
+      return try? RcloneCryptFileFraming.plaintextSize(forCiphertextSize: ciphertextBytes)
     }
 
     enum TextPreview {
@@ -410,7 +437,7 @@
       ) {
         try self.require(permit, in: store)
       }
-      var rows: [FolderRow] = []
+      var orderedRows: [(row: FolderRow, order: DirectoryOrder)] = []
       for entry in entries {
         try require(permit, in: store)
         let name = try await active.owner.decodeName(entry.encodedName, scope: active.scope)
@@ -420,13 +447,23 @@
           && (TextPreview.supports(name: name)
             || (canUseImage(permit, in: store) && VaultStillImage.Format(fileName: name) != nil))
         let row = Row(
-          id: UUID(), name: name, isFolder: entry.folder != nil, canPreview: canPreview)
-        rows.append(FolderRow(row: row, directory: entry.folder, file: entry.file))
+          id: UUID(), name: name, isFolder: entry.folder != nil,
+          estimatedBytes: Self.estimatedBytes(
+            ciphertextBytes: entry.ciphertextBytes, isFolder: entry.folder != nil),
+          canPreview: canPreview)
+        orderedRows.append(
+          (
+            row: FolderRow(row: row, directory: entry.folder, file: entry.file),
+            order: DirectoryOrder(
+              isFolder: row.isFolder, name: name, encodedName: entry.encodedName, identity: entry.id
+            )
+          ))
       }
+      orderedRows.sort { $0.order.precedes($1.order) }
       try require(permit, in: store)
       directories = route
-      folderRows = rows
-      phase = .directory(rows.map(\.row), nested: route.count > 1)
+      folderRows = orderedRows.map(\.row)
+      phase = .directory(folderRows.map(\.row), nested: route.count > 1)
     }
 
     private func failBrowse(_ permit: Admission, in store: AppStore) async {

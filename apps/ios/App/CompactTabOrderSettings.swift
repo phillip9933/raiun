@@ -45,11 +45,15 @@ struct CompactTabOrderSettings: View {
         .onMove { offsets, index in draft.move(fromOffsets: offsets, toOffset: index) }
       } header: {
         VStack(alignment: .leading, spacing: 8) {
-          Text("Choose 3 to 5 items. Other items stay in the menu.")
-            .font(.footnote)
-            .foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-            .textCase(nil)
+          Text(
+            draft.count == CompactTabOrder.maxCount
+              ? "Unpin a tab to add another."
+              : "Choose 3 to 5 items. Other items stay in the menu."
+          )
+          .font(.footnote)
+          .foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+          .textCase(nil)
           HStack {
             Text("Pinned")
             Spacer(minLength: 8)
@@ -69,6 +73,7 @@ struct CompactTabOrderSettings: View {
       }
     }
     .accessibilityIdentifier("settings.tab-order.list")
+    .environment(\.defaultMinListRowHeight, 52)
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
     .environment(\.editMode, $editMode)
@@ -117,6 +122,7 @@ struct CompactTabOrderSettings: View {
       }
     }
     .frame(minHeight: 44)
+    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
   }
 
   private func destinationLabel(_ destination: CompactTabDestination) -> some View {

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import RaiunCore
 import Synchronization
 
 enum OCNoteExportError: Error, Equatable {
@@ -15,6 +16,11 @@ enum OCNoteExportError: Error, Equatable {
 }
 
 enum OCNoteExport {
+  static func textSuffix(for filename: String) -> String? {
+    let suffix = (filename as NSString).pathExtension.lowercased()
+    return ["txt", "md", "markdown"].contains(suffix) ? suffix : nil
+  }
+
   struct Provider: Sendable {
     let startAccess: @Sendable (URL) -> Bool
     let stopAccess: @Sendable (URL) -> Void
@@ -31,6 +37,44 @@ enum OCNoteExport {
       })
   }
 
+  private enum Content: Sendable {
+    case note(Data)
+    case text(TextEditorDocument)
+
+    func validatedBytes(basename: String) throws -> Data {
+      switch self {
+      case .note(let bytes):
+        try validateName(basename, suffix: ".ocnote")
+        try OCNoteImport.validateBytes(bytes)
+        return bytes
+      case .text(let document):
+        guard let suffix = textSuffix(for: document.item.name) else {
+          throw OCNoteExportError.invalidName
+        }
+        try validateName(basename, suffix: "." + suffix)
+        // The typed document admits only bounded, strictly decoded UTF-8. Replacing text
+        // retains its encoding mark and scalar/newline bytes without rebasing its metadata.
+        let checked = try document.replacingText(document.text)
+        guard checked.encodedBytes == document.encodedBytes else {
+          throw TextEditorError.malformedUTF8
+        }
+        return document.encodedBytes
+      }
+    }
+  }
+
+  /// Copy the exact reviewed ordinary TXT/Markdown snapshot; never writes a server file.
+  @MainActor
+  static func saveText(
+    document: TextEditorDocument, basename: String, selection: [URL],
+    requireCurrentScene: @MainActor () throws -> Void,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> String {
+    try await saveContent(
+      .text(document), basename: basename, selection: selection,
+      requireCurrentScene: requireCurrentScene, requireCurrentAttempt: requireCurrentAttempt)
+  }
+
   /// Bind these checks to the exact reviewed document snapshot and active scene.
   /// Keep the task in the owner’s drain until the provider write has settled.
   @MainActor
@@ -39,11 +83,22 @@ enum OCNoteExport {
     requireCurrentScene: @MainActor () throws -> Void,
     requireCurrentAttempt: @escaping @Sendable () throws -> Void
   ) async throws -> String {
+    try await saveContent(
+      .note(bytes), basename: basename, selection: selection,
+      requireCurrentScene: requireCurrentScene, requireCurrentAttempt: requireCurrentAttempt)
+  }
+
+  @MainActor
+  private static func saveContent(
+    _ content: Content, basename: String, selection: [URL],
+    requireCurrentScene: @MainActor () throws -> Void,
+    requireCurrentAttempt: @escaping @Sendable () throws -> Void
+  ) async throws -> String {
     try Task.checkCancellation()
     try requireCurrentScene()
     let worker = Task.detached(priority: .userInitiated) {
-      try saveSelection(
-        bytes: bytes, basename: basename, selection: selection, provider: .system,
+      try saveContentSelection(
+        content, basename: basename, selection: selection, provider: .system,
         requireCurrent: requireCurrentAttempt)
     }
     let result = await withTaskCancellationHandler {
@@ -66,13 +121,30 @@ enum OCNoteExport {
     bytes: Data, basename: String, selection: [URL], provider: Provider,
     requireCurrent: @escaping @Sendable () throws -> Void
   ) throws -> String {
+    try saveContentSelection(
+      .note(bytes), basename: basename, selection: selection, provider: provider,
+      requireCurrent: requireCurrent)
+  }
+
+  static func saveTextSelection(
+    document: TextEditorDocument, basename: String, selection: [URL], provider: Provider,
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws -> String {
+    try saveContentSelection(
+      .text(document), basename: basename, selection: selection, provider: provider,
+      requireCurrent: requireCurrent)
+  }
+
+  private static func saveContentSelection(
+    _ content: Content, basename: String, selection: [URL], provider: Provider,
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws -> String {
     let check: @Sendable () throws -> Void = {
       try Task.checkCancellation()
       try requireCurrent()
     }
     try check()
-    try validateName(basename)
-    try OCNoteImport.validateBytes(bytes)
+    let bytes = try content.validatedBytes(basename: basename)
     guard selection.count == 1, let selected = selection.first else {
       throw OCNoteExportError.invalidFolder
     }
@@ -128,8 +200,7 @@ enum OCNoteExport {
     }
   }
 
-  private static func validateName(_ name: String) throws {
-    let suffix = ".ocnote"
+  private static func validateName(_ name: String, suffix: String) throws {
     guard name.lowercased().hasSuffix(suffix),
       name.utf8.count <= Int(NAME_MAX), !name.hasPrefix("."),
       name == name.trimmingCharacters(in: .whitespacesAndNewlines),

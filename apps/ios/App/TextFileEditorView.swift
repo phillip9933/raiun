@@ -15,6 +15,8 @@ struct TextFileEditorView: View {
   @State private var textBytes = Data()
   @State private var markdownPreview: [MarkdownPreviewBlock]?
   @State private var copyReview: TextFileCopyReview?
+  @State private var filesCopyReview: TextFilesCopyReview?
+  @State private var activeFilesPicker: UUID?
   @State private var inputRevision = UUID()
   @State private var failure: String?
   @State private var pendingAction: Confirmation?
@@ -147,6 +149,9 @@ struct TextFileEditorView: View {
         isCurrent: { ready && store.textCopyIsCurrent(review) },
         saveCopy: { name, _ in try await store.saveTextCopy(review, basename: name) })
     }
+    .sheet(item: $filesCopyReview) { review in
+      TextFilesCopySheet(review: review, activePicker: $activeFilesPicker)
+    }
     .interactiveDismissDisabled(unsaved)
     .task(id: scenePhase) { await load() }
     .task(id: inputRevision) {
@@ -165,6 +170,12 @@ struct TextFileEditorView: View {
       if !available { close() }
     }
     .onChange(of: scenePhase) { _, phase in
+      if phase == .inactive, let filesCopyReview,
+        activeFilesPicker == filesCopyReview.id, filesCopyReview.ownsScene(sceneID),
+        store.textFilesCopyIsCurrent(filesCopyReview)
+      {
+        return
+      }
       if phase != .active { suspend() }
     }
     .onDisappear { clear() }
@@ -192,6 +203,11 @@ struct TextFileEditorView: View {
       Button("Save as", action: openCopy)
         .disabled(!ready || session == nil || needsDraftReview)
         .accessibilityIdentifier("text-editor.save-as")
+    }
+    if OCNoteExport.textSuffix(for: target.item.name) != nil {
+      Button("Save a copy to Files", action: openFilesCopy)
+        .disabled(!ready || session == nil || needsDraftReview)
+        .accessibilityIdentifier("text-editor.save-to-files")
     }
     if draft != nil {
       Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
@@ -266,10 +282,26 @@ struct TextFileEditorView: View {
   }
 
   private func openCopy() {
-    guard ready, !needsDraftReview, copyReview == nil, let session else { return }
+    guard ready, !needsDraftReview, copyReview == nil, filesCopyReview == nil, let session else {
+      return
+    }
     do {
       let snapshot = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
       copyReview = try store.reviewTextCopy(snapshot, session: session, ownerScene: sceneID)
+    } catch {
+      failure = Self.userMessage(error)
+    }
+  }
+
+  private func openFilesCopy() {
+    guard ready, !needsDraftReview, copyReview == nil, filesCopyReview == nil, let session else {
+      return
+    }
+    do {
+      filesCopyReview = try store.reviewTextFilesCopy(
+        text: String(decoding: textBytes, as: UTF8.self), session: session,
+        resolvedDraftRevision: resolvedOlderDraft ? session.saved?.revision : nil,
+        ownerScene: sceneID)
     } catch {
       failure = Self.userMessage(error)
     }
@@ -312,6 +344,7 @@ struct TextFileEditorView: View {
     guard ready, let session, let draft else { return }
     do {
       try store.discardTextDraft(draft, session: session)
+      if session.saved?.revision == draft.revision { resolvedOlderDraft = true }
       self.draft = nil
       textSelection = nil
       markdownPreview = nil
@@ -338,6 +371,8 @@ struct TextFileEditorView: View {
   private func clear() {
     textSelection = nil
     copyReview = nil
+    filesCopyReview = nil
+    activeFilesPicker = nil
     markdownPreview = nil
     textBytes = Data()
     draft = nil
