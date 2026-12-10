@@ -349,6 +349,90 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
+  func testObserveFocusedExactRootPickerWithRegisteredDomain() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 360
+    let fixture = XCUIApplication()
+    fixture.launchArguments = [
+      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-document-picker-root",
+      "83efc813-88af-412c-be90-798e0bcb8109",
+    ]
+    fixture.launch()
+    let status = fixture.staticTexts["fixture-opt-in-status"]
+    var pickerRequested = false
+    var cleanupAttempted = false
+    defer {
+      if !cleanupAttempted {
+        if pickerRequested { _ = dismissObservedPicker(in: fixture) }
+        let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+        recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
+      }
+    }
+    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+      throw FixtureTestError.fixtureNotRegistered
+    }
+
+    guard readEnablement(fixture, stage: "focused-picker-preflight") == true else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=unverified-or-disabled")
+      throw EnablementError.domainNotEnabledAfterDone
+    }
+    recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=true")
+    try verifyPickerRoot(in: fixture)
+    let open = try unique(
+      fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
+    guard fixture.state == .runningForeground, open.isHittable, open.isEnabled else {
+      throw PickerObservationError.sheetUnverified
+    }
+    pickerRequested = true
+    open.tap()
+
+    let cancel = try pickerCancel(in: fixture, timeout: 8)
+    recordFocusedPickerState(in: fixture, cancel: cancel)
+    try recoverExactPickerRootIfLocal(in: fixture, cancel: cancel)
+    try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+
+    let folder = pickerMatches(["Sample Folder"], in: fixture)
+    let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+    let exists = NSPredicate(format: "exists == true")
+    let rowExpectations = [folder, sentinel].map {
+      XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
+    }
+    _ = XCTWaiter.wait(for: rowExpectations, timeout: 25)
+    try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+    let folderVisible = folder.count == 1 && folder.firstMatch.isHittable
+    let sentinelVisible = sentinel.count == 1 && sentinel.firstMatch.isHittable
+    recordObservation(
+      "FILES_PICKER_FOCUSED_V1 actual-root=exact-provider folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)")
+    _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
+    guard folderVisible, sentinelVisible else { throw PickerObservationError.rootUnverified }
+
+    let dismissed = dismissObservedPicker(in: fixture)
+    pickerRequested = !dismissed
+    recordObservation("FILES_PICKER_FOCUSED_V1 dismissed=\(dismissed)")
+    cleanupAttempted = true
+    let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+    recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
+    XCTAssertTrue(dismissed, "The synthetic picker did not close.")
+    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+  }
+
+  @MainActor
+  private func recordFocusedPickerState(in fixture: XCUIApplication, cancel: XCUIElement) {
+    let rootTitles = fixture.navigationBars.matching(
+      NSPredicate(format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
+    let headerRoot = pickerHeaderTitle(Self.enablementLabels, in: fixture, cancel: cancel)
+    let locations = pickerMatches(["Locations"], in: fixture).count
+    let local = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture).count
+    let folder = pickerMatches(["Sample Folder"], in: fixture)
+    let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+    let state = fixture.state == .runningForeground && cancel.isHittable && cancel.isEnabled
+      ? "foreground" : "unverified"
+    recordObservation(
+      "FILES_PICKER_FOCUSED_V1 presented-state=\(state) named-root-bars=\(min(rootTitles.count, 9)) root-header=\(headerRoot) locations=\(min(locations, 9)) local-header=\(local) local-empty=\(min(localEmpty, 9)) folder-rows=\(min(folder.count, 9)) sentinel-rows=\(min(sentinel.count, 9))")
+  }
+
+  @MainActor
   private func observeDocumentPicker(exactRoot: Bool) throws {
     continueAfterFailure = false
     executionTimeAllowance = 360

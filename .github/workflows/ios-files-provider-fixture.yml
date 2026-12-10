@@ -180,9 +180,9 @@ jobs:
 
   files-opt-in:
     name: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'Files opt-in on iPhone SE / iOS 26.5' || 'Files opt-in on iPhone SE / iOS 27.2' }}
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') }}
     runs-on: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]')) && 45 || 37 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]')) && 45 || 37 }}
     env:
       DEVELOPER_DIR: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
       FILES_IOS_RUNTIME: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' || 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' }}
@@ -250,7 +250,7 @@ jobs:
         id: opt-in-probe
         if: ${{ steps.opt-in-device.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]')) && 20 || 12 }}
+        timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]')) && 20 || 12 }}
         shell: bash
         env:
           DEVICE: ${{ steps.opt-in-device.outputs.udid }}
@@ -263,8 +263,9 @@ jobs:
           DOMAIN_ENABLEMENT: ${{ contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') }}
           DOCUMENT_PICKER: ${{ contains(github.event.head_commit.message, '[files-fixture-document-picker]') }}
           DOCUMENT_PICKER_ROOT: ${{ contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') }}
+          FOCUSED_DOCUMENT_PICKER_ROOT: ${{ contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') }}
         run: |
-          if [[ ("$ROOT_SENTINEL" == true || "$DOMAIN_ENABLEMENT" == true || "$DOCUMENT_PICKER" == true || "$DOCUMENT_PICKER_ROOT" == true) && "$DOCUMENT_GROUP" == true ]]; then
+          if [[ ("$ROOT_SENTINEL" == true || "$DOMAIN_ENABLEMENT" == true || "$DOCUMENT_PICKER" == true || "$DOCUMENT_PICKER_ROOT" == true || "$FOCUSED_DOCUMENT_PICKER_ROOT" == true) && "$DOCUMENT_GROUP" == true ]]; then
             echo 'Select the existing ungrouped signed control for the root sentinel, domain enablement or picker.' >&2
             exit 2
           fi
@@ -277,7 +278,11 @@ jobs:
           elif [[ "$SIGNED_CONTROL" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
           fi
-          if [[ "$DOCUMENT_PICKER_ROOT" == true ]]; then
+          if [[ "$FOCUSED_DOCUMENT_PICKER_ROOT" == true ]]; then
+            export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-document-picker-root-focused
+          elif [[ "$DOCUMENT_PICKER_ROOT" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
             apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
               "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-document-picker-root
