@@ -205,42 +205,14 @@ struct AppNavigation: View {
 
   private var compactNavigation: some View {
     GeometryReader { _ in
-      ZStack(alignment: .leading) {
-        VStack(spacing: 0) {
-          destinationView(compact: true)
-            .environment(\.raiunCompactDrawerIsOpen, showsMenu)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-          VStack(spacing: 0) {
-            if showsCompactTransferSummary { activeTransferSummary }
-            compactDock
-          }
-          .fixedSize(horizontal: false, vertical: true)
-        }
-        .opacity(showsSettings ? 0 : 1)
-        .allowsHitTesting(!showsMenu && !showsSettings)
-        .accessibilityHidden(showsMenu || showsSettings)
-        if showsMenu {
-          Button(action: closeMenu) {
-            Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
-          }
-          .buttonStyle(.plain)
-          .accessibilityHidden(true)
-          .transition(.opacity)
-
-          RaiunCompactDrawer(
-            destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
-            selected: selection.tab,
-            finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
-            select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
-            openSettings: openSettings, personalStorage: personalStorage, dismiss: closeMenu
-          )
-          .transition(reduceMotion ? .opacity : .move(edge: .leading))
-        }
-        if showsSettings {
-          compactSettings
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.canvas)
-        }
+      if showsSettings {
+        // The AppStore and selected tab outlive this view. Mount only the active
+        // screen so a nested UIKit list cannot expose its covered descendants.
+        compactSettings
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(theme.canvas)
+      } else {
+        compactDestinationAndDrawer
       }
     }
     .background(theme.canvas.ignoresSafeArea())
@@ -250,6 +222,40 @@ struct AppNavigation: View {
         EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
       }
     #endif
+  }
+
+  private var compactDestinationAndDrawer: some View {
+    ZStack(alignment: .leading) {
+      VStack(spacing: 0) {
+        destinationView(compact: true)
+          .environment(\.raiunCompactDrawerIsOpen, showsMenu)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+          if showsCompactTransferSummary { activeTransferSummary }
+          compactDock
+        }
+        .fixedSize(horizontal: false, vertical: true)
+      }
+      .allowsHitTesting(!showsMenu)
+      .accessibilityHidden(showsMenu)
+      if showsMenu {
+        Button(action: closeMenu) {
+          Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+        .transition(.opacity)
+
+        RaiunCompactDrawer(
+          destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
+          selected: selection.tab,
+          finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
+          select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
+          openSettings: openSettings, personalStorage: personalStorage, dismiss: closeMenu
+        )
+        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+      }
+    }
   }
 
   private var showsCompactTransferSummary: Bool {
@@ -271,6 +277,9 @@ struct AppNavigation: View {
       SettingsView().toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button("Close") { showsSettings = false }
+            .fontWeight(.semibold)
+            .foregroundStyle(Color.primary)
+            .tint(Color.primary)
             .accessibilityIdentifier("settings.close")
         }
       }
@@ -609,10 +618,10 @@ private struct ActiveTransferSummaryCard: View {
         .accessibilityIdentifier("files.open-transfers")
       }
     }
-    .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
-    .overlay {
-      RoundedRectangle(cornerRadius: 12)
-        .strokeBorder(theme.divider)
+    .background {
+      let outline = RoundedRectangle(cornerRadius: 12)
+      outline.fill(theme.surface)
+        .overlay { outline.strokeBorder(theme.divider) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

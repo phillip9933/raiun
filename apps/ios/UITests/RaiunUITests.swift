@@ -396,10 +396,19 @@ final class RaiunUITests: XCTestCase {
     try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
     capture(app, name: "light-transfers-synthetic")
+    let usesCompactDock = app.descendants(matching: .any)["navigation.dock"].exists
     try NavigationJourney.open("settings", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
+    if usesCompactDock {
+      XCTAssertFalse(app.descendants(matching: .any)["screen.transfers"].exists)
+    }
     capture(app, name: "light-settings-synthetic")
     try auditSynthetic(app)
+    if usesCompactDock {
+      app.buttons["settings.close"].tap()
+      XCTAssertTrue(
+        app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
+    }
   }
 
   @MainActor

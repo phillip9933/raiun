@@ -31,7 +31,7 @@ struct SettingsView: View {
 
   private var settingsForm: some View {
     Form {
-      Section("Personalization") {
+      Section {
         NavigationLink {
           SettingsAppearanceView(appearance: $appearance)
         } label: {
@@ -46,6 +46,8 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("settings.opening-files-link")
         .raiunSettingsRowSurface()
+      } header: {
+        sectionHeading("Personalization")
       }
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
@@ -59,7 +61,7 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.permissions-link")
         .raiunSettingsRowSurface()
       }
-      Section("Data") {
+      Section {
         if !store.isUITest {
           Button("Folder backups", systemImage: "externaldrive") {
             backupAccount = store.searchContext()
@@ -103,6 +105,8 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("settings.temporary-files-link")
         .raiunSettingsRowSurface()
+      } header: {
+        sectionHeading("Data")
       }
       accountsSection
       SettingsAboutSection()
@@ -115,6 +119,14 @@ struct SettingsView: View {
     .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .automatic : .inline)
     .accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
+  }
+
+  private func sectionHeading(_ title: LocalizedStringKey) -> some View {
+    Text(title)
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(Color.primary)
+      .fixedSize(horizontal: false, vertical: true)
+      .textCase(nil)
   }
 
   private var accountsSection: some View {

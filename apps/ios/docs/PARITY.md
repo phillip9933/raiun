@@ -128,9 +128,10 @@ and review keep the browser’s current location. Camera backup runs in the
 foreground and requires explicit review before uploading. Native acceptance
 of the revised Appearance and Camera backup entry is pending.
 
-On compact screens, Settings opens as a full screen within the active
-Raiun window. Files and the dock retain their navigation state while
-the Settings screen owns touch and accessibility focus.
+On compact screens, Settings occupies the active Raiun window. Raiun retains
+the account, folder and selected dock destination. Closing Settings recreates
+the visible controls for that destination. This removes the covered controls
+from the accessibility tree while Settings is open.
 
 The Files top bar finish now spans the search header, breadcrumbs and
 sort controls. The status area keeps a solid theme color. Unselected
