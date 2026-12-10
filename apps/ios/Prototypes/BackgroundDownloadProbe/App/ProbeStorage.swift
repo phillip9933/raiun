@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 struct ProbeStorage {
   enum Failure: Int, Error {
@@ -66,9 +67,34 @@ struct ProbeStorage {
     try bytes.write(to: target, options: [.completeFileProtection, .withoutOverwriting])
     recordStep(.inspectStageProtection)
     let staged = try FileManager.default.attributesOfItem(atPath: target.path)
-    guard let protection = staged[.protectionKey] else { throw Failure.protectionMetadataMissing }
+    guard let protection = staged[.protectionKey] else {
+      #if targetEnvironment(simulator)
+        Self.observeURLProtectionReadback(at: target)
+      #endif
+      throw Failure.protectionMetadataMissing
+    }
     guard protection as? FileProtectionType == .complete else { throw Failure.wrongProtection }
   }
+
+  #if targetEnvironment(simulator)
+    private static func observeURLProtectionReadback(at target: URL) {
+      guard ProcessInfo.processInfo.arguments.contains("--probe-durable-tls-normal") else { return }
+      let observation: String
+      do {
+        let protection = try target.resourceValues(forKeys: [.fileProtectionKey]).fileProtection
+        switch protection {
+        case nil: observation = "missing"
+        case .some(.complete): observation = "complete"
+        case .some: observation = "other"
+        }
+      } catch {
+        observation = "lookup-error"
+      }
+      // The alternate projection supplies evidence only. The FileManager gate still refuses.
+      Logger(subsystem: Probe.sessionID, category: "lifecycle").info(
+        "Fixture URL protection readback=\(observation, privacy: .public)")
+    }
+  #endif
 
   func discardStage(_ receipt: Probe.Receipt) throws {
     do {
