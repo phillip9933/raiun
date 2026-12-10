@@ -521,14 +521,15 @@ final class RaiunUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-storm-transfers-test"]
     app.launch()
-    let summary = app.buttons["files.active-transfer-summary"]
+    let summary = app.descendants(matching: .any)["files.active-transfer-summary"]
     let file = app.buttons["files.item.project-plan"]
     let folder = app.buttons["files.item.documents"]
     let list = app.collectionViews["files.list"]
-    XCTAssertTrue(summary.waitForExistence(timeout: 10))
+    let present = summary.waitForExistence(timeout: 10)
     captureSyntheticState(app, name: "storm-transfer-summary-initial")
-    XCTAssertTrue(summary.label.contains("Downloading"))
-    XCTAssertTrue(summary.label.contains("25%"))
+    XCTAssertTrue(present)
+    XCTAssertEqual(summary.label, "Downloading")
+    XCTAssertEqual(summary.value as? String, "25%")
     XCTAssertTrue(folder.isHittable)
     XCTAssertLessThanOrEqual(folder.frame.maxY, summary.frame.minY)
     revealFile(file, in: list, above: summary)
@@ -539,7 +540,7 @@ final class RaiunUITests: XCTestCase {
     summary.tap()
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
     XCTAssertFalse(app.navigationBars["Transfers"].exists)
-    XCTAssertTrue(summary.label.contains("25%"))
+    XCTAssertEqual(summary.value as? String, "25%")
     XCTAssertFalse(summary.label.contains("Project plan.pdf"))
     XCTAssertFalse(summary.label.contains("Autumn in Kyoto.jpg"))
     revealFile(file, in: list, above: summary)

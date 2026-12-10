@@ -38,10 +38,14 @@ The corrected `91afdd9` standalone core and Simulator build steps passed
 on Xcode 16.4 and 26.6. The iOS 26.5 suite passed 217 selected cases,
 including the divider toggle. It skipped one physical-only case.
 Three menu checks failed before reaching their intended option. The
-transfer check stopped at initial file reachability. The follow-up uses
+transfer check stopped at initial file reachability. The iOS 18.5 suite
+passed 218, including file-opening preference persistence and dividers.
+It failed the filter, sort and transfer-card checks and skipped one
+physical-only case. The follow-up uses
 direct native menu options, places Sort beside the folder filters, and
-checks file reachability before and after expanding the card. The compact
-Settings and updated UI reruns are pending.
+checks file reachability before and after expanding the card. It gives
+the card an explicit accessibility label and progress value. The
+compact Settings and updated UI reruns are pending.
 [Navigation and Settings evidence](https://github.com/phillip9933/raiun/actions/runs/48489817388)
 · [Native repair matrix](https://github.com/phillip9933/raiun/actions/runs/48517911416)
 · [iPhone development handoff](https://github.com/phillip9933/raiun/actions/runs/48517310569)

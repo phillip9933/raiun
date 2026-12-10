@@ -210,6 +210,8 @@ private struct ActiveTransferSummaryCard: View {
         header
       }
       .buttonStyle(.plain)
+      .accessibilityLabel(Text(title))
+      .accessibilityValue(progressText ?? Text(""))
       .accessibilityHint(expanded ? Text("Hide transfer details") : Text("Show transfer details"))
       .accessibilityIdentifier("files.active-transfer-summary")
 
@@ -250,8 +252,8 @@ private struct ActiveTransferSummaryCard: View {
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
           Text(title).font(.subheadline.weight(.semibold))
-          if let fraction {
-            Text(fraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+          if let progressText {
+            progressText
               .font(.subheadline.monospacedDigit())
               .foregroundStyle(.secondary)
           }
@@ -275,6 +277,12 @@ private struct ActiveTransferSummaryCard: View {
     .padding(.vertical, 8)
     .frame(minHeight: 44)
     .contentShape(Rectangle())
+  }
+
+  private var progressText: Text? {
+    fraction.map {
+      Text($0, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+    }
   }
 }
 
