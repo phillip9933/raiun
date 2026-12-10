@@ -2,7 +2,6 @@ import Combine
 import CoreTransferable
 import Foundation
 import ImageIO
-import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -39,10 +38,6 @@ final class RaiunBackgroundImageStore: ObservableObject {
       hasFailed = true
     }
     isReady = true
-  }
-
-  func replace(with item: PhotosPickerItem) async {
-    await replacePhoto { try await item.loadTransferable(type: RaiunBackgroundPhoto.self) }
   }
 
   func replacePhoto(_ loadPhoto: @MainActor () async throws -> RaiunBackgroundPhoto?) async {

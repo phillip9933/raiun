@@ -772,13 +772,7 @@ struct BrowserView: View {
       hasFolder: store.selectedSpace != nil,
       accountActionsEnabled: scenePhase == .active && store.contentIsReady
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
-      openMenu: openNavigationMenu.map { action in
-        {
-          searchFocused = false
-          toolbarPresentation = nil
-          action()
-        }
-      },
+      openMenu: openNavigationMenu == nil ? nil : openBrowseDrawer,
       openAccountSearch: openAccountSearch,
       openNotifications: {
         guard scenePhase == .active, currentToolbarScope != nil else { return }
@@ -791,6 +785,13 @@ struct BrowserView: View {
     .background {
       RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
     }
+  }
+
+  private func openBrowseDrawer() {
+    guard let openNavigationMenu else { return }
+    searchFocused = false
+    toolbarPresentation = nil
+    openNavigationMenu()
   }
 
   private func openAccountSearch() {

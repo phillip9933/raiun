@@ -41,7 +41,9 @@ struct RaiunBackgroundSettings: View {
     }
     .task(id: selectedPhoto) {
       guard let photo = selectedPhoto else { return }
-      await background.replace(with: photo)
+      await background.replacePhoto {
+        try await photo.loadTransferable(type: RaiunBackgroundPhoto.self)
+      }
       selectedPhoto = nil
     }
     .sheet(isPresented: $showingPreview) {
