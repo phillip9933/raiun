@@ -122,3 +122,20 @@ deadline, the runner stops only the process group it started. It records
 the cause, raw xcodebuild return code when available, and wrapper status
 in `opt-in-xcodebuild-process.json`. Status 124 with outcome `deadline`
 indicates the inner deadline. The native log remains separate.
+
+### iOS 26.5 fallback
+
+To run a probe on the fallback host, add `[files-fixture-ios26-fallback]`
+to the same commit message as an existing opt-in probe marker. For
+example, pair it with `[files-fixture-domain-enablement]`. The fallback
+uses the GitHub `macos-26` host, Xcode 26.6, and the same iPhone SE
+(3rd generation) model. The job checks that the iOS 26.5 runtime is
+available and supports that model before creating the simulator. Boot
+and test artifact names end in `-ios26-5`. Without the fallback marker,
+the opt-in job uses Xcode 27.2 and iOS 27.2.
+
+The fallback runs the same native test, time limits, exact fixture
+checks, and cleanup. It uses the existing English Files accessibility
+labels and control identifiers. A label or control mismatch remains a
+probe failure with its existing diagnostic evidence. Keep that result
+as evidence for iOS 26.5 only.
