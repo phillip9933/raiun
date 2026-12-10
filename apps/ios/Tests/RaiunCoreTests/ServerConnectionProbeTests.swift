@@ -30,7 +30,6 @@ final class ServerConnectionProbeTests: XCTestCase {
 
   func testStrictResponseBoundsIdentityAndStatusWithoutExposingBody() async throws {
     for transport in [
-      ProbeTransport(status: 302), ProbeTransport(status: 401), ProbeTransport(status: 500),
       ProbeTransport(status: 206), ProbeTransport(contentRange: "bytes 0-1/2"),
       ProbeTransport(url: URL(string: "https://outside.example.test/install/status.php")!),
       ProbeTransport(url: server.appendingPathComponent("different")),
@@ -40,6 +39,16 @@ final class ServerConnectionProbeTests: XCTestCase {
     ] {
       let result = try await ServerConnectionProbe(server: server, transport: transport).check()
       XCTAssertEqual(result, .failed)
+      let requests = await transport.requests
+      XCTAssertEqual(requests.count, 1)
+    }
+  }
+
+  func testSameOriginNonSuccessStatusReportsOnlyTheReceivedStatus() async throws {
+    for status in [302, 401, 500] {
+      let transport = ProbeTransport(status: status, body: Data("private body".utf8))
+      let result = try await ServerConnectionProbe(server: server, transport: transport).check()
+      XCTAssertEqual(result, .responded(statusCode: status))
       let requests = await transport.requests
       XCTAssertEqual(requests.count, 1)
     }

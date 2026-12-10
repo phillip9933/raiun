@@ -1,10 +1,15 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `8661285b` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
-launched to Files with the five default dock tabs. It includes individual
-folder-backup exclusion rows. Editing a live profile still needs acceptance.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48652955805)
+build at `39dec090` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
+launched to Files with the five default dock tabs. Dock, Top bar, and Menu
+appearance each opened and showed Opaque, Clear, Blurred, and Glass.
+Closing Settings returned to Personal with the saved choices intact.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48654204675)
+
+Build `8661285b` introduced individual backup exclusion rows. Build `39dec090`
+also includes the Android date-folder presets. Editing a live backup profile
+still needs acceptance.
 
 The preceding build at `4a47e2be` opened Offline's storage summary and the
 empty Pinned folders screen. A real saved-copy refresh and pin or unpin with

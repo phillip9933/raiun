@@ -213,6 +213,16 @@ month and day, by one date folder, or by a custom pattern using date tokens.
 Existing profiles can change the pattern. A changed pattern clears the earlier
 file review and requires a fresh review before starting a manual backup.
 
+The Spaces screen offers a read-only **Disabled Spaces** list after account
+discovery. It shows ordinary project Spaces that the server marks disabled
+and lets the active account list. Live administrator verification and the
+restore action are pending.
+
+**Test HTTPS connection** shows the HTTP status if the configured endpoint
+responds with a non-success code. Transport failures and invalid responses
+retain the generic failure message. The check uses verified HTTPS without
+signing in.
+
 The plain-text and Markdown editor tools include **Undo** and **Redo** for
 typing and formatting changes. The editor keeps up to 20 changes in memory
 while its scene remains active, within a fixed byte budget. Undo and redo

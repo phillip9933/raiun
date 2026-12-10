@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ServerConnectionSettingsView: View {
   let context: AccountSearchContext
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -43,10 +44,12 @@ struct ServerConnectionSettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("server-connection.server")
         }
+        .raiunSettingsRowSurface()
         Section {
           Text("Raiun uses the system network connection and verifies HTTPS certificates.")
         }
         .fixedSize(horizontal: false, vertical: true)
+        .raiunSettingsRowSurface()
         Section {
           Button("Test HTTPS connection") {
             guard let current = scope else { return }
@@ -67,11 +70,16 @@ struct ServerConnectionSettingsView: View {
         } footer: {
           Text("Checks server reachability without signing in.")
         }
+        .raiunSettingsRowSurface()
       } else {
         Text("Server connection is unavailable.")
+          .raiunSettingsRowSurface()
       }
     }
     .privacySensitive()
+    .scrollContentBackground(.hidden)
+    .background { RaiunSettingsBackground() }
+    .tint(theme.accent)
     .navigationTitle("Server connection")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("screen.server-connection")
@@ -102,6 +110,7 @@ struct ServerConnectionSettingsView: View {
   private func resultLabel(_ result: ServerConnectionResult) -> some View {
     switch result {
     case .reachable: Text("Server responded successfully.")
+    case .responded(let statusCode): Text("The HTTPS server returned status \(statusCode).")
     case .failed: Text("Could not verify the HTTPS connection.")
     }
   }

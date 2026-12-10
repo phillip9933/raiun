@@ -1371,6 +1371,12 @@ struct BrowserView: View {
               .listRowBackground(theme.surface)
           }
         }
+        if case .loaded = store.spaceDiscovery, !store.isUITest {
+          Section {
+            DisabledProjectSpacesButton()
+              .listRowBackground(theme.surface)
+          }
+        }
       }
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }

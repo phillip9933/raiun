@@ -1,7 +1,9 @@
 import Foundation
 
 public enum ServerConnectionResult: Equatable, Sendable {
-  case reachable, failed
+  case reachable
+  case responded(statusCode: Int)
+  case failed
 }
 
 /// An explicit, credential-free reachability check. It does not verify account access.
@@ -49,11 +51,14 @@ public struct ServerConnectionProbe: Sendable {
     }
     try Task.checkCancellation()
     try await authority()
-    guard (200..<300).contains(response.status), response.status != 206,
+    guard (200...599).contains(response.status), response.status != 206,
       response.body.count <= Self.maximumResponseBytes, response.contentRange == nil,
       let requestURL = request.url,
       response.url?.absoluteString.utf8.elementsEqual(requestURL.absoluteString.utf8) == true
     else { return .failed }
+    guard (200..<300).contains(response.status) else {
+      return .responded(statusCode: response.status)
+    }
     return .reachable
   }
 }
