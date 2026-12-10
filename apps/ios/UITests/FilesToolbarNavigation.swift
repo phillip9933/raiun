@@ -188,6 +188,20 @@ enum NavigationJourney {
       throw Unavailable.missing
     }
     item.tap()
+    if key == "settings", app.launchArguments.contains("--ui-testing"),
+      !app.collectionViews["screen.settings"].waitForExistence(timeout: 5)
+    {
+      XCTContext.runActivity(named: "Capture missing Settings form") { activity in
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "compact-files-hit-test-settings-form"
+        screenshot.lifetime = .keepAlways
+        activity.add(screenshot)
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "compact-files-hit-test-settings-form-hierarchy"
+        hierarchy.lifetime = .keepAlways
+        activity.add(hierarchy)
+      }
+    }
   }
 
   @MainActor

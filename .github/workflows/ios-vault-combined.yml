@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -18,19 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            xcode: '16.4'
-            device: iPhone 16 Pro
-            ios: '18.5'
-          - runner: macos-26
-            xcode: '26.6'
-            device: iPhone 17 Pro
-            ios: '26.5'
-          - runner: xcode-27
-            xcode: '27.2'
-            device: iPhone SE (3rd generation)
-            ios: '27.2'
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[ios-compact-smoke]') && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"}]' || '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]') }}
     # Reserve the documented runner headroom for separate native phases and evidence.
     timeout-minutes: ${{ matrix.ios == '27.2' && 90 || 60 }}
     env:
@@ -40,6 +28,7 @@ jobs:
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
       RAIUN_APP_LOCK_MENU_CONTROL: ${{ contains(github.event.head_commit.message, '[app-lock-menu-control]') }}
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
+      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') }}
     defaults:
       run:
         working-directory: apps/ios
@@ -84,6 +73,7 @@ jobs:
             -disableAutomaticPackageResolution -resolvePackageDependencies \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
       - name: Run standalone core tests on macOS
+        if: env.RAIUN_IOS_COMPACT_SMOKE != 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Build the Vault-linked app and test targets for Simulator
         id: simulator
@@ -203,7 +193,19 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+          if [[ "$RAIUN_IOS_COMPACT_SMOKE" == "true" ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
+              -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          else
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
@@ -277,6 +279,7 @@ jobs:
             -only-testing:RaiunAppTests/ScanDestinationPickerTests \
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          fi
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results tests --path "$result" \
               > "$RAIUN_VAULT_EVIDENCE/simulator-tests.json"
@@ -315,7 +318,8 @@ jobs:
           destination.mkdir(exist_ok=True)
           selected = []
           for entry in manifest:
-              if not entry.get("testIdentifier", "").startswith("CompactNavigationUITests/"):
+              if not entry.get("testIdentifier", "").startswith(
+                  ("CompactNavigationUITests/", "SettingsJourneyTests/")):
                   continue
               captures = []
               for attachment in entry.get("attachments", []):
@@ -542,7 +546,7 @@ jobs:
           retention-days: 7
       - name: Build and inspect an unsigned Vault-linked iPhone Release
         id: device
-        if: '!cancelled() && steps.resolve.outcome == ''success'''
+        if: "!cancelled() && steps.resolve.outcome == 'success' && env.RAIUN_IOS_COMPACT_SMOKE != 'true'"
         run: |
           git diff --exit-code HEAD -- Config/App.entitlements
           xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Release \

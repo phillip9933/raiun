@@ -31,7 +31,7 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)
-    .padding(.bottom, openMenu != nil && !searchVisible ? 4 : 8)
+    .padding(.bottom, openMenu != nil && !searchVisible ? 0 : 8)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.top-search-bar")
   }
@@ -49,33 +49,42 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
   @ViewBuilder private var searchAction: some View {
     if hasFolder {
       if searchVisible {
-        Button("Close search", systemImage: "xmark") {
+        Button {
           requestsSearchFocus = false
           searchFocused.wrappedValue = false
           searchExpanded = false
           query = ""
+        } label: {
+          Image(systemName: "xmark")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel("Close search")
         .accessibilityIdentifier("files.search.close")
-        .labelStyle(.iconOnly)
         .font(.system(size: 20))
-        .frame(width: 44, height: 44)
       } else {
-        Button("Search this folder", systemImage: "magnifyingglass") {
+        Button {
           requestsSearchFocus = true
           searchExpanded = true
+        } label: {
+          Image(systemName: "magnifyingglass")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel("Search this folder")
         .accessibilityIdentifier("files.search.toggle")
-        .labelStyle(.iconOnly)
         .font(.system(size: 20))
-        .frame(width: 44, height: 44)
       }
     } else {
-      Button("Search account", systemImage: "magnifyingglass", action: openAccountSearch)
-        .disabled(!accountActionsEnabled)
-        .accessibilityIdentifier("files.search-account")
-        .labelStyle(.iconOnly)
-        .font(.system(size: 20))
-        .frame(width: 44, height: 44)
+      Button(action: openAccountSearch) {
+        Image(systemName: "magnifyingglass")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .disabled(!accountActionsEnabled)
+      .accessibilityLabel("Search account")
+      .accessibilityIdentifier("files.search-account")
+      .font(.system(size: 20))
     }
   }
 
@@ -87,11 +96,14 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
 
   @ViewBuilder private var navigationMenu: some View {
     if let openMenu {
-      Button("Menu", systemImage: "line.3.horizontal", action: openMenu)
-        .labelStyle(.iconOnly)
-        .font(.system(size: 20))
-        .frame(width: 44, height: 44)
-        .accessibilityIdentifier("navigation.menu")
+      Button(action: openMenu) {
+        Image(systemName: "line.3.horizontal")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .font(.system(size: 20))
+      .accessibilityLabel("Menu")
+      .accessibilityIdentifier("navigation.menu")
     }
   }
 
@@ -116,9 +128,11 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
           Button {
             query = ""
           } label: {
-            Image(systemName: "xmark.circle.fill").font(.system(size: 18))
+            Image(systemName: "xmark.circle.fill")
+              .font(.system(size: 18))
+              .frame(width: 44, height: 44)
+              .contentShape(Rectangle())
           }
-          .frame(width: 44, height: 44)
           .accessibilityLabel("Clear search")
           .accessibilityIdentifier("files.search.clear")
           .buttonStyle(.borderless)

@@ -416,7 +416,7 @@ struct AppNavigation: View {
 
   private func openSettings() {
     guard canOpenMenu else { return }
-    closeMenu()
+    withAnimation(nil) { showsMenu = false }
     transferUploadRequest = nil
     showsSettings = true
   }

@@ -38,30 +38,33 @@ struct BrowserNotificationButton: View {
 
   var body: some View {
     let current = scope
-    Button("Notifications", systemImage: "bell", action: openInbox)
-      .labelStyle(.iconOnly)
-      .frame(width: 44, height: 44)
-      .overlay(alignment: .topTrailing) {
-        if let count {
-          Text(min(count, 99), format: .number)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .padding(.horizontal, 4)
-            .frame(minWidth: 17, minHeight: 17)
-            .background(Color(uiColor: .label), in: Capsule())
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
-        }
+    Button(action: openInbox) {
+      Image(systemName: "bell")
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel("Notifications")
+    .overlay(alignment: .topTrailing) {
+      if let count {
+        Text(min(count, 99), format: .number)
+          .font(.system(size: 11, weight: .semibold, design: .monospaced))
+          .foregroundStyle(Color(uiColor: .systemBackground))
+          .padding(.horizontal, 4)
+          .frame(minWidth: 17, minHeight: 17)
+          .background(Color(uiColor: .label), in: Capsule())
+          .accessibilityHidden(true)
+          .allowsHitTesting(false)
       }
-      .disabled(!enabled)
-      .accessibilityIdentifier("files.notifications")
-      .accessibilityValue(count.map { Text($0, format: .number) } ?? Text(""))
-      .task(id: current) {
-        guard !Task.isCancelled else { return }
-        if result?.scope != current { result = nil }
-        guard let current else { return }
-        await poll(current)
-      }
+    }
+    .disabled(!enabled)
+    .accessibilityIdentifier("files.notifications")
+    .accessibilityValue(count.map { Text($0, format: .number) } ?? Text(""))
+    .task(id: current) {
+      guard !Task.isCancelled else { return }
+      if result?.scope != current { result = nil }
+      guard let current else { return }
+      await poll(current)
+    }
   }
 
   private func poll(_ requested: Scope) async {
