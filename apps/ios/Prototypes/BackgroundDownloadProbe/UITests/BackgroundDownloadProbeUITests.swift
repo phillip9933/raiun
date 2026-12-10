@@ -31,6 +31,92 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
   }
 
   @MainActor
+  func testContinuedProcessingAfterHome() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 100
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-continued-processing"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+
+    let receiptView = app.staticTexts["continued-probe.receipt"]
+    XCTAssertTrue(receiptView.waitForExistence(timeout: 10))
+    XCTAssertEqual(receiptView.label, "No task has been started.")
+    app.buttons["continued-probe.start"].tap()
+
+    let decision = expectation(
+      for: NSPredicate(
+        format:
+          "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@",
+        "\"submission\":\"accepted\"", "\"outcome\":\"schedulerRefused\"",
+        "\"outcome\":\"registrationRefused\"", "\"outcome\":\"unsupportedAvailability\""),
+      evaluatedWith: receiptView)
+    wait(for: [decision], timeout: 10)
+
+    let firstReceipt = try continuedReceipt(from: receiptView.label)
+    attachContinuedReceipt(receiptView.label, name: "continued-processing-submission")
+    if let outcome = firstReceipt["outcome"] as? String,
+      ["schedulerRefused", "registrationRefused", "unsupportedAvailability"].contains(outcome)
+    {
+      XCTAssertEqual(firstReceipt["handlerStarted"] as? Bool, false)
+      XCTAssertEqual(firstReceipt["completedUnits"] as? Int, 0)
+      throw XCTSkip("Scheduler did not admit this synthetic request (\(outcome)).")
+    }
+    XCTAssertEqual(firstReceipt["submission"] as? String, "accepted")
+
+    XCUIDevice.shared.press(.home)
+    // No app query or activation occurs during the bounded background interval.
+    waitWithoutAppInteraction(seconds: 30)
+    app.activate()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+
+    let returnedReceipt = app.staticTexts["continued-probe.receipt"]
+    let reactivated = expectation(
+      for: NSPredicate(
+        format: "label CONTAINS %@", "\"pidAtReactivate\":"),
+      evaluatedWith: returnedReceipt)
+    wait(for: [reactivated], timeout: 10)
+    let finalText = returnedReceipt.label
+    attachContinuedReceipt(finalText, name: "continued-processing-final")
+    let final = try continuedReceipt(from: finalText)
+    XCTAssertEqual(final["outcome"] as? String, "continued")
+    XCTAssertEqual(final["registration"] as? String, "registered")
+    XCTAssertEqual(final["submission"] as? String, "accepted")
+    XCTAssertEqual(final["handlerStarted"] as? Bool, true)
+    XCTAssertEqual(final["totalUnits"] as? Int, 80)
+    XCTAssertEqual(final["completedUnits"] as? Int, 80)
+    XCTAssertGreaterThan(final["backgroundUnits"] as? Int ?? 0, 0)
+    XCTAssertEqual(final["measuredBytes"] as? Int, 80 * 1_048_576 + 79 * 32)
+
+    let backgroundAt = final["backgroundAtUptimeNanoseconds"] as? UInt64 ?? 0
+    let finishedAt = final["finishedAtUptimeNanoseconds"] as? UInt64 ?? 0
+    let reactivatedAt = final["reactivatedAtUptimeNanoseconds"] as? UInt64 ?? 0
+    XCTAssertLessThan(backgroundAt, finishedAt)
+    XCTAssertLessThan(finishedAt, reactivatedAt)
+
+    let submitPID = final["pidAtSubmit"] as? Int ?? -1
+    XCTAssertEqual(final["pidAtHandler"] as? Int, submitPID)
+    XCTAssertEqual(final["pidAtFinish"] as? Int, submitPID)
+    XCTAssertEqual(final["pidAtReactivate"] as? Int, submitPID)
+  }
+
+  @MainActor
+  private func continuedReceipt(from text: String) throws -> [String: Any] {
+    guard let data = text.data(using: .utf8),
+      let receipt = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { throw NSError(domain: "ContinuedProbeReceipt", code: 1) }
+    return receipt
+  }
+
+  @MainActor
+  private func attachContinuedReceipt(_ text: String, name: String) {
+    let attachment = XCTAttachment(string: text)
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  @MainActor
   func testRetireSlowDownloadAndLeaveForeground() throws {
     let app = launchProbe()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))

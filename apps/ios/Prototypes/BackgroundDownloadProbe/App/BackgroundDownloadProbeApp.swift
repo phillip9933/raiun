@@ -18,8 +18,20 @@ struct BackgroundDownloadProbeApp: App {
 
 private struct ProbeView: View {
   @ObservedObject var probe: DownloadProbe
+#if RAIUN_BG_CONTINUED_PROCESSING_PROBE
+  @Environment(\.scenePhase) private var scenePhase
+  @StateObject private var continuedProbe = ContinuedProcessingProbe()
+#endif
   @State private var route: Probe.Route =
     ProcessInfo.processInfo.arguments.contains("--probe-durable-tls-normal") ? .tlsNormal : .normal
+
+  private var continuedProcessingOnly: Bool {
+#if RAIUN_BG_CONTINUED_PROCESSING_PROBE
+    ProcessInfo.processInfo.arguments.contains("--probe-continued-processing")
+#else
+    false
+#endif
+  }
 
   private var pinnedHTTPSOnly: Bool {
     ProcessInfo.processInfo.arguments.contains("--probe-pinned-https")
@@ -27,7 +39,9 @@ private struct ProbeView: View {
 
   var body: some View {
     Form {
-      if ProcessInfo.processInfo.arguments.contains("--probe-local-tls-control") {
+      if continuedProcessingOnly {
+        continuedProcessingControls
+      } else if ProcessInfo.processInfo.arguments.contains("--probe-local-tls-control") {
         Section("Synthetic local TLS control") {
           Button("Admit synthetic account") { probe.setGate(.admitted) }
           Button("Run local TLS control") { probe.runLocalTLSControl() }
@@ -44,6 +58,35 @@ private struct ProbeView: View {
         Text(probe.durableTLSResult ?? probe.status)
       }
     }
+#if RAIUN_BG_CONTINUED_PROCESSING_PROBE
+    .onChange(of: scenePhase) { _, phase in
+      if continuedProcessingOnly { continuedProbe.observeScene(phase) }
+    }
+#endif
+  }
+
+  @ViewBuilder
+  private var continuedProcessingControls: some View {
+#if RAIUN_BG_CONTINUED_PROCESSING_PROBE
+    Section("Synthetic continued processing") {
+      Text("Runs only after tap. Work stays in memory and contains no account data.")
+        .fixedSize(horizontal: false, vertical: true)
+      if let receipt = continuedProbe.receipt {
+        Text(verbatim: receipt.json)
+          .font(.caption.monospaced())
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("continued-probe.receipt")
+      } else {
+        Text("No task has been started.")
+          .accessibilityIdentifier("continued-probe.receipt")
+      }
+      Button("Run synthetic continuation") { continuedProbe.startFromTap() }
+        .disabled(continuedProbe.receipt != nil)
+        .accessibilityIdentifier("continued-probe.start")
+    }
+#else
+    EmptyView()
+#endif
   }
 
   private var loopbackRoutes: [Probe.Route] {
