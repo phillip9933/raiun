@@ -11,6 +11,10 @@ struct TrashView: View {
   @State private var path: [Data] = []
   @State private var openingFailure: String?
   @State private var purgeState: TrashPurgeCoordinator.State = .ready
+  @State private var selectingDeletedItems = false
+  @State private var selectedDeletionIDs: Set<Data> = []
+  @State private var batchReview: TrashBatchPurgeSelection?
+  @State private var batchFailure: String?
   #if DEBUG
     private let testServices: (@MainActor () throws -> TrashServices)?
     private let initialTaskObserved: (@MainActor (ScenePhase) -> Void)?
@@ -47,6 +51,11 @@ struct TrashView: View {
       && store.trashContextIsCurrent(context)
   }
 
+  private var canSelectDeletedItems: Bool {
+    available && path.isEmpty && !store.isUITest && controller.phase == .loaded
+      && purgeState == .ready && controller.listing?.entries.isEmpty == false
+  }
+
   var body: some View {
     NavigationStack(path: $path) {
       List {
@@ -56,11 +65,11 @@ struct TrashView: View {
             Text(
               store.isUITest
                 ? "Read-only list. Restore and permanent deletion are not available here."
-                : "Restore is not available. Permanent deletion is available in item details."
+                : "Open item details or choose Select items to review permanent deletion."
             )
             .font(.body).fixedSize(horizontal: false, vertical: true)
           }
-          if let status = purgeState.message {
+          if let status = batchFailure ?? purgeState.message {
             Section {
               Text(verbatim: status).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("trash.purge-status")
@@ -91,20 +100,29 @@ struct TrashView: View {
                   .fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("trash.empty")
               }
+              if selectingDeletedItems {
+                Text("Select up to \(TrashPurgeCoordinator.maximumBatchItems) items.")
+                  .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
               ForEach(listing.entries.map(TrashDisplayRow.init)) { row in
-                NavigationLink(value: row.id) {
-                  VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: row.entry.name).font(.body)
-                      .lineLimit(2).truncationMode(.middle)
-                    Text(row.entry.isFolder ? "Folder" : "File")
-                      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-                    Text(verbatim: TrashMetadata.encryption(row.entry))
-                      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-                    if let location = row.entry.originalPath {
-                      Text(verbatim: "Original location: \(location)")
-                        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-                        .lineLimit(2).truncationMode(.middle)
+                if selectingDeletedItems {
+                  let selected = selectedDeletionIDs.contains(row.id)
+                  Button {
+                    toggleDeletionSelection(row.id)
+                  } label: {
+                    HStack {
+                      Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .accessibilityHidden(true)
+                      TrashRowSummary(entry: row.entry)
                     }
+                  }
+                  .disabled(
+                    !selected && selectedDeletionIDs.count >= TrashPurgeCoordinator.maximumBatchItems)
+                  .accessibilityAddTraits(selected ? .isSelected : [])
+                } else {
+                  NavigationLink(value: row.id) {
+                    TrashRowSummary(entry: row.entry)
                   }
                 }
               }
@@ -118,11 +136,34 @@ struct TrashView: View {
       }
       .accessibilityIdentifier("trash.list")
       .safeAreaInset(edge: .bottom) {
-        if path.isEmpty { TrashCloseButton(action: close) }
+        if path.isEmpty {
+          if selectingDeletedItems {
+            Button("Review permanent deletion", action: reviewSelectedDeletion)
+              .font(.body).fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, minHeight: 48)
+              .buttonStyle(.bordered)
+              .disabled(!canSelectDeletedItems || selectedDeletionIDs.isEmpty)
+              .accessibilityIdentifier("trash.batch-review")
+              .padding().background(.bar)
+          } else {
+            TrashCloseButton(action: close)
+          }
+        }
       }
       .navigationTitle("Deleted files")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          if selectingDeletedItems {
+            Button("Cancel") { clearDeletionSelection() }
+          } else if canSelectDeletedItems {
+            Button("Select items") {
+              batchFailure = nil
+              selectingDeletedItems = true
+            }
+            .accessibilityIdentifier("trash.batch-select")
+          }
+        }
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
             .disabled(!available || controller.phase == .loading || purgeState == .running)
@@ -133,9 +174,17 @@ struct TrashView: View {
         TrashDetailsView(context: context, identity: identity, controller: controller, close: close)
       }
     }
+    .sheet(item: $batchReview) { selection in
+      TrashBatchPurgeConfirmation(
+        selection: selection,
+        available: canSelectDeletedItems && batchReview?.id == selection.id,
+        confirm: { confirmSelectedDeletion(selection) },
+        cancel: { if batchReview?.id == selection.id { batchReview = nil } })
+    }
     .onReceive(store.trashPurges.$revision) { _ in
       purgeState = store.trashPurges.state(for: context)
       if purgeState != .ready {
+        clearDeletionSelection()
         path.removeAll()
         controller.cancel()
       }
@@ -153,6 +202,7 @@ struct TrashView: View {
       if available && controller.phase == .idle && openingFailure == nil { refresh() }
     }
     .onChange(of: controller.phase) { _, phase in
+      if phase != .loaded { clearDeletionSelection() }
       if phase == .unavailable || phase == .loading { path.removeAll() }
     }
     .onChange(of: store.trashContextIsCurrent(context)) { _, current in
@@ -170,6 +220,8 @@ struct TrashView: View {
   private func refresh() {
     guard available, controller.phase != .loading, purgeState != .running else { return }
     path.removeAll()
+    clearDeletionSelection()
+    batchFailure = nil
     openingFailure = nil
     do {
       let services: TrashServices
@@ -203,7 +255,51 @@ struct TrashView: View {
     store.trashPurges.cancel(context: context)
     controller.invalidate()
     openingFailure = nil
+    batchFailure = nil
     path.removeAll()
+    clearDeletionSelection()
+  }
+
+  private func toggleDeletionSelection(_ id: Data) {
+    guard canSelectDeletedItems, selectingDeletedItems else { return }
+    if selectedDeletionIDs.remove(id) == nil,
+      selectedDeletionIDs.count < TrashPurgeCoordinator.maximumBatchItems
+    {
+      selectedDeletionIDs.insert(id)
+    }
+  }
+
+  private func reviewSelectedDeletion() {
+    guard canSelectDeletedItems, let listing = controller.listing else { return }
+    let entries = listing.entries.filter { selectedDeletionIDs.contains(Data($0.id.utf8)) }
+    guard !entries.isEmpty, entries.count == selectedDeletionIDs.count else { return }
+    batchFailure = nil
+    batchReview = TrashBatchPurgeSelection(context: context, listing: listing, entries: entries)
+  }
+
+  private func confirmSelectedDeletion(_ selection: TrashBatchPurgeSelection) {
+    guard canSelectDeletedItems, batchReview?.id == selection.id else {
+      clearDeletionSelection()
+      return
+    }
+    do {
+      try store.permanentlyDeleteTrash(
+        selection.entries, listing: selection.listing, context: context)
+      clearDeletionSelection()
+    } catch {
+      clearDeletionSelection()
+      batchFailure =
+        (error as? AccountTrashPurgeError)?.localizedDescription
+        ?? (error as? AccountTrashError)?.localizedDescription
+        ?? String(
+          localized: "Permanent deletion could not start. Refresh Deleted files before trying again.")
+    }
+  }
+
+  private func clearDeletionSelection() {
+    selectingDeletedItems = false
+    selectedDeletionIDs.removeAll()
+    batchReview = nil
   }
 
   private func close() {
@@ -232,7 +328,27 @@ private struct TrashDisplayRow: Identifiable {
   var id: Data { Data(entry.id.utf8) }
 }
 
-private struct TrashScopeSection: View {
+private struct TrashRowSummary: View {
+  let entry: TrashEntry
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(verbatim: entry.name).font(.body).foregroundStyle(.primary)
+        .lineLimit(2).truncationMode(.middle)
+      Text(entry.isFolder ? "Folder" : "File")
+        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(verbatim: TrashMetadata.encryption(entry))
+        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      if let location = entry.originalPath {
+        Text(verbatim: "Original location: \(location)")
+          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .lineLimit(2).truncationMode(.middle)
+      }
+    }
+  }
+}
+
+struct TrashScopeSection: View {
   let context: TrashContext
   let checkedSpace: CloudSpace?
 

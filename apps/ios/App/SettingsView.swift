@@ -21,6 +21,20 @@ struct SettingsView: View {
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
+      Section {
+        NavigationLink {
+          FileOpeningSettingsView()
+        } label: {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Opening files")
+            Text("Preview or ask before sharing")
+              .font(.caption)
+              .foregroundStyle(RaiunTheme.mutedText)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.opening-files-link")
+      }
       SettingsAboutSection()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Section {

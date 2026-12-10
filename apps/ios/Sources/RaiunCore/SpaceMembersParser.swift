@@ -36,7 +36,7 @@ enum SpaceMembersParser {
 
   static func permissions(_ response: HTTPResponse) throws -> (
     members: [SpaceMember], roles: [SpaceMemberRole]?, actions: [String]?,
-    recipientCounts: [Data: Int]?
+    recipientCounts: [Data: Int]?, permissionKeys: Set<Data>?
   ) {
     let root = try object(response)
     let roles: [SpaceMemberRole]?
@@ -77,7 +77,12 @@ enum SpaceMembersParser {
     let identifiers = rows.compactMap { ($0["id"] as? String).map { Data($0.utf8) } }
     guard Set(identifiers).count == identifiers.count else { throw CloudError.invalidResponse }
     let members = try rows.compactMap(member)
-    return (members, roles, actions, inviteRecipientCounts(rows))
+    let allIDsPresent = rows.allSatisfy { row in
+      guard let id = row["id"] as? String else { return false }
+      return validText(id, maximum: 4_096)
+    }
+    let permissionKeys = allIDsPresent ? Set(identifiers) : nil
+    return (members, roles, actions, inviteRecipientCounts(rows), permissionKeys)
   }
 
   static func updatedMember(_ response: HTTPResponse) throws -> SpaceMember {
@@ -172,7 +177,11 @@ enum SpaceMembersParser {
     return SpaceMember(
       id: id, identityID: identityID, name: name, kind: kind, roles: roles,
       hasDirectOrdinaryIdentity: explicitOrdinaryIdentity && row["inheritedFrom"] == nil
-        && row["grantedToIdentitiesV2"] == nil)
+        && row["grantedToIdentitiesV2"] == nil,
+      hasUnambiguousRemovalIdentity: explicitOrdinaryIdentity && recipient.count == 1
+        && (row["inheritedFrom"] == nil || row["inheritedFrom"] is NSNull)
+        && row["grantedToIdentitiesV2"] == nil && row["grantedTo"] == nil
+        && row["grantedToIdentities"] == nil)
   }
 
   private static func strings(_ value: Any, maximum: Int) throws -> [String] {

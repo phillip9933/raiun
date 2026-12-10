@@ -5,17 +5,18 @@ import RaiunCore
 @MainActor
 final class SpaceMembersController: @preconcurrency ObservableObject {
   enum Phase: Equatable {
-    case idle, loading, loaded, changingRole, inviting, cancelled, failed, unavailable
+    case idle, loading, loaded, changingRole, inviting, removing, cancelled, failed, unavailable
   }
 
   private enum Operation: Equatable {
-    case list, changeRole, invite
+    case list, changeRole, invite, remove
 
     var phase: Phase {
       switch self {
       case .list: .loading
       case .changeRole: .changingRole
       case .invite: .inviting
+      case .remove: .removing
       }
     }
   }
@@ -27,6 +28,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   private(set) var roleChanged = false
   private var roleChangesSupported = false
   private var invitationsSupported = false
+  private var removalsSupported = false
+  private(set) var memberRemoved = false
   private(set) var invitationSent = false
   private(set) var draft: InvitationDraft?
   private var directoryTask: Task<Void, Never>?
@@ -53,7 +56,7 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   private var task: Task<Void, Never>?
   private var observation: AnyCancellable?
 
-  var isMutating: Bool { phase == .changingRole || phase == .inviting }
+  var isMutating: Bool { phase == .changingRole || phase == .inviting || phase == .removing }
   var isWorking: Bool { phase == .loading || isMutating }
 
   var canOpenInvitation: Bool {
@@ -76,7 +79,9 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   }
 
   func roleChoices(for member: SpaceMember) -> [SpaceMemberRole] {
-    guard let listing = roleListing(for: member), let roles = listing.allowedRoles else {
+    guard roleChangesSupported, let listing = mutationListing(for: member),
+      let roles = listing.allowedRoles
+    else {
       return []
     }
     let rolesByName = Dictionary(grouping: roles, by: \.name)
@@ -87,14 +92,14 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   }
 
   func prepareRoleChange(member: SpaceMember, role: SpaceMemberRole) -> SpaceMemberRoleChange? {
-    guard let listing = roleListing(for: member),
+    guard roleChangesSupported, let listing = mutationListing(for: member),
       listing.allowedRoles?.filter({ $0.name == role.name }).count == 1
     else { return nil }
     return try? listing.prepareRoleChange(permissionID: member.id, roleID: role.id)
   }
 
-  private func roleListing(for member: SpaceMember) -> SpaceMembersListing? {
-    guard sceneIsActive, phase == .loaded, draft == nil, roleChangesSupported, let listing,
+  private func mutationListing(for member: SpaceMember) -> SpaceMembersListing? {
+    guard sceneIsActive, phase == .loaded, draft == nil, let listing,
       !member.name.utf8.elementsEqual(member.identityID.utf8)
     else { return nil }
     // Keep opaque IDs private. A displayed name must identify one row before editing.
@@ -114,14 +119,7 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
     guard phase == .loaded else { return nil }
     guard let change = services.changeRole,
       let fresh = prepareRoleChange(member: confirmed.member, role: confirmed.role),
-      fresh.member.identityID.utf8.elementsEqual(confirmed.member.identityID.utf8),
-      fresh.member.name.utf8.elementsEqual(confirmed.member.name.utf8),
-      fresh.member.kind == confirmed.member.kind,
-      fresh.member.roles.elementsEqual(
-        confirmed.member.roles,
-        by: {
-          $0.utf8.elementsEqual($1.utf8)
-        }),
+      Self.matchesReviewedMember(fresh.member, confirmed.member),
       fresh.role.name.utf8.elementsEqual(confirmed.role.name.utf8)
     else {
       roleChangeOpeningFailed(SpaceMemberRoleChangeError.changed)
@@ -135,6 +133,46 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   func roleChangeOpeningFailed(_ error: Error) {
     guard sceneIsActive, phase == .loaded else { return }
     publish(.failed, failure: Self.roleChangeMessage(error))
+  }
+
+  func prepareRemoval(member: SpaceMember) -> SpaceMemberRemoval? {
+    guard removalsSupported, let listing = mutationListing(for: member) else { return nil }
+    return try? listing.prepareRemoval(permissionID: member.id)
+  }
+
+  @discardableResult
+  func removeMember(
+    _ confirmed: SpaceMemberRemoval, context: SpaceMembersContext,
+    using services: SpaceMembersServices
+  ) -> Task<Void, Never>? {
+    guard phase == .loaded else { return nil }
+    guard let removal = services.removeMember,
+      SpaceMembersContext.sameSpace(confirmed.space, context.space),
+      let fresh = prepareRemoval(member: confirmed.member),
+      SpaceMembersContext.sameSpace(fresh.space, confirmed.space),
+      Self.matchesReviewedMember(fresh.member, confirmed.member),
+      fresh.role.name.utf8.elementsEqual(confirmed.role.name.utf8)
+    else {
+      removalOpeningFailed(SpaceMemberRemovalError.changed)
+      return nil
+    }
+    return run(context: context, using: services, operation: .remove) {
+      try await removal(confirmed)
+    }
+  }
+
+  func removalOpeningFailed(_ error: Error) {
+    guard sceneIsActive, phase == .loaded else { return }
+    publish(.failed, failure: Self.removalMessage(error))
+  }
+
+  private static func matchesReviewedMember(_ current: SpaceMember, _ reviewed: SpaceMember)
+    -> Bool
+  {
+    current.key == reviewed.key && current.kind == reviewed.kind
+      && current.identityID.utf8.elementsEqual(reviewed.identityID.utf8)
+      && current.name.utf8.elementsEqual(reviewed.name.utf8)
+      && current.roles.elementsEqual(reviewed.roles, by: { $0.utf8.elementsEqual($1.utf8) })
   }
 
   @discardableResult
@@ -180,7 +218,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
         self.publish(
           .loaded, listing: rows, roleChangesSupported: services.changeRole != nil,
           roleChanged: operation == .changeRole,
-          invitationsSupported: services.invitation != nil, invitationSent: operation == .invite)
+          invitationsSupported: services.invitation != nil, invitationSent: operation == .invite,
+          removalsSupported: services.removeMember != nil, memberRemoved: operation == .remove)
       } catch {
         guard let self, self.epoch == ticket, self.sceneIsActive else { return }
         guard services.current() else {
@@ -191,6 +230,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
           self.publish(.failed, failure: Self.roleChangeMessage(error))
         } else if operation == .invite {
           self.publish(.failed, failure: Self.invitationMessage(error))
+        } else if operation == .remove {
+          self.publish(.failed, failure: Self.removalMessage(error))
         } else if error is CancellationError || Task.isCancelled {
           self.publish(.cancelled)
         } else {
@@ -231,7 +272,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
   private func publish(
     _ phase: Phase, listing: SpaceMembersListing? = nil, failure: String? = nil,
     roleChangesSupported: Bool = false, roleChanged: Bool = false,
-    invitationsSupported: Bool = false, invitationSent: Bool = false
+    invitationsSupported: Bool = false, invitationSent: Bool = false,
+    removalsSupported: Bool = false, memberRemoved: Bool = false
   ) {
     self.phase = phase
     self.listing = listing
@@ -240,6 +282,8 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
     self.roleChanged = roleChanged
     self.invitationsSupported = invitationsSupported
     self.invitationSent = invitationSent
+    self.removalsSupported = removalsSupported
+    self.memberRemoved = memberRemoved
     resetDirectorySearch()
     draft = nil
     // Notify after the full state change so reentrant invalidation cannot restore old records.
@@ -428,6 +472,15 @@ final class SpaceMembersController: @preconcurrency ObservableObject {
       String(localized: "The invitation is no longer available. Refresh before trying again.")
     default:
       String(localized: "The invitation could not be confirmed. Refresh to check Space members.")
+    }
+  }
+
+  private static func removalMessage(_ error: Error) -> String {
+    switch error as? SpaceMemberRemovalError {
+    case .changed, .unavailable:
+      String(localized: "This grant is no longer available to remove. Refresh before trying again.")
+    default:
+      String(localized: "The removal could not be confirmed. Refresh to check Space members.")
     }
   }
 

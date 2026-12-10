@@ -47,8 +47,7 @@ public struct TrashPurgeClient: Sendable {
     guard captured.accountID.utf8.elementsEqual(account.id.utf8),
       entry.accountID.utf8.elementsEqual(account.id.utf8),
       entry.spaceID.utf8.elementsEqual(captured.space.id.utf8),
-      captured.entries.filter({ $0.id.utf8.elementsEqual(entry.id.utf8) }).count == 1,
-      captured.entries.contains(where: { Self.sameEntry($0, entry) })
+      Self.containsExactEntry(entry, in: captured)
     else { throw TrashPurgeError.staleTarget }
     let endpoint = try TrashEndpoint(account: account, space: captured.space)
     let target = try Self.target(entry.id, endpoint: endpoint)
@@ -80,6 +79,12 @@ public struct TrashPurgeClient: Sendable {
       return TrashPurgeAcknowledgement(
         accountID: account.id, spaceID: captured.space.id, entryID: entry.id)
     } catch { throw TrashPurgeError.outcomeUncertain }
+  }
+
+  /// A captured item must occur once under its byte-exact ID and retain the reviewed metadata.
+  public static func containsExactEntry(_ entry: TrashEntry, in listing: TrashListing) -> Bool {
+    let matches = listing.entries.filter { $0.id.utf8.elementsEqual(entry.id.utf8) }
+    return matches.count == 1 && matches.contains { sameEntry($0, entry) }
   }
 
   private static func target(_ id: String, endpoint: TrashEndpoint) throws -> URL {

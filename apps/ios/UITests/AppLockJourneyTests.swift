@@ -40,7 +40,9 @@ final class AppLockJourneyTests: XCTestCase {
 
   @MainActor
   func testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal() throws {
-    let app = launch("enabled-success", observesCover: true)
+    let app = launch(
+      "enabled-success",
+      coverObservation: ProcessInfo.processInfo.environment["IOS_APP_LOCK_OBSERVE_COVER"])
     defer { app.terminate() }
     requireLocked(app, stage: "details-initial-locked")
     app.buttons["app-lock.unlock"].tap()
@@ -94,18 +96,54 @@ final class AppLockJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launch(_ mode: String, observesCover: Bool = false) -> XCUIApplication {
+  func testViewAndHistoryWithAppLockDisabled() throws {
+    try requireMenuControlSelection()
+    let app = launch("disabled")
+    defer { app.terminate() }
+    try requireViewAndHistory(app, stage: "menu-disabled")
+  }
+
+  @MainActor
+  func testViewAndHistoryAfterUnlockWithCoverObservation() throws {
+    try requireMenuControlSelection()
+    let app = launch("enabled-success", coverObservation: "1")
+    defer { app.terminate() }
+    requireLocked(app, stage: "menu-enabled-cold")
+    app.buttons["app-lock.unlock"].tap()
+    try requireViewAndHistory(app, stage: "menu-enabled")
+  }
+
+  private func requireMenuControlSelection() throws {
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["IOS_APP_LOCK_MENU_CONTROL"] == "1",
+      "The synthetic menu pair is only run by the selected diagnostic.")
+  }
+
+  @MainActor
+  private func requireViewAndHistory(_ app: XCUIApplication, stage: String) throws {
+    requireFiles(app, stage: stage + "-files")
+    app.buttons["files.item.documents"].tap()
+    XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 5))
+    capture(app, stage: stage + "-before-tap")
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    let gridView = app.buttons["files.view-toggle"]
+    let menuPresented = gridView.waitForExistence(timeout: 5)
+    capture(app, stage: stage + "-after-tap")
+    XCTAssertFalse(app.staticTexts["app-lock.heading"].exists)
+    XCTAssertTrue(menuPresented)
+    XCTAssertTrue(gridView.isHittable)
+  }
+
+  @MainActor
+  private func launch(_ mode: String, coverObservation: String? = nil) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-app-lock", mode, "--ui-theme", "light"]
-    if observesCover {
-      let option = ProcessInfo.processInfo.environment["IOS_APP_LOCK_OBSERVE_COVER"]
-      guard option == nil || option == "0" || option == "1" else {
-        XCTFail("Invalid synthetic cover observation option")
-        return app
-      }
-      if option == "1" { app.launchArguments.append("--ui-observe-app-lock-cover") }
+    guard coverObservation == nil || coverObservation == "0" || coverObservation == "1" else {
+      XCTFail("Invalid synthetic cover observation option")
+      return app
     }
+    if coverObservation == "1" { app.launchArguments.append("--ui-observe-app-lock-cover") }
     app.launch()
     return app
   }

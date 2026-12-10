@@ -38,6 +38,7 @@ jobs:
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
       RAIUN_VAULT_DEVICE: ${{ matrix.device }}
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
+      RAIUN_APP_LOCK_MENU_CONTROL: ${{ contains(github.event.head_commit.message, '[app-lock-menu-control]') }}
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
     defaults:
       run:
@@ -218,6 +219,7 @@ jobs:
             -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
             -only-testing:RaiunAppTests/OCNoteExportTests \
             -only-testing:RaiunAppTests/SpaceMembersTests \
+            -only-testing:RaiunAppTests/AccountTrashPurgeTests \
             -only-testing:RaiunAppTests/InternalSharingControllerTests \
             -only-testing:RaiunAppTests/AccountGuestInvitationCreateTests \
             -only-testing:RaiunAppTests/AccountGuestPermissionMutationTests \
@@ -230,6 +232,8 @@ jobs:
             -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
             -only-testing:RaiunUITests/RaiunUITests/testTextCopyReviewRejectsOriginalNameAndRequiresSubmit \
             -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
+            -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
+            -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
@@ -261,6 +265,55 @@ jobs:
               lock_status=1
             fi
             if [[ "$test_status" == 0 ]]; then test_status="$lock_status"; fi
+            if [[ "$RAIUN_APP_LOCK_MENU_CONTROL" == "true" ]]; then
+              menu_evidence="$RAIUN_VAULT_EVIDENCE/app-lock-menu-control"
+              mkdir -p "$menu_evidence"
+              menu_result="$RUNNER_TEMP/RaiunAppLockMenuControl.xcresult"
+              menu_status=0
+              if start_simulator "App Lock menu control" >> "$phase_log" 2>&1 \
+                && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1; then
+                TEST_RUNNER_IOS_APP_LOCK_MENU_CONTROL=1 \
+                  xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                    -only-testing:RaiunUITests/AppLockJourneyTests/testViewAndHistoryWithAppLockDisabled \
+                    -only-testing:RaiunUITests/AppLockJourneyTests/testViewAndHistoryAfterUnlockWithCoverObservation \
+                    -resultBundlePath "$menu_result" test-without-building \
+                    2>&1 | tee "$menu_evidence/test.log" || menu_status=$?
+                printf '%s\n' "$menu_status" > "$menu_evidence/xcodebuild-exit-code.txt"
+                if [[ -d "$menu_result" ]]; then
+                  xcrun xcresulttool get test-results tests --path "$menu_result" \
+                    > "$menu_evidence/tests.json" || menu_status=1
+                  if ! jq -e '
+                    [.. | objects | select(.nodeType == "Test Case")
+                      | select(.result == "Passed" or .result == "Failed") | .nodeIdentifier]
+                      | sort == ["AppLockJourneyTests/testViewAndHistoryAfterUnlockWithCoverObservation()",
+                        "AppLockJourneyTests/testViewAndHistoryWithAppLockDisabled()"]
+                  ' "$menu_evidence/tests.json" > "$menu_evidence/both-cases-executed.json"; then
+                    menu_status=1
+                  fi
+                  xcrun xcresulttool export attachments --path "$menu_result" \
+                    --output-path "$menu_evidence/attachments" || menu_status=1
+                else
+                  menu_status=1
+                fi
+                # Keep the fixed payload only. A fresh simulator isolates this pair.
+                if ! xcrun simctl spawn "$simulator" log show --style compact --last 10m \
+                  --predicate 'subsystem == "app.raiun.AppLockCoverObservation" AND category == "synthetic"' \
+                  2>> "$phase_log" \
+                  | sed -En 's/^.*(RaiunAppLockCoverObservation-v2 reason=[a-z-]+ stage=[a-z-]+ phase=[a-z-]+ flags=[01](,[01]){16})$/\1/p' \
+                  > "$menu_evidence/cover.log"; then
+                  printf 'Synthetic cover log collection failed.\n' >> "$phase_log"
+                  menu_status=1
+                elif ! grep -q '^RaiunAppLockCoverObservation-v2 reason=admitted ' "$menu_evidence/cover.log"; then
+                  printf 'Synthetic cover admission was not observed.\n' >> "$phase_log"
+                  menu_status=1
+                fi
+              else
+                printf 'App Lock menu Simulator setup failed.\n' | tee "$menu_evidence/test.log"
+                menu_status=1
+              fi
+              printf '%s\n' "$menu_status" > "$menu_evidence/result-code.txt"
+              if [[ "$test_status" == 0 ]]; then test_status="$menu_status"; fi
+            fi
           fi
           if [[ "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ]]; then
             settings_status=0
@@ -373,6 +426,12 @@ jobs:
             ios-vault-combined-evidence/settings-large-text-attachments/*/*.txt
             ios-vault-combined-evidence/app-lock-se-attachments/manifest.json
             ios-vault-combined-evidence/app-lock-se-attachments/*.txt
+            ios-vault-combined-evidence/app-lock-menu-control/*.txt
+            ios-vault-combined-evidence/app-lock-menu-control/*.log
+            ios-vault-combined-evidence/app-lock-menu-control/*.json
+            ios-vault-combined-evidence/app-lock-menu-control/attachments/*.txt
+            ios-vault-combined-evidence/app-lock-menu-control/attachments/*.png
+            ios-vault-combined-evidence/app-lock-menu-control/attachments/manifest.json
             ios-vault-combined-evidence/settings-section-controls/**/*
             !ios-vault-combined-evidence/settings-section-controls/**/*.mp4
           if-no-files-found: error

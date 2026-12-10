@@ -353,6 +353,69 @@
       XCTAssertEqual(sent, [results[1].id])
     }
 
+    func testRemovalReviewAndConfirmationSendOnlyOneGrant() async throws {
+      let h = MembersHarness()
+      let context = try XCTUnwrap(h.store.spaceMembersContext())
+      let listing = h.removalListing()
+      let member = try XCTUnwrap(listing.members.first)
+      var grants = [Data]()
+      let services = SpaceMembersServices(
+        current: { h.active }, invalidations: h.changes.eraseToAnyPublisher(), list: { listing },
+        removeMember: { reviewed in
+          grants.append(reviewed.member.key)
+          return h.removalListing(empty: true)
+        })
+      let model = SpaceMembersController()
+      model.enterActiveScene()
+      await model.load(context: context, using: services)?.value
+
+      let review = try XCTUnwrap(model.prepareRemoval(member: member))
+      XCTAssertTrue(grants.isEmpty)
+      let submitted = try XCTUnwrap(model.removeMember(review, context: context, using: services))
+      XCTAssertEqual(model.phase, .removing)
+      XCTAssertTrue(model.isMutating)
+      XCTAssertNil(model.removeMember(review, context: context, using: services))
+      await submitted.value
+
+      XCTAssertEqual(grants, [member.key])
+      XCTAssertEqual(model.phase, .loaded)
+      XCTAssertTrue(model.memberRemoved)
+      XCTAssertTrue(model.listing?.members.isEmpty == true)
+      XCTAssertNil(model.prepareRemoval(member: member))
+    }
+
+    func testUnavailableRemovalAndUncertainRemovalCannotSendAgainUntilRefresh() async throws {
+      let h = MembersHarness()
+      let context = try XCTUnwrap(h.store.spaceMembersContext())
+      let listing = h.removalListing()
+      let member = try XCTUnwrap(listing.members.first)
+      var hasPermission = false
+      var sends = 0
+      let services = SpaceMembersServices(
+        current: { h.active }, invalidations: h.changes.eraseToAnyPublisher(),
+        list: { h.removalListing(canRemove: hasPermission) },
+        removeMember: { _ in
+          sends += 1
+          throw SpaceMemberRemovalError.outcomeUncertain
+        })
+      let model = SpaceMembersController()
+      model.enterActiveScene()
+      await model.load(context: context, using: services)?.value
+      XCTAssertNil(model.prepareRemoval(member: member))
+      XCTAssertEqual(sends, 0)
+
+      hasPermission = true
+      await model.load(context: context, using: services)?.value
+      let review = try XCTUnwrap(model.prepareRemoval(member: member))
+      let submitted = try XCTUnwrap(model.removeMember(review, context: context, using: services))
+      await submitted.value
+      XCTAssertEqual(model.phase, .failed)
+      XCTAssertFalse(model.memberRemoved)
+      XCTAssertNil(model.listing)
+      XCTAssertNil(model.removeMember(review, context: context, using: services))
+      XCTAssertEqual(sends, 1)
+    }
+
     private func assertRefused(_ h: MembersHarness, context: SpaceMembersContext) async throws {
       do {
         _ = try await h.store.checkedSpaceMembers(
@@ -402,6 +465,20 @@
         members: empty ? [] : [member],
         allowedRoles: [SpaceMemberRole(id: "reader", name: "Can view")], allowedActions: nil)
     }
+    func removalListing(canRemove: Bool = true, empty: Bool = false) -> SpaceMembersListing {
+      let viewerID = "a8d5fe5e-96e3-418d-825b-534dbdf22b99"
+      let member = SpaceMember(
+        id: "grant-101", identityID: "member-101", name: "Sam Jones", kind: .user,
+        roles: [viewerID], hasDirectOrdinaryIdentity: true, hasUnambiguousRemovalIdentity: true)
+      return SpaceMembersListing(
+        accountID: account.id, space: space, members: empty ? [] : [member],
+        allowedRoles: [SpaceMemberRole(id: viewerID, name: "Can view")],
+        allowedActions: canRemove ? ["libre.graph/driveItem/permissions/delete"] : [],
+        server: account.server,
+        inviteRecipientCounts: empty ? [:] : [Data(member.identityID.utf8): 1],
+        permissionKeys: empty ? [] : [member.key])
+    }
+
     func services(
       _ list: @escaping @MainActor () async throws -> SpaceMembersListing
     ) -> SpaceMembersServices {

@@ -6,8 +6,11 @@ import RaiunCore
 /// AppStore-owned task lifetime and reconciliation debt, independent of a presented sheet.
 @MainActor
 final class TrashPurgeCoordinator: ObservableObject {
+  nonisolated static let maximumBatchItems = 20
+
   enum State: Equatable {
     case ready, running, confirmed, uncertain, stopped
+    case partial(confirmed: Int, selected: Int)
 
     var message: String? {
       switch self {
@@ -17,6 +20,10 @@ final class TrashPurgeCoordinator: ObservableObject {
         "The server confirmed permanent deletion. Refresh Deleted files to check this Space."
       case .uncertain:
         "Permanent deletion could not be confirmed. Refresh Deleted files before deciding on a new action."
+      case .partial(let confirmed, let selected):
+        String(
+          localized:
+            "The server confirmed permanent deletion for \(confirmed) of \(selected) selected items. Refresh Deleted files before continuing.")
       case .stopped: "Deletion was stopped. Refresh Deleted files before choosing an item again."
       }
     }
@@ -55,6 +62,7 @@ final class TrashPurgeCoordinator: ObservableObject {
     let scope: Scope
     var cancelled = false
     var actionStarted = false
+    var confirmed = 0
     var task: Task<Void, Never>?
     var observation: AnyCancellable?
     init(_ context: TrashContext) {
@@ -87,9 +95,10 @@ final class TrashPurgeCoordinator: ObservableObject {
 
   @discardableResult
   func start(
-    context: TrashContext, current: @escaping @MainActor () -> Bool,
+    context: TrashContext, selected: Int, current: @escaping @MainActor () -> Bool,
     invalidations: AnyPublisher<Void, Never>,
-    operation: @escaping @MainActor (@MainActor () -> Void) async throws -> Void
+    operation: @escaping @MainActor (@MainActor () -> Void, @MainActor () -> Void) async throws ->
+      Void
   ) throws -> Task<Void, Never> {
     try Task.checkCancellation()
     guard current() else { throw AccountTrashError.unavailable }
@@ -108,12 +117,16 @@ final class TrashPurgeCoordinator: ObservableObject {
       do {
         try Task.checkCancellation()
         guard !attempt.cancelled, current() else { throw AccountTrashError.unavailable }
-        try await operation { attempt.actionStarted = true }
+        try await operation({ attempt.actionStarted = true }, { attempt.confirmed += 1 })
         try Task.checkCancellation()
         guard !attempt.cancelled, current() else { throw AccountTrashError.unavailable }
         outcome = .confirmed
       } catch {
-        outcome = attempt.actionStarted ? .uncertain : .stopped
+        if attempt.confirmed > 0 && attempt.confirmed < selected {
+          outcome = .partial(confirmed: attempt.confirmed, selected: selected)
+        } else {
+          outcome = attempt.actionStarted ? .uncertain : .stopped
+        }
       }
       // Only this actual task's terminal return releases admission. Cancellation alone cannot.
       guard active === attempt else { return }
@@ -149,9 +162,13 @@ final class TrashPurgeCoordinator: ObservableObject {
 }
 
 enum AccountTrashPurgeError: Error, LocalizedError {
-  case busy, refreshRequired, reconciliationLimit
+  case busy, refreshRequired, reconciliationLimit, invalidSelection
   var errorDescription: String? {
     switch self {
+    case .invalidSelection:
+      String(
+        localized:
+          "Select between 1 and \(TrashPurgeCoordinator.maximumBatchItems) deleted items, then confirm again.")
     case .busy: "A permanent deletion is still settling. Wait, then refresh Deleted files."
     case .refreshRequired: "Refresh Deleted files before choosing a new permanent deletion."
     case .reconciliationLimit:

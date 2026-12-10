@@ -48,18 +48,21 @@ struct SpaceMembersServices {
   let list: @MainActor () async throws -> SpaceMembersListing
   let changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)?
   let invitation: SpaceMemberInvitationServices?
+  let removeMember: (@MainActor (SpaceMemberRemoval) async throws -> SpaceMembersListing)?
 
   init(
     current: @escaping @MainActor () -> Bool, invalidations: AnyPublisher<Void, Never>,
     list: @escaping @MainActor () async throws -> SpaceMembersListing,
     changeRole: (@MainActor (SpaceMemberRoleChange) async throws -> SpaceMembersListing)? = nil,
-    invitation: SpaceMemberInvitationServices? = nil
+    invitation: SpaceMemberInvitationServices? = nil,
+    removeMember: (@MainActor (SpaceMemberRemoval) async throws -> SpaceMembersListing)? = nil
   ) {
     self.current = current
     self.invalidations = invalidations
     self.list = list
     self.changeRole = changeRole
     self.invitation = invitation
+    self.removeMember = removeMember
   }
 }
 
@@ -112,6 +115,9 @@ extension AppStore {
         spaceMemberInviter(
           client: client, directory: SpaceMemberInviteDirectoryClient(account: cloudAccount),
           context: context, requireCurrent: requireCurrent)
+      },
+      removeMember: admission.map { requireCurrent in
+        spaceMemberRemover(client: client, context: context, requireCurrent: requireCurrent)
       })
   }
 
@@ -154,6 +160,32 @@ extension AppStore {
         return updated
       } catch {
         throw SpaceMemberRoleChangeError.outcomeUncertain
+      }
+    }
+  }
+
+  private func spaceMemberRemover(
+    client: SpaceMembersClient, context: SpaceMembersContext,
+    requireCurrent: @escaping @MainActor @Sendable () throws -> Void
+  ) -> @MainActor (SpaceMemberRemoval) async throws -> SpaceMembersListing {
+    { removal in
+      try requireCurrent()
+      guard SpaceMembersContext.sameSpace(removal.space, context.space) else {
+        throw SpaceMemberRemovalError.changed
+      }
+      let credential = try await self.credential(context.session.account)
+      try requireCurrent()
+      let updated = try await self.networkMutation(
+        {
+          try await client.removeMember(
+            removal, credential: credential, requireCurrent: { try await requireCurrent() })
+        }, onRetired: { _ in SpaceMemberRemovalError.outcomeUncertain })
+      do {
+        try requireCurrent()
+        guard context.accepts(updated) else { throw SpaceMembersError.unavailable }
+        return updated
+      } catch {
+        throw SpaceMemberRemovalError.outcomeUncertain
       }
     }
   }

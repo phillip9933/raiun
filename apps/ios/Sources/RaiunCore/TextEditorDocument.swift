@@ -24,12 +24,17 @@ public struct TextEditorDocument: Sendable {
 
   public static func validateEligibility(for item: CloudItem, mimeType: String? = nil) throws {
     _ = try validateSource(item)
-    let extensions: Set<String> = [
-      "txt", "md", "markdown", "json", "xml", "yaml", "yml", "csv", "log", "ini", "conf",
-    ]
     let suffix = (item.name as NSString).pathExtension.lowercased()
-    guard mimeType?.hasPrefix("text/") == true || extensions.contains(suffix)
+    guard mimeType?.hasPrefix("text/") == true || supportsTextExtension(suffix)
     else { throw TextEditorError.notEditable }
+  }
+
+  private static let textExtensions: Set<String> = [
+    "txt", "md", "markdown", "json", "xml", "yaml", "yml", "csv", "log", "ini", "conf",
+  ]
+
+  static func supportsTextExtension(_ suffix: String) -> Bool {
+    textExtensions.contains(suffix)
   }
 
   /// Response Content-Type can identify an extensionless text file after this preflight.

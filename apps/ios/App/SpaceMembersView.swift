@@ -8,9 +8,21 @@ struct SpaceMembersView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
-  @State private var confirmation: SpaceMemberRoleChange?
+  @State private var confirmation: MemberConfirmation?
   @State private var ownerSceneRevision: UUID?
   @StateObject private var controller = SpaceMembersController()
+
+  private enum MemberConfirmation {
+    case role(SpaceMemberRoleChange)
+    case removal(SpaceMemberRemoval)
+
+    var title: LocalizedStringKey {
+      switch self {
+      case .role: "Change role?"
+      case .removal: "Remove member?"
+      }
+    }
+  }
 
   private var available: Bool {
     scenePhase == .active && ownerSceneIsCurrent && controller.phase != .unavailable
@@ -52,6 +64,9 @@ struct SpaceMembersView: View {
           case .inviting:
             ProgressView("Adding member…")
               .accessibilityIdentifier("space-members.inviting")
+          case .removing:
+            ProgressView("Removing member…")
+              .accessibilityIdentifier("space-members.removing")
           case .cancelled:
             Text("Check cancelled. Use Refresh to check again.")
               .fixedSize(horizontal: false, vertical: true)
@@ -102,16 +117,29 @@ struct SpaceMembersView: View {
     }
     .interactiveDismissDisabled(controller.isMutating)
     .alert(
-      "Change role?",
+      confirmation?.title ?? "Change role?",
       isPresented: Binding(
         get: { available && controller.phase == .loaded && confirmation != nil },
         set: { if !$0 { confirmation = nil } }),
       presenting: confirmation
-    ) { change in
-      Button("Change role") { confirm(change) }
+    ) { action in
+      switch action {
+      case .role(let change):
+        Button("Change role") { confirm(change) }
+      case .removal(let removal):
+        Button("Remove member", role: .destructive) { confirmRemoval(removal) }
+      }
       Button("Cancel", role: .cancel) { confirmation = nil }
-    } message: { change in
-      Text("Change the role for \(SpaceMemberLabels.name(change.member)) to \(change.role.name)?")
+    } message: { action in
+      switch action {
+      case .role(let change):
+        Text("Change the role for \(SpaceMemberLabels.name(change.member)) to \(change.role.name)?")
+      case .removal(let removal):
+        let name = SpaceMemberLabels.name(removal.member)
+        let space = context.space.name
+        let account = context.session.account.displayName
+        Text("Remove the direct grant for \(name) from \(space) on \(account)?")
+      }
     }
     .task(id: scenePhase) {
       guard !Task.isCancelled else { return }
@@ -166,6 +194,10 @@ struct SpaceMembersView: View {
     if controller.invitationSent {
       Text("Member added.")
         .accessibilityIdentifier("space-members.invite-added")
+    }
+    if controller.memberRemoved {
+      Text("Direct grant removed.")
+        .accessibilityIdentifier("space-members.member-removed")
     }
     if controller.canOpenInvitation {
       Button("Add member") {
@@ -339,6 +371,7 @@ struct SpaceMembersView: View {
   private func memberRow(_ member: SpaceMember, in listing: SpaceMembersListing) -> some View {
     let name = SpaceMemberLabels.name(member)
     let choices = controller.roleChoices(for: member)
+    let removal = controller.prepareRemoval(member: member)
     return VStack(alignment: .leading, spacing: 8) {
       Text(verbatim: name).font(.headline)
       Text(member.kind == .group ? "Group" : "Member")
@@ -353,7 +386,9 @@ struct SpaceMembersView: View {
           ForEach(choices, id: \.key) { role in
             Button {
               guard available else { return }
-              confirmation = controller.prepareRoleChange(member: member, role: role)
+              confirmation = controller.prepareRoleChange(member: member, role: role).map {
+                .role($0)
+              }
             } label: {
               Text(verbatim: role.name)
             }
@@ -363,6 +398,19 @@ struct SpaceMembersView: View {
         }
         .accessibilityLabel("Change role for \(name)")
         .accessibilityIdentifier("space-members.change-role")
+      }
+      if let removal {
+        Button(role: .destructive) {
+          guard available else { return }
+          confirmation = .removal(removal)
+        } label: {
+          Text("Remove member")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Remove member \(name)")
+        .accessibilityIdentifier("space-members.remove-member")
       }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -395,6 +443,20 @@ struct SpaceMembersView: View {
         return
       }
       controller.roleChangeOpeningFailed(SpaceMemberRoleChangeError.unavailable)
+    }
+  }
+
+  private func confirmRemoval(_ removal: SpaceMemberRemoval) {
+    confirmation = nil
+    guard available, controller.sceneIsActive, controller.phase == .loaded else { return }
+    do {
+      controller.removeMember(removal, context: context, using: try makeServices())
+    } catch {
+      guard available else {
+        close()
+        return
+      }
+      controller.removalOpeningFailed(SpaceMemberRemovalError.unavailable)
     }
   }
 

@@ -65,21 +65,41 @@ struct SettingsAppearanceSection: View {
 
   var body: some View {
     Section {
-      Picker(selection: $appearance) {
-        Text("System").settingsProbeGeometry("System").tag("system")
-        Text("Light").settingsProbeGeometry("Light").tag("light")
-        Text("Dark").settingsProbeGeometry("Dark").tag("dark")
-      } label: {
-        Text("Theme").font(.body)
-          .fixedSize(horizontal: false, vertical: true)
-          .settingsProbeGeometry("Theme")
-      }
-      .pickerStyle(.inline)
-      .accessibilityIdentifier("settings.appearance")
-      .settingsProbeGeometry("Theme picker")
+      Text("Theme").font(.body)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("settings.appearance")
+        .settingsProbeGeometry("Theme")
+      choice("System", value: "system", probe: "System")
+      choice("Light", value: "light", probe: "Light")
+      choice("Dark", value: "dark", probe: "Dark")
     } header: {
       Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
     }
+  }
+
+  private func choice(_ title: LocalizedStringKey, value: String, probe: String) -> some View {
+    let selected = appearance == value
+    return Button {
+      appearance = value
+    } label: {
+      HStack {
+        Text(title)
+          .fixedSize(horizontal: false, vertical: true)
+          .settingsProbeGeometry(probe)
+        Spacer(minLength: 8)
+        if selected {
+          Image(systemName: "checkmark")
+            .foregroundStyle(RaiunTheme.accent)
+            .accessibilityHidden(true)
+        }
+      }
+      .font(.body)
+      .foregroundStyle(.primary)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 

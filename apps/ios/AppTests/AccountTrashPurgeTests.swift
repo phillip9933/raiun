@@ -220,6 +220,206 @@
       XCTAssertThrowsError(try Self.start(h, context: context))
     }
 
+    func testBatchChecksEachExactItemInOrderAndExcludesNewAndUnselectedRows() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let first = h.entry(id: "first")
+      let second = h.entry(id: "second")
+      let unselected = h.entry(id: "unselected")
+      let new = h.entry(id: "new")
+      let graph = try Self.graph(h)
+      let deleted = HTTPResponse(status: 204, body: Data())
+      let transport = TrashTestTransport([
+        graph, Self.trash([first, second, unselected, new]), deleted,
+        graph, Self.trash([second, unselected, new]), deleted,
+      ])
+      let task = try Self.startBatch(
+        h, context: context, selected: [first, second],
+        captured: [first, second, unselected], transport: transport)
+      await task.value
+
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), [
+        "GET", "PROPFIND", "DELETE", "GET", "PROPFIND", "DELETE",
+      ])
+      XCTAssertEqual(requests.filter { $0.httpMethod == "DELETE" }.map { $0.url?.path }, [
+        "/dav/spaces/trash-bin/storage/first", "/dav/spaces/trash-bin/storage/second",
+      ])
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .confirmed)
+      XCTAssertThrowsError(try Self.start(h, context: context)) {
+        XCTAssertEqual(
+          $0.localizedDescription, AccountTrashPurgeError.refreshRequired.localizedDescription)
+      }
+      try await Self.refresh(h, context: context)
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
+    }
+
+    func testBatchStopsOnStaleOrUncertainSecondItemAndRetainsPartialBarrier() async throws {
+      for stale in [true, false] {
+        let h = TrashTestHarness()
+        let context = try XCTUnwrap(h.store.trashContext())
+        let first = h.entry(id: "first")
+        let second = h.entry(id: "second")
+        let third = h.entry(id: "third")
+        let entries = [first, second, third]
+        let graph = try Self.graph(h)
+        var responses = [
+          graph, Self.trash(entries), HTTPResponse(status: 204, body: Data()),
+          graph, Self.trash(stale ? [third] : [second, third]),
+        ]
+        if !stale { responses.append(HTTPResponse(status: 500, body: Data())) }
+        let transport = TrashTestTransport(responses)
+
+        let task = try Self.startBatch(
+          h, context: context, selected: entries, captured: entries, transport: transport)
+        await task.value
+
+        let requests = await transport.recorded()
+        let deletePaths = requests.filter { $0.httpMethod == "DELETE" }.map { $0.url?.path }
+        XCTAssertEqual(
+          deletePaths,
+          stale
+            ? ["/dav/spaces/trash-bin/storage/first"]
+            : ["/dav/spaces/trash-bin/storage/first", "/dav/spaces/trash-bin/storage/second"])
+        XCTAssertEqual(requests.count, stale ? 5 : 6)
+        XCTAssertEqual(h.store.trashPurges.state(for: context), .partial(confirmed: 1, selected: 3))
+        XCTAssertThrowsError(try Self.start(h, context: context))
+        try await Self.refresh(h, context: context)
+        XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
+      }
+    }
+
+    func testBatchCancellationRetainsRealTaskAndNeverBeginsUnattemptedItem() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let entries = [h.entry(id: "first"), h.entry(id: "second"), h.entry(id: "third")]
+      let gate = TrashTestGate<TrashPurgeAcknowledgement>()
+      let task = try h.store.checkedTrashPurge(
+        entries, listing: h.listing(entries: entries), context: context,
+        authorization: { .bearer("synthetic") },
+        purge: { entry, _ in
+          let ack = TrashPurgeAcknowledgement(
+            accountID: entry.accountID, spaceID: entry.spaceID, entryID: entry.id)
+          switch entry.id {
+          case "first": return ack
+          case "second": return await gate.value()
+          default: XCTFail("Cancellation dispatched an unattempted batch item"); return ack
+          }
+        })
+
+      try await trashWait { await gate.hasEntered() }
+      h.store.trashPurges.cancel(context: context)
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .running)
+      XCTAssertThrowsError(try h.store.trashPurges.beginRead(context))
+      await gate.release(
+        TrashPurgeAcknowledgement(accountID: h.account.id, spaceID: h.space.id, entryID: "second"))
+      await task.value
+
+      let cancelled = await gate.observedCancellation()
+      XCTAssertTrue(cancelled)
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .partial(confirmed: 1, selected: 3))
+      XCTAssertThrowsError(try Self.start(h, context: context))
+    }
+
+    func testBatchRejectsEmptyOversizedDuplicateForeignOrModifiedSelectionBeforeAuthorization()
+      throws
+    {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let first = h.entry(id: "café")
+      let distinct = h.entry(id: "cafe\u{301}")
+      let listing = h.listing(entries: [first, distinct])
+      let oversized = (0...TrashPurgeCoordinator.maximumBatchItems).map {
+        h.entry(id: "entry-\($0)")
+      }
+      let invalid: [[TrashEntry]] = [
+        [], oversized, [first, first], [first, h.entry(accountID: "foreign")],
+        [first, h.entry(id: distinct.id, name: "Changed.txt")], [first, h.entry(id: "missing")],
+      ]
+      for selected in invalid {
+        XCTAssertThrowsError(
+          try h.store.checkedTrashPurge(
+            selected, listing: listing, context: context,
+            authorization: {
+              XCTFail("Invalid batch acquired credentials")
+              return .bearer("synthetic")
+            },
+            purge: { entry, _ in
+              XCTFail("Invalid batch dispatched a purge")
+              return TrashPurgeAcknowledgement(
+                accountID: entry.accountID, spaceID: entry.spaceID, entryID: entry.id)
+            }))
+        XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
+      }
+    }
+
+    func testCanonicallyEquivalentIDsRemainByteDistinctInBatch() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let first = h.entry(id: "café")
+      let distinct = h.entry(id: "cafe\u{301}")
+      let graph = try Self.graph(h)
+      let deleted = HTTPResponse(status: 204, body: Data())
+      let transport = TrashTestTransport([
+        graph, Self.trash([first, distinct]), deleted, graph, Self.trash([distinct]), deleted,
+      ])
+      let task = try Self.startBatch(
+        h, context: context, selected: [first, distinct], captured: [first, distinct],
+        transport: transport)
+      await task.value
+      let requests = await transport.recorded()
+      let names = requests.filter { $0.httpMethod == "DELETE" }.map {
+        Data(($0.url?.lastPathComponent ?? "").utf8)
+      }
+      XCTAssertEqual(names, [Data(first.id.utf8), Data(distinct.id.utf8)])
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .confirmed)
+    }
+
+    private static func startBatch(
+      _ h: TrashTestHarness, context: TrashContext, selected: [TrashEntry], captured: [TrashEntry],
+      transport: TrashTestTransport
+    ) throws -> Task<Void, Never> {
+      let listing = h.listing(entries: captured)
+      let client = TrashPurgeClient(
+        account: CloudAccount(id: h.account.id, server: h.account.server, displayName: "Synthetic"),
+        metadataTransport: transport, actionTransport: transport)
+      return try h.store.checkedTrashPurge(
+        selected, listing: listing, context: context, authorization: { .bearer("synthetic") },
+        purge: { entry, credential in
+          try await client.permanentlyDelete(entry, from: listing, credential: credential)
+        })
+    }
+
+    private static func graph(_ h: TrashTestHarness) throws -> HTTPResponse {
+      let payload = try JSONSerialization.data(withJSONObject: [
+        "value": [
+          [
+            "id": h.space.id, "name": h.space.name,
+            "root": ["id": h.space.rootItemID, "webDavUrl": h.space.davRoot.absoluteString],
+          ]
+        ]
+      ])
+      return HTTPResponse(status: 200, body: payload)
+    }
+
+    private static func trash(_ entries: [TrashEntry]) -> HTTPResponse {
+      let rows = entries.map { entry in
+        let path = URL(string: "https://cloud.example.invalid/dav/spaces/trash-bin/storage")!
+          .appendingPathComponent(entry.id).absoluteString
+        return """
+          <d:response><d:href>\(path)</d:href><d:propstat><d:prop><d:resourcetype/>
+          <oc:trashbin-original-filename>\(entry.name)</oc:trashbin-original-filename>
+          </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+          """
+      }.joined()
+      return HTTPResponse(
+        status: 207,
+        body: Data("""
+          <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+          \(rows)</d:multistatus>
+          """.utf8))
+    }
+
     private static func ack(_ h: TrashTestHarness) -> TrashPurgeAcknowledgement {
       TrashPurgeAcknowledgement(accountID: h.account.id, spaceID: h.space.id, entryID: h.entry().id)
     }

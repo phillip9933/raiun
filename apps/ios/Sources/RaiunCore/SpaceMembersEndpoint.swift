@@ -48,8 +48,8 @@ struct SpaceMembersEndpoint {
   }
 
   static func admit(_ request: URLRequest, server: URL) throws {
-    _ = try EndpointPolicy(server: server)
-    guard let method = request.httpMethod, ["GET", "PATCH", "POST"].contains(method),
+    let policy = try EndpointPolicy(server: server)
+    guard let method = request.httpMethod, ["GET", "PATCH", "POST", "DELETE"].contains(method),
       request.httpBodyStream == nil, let url = request.url,
       let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
       parts.scheme?.lowercased() == server.scheme?.lowercased(),
@@ -58,6 +58,8 @@ struct SpaceMembersEndpoint {
       parts.query == nil, parts.fragment == nil
     else { throw CloudError.invalidEndpoint }
     let isInvite = method == "POST"
+    let isRemoval = method == "DELETE"
+    if isRemoval { try policy.sameOrigin(url) }
     let base = try SpaceMembersEndpoint(server: server, driveID: "drive", invite: isInvite)
     guard let baseParts = URLComponents(url: base.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
@@ -66,19 +68,26 @@ struct SpaceMembersEndpoint {
       separator: "/", omittingEmptySubsequences: false)
     let actual = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
     let isUpdate = method == "PATCH"
-    guard actual.count == expected.count + (isUpdate ? 1 : 0), expected.count >= 6,
+    let targetsGrant = isUpdate || isRemoval
+    guard actual.count == expected.count + (targetsGrant ? 1 : 0), expected.count >= 6,
       let drive = String(actual[expected.count - 3]).removingPercentEncoding
     else { throw CloudError.invalidEndpoint }
     let permissionID: String?
+    if targetsGrant {
+      guard let final = actual.last, let decoded = String(final).removingPercentEncoding else {
+        throw CloudError.invalidEndpoint
+      }
+      permissionID = decoded
+    } else {
+      permissionID = nil
+    }
     if isUpdate {
-      guard let final = actual.last, let decoded = String(final).removingPercentEncoding,
-        request.value(forHTTPHeaderField: "Content-Type") == "application/json",
+      guard request.value(forHTTPHeaderField: "Content-Type") == "application/json",
         let body = request.httpBody, body.count <= 2_048,
         let payload = try? JSONDecoder().decode(RolePayload.self, from: body),
         payload.roles.count == 1, let role = payload.roles.first,
         try Self.roleBody(role) == body
       else { throw CloudError.invalidEndpoint }
-      permissionID = decoded
     } else if isInvite {
       guard request.value(forHTTPHeaderField: "Content-Type") == "application/json",
         let body = request.httpBody, body.count <= 32_768,
@@ -88,11 +97,9 @@ struct SpaceMembersEndpoint {
         let kind = Self.inviteKind(recipient.type),
         try Self.inviteBody(role: role, id: recipient.objectId, kind: kind) == body
       else { throw CloudError.invalidEndpoint }
-      permissionID = nil
     } else {
       guard request.httpBody == nil, request.value(forHTTPHeaderField: "Content-Type") == nil
       else { throw CloudError.invalidEndpoint }
-      permissionID = nil
     }
     let canonical = try SpaceMembersEndpoint(
       server: server, driveID: drive, permissionID: permissionID, invite: isInvite)

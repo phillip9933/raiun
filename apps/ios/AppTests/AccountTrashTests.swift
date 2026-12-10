@@ -306,10 +306,13 @@
     ) -> TrashListing {
       TrashListing(accountID: accountID ?? account.id, space: space ?? self.space, entries: entries)
     }
-    func entry(accountID: String? = nil, spaceID: String? = nil) -> TrashEntry {
+    func entry(
+      accountID: String? = nil, spaceID: String? = nil, id: String = "deleted",
+      name: String = "Report.txt"
+    ) -> TrashEntry {
       TrashEntry(
-        accountID: accountID ?? account.id, spaceID: spaceID ?? space.id, id: "deleted",
-        name: "Report.txt", originalPath: nil, isFolder: false, deletedAt: nil, size: nil,
+        accountID: accountID ?? account.id, spaceID: spaceID ?? space.id, id: id,
+        name: name, originalPath: nil, isFolder: false, deletedAt: nil, size: nil,
         encryption: .unknown)
     }
   }

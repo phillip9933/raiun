@@ -75,6 +75,81 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testFileOpeningPreferencesPersistSeparately() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    defer { app.terminate() }
+    try openFileOpeningSettings(in: app)
+    let text = app.buttons["settings.opening-files.text"]
+    let pdf = app.buttons["settings.opening-files.pdf"]
+    let images = app.buttons["settings.opening-files.images"]
+    XCTAssertEqual(text.value as? String, "Preview")
+    XCTAssertEqual(pdf.value as? String, "Preview")
+    XCTAssertEqual(images.value as? String, "Preview")
+
+    text.tap()
+    let ask = app.buttons["Ask before sharing"]
+    XCTAssertTrue(ask.waitForExistence(timeout: 5))
+    ask.tap()
+    XCTAssertEqual(text.value as? String, "Ask before sharing")
+    capture(app, name: "light-opening-files-preferences-synthetic")
+    app.terminate()
+    app.launch()
+    try openFileOpeningSettings(in: app)
+
+    XCTAssertEqual(text.value as? String, "Ask before sharing")
+    XCTAssertEqual(pdf.value as? String, "Preview")
+    XCTAssertEqual(images.value as? String, "Preview")
+    text.tap()
+    let preview = app.buttons["Preview"]
+    XCTAssertTrue(preview.waitForExistence(timeout: 5))
+    preview.tap()
+    XCTAssertEqual(text.value as? String, "Preview")
+  }
+
+  @MainActor
+  func testFileOpeningChoiceRequiresExplicitAction() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-file-opening-choice-test", "--ui-theme", "light"]
+    app.launch()
+    defer { app.terminate() }
+    let open = app.buttons["file-opening-fixture.open"]
+    let receipt = app.staticTexts["file-opening-fixture.receipt"]
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    open.tap()
+    XCTAssertTrue(app.navigationBars["Open file"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    XCTAssertFalse(receipt.exists)
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(open.waitForExistence(timeout: 5))
+    XCTAssertFalse(receipt.exists)
+
+    for (action, label) in [("Preview", "Preview selected"), ("Share a copy", "Share selected")] {
+      open.tap()
+      XCTAssertTrue(app.navigationBars["Open file"].waitForExistence(timeout: 5))
+      XCTAssertFalse(receipt.exists)
+      app.buttons[action].tap()
+      XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+      XCTAssertEqual(receipt.label, label)
+    }
+  }
+
+  @MainActor
+  private func openFileOpeningSettings(in app: XCUIApplication) throws {
+    try navigationButton("Settings", in: app).tap()
+    let settings = app.collectionViews["screen.settings"]
+    let destination = app.buttons["settings.opening-files-link"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    for _ in 0..<3 where !destination.isHittable {
+      settings.swipeUp()
+    }
+    XCTAssertTrue(destination.isHittable)
+    destination.tap()
+    XCTAssertTrue(app.navigationBars["Opening files"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testTabsAndSearchWithSyntheticFiles() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")

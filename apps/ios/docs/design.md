@@ -72,6 +72,12 @@ the account, server, Space and the time scope of the inventory. The detail view
 shows the complete literal name and original location. Missing size, deletion
 time and encryption metadata appear as unknown.
 
+Choose **Select items** to review up to 20 entries from the current list.
+The review shows the Space, account, names and count. It explains that
+deleting a folder also deletes its contents. The app checks every entry
+again before deletion and stops if an item changes or the result is
+uncertain. Refresh Deleted files before selecting another item.
+
 The list and detail views keep Close in a dedicated footer. Loading offers
 Cancel. Refresh distinguishes an empty inventory from an error. Scene or
 context loss clears the rows and detail path. Native capture, accessibility,
@@ -395,12 +401,18 @@ corrects the test's visibility assumption; native verification remains pending.
 
 ## Primary file opening
 
-Tapping an ordinary file in either list or grid now starts the existing temporary
-Preview flow. Folder taps still navigate. Details remains an explicit context
-action, and Save offline remains a separate choice. The same account and
-resource checks govern both tap and context-menu Preview. The SE sample tap
-journey passes at `a32ed02`; other configurations retain sample Preview audit
-failures. Physical rendering, protection and cleanup acceptance remain pending.
+Tapping an ordinary file in either list or grid starts the existing temporary
+Preview flow by default. Settings can opt in to an explicit choice for text,
+PDF and image files. The choice offers Preview or Share a copy; it does not
+change a system-wide default. Share a copy is offered only when Raiun's current
+App Lock-off copy admission succeeds, and the choice closes before the iOS share
+sheet opens. Unsupported files keep the Preview path. Folder taps still
+navigate. Details remains an explicit context action, and Save offline remains
+a separate choice. The same account and resource checks govern tap and
+context-menu Preview. The SE sample tap journey passes at `a32ed02`; other
+configurations retain sample Preview audit failures. New settings layout,
+preference persistence, physical rendering, protection and cleanup acceptance
+remain pending.
 
 
 ## File names at maximum text size
@@ -630,3 +642,12 @@ password prompt had low contrast in light and dark. The form now uses the
 Raiun secondary text color for that prompt. A new capture must confirm the
 result. Keyboard, VoiceOver, sheet lifecycle and live unlock acceptance
 remain pending.
+
+## Remove a project Space grant
+
+Space members offers a confirmed removal for a verified direct Viewer or Editor
+grant when the server permits it. The review names the member, project and account.
+Raiun checks the grant again before sending one removal and refreshes the list
+before showing success. A member may retain access through another grant.
+After an uncertain response, refresh the list before trying again. Native and
+live-server validation are pending.

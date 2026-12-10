@@ -28,6 +28,8 @@ struct RaiunApp: App {
         ProjectSpaceCreationUITestFixture()
       } else if TextCopyReviewUITestFixture.enabled {
         TextCopyReviewUITestFixture()
+      } else if FileOpeningChoiceUITestFixture.enabled {
+        FileOpeningChoiceUITestFixture()
       } else if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {

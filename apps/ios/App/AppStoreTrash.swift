@@ -109,42 +109,71 @@ extension AppStore {
   func permanentlyDeleteTrash(
     _ entry: TrashEntry, listing: TrashListing, context: TrashContext
   ) throws -> Task<Void, Never> {
+    try permanentlyDeleteTrash([entry], listing: listing, context: context)
+  }
+
+  @discardableResult
+  func permanentlyDeleteTrash(
+    _ entries: [TrashEntry], listing: TrashListing, context: TrashContext
+  ) throws -> Task<Void, Never> {
     let saved = context.session.account
     let client = TrashPurgeClient(
       account: CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName))
     return try checkedTrashPurge(
-      entry, listing: listing, context: context,
+      entries, listing: listing, context: context,
       authorization: { try await self.credential(saved) },
-      purge: { try await client.permanentlyDelete(entry, from: listing, credential: $0) })
+      purge: { entry, credential in
+        try await client.permanentlyDelete(entry, from: listing, credential: credential)
+      })
   }
 
-  /// The AppStore owns the outer task through authorization, real network completion and refusal.
   func checkedTrashPurge(
     _ entry: TrashEntry, listing: TrashListing, context: TrashContext,
     authorization: @escaping @MainActor () async throws -> AccessCredential,
     purge: @escaping @Sendable (AccessCredential) async throws -> TrashPurgeAcknowledgement
   ) throws -> Task<Void, Never> {
+    try checkedTrashPurge(
+      [entry], listing: listing, context: context, authorization: authorization,
+      purge: { _, credential in try await purge(credential) })
+  }
+
+  /// One confirmation owns one serial attempt and a refresh barrier, including actual completion.
+  func checkedTrashPurge(
+    _ entries: [TrashEntry], listing: TrashListing, context: TrashContext,
+    authorization: @escaping @MainActor () async throws -> AccessCredential,
+    purge: @escaping @Sendable (TrashEntry, AccessCredential) async throws -> TrashPurgeAcknowledgement
+  ) throws -> Task<Void, Never> {
     try requireTrash(context)
     guard !isUITest else { throw AccountTrashError.sampleAccount }
-    guard context.accepts(listing),
-      entry.accountID.utf8.elementsEqual(context.session.account.id.utf8),
-      entry.spaceID.utf8.elementsEqual(context.space.id.utf8),
-      listing.entries.filter({ $0.id.utf8.elementsEqual(entry.id.utf8) }).count == 1
+    guard (1...TrashPurgeCoordinator.maximumBatchItems).contains(entries.count) else {
+      throw AccountTrashPurgeError.invalidSelection
+    }
+    let accountID = context.session.account.id
+    let spaceID = context.space.id
+    guard context.accepts(listing), Set(entries.map { Data($0.id.utf8) }).count == entries.count,
+      entries.allSatisfy({ entry in
+        entry.accountID.utf8.elementsEqual(accountID.utf8)
+          && entry.spaceID.utf8.elementsEqual(spaceID.utf8)
+          && TrashPurgeClient.containsExactEntry(entry, in: listing)
+      })
     else { throw TrashPurgeError.staleTarget }
     return try trashPurges.start(
-      context: context, current: { self.trashContextIsCurrent(context) },
+      context: context, selected: entries.count, current: { self.trashContextIsCurrent(context) },
       invalidations: objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-      operation: { dispatch in
+      operation: { dispatch, acknowledge in
         try self.requireTrash(context)
         let credential = try await authorization()
-        try self.requireTrash(context)
-        dispatch()
-        let acknowledgement = try await self.network { try await purge(credential) }
-        try self.requireTrash(context)
-        guard acknowledgement.accountID.utf8.elementsEqual(context.session.account.id.utf8),
-          acknowledgement.spaceID.utf8.elementsEqual(context.space.id.utf8),
-          acknowledgement.entryID.utf8.elementsEqual(entry.id.utf8)
-        else { throw TrashPurgeError.outcomeUncertain }
+        for entry in entries {
+          try self.requireTrash(context)
+          dispatch()
+          let acknowledgement = try await self.network { try await purge(entry, credential) }
+          try self.requireTrash(context)
+          guard acknowledgement.accountID.utf8.elementsEqual(accountID.utf8),
+            acknowledgement.spaceID.utf8.elementsEqual(spaceID.utf8),
+            acknowledgement.entryID.utf8.elementsEqual(entry.id.utf8)
+          else { throw TrashPurgeError.outcomeUncertain }
+          acknowledge()
+        }
       })
   }
 

@@ -73,9 +73,10 @@ final class BrowserFileCopyShare: ObservableObject {
 
   func attach(_ anchor: UIViewController) { self.anchor = anchor }
 
-  func start(_ access: FileCopyAccess, in store: AppStore) {
+  @discardableResult
+  func start(_ access: FileCopyAccess, in store: AppStore) -> Bool {
     guard request == nil, store.fileCopyIsCurrent(access), anchor?.viewIfLoaded?.window != nil
-    else { return }
+    else { return false }
     let ticket = UUID()
     request = ticket
     preparing = true
@@ -101,6 +102,7 @@ final class BrowserFileCopyShare: ObservableObject {
         }
       }
     }
+    return true
   }
 
   func invalidate() {

@@ -9,6 +9,7 @@ public struct SpaceMember: Sendable {
   public let roles: [String]
   public var key: Data { Data(id.utf8) }
   var hasDirectOrdinaryIdentity = false
+  var hasUnambiguousRemovalIdentity = false
 }
 
 public struct SpaceMemberRole: Sendable {
@@ -27,11 +28,12 @@ public struct SpaceMembersListing: Sendable {
   public let allowedActions: [String]?
   let server: URL?
   let inviteRecipientCounts: [Data: Int]?
+  let permissionKeys: Set<Data>?
 
   init(
     accountID: String, space: CloudSpace, members: [SpaceMember],
     allowedRoles: [SpaceMemberRole]?, allowedActions: [String]?, server: URL? = nil,
-    inviteRecipientCounts: [Data: Int]? = nil
+    inviteRecipientCounts: [Data: Int]? = nil, permissionKeys: Set<Data>? = nil
   ) {
     self.accountID = accountID
     self.space = space
@@ -40,6 +42,7 @@ public struct SpaceMembersListing: Sendable {
     self.allowedActions = allowedActions
     self.server = server
     self.inviteRecipientCounts = inviteRecipientCounts
+    self.permissionKeys = permissionKeys
   }
 }
 
@@ -63,6 +66,15 @@ public struct SpaceMembersClient: Sendable {
     in space: CloudSpace, credential: AccessCredential,
     requireCurrent: @Sendable () async throws -> Void = {}
   ) async throws -> SpaceMembersListing {
+    try await list(
+      in: space, credential: credential, requireExactResponseURL: false,
+      requireCurrent: requireCurrent)
+  }
+
+  private func list(
+    in space: CloudSpace, credential: AccessCredential, requireExactResponseURL: Bool,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     let policy = try EndpointPolicy(server: account.server)
     try policy.davRoot(space.davRoot)
@@ -72,19 +84,20 @@ public struct SpaceMembersClient: Sendable {
     let endpoint = try SpaceMembersEndpoint(server: account.server, driveID: space.id)
     let discovery = try await send(
       request(policy.graphEndpoint(), credential: credential), using: metadataTransport,
-      requireCurrent: requireCurrent)
+      requireExactResponseURL: requireExactResponseURL, requireCurrent: requireCurrent)
     let fresh = try SpaceMembersParser.project(discovery, captured: space, policy: policy)
     try Task.checkCancellation()
     let request = try request(endpoint.url, credential: credential)
     try SpaceMembersEndpoint.admit(request, server: account.server)
     let response = try await send(
-      request, using: permissionsTransport, requireCurrent: requireCurrent)
+      request, using: permissionsTransport, requireExactResponseURL: requireExactResponseURL,
+      requireCurrent: requireCurrent)
     let parsed = try SpaceMembersParser.permissions(response)
     try Task.checkCancellation()
     return SpaceMembersListing(
       accountID: account.id, space: fresh, members: parsed.members,
       allowedRoles: parsed.roles, allowedActions: parsed.actions, server: account.server,
-      inviteRecipientCounts: parsed.recipientCounts)
+      inviteRecipientCounts: parsed.recipientCounts, permissionKeys: parsed.permissionKeys)
   }
 
   private func request(_ url: URL, credential: AccessCredential) throws -> URLRequest {
@@ -100,7 +113,7 @@ public struct SpaceMembersClient: Sendable {
   }
 
   private func send(
-    _ request: URLRequest, using transport: any HTTPTransport,
+    _ request: URLRequest, using transport: any HTTPTransport, requireExactResponseURL: Bool,
     requireCurrent: @Sendable () async throws -> Void
   ) async throws -> HTTPResponse {
     try await requireCurrent()
@@ -120,10 +133,10 @@ public struct SpaceMembersClient: Sendable {
     }
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
-    if let responseURL = response.url, let requestURL = request.url,
-      !responseURL.absoluteString.utf8.elementsEqual(requestURL.absoluteString.utf8)
-    {
-      throw CloudError.invalidResponse
+    if requireExactResponseURL || response.url != nil {
+      guard let requestURL = request.url,
+        response.url?.absoluteString.utf8.elementsEqual(requestURL.absoluteString.utf8) == true
+      else { throw CloudError.invalidResponse }
     }
     try await requireCurrent()
     try Task.checkCancellation()
@@ -239,5 +252,54 @@ extension SpaceMembersClient {
       try Task.checkCancellation()
       return verified
     } catch { throw SpaceMemberInvitationError.outcomeUncertain }
+  }
+}
+
+extension SpaceMembersClient {
+  /// Removes one confirmed grant. Refresh before offering another attempt after uncertainty.
+  public func removeMember(
+    _ removal: SpaceMemberRemoval, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> SpaceMembersListing {
+    try Task.checkCancellation()
+    guard SpaceMemberRoleChange.same(removal.accountID, account.id),
+      SpaceMemberRoleChange.same(removal.server.absoluteString, account.server.absoluteString)
+    else { throw SpaceMemberRemovalError.changed }
+
+    let current = try await list(
+      in: removal.space, credential: credential, requireExactResponseURL: true,
+      requireCurrent: requireCurrent)
+    guard let fresh = try? current.prepareRemoval(permissionID: removal.member.id),
+      removal.matches(fresh)
+    else { throw SpaceMemberRemovalError.changed }
+
+    let endpoint = try SpaceMembersEndpoint(
+      server: account.server, driveID: current.space.id, permissionID: fresh.member.id)
+    var mutation = try request(endpoint.url, credential: credential)
+    mutation.httpMethod = "DELETE"
+    try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    do {
+      let response = try await permissionsTransport.send(mutation, maximumResponseBytes: 1)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      guard response.status == 204, response.body.isEmpty, response.contentRange == nil,
+        response.url?.absoluteString.utf8.elementsEqual(endpoint.url.absoluteString.utf8) == true
+      else { throw SpaceMemberRemovalError.outcomeUncertain }
+
+      let verified = try await list(
+        in: current.space, credential: credential, requireExactResponseURL: true,
+        requireCurrent: requireCurrent)
+      // The display list omits links and unsupported identities. Verify against
+      // the complete permission ID inventory, with the same exact root.
+      guard current.space.sameInvitationScope(verified.space),
+        verified.permissionKeys?.contains(removal.member.key) == false
+      else { throw SpaceMemberRemovalError.outcomeUncertain }
+      try await requireCurrent()
+      try Task.checkCancellation()
+      return verified
+    } catch { throw SpaceMemberRemovalError.outcomeUncertain }
   }
 }

@@ -41,6 +41,11 @@ struct BrowserView: View {
   @State private var textEditing: FileActionsTarget?
   @State private var cloudNote: CloudOCNoteSelection?
   @State private var documentApps: FileActionsTarget?
+  @State private var fileOpeningChoice: FileOpeningChoiceTarget?
+  @State private var pendingFileOpeningChoice: PendingFileOpeningChoice?
+  @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
+  @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
+  @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -112,6 +117,8 @@ struct BrowserView: View {
       if inline {
         actions.dismiss()
         fileCopyShare.invalidate()
+        fileOpeningChoice = nil
+        pendingFileOpeningChoice = nil
       }
     }
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
@@ -126,6 +133,8 @@ struct BrowserView: View {
       projectSpacesToRefresh = nil
       draftDestination = nil
       cloudNote = nil
+      fileOpeningChoice = nil
+      pendingFileOpeningChoice = nil
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
@@ -139,6 +148,8 @@ struct BrowserView: View {
         projectSpacesToRefresh = nil
         draftDestination = nil
         cloudNote = nil
+        fileOpeningChoice = nil
+        pendingFileOpeningChoice = nil
       }
     }
     .onDisappear {
@@ -147,6 +158,8 @@ struct BrowserView: View {
       // A departed history sheet cannot hand work to a departed Browser.
       versionPreview.invalidatePending()
       thumbnails.invalidate()
+      fileOpeningChoice = nil
+      pendingFileOpeningChoice = nil
     }
     .toolbar {
       ToolbarItemGroup(placement: .keyboard) {
@@ -392,6 +405,18 @@ struct BrowserView: View {
     }
     .sheet(item: $documentApps) { context in
       ServerDocumentAppsView(target: context)
+    }
+    .sheet(item: $fileOpeningChoice, onDismiss: completeFileOpeningChoice) { request in
+      NavigationStack {
+        FileOpeningChoiceView(
+          item: request.target.item,
+          onPreview: { selectFileOpeningChoice(.preview, for: request.target) },
+          onShareCopy: { selectFileOpeningChoice(.shareCopy, for: request.target) },
+          onCancel: {
+            pendingFileOpeningChoice = nil
+            fileOpeningChoice = nil
+          })
+      }
     }
     .alert("New folder", isPresented: $newFolder) {
       TextField("Folder name", text: $folderName)
@@ -918,8 +943,65 @@ struct BrowserView: View {
     if item.isFolder {
       search = ""
       Task { await store.openFolder(item) }
+    } else if shouldAskBeforeSharing(item) {
+      askBeforeSharing(item)
     } else {
       preview(item)
+    }
+  }
+
+  private func shouldAskBeforeSharing(_ item: CloudItem) -> Bool {
+    guard !item.isEncryptedBoundary, let kind = FileOpeningKind.classify(filename: item.name) else {
+      return false
+    }
+    return switch kind {
+    case .text: askBeforeSharingText
+    case .pdf: askBeforeSharingPDF
+    case .image: askBeforeSharingImages
+    }
+  }
+
+  private func askBeforeSharing(_ item: CloudItem) {
+    guard fileOpeningChoice == nil, pendingFileOpeningChoice == nil, scenePhase == .active,
+      let session = store.searchContext(),
+      let space = store.selectedSpace
+    else { return }
+    let target = FileActionsTarget(session: session, space: space, folder: store.folder, item: item)
+    guard target.isCurrent(in: store) else { return }
+    guard store.ordinaryFileCopyAvailable,
+      (try? OrdinaryFileCopyReader.validateSource(item)) != nil
+    else {
+      preview(item)
+      return
+    }
+    fileOpeningChoice = FileOpeningChoiceTarget(target: target)
+  }
+
+  private func selectFileOpeningChoice(
+    _ choice: PendingFileOpeningChoice.Choice, for target: FileActionsTarget
+  ) {
+    guard fileOpeningChoice?.id == target.id, pendingFileOpeningChoice == nil,
+      scenePhase == .active, target.isCurrent(in: store)
+    else { return }
+    pendingFileOpeningChoice = PendingFileOpeningChoice(target: target, choice: choice)
+    fileOpeningChoice = nil
+  }
+
+  private func completeFileOpeningChoice() {
+    guard let pending = pendingFileOpeningChoice else { return }
+    pendingFileOpeningChoice = nil
+    guard scenePhase == .active, pending.target.isCurrent(in: store) else { return }
+    switch pending.choice {
+    case .preview:
+      preview(pending.target.item)
+    case .shareCopy:
+      guard store.ordinaryFileCopyAvailable,
+        let access = try? store.fileCopyAccess(for: pending.target.item, in: sceneID),
+        fileCopyShare.start(access, in: store)
+      else {
+        store.message = String(localized: "Could not prepare a copy to share.")
+        return
+      }
     }
   }
 

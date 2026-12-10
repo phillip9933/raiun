@@ -274,6 +274,21 @@ Raiun holds the copy in memory and revokes future reads when ownership ends.
 A recipient can keep bytes it has already received. iPhone and iPad share
 sheet behavior, target filename and live-server acceptance remain pending.
 
+### File opening preference
+
+The Settings page stores independent opt-in choices for text, PDF and image
+filename extensions. Preview is the default. An opted-in tap opens an in-app
+choice with Preview and Share a copy. The share choice is available only when
+the existing App Lock-off ordinary-copy admission succeeds. The choice sheet
+closes before the system share sheet can open; it does not set a system default
+or send bytes until the user selects Share a copy. Unknown extensions and
+files that fail the existing copy eligibility check keep the Preview path.
+Encrypted boundaries do not use the choice flow. This uses the existing
+in-memory copy reader and share provider; it adds no file staging or second
+network path. Automated classification tests cover supported extensions.
+Native layout, preference persistence and share-sheet acceptance remain
+pending.
+
 ### Editing an existing ordinary OpenCloud Note
 
 The ordinary Notes viewer reads the exact file with a strong ETag and a

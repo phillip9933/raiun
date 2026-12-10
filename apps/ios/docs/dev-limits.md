@@ -265,3 +265,14 @@ remain pending.
 - **Data:** The form uses the built-in synthetic account and folder. It records the checked name in memory without access to credentials, drafts or the network.
 - **Release behaviour:** The fixture and its root route are excluded from Release. The archive check looks for the launch flag in the app binary.
 - **Status:** Native execution and Release inspection are pending.
+
+
+## DEV-LIMIT(IOS-025) Synthetic file-opening choice
+
+The paired `--ui-testing --ui-file-opening-choice-test` route exists only in
+Debug. It uses a fixed synthetic PDF and the same native choice view as Files.
+Its callback records the selected action in memory after dismissal. The check
+covers Cancel, Preview, and Share a copy without loading, writing, or sharing
+any file. The unsigned Release verifier checks that the route marker is absent.
+Production file-copy admission and the system activity sheet require separate
+native testing.
