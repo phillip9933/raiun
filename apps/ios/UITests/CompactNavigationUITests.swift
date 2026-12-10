@@ -33,6 +33,9 @@ final class CompactNavigationUITests: XCTestCase {
     view.tap()
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     XCTAssertEqual(view.value as? String, "Detailed list")
+    let last = app.buttons["files.item.notes"]
+    XCTAssertTrue(FilesReachability.reveal(last, in: list, app: app))
+    XCTAssertLessThanOrEqual(last.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
   }
 
   @MainActor

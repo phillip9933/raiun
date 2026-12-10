@@ -3,6 +3,10 @@ import XCTest
 /// Actual root/scene/touch journeys with private settings and controlled Debug authentication.
 /// These are not real LA prompts, physical protection or app-switcher snapshot acceptance.
 final class AppLockJourneyTests: XCTestCase {
+  private static let sampleFileIDs = [
+    "documents", "photos", "project-plan", "travel-photo", "notes",
+  ].map { "files.item.\($0)" }
+
   @MainActor
   func testColdEnabledLaunchKeepsSampleContentClosed() throws {
     let app = launch("enabled-success")
@@ -167,9 +171,7 @@ final class AppLockJourneyTests: XCTestCase {
 
   @MainActor
   private func requireNoSampleContent(_ app: XCUIApplication) {
-    for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
-      XCTAssertFalse(app.buttons["files.item.\(id)"].exists)
-    }
+    XCTAssertEqual(sampleFiles(in: app).count, 0)
     XCTAssertFalse(app.staticTexts["Alex Morgan"].exists)
     XCTAssertEqual(app.staticTexts.matching(identifier: "Project plan.pdf").count, 0)
     XCTAssertFalse(app.navigationBars["Details"].exists)
@@ -187,9 +189,8 @@ final class AppLockJourneyTests: XCTestCase {
     let canReconcile = app.buttons["app-lock.reconcile"].exists
     XCTAssertTrue(ready)
     XCTAssertTrue(personal)
-    for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
-      XCTAssertTrue(app.buttons["files.item.\(id)"].exists)
-    }
+    let discovered = sampleFiles(in: app).allElementsBoundByAccessibilityElement.map(\.identifier)
+    XCTAssertEqual(Set(discovered), Set(Self.sampleFileIDs))
     XCTAssertFalse(locked)
     XCTAssertFalse(canUnlock)
     XCTAssertFalse(canReconcile)
@@ -198,6 +199,11 @@ final class AppLockJourneyTests: XCTestCase {
     if !reachable { capture(app, stage: "\(stage)-file-unreachable") }
     XCTAssertTrue(reachable)
     XCTAssertTrue(file.isHittable)
+  }
+
+  @MainActor
+  private func sampleFiles(in app: XCUIApplication) -> XCUIElementQuery {
+    app.buttons.matching(NSPredicate(format: "identifier IN %@", Self.sampleFileIDs))
   }
 
   @MainActor

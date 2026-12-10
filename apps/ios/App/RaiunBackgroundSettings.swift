@@ -7,17 +7,18 @@ struct RaiunBackgroundSettings: View {
   @State private var showingPreview = false
 
   var body: some View {
+    let hasImage = background.image != nil
     Section {
       PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
-        if background.image == nil {
-          Label("Choose from photos", systemImage: "photo")
-        } else {
+        if hasImage {
           Label("Replace image", systemImage: "photo")
+        } else {
+          Label("Choose from photos", systemImage: "photo")
         }
       }
       .disabled(!background.isReady || background.isBusy)
       .accessibilityIdentifier("settings.background.choose")
-      if background.image != nil {
+      if hasImage {
         Button("Preview") { showingPreview = true }
           .accessibilityIdentifier("settings.background.preview")
         Button("Remove image", role: .destructive) {

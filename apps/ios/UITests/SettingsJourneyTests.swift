@@ -70,6 +70,34 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testSettingsStartsWithAppearanceAndShowsNativePermissions() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+
+    let form = app.collectionViews["screen.settings"]
+    XCTAssertTrue(form.waitForExistence(timeout: 5))
+    let appearance = app.buttons["settings.appearance-link"]
+    let permissions = app.buttons["settings.permissions-link"]
+    XCTAssertTrue(appearance.isHittable)
+    XCTAssertTrue(permissions.isHittable)
+    XCTAssertLessThan(appearance.frame.minY, permissions.frame.minY)
+    permissions.tap()
+
+    XCTAssertTrue(app.navigationBars["Permissions"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.descendants(matching: .any)["settings.permissions.camera"].exists)
+    XCTAssertTrue(app.descendants(matching: .any)["settings.permissions.photos"].exists)
+    XCTAssertTrue(nativeLink("Open iOS Settings", in: app).exists)
+    let fixture = XCTAttachment(screenshot: app.screenshot())
+    fixture.name = "storm-settings-permissions"
+    fixture.lifetime = .keepAlways
+    add(fixture)
+  }
+
+  @MainActor
   func testAppearanceLanguageAtAccessibilityTextSize() throws {
     try auditAppearanceLanguage(expectedSystemSize: "accessibility-extra-large")
   }

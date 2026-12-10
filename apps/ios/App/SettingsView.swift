@@ -1,3 +1,5 @@
+import AVFoundation
+import Photos
 import SwiftUI
 import UIKit
 
@@ -13,11 +15,6 @@ struct SettingsView: View {
   @State private var backupAccount: AccountSearchContext?
   var body: some View {
     Form {
-      SettingsAccountsSection(
-        accounts: store.accounts, accentOverrides: store.accountAccents,
-        isSampleAccount: store.isUITest,
-        onEditAccent: { editingAccent = $0 },
-        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       Section("Personalization") {
         NavigationLink {
           SettingsAppearanceView(appearance: $appearance)
@@ -35,6 +32,14 @@ struct SettingsView: View {
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
+      Section {
+        NavigationLink {
+          SettingsPermissionsView()
+        } label: {
+          entry("Permissions", detail: "Camera and photo library access", icon: "hand.raised")
+        }
+        .accessibilityIdentifier("settings.permissions-link")
+      }
       if !store.isUITest {
         Section("Data") {
           Button("Folder backups", systemImage: "externaldrive") {
@@ -42,6 +47,11 @@ struct SettingsView: View {
           }.disabled(store.loading || store.recoveryRequired)
         }
       }
+      SettingsAccountsSection(
+        accounts: store.accounts, accentOverrides: store.accountAccents,
+        isSampleAccount: store.isUITest,
+        onEditAccent: { editingAccent = $0 },
+        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
       SettingsAboutSection()
     }
     .scrollContentBackground(.hidden)
@@ -87,6 +97,72 @@ struct SettingsView: View {
     }
   }
 
+}
+
+private struct SettingsPermissionsView: View {
+  @Environment(\.raiunTheme) private var theme
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var camera: AVAuthorizationStatus = .notDetermined
+  @State private var photos: PHAuthorizationStatus = .notDetermined
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent("Camera") { status(cameraStatus) }
+          .accessibilityIdentifier("settings.permissions.camera")
+        LabeledContent("Photo library") { status(photosStatus) }
+          .accessibilityIdentifier("settings.permissions.photos")
+      } footer: {
+        Text(
+          "Scanning uses the camera. Camera backup uses the photo library. You can pick a background without giving Raiun photo library access."
+        )
+        .foregroundStyle(theme.mutedText)
+      }
+      Section {
+        if let settings = URL(string: UIApplication.openSettingsURLString) {
+          Link("Open iOS Settings", destination: settings)
+            .accessibilityIdentifier("settings.permissions.open-system")
+        }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background(theme.canvas)
+    .navigationTitle("Permissions")
+    .opaqueNavigationBarOnModernIOS()
+    .onChange(of: scenePhase, initial: true) { _, phase in
+      guard phase == .active else { return }
+      camera = AVCaptureDevice.authorizationStatus(for: .video)
+      photos = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    }
+  }
+
+  private func status(_ label: LocalizedStringKey) -> some View {
+    Text(label)
+      .font(.body)
+      .foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var cameraStatus: LocalizedStringKey {
+    switch camera {
+    case .notDetermined: "Not requested"
+    case .restricted: "Restricted"
+    case .denied: "Denied"
+    case .authorized: "Allowed"
+    @unknown default: "Status unavailable"
+    }
+  }
+
+  private var photosStatus: LocalizedStringKey {
+    switch photos {
+    case .notDetermined: "Not requested"
+    case .restricted: "Restricted"
+    case .denied: "Denied"
+    case .authorized: "Allowed"
+    case .limited: "Limited selection"
+    @unknown default: "Status unavailable"
+    }
+  }
 }
 
 private struct SettingsFormBottomScrollEffect: ViewModifier {

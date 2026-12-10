@@ -194,14 +194,7 @@ struct AppNavigation: View {
         destinationView(compact: true)
           .environment(\.raiunCompactDrawerIsOpen, showsMenu)
           .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-              if selection == .tab(.personal) || selection == .tab(.spaces) {
-                activeTransferSummary
-              }
-              RaiunCompactDock(
-                destinations: pinned, selected: selection.tab,
-                appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
-            }
+            if !filesReservesCompactDock { compactDock }
           }
           .allowsHitTesting(!showsMenu)
           .accessibilityHidden(showsMenu)
@@ -231,6 +224,19 @@ struct AppNavigation: View {
         EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
       }
     #endif
+  }
+
+  private var filesReservesCompactDock: Bool {
+    #if DEBUG
+      if referenceContent != nil { return false }
+    #endif
+    return selection == .tab(.personal) || selection == .tab(.spaces)
+  }
+
+  private var compactDock: some View {
+    RaiunCompactDock(
+      destinations: pinned, selected: selection.tab,
+      appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
   }
 
   private var compactSettings: some View {
@@ -323,7 +329,10 @@ struct AppNavigation: View {
         )
         .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          if !compact { activeTransferSummary }
+          VStack(spacing: 0) {
+            activeTransferSummary
+            if compact { compactDock }
+          }
         }
       }
     case .tab(.offline):
