@@ -79,6 +79,8 @@ if [[ "$mode" == --preview-document ]]; then
   activation_pid=""
   printf '%s\n' "$test_status" > "$evidence/opt-in-native-exit-code.txt"
   printf '%s\n' "$observation_status" > "$evidence/files-activation-collector-exit-code.txt"
+  grep -m 1 '^FILES_METADATA_ROUND_TRIP_V1 ' "$evidence/opt-in-xcodebuild.log" \
+    > "$evidence/files-metadata-round-trip.txt" || true
   printf 'XCUI result: %s\nActivation log result: %s\n' "$test_status" "$observation_status"
   if [[ "$test_status" != 0 ]]; then
     exit "$test_status"

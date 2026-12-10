@@ -137,6 +137,8 @@ private struct FixtureOptInView: View {
   @State private var cancelled = false
   @State private var domainReceipt = ""
   @State private var requestReceipt = ""
+  @State private var metadataRequested = false
+  @State private var metadataReceipt = ""
 
   var body: some View {
     Form {
@@ -154,6 +156,19 @@ private struct FixtureOptInView: View {
       if !requestReceipt.isEmpty {
         Text(verbatim: requestReceipt).accessibilityIdentifier("fixture-opt-in-request-receipt")
       }
+      if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-post-failure-metadata") {
+        Button("Check synthetic metadata and finish") {
+          FixtureHydrationProbe.recordFilesObservationEnd()
+          metadataRequested = true
+          cancelled = true
+        }
+        .accessibilityIdentifier("fixture-post-failure-metadata")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled)
+        if !metadataReceipt.isEmpty {
+          Text(verbatim: metadataReceipt)
+            .accessibilityIdentifier("fixture-post-failure-metadata-receipt")
+        }
+      }
       Button("Cancel synthetic probe") {
         FixtureHydrationProbe.recordFilesObservationEnd()
         cancelled = true
@@ -164,7 +179,8 @@ private struct FixtureOptInView: View {
     .task {
       await FixtureHydrationProbe.runOptIn(
         confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 },
-        reportRequest: { requestReceipt = $0 })
+        reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
+        reportMetadata: { metadataReceipt = $0 })
     }
   }
 }
@@ -218,19 +234,26 @@ private enum FixtureHydrationProbe {
     confirmed: @escaping @MainActor () -> Bool,
     cancelled: @escaping @MainActor () -> Bool,
     update: @escaping @MainActor (String) -> Void,
-    reportRequest: @escaping @MainActor (String) -> Void
+    reportRequest: @escaping @MainActor (String) -> Void,
+    metadataRequested: @escaping @MainActor () -> Bool,
+    reportMetadata: @escaping @MainActor (String) -> Void
   ) async {
     guard !started, let run = runID else { return }
     started = true
     // Registration can activate the provider before Files opens its location.
     log.notice("FILES_ACTIVATION_BEGIN_V1 \(run, privacy: .public)")
-    let outcome = await request(run: run) {
+    let outcome = await request(run: run) { registered in
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
       let deadline = clock.now.advanced(by: .seconds(660))
       while clock.now < deadline {
         try Task.checkCancellation()
-        guard !cancelled() else { throw CheckError.optInCancelled }
+        if cancelled() {
+          if metadataRequested() {
+            reportMetadata(await metadataReceipt(for: registered))
+          }
+          throw CheckError.optInCancelled
+        }
         if confirmed() {
           guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
           if admitted.userEnabled && admitted.displayName == FixtureDomain.displayName {
@@ -267,7 +290,8 @@ private enum FixtureHydrationProbe {
   }
 
   private static func request(
-    run: String, beforeRequest: (@MainActor () async throws -> NSFileProviderDomain)? = nil
+    run: String,
+    beforeRequest: (@MainActor (NSFileProviderDomain) async throws -> NSFileProviderDomain)? = nil
   ) async -> String {
     do {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
@@ -278,7 +302,7 @@ private enum FixtureHydrationProbe {
       log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
       let admitted: NSFileProviderDomain
       if let beforeRequest {
-        admitted = try await beforeRequest()
+        admitted = try await beforeRequest(registered)
       } else {
         admitted = registered
       }
@@ -289,6 +313,86 @@ private enum FixtureHydrationProbe {
     } catch {
       let failure = error as NSError
       return "failed \(failure.domain) \(failure.code)"
+    }
+  }
+
+  private static func metadataReceipt(for registered: NSFileProviderDomain) async -> String {
+    guard let manager = NSFileProviderManager(for: registered) else { return "manager-unavailable" }
+    let root = await roundTrip(.rootContainer, using: manager)
+    let folder = await roundTrip(NSFileProviderItemIdentifier("fixture-folder-v1"), using: manager)
+    return "root=\(root) folder=\(folder)"
+  }
+
+  private static func roundTrip(
+    _ identifier: NSFileProviderItemIdentifier, using manager: NSFileProviderManager
+  ) async -> String {
+    let lookup = await MetadataStep<URL>().wait { finish in
+      manager.getUserVisibleURL(for: identifier) { url, error in
+        finish(url, error)
+      }
+    }
+    switch lookup {
+    case let .value(url):
+      let identifierValue = identifier.rawValue
+      let domainValue = FixtureDomain.identifier.rawValue
+      let reverse = await MetadataStep<Bool>().wait { finish in
+        NSFileProviderManager.getIdentifierForUserVisibleFile(at: url) { item, domain, error in
+          let matches = item?.rawValue == identifierValue && domain?.rawValue == domainValue
+          finish(matches, error)
+        }
+      }
+      switch reverse {
+      case .value(true): return "exact"
+      case .value(false): return "reverse-mismatch"
+      case let .inconclusive(reason): return "reverse-\(reason)"
+      }
+    case let .inconclusive(reason):
+      return "forward-\(reason)"
+    }
+  }
+
+  @MainActor
+  private final class MetadataStep<Value: Sendable> {
+    enum Outcome: Sendable {
+      case value(Value)
+      case inconclusive(String)
+    }
+
+    private var pending: CheckedContinuation<Outcome, Never>?
+    private var timer: Task<Void, Never>?
+
+    func wait(
+      start: (@escaping @Sendable (Value?, (any Error)?) -> Void) -> Void
+    ) async -> Outcome {
+      await withCheckedContinuation { continuation in
+        pending = continuation
+        timer = Task { @MainActor in
+          do { try await Task.sleep(for: .seconds(3)) } catch { return }
+          finish(.inconclusive("timeout"))
+        }
+        start { [weak self] value, error in
+          let outcome: Outcome
+          if let error {
+            let failure = error as NSError
+            let allowed = ["NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain"]
+            let domain = allowed.contains(failure.domain) ? failure.domain : "other"
+            outcome = .inconclusive("\(domain):\(failure.code)")
+          } else if let value {
+            outcome = .value(value)
+          } else {
+            outcome = .inconclusive("missing")
+          }
+          Task { @MainActor [weak self] in self?.finish(outcome) }
+        }
+      }
+    }
+
+    private func finish(_ outcome: Outcome) {
+      guard let continuation = pending else { return }
+      pending = nil
+      timer?.cancel()
+      timer = nil
+      continuation.resume(returning: outcome)
     }
   }
 

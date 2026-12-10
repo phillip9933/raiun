@@ -136,7 +136,8 @@ final class FilesFixtureOptInTests: XCTestCase {
     executionTimeAllowance = 360
     let fixture = XCUIApplication()
     fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "83efc813-88af-412c-be90-798e0bcb8109",
+      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
+      "83efc813-88af-412c-be90-798e0bcb8109",
     ]
     fixture.launch()
     let status = fixture.staticTexts["fixture-opt-in-status"]
@@ -158,7 +159,14 @@ final class FilesFixtureOptInTests: XCTestCase {
     try reachBrowseLocationsRoot(in: files, browse: browse)
     try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
     recordObservation("FILES_DIRECT_PREVIEW_V1 opened-fixture-location")
-    let folder = try visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)
+    let folder: XCUIElement
+    do {
+      folder = try visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)
+    } catch {
+      captured = captureFilesIfForeground(files, named: "FilesFixtureDocument")
+      cleanupObserved = cancelObservation(fixture, status: status, probeMetadata: true)
+      throw error
+    }
     recordObservation("FILES_DIRECT_PREVIEW_V1 exact-sample-folder-visible")
     folder.tap()
     recordObservation("FILES_DIRECT_PREVIEW_V1 opened-sample-folder")
@@ -419,15 +427,25 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
-  private func cancelObservation(_ fixture: XCUIApplication, status: XCUIElement) -> Bool {
+  private func cancelObservation(
+    _ fixture: XCUIApplication, status: XCUIElement, probeMetadata: Bool = false
+  ) -> Bool {
     guard fixtureIsRunning(fixture) else {
       print("FILES_OVERFLOW_CLEANUP_V1 unverified")
       return false
     }
     fixture.activate()
-    let cancel = fixture.buttons["fixture-opt-in-cancel"]
+    let metadata = fixture.buttons["fixture-post-failure-metadata"]
+    let probing = probeMetadata && metadata.exists && metadata.isEnabled
+    let cancel = probing ? metadata : fixture.buttons["fixture-opt-in-cancel"]
     if cancel.exists && cancel.isEnabled { cancel.tap() }
-    let absent = waitForLabel("request-failed-domain-absent", on: status, timeout: 20)
+    let absent = waitForLabel("request-failed-domain-absent", on: status, timeout: probing ? 35 : 20)
+    if probeMetadata {
+      let receipt = fixture.staticTexts["fixture-post-failure-metadata-receipt"]
+      let label = receipt.exists ? receipt.label : "unverified"
+      let pattern = #"^(unverified|manager-unavailable|root=[A-Za-z0-9:-]+ folder=[A-Za-z0-9:-]+)$"#
+      print("FILES_METADATA_ROUND_TRIP_V1 \(label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified")")
+    }
     print("FILES_OVERFLOW_CLEANUP_V1 \(absent ? "exact-domain-absent" : "unverified")")
     return absent
   }
