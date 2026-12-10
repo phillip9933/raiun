@@ -322,8 +322,7 @@ private enum FixtureHydrationProbe {
       #if RAIUN_FIXTURE_ROOT_SENTINEL
       log.notice("FILES_ROOT_SENTINEL_HOST_V1 exact-domain-readback")
       let enabled = registered.userEnabled ? "enabled" : "disabled"
-      let connection = registered.isDisconnected ? "disconnected" : "connected"
-      log.notice("FILES_ROOT_SENTINEL_HOST_V1 domain-\(enabled, privacy: .public)-\(connection, privacy: .public)")
+      log.notice("FILES_ROOT_SENTINEL_HOST_V1 domain-\(enabled, privacy: .public)")
       #endif
       log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
       let admitted: NSFileProviderDomain

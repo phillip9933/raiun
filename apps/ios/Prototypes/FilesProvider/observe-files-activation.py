@@ -21,8 +21,7 @@ HOST_SENTINEL_EVENTS = {
     f"FILES_ROOT_SENTINEL_HOST_V1 {stage}": f"root-sentinel-{stage}"
     for stage in (
         "add-entered", "add-returned", "exact-domain-readback",
-        "domain-enabled-connected", "domain-enabled-disconnected",
-        "domain-disabled-connected", "domain-disabled-disconnected",
+        "domain-enabled", "domain-disabled",
     )
 }
 HOST_GROUP_EVENTS = {
