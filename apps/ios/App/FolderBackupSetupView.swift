@@ -20,6 +20,10 @@ struct FolderBackupSetupView: View {
 
   private var current: Bool { !exited && store.folderDestinationIsCurrent(destination) }
   private var ready: Bool { current && scenePhase == .active && work == nil }
+  private var dateOrganizationValid: Bool {
+    FolderBackupDateOrganizationPicker.isValid(
+      dateOrganization, timeZoneIdentifier: TimeZone.current.identifier)
+  }
 
   var body: some View {
     NavigationStack {
@@ -45,12 +49,7 @@ struct FolderBackupSetupView: View {
           }
           .disabled(!ready)
           Section("Organization") {
-            Picker("Date folders", selection: $dateOrganization) {
-              Text("Keep folder structure").tag("NONE")
-              Text("Year and month").tag("YEAR_MONTH")
-              Text("Year, month and day").tag("[YYYY]/[MM]/[DD]")
-              Text("Date (YYYY-MM-DD)").tag("[YYYY]-[MM]-[DD]")
-            }
+            FolderBackupDateOrganizationPicker(selection: $dateOrganization)
             Text("Exclusions").font(.caption).foregroundStyle(theme.mutedText)
             TextEditor(text: $exclusions)
               .font(.body.monospaced())
@@ -71,7 +70,8 @@ struct FolderBackupSetupView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save profile", action: save).disabled(!ready || source == nil)
+          Button("Save profile", action: save)
+            .disabled(!ready || source == nil || !dateOrganizationValid)
         }
       }
     }
@@ -115,7 +115,7 @@ struct FolderBackupSetupView: View {
   }
 
   private func save() {
-    guard ready, let source else { return }
+    guard ready, dateOrganizationValid, let source else { return }
     failure = nil
     work = Task {
       defer { work = nil }

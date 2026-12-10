@@ -192,6 +192,43 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertEqual(try store.read(for: first).profiles.map(\.needsReview), [false, false])
   }
 
+  func testDateOrganizationEditPreservesBindingAndRequiresFreshReview() throws {
+    let (_, store) = try fixture()
+    let account = account()
+    let original = try profile(for: account).confirmingDestination(itemID: "bound-destination")
+    let saved = try store.write([original], for: account, expectedRevision: nil)
+    let revision = try XCTUnwrap(saved.revision)
+
+    let updated = try store.updateDateOrganization(
+      "[YYYY]-[MM]-[DD]", profileID: original.id, for: account, expectedRevision: revision)
+    let changed = try XCTUnwrap(updated.profiles.first)
+    XCTAssertEqual(changed.dateOrganization, "[YYYY]-[MM]-[DD]")
+    XCTAssertTrue(changed.needsReview)
+    XCTAssertEqual(changed.id, original.id)
+    XCTAssertEqual(
+      try JSONEncoder().encode(changed.source), try JSONEncoder().encode(original.source))
+    XCTAssertEqual(changed.space, original.space)
+    XCTAssertEqual(changed.destination, original.destination)
+    XCTAssertEqual(changed.destinationItemID, original.destinationItemID)
+    XCTAssertEqual(changed.exclusions, original.exclusions)
+    XCTAssertEqual(changed.mediaType, original.mediaType)
+
+    let updatedRevision = try XCTUnwrap(updated.revision)
+    XCTAssertThrowsError(
+      try store.updateDateOrganization(
+        "[SECONDS]", profileID: original.id, for: account, expectedRevision: updatedRevision)
+    ) {
+      XCTAssertEqual($0 as? BackupPlanningError, .invalidDateTemplate)
+    }
+    XCTAssertThrowsError(
+      try store.updateDateOrganization(
+        "[YYYY]/[MM]", profileID: original.id, for: account, expectedRevision: revision)
+    ) { XCTAssertEqual($0 as? FolderBackupProfileError, .changed) }
+    XCTAssertEqual(
+      try store.read(for: account).profiles.first?.dateOrganization, "[YYYY]-[MM]-[DD]")
+    XCTAssertTrue(try store.read(for: account).profiles.first?.needsReview == true)
+  }
+
   func testReviewReminderPreservesPauseAndRequiresAConfirmedDestination() throws {
     let (_, store) = try fixture()
     let account = account()

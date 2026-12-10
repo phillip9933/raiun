@@ -201,6 +201,7 @@ struct SettingsView: View {
 
 private struct SettingsPermissionsView: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
   @State private var camera: AVAuthorizationStatus = .notDetermined
   @State private var photos: PHAuthorizationStatus = .notDetermined
@@ -210,8 +211,10 @@ private struct SettingsPermissionsView: View {
       Section {
         LabeledContent("Camera") { status(cameraStatus) }
           .accessibilityIdentifier("settings.permissions.camera")
+          .raiunSettingsRowSurface()
         LabeledContent("Photo library") { status(photosStatus) }
           .accessibilityIdentifier("settings.permissions.photos")
+          .raiunSettingsRowSurface()
       } footer: {
         Text(
           "Scanning uses the camera. Camera backup uses the photo library. You can pick a background without giving Raiun photo library access."
@@ -222,12 +225,14 @@ private struct SettingsPermissionsView: View {
         if let settings = URL(string: UIApplication.openSettingsURLString) {
           Link("Open iOS Settings", destination: settings)
             .accessibilityIdentifier("settings.permissions.open-system")
+            .raiunSettingsRowSurface()
         }
       }
     }
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
     .navigationTitle("Permissions")
+    .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .automatic : .inline)
     .opaqueNavigationBarOnModernIOS()
     .onChange(of: scenePhase, initial: true) { _, phase in
       guard phase == .active else { return }

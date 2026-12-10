@@ -231,6 +231,8 @@ jobs:
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
+              -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryPagesSliceFilteredRowsWithoutGapsAndClampIndex \
+              -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryEmptyPageHasNoNavigationRange \
               -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \
               -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \
               "${regression_selectors[@]}" \

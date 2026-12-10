@@ -113,6 +113,49 @@
       XCTAssertNil(Browser.estimatedBytes(ciphertextBytes: 49, isFolder: true))
     }
 
+    func testVaultDirectoryPagesSliceFilteredRowsWithoutGapsAndClampIndex() {
+      typealias Browser = EncryptedSpaceBrowser
+      let rows = (0..<260).map { index in
+        Browser.Row(
+          id: UUID(), name: index == 127 || index == 128 ? ".hidden-\(index)" : "file-\(index)",
+          isFolder: false)
+      }
+      let display = BrowserFileDisplay(showHidden: false)
+      let visible = rows.filter { display.includes(name: $0.name) }
+      XCTAssertEqual(visible.count, 258)
+
+      let first = Browser.directoryPage(visible, index: 0)
+      XCTAssertEqual(first.rows.count, Browser.directoryPageSize)
+      XCTAssertEqual(first.firstItem, 1)
+      XCTAssertEqual(first.lastItem, 128)
+      XCTAssertFalse(first.hasPrevious)
+      XCTAssertTrue(first.hasNext)
+
+      let second = Browser.directoryPage(visible, index: 1)
+      XCTAssertEqual(second.rows.count, Browser.directoryPageSize)
+      XCTAssertEqual(second.firstItem, 129)
+      XCTAssertEqual(second.lastItem, 256)
+      XCTAssertEqual(second.rows.first?.id, visible[128].id)
+      XCTAssertFalse(second.rows.contains { $0.name.hasPrefix(".hidden-") })
+
+      let last = Browser.directoryPage(visible, index: 99)
+      XCTAssertEqual(last.index, 2)
+      XCTAssertEqual(last.rows.count, 2)
+      XCTAssertEqual(last.firstItem, 257)
+      XCTAssertEqual(last.lastItem, 258)
+      XCTAssertFalse(last.hasNext)
+      XCTAssertEqual(Browser.directoryPage(visible, index: -1).index, 0)
+    }
+
+    func testVaultDirectoryEmptyPageHasNoNavigationRange() {
+      let page = EncryptedSpaceBrowser.directoryPage([], index: 0)
+      XCTAssertTrue(page.rows.isEmpty)
+      XCTAssertEqual(page.firstItem, 0)
+      XCTAssertEqual(page.lastItem, 0)
+      XCTAssertFalse(page.hasPrevious)
+      XCTAssertFalse(page.hasNext)
+    }
+
     func testDirectoryOrderGroupsFoldersThenNamesAndStableMetadataTies() {
       typealias Order = EncryptedSpaceBrowser.DirectoryOrder
       let folder = Order(isFolder: true, name: "z", encodedName: "z", identity: Data([1]))

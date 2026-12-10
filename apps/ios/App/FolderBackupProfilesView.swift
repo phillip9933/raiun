@@ -12,6 +12,7 @@ struct FolderBackupProfilesView: View {
   @State private var profileAction: ProfileAction?
   @State private var exclusionsEdit: ProfileEdit?
   @State private var mediaTypeEdit: ProfileEdit?
+  @State private var dateOrganizationEdit: ProfileEdit?
   @State private var task: Task<Void, Never>?
   @State private var inspected: Inspection?
   @State private var approval: FolderBackupProfile?
@@ -155,6 +156,24 @@ struct FolderBackupProfilesView: View {
           mediaTypeEdit = nil
         })
     }
+    .sheet(item: $dateOrganizationEdit) { edit in
+      FolderBackupDateOrganizationEditor(
+        profile: edit.profile,
+        canSave: { ready && dateOrganizationEdit?.id == edit.id },
+        save: { value in
+          guard ready, dateOrganizationEdit?.id == edit.id else {
+            throw FolderBackupProfileError.changed
+          }
+          let updated = try store.updateFolderBackupDateOrganization(
+            value, profileID: edit.profile.id, session: session, expectedRevision: edit.revision)
+          inspected = nil
+          approval = nil
+          summary = nil
+          failure = nil
+          snapshot = updated
+          dateOrganizationEdit = nil
+        })
+    }
     .task(id: ready) { if ready && snapshot == nil { load() } }
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
@@ -191,6 +210,17 @@ struct FolderBackupProfilesView: View {
         Button("Back up now") { approval = profile }
           .disabled(!ready || inspected.plan.candidates.isEmpty)
       }
+      Button {
+        guard ready, let revision = snapshot?.revision else { return }
+        approval = nil
+        dateOrganizationEdit = ProfileEdit(profile: profile, revision: revision)
+      } label: {
+        LabeledContent("Date folders") {
+          Text(FolderBackupDateOrganizationPicker.label(for: profile.dateOrganization))
+        }
+      }
+      .disabled(!ready)
+      .accessibilityIdentifier("backup.edit-date-organization.\(profile.id)")
       let hasReview = inspected?.plan.profileID == profile.id
       let showReminder = profile.needsReview && !hasReview
       let reviewTitle: LocalizedStringKey = showReminder ? "Review again" : "Review source files"
@@ -373,6 +403,7 @@ struct FolderBackupProfilesView: View {
     profileAction = nil
     exclusionsEdit = nil
     mediaTypeEdit = nil
+    dateOrganizationEdit = nil
     failure = nil
   }
 

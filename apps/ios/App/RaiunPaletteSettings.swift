@@ -78,13 +78,17 @@ struct RaiunPaletteSettings: View {
           .accessibilityLabel(Text(option.title))
           .accessibilityAddTraits(palette == option ? [.isSelected] : [])
           .accessibilityIdentifier("settings.palette.\(option.rawValue)")
+          .raiunSettingsRowSurface()
         }
       }
       if palette == .custom {
         Section {
           colorField("Primary color", value: $primary, identifier: "primary")
+            .raiunSettingsRowSurface()
           colorField("Secondary color", value: $secondary, identifier: "secondary")
+            .raiunSettingsRowSurface()
           colorField("Tertiary color", value: $tertiary, identifier: "tertiary")
+            .raiunSettingsRowSurface()
         } header: {
           Text("Custom colors")
         } footer: {
@@ -93,7 +97,7 @@ struct RaiunPaletteSettings: View {
       }
     }
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
     .navigationTitle("Color palette")
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(true)

@@ -26,6 +26,28 @@
       var canPreview = false
     }
 
+    struct DirectoryPage {
+      let rows: [Row]
+      let index: Int
+      let total: Int
+
+      var hasPrevious: Bool { index > 0 }
+      var hasNext: Bool { (index + 1) * EncryptedSpaceBrowser.directoryPageSize < total }
+      var firstItem: Int { total == 0 ? 0 : index * EncryptedSpaceBrowser.directoryPageSize + 1 }
+      var lastItem: Int { min((index + 1) * EncryptedSpaceBrowser.directoryPageSize, total) }
+    }
+
+    nonisolated static let directoryPageSize = 128
+
+    static func directoryPage(_ rows: [Row], index: Int) -> DirectoryPage {
+      let lastIndex = max(0, (rows.count - 1) / directoryPageSize)
+      let safeIndex = min(max(index, 0), lastIndex)
+      let start = safeIndex * directoryPageSize
+      return DirectoryPage(
+        rows: Array(rows.dropFirst(start).prefix(directoryPageSize)), index: safeIndex,
+        total: rows.count)
+    }
+
     struct DirectoryOrder {
       let isFolder: Bool
       let name: String
@@ -128,6 +150,7 @@
 
     @Published private var phase: Phase = .closed
     @Published private var password = ""
+    @Published private(set) var directoryPageIndex = 0
     private var admission: Admission?
     private var locatorRows: [UUID: Locator] = [:]
     private var pendingPassword: VaultPasswordBuffer?
@@ -177,6 +200,7 @@
     func loadInventory(_ id: UUID, in store: AppStore) {
       guard let permit = admitted(id, in: store), session == nil, operation == nil else { return }
       clearPassword()
+      directoryPageIndex = 0
       passwordProof = nil
       locatorRows.removeAll()
       phase = .loading
@@ -387,6 +411,21 @@
       }
     }
 
+    func showDirectoryPage(
+      _ index: Int, visibleRowCount: Int, presentation: UUID, in store: AppStore
+    ) {
+      guard admitted(presentation, in: store) != nil, case .directory = phase else {
+        return
+      }
+      let lastIndex = max(0, (visibleRowCount - 1) / Self.directoryPageSize)
+      directoryPageIndex = min(max(index, 0), lastIndex)
+    }
+
+    func resetDirectoryPage(_ presentation: UUID, in store: AppStore) {
+      guard admitted(presentation, in: store) != nil else { return }
+      directoryPageIndex = 0
+    }
+
     func revoke(_ id: UUID? = nil) {
       guard let active = admission, id == nil || id == active.id else { return }
       // Revoke before cancellation, actor hops, or any asynchronous draining.
@@ -398,6 +437,7 @@
       passwordProof = nil
       directories.removeAll()
       folderRows.removeAll()
+      directoryPageIndex = 0
       phase = .closed
       let pending = operation
       let owner = session?.owner
@@ -416,6 +456,7 @@
     private func move(to route: [EncryptedDirectory], permit: Admission, in store: AppStore) {
       guard operation == nil else { return }
       folderRows.removeAll()
+      directoryPageIndex = 0
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
@@ -463,6 +504,7 @@
       try require(permit, in: store)
       directories = route
       folderRows = orderedRows.map(\.row)
+      directoryPageIndex = 0
       phase = .directory(folderRows.map(\.row), nested: route.count > 1)
     }
 
@@ -473,6 +515,7 @@
       session = nil
       directories.removeAll()
       folderRows.removeAll()
+      directoryPageIndex = 0
       phase = .unavailable
     }
 

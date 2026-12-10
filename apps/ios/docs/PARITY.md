@@ -147,7 +147,9 @@ and account. Native picker, provider, and device acceptance are pending.
 Unlocked vault listings place folders before files and sort by name. They
 use the file display preferences for hidden files, filename extensions,
 and size. The displayed size is an estimate derived from the encrypted
-listing length. Native coverage of the new rows is pending.
+listing length. A bottom pager shows up to 128 visible entries at a time,
+matching the Android control. The existing one-directory limit remains 512
+entries and 4 MiB. Native coverage of the paged list is pending.
 JPEG and PNG vault previews can pinch or use buttons to zoom from
 1× to 5×. Panning stays inside the preview, and leaving it clears
 the magnification. The preview uses the existing memory and image
@@ -205,6 +207,11 @@ change the outcome. Live permission and update checks are pending.
 Inside received shared folders, **Details** shows the name, type and available
 size from the existing folder listing. Changing the page or losing access
 dismisses the details.
+
+Folder Backup profiles can organize copies by year and month, by year,
+month and day, by one date folder, or by a custom pattern using date tokens.
+Existing profiles can change the pattern. A changed pattern clears the earlier
+file review and requires a fresh review before starting a manual backup.
 
 The plain-text and Markdown editor tools include **Undo** and **Redo** for
 typing and formatting changes. The editor keeps up to 20 changes in memory

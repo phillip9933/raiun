@@ -99,6 +99,20 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     ).requiringReview(true)
   }
 
+  func withDateOrganization(_ value: String) throws -> Self {
+    guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+      throw FolderBackupProfileError.invalidProfile
+    }
+    try Self.validateDateOrganization(value, timeZone: timeZone)
+    guard !value.utf8.elementsEqual(dateOrganization.utf8) else { return self }
+    return Self(
+      id: id, name: name, source: source, space: space, destination: destination,
+      destinationItemID: destinationItemID, exclusions: exclusions,
+      dateOrganization: value, timeZoneIdentifier: timeZoneIdentifier, paused: paused,
+      mediaType: mediaType
+    ).requiringReview(true)
+  }
+
   public func withPaused(_ value: Bool) -> Self {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
@@ -135,11 +149,14 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       try source.validateBinding(for: account)
       try EndpointPolicy(server: account.server).resource(destination, in: space.davRoot)
       _ = try BackupExclusions(patterns: exclusions)
-      _ = try BackupDestinationPlanner.plan(
-        destinationPath: "", relativeParent: "", filename: "file",
-        dateOrganization: dateOrganization,
-        epochMilliseconds: 1_767_225_600_000, timeZone: timeZone)
+      try Self.validateDateOrganization(dateOrganization, timeZone: timeZone)
     } catch { throw FolderBackupProfileError.invalidProfile }
+  }
+
+  private static func validateDateOrganization(_ value: String, timeZone: TimeZone) throws {
+    _ = try BackupDestinationPlanner.plan(
+      destinationPath: "/", relativeParent: "", filename: "file",
+      dateOrganization: value, epochMilliseconds: 1_767_225_600_000, timeZone: timeZone)
   }
 
   private static func label(_ value: String, maximum: Int) -> Bool {
@@ -265,6 +282,20 @@ public struct FolderBackupProfileStore {
     guard value != profile.mediaType else { return snapshot }
     return try write(
       snapshot.profiles.map { $0.id == profileID ? $0.withMediaType(value) : $0 },
+      for: account, expectedRevision: expectedRevision)
+  }
+
+  public func updateDateOrganization(
+    _ value: String, profileID: UUID, for account: CloudAccount, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID })
+    else { throw FolderBackupProfileError.changed }
+    let replacement = try profile.withDateOrganization(value)
+    guard !value.utf8.elementsEqual(profile.dateOrganization.utf8) else { return snapshot }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? replacement : $0 },
       for: account, expectedRevision: expectedRevision)
   }
 

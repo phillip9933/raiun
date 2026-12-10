@@ -10,7 +10,13 @@ Guideline 2.5.15 says apps that let people view and select files should include 
 
 ## Background execution limits
 
-Downloads and new transfers start in the foreground. The current picker-upload candidate can request a short UIKit continuation for a PUT already submitted from its owning scene, while App Lock is off. iOS controls the allotted time and expiration cancels the request. Persistent sync and resume require separate platform mechanisms.
+Downloads and new transfers start in the foreground. With App Lock off, a
+manual picker upload can request short UIKit continuation when it submits
+the PUT. A scoped ordinary download can request it after validating the GET
+response. Both requests belong to their originating scene. iOS controls the
+allotted time, and expiration cancels the transfer. Persistent sync and
+restart recovery require separate platform mechanisms. Physical continuation
+and locked-device checks remain pending.
 
 - A background `URLSession` transfers HTTP(S) files in a system process while Raiun is suspended or system-terminated, then can relaunch Raiun for completion handling if the app is not force-quit. Recreate the session with its stable identifier at launch. Apple's documentation says user force-quit prevents automatic relaunch. Background-session redirects are always followed, even when the app implements a redirect delegate; this differs from Raiun's present redirect-refusal policy and must be resolved before using it for downloads.
 - `BGAppRefreshTask` and `BGProcessingTask` are scheduled requests. The system decides when to run them; a requested earliest start is not a start-time promise. Processing tasks can be interrupted or terminated when the user starts using the device. They suit deferred refresh/maintenance, not a predictable sync timer.

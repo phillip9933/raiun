@@ -45,6 +45,9 @@
         if phase != .active { model.revoke(presentation.id) }
       }
       .onDisappear { model.revoke(presentation.id) }
+      .onChange(of: display.options.showHidden) { _, _ in
+        model.resetDirectoryPage(presentation.id, in: store)
+      }
     }
 
     @ViewBuilder private var content: some View {
@@ -88,6 +91,8 @@
         )
       case .directory(let rows, let nested):
         let visible = rows.filter { display.options.includes(name: $0.name) }
+        let page = EncryptedSpaceBrowser.directoryPage(
+          visible, index: model.directoryPageIndex)
         List {
           if nested {
             Button("Parent folder", systemImage: "arrow.up") {
@@ -97,7 +102,7 @@
           if visible.isEmpty {
             Text(rows.isEmpty ? "This folder is empty" : "No matching files")
           }
-          ForEach(visible) { row in
+          ForEach(page.rows) { row in
             if row.isFolder {
               Button {
                 model.enter(row.id, presentation: presentation.id, in: store)
@@ -125,6 +130,52 @@
                 Image(systemName: "doc")
               }
             }
+          }
+        }
+        .id(page.index)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if page.total > EncryptedSpaceBrowser.directoryPageSize {
+            HStack(spacing: 8) {
+              Button {
+                model.showDirectoryPage(
+                  page.index - 1, visibleRowCount: page.total, presentation: presentation.id,
+                  in: store)
+              } label: {
+                Image(systemName: "chevron.left")
+                  .frame(minWidth: 44, minHeight: 44)
+                  .contentShape(Rectangle())
+              }
+              .accessibilityLabel("Previous page")
+              .accessibilityIdentifier("vault.directory.previous-page")
+              .disabled(!page.hasPrevious)
+
+              Spacer(minLength: 4)
+              Text("Items \(page.firstItem)–\(page.lastItem) of \(page.total)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(
+                  "Items \(page.firstItem) through \(page.lastItem) of \(page.total)")
+              Spacer(minLength: 4)
+
+              Button {
+                model.showDirectoryPage(
+                  page.index + 1, visibleRowCount: page.total, presentation: presentation.id,
+                  in: store)
+              } label: {
+                Image(systemName: "chevron.right")
+                  .frame(minWidth: 44, minHeight: 44)
+                  .contentShape(Rectangle())
+              }
+              .accessibilityLabel("Next page")
+              .accessibilityIdentifier("vault.directory.next-page")
+              .disabled(!page.hasNext)
+            }
+            .buttonStyle(.borderless)
+            .font(.body)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
           }
         }
       case .imagePreview(let name, let preview):
