@@ -29,6 +29,33 @@ extension AppStore {
     return profile
   }
 
+  func accountInformationPhoto(
+    _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID
+  ) async throws -> AccountInformationPhoto? {
+    let admission = try appLock.captureAdmission()
+    try requireAccountInformation(context, in: scene, revision: revision, admission: admission)
+    let authorization = try await credential(context.account)
+    try requireAccountInformation(context, in: scene, revision: revision, admission: admission)
+    let client = AccountInformationClient(server: context.account.server)
+    let photo: AccountInformationPhoto? = try await checkedSearchResult(context: context) {
+      let data = try await client.readPhoto(credential: authorization) {
+        try await self.requireAccountInformation(
+          context, in: scene, revision: revision, admission: admission)
+      }
+      guard let data else { return nil }
+      try await self.requireAccountInformation(
+        context, in: scene, revision: revision, admission: admission)
+      let worker = Task.detached { try AccountInformationPhoto.render(data) }
+      return try await withTaskCancellationHandler {
+        try await worker.value
+      } onCancel: {
+        worker.cancel()
+      }
+    }
+    try requireAccountInformation(context, in: scene, revision: revision, admission: admission)
+    return photo
+  }
+
   private func requireAccountInformation(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
     admission: AppLockController.Admission

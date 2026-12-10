@@ -382,6 +382,9 @@ struct TransfersView: View {
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
+  @StateObject private var downloadRetry = OrdinaryFileBatchDownload()
+  @State private var downloadRetryScope: TransferDownloadRetryScope?
   @State private var pendingCancellation: CancellationScope?
   @State private var historyClearTask: Task<Void, Never>?
   @State private var filters = TransferListFilters()
@@ -428,6 +431,60 @@ struct TransfersView: View {
     library.transfers.filter { $0.accountID == store.selectedAccount?.id }
   }
   var body: some View {
+    transferContent
+      .background(theme.canvas)
+      .safeAreaInset(edge: .bottom) { cleanupAction }
+      .navigationTitle("Transfers")
+      .accessibilityIdentifier("screen.transfers")
+      .toolbar { transferToolbar }
+  }
+
+  private var transferContent: some View {
+    transferList
+      .onChange(of: store.contextGeneration) { _, _ in
+        clearPresentation()
+        filters = TransferListFilters()
+      }
+      .onChange(of: store.contentIsReady) { _, ready in
+        if !ready {
+          dateDraft = nil
+          cancelDownloadRetry()
+        }
+      }
+      .onChange(of: sceneID) { _, _ in cancelDownloadRetry() }
+      .onChange(of: downloadRetryIsCurrent) { _, current in
+        if !current { cancelDownloadRetry() }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active { clearPresentation() }
+      }
+      .onDisappear { clearPresentation() }
+      .confirmationDialog(
+        pendingCancellation?.action.title ?? "Cancel active transfers?",
+        isPresented: isPresentingCancellation,
+        titleVisibility: .visible,
+        presenting: pendingCancellation
+      ) { scope in
+        Button(scope.action.label, role: .destructive) { perform(scope) }
+      } message: { scope in
+        switch scope.action {
+        case .cancel:
+          Text(
+            "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again."
+          )
+        case .cancelConflicts:
+          Text(
+            "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them."
+          )
+        case .clear:
+          Text(
+            "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available."
+          )
+        }
+      }
+  }
+
+  private var transferList: some View {
     let filtered = filteredEntries
     VStack(spacing: 0) {
       if entries.isEmpty {
@@ -457,90 +514,68 @@ struct TransfersView: View {
             .listRowSeparator(.hidden)
           } else {
             transferSection("Active & queued", rows: filtered.filter { $0.status.isActive })
-            transferSection("History", rows: filtered.filter { !$0.status.isActive })
+            transferSection(
+              "Needs attention",
+              rows: filtered.filter { TransferDownloadRetryPolicy.needsAttention($0) })
+            transferSection(
+              "History",
+              rows: filtered.filter {
+                !$0.status.isActive && !TransferDownloadRetryPolicy.needsAttention($0)
+              })
           }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
       }
     }
-    .background(theme.canvas)
-    .safeAreaInset(edge: .bottom) {
+  }
+
+  @ViewBuilder private var cleanupAction: some View {
+    if let accountID = store.selectedAccount?.id,
+      library.pendingLocalRecoveryAccounts.contains(accountID)
+    {
+      Button("Retry local cleanup") {
+        library.retryLocalCleanup(accountID: accountID) {
+          try UploadPickerCopies.shared.retryFailed(accountID: accountID)
+        }
+      }
+      .buttonStyle(.borderedProminent)
+      .accessibilityIdentifier("transfers.retry-local-cleanup")
+      .padding()
+    }
+  }
+
+  @ToolbarContentBuilder private var transferToolbar: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) {
+      if entries.contains(where: { $0.status.isActive }) {
+        Button("Cancel active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
+          .accessibilityIdentifier("transfers.cancel-active")
+      }
+    }
+    ToolbarItem(placement: .topBarTrailing) {
       if let accountID = store.selectedAccount?.id,
-        library.pendingLocalRecoveryAccounts.contains(accountID)
+        library.hasCancellableUploadConflicts(accountID: accountID)
       {
-        Button("Retry local cleanup") {
-          library.retryLocalCleanup(accountID: accountID) {
-            try UploadPickerCopies.shared.retryFailed(accountID: accountID)
-          }
+        Button("Cancel upload conflicts", systemImage: "exclamationmark.circle") {
+          confirm(.cancelConflicts)
         }
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("transfers.retry-local-cleanup")
-        .padding()
+        .disabled(historyClearTask != nil)
+        .accessibilityIdentifier("transfers.cancel-upload-conflicts")
       }
     }
-    .navigationTitle("Transfers").accessibilityIdentifier("screen.transfers")
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        if entries.contains(where: { $0.status.isActive }) {
-          Button("Cancel active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
-            .accessibilityIdentifier("transfers.cancel-active")
-        }
-      }
-      ToolbarItem(placement: .topBarTrailing) {
-        if let accountID = store.selectedAccount?.id,
-          library.hasCancellableUploadConflicts(accountID: accountID)
-        {
-          Button("Cancel upload conflicts", systemImage: "exclamationmark.circle") {
-            confirm(.cancelConflicts)
-          }
+    ToolbarItem(placement: .topBarTrailing) {
+      if entries.contains(where: { $0.status.isActive || $0.canClearHistory }) {
+        Button("Clear transfers", systemImage: "trash") { confirm(.clear) }
           .disabled(historyClearTask != nil)
-          .accessibilityIdentifier("transfers.cancel-upload-conflicts")
-        }
-      }
-      ToolbarItem(placement: .topBarTrailing) {
-        if entries.contains(where: { $0.status.isActive || $0.canClearHistory }) {
-          Button("Clear transfers", systemImage: "trash") { confirm(.clear) }
-            .disabled(historyClearTask != nil)
-            .accessibilityIdentifier("transfers.clear")
-        }
+          .accessibilityIdentifier("transfers.clear")
       }
     }
-    .onChange(of: store.contextGeneration) { _, _ in
-      clearPresentation()
-      filters = TransferListFilters()
-    }
-    .onChange(of: store.contentIsReady) { _, ready in
-      if !ready { dateDraft = nil }
-    }
-    .onChange(of: scenePhase) { _, phase in
-      if phase != .active { clearPresentation() }
-    }
-    .onDisappear { clearPresentation() }
-    .confirmationDialog(
-      pendingCancellation?.action.title ?? "Cancel active transfers?",
-      isPresented: Binding(
-        get: { pendingCancellation != nil }, set: { if !$0 { pendingCancellation = nil } }),
-      titleVisibility: .visible,
-      presenting: pendingCancellation
-    ) { scope in
-      Button(scope.action.label, role: .destructive) { perform(scope) }
-    } message: { scope in
-      switch scope.action {
-      case .cancel:
-        Text(
-          "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again."
-        )
-      case .cancelConflicts:
-        Text(
-          "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them."
-        )
-      case .clear:
-        Text(
-          "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available."
-        )
-      }
-    }
+  }
+
+  private var isPresentingCancellation: Binding<Bool> {
+    Binding(
+      get: { pendingCancellation != nil },
+      set: { if !$0 { pendingCancellation = nil } })
   }
 
   private var filteredEntries: [TransferEntry] {
@@ -702,6 +737,9 @@ struct TransfersView: View {
             )
         }
       }
+      if TransferDownloadRetryPolicy.eligible(entry) {
+        downloadRetryControls(entry)
+      }
       if entry.status == .downloading {
         ProgressView(
           value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1))
@@ -728,6 +766,66 @@ struct TransfersView: View {
     .padding(.vertical, 4)
     .listRowBackground(theme.surface)
     .listRowSeparatorTint(theme.divider)
+  }
+
+  private var downloadRetryIsCurrent: Bool {
+    guard let downloadRetryScope else { return false }
+    return store.transferDownloadRetryIsCurrent(downloadRetryScope)
+  }
+
+  private func retryDownload(_ entry: TransferEntry) {
+    guard scenePhase == .active, !downloadRetry.running, let sceneID else { return }
+    do {
+      let scope = try store.captureTransferDownloadRetry(entry, scene: sceneID)
+      try downloadRetry.start(
+        items: [scope.entry.item], driver: store.transferDownloadRetryDriver(scope),
+        scopeID: scope.id)
+      downloadRetryScope = scope
+    } catch {
+      library.message = String(
+        localized: "The download could not be retried. Refresh the file and try again.")
+    }
+  }
+
+  private func cancelDownloadRetry() {
+    if let scope = downloadRetryScope {
+      downloadRetry.cancel(scopeID: scope.id)
+      downloadRetry.clearReport(scopeID: scope.id)
+    }
+    downloadRetryScope = nil
+  }
+
+  private func downloadRetryControls(_ entry: TransferEntry) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Button("Retry download", systemImage: "arrow.clockwise") { retryDownload(entry) }
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+        .disabled(
+          TransferDownloadRetryPolicy.alreadySaved(entry, records: library.offline)
+            || downloadRetry.running || historyClearTask != nil || scenePhase != .active
+            || store.isUITest || !store.contentIsReady || store.recoveryRequired
+            || store.recoveryInProgress
+        )
+        .accessibilityLabel("Retry download of \(entry.item.name)")
+        .accessibilityIdentifier("transfers.retry-download.\(entry.id)")
+      if let scope = downloadRetryScope, TransferDownloadRetryPolicy.same(scope.entry, entry),
+        let report = downloadRetry.report, report.scopeID == scope.id
+      {
+        if downloadRetry.running {
+          ProgressView("Retrying download…")
+          Button("Cancel", role: .cancel) { downloadRetry.cancel(scopeID: scope.id) }
+            .buttonStyle(.borderless)
+            .frame(minHeight: 44)
+        } else if report.result.saved == 1 {
+          Text("\(report.result.saved) of \(report.result.outcomes.count) saved offline")
+        } else if report.result.cancelled == 1 {
+          Text("Cancelled")
+        } else {
+          Text("The download could not be retried. Refresh the file and try again.")
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
   }
 
   private func confirm(_ action: BulkAction) {
@@ -793,6 +891,7 @@ struct TransfersView: View {
   }
 
   private func clearPresentation() {
+    cancelDownloadRetry()
     dateDraft = nil
     pendingCancellation = nil
     historyClearTask?.cancel()

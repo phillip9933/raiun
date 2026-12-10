@@ -156,8 +156,16 @@ The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file
 counts. Account information opens from the account menu or Settings and
 shows the selected account's read-only profile, group labels and quota
-when supplied by the server. The account color is edited locally.
-Profile photo management and live iPhone acceptance remain open.
+when supplied by the server. The screen can display its profile photo
+for the active scene and edit the local account color. Uploading or
+removing a profile photo and live iPhone acceptance remain open.
+
+Transfers groups failed and interrupted work under **Needs attention**.
+A failed or interrupted ordinary download can be retried after the app
+rechecks its exact source identity, version and size. Retry preserves the
+original result, and an exact version already saved on the device does not
+start a second download. The action is available in the active account
+and scene. Upload retry and native acceptance remain open.
 
 Server connection Settings shows the selected server and offers an
 explicit HTTPS reachability check. The check uses the server's status

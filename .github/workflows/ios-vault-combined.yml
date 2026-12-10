@@ -224,6 +224,7 @@ jobs:
             -only-testing:RaiunAppTests/OrdinaryFileFavoriteBatchRunnerTests \
             -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests \
             -only-testing:RaiunAppTests/AccountAccentRenderingTests \
+            -only-testing:RaiunAppTests/AccountInformationPhotoRenderingTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
@@ -231,6 +232,8 @@ jobs:
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
+            -only-testing:RaiunAppTests/TransferDownloadRetryAdmissionTests \
+            -only-testing:RaiunAppTests/TransferDownloadRetryPolicyTests \
             -only-testing:RaiunAppTests/FolderShortcutStoreTests \
             -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests \
             -only-testing:RaiunAppTests/MarkdownEditorPreviewTests \

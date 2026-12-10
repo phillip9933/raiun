@@ -10,6 +10,7 @@ struct AccountInformationView: View {
   @State private var visible = false
   @State private var refreshID = UUID()
   @State private var loaded: Loaded?
+  @State private var loadedPhoto: LoadedPhoto?
   @State private var failedRequest: Request?
   @State private var colorRequest: Request?
 
@@ -24,6 +25,11 @@ struct AccountInformationView: View {
   private struct Loaded {
     let request: Request
     let profile: AccountInformation
+  }
+
+  private struct LoadedPhoto {
+    let request: Request
+    let photo: AccountInformationPhoto
   }
 
   private var request: Request? {
@@ -83,6 +89,7 @@ struct AccountInformationView: View {
     }
     .onChange(of: current) { _, next in
       if loaded?.request != next { loaded = nil }
+      if loadedPhoto?.request != next { loadedPhoto = nil }
       if failedRequest != next { failedRequest = nil }
       if colorRequest != next { colorRequest = nil }
     }
@@ -100,14 +107,24 @@ struct AccountInformationView: View {
   private var badge: some View {
     let name = result?.displayName ?? result?.username ?? context.account.displayName
     return VStack(spacing: 10) {
-      Text(verbatim: name.first.map { String($0).uppercased() } ?? "?")
-        .font(.title2.weight(.semibold))
-        .foregroundStyle(indicator)
-        .frame(minWidth: 62, minHeight: 62)
-        .padding(6)
-        .background(indicator.opacity(0.12), in: Circle())
-        .overlay { Circle().strokeBorder(indicator) }
-        .accessibilityHidden(true)
+      if let loadedPhoto, loadedPhoto.request == request {
+        Image(decorative: loadedPhoto.photo.bitmap, scale: 1)
+          .resizable().scaledToFill()
+          .frame(width: 74, height: 74)
+          .clipShape(Circle())
+          .overlay { Circle().strokeBorder(indicator) }
+          .accessibilityIdentifier("account-information.photo")
+          .accessibilityHidden(true)
+      } else {
+        Text(verbatim: name.first.map { String($0).uppercased() } ?? "?")
+          .font(.title2.weight(.semibold))
+          .foregroundStyle(indicator)
+          .frame(minWidth: 62, minHeight: 62)
+          .padding(6)
+          .background(indicator.opacity(0.12), in: Circle())
+          .overlay { Circle().strokeBorder(indicator) }
+          .accessibilityHidden(true)
+      }
       Text(verbatim: name).font(.headline)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -161,6 +178,15 @@ struct AccountInformationView: View {
         context, in: current.scene, revision: current.revision)
       guard !Task.isCancelled, request == current else { return }
       loaded = Loaded(request: current, profile: profile)
+      do {
+        let photo = try await store.accountInformationPhoto(
+          context, in: current.scene, revision: current.revision)
+        guard !Task.isCancelled, request == current else { return }
+        if let photo { loadedPhoto = LoadedPhoto(request: current, photo: photo) }
+      } catch {
+        // The read-only avatar is optional; account details and the monogram remain usable.
+        guard !Task.isCancelled, request == current else { return }
+      }
     } catch is CancellationError {
       return
     } catch {
@@ -170,6 +196,7 @@ struct AccountInformationView: View {
   }
 
   private func reset() {
+    loadedPhoto = nil
     loaded = nil
     failedRequest = nil
   }

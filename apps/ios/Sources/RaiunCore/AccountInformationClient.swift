@@ -58,6 +58,44 @@ public struct AccountInformationClient: Sendable {
     return try Self.decode(result.body)
   }
 
+  /// The bytes are transient input for a separately bounded still-image decoder.
+  public func readPhoto(
+    credential: AccessCredential, authority: @Sendable () async throws -> Void = {}
+  ) async throws -> Data? {
+    try Task.checkCancellation()
+    try await authority()
+    let policy = try EndpointPolicy(server: server)
+    let url = server.appendingPathComponent("graph/v1.0/me/photo/$value")
+    try policy.sameOrigin(url)
+    var request = URLRequest(
+      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    request.httpMethod = "GET"
+    request.httpShouldHandleCookies = false
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("image/jpeg, image/png", forHTTPHeaderField: "Accept")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    try await authority()
+    let response: HTTPResponse
+    do {
+      response = try await transport.send(
+        request, maximumResponseBytes: AccountInformationPhotoPolicy.maximumBytes)
+    } catch is CancellationError { throw CancellationError() } catch let error as URLError
+      where error.code == .cancelled
+    { throw CancellationError() } catch { throw CloudError.network }
+    try Task.checkCancellation()
+    try await authority()
+    guard response.body.count <= AccountInformationPhotoPolicy.maximumBytes else {
+      throw CloudError.responseTooLarge
+    }
+    guard response.contentRange == nil,
+      response.url?.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) == true
+    else { throw CloudError.invalidResponse }
+    if response.status == 404 { return nil }
+    guard response.status == 200 else { throw CloudError.http(response.status) }
+    guard !response.body.isEmpty else { throw CloudError.invalidResponse }
+    return response.body
+  }
+
   private static func decode(_ data: Data) throws -> AccountInformation {
     let profile: Profile
     do { profile = try JSONDecoder().decode(Profile.self, from: data) } catch {
