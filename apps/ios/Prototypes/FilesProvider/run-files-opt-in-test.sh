@@ -126,7 +126,7 @@ if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$m
     python3 document-group.py report "$build_dir" "$evidence" "$signing_mode" \
       || echo 'Document group evidence could not be written.' >&2
   fi
-  grep -m 1 '^FILES_METADATA_ROUND_TRIP_V1 ' "$evidence/opt-in-xcodebuild.log" \
+  grep -m 1 '^FILES_METADATA_ROUND_TRIP_V[12] ' "$evidence/opt-in-xcodebuild.log" \
     > "$evidence/files-metadata-round-trip.txt" || true
   if [[ "$mode" == --observe-domain-enablement ]]; then
     grep '^FILES_ENABLEMENT_V1 ' "$evidence/opt-in-xcodebuild.log" \

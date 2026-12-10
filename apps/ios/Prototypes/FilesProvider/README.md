@@ -139,3 +139,11 @@ checks, and cleanup. It uses the existing English Files accessibility
 labels and control identifiers. A label or control mismatch remains a
 probe failure with its existing diagnostic evidence. Keep that result
 as evidence for iOS 26.5 only.
+
+For domain enablement, if the sample folder is absent, the test saves
+the Files screenshot before it returns to the fixture host. It checks
+the user-visible URL and reverse identifier for the exact registered
+root, sample folder, and root sentinel. Each callback has a three-second
+limit. The receipt reports fixed results or an error domain and code
+from an allowlist. It contains no URL. This check issues no download.
+The test then checks cleanup and keeps the original visibility failure.

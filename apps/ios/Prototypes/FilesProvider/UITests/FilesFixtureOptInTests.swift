@@ -263,7 +263,8 @@ final class FilesFixtureOptInTests: XCTestCase {
     executionTimeAllowance = 360
     let fixture = XCUIApplication()
     fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "83efc813-88af-412c-be90-798e0bcb8109",
+      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
+      "--raiun-files-fixture-sentinel-metadata", "83efc813-88af-412c-be90-798e0bcb8109",
     ]
     fixture.launch()
     let status = fixture.staticTexts["fixture-opt-in-status"]
@@ -314,7 +315,8 @@ final class FilesFixtureOptInTests: XCTestCase {
     recordObservation("FILES_ENABLEMENT_V1 root-child-visible=\(rootChildVisible)")
     _ = captureFilesIfForeground(files, named: "FilesFixtureDocument")
     cleanupAttempted = true
-    let removed = cancelObservation(fixture, status: status)
+    let removed = cancelObservation(
+      fixture, status: status, probeMetadata: !rootChildVisible, includeSentinel: !rootChildVisible)
     recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
     XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
     XCTAssertTrue(rootChildVisible, "The enabled fixture did not show the exact Sample Folder.")
@@ -657,9 +659,11 @@ final class FilesFixtureOptInTests: XCTestCase {
 
   @MainActor
   private func cancelObservation(
-    _ fixture: XCUIApplication, status: XCUIElement, probeMetadata: Bool = false
+    _ fixture: XCUIApplication, status: XCUIElement, probeMetadata: Bool = false,
+    includeSentinel: Bool = false
   ) -> Bool {
     guard fixtureIsRunning(fixture) else {
+      if includeSentinel { print("FILES_METADATA_ROUND_TRIP_V2 unverified") }
       print("FILES_OVERFLOW_CLEANUP_V1 unverified")
       return false
     }
@@ -668,9 +672,20 @@ final class FilesFixtureOptInTests: XCTestCase {
     let probing = probeMetadata && metadata.exists && metadata.isEnabled
     let cancel = probing ? metadata : fixture.buttons["fixture-opt-in-cancel"]
     if cancel.exists && cancel.isEnabled { cancel.tap() }
-    let absent = waitForLabel("request-failed-domain-absent", on: status, timeout: probing ? 35 : 20)
-    if probeMetadata {
-      let receipt = fixture.staticTexts["fixture-post-failure-metadata-receipt"]
+    let receipt = fixture.staticTexts["fixture-post-failure-metadata-receipt"]
+    if probing && includeSentinel {
+      // Six three-second callbacks fit inside this observation window.
+      _ = receipt.waitForExistence(timeout: 20)
+    }
+    let absent = waitForLabel(
+      "request-failed-domain-absent", on: status, timeout: probing && !includeSentinel ? 35 : 20)
+    if includeSentinel {
+      let label = receipt.exists ? receipt.label : "unverified"
+      let step = #"(?:exact|reverse-mismatch|(?:forward|reverse)-(?:missing|timeout|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|other):-?[0-9]+))"#
+      let pattern = "\\A(?:manager-unavailable|root=\(step) folder=\(step) sentinel=\(step))\\z"
+      let verified = label.range(of: pattern, options: .regularExpression) != nil
+      print("FILES_METADATA_ROUND_TRIP_V2 \(verified ? label : "unverified")")
+    } else if probeMetadata {
       let label = receipt.exists ? receipt.label : "unverified"
       let pattern = #"^(unverified|manager-unavailable|root=[A-Za-z0-9:-]+ folder=[A-Za-z0-9:-]+)$"#
       print("FILES_METADATA_ROUND_TRIP_V1 \(label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified")")

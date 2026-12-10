@@ -351,6 +351,13 @@ private enum FixtureHydrationProbe {
     guard let manager = NSFileProviderManager(for: registered) else { return "manager-unavailable" }
     let root = await roundTrip(.rootContainer, using: manager)
     let folder = await roundTrip(NSFileProviderItemIdentifier("fixture-folder-v1"), using: manager)
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-sentinel-metadata") {
+      let sentinel = await roundTrip(
+        NSFileProviderItemIdentifier("fixture-root-sentinel-v1"), using: manager)
+      return "root=\(root) folder=\(folder) sentinel=\(sentinel)"
+    }
+    #endif
     return "root=\(root) folder=\(folder)"
   }
 
