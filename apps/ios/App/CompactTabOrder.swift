@@ -10,12 +10,14 @@ enum CompactTabOrder {
   static let defaultValue = encode(CompactTabDestination.allCases)
 
   static func destinations(from stored: String) -> [CompactTabDestination] {
-    normalize(stored.split(separator: ",").compactMap { CompactTabDestination(rawValue: String($0)) })
+    normalize(
+      stored.split(separator: ",").compactMap { CompactTabDestination(rawValue: String($0)) })
   }
 
   static func normalize(_ proposed: [CompactTabDestination]) -> [CompactTabDestination] {
     var result = [CompactTabDestination]()
-    for destination in proposed + CompactTabDestination.allCases where !result.contains(destination) {
+    for destination in proposed + CompactTabDestination.allCases where !result.contains(destination)
+    {
       result.append(destination)
     }
     return result

@@ -181,8 +181,8 @@ struct FolderQuickFilterControls: View {
   }
 }
 
-private extension CloudItem.ListedFileType {
-  var filterLabel: LocalizedStringKey {
+extension CloudItem.ListedFileType {
+  fileprivate var filterLabel: LocalizedStringKey {
     switch self {
     case .image: "Images"
     case .video: "Videos"

@@ -281,9 +281,11 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertEqual(reopened.profiles[1].exclusions, other.exclusions)
     XCTAssertEqual(reopened.revision, updated.revision)
     XCTAssertNotEqual(reopened.revision, revision)
-    XCTAssertThrowsError(try store.updateExclusions(
-      "old-editor/", profileID: selected.id, for: account, expectedRevision: revision)) {
-        XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
+    XCTAssertThrowsError(
+      try store.updateExclusions(
+        "old-editor/", profileID: selected.id, for: account, expectedRevision: revision)
+    ) {
+      XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
     }
     XCTAssertEqual(try store.read(for: account).revision, updated.revision)
   }
@@ -294,15 +296,19 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     let selected = try profile(for: account).confirmingDestination(itemID: "fixed-folder")
     let saved = try store.write([selected], for: account, expectedRevision: nil)
     let revision = try XCTUnwrap(saved.revision)
-    XCTAssertThrowsError(try store.updateExclusions(
-      "../outside", profileID: selected.id, for: account, expectedRevision: revision)) {
-        XCTAssertEqual($0 as? BackupPlanningError, .invalidRules)
+    XCTAssertThrowsError(
+      try store.updateExclusions(
+        "../outside", profileID: selected.id, for: account, expectedRevision: revision)
+    ) {
+      XCTAssertEqual($0 as? BackupPlanningError, .invalidRules)
     }
     for id in [UUID(), selected.id] {
       let destinationAccount = id == selected.id ? self.account() : account
-      XCTAssertThrowsError(try store.updateExclusions(
-        "*.tmp", profileID: id, for: destinationAccount, expectedRevision: revision)) {
-          XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
+      XCTAssertThrowsError(
+        try store.updateExclusions(
+          "*.tmp", profileID: id, for: destinationAccount, expectedRevision: revision)
+      ) {
+        XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
       }
     }
     let unchanged = try XCTUnwrap(store.read(for: account).profiles.first)

@@ -4,7 +4,8 @@ import XCTest
 
 final class CompactTabOrderTests: XCTestCase {
   func testDefaultAndCorruptStorageKeepAllDestinationsReachable() {
-    XCTAssertEqual(CompactTabOrder.destinations(from: CompactTabOrder.defaultValue),
+    XCTAssertEqual(
+      CompactTabOrder.destinations(from: CompactTabOrder.defaultValue),
       [.files, .offline, .transfers, .settings])
     for stored in ["", "unknown", "{malformed}", ",,,"] {
       XCTAssertEqual(CompactTabOrder.destinations(from: stored), CompactTabDestination.allCases)
@@ -12,7 +13,8 @@ final class CompactTabOrderTests: XCTestCase {
   }
 
   func testUnknownAndDuplicateIdentifiersAreRemovedAndMissingDefaultsAppended() {
-    XCTAssertEqual(CompactTabOrder.destinations(from: "settings,unknown,settings,transfers"),
+    XCTAssertEqual(
+      CompactTabOrder.destinations(from: "settings,unknown,settings,transfers"),
       [.settings, .transfers, .files, .offline])
   }
 

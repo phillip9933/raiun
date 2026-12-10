@@ -78,6 +78,7 @@ struct CompactTabOrderSettings: View {
     .disabled(offset < 0 ? draft.first == destination : draft.last == destination)
     .accessibilityLabel(Text(title))
     .accessibilityValue(Text(destination.title))
-    .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).\(offset < 0 ? "up" : "down")")
+    .accessibilityIdentifier(
+      "settings.tab-order.\(destination.rawValue).\(offset < 0 ? "up" : "down")")
   }
 }

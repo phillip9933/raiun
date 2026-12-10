@@ -667,7 +667,9 @@ struct BrowserView: View {
       .disabled(store.folderDestination() == nil)
       if IncomingShareInbox.existingDirectory() != nil {
         Button("Shared with Raiun", systemImage: "tray.and.arrow.up") {
-          performToolbarAction(presentation) { incomingShareDestination = store.folderDestination() }
+          performToolbarAction(presentation) {
+            incomingShareDestination = store.folderDestination()
+          }
         }
       }
     }
@@ -692,7 +694,8 @@ struct BrowserView: View {
         showFilters: folderQuery.isEmpty, sort: folderSort,
         selectSort: { selection in
           guard currentFilterScope == scope, store.contextGeneration == generation,
-            scenePhase == .active, !store.loading, !store.recoveryRequired, !store.recoveryInProgress
+            scenePhase == .active, !store.loading, !store.recoveryRequired,
+            !store.recoveryInProgress
           else { return }
           folderSort = selection
           actions.dismiss()
