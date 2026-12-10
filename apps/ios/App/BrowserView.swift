@@ -9,6 +9,7 @@ struct BrowserView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
   @State private var folderFilter: ScopedFolderQuickFilter?
+  @State private var folderSort = BrowserFolderSort()
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
@@ -113,13 +114,12 @@ struct BrowserView: View {
     let filter = activeFolderFilter
     let query = folderQuery
     let now = Date.now
-    return store.items.filter {
+    let matching = store.items.filter {
       display.includes($0, matching: query) && filter.includes($0, at: now)
     }
-      .sorted { lhs, rhs in
-        lhs.isFolder != rhs.isFolder
-          ? lhs.isFolder : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-      }
+    return folderSort.sorted(matching) {
+      .init(createdAt: $0.listedCreationDate, mimeType: $0.listedContentType)
+    }
   }
 
   var body: some View {
@@ -167,6 +167,7 @@ struct BrowserView: View {
       if folderFilter?.scope != scope { folderFilter = nil }
     }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
+    .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
     .onChange(of: store.contextGeneration) { _, _ in
       fileCopyShare.invalidate()
       thumbnails.invalidate()
@@ -278,6 +279,16 @@ struct BrowserView: View {
             accountFavorites = store.searchContext()
           }
           if store.selectedSpace != nil {
+            let sortScope = currentFilterScope
+            FolderSortMenu(sort: folderSort) { selection in
+              guard let sortScope, scenePhase == .active, currentFilterScope == sortScope else {
+                return
+              }
+              folderSort = selection
+              actions.dismiss()
+              inlineActions.clear()
+            }
+            .disabled(sortScope == nil)
             if store.selectedSpace?.isProject == true && !store.isUITest {
               Button("Space members", systemImage: "person.2") {
                 spaceMembers = store.spaceMembersContext()
@@ -656,7 +667,7 @@ struct BrowserView: View {
         }.padding()
       }
       .background(RaiunTheme.canvas)
-        .accessibilityIdentifier("files.grid")
+      .accessibilityIdentifier("files.grid")
     } else {
       List {
         VStack(spacing: 0) {

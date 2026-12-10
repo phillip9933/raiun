@@ -241,6 +241,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
             -only-testing:RaiunUITests/RaiunUITests/testFolderBreadcrumbJumpsToPersonalAndClearsSearch \
             -only-testing:RaiunUITests/RaiunUITests/testFolderQuickFilterSuspendsDuringNameSearch \
+            -only-testing:RaiunUITests/RaiunUITests/testFolderSortReversesSizeAndKeepsFoldersFirst \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
             -only-testing:RaiunAppTests/ScanEncoderTests \

@@ -36,9 +36,7 @@ public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
   public enum ListedFileType: CaseIterable, Hashable, Sendable {
     case image, video, audio, pdf
 
-    init?(davContentType: String) {
-      let mediaType = davContentType.prefix { $0 != ";" }
-        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    init?(mediaType: String) {
       switch mediaType {
       case _ where mediaType.hasPrefix("image/"): self = .image
       case _ where mediaType.hasPrefix("video/"): self = .video
@@ -58,13 +56,17 @@ public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
   public let etag: String?
   public let permissions: String?
   public let isEncryptedBoundary: Bool
-  /// Transient server hint for folder filtering. It does not enter admission or persisted records.
-  public private(set) var listedFileType: ListedFileType? = nil
+  /// Listing hints used only for presentation. They do not enter admission or persisted records.
+  public private(set) var listedContentType: String? = nil
+  public private(set) var listedCreationDate: Date? = nil
+  public var listedFileType: ListedFileType? {
+    listedContentType.flatMap(ListedFileType.init(mediaType:))
+  }
 
   public init(
     id: String, name: String, url: URL, isFolder: Bool, size: Int64?,
     modifiedAt: Date?, etag: String?, permissions: String? = nil, isEncryptedBoundary: Bool = false,
-    listedFileType: ListedFileType? = nil
+    listedContentType: String? = nil, listedCreationDate: Date? = nil
   ) {
     self.id = id
     self.name = name
@@ -75,7 +77,8 @@ public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
     self.etag = etag
     self.permissions = permissions
     self.isEncryptedBoundary = isEncryptedBoundary
-    self.listedFileType = listedFileType
+    self.listedContentType = listedContentType
+    self.listedCreationDate = listedCreationDate
   }
 
   private enum CodingKeys: String, CodingKey {

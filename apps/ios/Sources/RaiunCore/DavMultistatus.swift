@@ -198,8 +198,8 @@ enum DavMultistatus {
         modifiedAt: optional(properties, "getlastmodified").flatMap(httpDate),
         etag: optional(properties, "getetag"),
         permissions: optional(properties, "permissions", "http://owncloud.org/ns"),
-        listedFileType: folder
-          ? nil : contentType.flatMap(CloudItem.ListedFileType.init(davContentType:)))
+        listedContentType: contentType.flatMap(mediaType),
+        listedCreationDate: creationDate(properties["DAV:|creationdate"]))
       if !children || !isSelf { result.append(item) }
     }
     guard foundSelf else { throw CloudError.invalidResponse }
@@ -294,5 +294,23 @@ enum DavMultistatus {
     formatter.timeZone = TimeZone(secondsFromGMT: 0)
     formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
     return formatter.date(from: text)
+  }
+
+  private static func mediaType(_ value: String) -> String? {
+    let type = value.prefix { $0 != ";" }.trimmingCharacters(in: .whitespacesAndNewlines)
+    let components = type.split(separator: "/", omittingEmptySubsequences: false)
+    guard type.utf8.count <= 255, components.count == 2,
+      components.allSatisfy({ !$0.isEmpty && $0.utf8.allSatisfy { $0 > 32 && $0 < 127 } })
+    else { return nil }
+    return type.lowercased()
+  }
+
+  private static func creationDate(_ property: XMLNode?) -> Date? {
+    guard let property, property.children.isEmpty else { return nil }
+    let text = property.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, text.utf8.count <= 64 else { return nil }
+    return (try? Date.ISO8601FormatStyle().parse(text))
+      ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+      ?? httpDate(text)
   }
 }

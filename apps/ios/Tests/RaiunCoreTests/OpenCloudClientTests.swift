@@ -82,18 +82,27 @@ final class OpenCloudClientTests: XCTestCase {
     let requests = await transport.recorded()
     XCTAssertEqual(requests.first?.httpMethod, "PROPFIND")
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
+    let body = try XCTUnwrap(requests.first?.httpBody)
+    XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("<d:creationdate/>"))
   }
 
-  func testFolderTypeHintComesFromDAVWithoutChangingItemIdentityOrEncoding() throws {
+  func testFolderPresentationHintsComeFromDAVWithoutChangingItemIdentityOrEncoding() throws {
     let base = response(href: "/dav/spaces/space/report.jpg", id: "file", folder: false)
     let serverPDF = base.replacingOccurrences(
       of: "<d:getcontenttype>text/plain</d:getcontenttype>",
-      with: "<d:getcontenttype> Application/PDF ; charset=utf-8 </d:getcontenttype>")
+      with: """
+        <d:getcontenttype> Application/PDF ; charset=utf-8 </d:getcontenttype>
+        <d:creationdate>2000-01-01T00:00:00Z</d:creationdate>
+        """)
     let rootRow = response(href: "/dav/spaces/space/", id: "root", folder: true)
     let unknown = try XCTUnwrap(parse(multistatus([rootRow, base])).first)
     let typed = try XCTUnwrap(parse(multistatus([rootRow, serverPDF])).first)
     XCTAssertNil(unknown.listedFileType)
+    XCTAssertNil(unknown.listedCreationDate)
+    XCTAssertEqual(unknown.listedContentType, "text/plain")
     XCTAssertEqual(typed.listedFileType, .pdf)
+    XCTAssertEqual(typed.listedContentType, "application/pdf")
+    XCTAssertEqual(typed.listedCreationDate, Date(timeIntervalSince1970: 946_684_800))
     XCTAssertEqual(typed, unknown)
     XCTAssertEqual(Set([typed, unknown]).count, 1)
 
@@ -103,6 +112,8 @@ final class OpenCloudClientTests: XCTestCase {
     let decoded = try JSONDecoder().decode(CloudItem.self, from: encoder.encode(typed))
     XCTAssertEqual(decoded, typed)
     XCTAssertNil(decoded.listedFileType)
+    XCTAssertNil(decoded.listedContentType)
+    XCTAssertNil(decoded.listedCreationDate)
   }
 
   func testOrdinarySpaceRootAcceptsOnlyTheDAVRepeatOfItsGraphRootID() async throws {

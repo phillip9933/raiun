@@ -99,6 +99,39 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testFolderSortReversesSizeAndKeepsFoldersFirst() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let toolbar = app.buttons["files.view-history"]
+    let menu = app.buttons["files.folder-sort"]
+    let size = app.buttons["Size"]
+    let folder = app.buttons["files.item.documents"]
+    let photo = app.staticTexts["Autumn in Kyoto.jpg"]
+    let notes = app.staticTexts["Meeting notes – November.txt"]
+    XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+    XCTAssertTrue(photo.exists)
+    XCTAssertTrue(notes.exists)
+    XCTAssertLessThan(photo.frame.minY, notes.frame.minY)
+
+    toolbar.tap()
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    menu.tap()
+    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    size.tap()
+    XCTAssertTrue(notes.waitForExistence(timeout: 5))
+    XCTAssertLessThan(folder.frame.minY, notes.frame.minY)
+    XCTAssertLessThan(notes.frame.minY, photo.frame.minY)
+
+    toolbar.tap()
+    menu.tap()
+    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    size.tap()
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    XCTAssertLessThan(folder.frame.minY, photo.frame.minY)
+    XCTAssertLessThan(photo.frame.minY, notes.frame.minY)
+  }
+
+  @MainActor
   func testTextCopyReviewRejectsOriginalNameAndRequiresSubmit() {
     continueAfterFailure = false
     let app = XCUIApplication()

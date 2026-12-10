@@ -32,9 +32,17 @@ final class FolderQuickFilterTests: XCTestCase {
     type: CloudItem.ListedFileType? = nil, age: TimeInterval? = nil, folder: Bool = false,
     encrypted: Bool = false
   ) -> CloudItem {
-    CloudItem(
+    let mime: String? =
+      switch type {
+      case .image: "image/jpeg"
+      case .video: "video/mp4"
+      case .audio: "audio/mpeg"
+      case .pdf: "application/pdf"
+      case nil: nil
+      }
+    return CloudItem(
       id: "fixed", name: "Document.txt", url: URL(string: "https://cloud.example.invalid/file")!,
       isFolder: folder, size: nil, modifiedAt: age.map { now.addingTimeInterval(-$0) },
-      etag: nil, isEncryptedBoundary: encrypted, listedFileType: type)
+      etag: nil, isEncryptedBoundary: encrypted, listedContentType: mime)
   }
 }

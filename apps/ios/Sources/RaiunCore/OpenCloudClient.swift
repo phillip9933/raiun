@@ -202,7 +202,7 @@ public struct OpenCloudClient: Sendable {
     return try await listing(
       url, space: space, children: true,
       expectedID: url.cloudPathSegments == space.davRoot.cloudPathSegments ? space.rootItemID : nil,
-      credential: credential)
+      credential: credential, includeCreationDate: true)
   }
 
   /// Discover folder vaults separately from ordinary Files and write destinations.
@@ -583,14 +583,15 @@ public struct OpenCloudClient: Sendable {
   private func listing(
     _ url: URL, space: CloudSpace, children: Bool, expectedID: String?,
     credential: AccessCredential, requireOrdinaryMetadata: Bool = false,
-    requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false
+    requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false,
+    includeCreationDate: Bool = false
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(url, in: space.davRoot)
     var propfind = try request(url, method: "PROPFIND", credential: credential)
     propfind.setValue(children ? "1" : "0", forHTTPHeaderField: "Depth")
     propfind.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
-    propfind.httpBody = Data(Self.properties.utf8)
+    propfind.httpBody = Data(Self.properties(includeCreationDate: includeCreationDate).utf8)
     let response = try await execute(propfind, expected: [207])
     if requireExactSelf {
       guard response.contentRange == nil else { throw CloudError.invalidResponse }
@@ -647,13 +648,16 @@ public struct OpenCloudClient: Sendable {
     return value
   }
 
-  private static let properties = """
+  private static func properties(includeCreationDate: Bool) -> String {
+    let created = includeCreationDate ? "<d:creationdate/>" : ""
+    return """
     <?xml version="1.0" encoding="utf-8"?>
     <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
-    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><d:getlastmodified/>
+    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><d:getlastmodified/>\(created)
     <oc:fileid/><oc:id/><oc:name/><oc:size/><oc:permissions/><v:integrity-id/>
     </d:prop></d:propfind>
     """
+  }
 }
 
 private struct DrivePage: Decodable {
