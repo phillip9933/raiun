@@ -24,6 +24,7 @@ enum IncomingShareInbox {
 }
 
 struct IncomingSharesView: View {
+  @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -69,7 +70,7 @@ struct IncomingSharesView: View {
                     verbatim: ByteCountFormatter.string(
                       fromByteCount: file.length, countStyle: .file)
                   )
-                  .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                  .font(.caption).foregroundStyle(theme.mutedText)
                 }
                 .frame(minHeight: 44, alignment: .leading)
               }

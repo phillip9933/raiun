@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct FolderBackupExclusionsEditor: View {
+  @Environment(\.raiunTheme) private var theme
   let profile: FolderBackupProfile
   let canSave: @MainActor () -> Bool
   let save: @MainActor (String) throws -> Void
@@ -29,7 +30,7 @@ struct FolderBackupExclusionsEditor: View {
           Text(verbatim: profile.name).font(.headline)
           Text(verbatim: profile.space.name)
           Text(verbatim: profile.destination.lastPathComponent)
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
         }
         Section("Exclusions") {
           TextEditor(text: $exclusions)
@@ -38,7 +39,7 @@ struct FolderBackupExclusionsEditor: View {
             .accessibilityIdentifier("backup.exclusions.patterns")
             .frame(minHeight: 88)
           Text("Enter one pattern per line, such as *.tmp or Cache/.")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
           if !valid {
             Text("Check the exclusion patterns.")
               .fixedSize(horizontal: false, vertical: true)

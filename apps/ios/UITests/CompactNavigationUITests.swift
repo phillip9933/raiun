@@ -101,6 +101,47 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testColorPaletteSavePersistsAndCancelKeepsTheSavedPalette() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    try openAppearance(in: app)
+    let palette = app.buttons["settings.color-palette"]
+    let appearance = app.collectionViews["screen.appearance"]
+    for _ in 0..<3 where !palette.isHittable { appearance.swipeUp() }
+    XCTAssertTrue(palette.isHittable)
+    palette.tap()
+
+    let ocean = app.buttons["settings.palette.ocean"]
+    XCTAssertTrue(ocean.waitForExistence(timeout: 5))
+    ocean.tap()
+    XCTAssertTrue(ocean.isSelected)
+    app.buttons["settings.palette.save"].tap()
+
+    app.terminate()
+    app.launch()
+    try openAppearance(in: app)
+    for _ in 0..<3 where !palette.isHittable { appearance.swipeUp() }
+    XCTAssertTrue(palette.isHittable)
+    XCTAssertEqual(palette.value as? String, "Ocean")
+    palette.tap()
+    let forest = app.buttons["settings.palette.forest"]
+    XCTAssertTrue(forest.waitForExistence(timeout: 5))
+    forest.tap()
+    XCTAssertTrue(forest.isSelected)
+    app.buttons["settings.palette.cancel"].tap()
+    XCTAssertTrue(palette.waitForExistence(timeout: 5))
+    XCTAssertEqual(palette.value as? String, "Ocean")
+
+    palette.tap()
+    XCTAssertTrue(ocean.waitForExistence(timeout: 5))
+    XCTAssertTrue(ocean.isSelected)
+    capture(app, name: "ocean-palette-restored")
+    app.buttons["settings.palette.storm"].tap()
+    app.buttons["settings.palette.save"].tap()
+  }
+
+  @MainActor
   private func launch() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]

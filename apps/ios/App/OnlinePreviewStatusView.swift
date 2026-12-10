@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct OnlinePreviewStatusView: View {
+  @Environment(\.raiunTheme) private var theme
   @ObservedObject var model: OnlinePreviewModel
   let accountID: String?
   let onCancel: () -> Void
@@ -14,7 +15,7 @@ struct OnlinePreviewStatusView: View {
           ProgressView(value: Double(model.received), total: Double(max(model.length, 1)))
             .accessibilityLabel("Preview download progress")
           Text("\(bytes(model.received)) of \(bytes(model.length))")
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
           Button("Cancel preview", role: .cancel, action: onCancel)
             .accessibilityIdentifier("preview.cancel")
         }

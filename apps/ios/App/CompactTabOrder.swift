@@ -10,7 +10,9 @@ enum CompactTabOrder {
   static let legacyStorageKey = "compactTabOrder"
   static let minCount = 3
   static let maxCount = 5
-  static let defaults: [CompactTabDestination] = [.recents, .favorites, .personal, .shares, .spaces]
+  static let defaults: [CompactTabDestination] = [
+    .recents, .favorites, .personal, .shares, .spaces,
+  ]
   static let defaultValue = encode(defaults)
 
   static func destinations(from stored: String, legacy: String = "") -> [CompactTabDestination] {

@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct InternalShareEditView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: ItemSharingContext
   let share: ItemShareRow
   let current: () -> Bool
@@ -36,7 +37,7 @@ struct InternalShareEditView: View {
             Text(verbatim: context.item.name).font(.headline)
             Text(verbatim: context.session.account.displayName)
             Text(verbatim: context.session.account.server.host ?? "")
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
             if let name = share.displayName, name != share.recipientID { Text(verbatim: name) }
             if let recipientID = share.recipientID { Text("Recipient ID: \(recipientID)") }
           }

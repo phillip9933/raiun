@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct LoginView: View {
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @State private var server = ""
@@ -19,9 +20,9 @@ struct LoginView: View {
           VStack(alignment: .leading, spacing: 8) {
             RaiunBrand()
             Text("Connect to your OpenCloud server to browse your files and Spaces.")
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }.padding(.vertical, 8)
-            .listRowBackground(RaiunTheme.surface)
+            .listRowBackground(theme.surface)
         }
         Section("Server address") {
           TextField("https://cloud.example.com", text: $server)
@@ -29,7 +30,7 @@ struct LoginView: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .accessibilityLabel("Server address").accessibilityIdentifier("login.server")
             .disabled(store.loading)
-            .listRowBackground(RaiunTheme.surface)
+            .listRowBackground(theme.surface)
         }
         Section {
           Toggle("Use an app password", isOn: $useAppPassword).disabled(store.loading)
@@ -61,7 +62,7 @@ struct LoginView: View {
               : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain."
           )
         }
-        .listRowBackground(RaiunTheme.surface)
+        .listRowBackground(theme.surface)
         .disabled(store.loading)
         Section {
           Button(action: connect) {
@@ -78,7 +79,7 @@ struct LoginView: View {
                 ? username.isEmpty || password.isEmpty : presenter == nil)
           )
           .accessibilityIdentifier("login.connect")
-          .listRowBackground(RaiunTheme.surface)
+          .listRowBackground(theme.surface)
           if store.loading {
             Button("Cancel sign-in", role: .cancel) {
               signInTask?.cancel()
@@ -88,7 +89,7 @@ struct LoginView: View {
         }
       }
       .scrollContentBackground(.hidden)
-      .background(RaiunTheme.canvas)
+      .background(theme.canvas)
       .navigationTitle("Welcome")
       .navigationBarTitleDisplayMode(.inline)
       .background(SignInPresentationAnchor { presenter = $0 }.frame(width: 0, height: 0))

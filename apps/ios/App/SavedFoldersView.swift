@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct SavedItemsView: View {
+  @Environment(\.raiunTheme) private var theme
   @Environment(\.dismiss) private var dismiss
   @State private var records: [SavedShortcut]
   @State private var pendingRemoval: SavedShortcut?
@@ -70,7 +71,7 @@ struct SavedItemsView: View {
             .fixedSize(horizontal: false, vertical: true)
           if !path.isEmpty {
             Text(verbatim: path)
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
           }
         }

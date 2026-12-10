@@ -144,6 +144,7 @@
   }
 
   struct VaultUnlockForm: View {
+    @Environment(\.raiunTheme) private var theme
     let space: String
     let rejected: Bool
     @Binding var password: String
@@ -160,7 +161,7 @@
             .accessibilityAddTraits(.isHeader)
           SecureField(
             "Vault password", text: $password,
-            prompt: Text("Vault password").foregroundStyle(RaiunTheme.mutedText)
+            prompt: Text("Vault password").foregroundStyle(theme.mutedText)
           )
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()

@@ -28,6 +28,7 @@ extension CompactTabDestination {
 
 struct CompactTabOrderSettings: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.raiunTheme) private var theme
   @AppStorage(CompactTabOrder.storageKey) private var storedOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyOrder = ""
   @State private var draft = CompactTabOrder.defaults
@@ -53,7 +54,7 @@ struct CompactTabOrderSettings: View {
       }
     }
     .scrollContentBackground(.hidden)
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .environment(\.editMode, .constant(.active))
     .navigationTitle("Bottom navigation")
     .navigationBarTitleDisplayMode(.inline)
@@ -89,7 +90,8 @@ struct CompactTabOrderSettings: View {
       }
       .buttonStyle(.borderless)
       .disabled(
-        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount)
+        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
+      )
       .accessibilityLabel(pinned ? Text("Unpin") : Text("Pin"))
       .accessibilityValue(Text(destination.title))
       .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")

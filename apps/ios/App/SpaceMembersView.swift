@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct SpaceMembersView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: SpaceMembersContext
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -44,7 +45,7 @@ struct SpaceMembersView: View {
             Text(verbatim: context.session.account.displayName).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: context.session.account.server.host ?? "")
-              .font(.body).foregroundStyle(RaiunTheme.mutedText)
+              .font(.body).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("Server: \(context.session.account.server.host ?? "")")
           }
@@ -229,7 +230,7 @@ struct SpaceMembersView: View {
         Text(verbatim: review.plan.recipient.name).font(.headline)
           .fixedSize(horizontal: false, vertical: true)
         Text(review.plan.recipient.kind == .group ? "Group" : "Member")
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
         Text("Role: \(review.plan.role.name)")
           .fixedSize(horizontal: false, vertical: true)
         Button("Add member") { sendInvitation(reviewID: review.id) }
@@ -375,7 +376,7 @@ struct SpaceMembersView: View {
     return VStack(alignment: .leading, spacing: 8) {
       Text(verbatim: name).font(.headline)
       Text(member.kind == .group ? "Group" : "Member")
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
       ForEach(
         Array(SpaceMemberLabels.roles(member, in: listing).enumerated()), id: \.offset
       ) { role in

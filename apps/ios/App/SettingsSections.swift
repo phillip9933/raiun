@@ -5,6 +5,7 @@ import UIKit
 // Shared by Settings and Debug section probes so diagnostics exercise the actual
 // product layout. Actions and bindings are supplied by the owning Settings view.
 struct SettingsAccountsSection: View {
+  @Environment(\.raiunTheme) private var theme
   let accounts: [SavedAccount]
   let accentOverrides: [String: AccountAccent]
   let isSampleAccount: Bool
@@ -21,7 +22,7 @@ struct SettingsAccountsSection: View {
             .accessibilityHidden(true)
           VStack(alignment: .leading) {
             Text(account.displayName).settingsProbeGeometry("Account name")
-            Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("Server: \(account.server.host ?? "")")
               .settingsProbeGeometry("Server")
@@ -56,7 +57,7 @@ struct SettingsAccountsSection: View {
       }
       .settingsProbeGeometry("Add account")
     } header: {
-      Text("Accounts").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Accounts")
+      Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
     }
   }
 }
@@ -69,6 +70,9 @@ enum FileListAppearance {
 struct SettingsAppearanceView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.raiunTheme) private var theme
+  @AppStorage(RaiunPalettePreference.key) private var palettePreference = ""
   @Binding var appearance: String
 
   var body: some View {
@@ -89,6 +93,9 @@ struct SettingsAppearanceView: View {
       } footer: {
         Text("Change Raiun’s language in iOS Settings.")
           .fixedSize(horizontal: false, vertical: true)
+      }
+      Section {
+        paletteLink
       }
       Section {
         NavigationLink {
@@ -114,15 +121,42 @@ struct SettingsAppearanceView: View {
       }
     }
     .scrollContentBackground(.hidden)
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .navigationTitle("Appearance")
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
     .opaqueNavigationBarOnModernIOS()
   }
+
+  private var paletteLink: some View {
+    let selection = RaiunPalettePreference.selection(from: palettePreference)
+    return NavigationLink {
+      RaiunPaletteSettings(selection: selection) { saved in
+        palettePreference = RaiunPalettePreference.encode(saved)
+      }
+    } label: {
+      HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Color palette").fixedSize(horizontal: false, vertical: true)
+          Text(selection.palette.title)
+            .font(.subheadline)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if !dynamicTypeSize.isAccessibilitySize {
+          Spacer(minLength: 0)
+          RaiunPaletteSwatches(selection: selection)
+        }
+      }
+    }
+    .accessibilityLabel(Text("Color palette"))
+    .accessibilityValue(Text(selection.palette.title))
+    .accessibilityIdentifier("settings.color-palette")
+  }
 }
 
 struct SettingsAppearanceSection: View {
+  @Environment(\.raiunTheme) private var theme
   @Binding var appearance: String
 
   var body: some View {
@@ -135,7 +169,7 @@ struct SettingsAppearanceSection: View {
       choice("Light", value: "light", probe: "Light")
       choice("Dark", value: "dark", probe: "Dark")
     } header: {
-      Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
+      Text("Appearance").foregroundStyle(theme.mutedText).settingsProbeGeometry("Appearance")
     }
   }
 
@@ -151,7 +185,7 @@ struct SettingsAppearanceSection: View {
         Spacer(minLength: 8)
         if selected {
           Image(systemName: "checkmark")
-            .foregroundStyle(RaiunTheme.accent)
+            .foregroundStyle(theme.accent)
             .accessibilityHidden(true)
         }
       }
@@ -166,12 +200,13 @@ struct SettingsAppearanceSection: View {
 }
 
 struct SettingsAboutSection: View {
+  @Environment(\.raiunTheme) private var theme
   var body: some View {
     Section {
       LabeledContent("App") {
         Text("Raiun for iOS")
           .font(.body)
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
           .settingsProbeGeometry("App value")
       }
@@ -179,7 +214,7 @@ struct SettingsAboutSection: View {
 
       Text("An independent OpenCloud client.")
         .font(.body)
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("Description")
 
@@ -196,13 +231,13 @@ struct SettingsAboutSection: View {
 
       Text("Licensed under AGPL-3.0-only.")
         .font(.caption)
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("License")
     } header: {
       Text("About")
         .font(.body)
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("About")
     }

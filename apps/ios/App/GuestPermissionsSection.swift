@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Embedded in the foreground Sharing list; metadata is literal text, never a link.
 struct GuestPermissionsSection: View {
+  @Environment(\.raiunTheme) private var theme
   @ObservedObject var controller: GuestPermissionsController
   let supported: Bool
   let canBegin: Bool
@@ -63,13 +64,13 @@ struct GuestPermissionsSection: View {
         }
       }
     } header: {
-      Text("Guest invitations").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text("Guest invitations").font(.caption).foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
     } footer: {
       Text(
         "Recipients use the invitation email to open the server’s web client. These records do not prove effective access."
       )
-      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityIdentifier("sharing.guests-section")
@@ -97,7 +98,7 @@ struct GuestPermissionsSection: View {
           Text(verbatim: guest.expirationDateTime.map { "Expires: \($0)" } ?? "No expiry reported.")
             .font(.body)
           Text(verbatim: "Permission ID: \(guest.id)").font(.caption)
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)

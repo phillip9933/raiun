@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct RelocateItemView: View {
+  @Environment(\.raiunTheme) private var theme
   let target: RelocationTarget
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -59,24 +60,24 @@ struct RelocateItemView: View {
         Section {
           Text(target.item.name)
           LabeledContent("Account") {
-            Text(target.account.displayName).foregroundStyle(RaiunTheme.mutedText)
+            Text(target.account.displayName).foregroundStyle(theme.mutedText)
           }
           LabeledContent("Server") {
             Text(target.account.server.host ?? target.account.server.absoluteString)
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }
           Text("From \(target.space.name) / \(sourceFolderName)")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
         } header: {
-          Text("Source").foregroundStyle(RaiunTheme.mutedText)
+          Text("Source").foregroundStyle(theme.mutedText)
         }
         Section {
           if let destinationSpace {
             LabeledContent("Space") {
-              Text(destinationSpace.name).foregroundStyle(RaiunTheme.mutedText)
+              Text(destinationSpace.name).foregroundStyle(theme.mutedText)
             }
             LabeledContent("Folder") {
-              Text(destinationPath).foregroundStyle(RaiunTheme.mutedText)
+              Text(destinationPath).foregroundStyle(theme.mutedText)
             }
             .accessibilityIdentifier("relocation.destination")
             Button("Choose another Space") {
@@ -98,7 +99,7 @@ struct RelocateItemView: View {
             if availableSpaces.isEmpty { Text("No ordinary Spaces are available.") }
           }
         } header: {
-          Text("Destination").foregroundStyle(RaiunTheme.mutedText)
+          Text("Destination").foregroundStyle(theme.mutedText)
         }
         Section {
           TextField("File or folder name", text: $name)
@@ -108,7 +109,7 @@ struct RelocateItemView: View {
             .disabled(busy || !contextAvailable)
             .accessibilityIdentifier("relocation.name")
         } header: {
-          Text("Name at destination").foregroundStyle(RaiunTheme.mutedText)
+          Text("Name at destination").foregroundStyle(theme.mutedText)
         }
         if destinationSpace != nil {
           Section {
@@ -132,10 +133,10 @@ struct RelocateItemView: View {
             }
             if folders.isEmpty && !browsing && browseError == nil {
               Text("No ordinary child folders. You can use this folder.")
-                .foregroundStyle(RaiunTheme.mutedText)
+                .foregroundStyle(theme.mutedText)
             }
           } header: {
-            Text("Browse folders").foregroundStyle(RaiunTheme.mutedText)
+            Text("Browse folders").foregroundStyle(theme.mutedText)
           }
         }
         if browsing { Section { ProgressView("Loading folders…") } }
@@ -158,7 +159,7 @@ struct RelocateItemView: View {
           Text(
             "If the operation is interrupted after confirmation, check both folders before trying again."
           )
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
         }
       }
       .scrollDismissesKeyboard(.interactively)

@@ -29,6 +29,7 @@ struct BrowserToolbarPresentation: Equatable {
 }
 
 struct BrowserToolbarButtonStyle: ButtonStyle {
+  @Environment(\.raiunTheme) private var theme
   @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
@@ -36,7 +37,7 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
-      .foregroundStyle(isEnabled ? RaiunTheme.accent : RaiunTheme.mutedText)
+      .foregroundStyle(isEnabled ? theme.accent : theme.mutedText)
       .opacity(configuration.isPressed ? 0.6 : 1)
   }
 }

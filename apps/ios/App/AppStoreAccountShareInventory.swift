@@ -11,9 +11,11 @@ extension AppStore {
     else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
     let account = context.account
-    try requireAccountShareInventory(context, in: scene, revision: sceneRevision, admission: admission)
+    try requireAccountShareInventory(
+      context, in: scene, revision: sceneRevision, admission: admission)
     let authorization = try await credential(account)
-    try requireAccountShareInventory(context, in: scene, revision: sceneRevision, admission: admission)
+    try requireAccountShareInventory(
+      context, in: scene, revision: sceneRevision, admission: admission)
     let client = ItemSharingClient(
       account: CloudAccount(
         id: account.id, server: account.server, displayName: account.displayName))
@@ -23,7 +25,8 @@ extension AppStore {
           context, in: scene, revision: sceneRevision, admission: admission)
       }
     }
-    try requireAccountShareInventory(context, in: scene, revision: sceneRevision, admission: admission)
+    try requireAccountShareInventory(
+      context, in: scene, revision: sceneRevision, admission: admission)
     guard result.accountID.utf8.elementsEqual(account.id.utf8),
       result.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
     else { throw CloudError.invalidResponse }

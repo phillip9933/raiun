@@ -12,19 +12,20 @@ enum RaiunDockAppearance: String, CaseIterable {
     }
   }
 
-  @ViewBuilder var background: some View {
+  @ViewBuilder func background(surface: Color) -> some View {
     switch self {
     case .opaque:
-      RaiunTheme.surface
+      surface
     case .clear:
-      RaiunTheme.surface.opacity(0.72)
+      surface.opacity(0.72)
     case .blurred:
-      Rectangle().fill(.regularMaterial).overlay(RaiunTheme.surface.opacity(0.8))
+      Rectangle().fill(.regularMaterial).overlay(surface.opacity(0.8))
     }
   }
 }
 
 struct RaiunDockAppearanceSettings: View {
+  @Environment(\.raiunTheme) private var theme
   @AppStorage(RaiunDockAppearance.storageKey)
   private var stored = RaiunDockAppearance.opaque.rawValue
 
@@ -46,12 +47,13 @@ struct RaiunDockAppearanceSettings: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(
-          appearance == (RaiunDockAppearance(rawValue: stored) ?? .opaque) ? .isSelected : [])
+          appearance == (RaiunDockAppearance(rawValue: stored) ?? .opaque) ? .isSelected : []
+        )
         .accessibilityIdentifier("settings.dock-appearance.\(appearance.rawValue)")
       }
     }
     .scrollContentBackground(.hidden)
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .navigationTitle("Dock appearance")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -65,6 +67,7 @@ struct RaiunCompactDock: View {
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.raiunTheme) private var theme
 
   var body: some View {
     HStack(spacing: 0) {
@@ -76,10 +79,12 @@ struct RaiunCompactDock: View {
     .padding(.vertical, 2)
     .background {
       let shape = RoundedRectangle(cornerRadius: 18)
-      (reduceTransparency ? RaiunDockAppearance.opaque : appearance).background.clipShape(shape)
+      (reduceTransparency ? RaiunDockAppearance.opaque : appearance)
+        .background(surface: theme.surface)
+        .clipShape(shape)
     }
     .overlay {
-      RoundedRectangle(cornerRadius: 18).strokeBorder(RaiunTheme.divider)
+      RoundedRectangle(cornerRadius: 18).strokeBorder(theme.divider)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -98,7 +103,7 @@ struct RaiunCompactDock: View {
         Image(systemName: destination.systemImage)
           .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
           .frame(minWidth: 32, minHeight: 23)
-          .background(isSelected ? RaiunTheme.accent.opacity(0.16) : .clear, in: Capsule())
+          .background(isSelected ? theme.accent.opacity(0.16) : .clear, in: Capsule())
         if !dynamicTypeSize.isAccessibilitySize {
           Text(destination.title).font(.caption2).lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -108,7 +113,7 @@ struct RaiunCompactDock: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .foregroundStyle(isSelected ? RaiunTheme.accent : RaiunTheme.mutedText)
+    .foregroundStyle(isSelected ? theme.accent : theme.mutedText)
     .accessibilityLabel(Text(destination.title))
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("navigation.\(destination.rawValue)")

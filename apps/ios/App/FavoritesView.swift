@@ -22,6 +22,7 @@ struct FavoritesView: View {
 }
 
 private struct FavoritesContent: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   @ObservedObject var model: FavoritesModel
   let showsClose: Bool
@@ -46,7 +47,7 @@ private struct FavoritesContent: View {
         Text(context.account.displayName).font(.headline)
         Text(context.account.server.host ?? "").font(.caption)
           .fixedSize(horizontal: false, vertical: true)
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
           .accessibilityLabel("Server: \(context.account.server.host ?? "")")
         status
       }
@@ -98,8 +99,8 @@ private struct FavoritesContent: View {
                   VStack(alignment: .leading, spacing: 4) {
                     Text(row.title).font(.body).foregroundStyle(.primary)
                     Text(row.locator.space.name).font(.caption).foregroundStyle(
-                      RaiunTheme.mutedText)
-                    Text("Show in folder").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                      theme.mutedText)
+                    Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
                   }.fixedSize(horizontal: false, vertical: true)
                 }.frame(minHeight: 48)
               }
@@ -119,7 +120,7 @@ private struct FavoritesContent: View {
             Text(
               "Adding and removing Favorites currently supports files. Folders can be shown in their location."
             )
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
           }
         }
       }

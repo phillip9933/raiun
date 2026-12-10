@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct TrashView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: TrashContext
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -102,7 +103,7 @@ struct TrashView: View {
               }
               if selectingDeletedItems {
                 Text("Select up to \(TrashPurgeCoordinator.maximumBatchItems) items.")
-                  .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                  .font(.caption).foregroundStyle(theme.mutedText)
                   .fixedSize(horizontal: false, vertical: true)
               }
               ForEach(listing.entries.map(TrashDisplayRow.init)) { row in
@@ -332,6 +333,7 @@ private struct TrashDisplayRow: Identifiable {
 }
 
 private struct TrashRowSummary: View {
+  @Environment(\.raiunTheme) private var theme
   let entry: TrashEntry
 
   var body: some View {
@@ -339,12 +341,12 @@ private struct TrashRowSummary: View {
       Text(verbatim: entry.name).font(.body).foregroundStyle(.primary)
         .lineLimit(2).truncationMode(.middle)
       Text(entry.isFolder ? "Folder" : "File")
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: TrashMetadata.encryption(entry))
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .font(.caption).foregroundStyle(theme.mutedText)
       if let location = entry.originalPath {
         Text(verbatim: "Original location: \(location)")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
           .lineLimit(2).truncationMode(.middle)
       }
     }
@@ -352,6 +354,7 @@ private struct TrashRowSummary: View {
 }
 
 struct TrashScopeSection: View {
+  @Environment(\.raiunTheme) private var theme
   let context: TrashContext
   let checkedSpace: CloudSpace?
 
@@ -360,7 +363,7 @@ struct TrashScopeSection: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(verbatim: context.session.account.displayName).font(.headline)
         Text(verbatim: "Server: \(context.session.account.server.host ?? "")")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
         Text(verbatim: "Space: \(checkedSpace?.name ?? context.space.name)").font(.body)
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -369,6 +372,7 @@ struct TrashScopeSection: View {
 }
 
 private struct TrashDetailsView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: TrashContext
   let identity: Data
   @ObservedObject var controller: TrashController
@@ -403,7 +407,7 @@ private struct TrashDetailsView: View {
               $0 == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
             } ?? "Size unknown")
           VStack(alignment: .leading, spacing: 4) {
-            Text("Deleted").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            Text("Deleted").font(.caption).foregroundStyle(theme.mutedText)
             if let date = entry.deletedAt {
               Text(date, format: .dateTime.year().month().day().hour().minute())
             } else {
@@ -414,7 +418,7 @@ private struct TrashDetailsView: View {
           Text(
             "These are server-reported details. The original location is not a restore destination."
           )
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
           if !store.isUITest, let listing = controller.listing {
             Button(role: .destructive) {
               guard store.trashPurges.state(for: context) == .ready else { return }
@@ -484,7 +488,7 @@ private struct TrashDetailsView: View {
 
   private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: title).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(verbatim: title).font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: value).font(.body).fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
     }

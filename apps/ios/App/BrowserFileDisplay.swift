@@ -35,6 +35,7 @@ struct BrowserFileDisplayPreferences: DynamicProperty {
 }
 
 struct BrowserFileDisplaySettings: View {
+  @Environment(\.raiunTheme) private var theme
   private var preferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
@@ -66,7 +67,7 @@ struct BrowserFileDisplaySettings: View {
       .settingsProbeGeometry("File row dividers switch")
     }
     .scrollContentBackground(.hidden)
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .navigationTitle("File list display")
   }
 }

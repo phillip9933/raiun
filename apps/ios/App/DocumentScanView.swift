@@ -5,6 +5,7 @@ import SwiftUI
 import VisionKit
 
 struct DocumentScanView: View {
+  @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -97,7 +98,7 @@ struct DocumentScanView: View {
       .disabled(encoded != nil || jpegPages != nil || encoding != nil)
       if format == .jpeg {
         Text("JPEG uses one page. For more pages, use PDF or JPEG batch.")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
       }
       if let encoded {
@@ -143,7 +144,7 @@ struct DocumentScanView: View {
       }
       Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
     }
-    .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+    .font(.caption).foregroundStyle(theme.mutedText)
   }
 
   private func batchReview(_ review: ScanBatchReview) -> some View {
@@ -227,7 +228,7 @@ struct DocumentScanView: View {
 
   private func destinationRow(_ label: LocalizedStringKey, value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(label).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(label).font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
     }
   }

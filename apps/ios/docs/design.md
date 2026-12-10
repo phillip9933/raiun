@@ -10,7 +10,25 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
-The iOS shell has four destinations: **Files**, **Offline**, **Transfers** and **Settings**. Phone and compact layouts use native tabs; regular-width iPad layouts use a sidebar. **Files** contains account context and discovered Spaces, then browses a Space with list/grid display, folder filtering, account search, Favorites, Recents, read-only version history, folder creation, Rename, Copy, Move, Upload and deletion. Sign-in offers the server browser flow and an app-password alternative. **Offline** lists saved ordinary files for the selected account and opens local copies with QuickLook. **Transfers** shows foreground download/upload state and per-account history, with cancellation. Restored unfinished transfers become interrupted. Account removal cancels active work and clears that account's local data. Native recovery tests cover these boundaries. Live server and physical-device acceptance remain pending. Keep account/server context visible.
+The compact dock uses the Android destination names **Recents**,
+**Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
+**Transfers**. It initially pins the first five. **Menu** shows the other
+destinations and **Settings**. In **Appearance → Bottom navigation**, choose
+and order three to five dock items, then save. Regular-width iPad layouts use
+a native sidebar. **Personal** and **Spaces** use the Files browser, which
+shows the current account and server context. **Offline** lists saved items
+for the selected account. **Transfers** shows foreground upload and download
+activity and per-account history. Restored unfinished transfers become
+interrupted. Account removal cancels active work and clears that account's
+local data.
+
+**Appearance** provides light, dark and system mode, app language, dock and
+file-list controls. **Color palette** provides Storm, Ocean, Forest, Sunset,
+Orchid and Custom. Custom uses three opaque sRGB colors, entered with native
+color pickers or six-digit hex values. The app adjusts accents against light
+and dark surfaces for contrast. Storm retains the original iOS colors, and
+the privacy cover and app artwork retain their own Storm colors. The palette
+applies once saved, across windows and app launches.
 
 In **Transfers**, **Cancel active transfers** opens a confirmation when the
 selected account has uploads or downloads in progress. The confirmation warns

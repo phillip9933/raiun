@@ -51,6 +51,7 @@ struct FolderQuickFilter: Equatable {
 }
 
 struct FolderQuickFilterControls: View {
+  @Environment(\.raiunTheme) private var theme
   @Binding var filter: FolderQuickFilter
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var expanded: Control?
@@ -72,7 +73,7 @@ struct FolderQuickFilterControls: View {
       if let expanded, showFilters || expanded == .sorting {
         options(for: expanded)
           .padding(.horizontal, 8)
-          .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+          .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
       }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -111,7 +112,7 @@ struct FolderQuickFilterControls: View {
         Text(title).fixedSize(horizontal: false, vertical: true)
       }
       .font(.callout)
-      .foregroundStyle(RaiunTheme.accent)
+      .foregroundStyle(theme.accent)
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
@@ -126,7 +127,7 @@ struct FolderQuickFilterControls: View {
       if control != .sorting {
         Text("This folder only")
           .font(.caption)
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
       }
       switch control {

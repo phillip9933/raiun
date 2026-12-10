@@ -23,6 +23,7 @@ struct PendingFileOpeningChoice {
 }
 
 struct FileOpeningSettingsView: View {
+  @Environment(\.raiunTheme) private var theme
   @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
   @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
   @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
@@ -59,7 +60,7 @@ struct FileOpeningSettingsView: View {
           Spacer(minLength: 8)
           Text(selected)
             .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
           Image(systemName: expandedKind == kind ? "chevron.up" : "chevron.down")
             .accessibilityHidden(true)
         }
@@ -92,7 +93,7 @@ struct FileOpeningSettingsView: View {
           Image(systemName: "checkmark").accessibilityHidden(true)
         }
       }
-      .foregroundStyle(RaiunTheme.accent)
+      .foregroundStyle(theme.accent)
       .frame(minHeight: 44)
       .padding(.leading, 12)
       .contentShape(Rectangle())

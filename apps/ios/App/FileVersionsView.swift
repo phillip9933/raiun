@@ -4,6 +4,7 @@ import SwiftUI
 
 /// A revision key alone provides no content authority; Preview performs fresh admission.
 struct FileVersionsView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: FileVersionsContext
   var onPreview: ((FileVersionPreviewSelection) throws -> Void)? = nil
   @EnvironmentObject private var store: AppStore
@@ -26,7 +27,7 @@ struct FileVersionsView: View {
               Text(verbatim: context.item.name).font(.headline)
               Text(verbatim: context.session.account.displayName).font(.body)
               Text(verbatim: context.session.account.server.host ?? "")
-                .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                .font(.caption).foregroundStyle(theme.mutedText)
                 .accessibilityLabel("Server: \(context.session.account.server.host ?? "")")
               Text(verbatim: "Space: \(controller.listing?.space.name ?? context.space.name)")
                 .font(.body)

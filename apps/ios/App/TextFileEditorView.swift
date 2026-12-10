@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct TextFileEditorView: View {
+  @Environment(\.raiunTheme) private var theme
   let target: FileActionsTarget
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -80,7 +81,7 @@ struct TextFileEditorView: View {
               }
               Text("File text")
                 .font(.subheadline)
-                .foregroundStyle(RaiunTheme.mutedText)
+                .foregroundStyle(theme.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
               TextEditor(text: editorText)
@@ -99,7 +100,7 @@ struct TextFileEditorView: View {
         }
       }
       .padding()
-      .background(RaiunTheme.canvas.ignoresSafeArea())
+      .background(theme.canvas.ignoresSafeArea())
       .navigationTitle("Edit text")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -171,7 +172,7 @@ struct TextFileEditorView: View {
     Text(verbatim: target.session.account.displayName + " · " + target.space.name)
       .fixedSize(horizontal: false, vertical: true)
     Text(verbatim: target.session.account.server.host ?? "")
-      .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      .font(.caption).foregroundStyle(theme.mutedText)
       .accessibilityLabel("Server: \(target.session.account.server.host ?? "")")
     if needsDraftReview {
       Text("The file changed after this draft was saved. The editor shows the current file.")

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GuestInvitationActionsSection: View {
+  @Environment(\.raiunTheme) private var theme
   let notice: String?
   let busy: Bool
   let canInvite: Bool
@@ -29,7 +30,7 @@ struct GuestInvitationActionsSection: View {
       )
       .font(.body).fixedSize(horizontal: false, vertical: true)
     } header: {
-      Text("Send an invitation").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text("Send an invitation").font(.caption).foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
     }
   }

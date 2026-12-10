@@ -10,6 +10,7 @@ struct TrashPurgeSelection: Identifiable {
 
 @MainActor
 struct TrashPurgeConfirmation: View {
+  @Environment(\.raiunTheme) private var theme
   let selection: TrashPurgeSelection
   let available: Bool
   let confirm: () -> Void
@@ -49,7 +50,7 @@ struct TrashPurgeConfirmation: View {
 
   private func field(_ title: String, _ value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: title).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(verbatim: title).font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: value).font(.body).fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(Text(verbatim: "\(title): \(value)"))
     }
@@ -65,6 +66,7 @@ struct TrashBatchPurgeSelection: Identifiable {
 
 @MainActor
 struct TrashBatchPurgeConfirmation: View {
+  @Environment(\.raiunTheme) private var theme
   let selection: TrashBatchPurgeSelection
   let available: Bool
   let confirm: () -> Void
@@ -91,9 +93,9 @@ struct TrashBatchPurgeConfirmation: View {
             VStack(alignment: .leading, spacing: 4) {
               Text(verbatim: entry.name).font(.body)
               Text(entry.isFolder ? "Folder" : "File")
-                .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                .font(.caption).foregroundStyle(theme.mutedText)
               if let originalPath = entry.originalPath {
-                Text(verbatim: originalPath).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                Text(verbatim: originalPath).font(.caption).foregroundStyle(theme.mutedText)
               }
             }
             .fixedSize(horizontal: false, vertical: true)

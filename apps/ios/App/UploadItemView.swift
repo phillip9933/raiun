@@ -27,6 +27,7 @@ enum UploadPickerUITestMode {
 }
 
 struct UploadItemView: View {
+  @Environment(\.raiunTheme) private var theme
   let destination: UploadDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -72,13 +73,13 @@ struct UploadItemView: View {
           detail("Space", value: destination.space.name)
           detail("Folder", value: folderName)
         } header: {
-          Text("Destination").foregroundStyle(RaiunTheme.mutedText)
+          Text("Destination").foregroundStyle(theme.mutedText)
         }
         Section {
           if let copy = selection.copy {
             Text(copy.url.lastPathComponent)
             Text(ByteCountFormatter.string(fromByteCount: copy.size, countStyle: .file))
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
           }
           Button(
             selection.copy == nil ? "Choose file" : "Choose another file",
@@ -94,7 +95,7 @@ struct UploadItemView: View {
           )
           .accessibilityIdentifier("upload.choose")
         } header: {
-          Text("File").foregroundStyle(RaiunTheme.mutedText)
+          Text("File").foregroundStyle(theme.mutedText)
         }
         if selection.copy != nil {
           Section {
@@ -103,7 +104,7 @@ struct UploadItemView: View {
               .disabled(checking != nil || conflict != nil)
               .accessibilityIdentifier("upload.name")
           } header: {
-            Text("File name").foregroundStyle(RaiunTheme.mutedText)
+            Text("File name").foregroundStyle(theme.mutedText)
           }
         }
         Section {
@@ -125,7 +126,7 @@ struct UploadItemView: View {
             }
             .disabled(checking != nil)
           } header: {
-            Text("File already exists").foregroundStyle(RaiunTheme.mutedText)
+            Text("File already exists").foregroundStyle(theme.mutedText)
           }
         }
         if let message = selection.message ?? validationMessage {
@@ -143,7 +144,7 @@ struct UploadItemView: View {
               }
             }
           } header: {
-            Text("Temporary file cleanup").foregroundStyle(RaiunTheme.mutedText)
+            Text("Temporary file cleanup").foregroundStyle(theme.mutedText)
           }
         }
       }
@@ -202,7 +203,7 @@ struct UploadItemView: View {
   }
 
   private func detail(_ title: String, value: String) -> some View {
-    LabeledContent(title) { Text(value).foregroundStyle(RaiunTheme.mutedText) }
+    LabeledContent(title) { Text(value).foregroundStyle(theme.mutedText) }
   }
 
   private var folderName: String {

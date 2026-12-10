@@ -5,7 +5,8 @@ import UIKit
 /// Uses a configurable dock on compact screens and the native sidebar on iPad.
 struct AppNavigation: View {
   private enum Destination: Hashable {
-    case tab(CompactTabDestination), settings
+    case tab(CompactTabDestination)
+    case settings
 
     var tab: CompactTabDestination? {
       if case .tab(let tab) = self { return tab }
@@ -361,6 +362,7 @@ private struct ActiveTransferSummary: View {
 }
 
 private struct ActiveTransferSummaryCard: View {
+  @Environment(\.raiunTheme) private var theme
   @State private var expanded = false
   let title: LocalizedStringKey
   let fraction: Double?
@@ -393,15 +395,15 @@ private struct ActiveTransferSummaryCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(RaiunTheme.accent)
+        .foregroundStyle(theme.accent)
         .padding(.horizontal, 12)
         .accessibilityIdentifier("files.open-transfers")
       }
     }
-    .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+    .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
     .overlay {
       RoundedRectangle(cornerRadius: 12)
-        .strokeBorder(RaiunTheme.divider)
+        .strokeBorder(theme.divider)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -414,7 +416,7 @@ private struct ActiveTransferSummaryCard: View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 12) {
         Image(systemName: "arrow.up.arrow.down")
-          .foregroundStyle(RaiunTheme.accent)
+          .foregroundStyle(theme.transferAccent)
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
           Text(title).font(.subheadline.weight(.semibold))
@@ -434,7 +436,7 @@ private struct ActiveTransferSummaryCard: View {
       if let fraction {
         ProgressView(value: fraction)
           .progressViewStyle(.linear)
-          .tint(RaiunTheme.accent)
+          .tint(theme.transferAccent)
           .accessibilityHidden(true)
       }
     }

@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct InternalShareCreateView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: ItemSharingContext
   @ObservedObject var controller: InternalSharingController
   let services: InternalSharingServices
@@ -96,7 +97,7 @@ struct InternalShareCreateView: View {
         TextField(
           "Search people and groups",
           text: Binding(get: { controller.query }, set: { controller.setQuery($0) }),
-          prompt: Text("Search people and groups").foregroundStyle(RaiunTheme.mutedText)
+          prompt: Text("Search people and groups").foregroundStyle(theme.mutedText)
         )
         .font(.body).fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: queryLineMinimum)
@@ -258,7 +259,7 @@ struct InternalShareCreateView: View {
   }
 
   private func caption(_ value: String) -> some View {
-    Text(value).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+    Text(value).font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
   }
 

@@ -150,7 +150,8 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     XCTAssertGreaterThan(controller.view.bounds.width, 0)
     XCTAssertGreaterThan(controller.view.bounds.height, 0)
     XCTAssertEqual(controller.view.bounds.width, scene.coordinateSpace.bounds.width, accuracy: 0.5)
-    XCTAssertEqual(controller.view.bounds.height, scene.coordinateSpace.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(
+      controller.view.bounds.height, scene.coordinateSpace.bounds.height, accuracy: 0.5)
     return (window, previousKey)
   }
 

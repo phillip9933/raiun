@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FolderBackupSetupView: View {
+  @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -26,7 +27,7 @@ struct FolderBackupSetupView: View {
           Section("Destination") {
             Text(verbatim: destination.session.account.displayName)
             Text(verbatim: destination.session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
             Text(verbatim: destination.space.name)
             Text(verbatim: destination.folderName).font(.headline)
           }
@@ -36,20 +37,20 @@ struct FolderBackupSetupView: View {
             }
             Button("Choose folder in Files") { selecting = true }.disabled(!ready)
             Text("Raiun keeps access to the selected folder for this backup profile.")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
           }
           Section("Organization") {
             Picker("Date folders", selection: $dateOrganization) {
               Text("Keep folder structure").tag("NONE")
               Text("Year and month").tag("YEAR_MONTH")
             }
-            Text("Exclusions").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            Text("Exclusions").font(.caption).foregroundStyle(theme.mutedText)
             TextEditor(text: $exclusions)
               .font(.body.monospaced())
               .accessibilityLabel("Exclusions")
               .frame(minHeight: 88)
             Text("Enter one pattern per line, such as *.tmp or Cache/.")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
           }
           .disabled(!ready)
           if work != nil { ProgressView("Checking backup settings…") }

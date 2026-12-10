@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FolderBreadcrumbView: View {
+  @Environment(\.raiunTheme) private var theme
   let names: [String]
   let jump: @MainActor (Int) -> Void
 
@@ -13,7 +14,7 @@ struct FolderBreadcrumbView: View {
               if index > 0 {
                 Image(systemName: "chevron.forward")
                   .font(.caption)
-                  .foregroundStyle(RaiunTheme.mutedText)
+                  .foregroundStyle(theme.mutedText)
                   .accessibilityHidden(true)
               }
               if index == names.count - 1 {
@@ -25,7 +26,7 @@ struct FolderBreadcrumbView: View {
                   jump(index)
                 } label: {
                   nameLabel(at: index)
-                    .foregroundStyle(RaiunTheme.accent)
+                    .foregroundStyle(theme.accent)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }

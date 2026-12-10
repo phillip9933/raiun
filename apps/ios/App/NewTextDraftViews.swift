@@ -568,6 +568,7 @@ private struct NewTextDraftEditor: View {
 }
 
 struct TextDraftOriginSection: View {
+  @Environment(\.raiunTheme) private var theme
   let account: String
   let server: URL
   let space: String
@@ -584,7 +585,7 @@ struct TextDraftOriginSection: View {
 
   private func row(_ label: LocalizedStringKey, value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(label).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(label).font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: value)
     }
     .accessibilityElement(children: .combine)

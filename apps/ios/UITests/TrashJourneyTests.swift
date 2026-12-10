@@ -191,7 +191,8 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertTrue(list.exists)
     let navigation = app.navigationBars["Personal"]
     let bottomBar = NavigationObstructions.bottomFrame(in: app)
-    XCTAssertTrue(!bottomBar.isNull || app.descendants(matching: .any)["navigation.personal"].exists)
+    XCTAssertTrue(
+      !bottomBar.isNull || app.descendants(matching: .any)["navigation.personal"].exists)
     for attempt in 0...6 {
       let screen = list.frame.intersection(app.frame)
       let top = max(screen.minY, navigation.frame.maxY) + 8

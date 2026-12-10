@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct ReceivedSharesView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   let showsClose: Bool
 
@@ -93,10 +94,10 @@ struct ReceivedSharesView: View {
           Text(verbatim: context.account.displayName).font(.headline)
             .fixedSize(horizontal: false, vertical: true)
           Text(verbatim: context.account.server.host ?? "")
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
           Text(verbatim: context.account.username)
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("User: \(context.account.username)")
         }

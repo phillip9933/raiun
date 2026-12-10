@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct SearchView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
@@ -28,12 +29,12 @@ struct SearchView: View {
             .fixedSize(horizontal: false, vertical: true)
           Text(context.account.server.host ?? "").font(.caption)
             .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
           // A query is one line; a vertical TextField inserts a newline on Return.
           TextField(
             "Search this account", text: $pattern,
-            prompt: Text("Search").foregroundStyle(RaiunTheme.mutedText)
+            prompt: Text("Search").foregroundStyle(theme.mutedText)
           )
           .font(.body)
           .settingsProbeGeometry("Search query raw")
@@ -49,7 +50,7 @@ struct SearchView: View {
           .background(
             Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
           )
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
+          .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
           .settingsProbeGeometry("Search query background")
           .textInputAutocapitalization(.never).autocorrectionDisabled()
           .submitLabel(.search).focused($focused)
@@ -71,7 +72,7 @@ struct SearchView: View {
         } else if let page {
           if page.isCapped {
             Text("Showing up to 50 matches. Refine your search to find more.")
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }
           if page.locators.isEmpty {
             Text(
@@ -86,7 +87,7 @@ struct SearchView: View {
                 // Match the ordinary file row: decorative icons must not take
                 // width away from filenames as Dynamic Type increases.
                 Image(systemName: locator.isFolder ? "folder" : "doc")
-                  .font(.system(size: 26)).foregroundStyle(RaiunTheme.accent)
+                  .font(.system(size: 26)).foregroundStyle(theme.accent)
                   .frame(width: 34).accessibilityHidden(true)
                   .settingsProbeGeometry("Search result icon")
                 VStack(alignment: .leading, spacing: 4) {
@@ -94,11 +95,11 @@ struct SearchView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsProbeGeometry("Search result title")
                   Text(locator.space.name).font(.caption)
-                    .foregroundStyle(RaiunTheme.mutedText)
+                    .foregroundStyle(theme.mutedText)
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsProbeGeometry("Search result space")
                   Text("Show in folder").font(.caption)
-                    .foregroundStyle(RaiunTheme.mutedText)
+                    .foregroundStyle(theme.mutedText)
                     .fixedSize(horizontal: false, vertical: true)
                     .settingsProbeGeometry("Search result action")
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +109,7 @@ struct SearchView: View {
           }
         } else {
           Text("Search ordinary files and folders across this account’s Spaces.")
-            .foregroundStyle(RaiunTheme.mutedText)
+            .foregroundStyle(theme.mutedText)
         }
         if locating { ProgressView("Checking the file’s location…") }
       }

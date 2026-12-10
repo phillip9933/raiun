@@ -16,7 +16,7 @@ struct RaiunApp: App {
       rootContent
         .environmentObject(store)
         .environmentObject(store.library)
-        .tint(RaiunTheme.accent)
+        .modifier(RaiunPaletteScope())
         .preferredColorScheme(preferredScheme)
         .onOpenURL { store.resumeOAuth(url: $0) }
     }
@@ -57,41 +57,32 @@ struct RaiunApp: App {
 }
 
 enum RaiunTheme {
-  // Storm teal roles from Raiun's shared Android redesign. Keep platform text
-  // weights, control shapes, and account-specific accents native.
-  static let accent = adaptive(light: 0x006A68, dark: 0x77D8D1)
-  static let folder = accent
-  static let canvas = adaptive(light: 0xF6F8FA, dark: 0x11181C)
-  static let surface = adaptive(light: 0xFFFFFF, dark: 0x192327)
-  static let mutedText = adaptive(light: 0x52636D, dark: 0xADBEC6)
-  static let divider = adaptive(light: 0xDCE3E7, dark: 0x34464E)
-
-  private static func adaptive(light: UInt32, dark: UInt32) -> Color {
-    Color(
-      uiColor: UIColor { traits in
-        let rgb = traits.userInterfaceStyle == .dark ? dark : light
-        return UIColor(
-          red: CGFloat((rgb >> 16) & 0xFF) / 255,
-          green: CGFloat((rgb >> 8) & 0xFF) / 255,
-          blue: CGFloat(rgb & 0xFF) / 255,
-          alpha: 1)
-      })
-  }
+  // Fixed Storm colors for the privacy cover and standalone reference views.
+  static let accent = RaiunAppPalette.storm.accent
+  static let canvas = RaiunAppPalette.storm.canvas
+  static let mutedText = RaiunAppPalette.storm.mutedText
 }
 
 extension View {
-  @ViewBuilder
   func opaqueNavigationBarOnModernIOS() -> some View {
+    modifier(RaiunOpaqueNavigationBar())
+  }
+}
+
+private struct RaiunOpaqueNavigationBar: ViewModifier {
+  @Environment(\.raiunTheme) private var theme
+
+  func body(content: Content) -> some View {
     #if compiler(>=6.2)
       if #available(iOS 26, *) {
-        scrollEdgeEffectHidden(true, for: .top)
-          .toolbarBackground(RaiunTheme.canvas, for: .navigationBar)
+        content.scrollEdgeEffectHidden(true, for: .top)
+          .toolbarBackground(theme.canvas, for: .navigationBar)
           .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       } else {
-        self
+        content
       }
     #else
-      self
+      content
     #endif
   }
 }

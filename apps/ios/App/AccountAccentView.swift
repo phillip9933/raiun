@@ -40,6 +40,7 @@ extension AccountAccent {
 }
 
 struct AccountAccentView: View {
+  @Environment(\.raiunTheme) private var theme
   let account: SavedAccount
   let onSave: (AccountAccent?) throws -> Void
   @Environment(\.dismiss) private var dismiss
@@ -61,7 +62,7 @@ struct AccountAccentView: View {
           Label {
             VStack(alignment: .leading) {
               Text(account.displayName)
-              Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
             }.fixedSize(horizontal: false, vertical: true)
           } icon: {
             Image(systemName: "person.crop.circle")

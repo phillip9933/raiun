@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct ItemActivitiesView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: FileActionsTarget
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -29,7 +30,7 @@ struct ItemActivitiesView: View {
             Text(verbatim: context.session.account.displayName).font(.body)
               .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: context.session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
             Text("Space: \(context.space.name)").font(.body)
               .fixedSize(horizontal: false, vertical: true)
@@ -58,7 +59,7 @@ struct ItemActivitiesView: View {
                 VStack(alignment: .leading, spacing: 4) {
                   Text(verbatim: entry.message)
                   Text(entry.recordedAt, format: .dateTime.year().month().day().hour().minute())
-                    .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                    .font(.caption).foregroundStyle(theme.mutedText)
                 }
                 .fixedSize(horizontal: false, vertical: true)
               }

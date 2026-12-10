@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.appLockSettingsActions) private var appLockSettingsActions
@@ -25,7 +26,7 @@ struct SettingsView: View {
             Text("Appearance")
             Text("Theme, language and file list")
               .font(.caption)
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }
           .fixedSize(horizontal: false, vertical: true)
         }
@@ -42,7 +43,7 @@ struct SettingsView: View {
             Text("Opening files")
             Text("Preview or ask before sharing")
               .font(.caption)
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }
           .fixedSize(horizontal: false, vertical: true)
         }

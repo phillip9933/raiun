@@ -34,6 +34,7 @@ private struct AccountSharesScope: Hashable {
 }
 
 private struct AccountSharesContent: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   @ObservedObject var access: AppLockController
   @EnvironmentObject private var store: AppStore
@@ -72,14 +73,16 @@ private struct AccountSharesContent: View {
         case .received:
           ReceivedSharesView(context: context, showsClose: false)
         case .outgoing, .links:
-          AccountShareInventoryList(context: context, scope: scope, category: category, access: access)
-            .id(category)
+          AccountShareInventoryList(
+            context: context, scope: scope, category: category, access: access
+          )
+          .id(category)
         }
       } else {
         ContentUnavailableView("Shares", systemImage: "person.2")
       }
     }
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .navigationTitle("Shares")
     .onChange(of: scope) { _, current in
       if selectedScope != current {
@@ -107,7 +110,7 @@ private struct AccountSharesContent: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .foregroundStyle(category == choice ? RaiunTheme.accent : RaiunTheme.mutedText)
+      .foregroundStyle(category == choice ? theme.accent : theme.mutedText)
       .accessibilityAddTraits(category == choice ? .isSelected : [])
       .accessibilityIdentifier("shares.category.\(choice.rawValue)")
       .disabled(scope == nil)
@@ -116,6 +119,7 @@ private struct AccountSharesContent: View {
 }
 
 private struct AccountShareInventoryList: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   let scope: AccountSharesScope
   let category: AccountSharesCategory
@@ -149,7 +153,7 @@ private struct AccountShareInventoryList: View {
           Text(verbatim: context.account.displayName).font(.headline)
             .fixedSize(horizontal: false, vertical: true)
           Text(verbatim: context.account.server.host ?? "")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
         }
         inventory
@@ -158,7 +162,7 @@ private struct AccountShareInventoryList: View {
     .listStyle(.insetGrouped)
     .privacySensitive()
     .scrollContentBackground(.hidden)
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .accessibilityIdentifier("shares.inventory.\(category.rawValue)")
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -219,7 +223,7 @@ private struct AccountShareInventoryList: View {
       Text(verbatim: row.path ?? String(localized: "Name unavailable"))
         .font(.body).fixedSize(horizontal: false, vertical: true)
       Text(kindLabel(row.kind))
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .font(.caption).foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
       if let name = row.recipientName {
         LabeledContent("Recipient") { Text(verbatim: name) }

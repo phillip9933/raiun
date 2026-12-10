@@ -11,6 +11,7 @@ struct ItemSharingView: View {
 }
 
 private struct ItemSharingContent: View {
+  @Environment(\.raiunTheme) private var theme
   let context: ItemSharingContext
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -56,7 +57,7 @@ private struct ItemSharingContent: View {
           Text(context.session.account.displayName).font(.body)
             .fixedSize(horizontal: false, vertical: true)
           Text(context.session.account.server.host ?? "").font(.caption)
-            .foregroundStyle(RaiunTheme.mutedText).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(theme.mutedText).fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("Server: \(context.session.account.server.host ?? "")")
           LabeledContent("Space", value: context.space.name)
         }
@@ -430,7 +431,7 @@ private struct ItemSharingContent: View {
   }
 
   private func sharingCaption(_ value: String) -> some View {
-    Text(value).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+    Text(value).font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
   }
 
@@ -569,19 +570,20 @@ private struct ItemSharingContent: View {
 }
 
 private struct ShareMetadataView: View {
+  @Environment(\.raiunTheme) private var theme
   let row: ItemShareRow
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       Text(title).font(.headline)
-      Text(kind).font(.subheadline).foregroundStyle(RaiunTheme.mutedText)
+      Text(kind).font(.subheadline).foregroundStyle(theme.mutedText)
       if let additional = row.additionalInfo { Text(additional).font(.body) }
       Text(permissionDescription).font(.body)
       if let expiration = row.expiration { Text("Expires: \(expiration)").font(.caption) }
       if row.association == .otherResource {
-        Text("Reported for a different item.").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Text("Reported for a different item.").font(.caption).foregroundStyle(theme.mutedText)
       } else if row.association == .unspecified {
         Text("The server did not identify the associated item.").font(.caption)
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
       }
     }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
   }

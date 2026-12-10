@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct FolderBackupProfilesView: View {
+  @Environment(\.raiunTheme) private var theme
   let session: AccountSearchContext
   @ObservedObject var runs: FolderBackupRunCoordinator
   @EnvironmentObject private var store: AppStore
@@ -55,7 +56,7 @@ struct FolderBackupProfilesView: View {
           Section {
             Text(verbatim: session.account.displayName)
             Text(verbatim: session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
           }
           if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
           if task != nil {
@@ -148,9 +149,9 @@ struct FolderBackupProfilesView: View {
       Text(verbatim: profile.name).font(.headline).fixedSize(horizontal: false, vertical: true)
       Text(verbatim: profile.space.name)
       Text(verbatim: profile.destination.lastPathComponent)
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .font(.caption).foregroundStyle(theme.mutedText)
       if profile.paused {
-        Text("Paused").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Text("Paused").font(.caption).foregroundStyle(theme.mutedText)
       }
       if let destination = store.backupConfirmationDestination(for: profile),
         let revision = snapshot?.revision

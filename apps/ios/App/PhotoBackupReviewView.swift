@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor
 struct PhotoBackupReviewView: View {
+  @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
   @ObservedObject var runs: FolderBackupRunCoordinator
 
@@ -51,7 +52,7 @@ struct PhotoBackupReviewView: View {
             Text(verbatim: destination.session.account.displayName)
             Text(verbatim: destination.session.account.server.host ?? "")
               .font(.caption)
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
             Text(verbatim: destination.space.name)
             Text(verbatim: destination.folderName).font(.headline)
           }
@@ -130,7 +131,7 @@ struct PhotoBackupReviewView: View {
           "Change your selection under Photos in Settings, then reopen Camera backup to review it."
         )
         .font(.caption)
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
       case .restricted:
         Text("This device restricts Photos access.")
       case .denied:

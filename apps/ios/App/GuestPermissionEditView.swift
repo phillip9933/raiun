@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 struct GuestPermissionEditView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: GuestPermissionManagementContext
   @ObservedObject var controller: GuestPermissionManagementController
   let current: @MainActor () -> Bool
@@ -116,7 +117,7 @@ struct GuestPermissionEditView: View {
   }
   private func detail(_ label: String, _ value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(label).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(label).font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: value).font(.body)
     }.fixedSize(horizontal: false, vertical: true)
   }

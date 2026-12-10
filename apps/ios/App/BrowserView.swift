@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct BrowserView: View {
+  @Environment(\.raiunTheme) private var theme
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
   private let clearQueryRequest: UUID?
@@ -199,7 +200,7 @@ struct BrowserView: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
-    .background(RaiunTheme.canvas.ignoresSafeArea())
+    .background(theme.canvas.ignoresSafeArea())
   }
 
   private var observedFiles: some View {
@@ -540,7 +541,7 @@ struct BrowserView: View {
         if let account = store.selectedAccount {
           Text(verbatim: account.displayName)
           Text(verbatim: account.server.host ?? "")
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
         }
         switch presentation.kind {
         case .history: historyActions(presentation)
@@ -553,7 +554,7 @@ struct BrowserView: View {
       .padding()
       .buttonStyle(BrowserToolbarButtonStyle())
     }
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .accessibilityIdentifier(presentation.kind.panelID)
   }
 
@@ -731,15 +732,15 @@ struct BrowserView: View {
   private var folderSearch: some View {
     VStack(spacing: 0) {
       Text("Search this folder")
-        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .font(.caption).foregroundStyle(theme.mutedText)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal).padding(.bottom, 4)
       HStack {
         Image(systemName: "magnifyingglass")
-          .foregroundStyle(RaiunTheme.mutedText).accessibilityHidden(true)
+          .foregroundStyle(theme.mutedText).accessibilityHidden(true)
         TextField(
           "Search this folder", text: $search,
-          prompt: Text("Name").foregroundStyle(RaiunTheme.mutedText)
+          prompt: Text("Name").foregroundStyle(theme.mutedText)
         )
         .font(.body)
         .focused($searchFocused)
@@ -760,7 +761,7 @@ struct BrowserView: View {
       .padding(12).frame(minHeight: 48).background(
         Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
       )
-      .overlay(RoundedRectangle(cornerRadius: 12).stroke(RaiunTheme.mutedText, lineWidth: 1))
+      .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
       .padding(.horizontal).padding(.bottom, 8)
     }
   }
@@ -773,7 +774,7 @@ struct BrowserView: View {
             Label {
               VStack(alignment: .leading) {
                 Text(account.displayName).fontWeight(.semibold)
-                Text(account.server.host ?? "").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
               }
             } icon: {
               Image(systemName: "person.crop.circle")
@@ -821,7 +822,7 @@ struct BrowserView: View {
           }
         }.padding()
       }
-      .background(RaiunTheme.canvas)
+      .background(theme.canvas)
       .accessibilityIdentifier("files.grid")
     } else {
       List {
@@ -830,7 +831,7 @@ struct BrowserView: View {
           folderFilterControls
         }
         .listRowInsets(EdgeInsets())
-        .listRowBackground(RaiunTheme.canvas)
+        .listRowBackground(theme.canvas)
         .listRowSeparator(.hidden)
         // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
@@ -843,8 +844,8 @@ struct BrowserView: View {
               .id(Data(item.id.utf8))
               .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
               .listRowSeparator(showFileRowDividers ? .visible : .hidden)
-              .listRowBackground(RaiunTheme.surface)
-              .listRowSeparatorTint(RaiunTheme.divider)
+              .listRowBackground(theme.surface)
+              .listRowSeparatorTint(theme.divider)
           } else {
             HStack(spacing: 8) {
               Button {
@@ -862,14 +863,14 @@ struct BrowserView: View {
             }
             .contextMenu { itemActions(item) }
             .listRowSeparator(showFileRowDividers ? .visible : .hidden)
-            .listRowBackground(RaiunTheme.surface)
-            .listRowSeparatorTint(RaiunTheme.divider)
+            .listRowBackground(theme.surface)
+            .listRowSeparatorTint(theme.divider)
           }
         }
       }
       .listStyle(.plain)
       .scrollContentBackground(.hidden)
-      .background(RaiunTheme.canvas)
+      .background(theme.canvas)
       .accessibilityIdentifier("files.list")
     }
   }
@@ -884,7 +885,7 @@ struct BrowserView: View {
           .font(.callout).foregroundStyle(.primary).lineLimit(3)
           .accessibilityLabel(Text(verbatim: item.name))
       }.frame(maxWidth: .infinity, minHeight: 140)
-        .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("files.item.\(item.id)")
@@ -893,7 +894,7 @@ struct BrowserView: View {
   @ViewBuilder private func gridGlyph(_ item: CloudItem) -> some View {
     let fallback = Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
       .font(.system(size: 40))
-      .foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+      .foregroundStyle(item.isFolder ? theme.folder : theme.fileIcon)
     if !store.isUITest && FileThumbnailClient.supports(item) {
       BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 40, height: 40) { fallback }
     } else {
@@ -1196,7 +1197,7 @@ struct BrowserView: View {
   }
 
   private var selectedAccountAccent: Color {
-    guard let account = store.selectedAccount else { return RaiunTheme.accent }
+    guard let account = store.selectedAccount else { return theme.accent }
     return (store.accountAccents[account.id] ?? .automatic(for: account.id)).indicator
   }
 
@@ -1414,6 +1415,7 @@ private struct RenameItemView: View {
 }
 
 struct FileRow: View {
+  @Environment(\.raiunTheme) private var theme
   let item: CloudItem
   var thumbnails: BrowserThumbnails? = nil
   var display: BrowserFileDisplay? = nil
@@ -1429,7 +1431,7 @@ struct FileRow: View {
           .font(.body).foregroundStyle(.primary)
           .accessibilityLabel(Text(verbatim: item.name))
         if display?.showSize != false || item.isFolder || item.size == nil {
-          kindLabel.font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          kindLabel.font(.caption).foregroundStyle(theme.mutedText)
         }
         if display?.showModified == true, let modified = item.modifiedAt,
           modified.timeIntervalSince1970 > 0
@@ -1438,12 +1440,12 @@ struct FileRow: View {
           let format: Date.FormatStyle =
             (0..<86_400).contains(age) ? .dateTime.hour().minute() : .dateTime.year().month().day()
           Text(modified, format: format)
-            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .font(.caption).foregroundStyle(theme.mutedText)
         }
       }
       Spacer(minLength: 4)
       if item.isFolder {
-        Image(systemName: "chevron.right").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.mutedText)
           .accessibilityHidden(true)
       }
     }.padding(.vertical, 6)
@@ -1451,7 +1453,7 @@ struct FileRow: View {
   private var glyph: some View {
     Image(systemName: item.isFolder ? "folder.fill" : symbol)
       .font(.system(size: 26))
-      .foregroundStyle(item.isFolder ? RaiunTheme.folder : RaiunTheme.accent)
+      .foregroundStyle(item.isFolder ? theme.folder : theme.fileIcon)
       .frame(width: 34).accessibilityHidden(true)
   }
   private var kindLabel: Text {
@@ -1472,6 +1474,7 @@ struct FileRow: View {
 }
 
 struct ItemDetailsView: View {
+  @Environment(\.raiunTheme) private var theme
   let item: CloudItem
   @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var store: AppStore
@@ -1504,7 +1507,7 @@ struct ItemDetailsView: View {
   private func detail(_ label: LocalizedStringKey, value: String) -> some View {
     LabeledContent(label) {
       Text(verbatim: value)
-        .foregroundStyle(RaiunTheme.mutedText)
+        .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
     }
   }

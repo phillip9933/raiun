@@ -55,7 +55,9 @@ final class OpenCloudClientTests: XCTestCase {
   }
 
   func testPersonalSpaceRequiresTheExplicitGraphDriveType() async throws {
-    let types = [("personal", "Home"), ("virtual", "Personal"), ("project", "Team"), ("custom", "Old")]
+    let types = [
+      ("personal", "Home"), ("virtual", "Personal"), ("project", "Team"), ("custom", "Old"),
+    ]
     let drives = types.enumerated().map { index, type in
       #"{"id":"space\#(index)","name":"\#(type.1)","driveType":"\#(type.0)","root":{"id":"root\#(index)","webDavUrl":"https://cloud.example.test/dav/spaces/space\#(index)"}}"#
     }

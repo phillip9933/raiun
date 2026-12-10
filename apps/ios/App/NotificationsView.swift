@@ -14,6 +14,7 @@ struct NotificationsView: View {
 }
 
 private struct NotificationsContent: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   @ObservedObject var dismissal: NotificationDismissalController
   let openShares: () -> Void
@@ -36,11 +37,11 @@ private struct NotificationsContent: View {
             Text(verbatim: context.account.displayName).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: context.account.server.host ?? "")
-              .font(.body).foregroundStyle(RaiunTheme.mutedText)
+              .font(.body).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("Server: \(context.account.server.host ?? "")")
             Text(verbatim: context.account.username)
-              .font(.body).foregroundStyle(RaiunTheme.mutedText)
+              .font(.body).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("User: \(context.account.username)")
           }
@@ -102,7 +103,7 @@ private struct NotificationsContent: View {
                     if !entry.subject.isEmpty { Text(verbatim: entry.subject).font(.headline) }
                     if !entry.message.isEmpty { Text(verbatim: entry.message).font(.body) }
                     Text(entry.recordedAt, format: .dateTime.year().month().day().hour().minute())
-                      .font(.body).foregroundStyle(RaiunTheme.mutedText)
+                      .font(.body).foregroundStyle(theme.mutedText)
                     if entry.isShare {
                       Button("Shared with me", systemImage: "person.2", action: openShares)
                         .buttonStyle(.borderless)
@@ -112,7 +113,7 @@ private struct NotificationsContent: View {
                     }
                     if entry.id.utf8.elementsEqual("deprovision".utf8) {
                       Text("This server-wide notice cannot be marked read here.")
-                        .font(.body).foregroundStyle(RaiunTheme.mutedText)
+                        .font(.body).foregroundStyle(theme.mutedText)
                     } else {
                       Button("Mark as read") { dismissal.choose(entry, id: presentationID) }
                         .buttonStyle(.borderless)

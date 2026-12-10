@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct ServerDocumentAppsView: View {
+  @Environment(\.raiunTheme) private var theme
   let target: FileActionsTarget
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -27,7 +28,7 @@ struct ServerDocumentAppsView: View {
             Text(verbatim: target.session.account.displayName).fixedSize(
               horizontal: false, vertical: true)
             Text(verbatim: target.session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+              .font(.caption).foregroundStyle(theme.mutedText)
             Text(verbatim: target.space.name).fixedSize(horizontal: false, vertical: true)
           }
           if task != nil {

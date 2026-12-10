@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct PublicLinkCreateView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: ItemSharingContext
   let capabilities: ItemSharingCapabilities
   let busy: Bool
@@ -105,10 +106,10 @@ struct PublicLinkCreateView: View {
         }
         Section {
           VStack(alignment: .leading, spacing: 4) {
-            Text("Link name").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            Text("Link name").font(.caption).foregroundStyle(theme.mutedText)
             TextField(
               "Optional", text: $label,
-              prompt: Text("Optional").foregroundStyle(RaiunTheme.mutedText)
+              prompt: Text("Optional").foregroundStyle(theme.mutedText)
             )
             .textInputAutocapitalization(.sentences).autocorrectionDisabled()
             .focused($focused, equals: .label).submitLabel(.next)
@@ -117,10 +118,10 @@ struct PublicLinkCreateView: View {
             .accessibilityLabel("Link name, optional")
           }
           VStack(alignment: .leading, spacing: 4) {
-            Text("Password").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            Text("Password").font(.caption).foregroundStyle(theme.mutedText)
             SecureField(
               "Required", text: $password,
-              prompt: Text("Required").foregroundStyle(RaiunTheme.mutedText)
+              prompt: Text("Required").foregroundStyle(theme.mutedText)
             )
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .focused($focused, equals: .password).submitLabel(.done)
@@ -231,14 +232,14 @@ struct PublicLinkCreateView: View {
 
   private func detail(_ title: String, value: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(title).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+      Text(title).font(.caption).foregroundStyle(theme.mutedText)
       Text(value).font(.body).fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(title == "Server" ? "Server: \(value)" : value)
     }
   }
 
   private func caption(_ value: String) -> some View {
-    Text(value).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+    Text(value).font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
   }
 

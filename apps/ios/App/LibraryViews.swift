@@ -130,6 +130,7 @@ struct OfflineView: View {
 }
 
 struct TransfersView: View {
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
@@ -212,14 +213,14 @@ struct TransfersView: View {
               .font(.caption).foregroundStyle(.secondary)
           }
           .padding(.vertical, 4)
-          .listRowBackground(RaiunTheme.surface)
-          .listRowSeparatorTint(RaiunTheme.divider)
+          .listRowBackground(theme.surface)
+          .listRowSeparatorTint(theme.divider)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
       }
     }
-    .background(RaiunTheme.canvas)
+    .background(theme.canvas)
     .safeAreaInset(edge: .bottom) {
       if let accountID = store.selectedAccount?.id,
         library.pendingLocalRecoveryAccounts.contains(accountID)

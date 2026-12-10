@@ -34,7 +34,8 @@ final class ItemSharingClientTests: XCTestCase {
     let shares: [[String: Any]] = [
       [
         "id": "wire-user-grant", "share_type": 0, "item_source": "personal-item",
-        "path": "/Plan.txt", "share_with": "wire-user-id", "share_with_displayname": "Synthetic User",
+        "path": "/Plan.txt", "share_with": "wire-user-id",
+        "share_with_displayname": "Synthetic User",
         "share_with_user_type": 0,
       ],
       [

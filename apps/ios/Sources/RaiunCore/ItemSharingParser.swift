@@ -85,7 +85,8 @@ enum ItemSharingParser {
       }
       return AccountShareInventoryRow(
         id: UUID(), kind: kind, path: displayText("path"),
-        recipientName: kind == .user || kind == .group ? displayText("share_with_displayname") : nil,
+        recipientName: kind == .user || kind == .group
+          ? displayText("share_with_displayname") : nil,
         label: kind == .publicLink ? displayText("name") : nil,
         expiration: displayText("expiration", maximum: 128))
     }

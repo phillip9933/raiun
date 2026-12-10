@@ -22,6 +22,7 @@ struct RecentsView: View {
 }
 
 private struct RecentsContent: View {
+  @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   @ObservedObject var model: RecentsModel
   let showsClose: Bool
@@ -47,12 +48,12 @@ private struct RecentsContent: View {
         Text(context.account.displayName).font(.headline)
           .fixedSize(horizontal: false, vertical: true)
         Text(context.account.server.host ?? "").font(.caption)
-          .foregroundStyle(RaiunTheme.mutedText)
+          .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityLabel("Server: \(context.account.server.host ?? "")")
       } footer: {
         Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+          .font(.caption).foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
       }
       if !available {
@@ -79,7 +80,7 @@ private struct RecentsContent: View {
           Section {
             Text("No recent files").accessibilityIdentifier("recents.empty")
             Text("Open a supported saved file to add it to Recents.")
-              .foregroundStyle(RaiunTheme.mutedText)
+              .foregroundStyle(theme.mutedText)
           }
         }
         ForEach(model.entries, id: \.self) { entry in
@@ -97,9 +98,9 @@ private struct RecentsContent: View {
                 Text(entry.name).font(.body).foregroundStyle(.primary)
                   .fixedSize(horizontal: false, vertical: true)
                 Text(entry.openedAt.formatted(date: .abbreviated, time: .shortened))
-                  .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                  .font(.caption).foregroundStyle(theme.mutedText)
                   .fixedSize(horizontal: false, vertical: true)
-                Text("Show in folder").font(.caption).foregroundStyle(RaiunTheme.mutedText)
+                Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
                   .fixedSize(horizontal: false, vertical: true)
               }
             }.frame(minHeight: 48)

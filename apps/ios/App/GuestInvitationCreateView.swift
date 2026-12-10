@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 struct GuestInvitationCreateView: View {
+  @Environment(\.raiunTheme) private var theme
   let context: GuestInvitationFormContext
   let current: @MainActor () -> Bool
   let onSend: @MainActor (GuestInvitationCreateDraft) -> Void
@@ -196,11 +197,11 @@ struct GuestInvitationCreateView: View {
     LabeledContent {
       Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
     } label: {
-      Text(verbatim: label).foregroundStyle(RaiunTheme.mutedText)
+      Text(verbatim: label).foregroundStyle(theme.mutedText)
     }
   }
   private func caption(_ text: String) -> some View {
-    Text(verbatim: text).font(.caption).foregroundStyle(RaiunTheme.mutedText)
+    Text(verbatim: text).font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
   }
   private func clear() {

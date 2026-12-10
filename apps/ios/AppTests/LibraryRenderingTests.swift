@@ -110,7 +110,10 @@
       ]
       let documents = [
         ("empty", ""),
-        ("populated", "Travel notes\n\nTrain tickets and a quiet afternoon walk.\nBring a notebook."),
+        (
+          "populated",
+          "Travel notes\n\nTrain tickets and a quiet afternoon walk.\nBring a notebook."
+        ),
       ]
       for (theme, style) in themes {
         for (sizeName, category, size) in sizes {
@@ -195,9 +198,11 @@
       let traits = host.view.traitCollection
       var editorCaptureReady = true
       if let category, let expectedEditorText {
-        let traitsMatch = traits.userInterfaceStyle == style
+        let traitsMatch =
+          traits.userInterfaceStyle == style
           && traits.preferredContentSizeCategory == category
-        let visible = scene.activationState == .foregroundActive && window.isKeyWindow
+        let visible =
+          scene.activationState == .foregroundActive && window.isKeyWindow
           && !window.isHidden && window.alpha == 1 && window.rootViewController === host
           && host.view.window === window
         let editor = nativeTextView(in: host.view)
