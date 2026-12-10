@@ -14,10 +14,11 @@ jobs:
   device:
     if: contains(github.event.head_commit.message, '[iphone-development-handoff]')
     name: Build and encrypt the unsigned arm64 iPhone app
-    runs-on: macos-26
+    # The iOS 27 SE runner also supports an explicitly requested device archive.
+    runs-on: ${{ contains(github.event.head_commit.message, '[iphone-development-handoff-xcode27]') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: ${{ contains(github.event.head_commit.message, '[iphone-development-handoff-xcode27]') && '/Applications/Xcode_27.2.app/Contents/Developer' || '/Applications/Xcode_26.6.app/Contents/Developer' }}
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-device-handoff-evidence
     defaults:
       run:
