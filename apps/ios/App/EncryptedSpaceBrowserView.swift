@@ -10,6 +10,11 @@
     @ObservedObject var model: EncryptedSpaceBrowser
     let presentation: EncryptedSpaceBrowser.Presentation
 
+    init(model: EncryptedSpaceBrowser, presentation: EncryptedSpaceBrowser.Presentation) {
+      self.model = model
+      self.presentation = presentation
+    }
+
     private var title: LocalizedStringKey {
       presentation.isFolderInventory ? "Encrypted Folders" : "Encrypted Spaces"
     }

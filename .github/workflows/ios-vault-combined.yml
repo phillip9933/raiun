@@ -214,6 +214,11 @@ jobs:
                 -only-testing:RaiunAppTests/DocumentEditorToolsTests
                 -only-testing:RaiunUITests/DocumentEditorUndoUITests/testMarkdownToolbarUndoRedoRestoresTextAndSelection
               )
+              if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+                regression_selectors+=(
+                  -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryCoordinateTapDiagnostic
+                )
+              fi
             fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \

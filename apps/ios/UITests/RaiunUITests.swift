@@ -560,6 +560,80 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testStormTransferSummaryCoordinateTapDiagnostic() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-storm-transfers-test"]
+    app.launch()
+    defer { app.terminate() }
+
+    let matches = app.buttons.matching(identifier: "files.active-transfer-summary")
+    XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+    XCTAssertEqual(
+      matches.count, 1, "Expected one synthetic summary button.")
+    let summary = matches.firstMatch
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    let searchBar = app.descendants(matching: .any)["files.top-search-bar"]
+    let browseToolbar = app.descendants(matching: .any)["files.browse-toolbar"]
+    let list = app.collectionViews["files.list"]
+    let screen = app.frame
+    let summaryFrame = summary.frame
+    let dockFrame = dock.frame
+    let searchFrame = searchBar.frame
+    let toolbarFrame = browseToolbar.frame
+    let reportedHittable = summary.isHittable
+
+    XCTAssertTrue(dock.exists && !dockFrame.isEmpty, "Dock geometry required.")
+    XCTAssertTrue(searchBar.exists && !searchFrame.isEmpty, "Search geometry required.")
+    XCTAssertTrue(
+      browseToolbar.exists && !toolbarFrame.isEmpty, "Toolbar geometry required.")
+    XCTAssertTrue(list.exists, "Synthetic Files list required.")
+    XCTAssertFalse(summaryFrame.isEmpty)
+    XCTAssertTrue(screen.contains(summaryFrame), "Summary must be on-screen.")
+    XCTAssertFalse(summaryFrame.intersects(dockFrame), "Summary must clear dock.")
+    XCTAssertFalse(
+      summaryFrame.intersects(searchFrame), "Summary must clear search.")
+    XCTAssertFalse(
+      summaryFrame.intersects(toolbarFrame), "Summary must clear toolbar.")
+    XCTAssertEqual(summary.label, "Downloading")
+    XCTAssertEqual(summary.value as? String, "25%")
+
+    let diagnostic = """
+      Synthetic transfer-summary touch diagnostic
+      Summary frame: \(summaryFrame)
+      Screen frame: \(screen)
+      Dock frame: \(dockFrame)
+      Files search frame: \(searchFrame)
+      Files toolbar frame: \(toolbarFrame)
+      Summary isHittable before coordinate tap: \(reportedHittable)
+      """
+    let attachment = XCTAttachment(string: diagnostic)
+    attachment.name = "storm-transfer-summary-direct-touch-geometry-synthetic"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    capture(app, name: "storm-transfer-summary-direct-touch-before-synthetic")
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "storm-transfer-summary-direct-touch-hierarchy-synthetic"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+
+    let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+    origin.withOffset(
+      CGVector(dx: summaryFrame.midX - screen.minX, dy: summaryFrame.midY - screen.minY)
+    ).tap()
+
+    let openTransfers = app.buttons.matching(identifier: "files.open-transfers")
+    XCTAssertTrue(openTransfers.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(openTransfers.count, 1, "Expected one expanded action.")
+    XCTAssertTrue(openTransfers.firstMatch.isHittable)
+    XCTAssertFalse(app.navigationBars["Transfers"].exists, "Expansion must keep the Files route.")
+    XCTAssertTrue(list.exists)
+    XCTAssertTrue(searchBar.exists)
+    XCTAssertTrue(browseToolbar.exists)
+    XCTAssertEqual(summary.value as? String, "25%")
+  }
+
+  @MainActor
   func testStormTransferSummaryKeepsFilesReachable() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
