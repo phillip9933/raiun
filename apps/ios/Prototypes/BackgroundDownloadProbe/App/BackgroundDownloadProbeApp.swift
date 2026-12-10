@@ -6,9 +6,13 @@ import UIKit
 @main
 struct BackgroundDownloadProbeApp: App {
   @UIApplicationDelegateAdaptor(DownloadProbe.self) private var probe
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some Scene {
-    WindowGroup { ProbeView(probe: probe) }
+    WindowGroup {
+      ProbeView(probe: probe)
+        .onChange(of: scenePhase) { _, phase in probe.observeScene(phase) }
+    }
   }
 }
 
@@ -34,10 +38,16 @@ private struct ProbeView: View {
     }
   }
 
+  private var loopbackRoutes: [Probe.Route] {
+    Probe.Route.allCases.filter {
+      $0 != .held || ProcessInfo.processInfo.arguments.contains("--probe-held-https")
+    }
+  }
+
   private var loopbackControls: some View {
     Section("Synthetic loopback download") {
       Picker("Response", selection: $route) {
-        ForEach(Probe.Route.allCases, id: \.self) { route in
+        ForEach(loopbackRoutes, id: \.self) { route in
           Text(route.rawValue).tag(route)
         }
       }
@@ -79,6 +89,7 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     report("Probe process started sealed.")
+    recordHeldEvent("start")
     return true
   }
 
@@ -98,6 +109,7 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     }
     wakeCompletions.append(completionHandler)
     report("UIKit delivered a background event.")
+    recordHeldEvent("uikit")
     _ = session
   }
 
@@ -275,6 +287,7 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
         throw error
       }
       report("Verified and staged during the callback.")
+      recordHeldEvent("staged")
     } catch ProbeStorage.Failure.locked {
       report("Staging denied because protected data is unavailable.")
     } catch {
@@ -298,6 +311,20 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     } catch {
       report("Completion could not settle protected storage.")
     }
+  }
+
+  func observeScene(_ phase: ScenePhase) {
+    guard phase == .background else { return }
+    recordHeldEvent("background")
+  }
+
+  private func recordHeldEvent(_ event: String) {
+    guard ProcessInfo.processInfo.arguments.contains("--probe-held-https") else { return }
+    let pid = ProcessInfo.processInfo.processIdentifier
+    let state = UIApplication.shared.applicationState.rawValue
+    let time = Int64(Date().timeIntervalSince1970 * 1_000)
+    logger.info(
+      "Held lifecycle pid=\(pid, privacy: .public) state=\(state, privacy: .public) ms=\(time, privacy: .public) event=\(event, privacy: .public)")
   }
 
   private func report(_ event: String) {
@@ -325,6 +352,7 @@ extension DownloadProbe: URLSessionDownloadDelegate {
       guard session.configuration.identifier == Probe.sessionID else { return }
       if let error { recordTransportError(error, phase: "background") }
       completed(task, failed: error != nil)
+      if error == nil { recordHeldEvent("task-complete") }
     }
   }
 
@@ -335,6 +363,7 @@ extension DownloadProbe: URLSessionDownloadDelegate {
       wakeCompletions.removeAll()
       report("Background session drained \(finished.count) UIKit completion(s).")
       for completion in finished { completion() }
+      if !finished.isEmpty { recordHeldEvent("drain-" + String(finished.count)) }
     }
   }
 }

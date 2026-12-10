@@ -36,7 +36,7 @@ def verify(root, case):
     if receipt.get("outcome") == "pending":
         return False
     leaves = list(root.glob("*.staged"))
-    if case == "normal":
+    if case in ("normal", "held"):
         target = root / (receipt["token"] + ".staged")
         if (state.get("gate") != "admitted" or receipt.get("epoch") != state["epoch"]
                 or receipt.get("outcome") != "staged" or leaves != [target]
@@ -57,7 +57,7 @@ def verify(root, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("container", type=Path, help="Task-owned simctl get_app_container data path")
-    parser.add_argument("case", choices=("normal", "slow"))
+    parser.add_argument("case", choices=("normal", "slow", "held"))
     args = parser.parse_args()
     root = args.container / "Library/Application Support/IsolatedBackgroundDownloadProbe"
     deadline = time.monotonic() + 60

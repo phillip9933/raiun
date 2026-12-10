@@ -36,12 +36,19 @@ jobs:
       - name: Exercise the native daemon with the fixed loopback fixture
         env:
           NORMAL_ONLY: ${{ contains(github.event.head_commit.message, '[background-normal-diagnostics]') }}
+          HELD_ONLY: ${{ contains(github.event.head_commit.message, '[background-held-https]') }}
           HTTPS_ONLY: ${{ contains(github.event.head_commit.message, '[background-https-control]') }}
           SYNTHETIC_APP_ID: ${{ contains(github.event.head_commit.message, '[background-synthetic-app-id]') }}
         run: |
           set -euo pipefail
           fixture_pid=""
-          if [[ "$HTTPS_ONLY" != true ]]; then
+          tls_dir=""
+          if [[ "$HELD_ONLY" == true ]]; then
+            test "$NORMAL_ONLY" != true && test "$HTTPS_ONLY" != true || exit 1
+            SYNTHETIC_APP_ID=true
+            source ./held_simulator_tls.sh
+          fi
+          if [[ "$HTTPS_ONLY" != true && "$HELD_ONLY" != true ]]; then
             fixture_port=18765
             if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
               echo 'The fixed synthetic loopback port is already in use.'
@@ -67,8 +74,19 @@ jobs:
               kill "$fixture_pid" 2>/dev/null || true
               wait "$fixture_pid" 2>/dev/null || true
             fi
+            if [[ "$HELD_ONLY" == true ]]; then
+              if [[ ! -s "$EVIDENCE/held-lifecycle-receipt.json" ]]; then
+                printf '%s\n' '{"scope":"held-simulator-background-delivery","status":"did-not-complete","suspension_verified":false,"system_relaunch_verified":false}' \
+                  > "$EVIDENCE/held-lifecycle-receipt.json"
+              fi
+              held_tls_cleanup
+            fi
           }
           trap cleanup EXIT
+          if [[ "$HELD_ONLY" == true ]]; then
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+          fi
           if [[ -n "$fixture_pid" ]]; then
             for attempt in {1..24}; do
               kill -0 "$fixture_pid"
@@ -85,7 +103,11 @@ jobs:
           host="$RUNNER_TEMP/RaiunBackgroundProbe/Build/Products/Debug-iphonesimulator/BackgroundDownloadProbe.app"
           status=0
           routes=(normal)
-          if [[ "$NORMAL_ONLY" != true && "$HTTPS_ONLY" != true ]]; then routes+=(slow); fi
+          if [[ "$HELD_ONLY" == true ]]; then
+            routes=(held)
+          elif [[ "$NORMAL_ONLY" != true && "$HTTPS_ONLY" != true ]]; then
+            routes+=(slow)
+          fi
           for route in "${routes[@]}"; do
             simulator=$(xcrun simctl create "RaiunBackground-$route" \
               "$RAIUN_PROBE_SIM_DEVICE" "$RAIUN_PROBE_SIM_RUNTIME")
@@ -94,12 +116,12 @@ jobs:
             xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/$route-boot.log"
             signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
             if [[ "$SYNTHETIC_APP_ID" == true ]]; then
-              test "$HTTPS_ONLY" == true
+              test "$HTTPS_ONLY" == true || test "$HELD_ONLY" == true
               case "$RAIUN_PROBE_SIM_RUNTIME" in
                 com.apple.CoreSimulator.SimRuntime.iOS-18-5|com.apple.CoreSimulator.SimRuntime.iOS-27-2) ;;
                 *) printf 'Unsupported HTTPS control runtime.\n' >&2; exit 1 ;;
               esac
-              test "$route" = normal
+              test "$route" = normal || test "$route" = held
               signature_dir=$(mktemp -d "$RUNNER_TEMP/RaiunBackgroundSigning.XXXXXX")
               entitlements="$signature_dir/Host.entitlements"
               identity=$(python3 - "$entitlements" "$bundle" <<'PYTHON'
@@ -127,7 +149,7 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/RaiunBackgroundProbe" -disableAutomaticPackageResolution
               ARCHS=arm64 "${signing[@]}"
             )
-            if [[ "$route" == normal ]]; then
+            if [[ "$route" == normal || "$route" == held ]]; then
               xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
               python3 - "$host/Info.plist" <<'PYTHON' > "$EVIDENCE/transport-scope.json"
           import json
@@ -175,6 +197,7 @@ jobs:
           print(json.dumps({"mode": "ad-hoc-at-simulator-build", "embedded_identity_verified": True}))
           PYTHON
             fi
+            if [[ "$route" == held ]]; then held_tls_start; fi
             xcrun simctl install "$simulator" "$host"
             container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
             test ! -e "$container/Library/Application Support/IsolatedBackgroundDownloadProbe"
@@ -182,6 +205,8 @@ jobs:
             method=testAdmitAndQueueNormalDownload
             if [[ "$HTTPS_ONLY" == true ]]; then
               method=testPinnedHttpsTransportControl
+            elif [[ "$route" == held ]]; then
+              method=testHeldHTTPSDownloadAfterHome
             elif [[ "$route" == slow ]]; then
               method=testRetireSlowDownloadAndLeaveForeground
             fi
@@ -267,6 +292,10 @@ jobs:
                     events, permission, ipc, transport, loopback
                 }' > "$EVIDENCE/$route-daemon-counts.txt"; then
               printf '%s\n' unavailable > "$EVIDENCE/$route-daemon-counts.txt"
+            fi
+            if [[ "$route" == held ]]; then
+              python3 verify_held_delivery.py "$EVIDENCE" "$outcome" \
+                > "$EVIDENCE/held-lifecycle-receipt.json" || outcome=1
             fi
             cleanup_simulator || exit 1
             printf '%s\n' "$outcome" > "$EVIDENCE/$route-verdict.txt"

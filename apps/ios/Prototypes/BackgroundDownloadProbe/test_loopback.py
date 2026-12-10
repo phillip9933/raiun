@@ -1,8 +1,10 @@
 import unittest
 from contextlib import redirect_stdout
 from io import BytesIO, StringIO
+from threading import Thread
+from types import SimpleNamespace
 
-from loopback import BODY, ETAG, Handler, fixture_reply
+from loopback import BODY, ETAG, Handler, HeldResponse, fixture_reply
 
 
 class MemoryPeer:
@@ -62,6 +64,36 @@ class SyntheticResponses(unittest.TestCase):
         self.assertIn(b"Content-Length: 4096", header)
         self.assertIn(f"ETag: {ETAG}".encode("ascii"), header)
         self.assertEqual(body, BODY)
+
+
+    def test_held_route_waits_for_release_before_emitting_bytes(self):
+        fixture = SimpleNamespace(gate=HeldResponse())
+
+        def request(method, route, extra=""):
+            return MemoryPeer((
+                f"{method} {route} HTTP/1.1\r\nHost: 127.0.0.1:18765\r\n"
+                f"{extra}Connection: close\r\n\r\n"
+            ).encode("ascii"))
+
+        body = request("GET", "/held", f"If-Match: {ETAG}\r\nAccept-Encoding: identity\r\n")
+        worker = Thread(target=Handler, args=(body, ("127.0.0.1", 0), fixture), daemon=True)
+        with redirect_stdout(StringIO()):
+            worker.start()
+            try:
+                self.assertTrue(fixture.gate.waiting.wait(timeout=1))
+                self.assertFalse(body.response)
+                ready = request("GET", "/held-ready")
+                Handler(ready, ("127.0.0.1", 0), fixture)
+                self.assertIn(b"204 No Content", ready.response)
+                release = request("POST", "/release-held")
+                Handler(release, ("127.0.0.1", 0), fixture)
+                self.assertIn(b"204 No Content", release.response)
+                worker.join(timeout=1)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(bytes(body.response).split(b"\r\n\r\n", 1)[1], BODY)
+            finally:
+                fixture.gate.release.set()
+                worker.join(timeout=1)
 
 
 if __name__ == "__main__":

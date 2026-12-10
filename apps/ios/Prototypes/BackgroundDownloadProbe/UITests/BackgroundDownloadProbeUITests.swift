@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 // Run each method against a fresh disposable
@@ -57,6 +58,59 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
     attachForegroundEvidence(app, name: "retired-slow-after-home-hold")
     // The runner must fail unless verify_container.py slow proves denied/no stage.
     // Returning here is deliberate and does not establish an OS relaunch.
+  }
+
+  @MainActor
+  func testHeldHTTPSDownloadAfterHome() async throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 120
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-held-https"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let admit = app.buttons["Admit synthetic account"]
+    XCTAssertTrue(admit.waitForExistence(timeout: 5))
+    admit.tap()
+    XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
+    app.buttons["Response, normal"].tap()
+    app.buttons["held"].tap()
+    XCTAssertTrue(app.buttons["Response, held"].waitForExistence(timeout: 5))
+    app.buttons["Queue one download"].tap()
+    XCTAssertTrue(app.staticTexts["Queued a synthetic download."].waitForExistence(timeout: 5))
+
+    // This control session runs in the XCTest runner, outside the probe app.
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForResource = 5
+    config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    let fixture = URLSession(configuration: config)
+    defer { fixture.invalidateAndCancel() }
+    let ready = URL(string: "https://127.0.0.1:18765/held-ready")!
+    var accepted = false
+    let deadline = ContinuousClock.now + .seconds(15)
+    while ContinuousClock.now < deadline {
+      let (_, response) = try await fixture.data(from: ready)
+      if (response as? HTTPURLResponse)?.statusCode == 204 {
+        accepted = true
+        break
+      }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    XCTAssertTrue(accepted, "Background daemon did not reach the held fixture.")
+    XCUIDevice.shared.press(.home)
+    let backgroundDeadline = ContinuousClock.now + .seconds(8)
+    while app.state == .runningForeground, ContinuousClock.now < backgroundDeadline {
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    let backgroundState = app.state
+    XCTAssertTrue(backgroundState == .runningBackground || backgroundState == .runningBackgroundSuspended)
+
+    var release = URLRequest(url: URL(string: "https://127.0.0.1:18765/release-held")!)
+    release.httpMethod = "POST"
+    let (_, response) = try await fixture.data(for: release)
+    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+    try await Task.sleep(for: .seconds(15))
+    // Never foreground the app. The outer runner checks the event log and durable stage.
   }
 
   private func waitWithoutAppInteraction(seconds: TimeInterval) {

@@ -6,10 +6,11 @@ enum Probe {
   static let size = 4_096
 
   enum Route: String, CaseIterable, Codable {
-    case normal, slow, redirect, weak, wrongTag, wrongSize, partial, encoded
+    case normal, slow, redirect, weak, wrongTag, wrongSize, partial, encoded, held
 
     var url: URL {
-      URL(string: "http://127.0.0.1:18765/\(rawValue)")!
+      let scheme = self == .held ? "https" : "http"
+      return URL(string: "\(scheme)://127.0.0.1:18765/\(rawValue)")!
     }
   }
 
