@@ -151,3 +151,16 @@ root, sample folder, and root sentinel. Each callback has a three-second
 limit. The receipt reports fixed results or an error domain and code
 from an allowlist. It contains no URL. This check issues no download.
 The test then checks cleanup and keeps the original visibility failure.
+
+## Stock document picker visibility
+
+The [files-fixture-document-picker] marker selects a separate test on a
+fresh disposable iOS 26.5 simulator. It uses the existing signed control
+and the same exact public Edit/Done enablement. The host presents the
+system document picker. The test proves Locations and the fixture root
+before waiting up to 25 seconds for the exact Sample Folder and root
+sentinel. It does not select or import any item. If the public controls
+cannot prove the picker location, the result is unverified. Picker
+visibility, exact-domain removal, and callback collection have separate
+receipts. The original Files app visibility assertion stays in its own
+existing test.

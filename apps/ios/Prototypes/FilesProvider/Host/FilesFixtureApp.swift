@@ -2,6 +2,7 @@ import FileProvider
 import Foundation
 import OSLog
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct FilesFixtureApp: App {
@@ -132,6 +133,12 @@ private enum FixtureRegistrationProbe {
 }
 
 private struct FixtureOptInView: View {
+  @State private var pickerPresented = false
+
+  private var pickerObservation: Bool {
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker")
+  }
+
   @State private var status = "registering"
   @State private var confirmed = false
   @State private var cancelled = false
@@ -150,6 +157,11 @@ private struct FixtureOptInView: View {
   var body: some View {
     Form {
       Text(verbatim: status).accessibilityIdentifier("fixture-opt-in-status")
+      if pickerObservation {
+        Button("Open synthetic document picker") { pickerPresented = true }
+          .accessibilityIdentifier("fixture-opt-in-open-picker")
+          .disabled(status != "waiting-for-files-opt-in" || cancelled)
+      }
       if observesFinalDomain && !finalDomainReceipt.isEmpty {
         Text(verbatim: finalDomainReceipt)
           .accessibilityIdentifier("fixture-opt-in-final-domain-receipt")
@@ -201,6 +213,9 @@ private struct FixtureOptInView: View {
       }
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
+    }
+    .fileImporter(isPresented: $pickerPresented, allowedContentTypes: [.item]) { _ in
+      // Observe visibility only. Never read or retain a selected URL.
     }
     .task {
       await FixtureHydrationProbe.runOptIn(
