@@ -254,7 +254,7 @@ final class FilesFixtureOptInTests: XCTestCase {
   #if RAIUN_FIXTURE_ROOT_SENTINEL
   private enum EnablementError: Error {
     case editStateUnverified, domainStateUnverified, switchMissingOrAmbiguous, switchNotOff
-    case switchDidNotTurnOn, domainNotEnabledAfterDone
+    case switchDidNotTurnOff, switchDidNotTurnOn, domainNotEnabledAfterDone
   }
 
   @MainActor
@@ -364,6 +364,45 @@ final class FilesFixtureOptInTests: XCTestCase {
 
   @MainActor
   private func enableExactFixtureSwitch(in files: XCUIApplication) throws {
+    let initial = try exactFixtureSwitch(in: files)
+    switch initial.toggle.value as? String {
+    case "1" where initial.hasExactRow:
+      recordObservation("FILES_ENABLEMENT_V1 initial-switch=on")
+      initial.toggle.tap()
+      let off = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", "0"), object: initial.toggle)
+      guard XCTWaiter.wait(for: [off], timeout: 5) == .completed else {
+        throw EnablementError.switchDidNotTurnOff
+      }
+    case "0":
+      recordObservation("FILES_ENABLEMENT_V1 initial-switch=off")
+    default:
+      recordObservation("FILES_ENABLEMENT_V1 action=initial-switch-unverified")
+      throw EnablementError.switchNotOff
+    }
+
+    // Re-resolve the exact fixture control after the optional baseline transition.
+    _ = try enablementDoneButton(in: files)
+    let measured = try exactFixtureSwitch(in: files)
+    guard measured.toggle.value as? String == "0",
+      !initial.hasExactRow || measured.hasExactRow
+    else { throw EnablementError.switchNotOff }
+    recordObservation("FILES_ENABLEMENT_V1 baseline-switch-off=true")
+    let toggle = measured.toggle
+    toggle.tap()
+    recordObservation("FILES_ENABLEMENT_V1 action=exact-switch-tap-returned")
+    let on = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+    guard XCTWaiter.wait(for: [on], timeout: 5) == .completed else {
+      throw EnablementError.switchDidNotTurnOn
+    }
+    recordObservation("FILES_ENABLEMENT_V1 switch-on=true")
+  }
+
+  @MainActor
+  private func exactFixtureSwitch(in files: XCUIApplication) throws
+    -> (toggle: XCUIElement, hasExactRow: Bool)
+  {
     let names = Self.enablementLabels
     let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
     let rowID = NSPredicate(format: "identifier == %@", "DOC.sidebar.item.FilesFixture")
@@ -402,18 +441,7 @@ final class FilesFixtureOptInTests: XCTestCase {
         || (toggle.frame == directSwitches.firstMatch.frame
           && toggle.identifier == directSwitches.firstMatch.identifier)
     else { throw EnablementError.switchMissingOrAmbiguous }
-    guard toggle.value as? String == "0" else {
-      recordObservation("FILES_ENABLEMENT_V1 action=switch-not-explicitly-off")
-      throw EnablementError.switchNotOff
-    }
-    toggle.tap()
-    recordObservation("FILES_ENABLEMENT_V1 action=exact-switch-tap-returned")
-    let on = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
-    guard XCTWaiter.wait(for: [on], timeout: 5) == .completed else {
-      throw EnablementError.switchDidNotTurnOn
-    }
-    recordObservation("FILES_ENABLEMENT_V1 switch-on=true")
+    return (toggle: toggle, hasExactRow: rowCount == 1)
   }
   #endif
 
