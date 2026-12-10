@@ -207,6 +207,7 @@ jobs:
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
+            -only-testing:RaiunAppTests/LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
@@ -258,6 +259,36 @@ jobs:
               > "$RAIUN_VAULT_EVIDENCE/simulator-tests.json"
             xcrun xcresulttool export attachments --path "$result" \
               --output-path "$RAIUN_VAULT_EVIDENCE/vault-unlock-attachments"
+            python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+
+          evidence = Path(os.environ["RAIUN_VAULT_EVIDENCE"])
+          source = evidence / "vault-unlock-attachments"
+          destination = evidence / "text-editor-surface-attachments"
+          destination.mkdir(exist_ok=True)
+          manifest = json.loads((source / "manifest.json").read_text())
+          test_id = "LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent()"
+          selected = []
+          for entry in manifest:
+              if entry.get("testIdentifier") != test_id:
+                  continue
+              captures = []
+              for attachment in entry.get("attachments", []):
+                  label = attachment.get("suggestedHumanReadableName", "")
+                  if not label.startswith(("positive-native-text-editor-surface-",
+                                           "incomplete-native-text-editor-surface-")):
+                      continue
+                  name = attachment["exportedFileName"]
+                  if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
+                      raise ValueError("Unexpected native editor attachment name")
+                  shutil.copyfile(source / name, destination / name)
+                  captures.append(attachment)
+              selected.append({**entry, "attachments": captures})
+          (destination / "manifest.json").write_text(json.dumps(selected, indent=2) + "\n")
+          PY
           fi
           if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
             lock_status=0
@@ -443,6 +474,7 @@ jobs:
             ios-vault-combined-evidence/simulator-platform.log
             ios-vault-combined-evidence/simulator-test.log
             ios-vault-combined-evidence/simulator-tests.json
+            ios-vault-combined-evidence/text-editor-surface-attachments/*
             ios-vault-combined-evidence/settings-large-text.log
             ios-vault-combined-evidence/settings-large-text-geometry-*
             ios-vault-combined-evidence/settings-large-text-geometry-*/settingsFull.json
