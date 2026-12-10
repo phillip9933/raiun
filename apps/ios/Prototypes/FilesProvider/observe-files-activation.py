@@ -30,6 +30,8 @@ PROVIDER_EVENTS = {
     for stage in (
         "enumerator-requested", "enumerator-returned", "enumerator-rejected", "items-entered",
         "items-inactive", "items-page-rejected", "items-finished",
+        "enumerator-invalidated", "changes-entered", "changes-inactive",
+        "changes-anchor-rejected", "changes-finished", "anchor-returned", "anchor-unavailable",
     )
 } | {
     f"{PREFIX}items-batch-{scope}-{count}"

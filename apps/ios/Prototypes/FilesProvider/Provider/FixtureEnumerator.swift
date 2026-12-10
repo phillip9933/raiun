@@ -41,6 +41,7 @@ final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
 
   func invalidate() {
     lifetime.invalidate()
+    FixtureActivation.record("enumerator-invalidated-\(scope)")
   }
 
   func enumerateItems(
@@ -68,19 +69,26 @@ final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
   func enumerateChanges(
     for observer: NSFileProviderChangeObserver, from syncAnchor: NSFileProviderSyncAnchor
   ) {
+    FixtureActivation.record("changes-entered-\(scope)")
     guard active else {
+      FixtureActivation.record("changes-inactive-\(scope)")
       observer.finishEnumeratingWithError(fixtureError(.providerDomainTemporarilyUnavailable))
       return
     }
     guard syncAnchor == anchor else {
+      FixtureActivation.record("changes-anchor-rejected-\(scope)")
       observer.finishEnumeratingWithError(fixtureError(.syncAnchorExpired))
       return
     }
     observer.finishEnumeratingChanges(upTo: anchor, moreComing: false)
+    FixtureActivation.record("changes-finished-\(scope)")
   }
 
   func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-    completionHandler(active ? anchor : nil)
+    let isActive = active
+    let stage = isActive ? "anchor-returned" : "anchor-unavailable"
+    FixtureActivation.record("\(stage)-\(scope)")
+    completionHandler(isActive ? anchor : nil)
   }
 
   private var active: Bool { lifetime.active && domainLifetime.active }
