@@ -1493,24 +1493,7 @@ struct BrowserView: View {
       .buttonStyle(.plain)
       .accessibilityIdentifier("files.location.\(space.id)")
       if space.isProject == true && !store.isUITest {
-        Menu {
-          Button("Rename Space", systemImage: "pencil") { openSpaceEdit(.name, for: space) }
-          Button("Edit description", systemImage: "text.alignleft") {
-            openSpaceEdit(.description, for: space)
-          }
-          if space.presentation?.totalBytes != nil {
-            Button("Edit storage limit", systemImage: "externaldrive") {
-              openSpaceEdit(.quota, for: space)
-            }
-          }
-        } label: {
-          Image(systemName: "ellipsis")
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Space actions")
-        .accessibilityIdentifier("files.location.actions.\(space.id)")
-        .disabled(scenePhase != .active || store.loading || store.recoveryRequired)
+        ProjectSpaceActionsMenu(space: space) { field in openSpaceEdit(field, for: space) }
       }
     }
   }

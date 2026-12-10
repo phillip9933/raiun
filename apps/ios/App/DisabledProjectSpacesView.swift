@@ -24,10 +24,7 @@ struct DisabledProjectSpacesButton: View {
   private func refreshActiveSpaces() {
     guard let restoredAccess else { return }
     self.restoredAccess = nil
-    Task {
-      guard store.disabledProjectSpacesIsCurrent(restoredAccess) else { return }
-      await store.refreshSpaces()
-    }
+    Task { await store.refreshProjectSpacesAfterLifecycle(restoredAccess) }
   }
 }
 
@@ -195,7 +192,7 @@ private struct DisabledProjectSpacesView: View {
         guard current, !Task.isCancelled else { return }
         restoreRequiresRefresh = true
         restoreNotice =
-          (error as? DisabledProjectSpaceRestoreError) == .outcomeUncertain
+          (error as? ProjectSpaceLifecycleError) == .outcomeUncertain
           ? "Update result unknown. Refresh the Space list before trying again."
           : "Couldn’t enable this Space. Refresh the list before trying again."
       }
@@ -289,13 +286,54 @@ extension AppStore {
   func restoreDisabledProjectSpace(
     _ space: DisabledProjectSpace, access: DisabledProjectSpacesAccess
   ) async throws {
+    try await performProjectSpaceLifecycle(spaceID: space.id, access: access) {
+      client, credential, requireCurrent in
+      try await client.restore(space, credential: credential, requireCurrent: requireCurrent)
+    }
+  }
+
+  func projectSpaceDisableIsCurrent(
+    _ space: CloudSpace, access: DisabledProjectSpacesAccess
+  ) -> Bool {
+    space.isProject == true && disabledProjectSpacesIsCurrent(access)
+      && spaces.contains { current in
+        current.isProject == true && current.id.utf8.elementsEqual(space.id.utf8)
+          && current.name.utf8.elementsEqual(space.name.utf8)
+          && current.rootItemID.utf8.elementsEqual(space.rootItemID.utf8)
+          && current.davRoot.absoluteString.utf8.elementsEqual(space.davRoot.absoluteString.utf8)
+      }
+  }
+
+  func disableProjectSpace(_ space: CloudSpace, access: DisabledProjectSpacesAccess) async throws {
+    try await performProjectSpaceLifecycle(
+      spaceID: space.id, access: access,
+      targetIsCurrent: { self.projectSpaceDisableIsCurrent(space, access: access) },
+      perform: { client, credential, requireCurrent in
+        try await client.disable(space, credential: credential, requireCurrent: requireCurrent)
+      })
+  }
+
+  func refreshProjectSpacesAfterLifecycle(_ access: DisabledProjectSpacesAccess) async {
+    guard disabledProjectSpacesIsCurrent(access) else { return }
+    await refreshSpaces()
+  }
+
+  private func performProjectSpaceLifecycle(
+    spaceID: String, access: DisabledProjectSpacesAccess,
+    targetIsCurrent: @escaping @MainActor @Sendable () -> Bool = { true },
+    perform: @escaping @Sendable (
+      DisabledProjectSpaceClient, AccessCredential, @Sendable () async throws -> Void
+    ) async throws -> Void
+  ) async throws {
     let requireCurrent: @MainActor @Sendable () throws -> Void = {
       try Task.checkCancellation()
-      guard self.disabledProjectSpacesIsCurrent(access) else { throw CancellationError() }
+      guard self.disabledProjectSpacesIsCurrent(access), targetIsCurrent() else {
+        throw CancellationError()
+      }
     }
     try requireCurrent()
     let account = access.context.account
-    let operationKey = [Data(account.id.utf8), Data(space.id.utf8)]
+    let operationKey = [Data(account.id.utf8), Data(spaceID.utf8)]
     guard activeProjectSpaceEdits.insert(operationKey).inserted else {
       throw ProjectSpaceEditAccessError.unavailable
     }
@@ -307,10 +345,10 @@ extension AppStore {
         id: account.id, server: account.server, displayName: account.displayName))
     try await networkMutation(
       {
-        try await client.restore(space, credential: authorization) { try await requireCurrent() }
-      }, onRetired: { _ in DisabledProjectSpaceRestoreError.outcomeUncertain })
+        try await perform(client, authorization) { try await requireCurrent() }
+      }, onRetired: { _ in ProjectSpaceLifecycleError.outcomeUncertain })
     guard disabledProjectSpacesIsCurrent(access) else {
-      throw DisabledProjectSpaceRestoreError.outcomeUncertain
+      throw ProjectSpaceLifecycleError.outcomeUncertain
     }
   }
 }

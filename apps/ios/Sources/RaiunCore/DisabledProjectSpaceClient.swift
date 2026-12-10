@@ -10,7 +10,7 @@ public struct DisabledProjectSpace: Identifiable, Hashable, Sendable {
   public let davRoot: URL
 }
 
-public enum DisabledProjectSpaceRestoreError: Error, Equatable, Sendable {
+public enum ProjectSpaceLifecycleError: Error, Equatable, Sendable {
   case changed
   case outcomeUncertain
 }
@@ -50,14 +50,14 @@ public struct DisabledProjectSpaceClient: Sendable {
     requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws {
     guard captured.accountID.utf8.elementsEqual(account.id.utf8) else {
-      throw DisabledProjectSpaceRestoreError.changed
+      throw ProjectSpaceLifecycleError.changed
     }
     let policy = try EndpointPolicy(server: account.server)
     try policy.davRoot(captured.davRoot)
     guard Self.validText(captured.id), Self.validText(captured.name),
       Self.validText(captured.rootItemID)
     else {
-      throw DisabledProjectSpaceRestoreError.changed
+      throw ProjectSpaceLifecycleError.changed
     }
     try await requireCurrent()
     try Task.checkCancellation()
@@ -66,7 +66,7 @@ public struct DisabledProjectSpaceClient: Sendable {
     guard let prior = exactRecord(before, id: captured.id),
       Self.matches(prior, captured: captured), prior.deletedFieldPresent,
       prior.deletedState?.utf8.elementsEqual("trashed".utf8) == true
-    else { throw DisabledProjectSpaceRestoreError.changed }
+    else { throw ProjectSpaceLifecycleError.changed }
 
     let endpoint = try Self.driveEndpoint(server: account.server, driveID: captured.id)
     try policy.sameOrigin(endpoint)
@@ -103,7 +103,60 @@ public struct DisabledProjectSpaceClient: Sendable {
         Self.matches(restored, captured: captured), !restored.deletedFieldPresent
       else { throw CloudError.invalidResponse }
     } catch {
-      throw DisabledProjectSpaceRestoreError.outcomeUncertain
+      throw ProjectSpaceLifecycleError.outcomeUncertain
+    }
+  }
+
+  /// Soft-disables an ordinary project Space. OpenCloud removes member access but retains its data.
+  public func disable(
+    _ captured: CloudSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    guard captured.isProject == true, captured.isPersonal != true else {
+      throw ProjectSpaceLifecycleError.changed
+    }
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.davRoot(captured.davRoot)
+    guard Self.validText(captured.id), Self.validText(captured.name),
+      Self.validText(captured.rootItemID)
+    else { throw ProjectSpaceLifecycleError.changed }
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    let before = try await inventory(credential: credential, requireCurrent: requireCurrent)
+    guard let prior = exactRecord(before, id: captured.id),
+      Self.matches(prior, captured: captured), !prior.deletedFieldPresent
+    else { throw ProjectSpaceLifecycleError.changed }
+
+    let endpoint = try Self.driveEndpoint(server: account.server, driveID: captured.id)
+    try policy.sameOrigin(endpoint)
+    var mutation = URLRequest(url: endpoint)
+    mutation.httpMethod = "DELETE"
+    mutation.httpShouldHandleCookies = false
+    let authorization = try credential.header()
+    mutation.setValue(authorization, forHTTPHeaderField: "Authorization")
+    mutation.setValue("application/json", forHTTPHeaderField: "Accept")
+    mutation.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    mutation.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+    mutation.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
+    try Self.validateDisableRequest(
+      mutation, server: account.server, driveID: captured.id, authorization: authorization)
+
+    try await requireCurrent()
+    try Task.checkCancellation()
+    do {
+      let response = try await transport.send(mutation, maximumResponseBytes: 1)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      try Self.validateDisableResponse(response, for: mutation)
+
+      let after = try await inventory(credential: credential, requireCurrent: requireCurrent)
+      guard let disabled = exactRecord(after, id: captured.id),
+        Self.matches(disabled, captured: captured), disabled.deletedFieldPresent,
+        disabled.deletedState?.utf8.elementsEqual("trashed".utf8) == true
+      else { throw CloudError.invalidResponse }
+    } catch {
+      throw ProjectSpaceLifecycleError.outcomeUncertain
     }
   }
 
@@ -195,6 +248,14 @@ public struct DisabledProjectSpaceClient: Sendable {
         == true
   }
 
+  private static func matches(_ record: DriveRecord, captured: CloudSpace) -> Bool {
+    record.isOrdinaryProject
+      && record.name?.utf8.elementsEqual(captured.name.utf8) == true
+      && record.rootItemID?.utf8.elementsEqual(captured.rootItemID.utf8) == true
+      && record.davRoot?.absoluteString.utf8.elementsEqual(captured.davRoot.absoluteString.utf8)
+        == true
+  }
+
   private static func driveEndpoint(server: URL, driveID: String) throws -> URL {
     guard
       var parts = URLComponents(
@@ -276,6 +337,39 @@ public struct DisabledProjectSpaceClient: Sendable {
         else { throw CloudError.invalidResponse }
       }
     }
+  }
+
+  private static func validateDisableRequest(
+    _ request: URLRequest, server: URL, driveID: String, authorization: String
+  ) throws {
+    let expected = try driveEndpoint(server: server, driveID: driveID)
+    let headers = request.allHTTPHeaderFields ?? [:]
+    guard request.httpMethod == "DELETE", request.httpBody == nil, request.httpBodyStream == nil,
+      request.url?.absoluteString.utf8.elementsEqual(expected.absoluteString.utf8) == true,
+      request.url?.query == nil, request.url?.fragment == nil,
+      !request.httpShouldHandleCookies,
+      request.value(forHTTPHeaderField: "Authorization") == authorization,
+      request.value(forHTTPHeaderField: "Accept") == "application/json",
+      request.value(forHTTPHeaderField: "Cache-Control") == "no-store",
+      request.value(forHTTPHeaderField: "X-Requested-With") == "XMLHttpRequest",
+      UUID(uuidString: request.value(forHTTPHeaderField: "X-Request-ID") ?? "") != nil,
+      request.value(forHTTPHeaderField: "Purge") == nil,
+      request.value(forHTTPHeaderField: "Content-Type") == nil,
+      headers.keys.allSatisfy({
+        ["authorization", "accept", "cache-control", "x-requested-with", "x-request-id"]
+          .contains($0.lowercased())
+      })
+    else { throw CloudError.invalidEndpoint }
+  }
+
+  private static func validateDisableResponse(_ response: HTTPResponse, for request: URLRequest)
+    throws
+  {
+    guard let responseURL = response.url?.absoluteString,
+      let requestURL = request.url?.absoluteString,
+      response.status == 204, response.body.isEmpty, response.contentRange == nil,
+      responseURL.utf8.elementsEqual(requestURL.utf8)
+    else { throw CloudError.invalidResponse }
   }
 
   private static func validatePageURL(_ url: URL, initial: URL, policy: EndpointPolicy) throws {

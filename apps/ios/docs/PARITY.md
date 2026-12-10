@@ -216,9 +216,10 @@ file review and requires a fresh review before starting a manual backup.
 
 The Spaces screen offers **Disabled Spaces** after account discovery. It shows
 ordinary project Spaces that the server marks disabled and lets the active
-account list. **Enable Space** requires confirmation and verifies the exact
-Space before and after the restore request. Live administrator verification
-is pending. [OpenCloud Spaces API](https://docs.opencloud.eu/docs/dev/server/apis/http/graph/spaces/)
+account list. **Enable Space** and **Disable Space** each ask for confirmation
+and verify the exact Space before and after the request. Disabling suspends
+member access and retains the files. Live administrator verification is
+pending. [OpenCloud Spaces API](https://docs.opencloud.eu/docs/dev/server/apis/http/graph/spaces/)
 
 **Test HTTPS connection** shows the HTTP status if the configured endpoint
 responds with a non-success code. Transport failures and invalid responses
