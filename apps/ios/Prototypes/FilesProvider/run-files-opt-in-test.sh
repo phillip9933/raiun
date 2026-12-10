@@ -50,7 +50,16 @@ if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"
   wait "$capture_pid"
 fi
-if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit || "$mode" == --preview-document ]]; then
+if [[ "$mode" == --preview-document ]]; then
+  observation_status=0
+  python3 observe-files-activation.py "$device" "$evidence" || observation_status=$?
+  printf 'XCUI result: %s\nActivation log result: %s\n' "$test_status" "$observation_status"
+  if [[ "$test_status" != 0 ]]; then
+    exit "$test_status"
+  fi
+  exit "$observation_status"
+fi
+if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit ]]; then
   printf 'Files %s observation XCTest result: %s\n' "$mode" "$test_status"
   exit "$test_status"
 fi

@@ -38,3 +38,21 @@ verification through OSLog. A separate launch removes the exact domain and
 verifies absence. The artifact keeps independent manager, extension and
 cleanup observations. Files UI, picker-client access and physical-device
 behavior require separate checks.
+
+## Direct Files observation
+
+The `[files-fixture-direct-preview]` workflow uses a fresh disposable
+simulator and opens the exact fixture location in Files. It waits up to
+25 seconds for **Sample Folder** and separately checks the document
+preview and exact-domain removal. It does not press Continue or issue an
+explicit manager download.
+
+Before simulator deletion, the runner collects allowlisted callbacks from
+registration start to the fixture Cancel action. The report lists provider
+initialization, root metadata, enumerator requests and returns, item batches,
+completion callbacks and any fetch and byte-staging events. A completion
+callback shows that the extension passed its batch to the observer. The
+XCTest receipt separately shows whether Files displayed the folder. Empty
+events mean the collector saw no allowlisted provider callback inside a
+verified window. A command failure or invalid window leaves that observation
+unverified. The runner stores only relative timestamps and fixed event names.

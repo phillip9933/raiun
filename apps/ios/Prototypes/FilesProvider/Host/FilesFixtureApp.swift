@@ -154,7 +154,10 @@ private struct FixtureOptInView: View {
       if !requestReceipt.isEmpty {
         Text(verbatim: requestReceipt).accessibilityIdentifier("fixture-opt-in-request-receipt")
       }
-      Button("Cancel synthetic probe") { cancelled = true }
+      Button("Cancel synthetic probe") {
+        FixtureHydrationProbe.recordFilesObservationEnd()
+        cancelled = true
+      }
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
     }
@@ -206,6 +209,11 @@ private enum FixtureHydrationProbe {
     }
   }
 
+  static func recordFilesObservationEnd() {
+    guard let run = runID else { return }
+    log.notice("FILES_ACTIVATION_END_V1 \(run, privacy: .public)")
+  }
+
   static func runOptIn(
     confirmed: @escaping @MainActor () -> Bool,
     cancelled: @escaping @MainActor () -> Bool,
@@ -214,6 +222,8 @@ private enum FixtureHydrationProbe {
   ) async {
     guard !started, let run = runID else { return }
     started = true
+    // Registration can activate the provider before Files opens its location.
+    log.notice("FILES_ACTIVATION_BEGIN_V1 \(run, privacy: .public)")
     let outcome = await request(run: run) {
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()

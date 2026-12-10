@@ -1,11 +1,33 @@
 import FileProvider
 import Foundation
+import OSLog
+
+enum FixtureActivation {
+  private static let log = Logger(
+    subsystem: "local.raiun.rehearsal.files.dec09", category: "synthetic-activation")
+
+  static func scope(of container: NSFileProviderItemIdentifier) -> String {
+    switch container {
+    case .rootContainer: "root"
+    case .workingSet: "working-set"
+    case .trashContainer: "trash"
+    case FixtureNode.folder.identifier: "sample-folder"
+    default: "other"
+    }
+  }
+
+  static func record(_ event: String) {
+    // Callers supply fixed stage names and the five synthetic container classes above.
+    log.notice("FILES_ACTIVATION_PROVIDER_V1 \(event, privacy: .public)")
+  }
+}
 
 final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
   private let lifetime = FixtureLifetime()
   private let domainLifetime: FixtureLifetime
   private let nodes: [FixtureNode]
   private let anchor: NSFileProviderSyncAnchor
+  private let scope: String
 
   init(
     container: NSFileProviderItemIdentifier, nodes: [FixtureNode],
@@ -13,6 +35,7 @@ final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
   ) {
     self.nodes = nodes
     self.domainLifetime = domainLifetime
+    scope = FixtureActivation.scope(of: container)
     anchor = NSFileProviderSyncAnchor(Data("snapshot:1:\(container.rawValue)".utf8))
   }
 
@@ -23,18 +46,23 @@ final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
   func enumerateItems(
     for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage
   ) {
+    FixtureActivation.record("items-entered-\(scope)")
     guard active else {
+      FixtureActivation.record("items-inactive-\(scope)")
       observer.finishEnumeratingWithError(fixtureError(.providerDomainTemporarilyUnavailable))
       return
     }
     guard page.rawValue == NSFileProviderPage.initialPageSortedByName as Data
       || page.rawValue == NSFileProviderPage.initialPageSortedByDate as Data
     else {
+      FixtureActivation.record("items-page-rejected-\(scope)")
       observer.finishEnumeratingWithError(fixtureError(.pageExpired))
       return
     }
     observer.didEnumerate(nodes.map(FixtureItem.init))
+    FixtureActivation.record("items-batch-\(scope)-\(nodes.count)")
     observer.finishEnumerating(upTo: nil)
+    FixtureActivation.record("items-finished-\(scope)")
   }
 
   func enumerateChanges(

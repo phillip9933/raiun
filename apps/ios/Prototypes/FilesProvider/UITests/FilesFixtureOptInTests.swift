@@ -158,7 +158,9 @@ final class FilesFixtureOptInTests: XCTestCase {
     try reachBrowseLocationsRoot(in: files, browse: browse)
     try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
     recordObservation("FILES_DIRECT_PREVIEW_V1 opened-fixture-location")
-    try visibleFixtureRow(["Sample Folder"], in: files).tap()
+    let folder = try visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)
+    recordObservation("FILES_DIRECT_PREVIEW_V1 exact-sample-folder-visible")
+    folder.tap()
     recordObservation("FILES_DIRECT_PREVIEW_V1 opened-sample-folder")
     try visibleFixtureRow(["Synthetic.txt", "Synthetic"], in: files).tap()
     recordObservation("FILES_DIRECT_PREVIEW_V1 tapped-synthetic-document")
@@ -177,12 +179,13 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
-  private func visibleFixtureRow(_ labels: [String], in files: XCUIApplication) throws
-    -> XCUIElement
+  private func visibleFixtureRow(
+    _ labels: [String], in files: XCUIApplication, timeout: TimeInterval = 8
+  ) throws -> XCUIElement
   {
     let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)
     let primary = files.descendants(matching: .any).matching(exact)
-    guard primary.firstMatch.waitForExistence(timeout: 8), files.state == .runningForeground
+    guard primary.firstMatch.waitForExistence(timeout: timeout), files.state == .runningForeground
     else { throw FixtureTestError.nonUniqueControl(0) }
     for type: XCUIElement.ElementType in [.button, .cell, .staticText, .other] {
       let candidates = files.descendants(matching: type).matching(exact)
@@ -388,6 +391,8 @@ final class FilesFixtureOptInTests: XCTestCase {
       print("FILES_LOCATIONS_MORE_SCREENSHOT_V1 before-more")
     } else if name == "FilesLocationsRootMoreFailure" {
       print("FILES_LOCATIONS_MORE_SCREENSHOT_V1 lookup-failure")
+    } else if name == "FilesFixtureDocument" {
+      print("FILES_DIRECT_PREVIEW_V1 screenshot-captured")
     } else {
       print("FILES_BROWSE_ROOT_SCREENSHOT_V1 captured")
     }

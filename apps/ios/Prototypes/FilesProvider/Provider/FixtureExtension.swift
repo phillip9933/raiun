@@ -12,10 +12,13 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
   required init(domain: NSFileProviderDomain) {
     self.domain = domain
     super.init()
+    FixtureActivation.record(
+      domain.identifier == FixtureDomain.identifier ? "init-fixture-domain" : "init-other-domain")
   }
 
   func invalidate() {
     lifetime.invalidate()
+    FixtureActivation.record("invalidated")
   }
 
   func item(
@@ -23,6 +26,8 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
     completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void
   ) -> Progress {
     let progress = Progress(totalUnitCount: 1)
+    let root = identifier == .rootContainer
+    if root { FixtureActivation.record("root-item-requested") }
     do {
       try requireDomain()
       guard let node = FixtureNode.lookup(identifier) else {
@@ -30,8 +35,10 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
       }
       progress.completedUnitCount = 1
       completionHandler(FixtureItem(node), nil)
+      if root { FixtureActivation.record("root-item-returned") }
     } catch {
       completionHandler(nil, error)
+      if root { FixtureActivation.record("root-item-rejected") }
     }
     return progress
   }
@@ -39,18 +46,28 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
   func enumerator(
     for container: NSFileProviderItemIdentifier, request: NSFileProviderRequest
   ) throws -> NSFileProviderEnumerator {
-    try requireDomain()
-    let nodes: [FixtureNode]
-    if container == .workingSet {
-      nodes = [.folder, .document]
-    } else if container == .trashContainer {
-      nodes = []
-    } else if let node = FixtureNode.lookup(container), node != .document {
-      nodes = node.children
-    } else {
-      throw fixtureError(.noSuchItem)
+    let scope = FixtureActivation.scope(of: container)
+    FixtureActivation.record("enumerator-requested-\(scope)")
+    do {
+      try requireDomain()
+      let nodes: [FixtureNode]
+      if container == .workingSet {
+        nodes = [.folder, .document]
+      } else if container == .trashContainer {
+        nodes = []
+      } else if let node = FixtureNode.lookup(container), node != .document {
+        nodes = node.children
+      } else {
+        throw fixtureError(.noSuchItem)
+      }
+      let enumerator = FixtureEnumerator(
+        container: container, nodes: nodes, domainLifetime: lifetime)
+      FixtureActivation.record("enumerator-returned-\(scope)")
+      return enumerator
+    } catch {
+      FixtureActivation.record("enumerator-rejected-\(scope)")
+      throw error
     }
-    return FixtureEnumerator(container: container, nodes: nodes, domainLifetime: lifetime)
   }
 
   func fetchContents(
