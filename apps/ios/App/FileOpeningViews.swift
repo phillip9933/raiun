@@ -53,6 +53,7 @@ struct FileOpeningSettingsView: View {
       Text("Ask before sharing").tag(true)
     }
     .pickerStyle(.menu)
+    .accessibilityValue(selection.wrappedValue ? Text("Ask before sharing") : Text("Preview"))
     .accessibilityIdentifier("settings.opening-files.\(kind)")
   }
 }

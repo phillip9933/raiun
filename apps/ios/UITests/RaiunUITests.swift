@@ -455,8 +455,8 @@ final class RaiunUITests: XCTestCase {
     }
     XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "1")
-    dividers.tap()
-    XCTAssertEqual(dividers.value as? String, "0")
+    captureSyntheticState(app, name: "storm-divider-switch-before-disable")
+    tapStormDividerSwitch(dividers, expected: "0", in: app)
     try navigationButton("Files", in: app).tap()
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
@@ -465,8 +465,24 @@ final class RaiunUITests: XCTestCase {
       settings.swipeUp()
     }
     XCTAssertEqual(dividers.value as? String, "0")
-    dividers.tap()
-    XCTAssertEqual(dividers.value as? String, "1")
+    tapStormDividerSwitch(dividers, expected: "1", in: app)
+  }
+
+  @MainActor
+  private func tapStormDividerSwitch(
+    _ control: XCUIElement, expected: String, in app: XCUIApplication
+  ) {
+    XCTAssertTrue(control.isHittable)
+    // SwiftUI can report the whole row as the switch element. Tap the trailing switch itself.
+    control.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+    let changed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", expected), object: control)
+    let outcome = XCTWaiter.wait(for: [changed], timeout: 5)
+    if outcome != .completed {
+      captureSyntheticState(app, name: "storm-divider-switch-state-unverified")
+    }
+    XCTAssertEqual(outcome, .completed)
+    XCTAssertEqual(control.value as? String, expected)
   }
 
   @MainActor

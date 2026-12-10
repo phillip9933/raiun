@@ -25,8 +25,13 @@ The native All spaces and Save as journeys passed on all three.
 The iPhone SE App Lock return-from-background journey also passed.
 The separate large-text Settings phase retained issues on iOS 18.5 and SE.
 Native compilation after the hosted-fixture concurrency correction
-passed on all three simulator runners at `5d93498`. The newer iOS design
-and transfer summary require their focused native runs.
+passed on all three simulator runners at `5d93498`. The iOS 26.5 run
+passed 212 selected cases and skipped one physical-only case. Welcome
+and the folder breadcrumb passed. Opening file preferences and the
+divider toggle failed their native assertions. The latest source exposes
+the selected opening value to accessibility and targets the native
+divider switch in the UI test. Those corrections require a rerun, as
+does the transfer summary.
 [Navigation and Settings evidence](https://github.com/phillip9933/raiun/actions/runs/48489817388)
 · [Revised native matrix](https://github.com/phillip9933/raiun/actions/runs/48503980473)
 
