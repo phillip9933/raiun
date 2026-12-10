@@ -157,6 +157,15 @@ final class FileLibrary: ObservableObject {
         access: AppLockController.hostedReadyDisabled(), storageRoot: storageRoot,
         uploader: uploader, downloader: downloader)
     }
+
+    // DEV-LIMIT(IOS-026): Volatile transfer projections for the Storm UI test.
+    func installStormTransferFixture(_ entries: [TransferEntry]) {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-storm-transfers-test"),
+        accessController.contentIsReady, history.isEmpty, tasks.isEmpty
+      else { return }
+      history = entries
+    }
   #endif
 
   struct Drain {

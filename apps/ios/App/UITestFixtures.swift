@@ -38,6 +38,16 @@
     // DEV-LIMIT(IOS-001): No saved-account restoration, network or Keychain use.
     func installUITestFixtures() {
       adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
+      guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
+      let local = TransferEntry(
+        id: "storm-local", accountID: UITestFiles.account.id, item: UITestFiles.items[2],
+        space: UITestFiles.space, startedAt: .distantPast, status: .downloading,
+        received: 600_000)
+      let other = TransferEntry(
+        id: "storm-other", accountID: "storm-other-account", item: UITestFiles.items[3],
+        space: UITestFiles.space, startedAt: .distantPast, status: .downloading,
+        received: 10)
+      library.installStormTransferFixture([local, other])
     }
   }
 #endif

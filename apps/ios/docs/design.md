@@ -686,5 +686,7 @@ The iPhone keeps its native tab bar, sheets, SF typography and Dynamic
 Type. iPad keeps its native sidebar. Account identities and the protected
 editor, vault and transfer behavior follow their existing access rules.
 Compare native light and dark captures and compact and large text before
-calling the new theme complete. The launcher artwork has a separate
-cross-platform review.
+calling the new theme complete. The launcher adapts Android's Storm
+foreground and background to the iOS square asset. The cloud and
+lightning cutouts remain legible at iPhone launcher sizes. Check the
+native Home Screen icon on device after installing the build.

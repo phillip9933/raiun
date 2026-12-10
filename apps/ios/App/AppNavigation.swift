@@ -131,14 +131,17 @@ private struct ActiveTransferSummary: View {
       !store.recoveryRequired, !store.recoveryInProgress,
       let accountID = store.selectedAccount?.id
     {
-      let active = library.transfers.filter { $0.accountID == accountID && $0.status.isActive }
+      let active = library.transfers.filter {
+        $0.accountID.utf8.elementsEqual(accountID.utf8) && $0.status.isActive
+      }
       if let first = active.first {
         let generation = store.contextGeneration
         let detail = active.count == 1 ? activity(first) : ("Transfers in progress", nil)
         Button {
           guard scenePhase == .active, admittedScene() == scene, store.contentIsReady,
             !store.recoveryRequired, !store.recoveryInProgress,
-            store.contextGeneration == generation, store.selectedAccount?.id == accountID
+            store.contextGeneration == generation, let currentAccount = store.selectedAccount,
+            currentAccount.id.utf8.elementsEqual(accountID.utf8)
           else { return }
           openTransfers()
         } label: {

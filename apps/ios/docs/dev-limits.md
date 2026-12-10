@@ -276,3 +276,12 @@ covers Cancel, Preview, and Share a copy without loading, writing, or sharing
 any file. The unsigned Release verifier checks that the route marker is absent.
 Production file-copy admission and the system activity sheet require separate
 native testing.
+
+## DEV-LIMIT(IOS-026) Synthetic Storm transfer summary
+
+The paired `--ui-testing --ui-storm-transfers-test` arguments supply two
+fixed in-memory transfer rows in Debug. The selected account has one
+quarter-complete download and the second account provides an isolation
+check. The fixture sends no request, writes no transfer history and
+stays out of Release. The test captures the Files layout and verifies
+that the summary opens Transfers.

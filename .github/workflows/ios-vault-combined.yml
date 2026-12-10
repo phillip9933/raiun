@@ -232,6 +232,7 @@ jobs:
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
             -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
+            -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
             -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
             -only-testing:RaiunUITests/RaiunUITests/testTextCopyReviewRejectsOriginalNameAndRequiresSubmit \
             -only-testing:RaiunUITests/RaiunUITests/testNoteCopyReviewsChosenFolderAndOnlySubmitsAfterConfirmation \

@@ -418,6 +418,27 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testStormTransferSummaryKeepsFilesReachable() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-storm-transfers-test"]
+    app.launch()
+    let summary = app.buttons["files.active-transfer-summary"]
+    let file = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(summary.waitForExistence(timeout: 10))
+    XCTAssertTrue(summary.label.contains("Downloading"))
+    XCTAssertTrue(summary.label.contains("25%"))
+    XCTAssertTrue(file.isHittable)
+    XCTAssertFalse(summary.frame.intersects(file.frame))
+    capture(app, name: "storm-dark-files-active-transfer-synthetic")
+    summary.tap()
+    XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
+    let transfers = app.descendants(matching: .any)["screen.transfers"]
+    XCTAssertTrue(transfers.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
+    XCTAssertFalse(transfers.staticTexts["Autumn in Kyoto.jpg"].exists)
+  }
+
+  @MainActor
   func testStormFileRowDividersCanBeHidden() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "dark")
