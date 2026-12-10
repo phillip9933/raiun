@@ -993,6 +993,34 @@ final class FileLibrary: ObservableObject {
     } catch { message = "The saved file could not be removed. Unlock your device and try again." }
   }
 
+  /// Confirmation owns exact catalog records, never a filename or a fresh replacement.
+  /// Synchronous removal cannot interleave with account/admission changes.
+  func removeOffline(
+    _ records: Set<OfflineRecord>, accountID: String, admission: AppLockController.Admission
+  ) -> OfflineDownloadRemovalResult {
+    guard activeAccountID == accountID, isAccountAdmitted(accountID),
+      accessController.accepts(admission), records.allSatisfy({ $0.accountID == accountID })
+    else { return OfflineDownloadRemovalResult(removed: 0, notRemoved: records.count) }
+    var removed = 0
+    do {
+      let catalog = try catalog()
+      let current = Set(try catalog.read(accountID: accountID))
+      for record in records where current.contains(record) {
+        do {
+          try catalog.remove(record)
+          removed += 1
+        } catch {
+          // The catalog retains its pending-deletion receipt if physical cleanup fails.
+        }
+      }
+    } catch {
+      // A corrupt or unavailable catalog authorizes no removal.
+    }
+    selectAccount(accountID)
+    let remaining = records.count - removed
+    return OfflineDownloadRemovalResult(removed: removed, notRemoved: remaining)
+  }
+
   func previewURL(_ record: OfflineRecord) throws -> URL {
     guard record.accountID == activeAccountID, isAccountAdmitted(record.accountID) else {
       throw LocalStorageError.unavailable

@@ -89,6 +89,50 @@ final class AccountRemovalStoreTests: XCTestCase {
     XCTAssertFalse(try fixture.store.permitsCredentialAccess(accountID: "missing"))
   }
 
+  func testPreferredAccountPersistsWithoutChangingAccountOrder() throws {
+    let fixture = try JournalFixture()
+    XCTAssertNil(try fixture.store.readSelection().preferredAccountID)
+    try fixture.store.preferAccount("second")
+    let selected = try fixture.store.readSelection()
+    XCTAssertEqual(selected.accounts.map(\.id), ["first", "second"])
+    XCTAssertEqual(selected.preferredAccountID, "second")
+
+    try fixture.store.write(selected.accounts + [JournalAccount(id: "third")], preferring: "third")
+    let added = try fixture.store.readSelection()
+    XCTAssertEqual(added.accounts.map(\.id), ["first", "second", "third"])
+    XCTAssertEqual(added.preferredAccountID, "third")
+    XCTAssertTrue(fixture.deletions.isEmpty)
+  }
+
+  func testInterruptedRemovalClearsPreferenceBeforeDeletingCredential() throws {
+    let fixture = try JournalFixture()
+    try fixture.store.preferAccount("second")
+    fixture.failCredential = true
+    XCTAssertThrowsError(try fixture.store.remove(accountID: "second"))
+    XCTAssertFalse(try fixture.store.permitsCredentialAccess(accountID: "second"))
+
+    fixture.failCredential = false
+    let restored = try fixture.store.readSelection()
+    XCTAssertEqual(restored.accounts.map(\.id), ["first"])
+    XCTAssertNil(restored.preferredAccountID)
+  }
+
+  func testUnknownOrFailedSelectionDoesNotReplaceExistingPreference() throws {
+    let fixture = try JournalFixture()
+    try fixture.store.preferAccount("first")
+    XCTAssertThrowsError(try fixture.store.preferAccount("missing"))
+    fixture.failWrite = 2
+    XCTAssertThrowsError(try fixture.store.preferAccount("second"))
+    XCTAssertEqual(try fixture.store.readSelection().preferredAccountID, "first")
+    XCTAssertTrue(fixture.deletions.isEmpty)
+
+    fixture.data = Data(
+      #"{"version":1,"accounts":[{"id":"first"}],"pendingRemovalIDs":[],"preferredAccountID":"missing"}"#
+        .utf8)
+    XCTAssertNil(try fixture.store.readSelection().preferredAccountID)
+    XCTAssertFalse(try fixture.store.permitsCredentialAccess(accountID: "missing"))
+  }
+
   func testMalformedOrUnsupportedStateNeverGrantsCredentialAccess() throws {
     let fixture = try JournalFixture()
     let invalidStates = [

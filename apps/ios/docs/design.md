@@ -16,9 +16,9 @@ The compact dock uses the Android destination names **Recents**,
 the leading edge. Swipe from that edge on a root destination, or tap Menu.
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
-available. In **Appearance → Bottom navigation**, choose
-and order three to five dock items, then save. Regular-width iPad layouts use
-a native sidebar. **Personal** and **Spaces** use the Files browser, which
+available. In **Appearance → Bottom navigation**, use the switches to choose
+three to five dock items. Drag the pinned rows into order and save. Regular-width
+iPad layouts use a native sidebar. **Personal** and **Spaces** use the Files browser, which
 shows the current account and server context. The top bar shows the Raiun
 wordmark, Menu, notifications and account controls. Open the folder filter
 from its search icon. Account search stays in the native toolbar while a
@@ -28,7 +28,9 @@ folder toolbar on iPad. Cycle through the detailed list, condensed
 list and grid. Raiun remembers the chosen layout. Locations
 shows owner, description and usage when the server returns those details.
 **Shares** uses **Shared with me**, **Shared by me** and **Public links**.
-**Offline** lists saved items for the selected account. **Transfers** groups
+**Offline** lists saved items for the selected account and shows the count
+and known size of saved downloads. Select downloads and confirm removal to
+free space on this device. **Transfers** groups
 active work and history, with filters for direction, file type, status and
 start date. Bulk actions apply to the selected account's full transfer list.
 Restored unfinished transfers become interrupted. Account removal cancels

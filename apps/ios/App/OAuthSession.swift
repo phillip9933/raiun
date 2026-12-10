@@ -10,6 +10,20 @@ struct OAuthSessionBinding: Codable, Hashable, Sendable {
   let clientID: String
   let authorizationEndpoint: URL
   let tokenEndpoint: URL
+  let verifiedServerUserID: String?
+
+  init(
+    accountID: String, server: URL, issuer: String, clientID: String, authorizationEndpoint: URL,
+    tokenEndpoint: URL, verifiedServerUserID: String? = nil
+  ) {
+    self.accountID = accountID
+    self.server = server
+    self.issuer = issuer
+    self.clientID = clientID
+    self.authorizationEndpoint = authorizationEndpoint
+    self.tokenEndpoint = tokenEndpoint
+    self.verifiedServerUserID = verifiedServerUserID
+  }
 
   private var identifiers: [String] {
     [
@@ -19,19 +33,28 @@ struct OAuthSessionBinding: Codable, Hashable, Sendable {
   }
 
   static func == (lhs: Self, rhs: Self) -> Bool {
-    zip(lhs.identifiers, rhs.identifiers).allSatisfy { pair in
-      pair.0.utf8.elementsEqual(pair.1.utf8)
-    }
+    lhs.verifiedServerUserID.map { Array($0.utf8) }
+      == rhs.verifiedServerUserID.map { Array($0.utf8) }
+      && zip(lhs.identifiers, rhs.identifiers).allSatisfy { pair in
+        pair.0.utf8.elementsEqual(pair.1.utf8)
+      }
   }
 
   func hash(into hasher: inout Hasher) {
     for identifier in identifiers { hasher.combine(Array(identifier.utf8)) }
+    hasher.combine(verifiedServerUserID.map { Array($0.utf8) })
+  }
+
+  func matchesVerifiedIdentity(server: URL, userID: String) -> Bool {
+    guard let verifiedServerUserID else { return false }
+    return self.server.absoluteString.utf8.elementsEqual(server.absoluteString.utf8)
+      && verifiedServerUserID.utf8.elementsEqual(userID.utf8)
   }
 }
 
 enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
   case invalidArchive, bindingMismatch, invalidToken, invalidated, busy, refreshFailed
-  case persistenceFailed
+  case persistenceFailed, identityNotVerified
 
   var errorDescription: String? {
     switch self {
@@ -45,6 +68,8 @@ enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
     case .busy: "This account is already renewing its sign-in. Try again shortly."
     case .persistenceFailed:
       "The renewed sign-in could not be saved securely. Sign in again."
+    case .identityNotVerified:
+      String(localized: "Raiun could not verify that this sign-in belongs to the saved account.")
     }
   }
 }
@@ -322,6 +347,12 @@ final class OAuthSession {
       }),
       let issuer = URL(string: binding.issuer)
     else { throw OAuthSessionError.bindingMismatch }
+    if let userID = binding.verifiedServerUserID {
+      guard !userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        userID.utf8.count <= 1_024,
+        !userID.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+      else { throw OAuthSessionError.bindingMismatch }
+    }
     try validateHTTPS(binding.server, allowQuery: false)
     guard !binding.server.path.hasSuffix("/") else { throw OAuthSessionError.bindingMismatch }
     try validateHTTPS(issuer, allowQuery: false)

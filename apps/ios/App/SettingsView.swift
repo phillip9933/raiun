@@ -40,12 +40,20 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("settings.permissions-link")
       }
-      if !store.isUITest {
-        Section("Data") {
+      Section("Data") {
+        if !store.isUITest {
           Button("Folder backups", systemImage: "externaldrive") {
             backupAccount = store.searchContext()
           }.disabled(store.loading || store.recoveryRequired)
         }
+        NavigationLink {
+          TemporaryFilesSettingsView(previews: store.onlinePreview)
+        } label: {
+          entry(
+            "Temporary local files", detail: "View local cleanup status",
+            icon: "clock.arrow.circlepath")
+        }
+        .accessibilityIdentifier("settings.temporary-files-link")
       }
       SettingsAccountsSection(
         accounts: store.accounts, accentOverrides: store.accountAccents,

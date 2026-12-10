@@ -6,10 +6,11 @@ import SwiftUI
 /// selected category are volatile and belong only to the current admitted scene.
 struct AccountSharesRoot: View {
   let context: AccountSearchContext
+  let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
-    AccountSharesContent(context: context, access: store.appLock)
+    AccountSharesContent(context: context, access: store.appLock, onLocated: onLocated)
   }
 }
 
@@ -37,6 +38,7 @@ private struct AccountSharesContent: View {
   @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   @ObservedObject var access: AppLockController
+  let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -74,7 +76,7 @@ private struct AccountSharesContent: View {
           ReceivedSharesView(context: context, showsClose: false)
         case .outgoing, .links:
           AccountShareInventoryList(
-            context: context, scope: scope, category: category, access: access
+            context: context, scope: scope, category: category, access: access, onLocated: onLocated
           )
           .id(category)
         }
@@ -124,10 +126,12 @@ private struct AccountShareInventoryList: View {
   let scope: AccountSharesScope
   let category: AccountSharesCategory
   @ObservedObject var access: AppLockController
+  let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @State private var attempt: UUID? = UUID()
   @State private var status: Status = .loading
+  @State private var nameSearch: ShareNameSearchRequest?
 
   private enum Status {
     case idle, loading, failed, unsupported
@@ -171,14 +175,24 @@ private struct AccountShareInventoryList: View {
           .accessibilityIdentifier("shares.inventory.refresh")
       }
     }
+    .sheet(item: $nameSearch) { search in
+      SearchView(
+        context: context, initialPattern: search.pattern,
+        notice: "Results may include other items with the same name.",
+        isPresentationCurrent: { searchIsCurrent(search) },
+        canReturnAfterLocating: { returnIsCurrent },
+        onLocated: onLocated)
+    }
     .task(id: request) { await load(request) }
     .onChange(of: current) { _, valid in
       if !valid {
+        nameSearch = nil
         attempt = nil
         status = .idle
       }
     }
     .onDisappear {
+      nameSearch = nil
       attempt = nil
       status = .idle
     }
@@ -234,8 +248,43 @@ private struct AccountShareInventoryList: View {
       if let expiration = row.expiration {
         LabeledContent("Expiration") { Text(verbatim: expiration) }
       }
+      if ShareNameSearchRequest.pattern(from: row.path) != nil {
+        Button("Search for this name") { searchForName(row) }
+          .frame(minHeight: 44)
+          .disabled(!current)
+          .accessibilityIdentifier("shares.inventory.search-name.\(row.id.uuidString)")
+      }
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .contain)
+  }
+
+  private var returnIsCurrent: Bool {
+    scenePhase == .active && store.contentIsReady && access.contentIsReady
+      && access.presentationIdentity == scope.epoch
+      && access.activeSceneRevision(scope.scene) == scope.revision
+      && !store.recoveryRequired && !store.recoveryInProgress
+      && store.selectedAccount == context.account && store.accounts.contains(context.account)
+      && store.selectedAccount?.id.utf8.elementsEqual(context.account.id.utf8) == true
+      && store.selectedAccount?.server.absoluteString.utf8.elementsEqual(
+        context.account.server.absoluteString.utf8) == true
+  }
+
+  private func searchIsCurrent(_ search: ShareNameSearchRequest) -> Bool {
+    guard current, nameSearch?.id == search.id, attempt == search.inventoryAttempt,
+      case .loaded(let snapshot) = status,
+      let row = snapshot.rows.first(where: { $0.id == search.rowID })
+    else { return false }
+    return search.matches(rowID: row.id, inventoryAttempt: search.inventoryAttempt, path: row.path)
+      && (category == .links ? row.kind == .publicLink : row.kind != .publicLink)
+  }
+
+  private func searchForName(_ row: AccountShareInventoryRow) {
+    guard current, let attempt, case .loaded(let snapshot) = status,
+      snapshot.rows.contains(where: { $0.id == row.id }),
+      category == .links ? row.kind == .publicLink : row.kind != .publicLink,
+      let request = ShareNameSearchRequest(rowID: row.id, inventoryAttempt: attempt, path: row.path)
+    else { return }
+    nameSearch = request
   }
 
   private func kindLabel(_ kind: ItemShareKind) -> LocalizedStringKey {
@@ -249,6 +298,7 @@ private struct AccountShareInventoryList: View {
 
   private func refresh() {
     guard current else { return }
+    nameSearch = nil
     status = .loading
     attempt = UUID()
   }

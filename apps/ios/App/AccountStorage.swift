@@ -25,6 +25,7 @@ enum LocalStorageError: Error {
 struct AccountReadReceipt {
   let accounts: [SavedAccount]
   let completedRemovalIDs: [String]
+  let preferredAccountID: String?
 }
 
 @MainActor
@@ -45,8 +46,10 @@ struct AccountStorage {
     _ makeJournal: (@escaping (String) -> Void) -> AccountRemovalStore<SavedAccount>
   ) throws -> AccountReadReceipt {
     var completed: [String] = []
-    let accounts = try makeJournal { completed.append($0) }.read()
-    return AccountReadReceipt(accounts: accounts, completedRemovalIDs: completed)
+    let saved = try makeJournal { completed.append($0) }.readSelection()
+    return AccountReadReceipt(
+      accounts: saved.accounts, completedRemovalIDs: completed,
+      preferredAccountID: saved.preferredAccountID)
   }
 
   #if DEBUG
@@ -66,8 +69,12 @@ struct AccountStorage {
     }
   #endif
 
-  func write(_ accounts: [SavedAccount]) throws {
-    try journal.write(accounts)
+  func write(_ accounts: [SavedAccount], preferring accountID: String? = nil) throws {
+    try journal.write(accounts, preferring: accountID)
+  }
+
+  func preferAccount(_ accountID: String) throws {
+    try journal.preferAccount(accountID)
   }
 
   func remove(accountID: String) throws -> [SavedAccount] {
@@ -178,6 +185,26 @@ struct AccountStorage {
         oauthQuery(account.id) as CFDictionary,
         [kSecValueData: archive] as CFDictionary) == errSecSuccess
     else { throw LocalStorageError.unavailable }
+  }
+
+  func saveReauthorizedOAuthArchive(
+    _ archive: Data, account: SavedAccount, verifiedProfile: AuthenticatedCurrentProfile
+  ) throws {
+    let binding = try account.requiredOAuthBinding()
+    guard
+      binding.matchesVerifiedIdentity(
+        server: verifiedProfile.server, userID: verifiedProfile.userID)
+    else { throw OAuthSessionError.identityNotVerified }
+    try requireSavedOAuthAccount(account)
+    let updated = SecItemUpdate(
+      oauthQuery(account.id) as CFDictionary,
+      [kSecValueData: archive] as CFDictionary)
+    if updated == errSecItemNotFound {
+      // Explicit reauthorization can recreate a missing item after proving the saved owner.
+      try insertOAuthArchive(archive, account: account)
+    } else if updated != errSecSuccess {
+      throw LocalStorageError.unavailable
+    }
   }
 
   func beginOAuthUse(account: SavedAccount) throws {

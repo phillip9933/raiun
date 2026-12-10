@@ -98,7 +98,7 @@ private struct AccountCompactDestinationHost: View {
     case .favorites:
       FavoritesView(context: context, showsClose: false, onLocated: onLocated)
     case .shares:
-      AccountSharesRoot(context: context)
+      AccountSharesRoot(context: context, onLocated: onLocated)
     default:
       EmptyView()
     }

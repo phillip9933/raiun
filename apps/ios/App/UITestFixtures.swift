@@ -38,9 +38,20 @@
   extension AppStore {
     // DEV-LIMIT(IOS-001): No saved-account restoration, network or Keychain use.
     func installUITestFixtures() {
-      if ProcessInfo.processInfo.arguments.contains("--ui-space-sign-in-required") {
+      let arguments = ProcessInfo.processInfo.arguments
+      let verifiedSignIn = arguments.contains("--ui-space-verified-sign-in-required")
+      if verifiedSignIn || arguments.contains("--ui-space-sign-in-required") {
+        var account = UITestFiles.account
+        if verifiedSignIn {
+          account.oauth = OAuthSessionBinding(
+            accountID: account.id, server: account.server, issuer: "https://id.example.invalid",
+            clientID: "test-ios-client",
+            authorizationEndpoint: URL(string: "https://id.example.invalid/authorize")!,
+            tokenEndpoint: URL(string: "https://id.example.invalid/token")!,
+            verifiedServerUserID: "sample-profile-id")
+        }
         adoptUITest(
-          account: UITestFiles.account, space: nil, items: [],
+          account: account, space: nil, items: [],
           discovery: .failed(
             OAuthSessionError.invalidArchive.localizedDescription, needsSignIn: true))
         return

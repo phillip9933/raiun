@@ -69,6 +69,28 @@ final class OAuthSessionTests: XCTestCase {
     }
   }
 
+  func testVerifiedServerUserIDPersistsAndCannotBeReplacedOrOmitted() throws {
+    let verified = makeBinding(verifiedServerUserID: "caf\u{00e9}")
+    let archive = try OAuthSession.bind(archive: rawArchive(), binding: verified)
+    let restored = try OAuthSession(
+      archive: archive, binding: verified, prepareForUse: {}, persist: { _ in })
+    XCTAssertEqual(restored.binding.verifiedServerUserID, "caf\u{00e9}")
+    XCTAssertTrue(verified.matchesVerifiedIdentity(server: verified.server, userID: "caf\u{00e9}"))
+    XCTAssertFalse(
+      verified.matchesVerifiedIdentity(server: verified.server, userID: "cafe\u{0301}"))
+    XCTAssertFalse(
+      verified.matchesVerifiedIdentity(
+        server: URL(string: "https://other-cloud.example.test")!, userID: "caf\u{00e9}"))
+    XCTAssertFalse(
+      makeBinding().matchesVerifiedIdentity(server: verified.server, userID: "caf\u{00e9}"))
+    for different in [makeBinding(), makeBinding(verifiedServerUserID: "cafe\u{0301}")] {
+      XCTAssertThrowsError(
+        try OAuthSession(
+          archive: archive, binding: different, prepareForUse: {}, persist: { _ in })
+      ) { XCTAssertEqual($0 as? OAuthSessionError, .bindingMismatch) }
+    }
+  }
+
   func testRawArchiveRequiresBindingAndMalformedDataIsRejected() throws {
     for archive in [try rawArchive(), Data("invalid archive".utf8), Data()] {
       XCTAssertThrowsError(
@@ -335,11 +357,12 @@ final class OAuthSessionTests: XCTestCase {
     accountID: String = "11111111-1111-4111-8111-111111111111",
     server: String = "https://cloud.example.test", issuer: String = "https://id.example.test",
     clientID: String = "ios-client", authorization: String = "https://id.example.test/authorize",
-    token: String = "https://id.example.test/token"
+    token: String = "https://id.example.test/token", verifiedServerUserID: String? = nil
   ) -> OAuthSessionBinding {
     OAuthSessionBinding(
       accountID: accountID, server: URL(string: server)!, issuer: issuer, clientID: clientID,
-      authorizationEndpoint: URL(string: authorization)!, tokenEndpoint: URL(string: token)!)
+      authorizationEndpoint: URL(string: authorization)!, tokenEndpoint: URL(string: token)!,
+      verifiedServerUserID: verifiedServerUserID)
   }
 
   private func authorization(

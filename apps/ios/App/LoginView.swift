@@ -13,11 +13,16 @@ struct LoginView: View {
   @State private var presenter: UIViewController?
   @State private var signInTask: Task<Void, Never>?
   private let showsCancel: Bool
+  private let reauthorizing: SavedAccount?
 
-  init(initialServer: URL? = nil, prefersAppPassword: Bool = false, showsCancel: Bool = false) {
-    _server = State(initialValue: initialServer?.absoluteString ?? "")
-    _useAppPassword = State(initialValue: prefersAppPassword)
+  init(
+    initialServer: URL? = nil, prefersAppPassword: Bool = false, showsCancel: Bool = false,
+    reauthorizing: SavedAccount? = nil
+  ) {
+    _server = State(initialValue: (reauthorizing?.server ?? initialServer)?.absoluteString ?? "")
+    _useAppPassword = State(initialValue: reauthorizing == nil && prefersAppPassword)
     self.showsCancel = showsCancel
+    self.reauthorizing = reauthorizing
   }
 
   var body: some View {
@@ -36,12 +41,14 @@ struct LoginView: View {
             .keyboardType(.URL).textContentType(.URL)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .accessibilityLabel("Server address").accessibilityIdentifier("login.server")
-            .disabled(store.loading)
+            .disabled(store.loading || reauthorizing != nil)
             .listRowBackground(theme.surface)
         }
         Section {
-          Toggle("Use an app password", isOn: $useAppPassword).disabled(store.loading)
-          if useAppPassword {
+          if reauthorizing == nil {
+            Toggle("Use an app password", isOn: $useAppPassword).disabled(store.loading)
+          }
+          if useAppPassword && reauthorizing == nil {
             LabeledContent("Username") {
               TextField("Username", text: $username).textContentType(.username)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -51,7 +58,7 @@ struct LoginView: View {
               SecureField("App password", text: $password).textContentType(.password)
                 .multilineTextAlignment(.trailing)
             }
-          } else {
+          } else if reauthorizing == nil {
             DisclosureGroup("Administrator settings") {
               TextField("Registered iOS client ID (optional)", text: $clientID)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -97,7 +104,7 @@ struct LoginView: View {
       }
       .scrollContentBackground(.hidden)
       .background(theme.canvas)
-      .navigationTitle("Welcome")
+      .navigationTitle(Text(reauthorizing == nil ? LocalizedStringKey("Welcome") : "Sign in again"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         if showsCancel {
@@ -126,7 +133,8 @@ struct LoginView: View {
         let configuredID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
         connected = await store.connectWithBrowser(
           server: server,
-          administratorClientID: configuredID.isEmpty ? nil : configuredID, presenting: presenter)
+          administratorClientID: configuredID.isEmpty ? nil : configuredID, presenting: presenter,
+          reauthorizing: reauthorizing)
       } else {
         return
       }

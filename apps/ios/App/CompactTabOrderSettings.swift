@@ -43,9 +43,14 @@ struct CompactTabOrderSettings: View {
         }
         .onMove { offsets, index in draft.move(fromOffsets: offsets, toOffset: index) }
       } header: {
-        Text("Pinned")
-      } footer: {
-        Text("Choose 3 to 5 items. Other items stay in the menu.")
+        VStack(alignment: .leading, spacing: 8) {
+          Text("Choose 3 to 5 items. Other items stay in the menu.")
+            .font(.footnote)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .textCase(nil)
+          Text("Pinned")
+        }
       }
       Section("Available") {
         ForEach(CompactTabDestination.allCases.filter { !draft.contains($0) }, id: \.self) {
@@ -53,6 +58,7 @@ struct CompactTabOrderSettings: View {
         }
       }
     }
+    .accessibilityIdentifier("settings.tab-order.list")
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
     .environment(\.editMode, .constant(.active))
@@ -76,24 +82,23 @@ struct CompactTabOrderSettings: View {
   }
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
-    HStack(spacing: 8) {
-      Label(destination.title, systemImage: destination.systemImage)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue)")
-      Spacer(minLength: 0)
-      Button {
-        draft = CompactTabOrder.toggling(destination, in: draft)
-      } label: {
-        Image(systemName: pinned ? "minus.circle" : "plus.circle")
-          .frame(minWidth: 44, minHeight: 44)
-          .contentShape(Rectangle())
+    HStack {
+      Toggle(
+        isOn: Binding(
+          get: { draft.contains(destination) },
+          set: { isPinned in
+            guard isPinned != draft.contains(destination) else { return }
+            draft = CompactTabOrder.toggling(destination, in: draft)
+          })
+      ) {
+        Text(destination.title)
+          .font(.body)
+          .fixedSize(horizontal: false, vertical: true)
       }
-      .buttonStyle(.borderless)
+      .tint(theme.accent)
       .disabled(
         pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
       )
-      .accessibilityLabel(pinned ? Text("Unpin") : Text("Pin"))
-      .accessibilityValue(Text(destination.title))
       .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
     }
     .frame(minHeight: 44)

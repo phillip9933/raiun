@@ -70,6 +70,7 @@ struct BrowserView: View {
     let id = UUID()
     var server: URL? = nil
     var prefersAppPassword = false
+    var reauthorizing: SavedAccount? = nil
   }
 
   init(
@@ -332,6 +333,16 @@ struct BrowserView: View {
         Button("Search account", systemImage: "magnifyingglass", action: openAccountSearch)
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.search-account")
+      } else if store.selectedAccount != nil {
+        Button("Refresh", systemImage: "arrow.clockwise") {
+          guard scenePhase == .active, !store.loading else { return }
+          Task { await store.refreshSpaces() }
+        }
+        .disabled(
+          scenePhase != .active || store.loading || store.recoveryRequired
+            || store.recoveryInProgress
+        )
+        .accessibilityIdentifier("files.locations.refresh")
       }
     }
   }
@@ -354,7 +365,7 @@ struct BrowserView: View {
       .sheet(item: $addAccount) { request in
         LoginView(
           initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
-          showsCancel: true)
+          showsCancel: true, reauthorizing: request.reauthorizing)
       }
       .sheet(item: $detail) { ItemDetailsView(item: $0) }
       .sheet(item: $pendingRename) { target in
@@ -872,23 +883,19 @@ struct BrowserView: View {
           Text(failure)
         }
       } actions: {
-        Button("Refresh") {
-          guard scenePhase == .active, !store.loading else { return }
-          Task { await store.refreshSpaces() }
-        }
-        .buttonStyle(.bordered)
-        .disabled(scenePhase != .active || store.recoveryRequired || store.recoveryInProgress)
-        .accessibilityIdentifier("files.locations.refresh")
         if case .failed(_, needsSignIn: true) = store.spaceDiscovery,
           let account = store.selectedAccount
         {
-          Button("Add account") {
+          let canReauthorize = account.oauth?.verifiedServerUserID != nil
+          Button(canReauthorize ? LocalizedStringKey("Sign in again") : "Add account") {
             guard scenePhase == .active, store.selectedAccount == account else { return }
             addAccount = AddAccountRequest(
-              server: account.server, prefersAppPassword: account.oauth == nil)
+              server: account.server, prefersAppPassword: account.oauth == nil,
+              reauthorizing: canReauthorize ? account : nil)
           }
           .buttonStyle(.bordered)
-          .accessibilityIdentifier("files.locations.add-account")
+          .accessibilityIdentifier(
+            canReauthorize ? "files.locations.sign-in-again" : "files.locations.add-account")
         }
       }
     }

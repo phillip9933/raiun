@@ -120,7 +120,8 @@ final class AppStore: ObservableObject {
   }
   private var requestCancellations: [UUID: RequestLifetime] = [:]
   private var restoration: Task<Void, Never>?
-  private var preparedAccounts: [SavedAccount]?
+  private var preparedAccounts: (values: [SavedAccount], preferredAccountID: String?)?
+  private var preferredAccountID: String?
   private var preparedAccents: (values: [String: AccountAccent], failure: String?)?
   private var oauthSessions: [String: OAuthSession] = [:]
   let oauthCoordinator = OAuthCoordinator()
@@ -268,6 +269,7 @@ final class AppStore: ObservableObject {
     projectionAdmission = nil
     generation = UUID()
     preparedAccounts = nil
+    preferredAccountID = nil
     preparedAccents = nil
     invalidateRecentsAdmission()
     favorites.cancel(clear: true)
@@ -300,10 +302,10 @@ final class AppStore: ObservableObject {
 
   func prepareForAppLock(preparation: AppLockController.Preparation) throws {
     try appLock.requirePreparation(preparation)
-    let restored: [SavedAccount]
+    let restored: (values: [SavedAccount], preferredAccountID: String?)
     #if DEBUG
       if let testAccounts {
-        restored = try testAccounts()
+        restored = (try testAccounts(), nil)
       } else {
         restored = try prepareSavedAccounts()
       }
@@ -312,18 +314,20 @@ final class AppStore: ObservableObject {
     #endif
     try appLock.requirePreparation(preparation)
     guard !onlinePreview.cleanupRequired else { throw AppLockAccessError.recoveryRequired }
-    for account in restored {
+    for account in restored.values {
       try library.retryLocalCleanupForAppLock(
         accountID: account.id, preparation: preparation,
         sourceCleanup: { try UploadPickerCopies.shared.retryFailed(accountID: account.id) })
     }
-    try library.prepareForAppLock(accounts: restored, preparation: preparation)
-    preparedAccents = try prepareAccountAccents(restored, preparation: preparation)
+    try library.prepareForAppLock(accounts: restored.values, preparation: preparation)
+    preparedAccents = try prepareAccountAccents(restored.values, preparation: preparation)
     try appLock.requirePreparation(preparation)
     preparedAccounts = restored
   }
 
-  private func prepareSavedAccounts() throws -> [SavedAccount] {
+  private func prepareSavedAccounts() throws -> (
+    values: [SavedAccount], preferredAccountID: String?
+  ) {
     if !pickerStartupCleanupCompleted {
       try UploadPickerCopies.shared.cleanupAll()
       pickerStartupCleanupCompleted = true
@@ -333,7 +337,7 @@ final class AppStore: ObservableObject {
       library.forgetRemovedAccount(accountID)
       onlinePreview.forgetRemovedAccount(accountID)
     }
-    return receipt.accounts
+    return (receipt.accounts, receipt.preferredAccountID)
   }
 
   func publishForAppLock(admission: AppLockController.Admission) throws {
@@ -343,7 +347,8 @@ final class AppStore: ObservableObject {
     try appLock.require(admission)
     projectionAdmission = nil
     generation = UUID()
-    accounts = preparedAccounts
+    accounts = preparedAccounts.values
+    preferredAccountID = preparedAccounts.preferredAccountID
     accountAccents = preparedAccents?.values ?? [:]
     selectedAccount = nil
     spaces = []
@@ -358,7 +363,7 @@ final class AppStore: ObservableObject {
     try appLock.require(admission)
     #if DEBUG
       if appLockUITestFixture != nil {
-        try installAppLockUITestScope(preparedAccounts, admission: admission)
+        try installAppLockUITestScope(preparedAccounts.values, admission: admission)
       }
     #endif
     self.preparedAccounts = nil
@@ -391,11 +396,19 @@ final class AppStore: ObservableObject {
   #endif
 
   func browseAfterAppLock(admission: AppLockController.Admission) async {
-    guard appLock.accepts(admission), let first = accounts.first else { return }
+    guard appLock.accepts(admission), let account = preferredAccount else { return }
     #if DEBUG
       if testAccounts != nil { return }
     #endif
-    await selectAccount(first)
+    await selectAccount(account)
+  }
+
+  private var preferredAccount: SavedAccount? {
+    if let preferredAccountID, let account = accounts.first(where: { $0.id == preferredAccountID })
+    {
+      return account
+    }
+    return accounts.first
   }
 
   var contentIsReady: Bool { projectionIsCurrent }
@@ -437,7 +450,7 @@ final class AppStore: ObservableObject {
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch else { return false }
       try storage.savePassword(password, accountID: account.id)
-      do { try storage.write(accounts + [account]) } catch {
+      do { try storage.write(accounts + [account], preferring: account.id) } catch {
         try storage.removePassword(accountID: account.id)
         throw error
       }
@@ -445,6 +458,7 @@ final class AppStore: ObservableObject {
       library.admit(account.id)
       invalidateRecentsAdmission()
       library.selectAccount(account.id)
+      preferredAccountID = account.id
       selectedAccount = account
       spaces = discovered
       spaceDiscoveryValue = .loaded
@@ -461,6 +475,14 @@ final class AppStore: ObservableObject {
 
   func selectAccount(_ account: SavedAccount) async {
     guard contentIsReady, !recoveryRequired, accounts.contains(account) else { return }
+    if !isUITest, preferredAccountID != account.id {
+      do {
+        try storage.preferAccount(account.id)
+        preferredAccountID = account.id
+      } catch {
+        message = String(localized: "Raiun could not remember this account for the next launch.")
+      }
+    }
     if !recentsAccountMatchesSelected(account) { invalidateRecentsAdmission() }
     favorites.cancel(clear: true)
     cancelRequests()
@@ -782,9 +804,10 @@ final class AppStore: ObservableObject {
       onlinePreview.forgetRemovedAccount(account.id)
       try appLock.require(admission)
       accounts = remaining
+      if preferredAccountID == account.id { preferredAccountID = nil }
       try appLock.require(admission)
       recoveryRequired = false
-      if let first = accounts.first { await selectAccount(first) }
+      if let next = preferredAccount { await selectAccount(next) }
     } catch {
       if appLock.accepts(admission) {
         recoveryRequired = true
@@ -891,20 +914,20 @@ final class AppStore: ObservableObject {
 
   func connectWithBrowser(
     server: String, administratorClientID: String?,
-    presenting: UIViewController
+    presenting: UIViewController, reauthorizing account: SavedAccount? = nil
   ) async -> Bool {
     do {
       return try await registeredOperation { admission in
         await self.connectWithBrowserTransaction(
           server: server, administratorClientID: administratorClientID,
-          presenting: presenting, admission: admission)
+          presenting: presenting, admission: admission, reauthorizing: account)
       }
     } catch { return false }
   }
 
   private func connectWithBrowserTransaction(
     server: String, administratorClientID: String?, presenting: UIViewController,
-    admission: AppLockController.Admission
+    admission: AppLockController.Admission, reauthorizing existingAccount: SavedAccount?
   ) async -> Bool {
     guard appLock.accepts(admission) else { return false }
     guard contentIsReady, !loading, !recoveryRequired, !isUITest else { return false }
@@ -918,13 +941,33 @@ final class AppStore: ObservableObject {
     generation = epoch
     defer { if contentIsReady, generation == epoch { loading = false } }
     do {
+      let previous = try existingAccount.map { account in
+        guard selectedAccount == account, accounts.contains(account) else {
+          throw OAuthSessionError.identityNotVerified
+        }
+        let saved = try account.requiredOAuthBinding()
+        guard saved.verifiedServerUserID != nil else {
+          throw OAuthSessionError.identityNotVerified
+        }
+        return saved
+      }
+      let clientID = previous?.clientID ?? administratorClientID
       let configuration = try await network {
         try await OIDCDiscovery().discover(
-          server: url, administratorClientID: administratorClientID)
+          server: url, administratorClientID: clientID)
       }
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired else {
         throw CancellationError()
+      }
+      if let previous {
+        let discoveredBinding = OAuthSessionBinding(
+          accountID: previous.accountID, server: configuration.server,
+          issuer: configuration.issuer, clientID: configuration.clientID,
+          authorizationEndpoint: configuration.authorizationEndpoint,
+          tokenEndpoint: configuration.tokenEndpoint,
+          verifiedServerUserID: previous.verifiedServerUserID)
+        guard previous == discoveredBinding else { throw OAuthSessionError.identityNotVerified }
       }
       let result = try await oauthCoordinator.signIn(
         configuration: configuration, presenting: presenting)
@@ -932,30 +975,69 @@ final class AppStore: ObservableObject {
       guard contentIsReady, generation == epoch, !recoveryRequired else {
         throw CancellationError()
       }
-      let binding = OAuthSessionBinding(
-        accountID: result.accountID, server: result.server,
-        issuer: result.issuer, clientID: result.clientID,
-        authorizationEndpoint: configuration.authorizationEndpoint,
-        tokenEndpoint: configuration.tokenEndpoint)
-      let account = SavedAccount(
+      func binding(verifiedServerUserID: String? = nil) -> OAuthSessionBinding {
+        OAuthSessionBinding(
+          accountID: result.accountID, server: result.server,
+          issuer: result.issuer, clientID: result.clientID,
+          authorizationEndpoint: configuration.authorizationEndpoint,
+          tokenEndpoint: configuration.tokenEndpoint, verifiedServerUserID: verifiedServerUserID)
+      }
+      let provisional = SavedAccount(
         id: result.accountID, server: result.server, username: "",
-        displayName: result.server.host ?? "OpenCloud", oauth: binding)
-      let archive = try OAuthSession.bind(archive: result.serializedAuthState, binding: binding)
-      let client = makeClient(account)
-      let discovered = try await network {
-        try await client.listSpaces(credential: .bearer(result.accessToken))
+        displayName: result.server.host ?? "OpenCloud", oauth: binding())
+      let initialArchive = try OAuthSession.bind(
+        archive: result.serializedAuthState, binding: binding())
+      let client = makeClient(provisional)
+      let profileClient = CurrentProfileClient(server: result.server)
+      let credential = AccessCredential.bearer(result.accessToken)
+      let (discovered, reportedProfile) = try await network {
+        async let spaces = client.listSpaces(credential: credential)
+        async let profile = Self.optionalProfile(profileClient, credential: credential)
+        return try await (spaces, profile)
       }
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired else {
         throw CancellationError()
       }
-      try storage.insertOAuthArchive(archive, account: account)
-      do { try storage.write(accounts + [account]) } catch {
-        try storage.removeOAuthArchive(accountID: account.id)
-        throw error
+      let profile = reportedProfile.flatMap {
+        $0.server.absoluteString.utf8.elementsEqual(result.server.absoluteString.utf8) ? $0 : nil
       }
-      accounts.append(account)
-      library.admit(account.id)
+      let account: SavedAccount
+      let archive: Data
+      if let existingAccount, let previous {
+        guard let profile,
+          previous.matchesVerifiedIdentity(
+            server: profile.server, userID: profile.userID), selectedAccount == existingAccount,
+          accounts.contains(existingAccount), appLock.accepts(admission)
+        else { throw OAuthSessionError.identityNotVerified }
+        account = existingAccount
+        archive = try OAuthSession.bind(archive: result.serializedAuthState, binding: previous)
+      } else if let profile {
+        let validatedBinding = binding(verifiedServerUserID: profile.userID)
+        account = SavedAccount(
+          id: provisional.id, server: provisional.server, username: "",
+          displayName: profile.displayName ?? provisional.displayName, oauth: validatedBinding)
+        archive = try OAuthSession.bind(
+          archive: result.serializedAuthState, binding: validatedBinding)
+      } else {
+        account = provisional
+        archive = initialArchive
+      }
+      if existingAccount != nil {
+        guard let profile else { throw OAuthSessionError.identityNotVerified }
+        oauthSessions.removeValue(forKey: account.id)?.invalidate()
+        try storage.saveReauthorizedOAuthArchive(
+          archive, account: account, verifiedProfile: profile)
+      } else {
+        try storage.insertOAuthArchive(archive, account: account)
+        do { try storage.write(accounts + [account], preferring: account.id) } catch {
+          try storage.removeOAuthArchive(accountID: account.id)
+          throw error
+        }
+        accounts.append(account)
+        library.admit(account.id)
+        preferredAccountID = account.id
+      }
       invalidateRecentsAdmission()
       library.selectAccount(account.id)
       selectedAccount = account
@@ -971,6 +1053,21 @@ final class AppStore: ObservableObject {
         message = userMessage(error)
       }
       return false
+    }
+  }
+
+  private nonisolated static func optionalProfile(
+    _ client: CurrentProfileClient, credential: AccessCredential
+  ) async -> AuthenticatedCurrentProfile? {
+    await withTaskGroup(of: Optional<AuthenticatedCurrentProfile>.self) { tasks in
+      tasks.addTask { try? await client.read(credential: credential) }
+      tasks.addTask {
+        try? await Task.sleep(for: .seconds(3))
+        return nil
+      }
+      let result = await tasks.next()
+      tasks.cancelAll()
+      return result ?? nil
     }
   }
 

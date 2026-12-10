@@ -13,6 +13,18 @@ struct OfflineView: View {
   @State private var ascending = true
   @State private var grid = false
   @State private var pendingRemoval: OfflineRecord?
+  @State private var review: DownloadReview?
+  @State private var pendingBatch: DownloadReview?
+  @State private var removalResult: OfflineDownloadRemovalResult?
+
+  private struct DownloadReview {
+    let accountID: String
+    let generation: UUID
+    let scene: AppLockSceneState.ID
+    let sceneRevision: UUID
+    let admission: AppLockController.Admission
+    var selection = OfflineDownloadSelection()
+  }
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
   @State private var noteAccess: LocalOCNoteAccess?
@@ -22,14 +34,20 @@ struct OfflineView: View {
     let records = visibleRecords
     Group {
       if library.offline.isEmpty {
-        ContentUnavailableView(
-          "No files saved offline", systemImage: "arrow.down.circle",
-          description: Text(
-            "Choose Save offline from a file’s details. Saved files belong to the selected account."
-          ))
+        VStack(alignment: .leading, spacing: 16) {
+          storageReview.padding(.horizontal)
+          ContentUnavailableView(
+            "No files saved offline", systemImage: "arrow.down.circle",
+            description: Text(
+              "Choose Save offline from a file’s details. Saved files belong to the selected account."
+            ))
+        }
       } else {
         List {
           Section {
+            storageReview
+              .listRowBackground(theme.canvas)
+              .listRowSeparator(.hidden)
             OfflineFileControls(query: $query, sort: $sort, ascending: $ascending, grid: $grid)
               .listRowBackground(theme.canvas)
               .listRowSeparator(.hidden)
@@ -86,6 +104,31 @@ struct OfflineView: View {
     }
     .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
     .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
+    .alert(
+      "Downloaded files",
+      isPresented: Binding(
+        get: { removalResult != nil }, set: { if !$0 { removalResult = nil } })
+    ) {
+      Button("Close", role: .cancel) { removalResult = nil }
+    } message: {
+      if let result = removalResult {
+        Text("Removed \(result.removed) of \(result.removed + result.notRemoved) downloads.")
+        if result.notRemoved > 0 {
+          Text("Refresh the list and try again.")
+        }
+      }
+    }
+    .confirmationDialog(
+      "Remove selected downloads?",
+      isPresented: Binding(
+        get: { pendingBatch != nil }, set: { if !$0 { pendingBatch = nil } }),
+      presenting: pendingBatch
+    ) { batch in
+      Button("Remove downloads", role: .destructive) { removeSelectedDownloads(batch) }
+    } message: { batch in
+      Text("\(batch.selection.records.count) selected")
+      Text("Remove the selected saved copies from this device.")
+    }
     .alert("Drafts", isPresented: $showTextDraftError) {
       Button("Close", role: .cancel) {}
     } message: {
@@ -96,12 +139,23 @@ struct OfflineView: View {
     } message: {
       Text("This local note could not be opened.")
     }
+    .onDisappear { clearDownloadReview() }
+    .onChange(of: sceneID) { _, _ in clearDownloadReview() }
     .onChange(of: store.selectedAccount) { _, _ in
       query = ""
       pendingRemoval = nil
+      clearDownloadReview()
+    }
+    .onChange(of: library.offline) { _, records in
+      pendingBatch = nil
+      review?.selection.retainExisting(records)
+    }
+    .onChange(of: store.contentIsReady) { _, ready in
+      if !ready { clearDownloadReview() }
     }
     .onChange(of: store.contextGeneration) { _, _ in
       query = ""
+      clearDownloadReview()
       clearTextDrafts()
       noteAccess = nil
       showLocalNoteError = false
@@ -109,6 +163,7 @@ struct OfflineView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
         query = ""
+        clearDownloadReview()
         clearTextDrafts()
         showLocalNoteError = false
       }
@@ -138,6 +193,15 @@ struct OfflineView: View {
 
   private func offlineButton(_ record: OfflineRecord) -> some View {
     Button {
+      if var selection = review {
+        guard reviewIsCurrent(selection) else {
+          clearDownloadReview()
+          return
+        }
+        selection.selection.toggle(record, accountID: selection.accountID)
+        review = selection
+        return
+      }
       do {
         try store.presentLocalPreview(record)
       } catch let error as LocalPreviewError {
@@ -150,6 +214,14 @@ struct OfflineView: View {
       }
     } label: {
       VStack(alignment: .leading, spacing: 4) {
+        if review != nil {
+          Image(
+            systemName: review?.selection.records.contains(record) == true
+              ? "checkmark.circle.fill" : "circle"
+          )
+          .foregroundStyle(theme.accent)
+          .accessibilityHidden(true)
+        }
         FileRow(item: record.item, display: BrowserFileDisplay(showHidden: true))
         Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
           .font(.caption).foregroundStyle(theme.mutedText)
@@ -157,11 +229,99 @@ struct OfflineView: View {
       }
     }
     .buttonStyle(.plain)
+    .accessibilityAddTraits(review?.selection.records.contains(record) == true ? .isSelected : [])
     .contextMenu {
-      Button("Remove download", systemImage: "trash", role: .destructive) {
-        pendingRemoval = record
+      if review == nil {
+        Button("Remove download", systemImage: "trash", role: .destructive) {
+          pendingRemoval = record
+        }
       }
     }
+  }
+
+  private var storageReview: some View {
+    let summary = OfflineDownloadSummary(library.offline)
+    return VStack(alignment: .leading, spacing: 8) {
+      Text("Saved downloads").font(.headline)
+      LabeledContent("Files", value: summary.count.formatted())
+      if let bytes = summary.knownBytes {
+        LabeledContent(
+          "Known size", value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+      } else {
+        Text("Size unavailable")
+      }
+      if summary.unknownSizeCount > 0 { Text("Some file sizes are unavailable.").font(.caption) }
+      if let review {
+        Text("\(review.selection.records.count) selected")
+        let layout =
+          textSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+          : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+          Button("Cancel selection") { clearDownloadReview() }
+            .frame(minHeight: 44)
+          Button("Remove downloads", role: .destructive) {
+            guard reviewIsCurrent(review), !review.selection.records.isEmpty else { return }
+            pendingBatch = review
+          }
+          .frame(minHeight: 44)
+          .disabled(review.selection.records.isEmpty || !reviewIsCurrent(review))
+          .accessibilityIdentifier("offline.remove-selected")
+        }
+        .buttonStyle(.borderless)
+      } else {
+        Button("Select downloads") { beginDownloadReview() }
+          .frame(minHeight: 44)
+          .disabled(
+            library.offline.isEmpty || scenePhase != .active || !store.contentIsReady
+              || store.recoveryRequired
+              || store.recoveryInProgress
+          )
+          .accessibilityIdentifier("offline.select-downloads")
+      }
+    }
+    .accessibilityIdentifier("offline.storage-review")
+  }
+
+  private func beginDownloadReview() {
+    guard scenePhase == .active, store.contentIsReady, !store.recoveryRequired,
+      !store.recoveryInProgress, let account = store.selectedAccount,
+      library.isAccountAdmitted(account.id), let sceneID,
+      let revision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission()
+    else { return }
+    pendingRemoval = nil
+    removalResult = nil
+    review = DownloadReview(
+      accountID: account.id, generation: store.contextGeneration, scene: sceneID,
+      sceneRevision: revision, admission: admission)
+  }
+
+  private func reviewIsCurrent(_ review: DownloadReview) -> Bool {
+    scenePhase == .active && store.contentIsReady && !store.recoveryRequired
+      && !store.recoveryInProgress && store.selectedAccount?.id == review.accountID
+      && store.contextGeneration == review.generation && sceneID == review.scene
+      && store.appLock.ownerSceneRevision(review.scene) == review.sceneRevision
+      && store.appLock.accepts(review.admission) && library.isAccountAdmitted(review.accountID)
+  }
+
+  private func removeSelectedDownloads(_ batch: DownloadReview) {
+    guard reviewIsCurrent(batch), review?.selection.records == batch.selection.records else {
+      clearDownloadReview()
+      return
+    }
+    let result = library.removeOffline(
+      batch.selection.records, accountID: batch.accountID, admission: batch.admission)
+    review = nil
+    pendingBatch = nil
+    removalResult = result
+  }
+
+  private func clearDownloadReview() {
+    review = nil
+    pendingBatch = nil
+    pendingRemoval = nil
+    removalResult = nil
   }
 
   private func openTextDrafts() {

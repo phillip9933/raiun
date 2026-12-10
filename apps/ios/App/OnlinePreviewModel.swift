@@ -160,6 +160,10 @@ final class OnlinePreviewModel: ObservableObject {
     if let lifetime { presenter?.dismiss(lifetime) }
   }
 
+  func hasFailedCleanup(accountID: String) -> Bool {
+    failedCleanup?.owned.accountID == accountID
+  }
+
   func retryCleanup() {
     guard !busy, let failedCleanup else { return }
     do {

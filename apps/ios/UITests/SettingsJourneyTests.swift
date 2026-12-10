@@ -98,6 +98,26 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testTemporaryFilesSettingsShowsScopedCleanupStatus() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+
+    let form = app.collectionViews["screen.settings"]
+    XCTAssertTrue(form.waitForExistence(timeout: 5))
+    let row = app.buttons["settings.temporary-files-link"]
+    for _ in 0..<3 where !row.isHittable { form.swipeUp() }
+    XCTAssertTrue(row.isHittable)
+    row.tap()
+    XCTAssertTrue(app.navigationBars["Temporary local files"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["settings.temporary-files.ready"].exists)
+    XCTAssertFalse(app.buttons["settings.temporary-files.retry"].exists)
+  }
+
+  @MainActor
   func testAppearanceLanguageAtAccessibilityTextSize() throws {
     try auditAppearanceLanguage(expectedSystemSize: "accessibility-extra-large")
   }

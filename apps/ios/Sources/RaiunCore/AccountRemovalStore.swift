@@ -12,6 +12,7 @@ public struct AccountRemovalStore<Account: Codable & Identifiable> where Account
     var version: Int
     var accounts: [Account]
     var pendingRemovalIDs: [String]
+    var preferredAccountID: String? = nil
   }
 
   private let load: () throws -> Data?
@@ -29,16 +30,42 @@ public struct AccountRemovalStore<Account: Codable & Identifiable> where Account
 
   /// Completes any durable removals before returning the remaining metadata.
   public func read() throws -> [Account] {
-    try recover(loadedSnapshot()).accounts
+    try readSelection().accounts
   }
 
-  public func write(_ accounts: [Account]) throws {
+  public func readSelection() throws -> (accounts: [Account], preferredAccountID: String?) {
+    let snapshot = try recover(loadedSnapshot())
+    let selection = snapshot.preferredAccountID.flatMap { id in
+      snapshot.accounts.contains { $0.id == id } ? id : nil
+    }
+    return (snapshot.accounts, selection)
+  }
+
+  public func write(_ accounts: [Account], preferring accountID: String? = nil) throws {
     let original = try loadedSnapshot()
     guard !accounts.contains(where: { original.pendingRemovalIDs.contains($0.id) }) else {
       throw AccountRemovalError.removalPending
     }
+    if let accountID, !accounts.contains(where: { $0.id == accountID }) {
+      throw AccountRemovalError.invalidState
+    }
     var snapshot = try recover(original)
     snapshot.accounts = accounts
+    let selection = accountID ?? snapshot.preferredAccountID
+    snapshot.preferredAccountID = selection.flatMap { id in
+      accounts.contains { $0.id == id } ? id : nil
+    }
+    try persist(snapshot)
+  }
+
+  public func preferAccount(_ accountID: String) throws {
+    let original = try loadedSnapshot()
+    guard original.accounts.contains(where: { $0.id == accountID }) else {
+      throw AccountRemovalError.invalidState
+    }
+    var snapshot = try recover(original)
+    guard snapshot.preferredAccountID != accountID else { return }
+    snapshot.preferredAccountID = accountID
     try persist(snapshot)
   }
 
@@ -49,6 +76,7 @@ public struct AccountRemovalStore<Account: Codable & Identifiable> where Account
     var snapshot = try loadedSnapshot()
     if !snapshot.pendingRemovalIDs.contains(accountID) {
       snapshot.accounts.removeAll { $0.id == accountID }
+      if snapshot.preferredAccountID == accountID { snapshot.preferredAccountID = nil }
       snapshot.pendingRemovalIDs.append(accountID)
       try persist(snapshot)
     }

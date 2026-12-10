@@ -86,14 +86,18 @@ iOS 27.2 job before it started. The follow-up captures only whether a
 background exists. Xcode 27.2 built the earlier source for the phone.
 
 The older `3636ab5` SE simulator passed 234 selected cases, failed four and
-skipped one. The separate App Lock Details check reached the locked return
-and restored Files after a fresh unlock, then timed out before completing
-its final assertions. The disabled App Lock menu control stopped before
-tapping the menu. The Project plan row was partly under the dock. The
-follow-up reserves the dock inside Files' navigation hierarchy and shortens
-repeated accessibility queries while keeping the lock, modal and row
-reachability assertions.
+skipped one. Its App Lock Details check restored Files after a fresh unlock,
+then timed out during the final assertions. The disabled App Lock menu
+control stopped before tapping the menu because the Project plan row was
+partly under the dock. The next test uses fewer accessibility queries and
+keeps the lock, modal and row reachability assertions.
 [SE diagnostics](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405804)
+
+The iOS 26.5 run at `2567f9c` passed 234 selected cases, failed 17 and skipped
+one. Several Files and Settings controls existed but could not be tapped.
+The follow-up gives compact Files and the dock distinct layout regions.
+Native checks keep the original touch and visibility assertions.
+[iOS 26.5 result](https://github.com/phillip9933/raiun/actions/runs/48567975456/job/149233123904)
 
 The newer `5e65223` arm64 development build installed and launched on the SE.
 Both tapping Menu and swiping from the left opened the drawer. Files showed
@@ -101,6 +105,13 @@ an existing saved sign-in error during Spaces discovery. Fresh browser
 sign-in and the live file rows still need device acceptance. The follow-up
 adds an action that opens a new sign-in for the same server.
 [Verified SE build](https://github.com/phillip9933/raiun/actions/runs/48566377827)
+
+The account follow-up remembers the last selected account in protected local
+storage. New browser sign-ins can record the server's verified user ID when
+the profile endpoint is available. That lets a later sign-in renew the saved
+session only when it verifies the same server, OAuth configuration and user
+ID. Existing accounts without that record use Add account. The live sign-in
+and device relaunch still need acceptance.
 
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels
@@ -123,7 +134,7 @@ covers Welcome. The matching iPhone screen states still need fresh captures.
 | Personal and search | Raiun wordmark, Menu, notifications and account controls. The local folder filter opens from its own button. Account search stays separate. Detailed list, condensed list and grid follow Android's sequence and save the choice. Rows and tiles use the file-detail preferences. The iPhone Add button sits above the dock. | Small-screen and large-text captures, live search and upload picker acceptance. |
 | Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. The follow-up groups Settings, Community discussions, storage and app version at the bottom. | Physical gestures, image import, display and file protection. |
 | Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
-| Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has local name search, sort and list/grid views. | Automatic background scheduling, grouped temporary and kept offline storage, and encrypted offline storage. |
+| Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has search, sort, list/grid views, saved storage totals and confirmed removal of selected device downloads. | Automatic background scheduling, removal checks on the phone, grouped temporary and kept offline storage, and encrypted offline storage. |
 | Welcome, Settings and editors | Shared crest and palette, Personalization first, and a Permissions screen showing iOS camera and photo access. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
@@ -177,6 +188,11 @@ protected write returned, but the file attribute lookup did not include
 the file-protection key. The probe rejected staging and published no verified
 payload. Physical protection and background lifecycle checks remain open.
 [Durable staging diagnostic](https://github.com/phillip9933/raiun/actions/runs/48533263195)
+
+On iOS 26.5, the isolated Files fixture opened an enabled location and
+finished root enumeration. Files displayed the location as empty and the
+sample-folder assertion failed. Exact domain and simulator cleanup passed.
+[iOS 26.5 Files diagnostic](https://github.com/phillip9933/raiun/actions/runs/48572394168)
 
 For ordinary downloads, the follow-up can request a short iOS continuation
 period after the server response passes validation and protected staging

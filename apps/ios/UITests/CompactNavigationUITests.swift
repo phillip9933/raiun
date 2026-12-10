@@ -20,6 +20,7 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertFalse(query.exists)
     XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
     for element in [sort, view, history] {
+      if !element.isHittable { captureHitFailure(app, name: "files-toolbar") }
       XCTAssertTrue(element.isHittable)
       XCTAssertLessThanOrEqual(search.frame.maxY, element.frame.minY)
     }
@@ -66,6 +67,7 @@ final class CompactNavigationUITests: XCTestCase {
     let settings = app.buttons["navigation.settings"]
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.016, dy: 0.52))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
+    if !menu.isHittable { captureHitFailure(app, name: "menu-button") }
     XCTAssertTrue(menu.isHittable)
     start.press(forDuration: 0.08, thenDragTo: end)
     XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -89,6 +91,7 @@ final class CompactNavigationUITests: XCTestCase {
     defer { app.terminate() }
     let refresh = app.buttons["files.locations.refresh"]
     XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+    if !refresh.isHittable { captureHitFailure(app, name: "spaces-refresh") }
     XCTAssertTrue(refresh.isHittable)
     XCTAssertTrue(app.staticTexts["Couldn't load Spaces"].exists)
     XCTAssertFalse(app.staticTexts["No Spaces available"].exists)
@@ -127,6 +130,26 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testVerifiedAccountSignInKeepsItsServerAndSignInMethod() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-space-verified-sign-in-required"])
+    defer { app.terminate() }
+    let reauthorize = app.buttons["files.locations.sign-in-again"]
+    XCTAssertTrue(reauthorize.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["files.locations.add-account"].exists)
+    reauthorize.tap()
+
+    let server = app.textFields["login.server"]
+    XCTAssertTrue(server.waitForExistence(timeout: 5))
+    XCTAssertEqual(server.value as? String, "https://cloud.example.invalid")
+    XCTAssertFalse(server.isEnabled)
+    XCTAssertFalse(app.switches["Use an app password"].exists)
+    XCTAssertTrue(app.navigationBars["Sign in again"].exists)
+    app.buttons["login.cancel"].tap()
+    XCTAssertTrue(reauthorize.waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testSampleSharesDoesNotAdmitAccountInventory() throws {
     continueAfterFailure = false
     let app = launch()
@@ -155,18 +178,24 @@ final class CompactNavigationUITests: XCTestCase {
     assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "spaces"])
     capture(app, name: "storm-five-dock-items")
     try openAppearance(in: app)
-    app.buttons["settings.tab-order"].tap()
-    let unpin = app.buttons["settings.tab-order.spaces.pin"]
-    let pinOffline = app.buttons["settings.tab-order.offline.pin"]
-    XCTAssertTrue(unpin.waitForExistence(timeout: 5))
+    let editor = app.buttons["settings.tab-order"]
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    let unpin = app.switches["settings.tab-order.spaces.pin"]
+    let pinOffline = app.switches["settings.tab-order.offline.pin"]
+    revealTabSwitch(unpin, in: app)
+    XCTAssertEqual(unpin.value as? String, "1")
     XCTAssertFalse(pinOffline.isEnabled)
     unpin.tap()
+    revealTabSwitch(pinOffline, in: app)
     XCTAssertTrue(pinOffline.isEnabled)
+    XCTAssertEqual(pinOffline.value as? String, "0")
     pinOffline.tap()
     capture(app, name: "bottom-navigation-pins-and-order")
     app.buttons["settings.tab-order.cancel"].tap()
-    app.buttons["settings.tab-order"].tap()
-    XCTAssertTrue(unpin.waitForExistence(timeout: 5))
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    revealTabSwitch(unpin, in: app)
     XCTAssertFalse(pinOffline.isEnabled)
   }
 
@@ -178,7 +207,7 @@ final class CompactNavigationUITests: XCTestCase {
     if try checkSidebarIfPresent(app) { return }
     let dock = app.descendants(matching: .any)["navigation.dock"]
     try openAppearance(in: app)
-    changePins(in: app, remove: "spaces", add: "offline")
+    try changePins(in: app, remove: "spaces", add: "offline")
     app.navigationBars["Appearance"].buttons["Settings"].tap()
     app.buttons["settings.close"].tap()
     assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
@@ -196,7 +225,7 @@ final class CompactNavigationUITests: XCTestCase {
 
     // Restore the initial pins for other synthetic journeys on this Simulator.
     try openAppearance(in: app)
-    changePins(in: app, remove: "offline", add: "spaces")
+    try changePins(in: app, remove: "offline", add: "spaces")
   }
 
   @MainActor
@@ -315,15 +344,25 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  private func changePins(in app: XCUIApplication, remove: String, add: String) {
-    app.buttons["settings.tab-order"].tap()
-    let removePin = app.buttons["settings.tab-order.\(remove).pin"]
-    let addPin = app.buttons["settings.tab-order.\(add).pin"]
-    XCTAssertTrue(removePin.waitForExistence(timeout: 5))
+  private func changePins(in app: XCUIApplication, remove: String, add: String) throws {
+    let editor = app.buttons["settings.tab-order"]
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    let removePin = app.switches["settings.tab-order.\(remove).pin"]
+    let addPin = app.switches["settings.tab-order.\(add).pin"]
+    revealTabSwitch(removePin, in: app)
     removePin.tap()
-    XCTAssertTrue(addPin.isHittable)
+    revealTabSwitch(addPin, in: app)
     addPin.tap()
     app.buttons["settings.tab-order.save"].tap()
+  }
+
+  @MainActor
+  private func revealTabSwitch(_ control: XCUIElement, in app: XCUIApplication) {
+    let list = app.collectionViews["settings.tab-order.list"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    for _ in 0..<3 where !control.isHittable { list.swipeUp() }
+    XCTAssertTrue(control.isHittable)
   }
 
   @MainActor
@@ -347,5 +386,15 @@ final class CompactNavigationUITests: XCTestCase {
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  @MainActor
+  private func captureHitFailure(_ app: XCUIApplication, name: String) {
+    let label = "compact-files-hit-test-" + name
+    capture(app, name: label)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = label + "-hierarchy"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
   }
 }

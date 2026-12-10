@@ -219,6 +219,12 @@ final class UploadPickerCopies: ObservableObject {
     if problem { throw UploadPickerError.cleanup }
   }
 
+  func hasFailedCleanup(accountID: String) -> Bool {
+    guard let account = UUID(uuidString: accountID) else { return false }
+    let id = account.uuidString.lowercased()
+    return failed.values.contains { $0.accountID == id }
+  }
+
   func retryFailed(accountID: String) throws {
     guard let account = UUID(uuidString: accountID) else { throw UploadPickerError.storage }
     let id = account.uuidString.lowercased()

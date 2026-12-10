@@ -212,6 +212,10 @@ jobs:
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/DocumentEditorToolsTests \
             -only-testing:RaiunAppTests/OCNoteFormattingOrderTests \
+            -only-testing:RaiunAppTests/OAuthSessionTests \
+            -only-testing:RaiunAppTests/OfflineDownloadReviewTests \
+            -only-testing:RaiunAppTests/OfflineDownloadRemovalTests \
+            -only-testing:RaiunAppTests/ShareNameSearchRequestTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
@@ -240,6 +244,7 @@ jobs:
             -only-testing:RaiunUITests/CompactNavigationUITests \
             -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
             -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+            -only-testing:RaiunUITests/SettingsJourneyTests/testTemporaryFilesSettingsShowsScopedCleanupStatus \
             -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
             -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
@@ -288,6 +293,25 @@ jobs:
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
                       raise ValueError("Unexpected native editor attachment name")
+                  shutil.copyfile(source / name, destination / name)
+                  captures.append(attachment)
+              selected.append({**entry, "attachments": captures})
+          (destination / "manifest.json").write_text(json.dumps(selected, indent=2) + "\n")
+          destination = evidence / "compact-files-attachments"
+          destination.mkdir(exist_ok=True)
+          selected = []
+          for entry in manifest:
+              if not entry.get("testIdentifier", "").startswith("CompactNavigationUITests/"):
+                  continue
+              captures = []
+              for attachment in entry.get("attachments", []):
+                  label = attachment.get("suggestedHumanReadableName", "")
+                  if not label.startswith(("compact-files-hit-test-", "storm-personal-",
+                                           "storm-leading-navigation-drawer")):
+                      continue
+                  name = attachment["exportedFileName"]
+                  if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
+                      raise ValueError("Unexpected compact Files attachment name")
                   shutil.copyfile(source / name, destination / name)
                   captures.append(attachment)
               selected.append({**entry, "attachments": captures})
@@ -479,6 +503,7 @@ jobs:
             ios-vault-combined-evidence/simulator-test.log
             ios-vault-combined-evidence/simulator-tests.json
             ios-vault-combined-evidence/text-editor-surface-attachments/*
+            ios-vault-combined-evidence/compact-files-attachments/*
             ios-vault-combined-evidence/settings-large-text.log
             ios-vault-combined-evidence/settings-large-text-geometry-*
             ios-vault-combined-evidence/settings-large-text-geometry-*/settingsFull.json

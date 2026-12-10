@@ -5,6 +5,9 @@ struct SearchView: View {
   @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   let onLocated: () -> Void
+  private let notice: LocalizedStringKey?
+  private let isPresentationCurrent: @MainActor () -> Bool
+  private let canReturnAfterLocating: @MainActor () -> Bool
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @State private var pattern = ""
@@ -18,7 +21,23 @@ struct SearchView: View {
   @FocusState private var focused: Bool
   @ScaledMetric(relativeTo: .body) private var queryLineMinimum = 24
 
-  private var available: Bool { store.searchContextIsCurrent(context) }
+  init(
+    context: AccountSearchContext, initialPattern: String = "", notice: LocalizedStringKey? = nil,
+    isPresentationCurrent: @escaping @MainActor () -> Bool = { true },
+    canReturnAfterLocating: @escaping @MainActor () -> Bool = { true },
+    onLocated: @escaping () -> Void
+  ) {
+    self.context = context
+    self.notice = notice
+    self.isPresentationCurrent = isPresentationCurrent
+    self.canReturnAfterLocating = canReturnAfterLocating
+    self.onLocated = onLocated
+    _pattern = State(initialValue: initialPattern)
+  }
+
+  private var available: Bool {
+    store.searchContextIsCurrent(context) && isPresentationCurrent()
+  }
   private var query: String { pattern.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
@@ -60,6 +79,11 @@ struct SearchView: View {
         }.padding().settingsProbeGeometry("Search header")
           .listRowInsets(EdgeInsets())
           .listRowSeparator(.hidden)
+        if let notice {
+          Text(notice).font(.callout).foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("search.account.candidate-notice")
+        }
         if !available {
           Text(AccountSearchError.unavailable.localizedDescription)
         } else if let failure {
@@ -142,11 +166,17 @@ struct SearchView: View {
       .onChange(of: available) { _, current in
         if !current {
           selectionTask?.cancel()
+          focused = false
           page = nil
           failure = nil
         }
       }
-      .onDisappear { selectionTask?.cancel() }
+      .onDisappear {
+        selectionTask?.cancel()
+        focused = false
+        pattern = ""
+        page = nil
+      }
     }
   }
 
@@ -174,6 +204,7 @@ struct SearchView: View {
     defer { if requestID == queryID { searching = false } }
     do {
       try await Task.sleep(for: .milliseconds(350))
+      guard !Task.isCancelled, available else { throw CancellationError() }
       let result = try await store.search(requested, context: context)
       try Task.checkCancellation()
       guard requestID == queryID, requested == query, available else { return }
@@ -194,8 +225,12 @@ struct SearchView: View {
     selectionTask = Task {
       defer { locating = false }
       do {
+        guard available else { throw CancellationError() }
         try await store.showSearchResult(locator, context: context)
         try Task.checkCancellation()
+        // Installing a verified location changes the browser generation. Recheck the
+        // owner scene/account here without requiring the departed source generation.
+        guard canReturnAfterLocating() else { throw CancellationError() }
         onLocated()
         dismiss()
       } catch is CancellationError {
