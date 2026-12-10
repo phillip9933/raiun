@@ -3,7 +3,7 @@ import SwiftUI
 
 struct FolderSortMenu: View {
   let sort: BrowserFolderSort
-  let select: (BrowserFolderSort) -> Void
+  let select: @MainActor (BrowserFolderSort) -> Void
 
   private var direction: LocalizedStringKey { sort.ascending ? "Ascending" : "Descending" }
 
@@ -22,10 +22,16 @@ struct FolderSortMenu: View {
             Text(criterion.title)
           }
         }
+        .accessibilityIdentifier("files.folder-sort.\(criterion.rawValue)")
       }
     } label: {
       Label("Sort", systemImage: "arrow.up.arrow.down")
+        .font(.callout)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .accessibilityValue(Text(sort.criterion.title))
     .accessibilityIdentifier("files.folder-sort")
   }
 }

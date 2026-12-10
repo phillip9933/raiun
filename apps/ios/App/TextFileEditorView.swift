@@ -78,6 +78,11 @@ struct TextFileEditorView: View {
               if MarkdownPreviewBlock.supports(fileName: target.item.name) {
                 markdownModeButton
               }
+              Text("File text")
+                .font(.subheadline)
+                .foregroundStyle(RaiunTheme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
               TextEditor(text: editorText)
                 .font(.system(.body, design: .monospaced))
                 .textInputAutocapitalization(.never)
@@ -85,6 +90,7 @@ struct TextFileEditorView: View {
                 .disabled(needsDraftReview)
                 .accessibilityLabel("File text")
                 .accessibilityIdentifier("text-editor.body")
+                .writingPrompt(visible: textBytes.isEmpty && !needsDraftReview)
             } else if failure == nil {
               ProgressView("Opening text file…")
             }

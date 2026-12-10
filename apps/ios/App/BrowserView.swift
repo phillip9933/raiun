@@ -279,16 +279,6 @@ struct BrowserView: View {
             accountFavorites = store.searchContext()
           }
           if store.selectedSpace != nil {
-            let sortScope = currentFilterScope
-            FolderSortMenu(sort: folderSort) { selection in
-              guard let sortScope, scenePhase == .active, currentFilterScope == sortScope else {
-                return
-              }
-              folderSort = selection
-              actions.dismiss()
-              inlineActions.clear()
-            }
-            .disabled(sortScope == nil)
             if store.selectedSpace?.isProject == true && !store.isUITest {
               Button("Space members", systemImage: "person.2") {
                 spaceMembers = store.spaceMembersContext()
@@ -554,7 +544,7 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private var folderFilterControls: some View {
-    if folderQuery.isEmpty, let scope = currentFilterScope {
+    if let scope = currentFilterScope {
       let generation = store.contextGeneration
       FolderQuickFilterControls(
         filter: Binding(
@@ -568,7 +558,16 @@ struct BrowserView: View {
             folderFilter = ScopedFolderQuickFilter(scope: scope, selection: selection)
             actions.dismiss()
             inlineActions.clear()
-          }))
+          }),
+        showFilters: folderQuery.isEmpty, sort: folderSort,
+        selectSort: { selection in
+          guard currentFilterScope == scope, store.contextGeneration == generation,
+            scenePhase == .active, !store.loading, !store.recoveryRequired, !store.recoveryInProgress
+          else { return }
+          folderSort = selection
+          actions.dismiss()
+          inlineActions.clear()
+        })
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     }
   }

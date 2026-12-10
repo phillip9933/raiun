@@ -77,8 +77,8 @@ final class RaiunUITests: XCTestCase {
     let plan = app.staticTexts["Project plan.pdf"]
     XCTAssertTrue(type.waitForExistence(timeout: 10))
     type.tap()
-    let pdf = app.buttons["PDF"]
-    XCTAssertTrue(pdf.waitForExistence(timeout: 5))
+    let pdf = menuAction("PDF", id: "files.filter.type.pdf", in: app)
+    assertMenuActionIsHittable(pdf, in: app, captureName: "folder-pdf-menu-unavailable")
     pdf.tap()
     waitForTransition("Apply the PDF filter") {
       type.value as? String == "PDF" && plan.exists && !photo.exists
@@ -101,30 +101,25 @@ final class RaiunUITests: XCTestCase {
   func testFolderSortReversesSizeAndKeepsFoldersFirst() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
-    let toolbar = app.buttons["files.view-history"]
     let menu = app.buttons["files.folder-sort"]
-    let size = app.buttons["Size"]
+    let size = menuAction("Size", id: "files.folder-sort.size", in: app)
     let folder = app.buttons["files.item.documents"]
     let photo = app.staticTexts["Autumn in Kyoto.jpg"]
     let notes = app.staticTexts["Meeting notes – November.txt"]
-    XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+    XCTAssertTrue(menu.waitForExistence(timeout: 10))
     XCTAssertTrue(photo.exists)
     XCTAssertTrue(notes.exists)
     XCTAssertLessThan(photo.frame.minY, notes.frame.minY)
 
-    toolbar.tap()
-    XCTAssertTrue(menu.waitForExistence(timeout: 5))
     menu.tap()
-    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    assertMenuActionIsHittable(size, in: app, captureName: "folder-size-menu-unavailable")
     size.tap()
     waitForTransition("Sort files from smallest to largest after folders") {
       !size.exists && Self.orderedVertically(folder, notes, photo)
     }
 
-    toolbar.tap()
-    waitForTransition("Reopen the Sort menu") { menu.exists && menu.isHittable }
     menu.tap()
-    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    assertMenuActionIsHittable(size, in: app, captureName: "folder-size-menu-reopen-unavailable")
     size.tap()
     waitForTransition("Sort files from largest to smallest after folders") {
       !size.exists && Self.orderedVertically(folder, photo, notes)
@@ -232,8 +227,8 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(images.value as? String, "Preview")
 
     text.tap()
-    let ask = app.buttons["Ask before sharing"]
-    XCTAssertTrue(ask.waitForExistence(timeout: 5))
+    let ask = menuAction("Ask before sharing", id: "settings.opening-files.option.ask", in: app)
+    assertMenuActionIsHittable(ask, in: app, captureName: "opening-ask-menu-unavailable")
     ask.tap()
     waitForTransition("Apply the text opening preference") {
       text.value as? String == "Ask before sharing"
@@ -247,10 +242,31 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(pdf.value as? String, "Preview")
     XCTAssertEqual(images.value as? String, "Preview")
     text.tap()
-    let preview = app.buttons["Preview"]
-    XCTAssertTrue(preview.waitForExistence(timeout: 5))
+    let preview = menuAction("Preview", id: "settings.opening-files.option.preview", in: app)
+    assertMenuActionIsHittable(preview, in: app, captureName: "opening-preview-menu-unavailable")
     preview.tap()
     waitForTransition("Restore Preview for text files") { text.value as? String == "Preview" }
+  }
+
+  @MainActor
+  private func menuAction(_ label: String, id: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ OR ((elementType == %d OR elementType == %d) AND label == %@)",
+        id, XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue,
+        label)
+    ).firstMatch
+  }
+
+  @MainActor
+  private func assertMenuActionIsHittable(
+    _ action: XCUIElement, in app: XCUIApplication, captureName: String
+  ) {
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hittable == true"), object: action)
+    let result = XCTWaiter.wait(for: [ready], timeout: 5)
+    if result != .completed { captureSyntheticState(app, name: captureName) }
+    XCTAssertEqual(result, .completed)
   }
 
   @MainActor
@@ -507,11 +523,15 @@ final class RaiunUITests: XCTestCase {
     app.launch()
     let summary = app.buttons["files.active-transfer-summary"]
     let file = app.buttons["files.item.project-plan"]
+    let folder = app.buttons["files.item.documents"]
+    let list = app.collectionViews["files.list"]
     XCTAssertTrue(summary.waitForExistence(timeout: 10))
+    captureSyntheticState(app, name: "storm-transfer-summary-initial")
     XCTAssertTrue(summary.label.contains("Downloading"))
     XCTAssertTrue(summary.label.contains("25%"))
-    XCTAssertTrue(file.isHittable)
-    XCTAssertFalse(summary.frame.intersects(file.frame))
+    XCTAssertTrue(folder.isHittable)
+    XCTAssertLessThanOrEqual(folder.frame.maxY, summary.frame.minY)
+    revealFile(file, in: list, above: summary)
     let openTransfers = app.buttons["files.open-transfers"]
     XCTAssertFalse(openTransfers.exists)
     capture(app, name: "storm-dark-files-active-transfer-synthetic")
@@ -522,6 +542,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(summary.label.contains("25%"))
     XCTAssertFalse(summary.label.contains("Project plan.pdf"))
     XCTAssertFalse(summary.label.contains("Autumn in Kyoto.jpg"))
+    revealFile(file, in: list, above: summary)
     XCTAssertFalse(openTransfers.frame.intersects(file.frame))
     capture(app, name: "storm-dark-files-active-transfer-expanded-synthetic")
 
@@ -529,7 +550,7 @@ final class RaiunUITests: XCTestCase {
     let collapsed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: openTransfers)
     XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
-    XCTAssertTrue(file.isHittable)
+    revealFile(file, in: list, above: summary)
 
     summary.tap()
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
@@ -538,6 +559,18 @@ final class RaiunUITests: XCTestCase {
     let transfers = app.descendants(matching: .any)["screen.transfers"]
     XCTAssertTrue(transfers.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
     XCTAssertFalse(transfers.staticTexts["Autumn in Kyoto.jpg"].exists)
+  }
+
+  @MainActor
+  private func revealFile(_ file: XCUIElement, in list: XCUIElement, above summary: XCUIElement) {
+    XCTAssertTrue(list.exists)
+    for _ in 0..<3 {
+      if file.exists, file.isHittable, file.frame.maxY <= summary.frame.minY { break }
+      list.swipeUp()
+    }
+    XCTAssertTrue(summary.isHittable)
+    XCTAssertTrue(file.isHittable)
+    XCTAssertLessThanOrEqual(file.frame.maxY, summary.frame.minY)
   }
 
   @MainActor

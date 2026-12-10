@@ -48,13 +48,42 @@ struct FileOpeningSettingsView: View {
   private func preference(_ title: LocalizedStringKey, kind: String, selection: Binding<Bool>)
     -> some View
   {
-    Picker(title, selection: selection) {
-      Text("Preview").tag(false)
-      Text("Ask before sharing").tag(true)
+    let selected: LocalizedStringKey = selection.wrappedValue ? "Ask before sharing" : "Preview"
+    return Menu {
+      openingOption("Preview", id: "preview", enabled: false, selection: selection)
+      openingOption("Ask before sharing", id: "ask", enabled: true, selection: selection)
+    } label: {
+      HStack {
+        Text(title).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        Text(selected)
+          .fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(RaiunTheme.mutedText)
+        Image(systemName: "chevron.up.chevron.down")
+          .accessibilityHidden(true)
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
     }
-    .pickerStyle(.menu)
-    .accessibilityValue(selection.wrappedValue ? Text("Ask before sharing") : Text("Preview"))
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(title))
+    .accessibilityValue(Text(selected))
     .accessibilityIdentifier("settings.opening-files.\(kind)")
+  }
+
+  private func openingOption(
+    _ title: LocalizedStringKey, id: String, enabled: Bool, selection: Binding<Bool>
+  ) -> some View {
+    Button {
+      selection.wrappedValue = enabled
+    } label: {
+      if selection.wrappedValue == enabled {
+        Label(title, systemImage: "checkmark")
+      } else {
+        Text(title)
+      }
+    }
+    .accessibilityIdentifier("settings.opening-files.option.\(id)")
   }
 }
 

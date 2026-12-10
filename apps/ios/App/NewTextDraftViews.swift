@@ -431,6 +431,7 @@ private struct NewTextDraftEditor: View {
             .accessibilityLabel(Text(documentLabel))
             .disabled(publishing)
             .accessibilityIdentifier("text-draft.body")
+            .writingPrompt(visible: text.isEmpty && !publishing)
           inputRejection(.text)
         }
         if isMarkdown {
