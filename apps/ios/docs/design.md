@@ -12,15 +12,23 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 The compact dock uses the Android destination names **Recents**,
 **Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
-**Transfers**. It initially pins the first five. **Menu** shows the other
-destinations and **Settings**. In **Appearance → Bottom navigation**, choose
+**Transfers**. It initially pins the first five. **Menu** opens a drawer from
+the leading edge. Swipe from that edge on a root destination, or tap Menu.
+The drawer shows the other destinations, Deleted files and Vaults when
+available, and Settings. In a nested folder, the Menu and Back buttons remain
+available. In **Appearance → Bottom navigation**, choose
 and order three to five dock items, then save. Regular-width iPad layouts use
 a native sidebar. **Personal** and **Spaces** use the Files browser, which
-shows the current account and server context. **Offline** lists saved items
-for the selected account. **Transfers** shows foreground upload and download
-activity and per-account history. Restored unfinished transfers become
-interrupted. Account removal cancels active work and clears that account's
-local data.
+shows the current account and server context. The Files search row retains
+the folder filter and the separate account-wide search. Below it, the folder
+controls expose sort, list/grid, View and history, and Add directly. Locations
+shows owner, description and usage when the server returns those details.
+**Shares** uses **Shared with me**, **Shared by me** and **Public links**.
+**Offline** lists saved items for the selected account. **Transfers** groups
+active work and history, with filters for direction, file type, status and
+start date. Bulk actions apply to the selected account's full transfer list.
+Restored unfinished transfers become interrupted. Account removal cancels
+active work and clears that account's local data.
 
 **Appearance** provides light, dark and system mode, app language, dock and
 file-list controls. **Color palette** provides Storm, Ocean, Forest, Sunset,
@@ -29,6 +37,12 @@ color pickers or six-digit hex values. The app adjusts accents against light
 and dark surfaces for contrast. Storm retains the original iOS colors, and
 the privacy cover and app artwork retain their own Storm colors. The palette
 applies once saved, across windows and app launches.
+
+The compact top bar, dock and drawer can each use **Opaque**, **Clear**,
+**Glass** or **Blurred**. Reduce Transparency uses the opaque surface. The
+native Photos picker can supply a background image for Files. The app stores
+one protected, resized copy in its local container outside backups. The
+original and its metadata stay in Photos.
 
 In **Transfers**, **Cancel active transfers** opens a confirmation when the
 selected account has uploads or downloads in progress. The confirmation warns

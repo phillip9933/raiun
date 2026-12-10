@@ -22,10 +22,30 @@ public struct CloudSpace: Identifiable, Codable, Hashable, Sendable {
   public let isProject: Bool?
   /// Explicit server discovery hint. Unknown and older decoded types retain nil.
   public let isPersonal: Bool?
+  public private(set) var presentation: CloudSpacePresentation? = nil
+
+  enum CodingKeys: String, CodingKey {
+    case id, name, davRoot, rootItemID, isProject, isPersonal
+  }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && lhs.name == rhs.name && lhs.davRoot == rhs.davRoot
+      && lhs.rootItemID == rhs.rootItemID && lhs.isProject == rhs.isProject
+      && lhs.isPersonal == rhs.isPersonal
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(id)
+    hasher.combine(name)
+    hasher.combine(davRoot)
+    hasher.combine(rootItemID)
+    hasher.combine(isProject)
+    hasher.combine(isPersonal)
+  }
 
   public init(
     id: String, name: String, davRoot: URL, rootItemID: String, isProject: Bool? = nil,
-    isPersonal: Bool? = nil
+    isPersonal: Bool? = nil, presentation: CloudSpacePresentation? = nil
   ) {
     self.id = id
     self.name = name
@@ -33,6 +53,7 @@ public struct CloudSpace: Identifiable, Codable, Hashable, Sendable {
     self.rootItemID = rootItemID
     self.isProject = isProject
     self.isPersonal = isPersonal
+    self.presentation = presentation
   }
 }
 

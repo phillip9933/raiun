@@ -1,0 +1,73 @@
+import PhotosUI
+import SwiftUI
+
+struct RaiunBackgroundSettings: View {
+  @EnvironmentObject private var background: RaiunBackgroundImageStore
+  @State private var selectedPhoto: PhotosPickerItem?
+  @State private var showingPreview = false
+
+  var body: some View {
+    Section {
+      PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
+        if background.image == nil {
+          Label("Choose from photos", systemImage: "photo")
+        } else {
+          Label("Replace image", systemImage: "photo")
+        }
+      }
+      .disabled(!background.isReady || background.isBusy)
+      .accessibilityIdentifier("settings.background.choose")
+      if background.image != nil {
+        Button("Preview") { showingPreview = true }
+          .accessibilityIdentifier("settings.background.preview")
+        Button("Remove image", role: .destructive) {
+          Task { await background.remove() }
+        }
+        .disabled(!background.isReady || background.isBusy)
+        .accessibilityIdentifier("settings.background.remove")
+      }
+      if background.isBusy {
+        ProgressView("Loading image…")
+      }
+      if background.hasFailed {
+        Text("Couldn’t update the background image.")
+          .foregroundStyle(.red)
+          .accessibilityIdentifier("settings.background.error")
+      }
+    } header: {
+      Text("Background image")
+    } footer: {
+      Text("Stored only on this device.")
+    }
+    .task(id: selectedPhoto) {
+      guard let photo = selectedPhoto else { return }
+      await background.replace(with: photo)
+      selectedPhoto = nil
+    }
+    .sheet(isPresented: $showingPreview) {
+      NavigationStack {
+        Group {
+          if let image = background.image {
+            Image(uiImage: image)
+              .resizable()
+              .scaledToFit()
+              .accessibilityLabel("Background image")
+          }
+        }
+        .navigationTitle("Background image")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Close") { showingPreview = false }
+          }
+        }
+      }
+    }
+    .onChange(of: background.isReady) { _, ready in
+      if !ready {
+        selectedPhoto = nil
+        showingPreview = false
+      }
+    }
+  }
+}

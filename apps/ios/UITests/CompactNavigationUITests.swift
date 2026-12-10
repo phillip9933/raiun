@@ -1,6 +1,32 @@
+import CoreGraphics
 import XCTest
 
 final class CompactNavigationUITests: XCTestCase {
+  @MainActor
+  func testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let menu = app.buttons["navigation.menu"]
+    let close = app.buttons["navigation.drawer.close"]
+    let settings = app.buttons["navigation.settings"]
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.016, dy: 0.52))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
+    XCTAssertTrue(menu.isHittable)
+    start.press(forDuration: 0.08, thenDragTo: end)
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.isHittable)
+    XCTAssertFalse(menu.isHittable)
+    XCTAssertLessThan(settings.frame.midX, app.frame.midX)
+    capture(app, name: "storm-leading-navigation-drawer")
+    close.tap()
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    XCTAssertTrue(menu.isHittable)
+    XCTAssertFalse(settings.exists)
+  }
+
   @MainActor
   func testSampleSharesDoesNotAdmitAccountInventory() throws {
     continueAfterFailure = false

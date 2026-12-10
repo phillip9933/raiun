@@ -136,6 +136,8 @@ struct TransfersView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var pendingCancellation: CancellationScope?
   @State private var historyClearTask: Task<Void, Never>?
+  @State private var filters = TransferListFilters()
+  @Environment(\.dynamicTypeSize) private var textSize
 
   private enum BulkAction: Equatable {
     case cancel, cancelConflicts, clear
@@ -170,51 +172,34 @@ struct TransfersView: View {
     library.transfers.filter { $0.accountID == store.selectedAccount?.id }
   }
   var body: some View {
-    Group {
+    let filtered = filteredEntries
+    VStack(spacing: 0) {
       if entries.isEmpty {
         ContentUnavailableView(
           "No transfers", systemImage: "arrow.up.arrow.down",
           description: Text("Uploads and downloads for this account will appear here."))
       } else {
-        List(entries) { entry in
-          VStack(alignment: .leading, spacing: 10) {
-            FileRow(item: entry.item)
-            HStack {
-              Text(status(entry)).font(.subheadline)
-              Spacer()
-              if entry.status.isActive {
-                Button("Cancel", role: .cancel) { library.cancel(entry.id) }
-                  .accessibilityLabel(
-                    "Cancel \(entry.transferDirection == .upload ? "upload" : "download") of \(entry.item.name)"
-                  )
-              }
-            }
-            if entry.status == .downloading {
-              ProgressView(
-                value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1))
-              )
-              .accessibilityLabel("Download progress")
-            } else if entry.status == .preparing {
-              if let total = entry.totalBytes {
-                ProgressView(value: Double(entry.received), total: Double(max(total, 1)))
-                  .accessibilityLabel("Upload preparation progress")
-              } else {
-                ProgressView().accessibilityLabel("Preparing upload")
-              }
-            } else if entry.status == .uploading {
-              if let progress = library.uploadProgress[entry.id], progress.total > 0 {
-                ProgressView(value: Double(progress.sent), total: Double(progress.total))
-                  .accessibilityLabel("Upload bytes sent")
-              } else {
-                ProgressView().accessibilityLabel("Upload in progress")
-              }
-            }
-            Text(byteSummary(entry))
-              .font(.caption).foregroundStyle(.secondary)
+        List {
+          Section {
+            transferFilters
+              .listRowBackground(theme.canvas)
+              .listRowSeparator(.hidden)
           }
-          .padding(.vertical, 4)
-          .listRowBackground(theme.surface)
-          .listRowSeparatorTint(theme.divider)
+          if filtered.isEmpty {
+            ContentUnavailableView {
+              Label("No matching transfers", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+              Text("Choose different filters to see this account’s transfers.")
+            } actions: {
+              Button("Reset filters") { filters = TransferListFilters() }
+                .accessibilityIdentifier("transfers.reset-filters")
+            }
+            .listRowBackground(theme.canvas)
+            .listRowSeparator(.hidden)
+          } else {
+            transferSection("Active & queued", rows: filtered.filter { $0.status.isActive })
+            transferSection("History", rows: filtered.filter { !$0.status.isActive })
+          }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -262,7 +247,10 @@ struct TransfersView: View {
         }
       }
     }
-    .onChange(of: store.contextGeneration) { _, _ in clearPresentation() }
+    .onChange(of: store.contextGeneration) { _, _ in
+      clearPresentation()
+      filters = TransferListFilters()
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearPresentation() }
     }
@@ -291,6 +279,102 @@ struct TransfersView: View {
         )
       }
     }
+  }
+
+  private var filteredEntries: [TransferEntry] {
+    let now = Date()
+    let calendar = Calendar.current
+    return entries.filter { filters.matches($0, now: now, calendar: calendar) }
+  }
+
+  private var transferFilters: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if let account = store.selectedAccount {
+        Text(account.displayName).font(.subheadline).fontWeight(.semibold)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      LazyVGrid(
+        columns: textSize.isAccessibilitySize
+          ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())],
+        alignment: .leading, spacing: 8
+      ) {
+        filterPicker("Direction", selection: $filters.direction, id: "direction")
+        filterPicker("File type", selection: $filters.fileType, id: "type")
+        filterPicker("Status", selection: $filters.status, id: "status")
+        filterPicker("Date started", selection: $filters.date, id: "date")
+      }
+      Text("Cancel and clear actions apply to all transfers for this account, including hidden results.")
+        .font(.caption).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(.horizontal).padding(.vertical, 8)
+  }
+
+  private func filterPicker<Choice: TransferFilterChoice>(
+    _ title: LocalizedStringKey, selection: Binding<Choice>, id: String
+  ) -> some View {
+    Picker(title, selection: selection) {
+      ForEach(Array(Choice.allCases), id: \.self) { choice in
+        Text(choice.label).tag(choice)
+      }
+    }
+    .pickerStyle(.menu)
+    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    .accessibilityIdentifier("transfers.filter.\(id)")
+  }
+
+  @ViewBuilder
+  private func transferSection(_ title: LocalizedStringKey, rows: [TransferEntry]) -> some View {
+    if !rows.isEmpty {
+      Section(title) {
+        ForEach(rows) { entry in
+          transferRow(entry)
+        }
+      }
+    }
+  }
+
+  private func transferRow(_ entry: TransferEntry) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      FileRow(item: entry.item)
+      HStack {
+        Text(status(entry)).font(.subheadline)
+        Spacer()
+        if entry.status.isActive {
+          Button("Cancel", role: .cancel) { library.cancel(entry.id) }
+            .accessibilityLabel(
+              "Cancel \(entry.transferDirection == .upload ? "upload" : "download") of \(entry.item.name)"
+            )
+        }
+      }
+      if entry.status == .downloading {
+        ProgressView(
+          value: Double(entry.received), total: Double(max(entry.item.size ?? 1, 1))
+        )
+        .accessibilityLabel("Download progress")
+      } else if entry.status == .preparing {
+        if let total = entry.totalBytes {
+          ProgressView(value: Double(entry.received), total: Double(max(total, 1)))
+            .accessibilityLabel("Upload preparation progress")
+        } else {
+          ProgressView().accessibilityLabel("Preparing upload")
+        }
+      } else if entry.status == .uploading {
+        if let progress = library.uploadProgress[entry.id], progress.total > 0 {
+          ProgressView(value: Double(progress.sent), total: Double(progress.total))
+            .accessibilityLabel("Upload bytes sent")
+        } else {
+          ProgressView().accessibilityLabel("Upload in progress")
+        }
+      }
+      Text(byteSummary(entry))
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    .padding(.vertical, 4)
+    .listRowBackground(theme.surface)
+    .listRowSeparatorTint(theme.divider)
   }
 
   private func confirm(_ action: BulkAction) {

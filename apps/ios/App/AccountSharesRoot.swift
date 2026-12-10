@@ -18,8 +18,8 @@ private enum AccountSharesCategory: String, CaseIterable, Hashable {
 
   var title: LocalizedStringKey {
     switch self {
-    case .received: "Received"
-    case .outgoing: "Outgoing shares"
+    case .received: "Shared with me"
+    case .outgoing: "Shared by me"
     case .links: "Public links"
     }
   }

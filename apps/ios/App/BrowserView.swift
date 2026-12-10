@@ -3,6 +3,9 @@ import SwiftUI
 
 struct BrowserView: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.raiunCompactDrawerIsOpen) private var drawerOpen
+  @AppStorage(RaiunChromeSurface.topBar.storageKey)
+  private var topBarFinish = RaiunSurfaceFinish.opaque.rawValue
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
   private let clearQueryRequest: UUID?
@@ -162,11 +165,12 @@ struct BrowserView: View {
 
   private var filesLayout: some View {
     VStack(spacing: 0) {
+      topSearchBar
       if store.selectedSpace != nil {
         allSpacesButton
         folderBreadcrumb
       }
-      if store.selectedSpace != nil && grid && toolbarPresentation == nil { folderSearch }
+      browseToolbar
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
         versionPreview.invalidate()
@@ -200,12 +204,12 @@ struct BrowserView: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
-    .background(theme.canvas.ignoresSafeArea())
+    .background { RaiunWallpaperCanvas().ignoresSafeArea() }
   }
 
   private var observedFiles: some View {
     filesLayout
-      .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
+      .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Spaces"))
       .navigationBarTitleDisplayMode(horizontalSizeClass == .compact ? .inline : .automatic)
       .opaqueNavigationBarOnModernIOS()
       .onReceive(store.objectWillChange) { _ in actions.dismiss() }
@@ -218,7 +222,16 @@ struct BrowserView: View {
         }
       }
       .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
-      .onChange(of: search) { _, _ in inlineActions.clear() }
+      .onChange(of: search) { _, _ in
+        inlineActions.clear()
+        toolbarPresentation = nil
+      }
+      .onChange(of: drawerOpen) { _, open in
+        if open {
+          searchFocused = false
+          toolbarPresentation = nil
+        }
+      }
       .onChange(of: clearQueryRequest) { _, _ in
         search = ""
         searchFocused = false
@@ -246,6 +259,7 @@ struct BrowserView: View {
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          searchFocused = false
           toolbarPresentation = nil
           fileCopyShare.invalidate()
           actions.dismiss()
@@ -262,6 +276,7 @@ struct BrowserView: View {
         }
       }
       .onDisappear {
+        searchFocused = false
         toolbarPresentation = nil
         fileCopyShare.invalidate()
         actions.dismiss()
@@ -281,37 +296,21 @@ struct BrowserView: View {
         .accessibilityLabel("Dismiss search keyboard")
     }
     ToolbarItemGroup(placement: .topBarLeading) {
-      if let openNavigationMenu {
-        Button("Menu", systemImage: "line.3.horizontal", action: openNavigationMenu)
-          .accessibilityIdentifier("navigation.menu")
-      }
       if store.selectedSpace != nil {
         Button {
           search = ""
+          searchFocused = false
           Task { await store.goBack() }
         } label: {
           Label("Back", systemImage: "chevron.left")
         }
-      } else {
-        accountMenu
       }
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
-      Button("View and history", systemImage: "ellipsis.circle") { toggleToolbar(.history) }
-        .disabled(currentToolbarScope == nil)
-        .accessibilityAddTraits(toolbarPresentation?.kind == .history ? .isSelected : [])
-        .accessibilityIdentifier("files.view-history")
-      Button("Search account", systemImage: "magnifyingglass") {
-        toolbarPresentation = nil
-        accountSearch = store.searchContext()
-      }
-      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-      .accessibilityIdentifier("files.search-account")
       if store.selectedSpace != nil {
-        Button("Add", systemImage: "plus") { toggleToolbar(.add) }
-          .disabled(!addActionsAvailable || currentToolbarScope == nil)
-          .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
-          .accessibilityIdentifier("files.add")
+        Button("Search account", systemImage: "magnifyingglass", action: openAccountSearch)
+          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+          .accessibilityIdentifier("files.search-account")
       }
     }
   }
@@ -453,11 +452,21 @@ struct BrowserView: View {
       searchFocused = false
       store.showSpaceLocations()
     } label: {
-      Label("All spaces", systemImage: "externaldrive.badge.icloud")
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(minHeight: 44)
+      HStack(spacing: 8) {
+        Image(systemName: "externaldrive.badge.icloud")
+          .font(.system(size: 20)).accessibilityHidden(true)
+        Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.down")
+          .font(.system(size: 12)).accessibilityHidden(true)
+      }
+      .frame(minHeight: 44)
     }
     .disabled(store.recoveryRequired || store.recoveryInProgress)
+    .accessibilityLabel("All spaces")
+    .accessibilityValue(Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? ""))
     .accessibilityIdentifier("files.all-spaces")
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal)
@@ -538,7 +547,7 @@ struct BrowserView: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(presentation.kind.title)
           .font(.headline).accessibilityAddTraits(.isHeader)
-        if let account = store.selectedAccount {
+        if presentation.kind != .sort, let account = store.selectedAccount {
           Text(verbatim: account.displayName)
           Text(verbatim: account.server.host ?? "")
             .font(.caption).foregroundStyle(theme.mutedText)
@@ -546,6 +555,10 @@ struct BrowserView: View {
         switch presentation.kind {
         case .history: historyActions(presentation)
         case .add: addActions(presentation)
+        case .sort:
+          FolderSortOptions(sort: folderSort) { selection in
+            performToolbarAction(presentation) { folderSort = selection }
+          }
         }
         Button("Close") { toolbarPresentation = nil }
           .accessibilityIdentifier(presentation.kind.closeID)
@@ -597,11 +610,6 @@ struct BrowserView: View {
     }
     .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     .accessibilityIdentifier("files.recents")
-    Button("Notifications", systemImage: "bell") {
-      performToolbarAction(scope) { accountNotifications = store.notificationsContext() }
-    }
-    .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-    .accessibilityIdentifier("files.notifications")
     if !store.isUITest {
       Button("Shared with me", systemImage: "person.2") {
         performToolbarAction(scope) {
@@ -635,13 +643,6 @@ struct BrowserView: View {
       }
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.deleted-files")
-      Button(
-        grid ? "List view" : "Grid view",
-        systemImage: grid ? "list.bullet" : "square.grid.2x2"
-      ) {
-        performToolbarAction(scope) { grid.toggle() }
-      }
-      .accessibilityIdentifier("files.view-toggle")
     }
   }
 
@@ -713,57 +714,84 @@ struct BrowserView: View {
             actions.dismiss()
             inlineActions.clear()
           }),
-        showFilters: folderQuery.isEmpty, sort: folderSort,
-        selectSort: { selection in
-          guard currentFilterScope == scope, store.contextGeneration == generation,
-            scenePhase == .active, !store.loading, !store.recoveryRequired,
-            !store.recoveryInProgress
-          else { return }
-          folderSort = selection
-          actions.dismiss()
-          inlineActions.clear()
-        }
+        showFilters: folderQuery.isEmpty
       )
       .id(scope)
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     }
   }
 
-  private var folderSearch: some View {
-    VStack(spacing: 0) {
-      Text("Search this folder")
-        .font(.caption).foregroundStyle(theme.mutedText)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal).padding(.bottom, 4)
-      HStack {
-        Image(systemName: "magnifyingglass")
-          .foregroundStyle(theme.mutedText).accessibilityHidden(true)
-        TextField(
-          "Search this folder", text: $search,
-          prompt: Text("Name").foregroundStyle(theme.mutedText)
-        )
-        .font(.body)
-        .focused($searchFocused)
-        .submitLabel(.search)
-        .onSubmit { searchFocused = false }
-        .accessibilityIdentifier("files.search")
-        .textInputAutocapitalization(.never).autocorrectionDisabled()
-        if !search.isEmpty {
-          Button {
-            search = ""
-          } label: {
-            Image(systemName: "xmark.circle.fill")
-          }
-          .accessibilityLabel("Clear search")
-          .buttonStyle(.borderless)
-        }
+  private var browseToolbar: some View {
+    BrowserBrowseToolbar(
+      hasFolder: store.selectedSpace != nil, grid: grid,
+      historySelected: toolbarPresentation?.kind == .history,
+      addSelected: toolbarPresentation?.kind == .add,
+      historyEnabled: currentToolbarScope != nil,
+      addEnabled: addActionsAvailable && currentToolbarScope != nil,
+      openHistory: { toggleToolbar(.history) }, openAdd: { toggleToolbar(.add) },
+      toggleLayout: {
+        guard currentToolbarScope != nil else { return }
+        searchFocused = false
+        toolbarPresentation = nil
+        actions.dismiss()
+        inlineActions.clear()
+        grid.toggle()
       }
-      .padding(12).frame(minHeight: 48).background(
-        Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
-      )
-      .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
-      .padding(.horizontal).padding(.bottom, 8)
+    ) {
+      if currentFilterScope != nil {
+        Button {
+          toggleToolbar(.sort)
+        } label: {
+          Label(
+            folderSort.criterion.title, systemImage: folderSort.ascending ? "arrow.up" : "arrow.down"
+          )
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Sort")
+        .accessibilityValue(
+          Text(folderSort.criterion.title) + Text(verbatim: " ")
+            + Text(folderSort.ascending ? "Ascending" : "Descending"))
+        .accessibilityIdentifier("files.folder-sort")
+        .accessibilityAddTraits(toolbarPresentation?.kind == .sort ? .isSelected : [])
+        .disabled(currentToolbarScope == nil)
+      }
     }
+  }
+
+  private var topSearchBar: some View {
+    BrowserTopSearchBar(
+      query: $search, searchFocused: $searchFocused,
+      hasFolder: store.selectedSpace != nil,
+      accountActionsEnabled: scenePhase == .active && store.contentIsReady
+        && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
+      openMenu: openNavigationMenu.map { action in
+        {
+          searchFocused = false
+          toolbarPresentation = nil
+          action()
+        }
+      },
+      openAccountSearch: openAccountSearch,
+      openNotifications: {
+        guard scenePhase == .active, currentToolbarScope != nil else { return }
+        searchFocused = false
+        toolbarPresentation = nil
+        accountNotifications = store.notificationsContext()
+      }
+    ) {
+      accountMenu
+    }
+    .background {
+      RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
+    }
+  }
+
+  private func openAccountSearch() {
+    guard scenePhase == .active else { return }
+    searchFocused = false
+    toolbarPresentation = nil
+    accountSearch = store.searchContext()
   }
 
   @ViewBuilder private var content: some View {
@@ -787,7 +815,7 @@ struct BrowserView: View {
             Button {
               Task { await store.selectSpace(space) }
             } label: {
-              Label(space.name, systemImage: "externaldrive.badge.icloud").foregroundStyle(.primary)
+              SpaceLocationLabel(space: space)
             }
             .accessibilityIdentifier("files.location.\(space.id)")
           }
@@ -822,18 +850,14 @@ struct BrowserView: View {
           }
         }.padding()
       }
-      .background(theme.canvas)
+      .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.grid")
     } else {
       List {
-        VStack(spacing: 0) {
-          folderSearch
-          folderFilterControls
-        }
+        folderFilterControls
         .listRowInsets(EdgeInsets())
-        .listRowBackground(theme.canvas)
+        .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
-        // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
           ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
             .listRowSeparator(.hidden)
@@ -870,7 +894,7 @@ struct BrowserView: View {
       }
       .listStyle(.plain)
       .scrollContentBackground(.hidden)
-      .background(theme.canvas)
+      .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.list")
     }
   }

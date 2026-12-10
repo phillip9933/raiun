@@ -48,7 +48,7 @@ final class FileMaximumTextTests: XCTestCase {
       XCTAssertGreaterThan(geometry.title.height, 2 * 20.3, fixture.title)
       XCTAssertGreaterThan(geometry.caption.height, 2 * 14.3, fixture.caption)
     }
-    try restoreFolderSearch(in: list, app: app)
+    try verifyPinnedFolderSearch(above: list, app: app)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
@@ -57,28 +57,23 @@ final class FileMaximumTextTests: XCTestCase {
   }
 
   @MainActor
-  private func restoreFolderSearch(in list: XCUIElement, app: XCUIApplication) throws {
+  private func verifyPinnedFolderSearch(above list: XCUIElement, app: XCUIApplication) throws {
     enum NavigationError: Error { case searchUnavailable }
     let query = app.textFields["files.search"]
     let label = app.staticTexts["Search this folder"]
-    for attempt in 0...12 {
-      let viewport = visibleViewport(list: list, app: app)
-      if query.exists, label.exists, query.isHittable,
-        viewport.contains(query.frame), viewport.contains(label.frame)
-      {
-        capture(app, stage: "folder-search-restored")
-        return
-      }
-      guard attempt < 12, viewport.width > 0, viewport.height > 0 else { break }
-      let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
-        CGVector(dx: viewport.midX, dy: viewport.midY))
-      // Returning to the first row has no narrow alignment interval to overshoot.
-      let end = start.withOffset(CGVector(dx: 0, dy: min(192, viewport.height / 3)))
-      start.press(
-        forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    let navigation = app.navigationBars["Personal"]
+    let screen = app.frame
+    let top = navigation.exists ? max(screen.minY, navigation.frame.maxY) : screen.minY
+    let controls = CGRect(
+      x: screen.minX, y: top, width: screen.width, height: list.frame.minY - top)
+    if query.waitForExistence(timeout: 5), label.exists, query.isHittable,
+      controls.contains(query.frame), controls.contains(label.frame)
+    {
+      capture(app, stage: "folder-search-pinned")
+      return
     }
-    capture(app, stage: "folder-search-restore-failed")
-    XCTFail("The unchanged folder search must return fully into view.")
+    capture(app, stage: "folder-search-obscured")
+    XCTFail("The folder search and label must remain fully visible above the file list.")
     throw NavigationError.searchUnavailable
   }
 

@@ -56,11 +56,9 @@ struct FolderQuickFilterControls: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var expanded: Control?
   let showFilters: Bool
-  let sort: BrowserFolderSort
-  let selectSort: @MainActor (BrowserFolderSort) -> Void
 
   private enum Control {
-    case type, modified, sorting
+    case type, modified
   }
 
   var body: some View {
@@ -70,7 +68,7 @@ struct FolderQuickFilterControls: View {
       } else {
         HStack(spacing: 12) { controls }
       }
-      if let expanded, showFilters || expanded == .sorting {
+      if let expanded, showFilters {
         options(for: expanded)
           .padding(.horizontal, 8)
           .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
@@ -80,7 +78,7 @@ struct FolderQuickFilterControls: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal)
     .onChange(of: showFilters) { _, visible in
-      if !visible && expanded != .sorting { expanded = nil }
+      if !visible { expanded = nil }
     }
   }
 
@@ -95,9 +93,6 @@ struct FolderQuickFilterControls: View {
         selection: filter.modified?.label ?? "Any", icon: "line.3.horizontal.decrease.circle",
         id: "files.filter.modified", control: .modified)
     }
-    control(
-      "Sort", name: "Sort", selection: sort.criterion.title, icon: "arrow.up.arrow.down",
-      id: "files.folder-sort", control: .sorting)
   }
 
   private func control(
@@ -124,12 +119,10 @@ struct FolderQuickFilterControls: View {
 
   @ViewBuilder private func options(for control: Control) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      if control != .sorting {
-        Text("This folder only")
-          .font(.caption)
-          .foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
-      }
+      Text("This folder only")
+        .font(.caption)
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
       switch control {
       case .type:
         option("Any", id: "files.filter.type.any", selected: filter.type == nil) {
@@ -151,11 +144,6 @@ struct FolderQuickFilterControls: View {
           ) {
             filter.modified = modified
           }
-        }
-      case .sorting:
-        FolderSortOptions(sort: sort) { selection in
-          expanded = nil
-          selectSort(selection)
         }
       }
     }

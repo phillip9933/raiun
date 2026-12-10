@@ -80,6 +80,7 @@ private struct AccountCompactDestinationHost: View {
           }
         }
       }
+      .modifier(RaiunDestinationBarAppearance(enabled: openMenu != nil))
     }
     .onAppear { visible = true }
     .onChange(of: owner, initial: true) { _, owner in capture(owner) }

@@ -59,6 +59,22 @@ the results as server-returned metadata. Opening resources and changing
 shares still use the existing item-specific checks. Native and live-server
 acceptance are pending.
 
+### Android redesign screen comparison
+
+The current source comparison covers Android's rendered guides for Welcome,
+Personal, Spaces, Shares, Transfers, Settings, and vault unlock and browsing,
+as well as the corresponding iOS views. Previous iOS captures predate the
+current dock and main Files screen. Current-device comparison is pending.
+
+| Screen | Current iPhone changes | Validation or feature work remaining |
+| --- | --- | --- |
+| Personal and search | Persistent search row with Menu, notifications and account controls. Sort direction and list/grid controls are visible above the list. | Compact and maximum-text layouts, and actual account and folder search on the device. |
+| Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. | Physical gestures, image import, display and file protection. |
+| Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
+| Transfers and Offline | Grouped active work and history, with transfer direction, file type, status, and preset local start-date filters. | Custom date endpoints, automatic background scheduling and feature-by-feature offline review. |
+| Welcome, Settings and editors | Shared crest and palette, grouped personalization, and native controls. | Paired screen captures across text sizes and both appearances, protected/private editor journeys and live sign-in. |
+| Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
+
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.
 The native All spaces and Save as journeys passed on all three.

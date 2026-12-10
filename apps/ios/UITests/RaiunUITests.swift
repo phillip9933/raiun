@@ -32,7 +32,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(allSpaces.isHittable)
     allSpaces.tap()
 
-    XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Spaces"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["files.location.personal"].exists)
     XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
     XCTAssertFalse(app.navigationBars["Documents"].exists)

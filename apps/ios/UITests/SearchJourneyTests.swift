@@ -12,7 +12,7 @@ final class SearchJourneyTests: XCTestCase {
     let back = app.buttons["Back"]
     XCTAssertTrue(back.waitForExistence(timeout: 5))
     back.tap()
-    XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Spaces"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["files.item.project-plan"].exists)
     XCTAssertTrue(app.buttons["Personal"].exists)
     capture(app, stage: "spaces-before-search")

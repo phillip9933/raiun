@@ -40,7 +40,8 @@ public struct OpenCloudClient: Sendable {
       try policy.davRoot(root.webDavUrl)
       return CloudSpace(
         id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
-        isProject: drive.driveType?.isProject, isPersonal: drive.driveType?.isPersonal)
+        isProject: drive.driveType?.isProject, isPersonal: drive.driveType?.isPersonal,
+        presentation: drive.presentation)
     }
   }
 
@@ -675,6 +676,18 @@ private struct Drive: Decodable {
   let contentType: String?
   let driveType: DriveTypeHint?
   let root: DriveRoot?
+  let presentation: CloudSpacePresentation
+
+  init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(String.self, forKey: .id)
+    name = try values.decode(String.self, forKey: .name)
+    contentType = try values.decodeIfPresent(String.self, forKey: .contentType)
+    driveType = try values.decodeIfPresent(DriveTypeHint.self, forKey: .driveType)
+    root = try values.decodeIfPresent(DriveRoot.self, forKey: .root)
+    presentation = CloudSpacePresentation(from: decoder)
+  }
+
   var isVault: Bool { contentType == "application/vnd.opencloud.vault" }
   enum CodingKeys: String, CodingKey {
     case id, name, root, driveType

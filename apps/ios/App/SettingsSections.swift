@@ -105,12 +105,9 @@ struct SettingsAppearanceView: View {
         }
         .accessibilityIdentifier("settings.file-display")
         if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
-          NavigationLink {
-            RaiunDockAppearanceSettings()
-          } label: {
-            Text("Dock appearance").fixedSize(horizontal: false, vertical: true)
-          }
-          .accessibilityIdentifier("settings.dock-appearance")
+          chromeAppearance(.topBar)
+          chromeAppearance(.dock)
+          chromeAppearance(.menu)
           NavigationLink {
             CompactTabOrderSettings()
           } label: {
@@ -119,6 +116,7 @@ struct SettingsAppearanceView: View {
           .accessibilityIdentifier("settings.tab-order")
         }
       }
+      RaiunBackgroundSettings()
     }
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
@@ -126,6 +124,15 @@ struct SettingsAppearanceView: View {
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
     .opaqueNavigationBarOnModernIOS()
+  }
+
+  private func chromeAppearance(_ surface: RaiunChromeSurface) -> some View {
+    NavigationLink {
+      RaiunChromeAppearanceSettings(surface: surface)
+    } label: {
+      Text(surface.title).fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityIdentifier(surface.accessibilityID)
   }
 
   private var paletteLink: some View {

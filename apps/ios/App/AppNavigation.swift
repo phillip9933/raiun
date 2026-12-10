@@ -24,12 +24,22 @@ struct AppNavigation: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.layoutDirection) private var layoutDirection
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
-  @AppStorage(RaiunDockAppearance.storageKey)
-  private var dockAppearance = RaiunDockAppearance.opaque.rawValue
+  @AppStorage(RaiunChromeSurface.dock.storageKey)
+  private var dockAppearance = RaiunSurfaceFinish.opaque.rawValue
+  @AppStorage(RaiunChromeSurface.menu.storageKey)
+  private var menuAppearance = RaiunSurfaceFinish.opaque.rawValue
+  @StateObject private var wallpaper = RaiunBackgroundImageStore()
   @State private var selection = Destination.tab(.personal)
   @State private var showsMenu = false
+  @State private var showsSettings = false
+  @State private var drawerTrash: TrashContext?
+  #if RAIUN_VAULT_LINKED
+    @State private var drawerVault: EncryptedSpaceBrowser.Presentation?
+  #endif
   @State private var clearQuery: UUID?
   @State private var personalRequest: UUID? = UUID()
   @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -63,14 +73,30 @@ struct AppNavigation: View {
 
   var body: some View {
     navigation
+      .environmentObject(wallpaper)
+      .environment(\.raiunWallpaper, loadsWallpaper ? wallpaper.image : nil)
       .onChange(of: filesRequest) { _, _ in showLocatedFile() }
       .onChange(of: store.selectedAccount) { _, _ in
-        showsMenu = false
+        closeMenu()
+        drawerTrash = nil
         if selection == .tab(.personal) { personalRequest = UUID() }
       }
       .onChange(of: scenePhase) { _, phase in
-        if phase != .active { showsMenu = false }
+        if phase != .active {
+          closeMenu()
+          clearDrawerPresentations()
+          wallpaper.revoke()
+        }
       }
+      .onChange(of: store.contextGeneration) { _, _ in clearDrawerPresentations() }
+      .task(id: loadsWallpaper) {
+        if loadsWallpaper {
+          await wallpaper.load()
+        } else {
+          wallpaper.revoke()
+        }
+      }
+      .onDisappear { wallpaper.revoke() }
       .task(id: personalLanding) {
         guard let landing = personalLanding, !Task.isCancelled,
           store.selectedSpace?.id != landing.space.id
@@ -86,6 +112,28 @@ struct AppNavigation: View {
 
   private var pinned: [CompactTabDestination] {
     CompactTabOrder.destinations(from: compactTabOrder, legacy: legacyTabOrder)
+  }
+
+  private var loadsWallpaper: Bool {
+    #if DEBUG
+      if referenceContent != nil || store.isUITest { return false }
+    #endif
+    return scenePhase == .active && store.contentIsReady
+      && !store.recoveryRequired && !store.recoveryInProgress
+  }
+
+  private var canOpenMenu: Bool {
+    scenePhase == .active && store.contentIsReady && !store.recoveryRequired
+      && !store.recoveryInProgress && selection != .settings && !showsSettings
+      && admittedScene() != nil
+  }
+
+  private var canSwipeOpenMenu: Bool {
+    guard canOpenMenu, !showsMenu, drawerTrash == nil else { return false }
+    switch selection {
+    case .tab(.personal), .tab(.spaces): return store.breadcrumbs.count <= 1
+    default: return true
+    }
   }
 
   private var personalLanding: PersonalLanding? {
@@ -120,13 +168,78 @@ struct AppNavigation: View {
       }
       .navigationSplitViewStyle(.balanced)
     } else {
-      destinationView(compact: true)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          RaiunCompactDock(
-            destinations: pinned, selected: selection.tab,
-            appearance: RaiunDockAppearance(rawValue: dockAppearance) ?? .opaque, select: select)
+      compactNavigation
+    }
+  }
+
+  private var compactNavigation: some View {
+    GeometryReader { geometry in
+      ZStack(alignment: .leading) {
+        destinationView(compact: true)
+          .environment(\.raiunCompactDrawerIsOpen, showsMenu)
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            RaiunCompactDock(
+              destinations: pinned, selected: selection.tab,
+              appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
+          }
+          .allowsHitTesting(!showsMenu)
+          .accessibilityHidden(showsMenu)
+          .simultaneousGesture(
+            edgeSwipe(width: geometry.size.width), including: canSwipeOpenMenu ? .all : .none)
+        if showsMenu {
+          Button(action: closeMenu) {
+            Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
+          }
+          .buttonStyle(.plain)
+          .accessibilityHidden(true)
+          .transition(.opacity)
+
+          RaiunCompactDrawer(
+            destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
+            selected: selection.tab,
+            finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
+            select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
+            openSettings: openSettings, personalStorage: personalStorage, dismiss: closeMenu
+          )
+          .transition(reduceMotion ? .opacity : .move(edge: .leading))
         }
-        .sheet(isPresented: $showsMenu) { navigationMenu }
+      }
+    }
+    .sheet(isPresented: $showsSettings) { compactSettings }
+    .sheet(item: $drawerTrash) { TrashView(context: $0) }
+    #if RAIUN_VAULT_LINKED
+      .sheet(item: $drawerVault) {
+        EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
+      }
+    #endif
+  }
+
+  private var compactSettings: some View {
+    NavigationStack {
+      SettingsView().toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("Close") { showsSettings = false }
+            .accessibilityIdentifier("settings.close")
+        }
+      }
+    }
+  }
+
+  private var personalStorage: CloudSpacePresentation? {
+    let personal = store.spaces.filter { $0.isPersonal == true }
+    return personal.count == 1 ? personal.first?.presentation : nil
+  }
+
+  private func edgeSwipe(width: CGFloat) -> some Gesture {
+    DragGesture(minimumDistance: 18).onEnded { value in
+      guard canSwipeOpenMenu else { return }
+      let fromLeading = layoutDirection == .leftToRight
+        ? value.startLocation.x : width - value.startLocation.x
+      let inward = layoutDirection == .leftToRight
+        ? value.translation.width : -value.translation.width
+      if fromLeading <= 24 && inward >= 56 && inward > abs(value.translation.height) * 1.5 {
+        openMenu()
+      }
     }
   }
 
@@ -146,7 +259,7 @@ struct AppNavigation: View {
     guard scenePhase == .active, store.contentIsReady,
       !store.recoveryRequired, !store.recoveryInProgress
     else { return }
-    showsMenu = false
+    closeMenu()
     selection = .tab(destination)
     switch destination {
     case .personal:
@@ -207,9 +320,15 @@ struct AppNavigation: View {
         }
       }
     case .tab(.offline):
-      NavigationStack { OfflineView().toolbar { if compact { menuItem } } }
+      NavigationStack {
+        OfflineView().toolbar { if compact { menuItem } }
+          .modifier(RaiunDestinationBarAppearance(enabled: compact))
+      }
     case .tab(.transfers):
-      NavigationStack { TransfersView().toolbar { if compact { menuItem } } }
+      NavigationStack {
+        TransfersView().toolbar { if compact { menuItem } }
+          .modifier(RaiunDestinationBarAppearance(enabled: compact))
+      }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
       if let tab = selection.tab {
         AccountCompactDestinationView(destination: tab, onLocated: showLocatedFile)
@@ -222,47 +341,54 @@ struct AppNavigation: View {
   }
 
   private func openMenu() {
-    guard scenePhase == .active, store.contentIsReady else { return }
-    showsMenu = true
+    guard canOpenMenu else { return }
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = true }
+  }
+
+  private func closeMenu() {
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = false }
+  }
+
+  private func openSettings() {
+    guard canOpenMenu else { return }
+    closeMenu()
+    showsSettings = true
+  }
+
+  private func clearDrawerPresentations() {
+    drawerTrash = nil
+    #if RAIUN_VAULT_LINKED
+      drawerVault = nil
+    #endif
+  }
+
+  private var drawerTrashAction: (() -> Void)? {
+    guard store.selectedSpace != nil, !store.loading else { return nil }
+    return {
+      guard canOpenMenu, let context = store.trashContext() else { return }
+      closeMenu()
+      drawerTrash = context
+    }
+  }
+
+  private var drawerVaultAction: (() -> Void)? {
+    #if RAIUN_VAULT_LINKED
+      guard !store.isUITest, !store.loading else { return nil }
+      return {
+        guard canOpenMenu, let presentation = store.encryptedSpaceBrowser.start(in: store)
+        else { return }
+        closeMenu()
+        drawerVault = presentation
+      }
+    #else
+      return nil
+    #endif
   }
 
   private var menuItem: some ToolbarContent {
     ToolbarItem(placement: .topBarLeading) {
       Button("Menu", systemImage: "line.3.horizontal", action: openMenu)
         .accessibilityIdentifier("navigation.menu")
-    }
-  }
-
-  private var navigationMenu: some View {
-    NavigationStack {
-      List {
-        ForEach(CompactTabDestination.allCases.filter { !pinned.contains($0) }, id: \.self) { tab in
-          Button {
-            select(tab)
-          } label: {
-            sidebarLabel(tab.title, systemImage: tab.systemImage)
-          }
-          .accessibilityIdentifier("navigation.menu.\(tab.rawValue)")
-        }
-        NavigationLink {
-          SettingsView().toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-              Button("Close") { showsMenu = false }
-                .accessibilityIdentifier("settings.close")
-            }
-          }
-        } label: {
-          sidebarLabel("Settings", systemImage: "gearshape")
-        }
-        .accessibilityIdentifier("navigation.settings")
-      }
-      .navigationTitle("Menu")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Close") { showsMenu = false }
-        }
-      }
     }
   }
 
@@ -279,10 +405,19 @@ private struct RaiunCompactNavigationMenuKey: EnvironmentKey {
   static let defaultValue: (@MainActor () -> Void)? = nil
 }
 
+private struct RaiunCompactDrawerIsOpenKey: EnvironmentKey {
+  static let defaultValue = false
+}
+
 extension EnvironmentValues {
   var raiunCompactNavigationMenu: (@MainActor () -> Void)? {
     get { self[RaiunCompactNavigationMenuKey.self] }
     set { self[RaiunCompactNavigationMenuKey.self] = newValue }
+  }
+
+  var raiunCompactDrawerIsOpen: Bool {
+    get { self[RaiunCompactDrawerIsOpenKey.self] }
+    set { self[RaiunCompactDrawerIsOpenKey.self] = newValue }
   }
 }
 

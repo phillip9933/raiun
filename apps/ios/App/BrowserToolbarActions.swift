@@ -17,11 +17,26 @@ struct BrowserToolbarScope: Equatable {
 
 struct BrowserToolbarPresentation: Equatable {
   enum Kind: Equatable {
-    case history, add
+    case history, add, sort
 
-    var title: LocalizedStringKey { self == .history ? "View and history" : "Add" }
-    var panelID: String { self == .history ? "files.view-history.actions" : "files.add.actions" }
-    var closeID: String { self == .history ? "files.view-history.close" : "files.add.close" }
+    var title: LocalizedStringKey {
+      switch self {
+      case .history: "View and history"
+      case .add: "Add"
+      case .sort: "Sort"
+      }
+    }
+
+    var identifier: String {
+      switch self {
+      case .history: "files.view-history"
+      case .add: "files.add"
+      case .sort: "files.folder-sort"
+      }
+    }
+
+    var panelID: String { identifier + ".actions" }
+    var closeID: String { identifier + ".close" }
   }
 
   let kind: Kind
@@ -39,5 +54,55 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
       .contentShape(Rectangle())
       .foregroundStyle(isEnabled ? theme.accent : theme.mutedText)
       .opacity(configuration.isPressed ? 0.6 : 1)
+  }
+}
+
+/// Persistent browse actions stay reachable while the inline action panel is open.
+struct BrowserBrowseToolbar<SortControl: View>: View {
+  let hasFolder: Bool
+  let grid: Bool
+  let historySelected: Bool
+  let addSelected: Bool
+  let historyEnabled: Bool
+  let addEnabled: Bool
+  let openHistory: @MainActor () -> Void
+  let openAdd: @MainActor () -> Void
+  let toggleLayout: @MainActor () -> Void
+  @ViewBuilder let sortControl: () -> SortControl
+
+  var body: some View {
+    HStack(spacing: 8) {
+      sortControl()
+        .font(.callout)
+        .labelStyle(.titleAndIcon)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if hasFolder {
+        Button(
+          grid ? "List view" : "Grid view",
+          systemImage: grid ? "list.bullet" : "square.grid.2x2", action: toggleLayout
+        )
+        .frame(width: 44, height: 44)
+        .disabled(!historyEnabled)
+        .accessibilityIdentifier("files.view-toggle")
+      }
+      Button("View and history", systemImage: "ellipsis.circle", action: openHistory)
+        .frame(width: 44, height: 44)
+        .disabled(!historyEnabled)
+        .accessibilityAddTraits(historySelected ? .isSelected : [])
+        .accessibilityIdentifier("files.view-history")
+      if hasFolder {
+        Button("Add", systemImage: "plus", action: openAdd)
+          .frame(width: 44, height: 44)
+          .disabled(!addEnabled)
+          .accessibilityAddTraits(addSelected ? .isSelected : [])
+          .accessibilityIdentifier("files.add")
+      }
+    }
+    .buttonStyle(.borderless)
+    .labelStyle(.iconOnly)
+    .font(.system(size: 20))
+    .padding(.horizontal, 16)
+    .padding(.vertical, 4)
+    .accessibilityIdentifier("files.browse-toolbar")
   }
 }

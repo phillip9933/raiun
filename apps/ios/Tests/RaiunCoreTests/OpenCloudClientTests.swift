@@ -41,6 +41,53 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
   }
 
+  func testSpacePresentationDoesNotChangeIdentityOrPersistence() async throws {
+    let payload =
+      #"{"value":[{"id":"space","name":"Personal","description":"Project documents","owner":{"user":{"displayName":"Design team"}},"quota":{"total":100,"used":18,"remaining":82},"root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}]}"#
+    let transport = FixtureTransport([json(payload)])
+    let spaces = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+      credential: credential)
+    let parsed = try XCTUnwrap(spaces.first)
+    XCTAssertEqual(parsed.presentation?.description, "Project documents")
+    XCTAssertEqual(parsed.presentation?.ownerName, "Design team")
+    XCTAssertEqual(parsed.presentation?.usedBytes, 18)
+    XCTAssertEqual(parsed.presentation?.remainingBytes, 82)
+    XCTAssertEqual(parsed.presentation?.totalBytes, 100)
+    XCTAssertEqual(parsed, space)
+    XCTAssertEqual(Set([parsed, space]).count, 1)
+    let encoded = try JSONEncoder().encode(parsed)
+    let restored = try JSONDecoder().decode(CloudSpace.self, from: encoded)
+    XCTAssertEqual(restored, space)
+    XCTAssertNil(restored.presentation)
+    let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    XCTAssertNil(keys["presentation"])
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(requests.first?.url?.path, "/graph/v1.0/me/drives")
+    XCTAssertNil(requests.first?.url?.query)
+  }
+
+  func testMalformedSpacePresentationDoesNotRejectValidSpace() async throws {
+    let hints = [
+      #""description":42,"owner":false,"quota":{"total":true,"used":-1,"remaining":"82"}"#,
+      #""description":"line\ncontrol","owner":{"user":{"displayName":42}},"quota":{"total":100,"used":101,"remaining":102}"#,
+      "\"description\":\"\(String(repeating: "x", count: 513))\",\"owner\":{\"user\":{\"displayName\":\"\(String(repeating: "y", count: 129))\"}},\"quota\":false",
+    ]
+    for hint in hints {
+      let payload =
+        "{\"value\":[{\"id\":\"space\",\"name\":\"Personal\",\(hint),\"root\":{\"id\":\"root\",\"webDavUrl\":\"https://cloud.example.test/dav/spaces/space\"}}]}"
+      let transport = FixtureTransport([json(payload)])
+      let spaces = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+        credential: credential)
+      let parsed = try XCTUnwrap(spaces.first)
+      XCTAssertEqual(parsed, space)
+      XCTAssertNil(parsed.presentation?.description)
+      XCTAssertNil(parsed.presentation?.ownerName)
+      XCTAssertNil(parsed.presentation?.usedBytes)
+      XCTAssertNil(parsed.presentation?.remainingBytes)
+    }
+  }
+
   func testForeignPaginationNeverReceivesCredential() async throws {
     let payload =
       #"{"value":[],"@odata.nextLink":"https://other.example.test/graph/v1.0/me/drives"}"#

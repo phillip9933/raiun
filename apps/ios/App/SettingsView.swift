@@ -18,45 +18,31 @@ struct SettingsView: View {
         isSampleAccount: store.isUITest,
         onEditAccent: { editingAccent = $0 },
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
-      Section {
+      Section("Personalization") {
         NavigationLink {
           SettingsAppearanceView(appearance: $appearance)
         } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Appearance")
-            Text("Theme, language and file list")
-              .font(.caption)
-              .foregroundStyle(theme.mutedText)
-          }
-          .fixedSize(horizontal: false, vertical: true)
+          entry("Appearance", detail: "Theme, language and file list", icon: "paintpalette")
         }
         .accessibilityIdentifier("settings.appearance-link")
+        NavigationLink {
+          FileOpeningSettingsView()
+        } label: {
+          entry("Opening files", detail: "Preview or ask before sharing", icon: "folder")
+        }
+        .accessibilityIdentifier("settings.opening-files-link")
       }
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
-      Section {
-        NavigationLink {
-          FileOpeningSettingsView()
-        } label: {
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Opening files")
-            Text("Preview or ask before sharing")
-              .font(.caption)
-              .foregroundStyle(theme.mutedText)
-          }
-          .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("settings.opening-files-link")
-      }
-      SettingsAboutSection()
       if !store.isUITest {
-        Section {
+        Section("Data") {
           Button("Folder backups", systemImage: "externaldrive") {
             backupAccount = store.searchContext()
           }.disabled(store.loading || store.recoveryRequired)
         }
       }
+      SettingsAboutSection()
     }
     .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
@@ -83,6 +69,19 @@ struct SettingsView: View {
       }
     } message: {
       Text("Server files are not deleted. You will need to sign in again to reconnect.")
+    }
+  }
+
+  private func entry(
+    _ title: LocalizedStringKey, detail: LocalizedStringKey, icon: String
+  ) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: icon).frame(width: 24).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title)
+        Text(detail).font(.caption).foregroundStyle(theme.mutedText)
+      }
+      .fixedSize(horizontal: false, vertical: true)
     }
   }
 
