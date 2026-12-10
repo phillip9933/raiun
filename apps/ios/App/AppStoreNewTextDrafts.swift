@@ -25,16 +25,19 @@ final class NewTextDraftSession {
   var savedNote: SavedNewTextDraft? { kind == .openCloudNote ? persisted : nil }
   fileprivate let access: NewTextDraftAccess
   fileprivate let destination: OrdinaryFolderDestination?
+  fileprivate let requireCopyDestination: (@MainActor @Sendable () throws -> Void)?
   fileprivate var draftID: UUID?
 
   fileprivate init(
     access: NewTextDraftAccess, origin: NewTextDraftOrigin,
     destination: OrdinaryFolderDestination? = nil, saved: SavedNewTextDraft? = nil,
-    kind: NewTextDraftKind = .plainText
+    kind: NewTextDraftKind = .plainText,
+    requireCopyDestination: (@MainActor @Sendable () throws -> Void)? = nil
   ) {
     self.access = access
     self.origin = origin
     self.destination = destination
+    self.requireCopyDestination = requireCopyDestination
     self.kind = kind
     persisted = saved
     draftID = saved?.summary.id
@@ -80,19 +83,39 @@ extension AppStore {
 
   func isLocalTextDraftSessionCurrent(_ session: NewTextDraftSession) -> Bool {
     isLocalTextDraftAccessCurrent(session.access)
-      && (session.destination.map { folderDestinationIsCurrent($0) } ?? true)
+      && (session.destination.map { draftDestinationIsCurrent($0, session: session) } ?? true)
   }
 
   func prepareNewTextDraft(
     in destination: OrdinaryFolderDestination, ownerScene: AppLockSceneState.ID?,
     kind: NewTextDraftKind = .plainText
   ) async throws -> NewTextDraftSession {
+    try await prepareNewTextDraft(
+      in: destination, ownerScene: ownerScene, kind: kind, requireCopyDestination: nil)
+  }
+
+  func prepareExistingNoteCopyDraft(
+    to destination: ExistingNoteCopyDestination, ownerScene: AppLockSceneState.ID?,
+    source: ExistingCloudNoteSession
+  ) async throws -> NewTextDraftSession {
+    guard source.selection.access.ownsScene(ownerScene) else { throw CancellationError() }
+    return try await prepareNewTextDraft(
+      in: destination.folder, ownerScene: ownerScene, kind: .openCloudNote,
+      requireCopyDestination: { [weak self] in
+        guard let self else { throw CancellationError() }
+        try self.requireNoteCopyDestination(destination, session: source)
+      })
+  }
+
+  private func prepareNewTextDraft(
+    in destination: OrdinaryFolderDestination, ownerScene: AppLockSceneState.ID?,
+    kind: NewTextDraftKind, requireCopyDestination: (@MainActor @Sendable () throws -> Void)?
+  ) async throws -> NewTextDraftSession {
     let access = try openLocalTextDrafts(ownerScene: ownerScene)
-    guard folderDestinationIsCurrent(destination), destination.session.account == access.account
-    else { throw CancellationError() }
+    guard destination.session.account == access.account else { throw CancellationError() }
+    try requireDraftPreparation(destination, access: access, copy: requireCopyDestination)
     let authorization = try await credential(access.account)
-    try requireLocalTextDraftAccess(access)
-    guard folderDestinationIsCurrent(destination) else { throw CancellationError() }
+    try requireDraftPreparation(destination, access: access, copy: requireCopyDestination)
     let client = makeClient(access.account)
     let space = destination.space
     let folder = destination.folder
@@ -100,15 +123,39 @@ extension AppStore {
     try await network { [weak self] in
       guard let self else { throw CancellationError() }
       try await self.requireLocalTextDraftAccess(access)
+      try await requireCopyDestination?()
       try await client.verifyNewTextDraftFolder(
         folder, expectedID: folderID, in: space, credential: authorization)
     }
-    try requireLocalTextDraftAccess(access)
-    guard folderDestinationIsCurrent(destination) else { throw CancellationError() }
+    try requireDraftPreparation(destination, access: access, copy: requireCopyDestination)
     let origin = try NewTextDraftOrigin(
       account: access.cloudAccount, space: space, folderID: folderID, folderURL: folder,
       folderName: destination.folderName)
-    return NewTextDraftSession(access: access, origin: origin, destination: destination, kind: kind)
+    return NewTextDraftSession(
+      access: access, origin: origin, destination: destination, kind: kind,
+      requireCopyDestination: requireCopyDestination)
+  }
+
+  private func requireDraftPreparation(
+    _ destination: OrdinaryFolderDestination, access: NewTextDraftAccess,
+    copy: (@MainActor @Sendable () throws -> Void)?
+  ) throws {
+    try requireLocalTextDraftAccess(access)
+    if let copy {
+      try copy()
+    } else if !folderDestinationIsCurrent(destination) {
+      throw CancellationError()
+    }
+  }
+
+  private func draftDestinationIsCurrent(
+    _ destination: OrdinaryFolderDestination, session: NewTextDraftSession
+  ) -> Bool {
+    guard let requireCopyDestination = session.requireCopyDestination else {
+      return folderDestinationIsCurrent(destination)
+    }
+    guard session.destination?.id == destination.id else { return false }
+    return (try? requireCopyDestination()) != nil
   }
 
   func localTextDrafts(_ access: NewTextDraftAccess) throws -> NewTextDraftInventory {
@@ -202,7 +249,7 @@ extension AppStore {
   func draftUploadDestination(_ session: NewTextDraftSession) -> OrdinaryFolderDestination? {
     guard isLocalTextDraftSessionCurrent(session),
       let destination = session.destination ?? folderDestination(),
-      folderDestinationIsCurrent(destination)
+      draftDestinationIsCurrent(destination, session: session)
     else { return nil }
     let origin = session.origin
     let account = destination.session.account
@@ -284,6 +331,10 @@ extension AppStore {
             destination.folder, expectedID: destination.folderItemID, in: destination.space,
             credential: credential)
           try lease.require()
+          if session.requireCopyDestination != nil {
+            try requireOrigin()
+            _ = try self.checkedDraftUpload(review, session: session)
+          }
           return credential
         })
     else { return .notSent }
@@ -295,7 +346,7 @@ extension AppStore {
       Task { @MainActor in library.cancel(transfer) }
     }
     if receipt.result == .uploaded, isLocalTextDraftSessionCurrent(session),
-      folderDestinationIsCurrent(review.destination),
+      draftDestinationIsCurrent(review.destination, session: session),
       let marker = try? draftPublication(session),
       marker.originalRevision == review.revision,
       marker.filename.utf8.elementsEqual(review.filename.utf8)
@@ -311,7 +362,8 @@ extension AppStore {
   ) throws -> SavedNewTextDraft {
     try Task.checkCancellation()
     guard session.id == review.sessionID, session.draftID == review.draftID,
-      draftUploadDestination(session) != nil, folderDestinationIsCurrent(review.destination)
+      draftUploadDestination(session) != nil,
+      draftDestinationIsCurrent(review.destination, session: session)
     else { throw UploadAdmissionError.destinationChanged }
     guard
       let record = try loadDraft(review.draftID, session: session),
@@ -363,7 +415,8 @@ extension AppStore {
     else { throw UploadAdmissionError.destinationChanged }
     func requireCurrent() throws {
       try Task.checkCancellation()
-      guard isLocalTextDraftSessionCurrent(session), folderDestinationIsCurrent(destination),
+      guard isLocalTextDraftSessionCurrent(session),
+        draftDestinationIsCurrent(destination, session: session),
         activeDraftUploads[draftID] == nil,
         try draftPublication(session)?.attemptID == marker.attemptID
       else { throw TextDraftError.changed }

@@ -180,6 +180,9 @@ struct NewNoteDraftEditor: View {
         .fixedSize(horizontal: false, vertical: true)
         .disabled(!inputAdmitted || revision == nil || uploadUncertain)
         .accessibilityIdentifier("note-draft.review-upload")
+    } else if publication != nil {
+      Text("Open the draft’s destination folder in Files to check the upload.")
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 

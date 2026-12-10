@@ -376,6 +376,33 @@ final class NewTextDraftStoreTests: XCTestCase {
     XCTAssertTrue(try store.list(account: owner).drafts.isEmpty)
   }
 
+  func testNoteCopyDraftRetainsChosenFolderAndAttemptAcrossReopen() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let source = try destination(for: owner)
+    let space = CloudSpace(
+      id: source.spaceID, name: source.spaceName, davRoot: source.rootURL,
+      rootItemID: source.rootID)
+    let archive = source.rootURL.appendingPathComponent("Archive")
+    let origin = try NewTextDraftOrigin(
+      account: owner, space: space, folderID: "archive", folderURL: archive,
+      folderName: "Archive")
+    let body = Data(#"{"type":"doc","content":[]}"#.utf8)
+    let store = NewTextDraftStore(library: library)
+    let draft = try store.createNote(account: owner, origin: origin, basename: "Review", body: body)
+    let marker = try store.beginNotePublication(
+      draft.summary.id, account: owner, expectedRevision: draft.summary.revision,
+      expectedPublicationGeneration: nil)
+
+    let reopened = try XCTUnwrap(
+      NewTextDraftStore(library: library).loadNote(draft.summary.id, account: owner))
+    XCTAssertEqual(reopened.summary.origin.folderID, "archive")
+    XCTAssertEqual(reopened.summary.origin.folderURL, archive)
+    XCTAssertNotEqual(reopened.summary.origin.folderURL, source.folderURL)
+    XCTAssertEqual(reopened.summary.notePublication, marker)
+    XCTAssertEqual(reopened.body, body)
+  }
+
   func testNoteCopyRejectsEquivalentOriginalNameAndRetainsExactDistinctBytes() async throws {
     for name in ["Café", "CAFÉ", "Cafe\u{0301}", "Café.ocnote", "../Copy"] {
       XCTAssertThrowsError(

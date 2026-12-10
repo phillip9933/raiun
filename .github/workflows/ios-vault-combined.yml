@@ -218,6 +218,7 @@ jobs:
             -only-testing:RaiunAppTests/OCNoteReadOnlyViewTests \
             -only-testing:RaiunAppTests/OCNoteEditableBridgeTests \
             -only-testing:RaiunAppTests/OCNoteExportTests \
+            -only-testing:RaiunAppTests/ExistingNoteCopyDestinationTests \
             -only-testing:RaiunAppTests/SpaceMembersTests \
             -only-testing:RaiunAppTests/AccountTrashPurgeTests \
             -only-testing:RaiunAppTests/InternalSharingControllerTests \
@@ -229,8 +230,10 @@ jobs:
             -only-testing:RaiunAppTests/AppStoreAppLockTests \
             -only-testing:RaiunAppTests/AppLockSceneTests \
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
+            -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
             -only-testing:RaiunUITests/RaiunUITests/testTextCopyReviewRejectsOriginalNameAndRequiresSubmit \
+            -only-testing:RaiunUITests/RaiunUITests/testNoteCopyReviewsChosenFolderAndOnlySubmitsAfterConfirmation \
             -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \

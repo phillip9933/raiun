@@ -60,6 +60,11 @@ unsigned Simulator app and test build. Strict formatting found issues, and its
 patch informed the next candidate. Offline journeys and device file protection
 remain open. [Draft preflight](https://github.com/phillip9933/raiun/actions/runs/48127533275)
 
+The existing server note Save as form can select another ordinary folder in
+the same Space. It checks the folder and uses the protected create-only upload.
+A reopened copy draft keeps the selected destination. Native and live checks
+are pending.
+
 An isolated iOS 26.5 rehearsal built, registered and removed a synthetic
 Files provider. A separate probe checks whether iOS requests a document and
 whether the extension stages its exact bytes. App integration and Files or

@@ -260,9 +260,9 @@ remain pending.
 
 ## DEV-LIMIT(IOS-024) Synthetic text copy review
 
-- **Purpose:** Check the native Markdown Save as form, exact filename, original-name refusal and explicit confirmation.
+- **Purpose:** Check the native Markdown Save as form, exact filename, original-name refusal, and explicit confirmation. Check folder selection and cancellation in the note Save as form.
 - **Control:** The Debug root requires both `--ui-testing` and `--ui-text-copy-review-test`.
-- **Data:** The form uses the built-in synthetic account and folder. It records the checked name in memory without access to credentials, drafts or the network.
+- **Data:** The form uses the built-in synthetic account and folders. It records the checked name and note destination in memory. The fixture has no access to credentials, drafts, or the network.
 - **Release behaviour:** The fixture and its root route are excluded from Release. The archive check looks for the launch flag in the app binary.
 - **Status:** Native execution and Release inspection are pending.
 

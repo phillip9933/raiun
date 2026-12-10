@@ -16,12 +16,11 @@ struct LoginView: View {
     NavigationStack {
       Form {
         Section {
-          VStack(alignment: .leading, spacing: 12) {
+          VStack(alignment: .leading, spacing: 8) {
             RaiunBrand()
-            Text("Your files. Your cloud.").font(.title3)
             Text("Connect to your OpenCloud server to browse your files and Spaces.")
               .foregroundStyle(.secondary)
-          }.padding(.vertical, 16)
+          }.padding(.vertical, 8)
         }
         Section("Server address") {
           TextField("https://cloud.example.com", text: $server)
@@ -85,6 +84,7 @@ struct LoginView: View {
         }
       }
       .navigationTitle("Welcome")
+      .navigationBarTitleDisplayMode(.inline)
       .background(SignInPresentationAnchor { presenter = $0 }.frame(width: 0, height: 0))
       .interactiveDismissDisabled(store.loading)
       .onDisappear {

@@ -44,6 +44,25 @@ struct CloudNoteCopySnapshot: Identifiable, Sendable {
   let originalDraftRevision: UUID?
 }
 
+struct ExistingNoteCopyDestination: Identifiable, Sendable {
+  let folder: OrdinaryFolderDestination
+  fileprivate let editorID: UUID
+
+  var id: UUID { folder.id }
+
+  fileprivate init(folder: OrdinaryFolderDestination, editorID: UUID) {
+    self.folder = folder
+    self.editorID = editorID
+  }
+
+  #if DEBUG
+    // DEV-LIMIT(IOS-024): Synthetic locator for the presentation-only review fixture.
+    static func reviewFixture(_ folder: OrdinaryFolderDestination) -> Self {
+      Self(folder: folder, editorID: UUID())
+    }
+  #endif
+}
+
 struct ExistingCloudNoteReview: Identifiable {
   let id = UUID()
   let sessionID: UUID
@@ -218,20 +237,81 @@ extension AppStore {
     }
   }
 
+  func noteCopyRoot(_ session: ExistingCloudNoteSession) -> ExistingNoteCopyDestination? {
+    guard existingNoteEditorIsCurrent(session) else { return nil }
+    let target = session.selection.target
+    let space = target.space
+    return ExistingNoteCopyDestination(
+      folder: OrdinaryFolderDestination(
+        session: target.session, space: space, folder: space.davRoot, folderName: space.name,
+        folderItemID: space.rootItemID),
+      editorID: session.id)
+  }
+
+  func noteCopyFolders(
+    in parent: ExistingNoteCopyDestination, session: ExistingCloudNoteSession
+  ) async throws -> [ExistingNoteCopyDestination] {
+    try requireNoteCopyDestination(parent, session: session)
+    let folder = parent.folder
+    let account = folder.session.account
+    let client = makeClient(account)
+    let authorization = try await credential(account)
+    try requireNoteCopyDestination(parent, session: session)
+    let items = try await network {
+      try await self.requireNoteCopyDestination(parent, session: session)
+      try await client.verifyNewTextDraftFolder(
+        folder.folder, expectedID: folder.folderItemID, in: folder.space,
+        credential: authorization)
+      try await self.requireNoteCopyDestination(parent, session: session)
+      return try await client.verifiedFolderChildren(
+        at: folder.folder, expectedID: folder.folderItemID, in: folder.space,
+        credential: authorization)
+    }
+    try requireNoteCopyDestination(parent, session: session)
+    return items.filter { $0.isFolder && !$0.isEncryptedBoundary }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+      .map { item in
+        ExistingNoteCopyDestination(
+          folder: OrdinaryFolderDestination(
+            session: folder.session, space: folder.space, folder: item.url,
+            folderName: item.name, folderItemID: item.id),
+          editorID: session.id)
+      }
+  }
+
+  func requireNoteCopyDestination(
+    _ destination: ExistingNoteCopyDestination, session: ExistingCloudNoteSession
+  ) throws {
+    try requireExistingNoteEditor(session)
+    let target = session.selection.target
+    guard destination.editorID == session.id,
+      destination.folder.session.id == target.session.id,
+      FileVersionsContext.sameSpace(destination.folder.space, target.space)
+    else { throw UploadAdmissionError.destinationChanged }
+  }
+
   func saveExistingNoteCopy(
     _ copy: CloudNoteCopySnapshot, basename: String, destination: OrdinaryFolderDestination,
-    ownerScene: AppLockSceneState.ID?, session: ExistingCloudNoteSession
+    ownerScene: AppLockSceneState.ID?, session: ExistingCloudNoteSession,
+    chosen: ExistingNoteCopyDestination? = nil
   ) async throws -> ScanBatchUpload.Outcome {
     let filename = try NewTextDraftStore.noteCopyFilename(
       basename, differentFrom: session.selection.target.item.name)
     try OCNoteImport.validateBytes(copy.bytes)
     let requireOriginal: @MainActor @Sendable () throws -> Void = {
       try self.requireExistingNoteCopy(
-        copy, filename: filename, destination: destination, scene: ownerScene, session: session)
+        copy, filename: filename, destination: destination, scene: ownerScene, session: session,
+        chosen: chosen)
     }
     try requireOriginal()
-    let copySession = try await prepareNewTextDraft(
-      in: destination, ownerScene: ownerScene, kind: .openCloudNote)
+    let copySession: NewTextDraftSession
+    if let chosen {
+      copySession = try await prepareExistingNoteCopyDraft(
+        to: chosen, ownerScene: ownerScene, source: session)
+    } else {
+      copySession = try await prepareNewTextDraft(
+        in: destination, ownerScene: ownerScene, kind: .openCloudNote)
+    }
     try requireOriginal()
     let saved = try saveLocalNoteDraft(
       baseName: basename, body: copy.bytes, in: copySession, revision: nil)
@@ -246,23 +326,30 @@ extension AppStore {
 
   private func requireExistingNoteCopy(
     _ copy: CloudNoteCopySnapshot, filename: String, destination: OrdinaryFolderDestination,
-    scene: AppLockSceneState.ID?, session: ExistingCloudNoteSession
+    scene: AppLockSceneState.ID?, session: ExistingCloudNoteSession,
+    chosen: ExistingNoteCopyDestination?
   ) throws {
     try requireExistingNoteEditor(session)
     let target = session.selection.target
     guard session.selection.access.ownsScene(scene),
-      activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil,
-      let sourceFolder = target.folder,
-      FileVersionsContext.sameURL(sourceFolder, destination.folder),
-      FileVersionsContext.sameSpace(target.space, destination.space),
-      folderDestinationIsCurrent(destination)
+      activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil
     else { throw UploadAdmissionError.destinationChanged }
+    if let chosen {
+      try requireNoteCopyDestination(chosen, session: session)
+      guard chosen.id == destination.id else { throw UploadAdmissionError.destinationChanged }
+    } else {
+      guard let sourceFolder = target.folder,
+        FileVersionsContext.sameURL(sourceFolder, destination.folder),
+        FileVersionsContext.sameSpace(target.space, destination.space),
+        folderDestinationIsCurrent(destination)
+      else { throw UploadAdmissionError.destinationChanged }
+    }
     let saved = try existingNoteDraftStore().loadCloudNote(session.scope)
     guard saved?.revision == copy.originalDraftRevision,
       saved.map({ isExistingNoteDraftCurrent($0, session: session) }) != false
     else { throw TextDraftError.changed }
     let client = makeClient(target.session.account)
-    let url = try client.childURL(name: filename, parent: destination.folder, in: target.space)
+    let url = try client.childURL(name: filename, parent: destination.folder, in: destination.space)
     guard !FileVersionsContext.sameURL(url, target.item.url) else {
       throw NewTextDraftError.invalidFilename
     }

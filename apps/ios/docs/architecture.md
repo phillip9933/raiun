@@ -549,6 +549,13 @@ survives reopening and editing the draft. Check upload destination performs
 an authenticated check of the previously reviewed filename and clears the
 matching marker. Another upload needs a new confirmation.
 
+For Save as on an existing OpenCloud note, `ExistingNoteCopyFolderPicker`
+browses the source Space without changing Files selection. The picker checks
+each folder's ordinary DAV ancestry and its exact identity. A selection is
+valid only for the source editor and its current scene. Raiun records the
+chosen folder as the origin of a separate draft and checks the folder before
+the create-only upload. A reopened draft uses the recorded destination.
+
 Saved ordinary plain-text drafts use the protected upload queue. The app
 reviews the original account, Space, folder, draft revision and filename. It
 verifies the ordinary folder again at upload. The queue sends a create-only

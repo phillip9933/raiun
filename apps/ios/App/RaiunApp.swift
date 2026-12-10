@@ -92,9 +92,9 @@ extension View {
 struct RaiunBrand: View {
   var body: some View {
     HStack(spacing: 10) {
-      Image("RaiunCrest").resizable().scaledToFit().frame(width: 42, height: 42)
+      Image("RaiunCrest").resizable().scaledToFit().frame(width: 32, height: 32)
         .accessibilityHidden(true)
-      Text("Raiun").font(.largeTitle.weight(.semibold))
+      Text("Raiun").font(.title2.weight(.semibold))
     }
     .accessibilityElement(children: .combine)
   }

@@ -126,6 +126,13 @@ full name with its extension before it enables Save a copy. It shows the result
 of the upload or directs the user to check the destination. The editor remains
 open with the source text.
 
+For an existing OpenCloud note, Save as also offers **Choose folder**.
+Open a folder in the same Space and select **Use this folder**. Check the
+folder path and file name before selecting **Save a copy**. The Files selection
+stays at the source. After an uncertain upload, open the selected folder in
+Files. Then open the copy from Offline → Drafts and select **Check upload
+destination**.
+
 ### Share a copy
 
 Files actions offer Share a copy for eligible ordinary files. Raiun shows

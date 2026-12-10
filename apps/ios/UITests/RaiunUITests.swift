@@ -8,6 +8,12 @@ final class RaiunUITests: XCTestCase {
     let app = XCUIApplication()
     app.launch()
     XCTAssertTrue(app.textFields["login.server"].waitForExistence(timeout: 10))
+    let signIn = app.buttons["login.connect"]
+    XCTAssertTrue(signIn.exists)
+    XCTAssertFalse(signIn.isEnabled)
+    let signInFrame = signIn.frame
+    XCTAssertFalse(signInFrame.isEmpty)
+    XCTAssertTrue(app.frame.contains(signInFrame), "Sign-in should fit without scrolling.")
     XCTAssertFalse(app.buttons["Files"].exists)
     capture(app, name: "light-sign-in-default")
   }
@@ -72,6 +78,52 @@ final class RaiunUITests: XCTestCase {
     app.buttons["Close"].tap()
     XCTAssertTrue(submission.waitForExistence(timeout: 5))
     XCTAssertEqual(submission.label, "Meeting notes.md")
+  }
+
+  @MainActor
+  func testNoteCopyReviewsChosenFolderAndOnlySubmitsAfterConfirmation() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-text-copy-review-test", "--ui-theme", "light"]
+    app.launch()
+    let open = app.buttons["note-folder-fixture.open"]
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    open.tap()
+    let choose = app.buttons["cloud-note-copy.choose-folder"]
+    let documents = app.buttons["Documents"]
+    let folderCancel = app.buttons["cloud-note-copy.cancel-folder"]
+    let useFolder = app.buttons["cloud-note-copy.use-folder"]
+    let name = app.textFields["cloud-note-copy.name"]
+    let submission = app.staticTexts["note-folder-fixture.submission"]
+
+    XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    choose.tap()
+    XCTAssertTrue(documents.waitForExistence(timeout: 5))
+    documents.tap()
+    folderCancel.tap()
+    XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    XCTAssertFalse(submission.exists)
+
+    choose.tap()
+    XCTAssertTrue(documents.waitForExistence(timeout: 5))
+    documents.tap()
+    expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: useFolder)
+    waitForExpectations(timeout: 5)
+    useFolder.tap()
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    let reviewedFolder = app.staticTexts.containing(
+      NSPredicate(format: "label CONTAINS %@", "Documents")).firstMatch
+    XCTAssertTrue(reviewedFolder.exists)
+    XCTAssertFalse(submission.exists)
+    name.tap()
+    name.typeText("Meeting notes")
+    let keyboardDone = app.keyboards.buttons["Done"]
+    if keyboardDone.exists { keyboardDone.tap() }
+    app.buttons["cloud-note-copy.submit"].tap()
+    XCTAssertTrue(app.staticTexts["cloud-note-copy.status"].waitForExistence(timeout: 5))
+    app.buttons["Close"].tap()
+    XCTAssertTrue(submission.waitForExistence(timeout: 5))
+    XCTAssertEqual(submission.label, "documents/Meeting notes.ocnote")
   }
 
   @MainActor
