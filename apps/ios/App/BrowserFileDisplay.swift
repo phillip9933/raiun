@@ -1,6 +1,36 @@
 import RaiunCore
 import SwiftUI
 
+enum BrowserFileLayout: String, CaseIterable {
+  case list, condensed, tiles
+
+  static let storageKey = "browserFileLayout"
+
+  var next: Self {
+    switch self {
+    case .list: .condensed
+    case .condensed: .tiles
+    case .tiles: .list
+    }
+  }
+
+  var title: LocalizedStringKey {
+    switch self {
+    case .list: "Detailed list"
+    case .condensed: "Condensed list"
+    case .tiles: "Grid view"
+    }
+  }
+
+  var image: String {
+    switch self {
+    case .list: "list.bullet"
+    case .condensed: "line.3.horizontal"
+    case .tiles: "square.grid.2x2"
+    }
+  }
+}
+
 struct BrowserFileDisplay {
   var showSize = true
   var showModified = true
@@ -22,6 +52,7 @@ struct BrowserFileDisplay {
 }
 
 struct BrowserFileDisplayPreferences: DynamicProperty {
+  @AppStorage(BrowserFileLayout.storageKey) var layout = BrowserFileLayout.list
   @AppStorage("browserShowFileSize") var showSize = BrowserFileDisplay().showSize
   @AppStorage("browserShowModifiedDate") var showModified = BrowserFileDisplay().showModified
   @AppStorage("browserShowFileExtensions") var showExtensions = BrowserFileDisplay().showExtensions
@@ -42,6 +73,12 @@ struct BrowserFileDisplaySettings: View {
 
   var body: some View {
     Form {
+      Picker("File layout", selection: preferences.$layout) {
+        ForEach(BrowserFileLayout.allCases, id: \.self) { layout in
+          Label(layout.title, systemImage: layout.image).tag(layout)
+        }
+      }
+      .accessibilityIdentifier("settings.file-display.layout")
       Toggle(isOn: preferences.$showSize) {
         Text("File size").fixedSize(horizontal: false, vertical: true)
       }

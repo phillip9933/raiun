@@ -5,6 +5,12 @@ import UIKit
 
 @MainActor
 final class AppStore: ObservableObject {
+  enum SpaceDiscovery {
+    case notChecked
+    case loaded
+    case failed(String)
+  }
+
   private var projectionAdmission: AppLockController.Admission?
   private var projectionIsCurrent: Bool {
     projectionAdmission.map { appLock.accepts($0) } ?? false
@@ -28,6 +34,10 @@ final class AppStore: ObservableObject {
   private(set) var spaces: [CloudSpace] {
     get { projectionIsCurrent ? spacesValue : [] }
     set { spacesValue = newValue }
+  }
+  @Published private var spaceDiscoveryValue: SpaceDiscovery = .notChecked
+  var spaceDiscovery: SpaceDiscovery {
+    projectionIsCurrent ? spaceDiscoveryValue : .notChecked
   }
   @Published private var selectedSpaceValue: CloudSpace? = nil
   private(set) var selectedSpace: CloudSpace? {
@@ -147,7 +157,8 @@ final class AppStore: ObservableObject {
     }
 
     func adoptUITest(
-      account: SavedAccount, space: CloudSpace, items: [CloudItem], sampleMode: Bool? = nil
+      account: SavedAccount, space: CloudSpace?, items: [CloudItem], sampleMode: Bool? = nil,
+      discovery: SpaceDiscovery = .loaded
     ) {
       guard !refusesAppLockUITestBootstrap, appLockUITestFixture == nil,
         !AppLockUITestFixture.hasRequest(in: ProcessInfo.processInfo.arguments),
@@ -162,10 +173,11 @@ final class AppStore: ObservableObject {
       if let sampleMode { isUITest = sampleMode }
       accounts = [account]
       selectedAccount = account
-      spaces = [space]
+      spaces = space.map { [$0] } ?? []
+      spaceDiscoveryValue = discovery
       selectedSpace = space
-      folder = space.davRoot
-      breadcrumbs = [(space.name, space.davRoot, space.rootItemID)]
+      folder = space?.davRoot
+      breadcrumbs = space.map { [($0.name, $0.davRoot, $0.rootItemID)] } ?? []
       self.items = items
       guard appLock.accepts(admission), generation == target else { return }
       projectionAdmission = admission
@@ -270,6 +282,7 @@ final class AppStore: ObservableObject {
     accountAccents = [:]
     selectedAccount = nil
     spaces = []
+    spaceDiscoveryValue = .notChecked
     selectedSpace = nil
     items = []
     folder = nil
@@ -334,6 +347,7 @@ final class AppStore: ObservableObject {
     accountAccents = preparedAccents?.values ?? [:]
     selectedAccount = nil
     spaces = []
+    spaceDiscoveryValue = .notChecked
     selectedSpace = nil
     items = []
     folder = nil
@@ -366,6 +380,7 @@ final class AppStore: ObservableObject {
       library.selectAccount(UITestFiles.account.id)
       selectedAccount = UITestFiles.account
       spaces = [UITestFiles.space]
+      spaceDiscoveryValue = .loaded
       selectedSpace = UITestFiles.space
       folder = UITestFiles.root
       breadcrumbs = [(UITestFiles.space.name, UITestFiles.root, UITestFiles.space.rootItemID)]
@@ -432,6 +447,7 @@ final class AppStore: ObservableObject {
       library.selectAccount(account.id)
       selectedAccount = account
       spaces = discovered
+      spaceDiscoveryValue = .loaded
       items = []
       selectedSpace = nil
       breadcrumbs = []
@@ -457,11 +473,14 @@ final class AppStore: ObservableObject {
     breadcrumbs = []
     items = []
     spaces = []
+    spaceDiscoveryValue = .notChecked
     await refreshSpaces()
   }
 
   func refreshSpaces() async {
-    guard contentIsReady, !isUITest, let account = selectedAccount else { return }
+    guard contentIsReady, !isUITest, !recoveryRequired, !recoveryInProgress,
+      let account = selectedAccount
+    else { return }
     guard let admission = try? appLock.captureAdmission() else { return }
     favorites.cancel()
     let epoch = UUID()
@@ -474,9 +493,19 @@ final class AppStore: ObservableObject {
       try appLock.require(admission)
       guard generation == epoch, selectedAccount == account else { return }
       let result = try await network { try await client.listSpaces(credential: credential) }
-      guard contentIsReady, generation == epoch else { return }
+      guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
+        !Task.isCancelled
+      else { return }
       spaces = result
-    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
+      spaceDiscoveryValue = .loaded
+    } catch {
+      guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
+        !Task.isCancelled, !(error is CancellationError)
+      else { return }
+      let failure = userMessage(error)
+      spaceDiscoveryValue = .failed(failure)
+      if !spaces.isEmpty || selectedSpace != nil { message = failure }
+    }
   }
 
   func installDiscoveredProjectSpace(_ space: CloudSpace, access: ProjectSpaceCreationAccess) {
@@ -721,6 +750,7 @@ final class AppStore: ObservableObject {
     selectedAccount = nil
     selectedSpace = nil
     spaces = []
+    spaceDiscoveryValue = .notChecked
     items = []
     folder = nil
     breadcrumbs = []
@@ -911,6 +941,7 @@ final class AppStore: ObservableObject {
       library.selectAccount(account.id)
       selectedAccount = account
       spaces = discovered
+      spaceDiscoveryValue = .loaded
       selectedSpace = nil
       items = []
       breadcrumbs = []

@@ -85,6 +85,9 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(changeView.isHittable)
     captureSyntheticState(app, name: "view-history-inline-before-change")
     changeView.tap()
+    XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(changeView.value as? String, "Condensed list")
+    changeView.tap()
     let changed = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in
         !panel.exists && app.scrollViews["files.grid"].exists

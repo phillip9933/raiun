@@ -210,6 +210,8 @@ jobs:
             -only-testing:RaiunAppTests/LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
+            -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+            -only-testing:RaiunAppTests/OCNoteFormattingOrderTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \

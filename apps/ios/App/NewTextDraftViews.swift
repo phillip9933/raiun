@@ -309,6 +309,7 @@ private struct NewTextDraftEditor: View {
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
+  @State private var textSelection: TextSelection?
   @State private var name = Data()
   @State private var text = Data()
   @State private var savedName = Data()
@@ -422,7 +423,10 @@ private struct NewTextDraftEditor: View {
           }
           .accessibilityIdentifier("text-draft.markdown-preview")
         } else {
-          TextEditor(text: edit($text, field: .text))
+          DocumentEditorTools(
+            text: edit($text, field: .text), selection: $textSelection,
+            markdown: isMarkdown, enabled: current && !publishing, identifier: "text-draft")
+          TextEditor(text: edit($text, field: .text), selection: $textSelection)
             .font(.system(.body, design: .monospaced))
             .frame(minHeight: 160)
             .textInputAutocapitalization(.never)
@@ -437,6 +441,7 @@ private struct NewTextDraftEditor: View {
         if isMarkdown {
           Button(markdownPreview == nil ? "Preview Markdown" : "Edit Markdown source") {
             focused = nil
+            textSelection = nil
             if markdownPreview != nil {
               markdownPreview = nil
             } else {
@@ -484,7 +489,7 @@ private struct NewTextDraftEditor: View {
     Binding(
       get: { String(decoding: value.wrappedValue, as: UTF8.self) },
       set: { updated in
-        guard current else { return }
+        guard current, !publishing, field != .text || markdownPreview == nil else { return }
         failure = nil
         showSaved = false
         guard updated.utf8.count <= field.maximumBytes(for: session.kind) else {
@@ -553,6 +558,7 @@ private struct NewTextDraftEditor: View {
   }
 
   private func clear() {
+    textSelection = nil
     focused = nil
     confirmClose = false
     markdownPreview = nil

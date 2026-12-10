@@ -24,10 +24,15 @@ final class CompactNavigationUITests: XCTestCase {
     capture(app, name: "storm-personal-search-and-folder-controls")
 
     view.tap()
+    XCTAssertEqual(view.value as? String, "Condensed list")
+    XCTAssertTrue(list.exists)
+    capture(app, name: "storm-personal-condensed-list")
+    view.tap()
     XCTAssertTrue(app.scrollViews["files.grid"].waitForExistence(timeout: 5))
     XCTAssertTrue(query.isHittable)
     view.tap()
     XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertEqual(view.value as? String, "Detailed list")
   }
 
   @MainActor
@@ -48,11 +53,38 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(settings.isHittable)
     XCTAssertFalse(menu.isHittable)
     XCTAssertLessThan(settings.frame.midX, app.frame.midX)
+    XCTAssertGreaterThan(
+      settings.frame.minY, app.buttons["navigation.menu.transfers"].frame.maxY)
+    XCTAssertTrue(app.staticTexts["Personal storage"].exists)
     capture(app, name: "storm-leading-navigation-drawer")
     close.tap()
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
     XCTAssertFalse(settings.exists)
+  }
+
+  @MainActor
+  func testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-space-discovery-failure"])
+    defer { app.terminate() }
+    let refresh = app.buttons["files.locations.refresh"]
+    XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+    XCTAssertTrue(refresh.isHittable)
+    XCTAssertTrue(app.staticTexts["Couldn't load Spaces"].exists)
+    XCTAssertFalse(app.staticTexts["No Spaces available"].exists)
+    guard app.descendants(matching: .any)["navigation.dock"].exists else { return }
+
+    let close = app.buttons["navigation.drawer.close"]
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.52))
+    let vertical = app.coordinate(withNormalizedOffset: CGVector(dx: 0.026, dy: 0.82))
+    let inward = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
+    start.press(forDuration: 0.08, thenDragTo: vertical)
+    XCTAssertFalse(close.exists)
+    start.press(forDuration: 0.08, thenDragTo: inward)
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    close.tap()
+    XCTAssertTrue(refresh.isHittable)
   }
 
   @MainActor
@@ -196,9 +228,9 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  private func launch() -> XCUIApplication {
+  private func launch(extraArguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"] + extraArguments
     app.launch()
     return app
   }

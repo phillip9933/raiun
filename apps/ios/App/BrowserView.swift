@@ -61,7 +61,6 @@ struct BrowserView: View {
   private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var detail: CloudItem?
   @State private var addAccount = false
-  @State private var grid = false
   @State private var actions = FileActionsPresentation()
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
@@ -97,6 +96,7 @@ struct BrowserView: View {
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
+  private var fileLayout: BrowserFileLayout { fileDisplayPreferences.layout }
 
   private var folderQuery: String {
     search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : search
@@ -243,7 +243,7 @@ struct BrowserView: View {
       .onChange(of: currentFilterScope) { _, scope in
         if folderFilter?.scope != scope { folderFilter = nil }
       }
-      .onChange(of: grid) { _, _ in inlineActions.clear() }
+      .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.contextGeneration) { _, _ in
         fileCopyShare.invalidate()
@@ -726,7 +726,7 @@ struct BrowserView: View {
 
   private var browseToolbar: some View {
     BrowserBrowseToolbar(
-      hasFolder: store.selectedSpace != nil, grid: grid,
+      hasFolder: store.selectedSpace != nil, layout: fileLayout,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
       historyEnabled: currentToolbarScope != nil,
@@ -738,7 +738,7 @@ struct BrowserView: View {
         toolbarPresentation = nil
         actions.dismiss()
         inlineActions.clear()
-        grid.toggle()
+        fileDisplayPreferences.layout = fileLayout.next
       },
       sortControl: { folderSortButton })
   }
@@ -801,6 +801,34 @@ struct BrowserView: View {
     accountSearch = store.searchContext()
   }
 
+  @ViewBuilder private var emptyLocations: some View {
+    if store.selectedAccount == nil {
+      ContentUnavailableView("Select an account", systemImage: "person.crop.circle")
+    } else {
+      ContentUnavailableView {
+        switch store.spaceDiscovery {
+        case .notChecked:
+          Label("Check for Spaces", systemImage: "externaldrive")
+        case .loaded:
+          Label("No Spaces available", systemImage: "externaldrive")
+        case .failed:
+          Label("Couldn't load Spaces", systemImage: "exclamationmark.circle")
+        }
+      } description: {
+        if case .failed(let failure) = store.spaceDiscovery {
+          Text(failure)
+        }
+      } actions: {
+        Button("Refresh") {
+          guard scenePhase == .active, !store.loading else { return }
+          Task { await store.refreshSpaces() }
+        }
+        .disabled(scenePhase != .active || store.recoveryRequired || store.recoveryInProgress)
+        .accessibilityIdentifier("files.locations.refresh")
+      }
+    }
+  }
+
   @ViewBuilder private var content: some View {
     if store.selectedSpace == nil {
       List {
@@ -818,6 +846,11 @@ struct BrowserView: View {
           }
         }
         Section("Locations") {
+          if store.spaces.isEmpty && !store.loading {
+            emptyLocations
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
+          }
           ForEach(store.spaces) { space in
             Button {
               Task { await store.selectSpace(space) }
@@ -828,12 +861,7 @@ struct BrowserView: View {
           }
         }
       }
-      .overlay {
-        if store.spaces.isEmpty && !store.loading {
-          ContentUnavailableView("No Spaces available", systemImage: "externaldrive")
-        }
-      }
-    } else if grid {
+    } else if fileLayout == .tiles {
       ScrollView {
         folderFilterControls
         if visibleItems.isEmpty && !store.loading {
@@ -873,7 +901,11 @@ struct BrowserView: View {
           if usesInlineActions {
             inlineActionsRow(item, compact: true)
               .id(Data(item.id.utf8))
-              .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+              .listRowInsets(
+                EdgeInsets(
+                  top: fileLayout == .condensed ? 2 : 10, leading: 16,
+                  bottom: fileLayout == .condensed ? 2 : 10, trailing: 16)
+              )
               .listRowSeparator(showFileRowDividers ? .visible : .hidden)
               .listRowBackground(theme.surface)
               .listRowSeparatorTint(theme.divider)
@@ -883,7 +915,8 @@ struct BrowserView: View {
                 activate(item)
               } label: {
                 FileRow(
-                  item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay
+                  item: item, thumbnails: store.isUITest ? nil : thumbnails,
+                  display: fileDisplay, condensed: fileLayout == .condensed
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -945,7 +978,8 @@ struct BrowserView: View {
             activate(item)
           } label: {
             FileRow(
-              item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay
+              item: item, thumbnails: store.isUITest ? nil : thumbnails,
+              display: fileDisplay, condensed: fileLayout == .condensed
             )
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -1450,14 +1484,18 @@ struct FileRow: View {
   let item: CloudItem
   var thumbnails: BrowserThumbnails? = nil
   var display: BrowserFileDisplay? = nil
+  var condensed = false
   var body: some View {
-    HStack(spacing: 14) {
+    HStack(spacing: condensed ? 10 : 14) {
       if let thumbnails, FileThumbnailClient.supports(item) {
-        BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 34, height: 26) { glyph }
+        BrowserMediaThumbnail(
+          item: item, thumbnails: thumbnails, width: condensed ? 24 : 34,
+          height: condensed ? 21 : 26
+        ) { glyph }
       } else {
         glyph
       }
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: condensed ? 2 : 4) {
         Text(verbatim: display?.name(for: item) ?? item.name)
           .font(.body).foregroundStyle(.primary)
           .accessibilityLabel(Text(verbatim: item.name))
@@ -1479,13 +1517,15 @@ struct FileRow: View {
         Image(systemName: "chevron.right").font(.caption).foregroundStyle(theme.mutedText)
           .accessibilityHidden(true)
       }
-    }.padding(.vertical, 6)
+    }
+    .padding(.vertical, condensed ? 2 : 6)
+    .frame(minHeight: condensed ? 44 : nil)
   }
   private var glyph: some View {
     Image(systemName: item.isFolder ? "folder.fill" : symbol)
-      .font(.system(size: 26))
+      .font(.system(size: condensed ? 20 : 26))
       .foregroundStyle(item.isFolder ? theme.folder : theme.fileIcon)
-      .frame(width: 34).accessibilityHidden(true)
+      .frame(width: condensed ? 24 : 34).accessibilityHidden(true)
   }
   private var kindLabel: Text {
     if item.isFolder { return Text("Folder") }

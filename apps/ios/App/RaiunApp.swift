@@ -11,6 +11,15 @@ struct RaiunApp: App {
   @State private var sceneHosts = AppLockSceneHost.Owner()
   @AppStorage("appearance") private var appearance = "system"
 
+  #if DEBUG
+    init() {
+      // Each synthetic browser journey starts in the standard layout.
+      if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+        UserDefaults.standard.removeObject(forKey: BrowserFileLayout.storageKey)
+      }
+    }
+  #endif
+
   var body: some Scene {
     WindowGroup {
       rootContent

@@ -62,7 +62,7 @@ enum FilesToolbarNavigation {
   }
 }
 
-/// Routes through the visible dock/sidebar or, for an unpinned item, the Menu sheet.
+/// Routes through the visible dock/sidebar or the leading drawer.
 enum NavigationJourney {
   private enum Unavailable: Error { case missing, ambiguous }
 
@@ -98,7 +98,12 @@ enum NavigationJourney {
     menu.tap()
     let id = key == "settings" ? "navigation.settings" : "navigation.menu.\(key)"
     let item = app.buttons[id]
-    guard item.waitForExistence(timeout: 5), item.isHittable else {
+    let drawer = app.scrollViews["navigation.drawer.items"]
+    let exists = item.waitForExistence(timeout: 5)
+    if exists, drawer.exists {
+      for _ in 0..<3 where !item.isHittable { drawer.swipeUp() }
+    }
+    guard exists, item.isHittable else {
       XCTFail("The menu did not expose a hittable destination for \(key).")
       throw Unavailable.missing
     }

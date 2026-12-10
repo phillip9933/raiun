@@ -23,10 +23,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     let app = try launch("empty")
     defer { app.terminate() }
     try FilesToolbarNavigation.openViewAndHistory(in: app)
-    let grid = app.buttons["Grid view"]
-    XCTAssertTrue(grid.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons.matching(identifier: "files.view-toggle").count, 1)
-    grid.tap()
+    switchToGrid(app)
     try requireGridMenuDismissed(app, stage: "grid-context")
     let original = try open(app, grid: true)
     XCTAssertTrue(app.staticTexts["file-versions.empty"].waitForExistence(timeout: 10))
@@ -39,12 +36,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     let app = try launch("empty")
     defer { app.terminate() }
     try FilesToolbarNavigation.openViewAndHistory(in: app)
-    let grid = app.buttons["Grid view"]
-    XCTAssertTrue(grid.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons.matching(identifier: "files.view-toggle").count, 1)
-    XCTAssertTrue(grid.isEnabled)
-    XCTAssertTrue(grid.isHittable)
-    grid.tap()
+    switchToGrid(app)
     try requireGridMenuDismissed(app, stage: "grid-actions")
     let original = try openActionsSheet(app, grid: true)
     try dismissActionsSheet(app)
@@ -212,11 +204,26 @@ final class FileVersionsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  private func switchToGrid(_ app: XCUIApplication) {
+    let layout = app.buttons["files.view-toggle"]
+    XCTAssertTrue(layout.waitForExistence(timeout: 5))
+    let panel = app.scrollViews["files.view-history.actions"]
+    for _ in 0..<3 where !layout.isHittable && panel.exists { panel.swipeUp() }
+    XCTAssertTrue(layout.isHittable)
+    XCTAssertTrue(layout.isEnabled)
+    layout.tap()
+    XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(layout.label, "Grid view")
+    XCTAssertTrue(layout.isHittable)
+    layout.tap()
+  }
+
+  @MainActor
   private func requireGridMenuDismissed(_ app: XCUIApplication, stage: String) throws {
-    // This is the menu entry. The files.view-history toolbar host remains visible.
-    let entry = app.buttons.matching(identifier: "files.view-toggle")
+    let panel = app.scrollViews["files.view-history.actions"]
+    let grid = app.scrollViews["files.grid"]
     let dismissed = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in entry.count == 0 }, object: nil)
+      predicate: NSPredicate { _, _ in !panel.exists && grid.exists }, object: nil)
     let state = XCTWaiter.wait(for: [dismissed], timeout: 5)
     guard state == .completed else {
       capture(app, stage: stage + "-menu-dismissal-failed")

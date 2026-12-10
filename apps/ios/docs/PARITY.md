@@ -66,6 +66,19 @@ records the exact action and the UI snapshot if the form remains unavailable.
 [iOS 26.5 result](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405679)
 · [iOS 18.5 result](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405133)
 
+The development build at `40bd976` compiled and passed the arm64 Xcode 27.2
+archive checks. It installed through USB and launched on the second-generation
+iPhone SE with iOS 27.2.1. The phone showed Search account and the five
+default dock destinations. It displayed the configured account and
+“No Spaces available.” The device touch control returned success without a
+visible tab change, so the physical drawer gesture and pull-to-refresh remain
+unverified. The follow-up gives the drawer a leading touch zone at each
+root, and Spaces has an inline refresh action and separate failed and empty
+states. The USB package contains the main app. Share extension signing,
+live file browsing, and physical photo import remain open.
+[Installed arm64 build](https://github.com/phillip9933/raiun/actions/runs/48558739886)
+· [Exact simulator validation](https://github.com/phillip9933/raiun/actions/runs/48558739879)
+
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels
 the results as server-returned metadata. Opening resources and changing
@@ -74,18 +87,21 @@ acceptance are pending.
 
 ### Android redesign screen comparison
 
-The current source comparison covers Android's rendered guides for Welcome,
-Personal, Spaces, Shares, Transfers, Settings, and vault unlock and browsing,
-as well as the corresponding iOS views. Previous iOS captures predate the
-current dock and main Files screen. Current-device comparison is pending.
+The current comparison uses Android's rendered references from the
+`android-offline-editors` worktree. The references cover Personal and nested
+folders, all three file layouts, search results and failures, the drawer,
+navigation settings, Spaces, Shares, transfers, offline storage, account
+settings, backup and encrypted locations. The current iPhone observation
+covers the compact Search account header and dock. The prior iPhone capture
+covers Welcome. The matching iPhone screen states still need fresh captures.
 
 | Screen | Current iPhone changes | Validation or feature work remaining |
 | --- | --- | --- |
-| Personal and search | Persistent search row with Menu, notifications and account controls. Sort direction and list/grid controls are visible above the list. | Compact and maximum-text layouts, and actual account and folder search on the device. |
-| Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. | Physical gestures, image import, display and file protection. |
+| Personal and search | Persistent search row with Menu, notifications and account controls. Sort direction and the layout control are above the list. The follow-up adds Android's detailed list, condensed list and grid sequence and saves the choice. | Small-screen and large-text captures, live search, and visual differences including Android's compact wordmark and floating Add button. |
+| Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. The follow-up groups Settings, Community discussions, storage and app version at the bottom. | Physical gestures, image import, display and file protection. |
 | Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
 | Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has local name search, sort and list/grid views. | Automatic background scheduling, grouped temporary and kept offline storage, and encrypted offline storage. |
-| Welcome, Settings and editors | Shared crest and palette, grouped personalization, and native controls. | Paired screen captures across text sizes and both appearances, protected/private editor journeys and live sign-in. |
+| Welcome, Settings and editors | Shared crest and palette, grouped personalization, and native controls. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected

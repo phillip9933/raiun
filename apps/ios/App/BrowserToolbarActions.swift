@@ -60,7 +60,7 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
 /// Persistent browse actions stay reachable while the inline action panel is open.
 struct BrowserBrowseToolbar<SortControl: View>: View {
   let hasFolder: Bool
-  let grid: Bool
+  let layout: BrowserFileLayout
   let historySelected: Bool
   let addSelected: Bool
   let historyEnabled: Bool
@@ -78,11 +78,11 @@ struct BrowserBrowseToolbar<SortControl: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       if hasFolder {
         Button(
-          grid ? "List view" : "Grid view",
-          systemImage: grid ? "list.bullet" : "square.grid.2x2", action: toggleLayout
+          layout.next.title, systemImage: layout.next.image, action: toggleLayout
         )
         .frame(width: 44, height: 44)
         .disabled(!historyEnabled)
+        .accessibilityValue(Text(layout.title))
         .accessibilityIdentifier("files.view-toggle")
       }
       Button("View and history", systemImage: "ellipsis.circle", action: openHistory)

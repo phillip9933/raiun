@@ -9,6 +9,7 @@ struct TextFileEditorView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @State private var textSelection: TextSelection?
   @State private var session: TextEditingSession?
   @State private var draft: SavedTextDraft?
   @State private var textBytes = Data()
@@ -84,7 +85,11 @@ struct TextFileEditorView: View {
                 .foregroundStyle(theme.mutedText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
-              TextEditor(text: editorText)
+              DocumentEditorTools(
+                text: editorText, selection: $textSelection,
+                markdown: MarkdownPreviewBlock.supports(fileName: target.item.name),
+                enabled: ready && !needsDraftReview, identifier: "text-editor")
+              TextEditor(text: editorText, selection: $textSelection)
                 .font(.system(.body, design: .monospaced))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -220,6 +225,7 @@ struct TextFileEditorView: View {
   private func switchMarkdownMode() {
     guard ready, session != nil, MarkdownPreviewBlock.supports(fileName: target.item.name)
     else { return }
+    textSelection = nil
     if markdownPreview != nil {
       markdownPreview = nil
     } else {
@@ -294,6 +300,7 @@ struct TextFileEditorView: View {
     guard ready, let session, let draft else { return }
     do {
       _ = try session.document.replacingText(draft.text)
+      textSelection = nil
       markdownPreview = nil
       textBytes = Data(draft.text.utf8)
       resolvedOlderDraft = true
@@ -306,6 +313,7 @@ struct TextFileEditorView: View {
     do {
       try store.discardTextDraft(draft, session: session)
       self.draft = nil
+      textSelection = nil
       markdownPreview = nil
       textBytes = Data(session.document.text.utf8)
       inputRevision = UUID()
@@ -328,6 +336,7 @@ struct TextFileEditorView: View {
   }
 
   private func clear() {
+    textSelection = nil
     copyReview = nil
     markdownPreview = nil
     textBytes = Data()

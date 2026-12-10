@@ -38,6 +38,12 @@
   extension AppStore {
     // DEV-LIMIT(IOS-001): No saved-account restoration, network or Keychain use.
     func installUITestFixtures() {
+      if ProcessInfo.processInfo.arguments.contains("--ui-space-discovery-failure") {
+        adoptUITest(
+          account: UITestFiles.account, space: nil, items: [],
+          discovery: .failed(CloudError.invalidResponse.localizedDescription))
+        return
+      }
       adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
       guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
       let local = TransferEntry(

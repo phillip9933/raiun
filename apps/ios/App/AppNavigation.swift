@@ -26,7 +26,6 @@ struct AppNavigation: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.layoutDirection) private var layoutDirection
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
   @AppStorage(RaiunChromeSurface.dock.storageKey)
@@ -190,7 +189,7 @@ struct AppNavigation: View {
   }
 
   private var compactNavigation: some View {
-    GeometryReader { geometry in
+    GeometryReader { _ in
       ZStack(alignment: .leading) {
         destinationView(compact: true)
           .environment(\.raiunCompactDrawerIsOpen, showsMenu)
@@ -206,8 +205,6 @@ struct AppNavigation: View {
           }
           .allowsHitTesting(!showsMenu)
           .accessibilityHidden(showsMenu)
-          .simultaneousGesture(
-            edgeSwipe(width: geometry.size.width), including: canSwipeOpenMenu ? .all : .none)
         if showsMenu {
           Button(action: closeMenu) {
             Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
@@ -250,21 +247,6 @@ struct AppNavigation: View {
   private var personalStorage: CloudSpacePresentation? {
     let personal = store.spaces.filter { $0.isPersonal == true }
     return personal.count == 1 ? personal.first?.presentation : nil
-  }
-
-  private func edgeSwipe(width: CGFloat) -> some Gesture {
-    DragGesture(minimumDistance: 18).onEnded { value in
-      guard canSwipeOpenMenu else { return }
-      let fromLeading =
-        layoutDirection == .leftToRight
-        ? value.startLocation.x : width - value.startLocation.x
-      let inward =
-        layoutDirection == .leftToRight
-        ? value.translation.width : -value.translation.width
-      if fromLeading <= 24 && inward >= 56 && inward > abs(value.translation.height) * 1.5 {
-        openMenu()
-      }
-    }
   }
 
   private var sidebarSelection: Binding<Destination?> {
@@ -339,6 +321,7 @@ struct AppNavigation: View {
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
           clearQueryRequest: clearQuery
         )
+        .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {
           if !compact { activeTransferSummary }
         }
@@ -346,11 +329,13 @@ struct AppNavigation: View {
     case .tab(.offline):
       NavigationStack {
         OfflineView().toolbar { if compact { menuItem } }
+          .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.transfers):
       NavigationStack {
         TransfersView().toolbar { if compact { menuItem } }
+          .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
