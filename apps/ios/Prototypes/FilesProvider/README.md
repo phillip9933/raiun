@@ -98,14 +98,18 @@ the existing post-failure metadata check when the folder is absent.
 
 The [files-fixture-domain-enablement] marker runs the existing signed
 Simulator fixture on a new disposable device. The test reads the exact
-domain before Files, in Browse → Locations → Edit, and after Done. It taps
-once only when the domain reports disabled and a unique accessible switch
-for the fixture explicitly reports off. It leaves an already enabled domain
-alone. If the exact domain reports enabled after Done, the test opens the
-location and waits up to 25 seconds for **Sample Folder**. It cancels the
-fixture and checks exact-domain removal without requesting a download.
-The receipts distinguish domain state, Files visibility, callback collection,
-and cleanup.
+domain before Files and in Browse → Locations → Edit. When that domain
+is disabled, the test verifies an off baseline on its own exact switch
+before the measured on transition. If the switch starts on, the test
+first verifies that the same fixture switch turns off. An already
+enabled domain requires no toggle.
+
+After Done, Files stays in the foreground while the test opens the
+location and waits up to 25 seconds for **Sample Folder**. The fixture
+reads its exact domain once during the final observation action, before
+metadata diagnostics or removal. A pass requires both the visible folder
+and an enabled domain receipt. The test retains its original visibility
+failure, any metadata results, and independent exact cleanup evidence.
 
 ### Opt-in task deadline and boot receipt
 
