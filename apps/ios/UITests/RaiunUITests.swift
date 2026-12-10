@@ -493,11 +493,13 @@ final class RaiunUITests: XCTestCase {
     add.tap()
     let addPanel = app.scrollViews["files.add.actions"]
     XCTAssertTrue(addPanel.waitForExistence(timeout: 5))
-    let upload = app.buttons["Upload file"]
-    XCTAssertTrue(upload.waitForExistence(timeout: 5))
+    let upload = addPanel.buttons["files.add.upload"]
+    assertOptionIsHittable(upload, in: app, captureName: "upload-add-action-unavailable")
     upload.tap()
     let choose = app.buttons["upload.choose"]
-    XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    let openedUpload = choose.waitForExistence(timeout: 5)
+    if !openedUpload { captureSyntheticState(app, name: "upload-form-unavailable") }
+    XCTAssertTrue(openedUpload)
     XCTAssertFalse(addPanel.exists)
     XCTAssertTrue(choose.isEnabled)
     XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
@@ -582,6 +584,7 @@ final class RaiunUITests: XCTestCase {
 
     summary.tap()
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
+    XCTAssertTrue(openTransfers.isHittable)
     openTransfers.tap()
     XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
     let transfers = app.descendants(matching: .any)["screen.transfers"]
@@ -606,6 +609,7 @@ final class RaiunUITests: XCTestCase {
   func testStormFileRowDividersCanBeHidden() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "dark")
+    let usesCompactDock = app.descendants(matching: .any)["navigation.dock"].exists
     let plan = app.buttons["files.item.project-plan"]
     XCTAssertTrue(plan.waitForExistence(timeout: 10))
     capture(app, name: "storm-dark-files-dividers-on-synthetic")
@@ -627,8 +631,19 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(dividers.value as? String, "1")
     captureSyntheticState(app, name: "storm-divider-switch-before-disable")
     tapStormDividerSwitch(dividers, expected: "0", in: app)
-    let closeSettings = app.buttons["settings.close"]
-    if closeSettings.exists && closeSettings.isHittable { closeSettings.tap() }
+    let backToAppearance = app.navigationBars["File list display"].buttons["Appearance"]
+    XCTAssertTrue(backToAppearance.isHittable)
+    backToAppearance.tap()
+    let backToSettings = app.navigationBars["Appearance"].buttons["Settings"]
+    XCTAssertTrue(backToSettings.waitForExistence(timeout: 5))
+    XCTAssertTrue(backToSettings.isHittable)
+    backToSettings.tap()
+    if usesCompactDock {
+      let closeSettings = app.buttons["settings.close"]
+      XCTAssertTrue(closeSettings.waitForExistence(timeout: 5))
+      XCTAssertTrue(closeSettings.isHittable)
+      closeSettings.tap()
+    }
     try NavigationJourney.open("personal", in: app)
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")

@@ -71,7 +71,9 @@ struct FolderQuickFilterControls: View {
       if let expanded, showFilters {
         options(for: expanded)
           .padding(.horizontal, 8)
-          .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+          .background {
+            RaiunMenuBackground().clipShape(RoundedRectangle(cornerRadius: 12))
+          }
       }
     }
     .fixedSize(horizontal: false, vertical: true)

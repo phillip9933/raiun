@@ -163,7 +163,8 @@ struct RaiunBackgroundPhoto: Transferable, Sendable {
     context.draw(thumbnail, in: bounds)
     let output = NSMutableData()
     guard let pixels = context.makeImage(),
-      let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
+      let destination = CGImageDestinationCreateWithData(
+        output, UTType.jpeg.identifier as CFString, 1, nil)
     else { throw CocoaError(.fileWriteUnknown) }
     CGImageDestinationAddImage(
       destination, pixels, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)

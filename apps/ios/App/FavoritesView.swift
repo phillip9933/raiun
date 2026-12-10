@@ -29,6 +29,9 @@ private struct FavoritesContent: View {
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var query = ""
+  @State private var searchPresented = false
   @State private var visibleCount = 200
 
   private var available: Bool { store.searchContextIsCurrent(context) }
@@ -77,6 +80,10 @@ private struct FavoritesContent: View {
           }
         }
         if let listing = model.listing {
+          let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
+          let matchingRows = listing.rows.filter {
+            name.isEmpty || $0.title.localizedCaseInsensitiveContains(name)
+          }
           Section {
             if listing.rows.isEmpty {
               Text(
@@ -85,7 +92,11 @@ private struct FavoritesContent: View {
               )
               .accessibilityIdentifier("favorites.empty")
             }
-            ForEach(listing.rows.prefix(visibleCount)) { row in
+            if !listing.rows.isEmpty && matchingRows.isEmpty {
+              Text("No matching files")
+                .accessibilityIdentifier("favorites.no-matches")
+            }
+            ForEach(matchingRows.prefix(visibleCount)) { row in
               Button {
                 Task {
                   if await store.showFavorite(row.locator, context: context) {
@@ -111,8 +122,8 @@ private struct FavoritesContent: View {
                 }.disabled(model.busy || store.isUITest)
               }
             }
-            if listing.rows.count > visibleCount {
-              Button("Show more (\(visibleCount) of \(listing.rows.count) shown)") {
+            if matchingRows.count > visibleCount {
+              Button("Show more (\(visibleCount) of \(matchingRows.count) shown)") {
                 visibleCount += 200
               }
             }
@@ -126,6 +137,14 @@ private struct FavoritesContent: View {
       }
     }
     .navigationTitle("Favorites")
+    .searchable(
+      text: $query, isPresented: $searchPresented,
+      placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
+    )
+    .onChange(of: context.id) { _, _ in clearSearch() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { clearSearch() }
+    }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
@@ -156,8 +175,17 @@ private struct FavoritesContent: View {
       }
     }
     .task(id: context.id) { await store.loadFavorites(context: context) }
-    .onChange(of: available) { _, current in if !current { model.cancel() } }
-    .onDisappear { model.cancel() }
+    .onChange(of: query) { _, _ in visibleCount = 200 }
+    .onChange(of: available) { _, current in
+      if !current {
+        clearSearch()
+        model.cancel()
+      }
+    }
+    .onDisappear {
+      clearSearch()
+      model.cancel()
+    }
   }
 
   @ViewBuilder private var status: some View {
@@ -184,6 +212,12 @@ private struct FavoritesContent: View {
     case .locating: "Checking the location…"
     case .idle: "Favorites"
     }
+  }
+
+  private func clearSearch() {
+    query = ""
+    searchPresented = false
+    visibleCount = 200
   }
 
   private func refresh() {

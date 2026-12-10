@@ -33,6 +33,7 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.top-search-bar")
   }
 

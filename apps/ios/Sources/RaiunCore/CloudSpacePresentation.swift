@@ -8,7 +8,9 @@ public struct CloudSpacePresentation: Sendable {
   public let usedBytes: Int64?
   public let remainingBytes: Int64?
 
-  enum Keys: String, CodingKey { case description, owner, user, displayName, quota, total, used, remaining }
+  enum Keys: String, CodingKey {
+    case description, owner, user, displayName, quota, total, used, remaining
+  }
 
   init(from decoder: any Decoder) {
     let values = try? decoder.container(keyedBy: Keys.self)

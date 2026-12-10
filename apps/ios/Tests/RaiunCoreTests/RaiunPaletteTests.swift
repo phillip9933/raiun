@@ -67,6 +67,31 @@ final class RaiunPaletteTests: XCTestCase {
     }
   }
 
+  func testPhotoTintMaintainsContrastAgainstTheWorstPhotoPixel() {
+    let custom = RaiunPaletteSeeds(primary: 0x808080, secondary: 0xEE99AA, tertiary: 0x007777)!
+    for choice in RaiunPalette.allCases {
+      let palette = RaiunPaletteSelection(palette: choice, seeds: custom)
+      for dark in [false, true] {
+        let roles = palette.resolved(dark: dark)
+        let pixel = dark ? 255.0 : 0.0
+        for usesSurface in [false, true] {
+          let base = usesSurface ? roles.surface : roles.canvas
+          let minimum = usesSurface ? 0.67 : 0.69
+          let opacity = palette.photoTintOpacity(
+            dark: dark, usesSurface: usesSurface, minimum: minimum)
+          XCTAssertGreaterThanOrEqual(opacity, minimum)
+          XCTAssertLessThanOrEqual(opacity, 1)
+          let backdrop = [16, 8, 0].reduce(0) { result, shift in
+            let channel = Double((base >> shift) & 255)
+            return result | (Int((channel * opacity + pixel * (1 - opacity)).rounded()) << shift)
+          }
+          XCTAssertGreaterThanOrEqual(contrast(roles.primary, backdrop), 4.5)
+          XCTAssertGreaterThanOrEqual(contrast(roles.mutedText, backdrop), 4.5)
+        }
+      }
+    }
+  }
+
   private func contrast(_ first: Int, _ second: Int) -> Double {
     func luminance(_ rgb: Int) -> Double {
       let channels = [Double((rgb >> 16) & 255), Double((rgb >> 8) & 255), Double(rgb & 255)]

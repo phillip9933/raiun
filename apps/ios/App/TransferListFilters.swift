@@ -44,18 +44,19 @@ struct TransferListFilters {
     }
   }
   enum DateRange: String, TransferFilterChoice {
-    case all, today, week, month
+    case all, today, week, month, custom
     var label: LocalizedStringKey {
       switch self {
       case .all: "Any date"
       case .today: "Today"
       case .week: "Past 7 days"
       case .month: "Past 30 days"
+      case .custom: "Custom date range"
       }
     }
     var days: Int? {
       switch self {
-      case .all: nil
+      case .all, .custom: nil
       case .today: 1
       case .week: 7
       case .month: 30
@@ -66,6 +67,21 @@ struct TransferListFilters {
   var fileType: FileType = .all
   var status: Status = .all
   var date: DateRange = .all
+  private(set) var customStart: Date?
+  private(set) var customEnd: Date?
+
+  /// Commit only complete, ordered local-day drafts. Cancel never calls this method.
+  mutating func setCustomDates(start: Date, end: Date, calendar: Calendar = .current) -> Bool {
+    let first = calendar.startOfDay(for: start)
+    let last = calendar.startOfDay(for: end)
+    guard first <= last, calendar.date(byAdding: .day, value: 1, to: last) != nil else {
+      return false
+    }
+    customStart = first
+    customEnd = last
+    date = .custom
+    return true
+  }
 
   func matches(_ entry: TransferEntry, now: Date = Date(), calendar: Calendar = .current) -> Bool {
     if direction == .uploads && entry.transferDirection != .upload { return false }
@@ -75,10 +91,16 @@ struct TransferListFilters {
     case .all: break
     case .active: if !entry.status.isActive { return false }
     case .attention: if entry.status != .failed && entry.status != .interrupted { return false }
-    case .succeeded: if entry.status != .completed && entry.status != .alreadyPresent { return false }
+    case .succeeded:
+      if entry.status != .completed && entry.status != .alreadyPresent { return false }
     case .cancelled: if entry.status != .cancelled { return false }
     }
-    if let days = date.days {
+    if date == .custom {
+      guard let customStart, let customEnd,
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: customEnd)),
+        entry.startedAt >= calendar.startOfDay(for: customStart), entry.startedAt < end
+      else { return false }
+    } else if let days = date.days {
       let today = calendar.startOfDay(for: now)
       guard let start = calendar.date(byAdding: .day, value: 1 - days, to: today),
         let end = calendar.date(byAdding: .day, value: 1, to: today),
@@ -101,7 +123,10 @@ struct TransferListFilters {
       "odp", "epub",
     ]
     if mime?.hasPrefix("text/") == true || type?.conforms(to: .text) == true
-      || type?.conforms(to: .pdf) == true || documents.contains(suffix) { return .documents }
+      || type?.conforms(to: .pdf) == true || documents.contains(suffix)
+    {
+      return .documents
+    }
     return .other
   }
 }

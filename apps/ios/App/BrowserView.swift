@@ -466,7 +466,9 @@ struct BrowserView: View {
     }
     .disabled(store.recoveryRequired || store.recoveryInProgress)
     .accessibilityLabel("All spaces")
-    .accessibilityValue(Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? ""))
+    .accessibilityValue(
+      Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
+    )
     .accessibilityIdentifier("files.all-spaces")
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal)
@@ -567,7 +569,7 @@ struct BrowserView: View {
       .padding()
       .buttonStyle(BrowserToolbarButtonStyle())
     }
-    .background(theme.canvas)
+    .background { RaiunMenuBackground() }
     .accessibilityIdentifier(presentation.kind.panelID)
   }
 
@@ -659,6 +661,7 @@ struct BrowserView: View {
           folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
       }
     }
+    .accessibilityIdentifier("files.add.upload")
     if !store.isUITest {
       Button("New text draft", systemImage: "square.and.pencil") {
         performToolbarAction(presentation) { createDraft(.plainText) }
@@ -736,26 +739,30 @@ struct BrowserView: View {
         actions.dismiss()
         inlineActions.clear()
         grid.toggle()
+      },
+      sortControl: { folderSortButton })
+  }
+
+  @ViewBuilder private var folderSortButton: some View {
+    if currentFilterScope != nil {
+      Button {
+        toggleToolbar(.sort)
+      } label: {
+        Label(
+          folderSort.criterion.title,
+          systemImage: folderSort.ascending ? "arrow.up" : "arrow.down"
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 44)
       }
-    ) {
-      if currentFilterScope != nil {
-        Button {
-          toggleToolbar(.sort)
-        } label: {
-          Label(
-            folderSort.criterion.title, systemImage: folderSort.ascending ? "arrow.up" : "arrow.down"
-          )
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minHeight: 44)
-        }
-        .accessibilityLabel("Sort")
-        .accessibilityValue(
-          Text(folderSort.criterion.title) + Text(verbatim: " ")
-            + Text(folderSort.ascending ? "Ascending" : "Descending"))
-        .accessibilityIdentifier("files.folder-sort")
-        .accessibilityAddTraits(toolbarPresentation?.kind == .sort ? .isSelected : [])
-        .disabled(currentToolbarScope == nil)
-      }
+      .accessibilityLabel("Sort")
+      .accessibilityValue(
+        Text(folderSort.criterion.title) + Text(verbatim: " ")
+          + Text(folderSort.ascending ? "Ascending" : "Descending")
+      )
+      .accessibilityIdentifier("files.folder-sort")
+      .accessibilityAddTraits(toolbarPresentation?.kind == .sort ? .isSelected : [])
+      .disabled(currentToolbarScope == nil)
     }
   }
 
@@ -778,10 +785,9 @@ struct BrowserView: View {
         searchFocused = false
         toolbarPresentation = nil
         accountNotifications = store.notificationsContext()
-      }
-    ) {
-      accountMenu
-    }
+      },
+      accountMenu: { accountMenu }
+    )
     .background {
       RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
     }
@@ -855,9 +861,9 @@ struct BrowserView: View {
     } else {
       List {
         folderFilterControls
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
         if visibleItems.isEmpty && !store.loading {
           ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
             .listRowSeparator(.hidden)

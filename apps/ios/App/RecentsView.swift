@@ -29,6 +29,9 @@ private struct RecentsContent: View {
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var query = ""
+  @State private var searchPresented = false
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
 
@@ -83,7 +86,17 @@ private struct RecentsContent: View {
               .foregroundStyle(theme.mutedText)
           }
         }
-        ForEach(model.entries, id: \.self) { entry in
+        let matchingEntries = model.entries.filter {
+          query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || $0.name.localizedCaseInsensitiveContains(query)
+        }
+        if model.loaded && !model.entries.isEmpty && matchingEntries.isEmpty {
+          Section {
+            Text("No matching files")
+              .accessibilityIdentifier("recents.no-matches")
+          }
+        }
+        ForEach(matchingEntries, id: \.self) { entry in
           Button {
             start {
               if await store.showRecent(entry, context: context) {
@@ -115,6 +128,14 @@ private struct RecentsContent: View {
       }
     }
     .navigationTitle("Recents")
+    .searchable(
+      text: $query, isPresented: $searchPresented,
+      placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
+    )
+    .onChange(of: context.id) { _, _ in clearSearch() }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { clearSearch() }
+    }
     .safeAreaInset(edge: .bottom) {
       if showsClose {
         Button {
@@ -136,8 +157,21 @@ private struct RecentsContent: View {
     .refreshable {
       if available && !model.busy { await store.loadRecents(context: context) }
     }
-    .onChange(of: available) { _, current in if !current { actionTask?.cancel() } }
-    .onDisappear { actionTask?.cancel() }
+    .onChange(of: available) { _, current in
+      if !current {
+        clearSearch()
+        actionTask?.cancel()
+      }
+    }
+    .onDisappear {
+      clearSearch()
+      actionTask?.cancel()
+    }
+  }
+
+  private func clearSearch() {
+    query = ""
+    searchPresented = false
   }
 
   private func reload() {

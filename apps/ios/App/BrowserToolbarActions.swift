@@ -103,6 +103,7 @@ struct BrowserBrowseToolbar<SortControl: View>: View {
     .font(.system(size: 20))
     .padding(.horizontal, 16)
     .padding(.vertical, 4)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.browse-toolbar")
   }
 }

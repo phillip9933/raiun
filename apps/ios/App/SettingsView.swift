@@ -44,6 +44,8 @@ struct SettingsView: View {
       }
       SettingsAboutSection()
     }
+    .scrollContentBackground(.hidden)
+    .background { RaiunMenuBackground() }
     .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")

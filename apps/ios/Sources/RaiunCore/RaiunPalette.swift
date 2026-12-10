@@ -66,7 +66,8 @@ public struct RaiunPaletteSelection: Equatable, Sendable {
     let canvas = palette == .storm ? baseCanvas : Self.mix(baseCanvas, colors.primary, 0.05)
     let surface = palette == .storm ? baseSurface : Self.mix(baseSurface, colors.primary, 0.035)
     let backgrounds = [canvas, surface]
-    let primary = palette == .storm
+    let primary =
+      palette == .storm
       ? (dark ? 0x77D8D1 : 0x006A68)
       : Self.accessible(colors.primary, toward: direction, backgrounds: backgrounds)
     let secondary = Self.accessible(colors.secondary, toward: direction, backgrounds: backgrounds)
@@ -78,6 +79,22 @@ public struct RaiunPaletteSelection: Equatable, Sendable {
       mutedText: palette == .storm
         ? muted : Self.accessible(muted, toward: direction, backgrounds: backgrounds),
       divider: dark ? 0x34464E : 0xDCE3E7)
+  }
+
+  /// Returns a tint that keeps controls readable even over the lightest or darkest photo pixel.
+  public func photoTintOpacity(dark: Bool, usesSurface: Bool, minimum: Double) -> Double {
+    let roles = resolved(dark: dark)
+    let base = usesSurface ? roles.surface : roles.canvas
+    let worstPixel = dark ? 0xFFFFFF : 0x000000
+    let minimum = min(1, max(0, minimum))
+    for step in 0...16 {
+      let opacity = minimum + (1 - minimum) * Double(step) / 16
+      let background = Self.mix(worstPixel, base, opacity)
+      if [roles.primary, roles.mutedText].allSatisfy({ Self.contrast($0, background) >= 4.5 }) {
+        return opacity
+      }
+    }
+    return 1
   }
 
   private var resolvedSeeds: RaiunPaletteSeeds {

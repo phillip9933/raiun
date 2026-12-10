@@ -38,11 +38,12 @@ and dark surfaces for contrast. Storm retains the original iOS colors, and
 the privacy cover and app artwork retain their own Storm colors. The palette
 applies once saved, across windows and app launches.
 
-The compact top bar, dock and drawer can each use **Opaque**, **Clear**,
-**Glass** or **Blurred**. Reduce Transparency uses the opaque surface. The
-native Photos picker can supply a background image for Files. The app stores
-one protected, resized copy in its local container outside backups. The
-original and its metadata stay in Photos.
+The compact top bar, dock and menus can each use **Opaque**, **Clear**,
+**Glass** or **Blurred**. Translucent finishes use the same landscape as
+Android when no other image is selected. Reduce Transparency uses the
+opaque surface. The native Photos picker can supply a background image for
+Files. The app stores one protected, resized copy in its local container
+outside backups. The original and its metadata stay in Photos.
 
 In **Transfers**, **Cancel active transfers** opens a confirmation when the
 selected account has uploads or downloads in progress. The confirmation warns

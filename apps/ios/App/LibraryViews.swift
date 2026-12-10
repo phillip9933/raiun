@@ -6,6 +6,12 @@ struct OfflineView: View {
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
+  @State private var query = ""
+  @State private var sort: OfflineFileSort = .name
+  @State private var ascending = true
+  @State private var grid = false
   @State private var pendingRemoval: OfflineRecord?
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
@@ -13,6 +19,7 @@ struct OfflineView: View {
   @State private var showLocalNoteError = false
 
   var body: some View {
+    let records = visibleRecords
     Group {
       if library.offline.isEmpty {
         ContentUnavailableView(
@@ -21,29 +28,45 @@ struct OfflineView: View {
             "Choose Save offline from a file’s details. Saved files belong to the selected account."
           ))
       } else {
-        List(library.offline) { record in
-          Button {
-            do {
-              try store.presentLocalPreview(record)
-            } catch let error as LocalPreviewError {
-              library.message = error.localizedDescription
-            } catch let error as AccountRecentsError {
-              library.message = error.localizedDescription
-            } catch {
-              library.message =
-                "This saved file could not be opened. Unlock your device and try again."
-            }
-          } label: {
-            FileRow(item: record.item)
+        List {
+          Section {
+            OfflineFileControls(query: $query, sort: $sort, ascending: $ascending, grid: $grid)
+              .listRowBackground(theme.canvas)
+              .listRowSeparator(.hidden)
           }
-          .contextMenu {
-            Button("Remove download", systemImage: "trash", role: .destructive) {
-              pendingRemoval = record
+          if records.isEmpty {
+            ContentUnavailableView.search(text: query)
+              .listRowBackground(theme.canvas)
+          } else if grid {
+            LazyVGrid(
+              columns: textSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.flexible()), GridItem(.flexible())],
+              alignment: .leading, spacing: 12
+            ) {
+              ForEach(records) { record in
+                offlineButton(record)
+                  .padding(8)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+              }
+            }
+            .listRowBackground(theme.canvas)
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier("offline.grid")
+          } else {
+            ForEach(records) { record in
+              offlineButton(record)
+                .listRowBackground(theme.surface)
+                .listRowSeparatorTint(theme.divider)
             }
           }
-        }.listStyle(.plain)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
       }
     }
+    .background(theme.canvas)
     .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
     .toolbar {
       if store.selectedAccount != nil && !store.isUITest {
@@ -74,15 +97,18 @@ struct OfflineView: View {
       Text("This local note could not be opened.")
     }
     .onChange(of: store.selectedAccount) { _, _ in
+      query = ""
       pendingRemoval = nil
     }
     .onChange(of: store.contextGeneration) { _, _ in
+      query = ""
       clearTextDrafts()
       noteAccess = nil
       showLocalNoteError = false
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
+        query = ""
         clearTextDrafts()
         showLocalNoteError = false
       }
@@ -100,6 +126,41 @@ struct OfflineView: View {
       }
     } message: {
       Text("This removes the saved copy from this device. The server file stays available.")
+    }
+  }
+
+  private var visibleRecords: [OfflineRecord] {
+    let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    return sort.ordered(
+      library.offline.filter { name.isEmpty || $0.item.name.localizedStandardContains(name) },
+      ascending: ascending)
+  }
+
+  private func offlineButton(_ record: OfflineRecord) -> some View {
+    Button {
+      do {
+        try store.presentLocalPreview(record)
+      } catch let error as LocalPreviewError {
+        library.message = error.localizedDescription
+      } catch let error as AccountRecentsError {
+        library.message = error.localizedDescription
+      } catch {
+        library.message =
+          "This saved file could not be opened. Unlock your device and try again."
+      }
+    } label: {
+      VStack(alignment: .leading, spacing: 4) {
+        FileRow(item: record.item, display: BrowserFileDisplay(showHidden: true))
+        Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
+          .font(.caption).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .buttonStyle(.plain)
+    .contextMenu {
+      Button("Remove download", systemImage: "trash", role: .destructive) {
+        pendingRemoval = record
+      }
     }
   }
 
@@ -137,6 +198,14 @@ struct TransfersView: View {
   @State private var pendingCancellation: CancellationScope?
   @State private var historyClearTask: Task<Void, Never>?
   @State private var filters = TransferListFilters()
+  @State private var dateDraft: TransferDateDraft?
+
+  private struct TransferDateDraft {
+    var start: Date
+    var end: Date
+    let accountID: String
+    let generation: UUID
+  }
   @Environment(\.dynamicTypeSize) private var textSize
 
   private enum BulkAction: Equatable {
@@ -191,8 +260,11 @@ struct TransfersView: View {
             } description: {
               Text("Choose different filters to see this account’s transfers.")
             } actions: {
-              Button("Reset filters") { filters = TransferListFilters() }
-                .accessibilityIdentifier("transfers.reset-filters")
+              Button("Reset filters") {
+                filters = TransferListFilters()
+                dateDraft = nil
+              }
+              .accessibilityIdentifier("transfers.reset-filters")
             }
             .listRowBackground(theme.canvas)
             .listRowSeparator(.hidden)
@@ -251,6 +323,9 @@ struct TransfersView: View {
       clearPresentation()
       filters = TransferListFilters()
     }
+    .onChange(of: store.contentIsReady) { _, ready in
+      if !ready { dateDraft = nil }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearPresentation() }
     }
@@ -303,13 +378,104 @@ struct TransfersView: View {
         filterPicker("Direction", selection: $filters.direction, id: "direction")
         filterPicker("File type", selection: $filters.fileType, id: "type")
         filterPicker("Status", selection: $filters.status, id: "status")
-        filterPicker("Date started", selection: $filters.date, id: "date")
+        Menu {
+          ForEach(TransferListFilters.DateRange.allCases, id: \.self) { choice in
+            Button {
+              if choice == .custom {
+                beginDateDraft()
+              } else {
+                filters.date = choice
+                dateDraft = nil
+              }
+            } label: {
+              if filters.date == choice {
+                Label(choice.label, systemImage: "checkmark")
+              } else {
+                Text(choice.label)
+              }
+            }
+          }
+        } label: {
+          Text(filters.date.label)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .accessibilityLabel("Date started")
+        .accessibilityValue(Text(filters.date.label))
+        .accessibilityIdentifier("transfers.filter.date")
       }
-      Text("Cancel and clear actions apply to all transfers for this account, including hidden results.")
-        .font(.caption).foregroundStyle(theme.mutedText)
-        .fixedSize(horizontal: false, vertical: true)
+      if let draft = dateDraft {
+        customDateEditor(draft)
+      } else if filters.date == .custom, let start = filters.customStart,
+        let end = filters.customEnd
+      {
+        (Text(start, style: .date) + Text(verbatim: " – ") + Text(end, style: .date))
+          .font(.caption).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Text(
+        "Cancel and clear actions apply to all transfers for this account, including hidden results."
+      )
+      .font(.caption).foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal).padding(.vertical, 8)
+  }
+
+  private func beginDateDraft() {
+    guard dateDraft == nil else { return }
+    guard scenePhase == .active, store.contentIsReady, let account = store.selectedAccount else {
+      return
+    }
+    let today = Calendar.current.startOfDay(for: Date())
+    dateDraft = TransferDateDraft(
+      start: filters.customStart ?? today, end: filters.customEnd ?? today,
+      accountID: account.id, generation: store.contextGeneration)
+  }
+
+  private func customDateEditor(_ draft: TransferDateDraft) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      DatePicker(
+        "Start date",
+        selection: Binding(
+          get: { dateDraft?.start ?? draft.start }, set: { dateDraft?.start = $0 }),
+        displayedComponents: .date
+      )
+      .datePickerStyle(.compact)
+      .accessibilityIdentifier("transfers.filter.start-date")
+      DatePicker(
+        "End date",
+        selection: Binding(
+          get: { dateDraft?.end ?? draft.end }, set: { dateDraft?.end = $0 }),
+        displayedComponents: .date
+      )
+      .datePickerStyle(.compact)
+      .accessibilityIdentifier("transfers.filter.end-date")
+      if Calendar.current.startOfDay(for: draft.start) > Calendar.current.startOfDay(for: draft.end)
+      {
+        Text("End date must be on or after start date.")
+          .font(.caption).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      HStack {
+        Button("Cancel") { dateDraft = nil }
+          .accessibilityIdentifier("transfers.filter.date-cancel")
+        Spacer()
+        Button("Save") {
+          guard scenePhase == .active, store.contentIsReady,
+            store.contextGeneration == draft.generation,
+            store.selectedAccount?.id == draft.accountID,
+            filters.setCustomDates(start: draft.start, end: draft.end)
+          else { return }
+          dateDraft = nil
+        }
+        .disabled(
+          Calendar.current.startOfDay(for: draft.start)
+            > Calendar.current.startOfDay(for: draft.end)
+        )
+        .accessibilityIdentifier("transfers.filter.date-save")
+      }
+      .frame(minHeight: 44)
+    }
   }
 
   private func filterPicker<Choice: TransferFilterChoice>(
@@ -440,6 +606,7 @@ struct TransfersView: View {
   }
 
   private func clearPresentation() {
+    dateDraft = nil
     pendingCancellation = nil
     historyClearTask?.cancel()
     historyClearTask = nil

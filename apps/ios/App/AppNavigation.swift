@@ -25,6 +25,7 @@ struct AppNavigation: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.layoutDirection) private var layoutDirection
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
@@ -32,6 +33,8 @@ struct AppNavigation: View {
   private var dockAppearance = RaiunSurfaceFinish.opaque.rawValue
   @AppStorage(RaiunChromeSurface.menu.storageKey)
   private var menuAppearance = RaiunSurfaceFinish.opaque.rawValue
+  @AppStorage(RaiunChromeSurface.topBar.storageKey)
+  private var topBarAppearance = RaiunSurfaceFinish.opaque.rawValue
   @StateObject private var wallpaper = RaiunBackgroundImageStore()
   @State private var selection = Destination.tab(.personal)
   @State private var showsMenu = false
@@ -73,8 +76,9 @@ struct AppNavigation: View {
 
   var body: some View {
     navigation
+      .modifier(RaiunWallpaperGeometry())
       .environmentObject(wallpaper)
-      .environment(\.raiunWallpaper, loadsWallpaper ? wallpaper.image : nil)
+      .environment(\.raiunWallpaper, visibleWallpaper)
       .onChange(of: filesRequest) { _, _ in showLocatedFile() }
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
@@ -120,6 +124,19 @@ struct AppNavigation: View {
     #endif
     return scenePhase == .active && store.contentIsReady
       && !store.recoveryRequired && !store.recoveryInProgress
+  }
+
+  private var visibleWallpaper: UIImage? {
+    guard scenePhase == .active, store.contentIsReady, !store.recoveryRequired,
+      !store.recoveryInProgress
+    else { return nil }
+    if loadsWallpaper, let image = wallpaper.image { return image }
+    guard !reduceTransparency, !regularWidth,
+      [topBarAppearance, dockAppearance, menuAppearance].contains(where: {
+        (RaiunSurfaceFinish(rawValue: $0) ?? .opaque) != .opaque
+      })
+    else { return nil }
+    return UIImage(named: "RaiunLandscape")
   }
 
   private var canOpenMenu: Bool {
@@ -178,9 +195,14 @@ struct AppNavigation: View {
         destinationView(compact: true)
           .environment(\.raiunCompactDrawerIsOpen, showsMenu)
           .safeAreaInset(edge: .bottom, spacing: 0) {
-            RaiunCompactDock(
-              destinations: pinned, selected: selection.tab,
-              appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
+            VStack(spacing: 0) {
+              if selection == .tab(.personal) || selection == .tab(.spaces) {
+                activeTransferSummary
+              }
+              RaiunCompactDock(
+                destinations: pinned, selected: selection.tab,
+                appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
+            }
           }
           .allowsHitTesting(!showsMenu)
           .accessibilityHidden(showsMenu)
@@ -233,9 +255,11 @@ struct AppNavigation: View {
   private func edgeSwipe(width: CGFloat) -> some Gesture {
     DragGesture(minimumDistance: 18).onEnded { value in
       guard canSwipeOpenMenu else { return }
-      let fromLeading = layoutDirection == .leftToRight
+      let fromLeading =
+        layoutDirection == .leftToRight
         ? value.startLocation.x : width - value.startLocation.x
-      let inward = layoutDirection == .leftToRight
+      let inward =
+        layoutDirection == .leftToRight
         ? value.translation.width : -value.translation.width
       if fromLeading <= 24 && inward >= 56 && inward > abs(value.translation.height) * 1.5 {
         openMenu()
@@ -316,7 +340,7 @@ struct AppNavigation: View {
           clearQueryRequest: clearQuery
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
+          if !compact { activeTransferSummary }
         }
       }
     case .tab(.offline):
@@ -338,6 +362,10 @@ struct AppNavigation: View {
     case .settings:
       NavigationStack { SettingsView() }
     }
+  }
+
+  private var activeTransferSummary: some View {
+    ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
   }
 
   private func openMenu() {

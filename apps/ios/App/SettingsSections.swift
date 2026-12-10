@@ -92,6 +92,8 @@ struct SettingsAppearanceView: View {
         }
       } footer: {
         Text("Change Raiun’s language in iOS Settings.")
+          .font(.footnote)
+          .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
       }
       Section {
@@ -101,7 +103,7 @@ struct SettingsAppearanceView: View {
         NavigationLink {
           BrowserFileDisplaySettings()
         } label: {
-          Text("File list display").fixedSize(horizontal: false, vertical: true)
+          Text("File list display").font(.body).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("settings.file-display")
         if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
@@ -111,7 +113,7 @@ struct SettingsAppearanceView: View {
           NavigationLink {
             CompactTabOrderSettings()
           } label: {
-            Text("Bottom navigation").fixedSize(horizontal: false, vertical: true)
+            Text("Bottom navigation").font(.body).fixedSize(horizontal: false, vertical: true)
           }
           .accessibilityIdentifier("settings.tab-order")
         }
@@ -130,7 +132,7 @@ struct SettingsAppearanceView: View {
     NavigationLink {
       RaiunChromeAppearanceSettings(surface: surface)
     } label: {
-      Text(surface.title).fixedSize(horizontal: false, vertical: true)
+      Text(surface.title).font(.body).fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityIdentifier(surface.accessibilityID)
   }

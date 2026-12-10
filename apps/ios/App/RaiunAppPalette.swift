@@ -48,14 +48,19 @@ struct RaiunAppPalette: Sendable {
   var mutedText: Color { adaptive(\.mutedText) }
   var divider: Color { adaptive(\.divider) }
 
+  func photoTintOpacity(dark: Bool, usesSurface: Bool = true, minimum: Double) -> Double {
+    selection.photoTintOpacity(dark: dark, usesSurface: usesSurface, minimum: minimum)
+  }
+
   static func color(_ rgb: Int) -> Color { Color(uiColor: uiColor(rgb)) }
 
   private func adaptive(_ key: KeyPath<RaiunPaletteRoles, Int>) -> Color {
     let lightRGB = light[keyPath: key]
     let darkRGB = dark[keyPath: key]
-    return Color(uiColor: UIColor { traits in
-      Self.uiColor(traits.userInterfaceStyle == .dark ? darkRGB : lightRGB)
-    })
+    return Color(
+      uiColor: UIColor { traits in
+        Self.uiColor(traits.userInterfaceStyle == .dark ? darkRGB : lightRGB)
+      })
   }
 
   private static func uiColor(_ rgb: Int) -> UIColor {

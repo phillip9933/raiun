@@ -53,6 +53,19 @@ simulator results are pending.
 [Initial Simulator build](https://github.com/phillip9933/raiun/actions/runs/48542389572)
 · [Corrected native validation](https://github.com/phillip9933/raiun/actions/runs/48548114769)
 
+The `3636ab5` Debug build passed compilation on all three Xcode versions.
+The selected iOS 26.5 suite passed 235 cases, failed three and skipped one.
+The iOS 18.5 suite passed 230, failed eight and skipped one. The OpenCloud note
+snapshot regression passed on both. The remaining cases included Settings
+reachability from the former menu, the expanded transfer action overlapping
+bottom navigation, and the iOS 26.5 Appearance audit. On iOS 18.5, the upload
+form also failed to appear after choosing the action. The follow-up uses the
+new drawer, gives the transfer card and dock one bottom layout, and applies
+explicit scaling and contrast to the Appearance rows. The upload journey now
+records the exact action and the UI snapshot if the form remains unavailable.
+[iOS 26.5 result](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405679)
+· [iOS 18.5 result](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405133)
+
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels
 the results as server-returned metadata. Opening resources and changing
@@ -71,7 +84,7 @@ current dock and main Files screen. Current-device comparison is pending.
 | Personal and search | Persistent search row with Menu, notifications and account controls. Sort direction and list/grid controls are visible above the list. | Compact and maximum-text layouts, and actual account and folder search on the device. |
 | Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. | Physical gestures, image import, display and file protection. |
 | Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
-| Transfers and Offline | Grouped active work and history, with transfer direction, file type, status, and preset local start-date filters. | Custom date endpoints, automatic background scheduling and feature-by-feature offline review. |
+| Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has local name search, sort and list/grid views. | Automatic background scheduling, grouped temporary and kept offline storage, and encrypted offline storage. |
 | Welcome, Settings and editors | Shared crest and palette, grouped personalization, and native controls. | Paired screen captures across text sizes and both appearances, protected/private editor journeys and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 

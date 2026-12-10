@@ -3,6 +3,34 @@ import XCTest
 
 final class CompactNavigationUITests: XCTestCase {
   @MainActor
+  func testFilesShowsSearchSortAndViewControlsAboveTheList() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let query = app.textFields["files.search"]
+    let sort = app.buttons["files.folder-sort"]
+    let view = app.buttons["files.view-toggle"]
+    let history = app.buttons["files.view-history"]
+    let list = app.collectionViews["files.list"]
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    for element in [sort, view, history] {
+      XCTAssertTrue(element.isHittable)
+      XCTAssertLessThanOrEqual(query.frame.maxY, element.frame.minY)
+    }
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertLessThanOrEqual(view.frame.maxY, list.frame.minY)
+    capture(app, name: "storm-personal-search-and-folder-controls")
+
+    view.tap()
+    XCTAssertTrue(app.scrollViews["files.grid"].waitForExistence(timeout: 5))
+    XCTAssertTrue(query.isHittable)
+    view.tap()
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl() throws {
     continueAfterFailure = false
     let app = launch()

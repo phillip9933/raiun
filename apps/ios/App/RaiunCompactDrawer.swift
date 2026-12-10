@@ -59,8 +59,9 @@ struct RaiunCompactDrawer: View {
           Divider().padding(.vertical, 6)
           drawerButton("Settings", image: "gearshape", action: openSettings)
             .accessibilityIdentifier("navigation.settings")
-          if let personalStorage, personalStorage.usedBytes != nil
-            || personalStorage.remainingBytes != nil
+          if let personalStorage,
+            personalStorage.usedBytes != nil
+              || personalStorage.remainingBytes != nil
           {
             VStack(alignment: .leading, spacing: 4) {
               Text("Personal storage").font(.subheadline)
@@ -86,7 +87,8 @@ struct RaiunCompactDrawer: View {
     .onAppear { headerFocused = true }
     .simultaneousGesture(
       DragGesture(minimumDistance: 24).onEnded { gesture in
-        let inward = layoutDirection == .leftToRight
+        let inward =
+          layoutDirection == .leftToRight
           ? -gesture.translation.width : gesture.translation.width
         if inward >= 56 && inward > abs(gesture.translation.height) * 1.5 { dismiss() }
       })
