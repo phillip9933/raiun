@@ -36,6 +36,28 @@ if [[ "$mode" == --observe-edit ]]; then
   python3 capture-post-edit.py "$device" "$evidence" &
   capture_pid=$!
 fi
+activation_pid=""
+if [[ "$mode" == --preview-document ]]; then
+  stop_activation_collector() {
+    if [[ -n "$activation_pid" ]]; then
+      kill -TERM "$activation_pid" 2>/dev/null || true
+      wait "$activation_pid" || true
+    fi
+  }
+  trap stop_activation_collector EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  python3 observe-files-activation.py "$device" "$evidence" &
+  activation_pid=$!
+  # Allow the owned stream to start before xcodebuild. Only a received BEGIN
+  # record verifies that registration happened inside the observation window.
+  for attempt in {1..30}; do
+    if [[ -f "$evidence/.activation-stream-ready" || -f "$evidence/files-activation-events.json" ]]; then
+      break
+    fi
+    sleep 0.1
+  done
+fi
 xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   "-only-testing:FilesFixtureUITests/FilesFixtureOptInTests/$test_name" \
@@ -52,7 +74,11 @@ if [[ -n "$capture_pid" ]]; then
 fi
 if [[ "$mode" == --preview-document ]]; then
   observation_status=0
-  python3 observe-files-activation.py "$device" "$evidence" || observation_status=$?
+  touch "$evidence/.activation-xcodebuild-finished"
+  wait "$activation_pid" || observation_status=$?
+  activation_pid=""
+  printf '%s\n' "$test_status" > "$evidence/opt-in-native-exit-code.txt"
+  printf '%s\n' "$observation_status" > "$evidence/files-activation-collector-exit-code.txt"
   printf 'XCUI result: %s\nActivation log result: %s\n' "$test_status" "$observation_status"
   if [[ "$test_status" != 0 ]]; then
     exit "$test_status"

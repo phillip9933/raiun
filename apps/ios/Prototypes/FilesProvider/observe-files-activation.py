@@ -3,9 +3,12 @@
 import argparse
 from datetime import datetime
 import json
+import os
 from pathlib import Path
+import select
+import signal
 import subprocess
-from tempfile import TemporaryFile
+from time import monotonic
 from uuid import UUID
 
 
@@ -35,6 +38,16 @@ PROVIDER_EVENTS = {
 HYDRATION_EVENTS = {"FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1"}
 MAXIMUM_BYTES = 256 * 1024
 MAXIMUM_EVENTS = 256
+MAXIMUM_LINE = 16 * 1024
+STREAM_TIMEOUT = 11 * 60
+STARTUP_GRACE = 0.5
+DRAIN_GRACE = 3
+
+CATEGORY_EVENTS = {
+    "synthetic-activation": PROVIDER_EVENTS,
+    "synthetic-hydration": HOST_EVENTS | HYDRATION_EVENTS,
+}
+BOUNDARY_NAMES = {BEGIN: "registration-begin", END: "registration-end"}
 
 
 def log_predicate():
@@ -50,59 +63,133 @@ def log_predicate():
     return f'subsystem == "{SUBSYSTEM}" AND ({host} OR {provider} OR {hydration})'
 
 
-def observe(raw):
-    records = json.loads(raw)
-    if not isinstance(records, list) or len(records) > MAXIMUM_EVENTS:
-        raise ValueError("invalid event list")
-    allowed = HOST_EVENTS | PROVIDER_EVENTS | HYDRATION_EVENTS
-    matches = []
-    for record in records:
-        if not isinstance(record, dict):
-            raise ValueError("invalid event")
-        event = record.get("eventMessage")
-        if not isinstance(event, str) or event not in allowed:
-            continue
-        timestamp = datetime.fromisoformat(record["timestamp"])
-        if timestamp.tzinfo is None:
-            raise ValueError("missing time zone")
-        matches.append((timestamp, event))
+def read_event(line):
+    line = line.strip()
+    # log stream emits a plain-text predicate announcement before JSON events.
+    if not line.startswith(b"{"):
+        return None
+    record = json.loads(line)
+    event = record.get("eventMessage")
+    category = record.get("category")
+    if (record.get("subsystem") != SUBSYSTEM
+            or not isinstance(category, str)
+            or not isinstance(event, str)
+            or event not in CATEGORY_EVENTS.get(category, ())):
+        return None
+    timestamp = datetime.fromisoformat(record["timestamp"])
+    if timestamp.utcoffset() is None:
+        raise ValueError("missing time zone")
+    return timestamp, event
 
+
+def report_for(state, matches):
     starts = [at for at, event in matches if event == BEGIN]
     ends = [at for at, event in matches if event == END]
-    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
-        return {"collection": "unverified-window", "events": []}
-
+    verified = state == "drained" and len(starts) == len(ends) == 1 and starts[0] < ends[0]
+    ordered = sorted(matches, key=lambda match: match[0])
     events = [
         {"elapsedSeconds": round((at - starts[0]).total_seconds(), 6),
          "event": event.removeprefix(PREFIX)}
-        for at, event in sorted(matches, key=lambda match: match[0])
-        if starts[0] < at < ends[0] and event in PROVIDER_EVENTS | HYDRATION_EVENTS
+        for at, event in ordered
+        if verified and starts[0] < at < ends[0] and event in PROVIDER_EVENTS | HYDRATION_EVENTS
     ]
-    return {"collection": "complete", "events": events}
+    captured = [
+        {"timestamp": at.isoformat(), "event": BOUNDARY_NAMES.get(event, event.removeprefix(PREFIX))}
+        for at, event in ordered
+    ]
+    if state == "drained":
+        state = "complete" if verified else "unverified-window"
+    return {"collection": state, "events": events, "captured": captured}
 
 
-def collect(device):
+def stop_owned_stream(process):
+    for action in (signal.SIGTERM, signal.SIGKILL):
+        if process.poll() is not None:
+            return True
+        try:
+            os.killpg(process.pid, action)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=1)
+            return True
+        except subprocess.TimeoutExpired:
+            continue
+    return False
+
+
+def read_stream(process, ready, finished, cancelled, matches):
+    deadline = monotonic() + STREAM_TIMEOUT
+    ready_at = monotonic() + STARTUP_GRACE
+    drain_until = None
+    buffer = b""
+    total = 0
+    while monotonic() < deadline:
+        if cancelled():
+            return "interrupted"
+        now = monotonic()
+        if ready_at is not None and now >= ready_at and process.poll() is None:
+            ready.touch(exist_ok=False)
+            ready_at = None
+        if drain_until is None and finished.is_file():
+            drain_until = now + DRAIN_GRACE
+        if drain_until is not None and now >= drain_until:
+            return "invalid-log" if buffer.strip() else "drained"
+        readable, _, _ = select.select([process.stdout], [], [], 0.1)
+        if not readable:
+            continue
+        chunk = os.read(process.stdout.fileno(), 8192)
+        if not chunk:
+            return "stream-ended"
+        total += len(chunk)
+        if total > MAXIMUM_BYTES:
+            return "oversized-log"
+        *lines, buffer = (buffer + chunk).split(b"\n")
+        if len(buffer) > MAXIMUM_LINE or any(len(line) > MAXIMUM_LINE for line in lines):
+            return "oversized-log"
+        for line in lines:
+            event = read_event(line)
+            if event is not None:
+                if len(matches) == MAXIMUM_EVENTS:
+                    return "oversized-log"
+                matches.append(event)
+    return "stream-timeout"
+
+
+def collect(device, evidence):
     command = [
-        "xcrun", "simctl", "spawn", str(device).upper(), "log", "show",
-        "--last", "12m", "--style", "json", "--predicate", log_predicate(),
+        "xcrun", "simctl", "spawn", str(device).upper(), "log", "stream",
+        "--style", "ndjson", "--predicate", log_predicate(),
     ]
+    interrupted = False
+
+    def cancel(_signum, _frame):
+        nonlocal interrupted
+        interrupted = True
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, cancel)
+    matches = []
     try:
-        with TemporaryFile() as output:
-            subprocess.run(
-                command, stdout=output, stderr=subprocess.DEVNULL, check=True, timeout=30,
-            )
-            output.seek(0)
-            raw = output.read(MAXIMUM_BYTES + 1)
-    except subprocess.TimeoutExpired:
-        return {"collection": "command-timeout", "events": []}
-    except (OSError, subprocess.CalledProcessError):
-        return {"collection": "command-failed", "events": []}
-    if len(raw) > MAXIMUM_BYTES:
-        return {"collection": "oversized-log", "events": []}
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+    except OSError:
+        return report_for("command-failed", matches)
     try:
-        return observe(raw)
-    except (TypeError, ValueError, KeyError):
-        return {"collection": "invalid-log", "events": []}
+        state = read_stream(
+            process, evidence / ".activation-stream-ready", evidence / ".activation-xcodebuild-finished",
+            lambda: interrupted, matches,
+        )
+    except (TypeError, ValueError, KeyError, OverflowError):
+        state = "invalid-log"
+    except OSError:
+        state = "stream-failed"
+    finally:
+        process.stdout.close()
+        if not stop_owned_stream(process):
+            state = "stream-stop-timeout"
+    return report_for(state, matches)
 
 
 if __name__ == "__main__":
@@ -110,7 +197,7 @@ if __name__ == "__main__":
     parser.add_argument("device", type=UUID)
     parser.add_argument("evidence", type=Path)
     arguments = parser.parse_args()
-    report = collect(arguments.device)
+    report = collect(arguments.device, arguments.evidence)
     (arguments.evidence / "files-activation-events.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8",
     )

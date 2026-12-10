@@ -47,12 +47,17 @@ simulator and opens the exact fixture location in Files. It waits up to
 preview and exact-domain removal. It does not press Continue or issue an
 explicit manager download.
 
-Before simulator deletion, the runner collects allowlisted callbacks from
-registration start to the fixture Cancel action. The report lists provider
-initialization, root metadata, enumerator requests and returns, item batches,
-completion callbacks and any fetch and byte-staging events. A completion
-callback shows that the extension passed its batch to the observer. The
-XCTest receipt separately shows whether Files displayed the folder. Empty
-events mean the collector saw no allowlisted provider callback inside a
-verified window. A command failure or invalid window leaves that observation
-unverified. The runner stores only relative timestamps and fixed event names.
+The runner starts a live log stream on the disposable simulator before
+XCTest. It collects fixed synthetic messages for registration, provider
+initialization, root metadata, enumeration, hydration and cleanup. The
+artifact keeps the callback timestamps and the relative times within a
+verified registration-to-Cancel window. It also keeps captured messages
+when the window is incomplete. The collector stops after a bounded drain
+when XCTest exits and enforces time, byte and event limits.
+
+A completion callback shows that the extension passed its batch to the
+observer. The separate XCTest receipt records whether Files displayed the
+folder. An empty list inside a verified window means that the stream
+captured no matching callback. An incomplete stream or missing boundary
+leaves the observation unverified. The artifact stores only timestamps
+and fixed stage names.
