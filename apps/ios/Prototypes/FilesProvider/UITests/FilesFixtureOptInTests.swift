@@ -131,6 +131,71 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
+  func testPreviewSyntheticDocumentFromFiles() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 360
+    let fixture = XCUIApplication()
+    fixture.launchArguments = [
+      "--raiun-files-fixture-ui-enable", "83efc813-88af-412c-be90-798e0bcb8109",
+    ]
+    fixture.launch()
+    let status = fixture.staticTexts["fixture-opt-in-status"]
+    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+    var cleanupObserved = false
+    var captured = false
+    defer {
+      if !captured { _ = captureFilesIfForeground(files, named: "FilesFixtureDocument") }
+      if !cleanupObserved && fixtureIsRunning(fixture) {
+        _ = cancelObservation(fixture, status: status)
+      }
+    }
+    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+      throw FixtureTestError.fixtureNotRegistered
+    }
+    files.activate()
+    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+    if !browse.isSelected { browse.tap() }
+    try reachBrowseLocationsRoot(in: files, browse: browse)
+    try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
+    recordObservation("FILES_DIRECT_PREVIEW_V1 opened-fixture-location")
+    try visibleFixtureRow(["Sample Folder"], in: files).tap()
+    recordObservation("FILES_DIRECT_PREVIEW_V1 opened-sample-folder")
+    try visibleFixtureRow(["Synthetic.txt", "Synthetic"], in: files).tap()
+    recordObservation("FILES_DIRECT_PREVIEW_V1 tapped-synthetic-document")
+    let payload = "Raiun File Provider synthetic rehearsal."
+    let spellings = [payload, payload + "\n"]
+    let text = files.descendants(matching: .any).matching(
+      NSPredicate(format: "label IN %@ OR value IN %@", spellings, spellings)
+    )
+    let textObserved = text.firstMatch.waitForExistence(timeout: 25)
+    recordObservation("FILES_DIRECT_PREVIEW_V1 exact-preview-text=\(textObserved)")
+    captured = captureFilesIfForeground(files, named: "FilesFixtureDocument")
+    cleanupObserved = cancelObservation(fixture, status: status)
+    recordObservation("FILES_DIRECT_PREVIEW_V1 exact-domain-absent=\(cleanupObserved)")
+    XCTAssertTrue(textObserved, "The synthetic document's exact preview text was not observed.")
+    XCTAssertTrue(cleanupObserved, "The fixture did not confirm exact domain removal.")
+  }
+
+  @MainActor
+  private func visibleFixtureRow(_ labels: [String], in files: XCUIApplication) throws
+    -> XCUIElement
+  {
+    let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)
+    let primary = files.descendants(matching: .any).matching(exact)
+    guard primary.firstMatch.waitForExistence(timeout: 8), files.state == .runningForeground
+    else { throw FixtureTestError.nonUniqueControl(0) }
+    for type: XCUIElement.ElementType in [.button, .cell, .staticText, .other] {
+      let candidates = files.descendants(matching: type).matching(exact)
+      let matches = candidates.count
+      guard matches <= 8 else { throw FixtureTestError.nonUniqueControl(matches) }
+      let visible = candidates.allElementsBoundByIndex.filter { $0.isHittable && $0.isEnabled }
+      if visible.count == 1 { return visible[0] }
+      if visible.count > 1 { throw FixtureTestError.nonUniqueControl(visible.count) }
+    }
+    throw FixtureTestError.nonUniqueControl(0)
+  }
+
+  @MainActor
   private func recordPostEditState(_ files: XCUIApplication) {
     // Only fixed synthetic/stock labels; never dump the Files hierarchy.
     let probes: [(String, XCUIElement.ElementType, String)] = [

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit) ]]; then
+if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit && "${3:-}" != --preview-document) ]]; then
   echo 'Pass a fresh disposable booted simulator UUID and a new absolute evidence directory.' >&2
   exit 2
 fi
@@ -13,6 +13,9 @@ test_name=testEnableFixtureLocation
 time_allowance=360
 if [[ "$mode" == --observe-overflow ]]; then
   test_name=testObserveFilesOverflow
+fi
+if [[ "$mode" == --preview-document ]]; then
+  test_name=testPreviewSyntheticDocumentFromFiles
 fi
 if [[ "$mode" == --observe-edit ]]; then
   test_name=testObserveFilesAfterEdit
@@ -47,7 +50,7 @@ if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"
   wait "$capture_pid"
 fi
-if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit ]]; then
+if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit || "$mode" == --preview-document ]]; then
   printf 'Files %s observation XCTest result: %s\n' "$mode" "$test_status"
   exit "$test_status"
 fi

@@ -179,7 +179,7 @@ jobs:
 
   files-opt-in:
     name: Files opt-in on iPhone SE / iOS 27.2
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') }}
     runs-on: xcode-27
     timeout-minutes: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') && 45 || 37 }}
     env:
@@ -218,8 +218,12 @@ jobs:
           DEVICE: ${{ steps.opt-in-device.outputs.udid }}
           OBSERVE_OVERFLOW: ${{ contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') }}
           OBSERVE_EDIT: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') }}
+          DIRECT_PREVIEW: ${{ contains(github.event.head_commit.message, '[files-fixture-direct-preview]') }}
         run: |
-          if [[ "$OBSERVE_EDIT" == true ]]; then
+          if [[ "$DIRECT_PREVIEW" == true ]]; then
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --preview-document
+          elif [[ "$OBSERVE_EDIT" == true ]]; then
             apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
               "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-edit
           elif [[ "$OBSERVE_OVERFLOW" == true ]]; then
@@ -295,7 +299,7 @@ jobs:
           uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
           png = re.compile(
               rf'^File: ({uid}\.png), suggested name: "'
-              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure|FilesLocationsEdit)'
+              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure|FilesLocationsEdit|FilesFixtureDocument)'
               rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
           )
           candidates = [
@@ -309,6 +313,7 @@ jobs:
               ("FilesLocationsRootBeforeMore", "files-locations-root-before-more-status.txt"),
               ("FilesLocationsRootMoreFailure", "files-locations-root-more-failure-status.txt"),
               ("FilesLocationsEdit", "files-locations-edit-status.txt"),
+              ("FilesFixtureDocument", "files-fixture-document-status.txt"),
           ):
               matches = [filename for filename, suggested in candidates if suggested == name]
               screenshot = "not-exported"
