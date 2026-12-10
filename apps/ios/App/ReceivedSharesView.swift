@@ -324,7 +324,7 @@ private struct ReceivedShareFolderView: View {
     let refreshID: UUID
     let sceneID: AppLockSceneState.ID
     let sceneRevision: UUID
-    let entryID: String
+    let entryID: Data
     let name: String
     let isFolder: Bool
     let size: Int64?
@@ -499,7 +499,7 @@ private struct ReceivedShareFolderView: View {
       case .loaded(let loadedRequest, let rows) = status,
       loadedRequest == request
     else { return }
-    let matchingRows = rows.filter { $0.entry.id.utf8.elementsEqual(row.entry.id.utf8) }
+    let matchingRows = rows.filter { $0.entry.id == row.entry.id }
     guard matchingRows.count == 1, let currentRow = matchingRows.first else { return }
     selectedDetails = DetailsSelection(
       refreshID: refreshID, sceneID: scene, sceneRevision: revision,
@@ -519,7 +519,7 @@ private struct ReceivedShareFolderView: View {
       loadedRequest.sceneRevision == details.sceneRevision,
       loadedRequest.appLockIdentity == details.appLockIdentity
     else { return false }
-    return rows.filter { $0.entry.id.utf8.elementsEqual(details.entryID.utf8) }.count == 1
+    return rows.filter { $0.entry.id == details.entryID }.count == 1
   }
 }
 
