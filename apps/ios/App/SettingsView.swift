@@ -16,6 +16,15 @@ struct SettingsView: View {
   @State private var accountInformation: AccountSearchContext?
   @State private var serverConnection: AccountSearchContext?
   var body: some View {
+    accountPresentations
+      .confirmationDialog("Remove account from this device?", isPresented: showsRemoval) {
+        Button("Remove account", role: .destructive) { removePendingAccount() }
+      } message: {
+        Text("Server files are not deleted. You will need to sign in again to reconnect.")
+      }
+  }
+
+  private var settingsForm: some View {
     Form {
       Section("Personalization") {
         NavigationLink {
@@ -57,13 +66,7 @@ struct SettingsView: View {
         }
         .accessibilityIdentifier("settings.temporary-files-link")
       }
-      SettingsAccountsSection(
-        accounts: store.accounts, accentOverrides: store.accountAccents,
-        isSampleAccount: store.isUITest,
-        onEditAccent: { editingAccent = $0 },
-        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true },
-        onAccountInformation: store.selectedAccount == nil ? nil : openAccountInformation,
-        onServerConnection: store.selectedAccount == nil ? nil : openServerConnection)
+      accountsSection
       SettingsAboutSection()
     }
     .scrollContentBackground(.hidden)
@@ -72,48 +75,62 @@ struct SettingsView: View {
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
-    .sheet(isPresented: $addAccount) { LoginView() }
-    .sheet(item: $editingAccent) { account in
-      AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
-        try store.setAccountAccent(accent, for: account)
-      }
-    }
-    .sheet(item: $backupAccount) { session in
-      FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
-    }
-    .sheet(item: $accountInformation) { context in
-      NavigationStack {
-        AccountInformationView(context: context)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button("Close") { accountInformation = nil }
-            }
-          }
-      }
-    }
-    .sheet(item: $serverConnection) { context in
-      NavigationStack {
-        ServerConnectionSettingsView(context: context)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button("Close") { serverConnection = nil }
-            }
-          }
-      }
-    }
-    .confirmationDialog(
-      "Remove account from this device?",
-      isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
-    ) {
-      Button("Remove account", role: .destructive) {
-        if let account = pendingRemoval {
-          pendingRemoval = nil
-          Task { await store.removeAccount(account) }
+  }
+
+  private var accountsSection: some View {
+    let information: @MainActor () -> Void = { openAccountInformation() }
+    let connection: @MainActor () -> Void = { openServerConnection() }
+    let hasAccount = store.selectedAccount != nil
+    return SettingsAccountsSection(
+      accounts: store.accounts, accentOverrides: store.accountAccents,
+      isSampleAccount: store.isUITest,
+      onEditAccent: { editingAccent = $0 },
+      onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true },
+      onAccountInformation: hasAccount ? information : nil,
+      onServerConnection: hasAccount ? connection : nil)
+  }
+
+  private var accountPresentations: some View {
+    settingsForm
+      .sheet(isPresented: $addAccount) { LoginView() }
+      .sheet(item: $editingAccent) { account in
+        AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
+          try store.setAccountAccent(accent, for: account)
         }
       }
-    } message: {
-      Text("Server files are not deleted. You will need to sign in again to reconnect.")
-    }
+      .sheet(item: $backupAccount) { session in
+        FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
+      }
+      .sheet(item: $accountInformation) { context in
+        NavigationStack {
+          AccountInformationView(context: context)
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { accountInformation = nil }
+              }
+            }
+        }
+      }
+      .sheet(item: $serverConnection) { context in
+        NavigationStack {
+          ServerConnectionSettingsView(context: context)
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { serverConnection = nil }
+              }
+            }
+        }
+      }
+  }
+
+  private var showsRemoval: Binding<Bool> {
+    Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
+  }
+
+  private func removePendingAccount() {
+    guard let account = pendingRemoval else { return }
+    pendingRemoval = nil
+    Task { await store.removeAccount(account) }
   }
 
   private func openAccountInformation() {

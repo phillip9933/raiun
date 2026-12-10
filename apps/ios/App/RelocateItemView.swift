@@ -155,7 +155,7 @@ struct RelocateItemView: View {
           Section { Label(message, systemImage: "exclamationmark.triangle") }
         }
         Section {
-          Text("An existing item at the destination is not replaced.")
+          Text("Raiun checks the destination folder before sending the request.")
           Text(
             "If the operation is interrupted after confirmation, check both folders before trying again."
           )

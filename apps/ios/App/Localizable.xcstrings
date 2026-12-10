@@ -26221,6 +26221,40 @@
           }
         }
       }
+    },
+    "Raiun checks the destination folder before sending the request.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun prüft den Zielordner, bevor die Anfrage gesendet wird."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun comprueba la carpeta de destino antes de enviar la solicitud."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun vérifie le dossier de destination avant d’envoyer la requête."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun はリクエスト送信前にコピー先または移動先のフォルダを確認します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun verifica a pasta de destino antes de enviar o pedido."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

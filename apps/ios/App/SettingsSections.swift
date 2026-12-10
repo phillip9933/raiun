@@ -12,8 +12,8 @@ struct SettingsAccountsSection: View {
   let onEditAccent: (SavedAccount) -> Void
   let onRemove: (SavedAccount) -> Void
   let onAdd: () -> Void
-  var onAccountInformation: (() -> Void)? = nil
-  var onServerConnection: (() -> Void)? = nil
+  var onAccountInformation: (@MainActor () -> Void)? = nil
+  var onServerConnection: (@MainActor () -> Void)? = nil
 
   var body: some View {
     Section {
@@ -49,13 +49,13 @@ struct SettingsAccountsSection: View {
         }
       }
       if let onAccountInformation, !isSampleAccount {
-        Button(
-          "Account information", systemImage: "person.text.rectangle", action: onAccountInformation
-        )
+        Button("Account information", systemImage: "person.text.rectangle") {
+          onAccountInformation()
+        }
         .accessibilityIdentifier("settings.account-information")
       }
       if let onServerConnection, !isSampleAccount {
-        Button("Server connection", systemImage: "network", action: onServerConnection)
+        Button("Server connection", systemImage: "network") { onServerConnection() }
           .accessibilityIdentifier("settings.server-connection")
       }
       Button(action: onAdd) {

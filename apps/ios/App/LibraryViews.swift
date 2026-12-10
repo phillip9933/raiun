@@ -31,6 +31,15 @@ struct OfflineView: View {
   @State private var showLocalNoteError = false
 
   var body: some View {
+    observedLibrary
+      .confirmationDialog("Remove downloaded file?", isPresented: showsSingleRemoval) {
+        Button("Remove download", role: .destructive) { removeSingleDownload() }
+      } message: {
+        Text("This removes the saved copy from this device. The server file stays available.")
+      }
+  }
+
+  @ViewBuilder private var libraryContent: some View {
     let records = visibleRecords
     Group {
       if library.offline.isEmpty {
@@ -84,104 +93,122 @@ struct OfflineView: View {
         .scrollContentBackground(.hidden)
       }
     }
-    .background(theme.canvas)
-    .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
-    .toolbar {
-      if store.selectedAccount != nil && !store.isUITest {
-        ToolbarItem(placement: .topBarTrailing) {
-          Menu("Offline actions", systemImage: "ellipsis.circle") {
-            Button("Drafts", systemImage: "doc.text") { openTextDrafts() }
-              .accessibilityIdentifier("offline.text-drafts")
-            Button("Open local note", systemImage: "note.text") { openLocalNote() }
-              .accessibilityIdentifier("offline.open-local-note")
+  }
+
+  private var libraryNavigation: some View {
+    libraryContent
+      .background(theme.canvas)
+      .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
+      .toolbar {
+        if store.selectedAccount != nil && !store.isUITest {
+          ToolbarItem(placement: .topBarTrailing) {
+            Menu("Offline actions", systemImage: "ellipsis.circle") {
+              Button("Drafts", systemImage: "doc.text") { openTextDrafts() }
+                .accessibilityIdentifier("offline.text-drafts")
+              Button("Open local note", systemImage: "note.text") { openLocalNote() }
+                .accessibilityIdentifier("offline.open-local-note")
+            }
+            .accessibilityIdentifier("offline.actions")
+            .disabled(
+              scenePhase != .active || !store.contentIsReady || store.recoveryRequired
+                || store.recoveryInProgress)
           }
-          .accessibilityIdentifier("offline.actions")
-          .disabled(
-            scenePhase != .active || !store.contentIsReady || store.recoveryRequired
-              || store.recoveryInProgress)
         }
       }
-    }
-    .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
-    .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
-    .alert(
-      "Downloaded files",
-      isPresented: Binding(
-        get: { removalResult != nil }, set: { if !$0 { removalResult = nil } })
-    ) {
-      Button("Close", role: .cancel) { removalResult = nil }
-    } message: {
-      if let result = removalResult {
-        Text("Removed \(result.removed) of \(result.removed + result.notRemoved) downloads.")
-        if result.notRemoved > 0 {
-          Text("Refresh the list and try again.")
+  }
+
+  private var libraryEditorSheets: some View {
+    libraryNavigation
+      .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
+      .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
+  }
+
+  private var libraryPresentations: some View {
+    libraryEditorSheets
+      .alert(
+        "Downloaded files",
+        isPresented: showsRemovalResult
+      ) {
+        Button("Close", role: .cancel) { removalResult = nil }
+      } message: {
+        if let result = removalResult {
+          Text("Removed \(result.removed) of \(result.removed + result.notRemoved) downloads.")
+          if result.notRemoved > 0 {
+            Text("Refresh the list and try again.")
+          }
         }
       }
-    }
-    .confirmationDialog(
-      "Remove selected downloads?",
-      isPresented: Binding(
-        get: { pendingBatch != nil }, set: { if !$0 { pendingBatch = nil } }),
-      presenting: pendingBatch
-    ) { batch in
-      Button("Remove downloads", role: .destructive) { removeSelectedDownloads(batch) }
-    } message: { batch in
-      Text("\(batch.selection.records.count) selected")
-      Text("Remove the selected saved copies from this device.")
-    }
-    .alert("Drafts", isPresented: $showTextDraftError) {
-      Button("Close", role: .cancel) {}
-    } message: {
-      Text(LocalTextDraftsView.listFailure)
-    }
-    .alert("Local note", isPresented: $showLocalNoteError) {
-      Button("Close", role: .cancel) {}
-    } message: {
-      Text("This local note could not be opened.")
-    }
-    .onDisappear { clearDownloadReview() }
-    .onChange(of: sceneID) { _, _ in clearDownloadReview() }
-    .onChange(of: store.selectedAccount) { _, _ in
-      query = ""
-      pendingRemoval = nil
-      clearDownloadReview()
-    }
-    .onChange(of: library.offline) { _, records in
-      pendingBatch = nil
-      review?.selection.retainExisting(records)
-    }
-    .onChange(of: store.contentIsReady) { _, ready in
-      if !ready { clearDownloadReview() }
-    }
-    .onChange(of: store.contextGeneration) { _, _ in
-      query = ""
-      clearDownloadReview()
-      clearTextDrafts()
-      noteAccess = nil
-      showLocalNoteError = false
-    }
-    .onChange(of: scenePhase) { _, phase in
-      if phase != .active {
+      .confirmationDialog(
+        "Remove selected downloads?",
+        isPresented: showsBatchRemoval,
+        presenting: pendingBatch
+      ) { batch in
+        Button("Remove downloads", role: .destructive) { removeSelectedDownloads(batch) }
+      } message: { batch in
+        Text("\(batch.selection.records.count) selected")
+        Text("Remove the selected saved copies from this device.")
+      }
+      .alert("Drafts", isPresented: $showTextDraftError) {
+        Button("Close", role: .cancel) {}
+      } message: {
+        Text(LocalTextDraftsView.listFailure)
+      }
+      .alert("Local note", isPresented: $showLocalNoteError) {
+        Button("Close", role: .cancel) {}
+      } message: {
+        Text("This local note could not be opened.")
+      }
+  }
+
+  private var observedLibrary: some View {
+    libraryPresentations
+      .onDisappear { clearDownloadReview() }
+      .onChange(of: sceneID) { _, _ in clearDownloadReview() }
+      .onChange(of: store.selectedAccount) { _, _ in
+        query = ""
+        pendingRemoval = nil
+        clearDownloadReview()
+      }
+      .onChange(of: library.offline) { _, records in
+        pendingBatch = nil
+        review?.selection.retainExisting(records)
+      }
+      .onChange(of: store.contentIsReady) { _, ready in
+        if !ready { clearDownloadReview() }
+      }
+      .onChange(of: store.contextGeneration) { _, _ in
         query = ""
         clearDownloadReview()
         clearTextDrafts()
+        noteAccess = nil
         showLocalNoteError = false
       }
-    }
-    .confirmationDialog(
-      "Remove downloaded file?",
-      isPresented: Binding(
-        get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
-    ) {
-      Button("Remove download", role: .destructive) {
-        if let record = pendingRemoval {
-          pendingRemoval = nil
-          library.removeOffline(record)
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active {
+          query = ""
+          clearDownloadReview()
+          clearTextDrafts()
+          showLocalNoteError = false
         }
       }
-    } message: {
-      Text("This removes the saved copy from this device. The server file stays available.")
-    }
+  }
+
+  private var showsSingleRemoval: Binding<Bool> {
+    Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
+  }
+
+  private var showsRemovalResult: Binding<Bool> {
+    Binding(get: { removalResult != nil }, set: { if !$0 { removalResult = nil } })
+  }
+
+  private var showsBatchRemoval: Binding<Bool> {
+    Binding(get: { pendingBatch != nil }, set: { if !$0 { pendingBatch = nil } })
+  }
+
+  private func removeSingleDownload() {
+    guard let record = pendingRemoval else { return }
+    pendingRemoval = nil
+    library.removeOffline(record)
   }
 
   private var visibleRecords: [OfflineRecord] {

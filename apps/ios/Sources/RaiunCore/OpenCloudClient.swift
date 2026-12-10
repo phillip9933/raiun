@@ -259,7 +259,7 @@ public struct OpenCloudClient: Sendable {
     try await move(item: item, to: destination, in: space, credential: credential)
   }
 
-  /// MOVE never overwrites a destination and requires the observed source version.
+  /// MOVE asks the server to preserve an existing destination and check the observed source version.
   public func move(
     item: CloudItem, to destination: URL, in space: CloudSpace,
     credential: AccessCredential
@@ -289,7 +289,7 @@ public struct OpenCloudClient: Sendable {
       destinationSpace: space, credential: credential)
   }
 
-  /// COPY preserves the source and refuses destination replacement, including across Spaces.
+  /// COPY asks the server to preserve an existing destination, including across Spaces.
   public func copy(
     item: CloudItem, to destination: URL, sourceSpace: CloudSpace, destinationSpace: CloudSpace,
     credential: AccessCredential
