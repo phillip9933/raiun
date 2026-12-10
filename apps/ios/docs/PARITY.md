@@ -10,13 +10,18 @@ breadcrumbs, quiet file row dividers and a compact transfer summary.
 iOS uses the matching artwork and palette with native toolbar, tab and
 sidebar controls.
 
-A development-signed USB smoke build at `91afdd9` installed and opened on
+A development-signed USB smoke build at `3264842` installed and opened on
 a second-generation iPhone SE running iOS 27.2.1. The dark Welcome screen
 matched the previously verified Storm capture. The 120-pixel launcher icon
 was verified against the Android-derived artwork on `3ad8435`. The USB
 package omitted the Share extension. Complete Share signing, real-server
 sign-in and physical browser, transfer and vault acceptance are pending.
-[Current device build](https://github.com/phillip9933/raiun/actions/runs/48517310569)
+[Device archive](https://github.com/phillip9933/raiun/actions/runs/48527818973)
+
+The Xcode 16.4 simulator build at `3264842` could not type-check the Files
+view in time. The next candidate separates its layout, toolbar, change
+handlers and sheets into smaller expressions. The Xcode 16.4 rerun is
+pending. [Xcode 16.4 build result](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097199238)
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.

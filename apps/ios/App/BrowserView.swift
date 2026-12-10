@@ -125,6 +125,32 @@ struct BrowserView: View {
   }
 
   var body: some View {
+    accountAndItemSheets
+      .alert("New folder", isPresented: $newFolder) {
+        TextField("Folder name", text: $folderName)
+        Button("Cancel", role: .cancel) { folderName = "" }
+        Button("Create") {
+          let name = folderName
+          folderName = ""
+          Task { await store.createFolder(name: name) }
+        }
+      }
+      .confirmationDialog(
+        "Delete item?",
+        isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+      ) {
+        Button("Delete", role: .destructive) {
+          if let item = pendingDelete {
+            pendingDelete = nil
+            Task { await store.remove(item) }
+          }
+        }
+      } message: {
+        Text("Delete “\(pendingDelete?.name ?? "")” from the server?")
+      }
+  }
+
+  private var filesLayout: some View {
     VStack(spacing: 0) {
       if store.selectedSpace != nil {
         allSpacesButton
@@ -164,44 +190,32 @@ struct BrowserView: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
-    .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
-    .onReceive(store.objectWillChange) { _ in actions.dismiss() }
-    .onChange(of: usesInlineActions) { _, inline in
-      if inline {
-        actions.dismiss()
-        fileCopyShare.invalidate()
-        fileOpeningChoice = nil
-        pendingFileOpeningChoice = nil
+  }
+
+  private var observedFiles: some View {
+    filesLayout
+      .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Files"))
+      .onReceive(store.objectWillChange) { _ in actions.dismiss() }
+      .onChange(of: usesInlineActions) { _, inline in
+        if inline {
+          actions.dismiss()
+          fileCopyShare.invalidate()
+          fileOpeningChoice = nil
+          pendingFileOpeningChoice = nil
+        }
       }
-    }
-    .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
-    .onChange(of: search) { _, _ in inlineActions.clear() }
-    .onChange(of: currentToolbarScope) { _, scope in
-      if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
-    }
-    .onChange(of: currentFilterScope) { _, scope in
-      if folderFilter?.scope != scope { folderFilter = nil }
-    }
-    .onChange(of: grid) { _, _ in inlineActions.clear() }
-    .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
-    .onChange(of: store.contextGeneration) { _, _ in
-      fileCopyShare.invalidate()
-      thumbnails.invalidate()
-      notificationShares = nil
-      projectSpaceCreation?.close()
-      projectSpaceCreation = nil
-      projectSpacesToRefresh = nil
-      draftDestination = nil
-      cloudNote = nil
-      fileOpeningChoice = nil
-      pendingFileOpeningChoice = nil
-    }
-    .onChange(of: scenePhase) { _, phase in
-      if phase != .active {
-        toolbarPresentation = nil
+      .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
+      .onChange(of: search) { _, _ in inlineActions.clear() }
+      .onChange(of: currentToolbarScope) { _, scope in
+        if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
+      }
+      .onChange(of: currentFilterScope) { _, scope in
+        if folderFilter?.scope != scope { folderFilter = nil }
+      }
+      .onChange(of: grid) { _, _ in inlineActions.clear() }
+      .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
+      .onChange(of: store.contextGeneration) { _, _ in
         fileCopyShare.invalidate()
-        actions.dismiss()
-        versionPreview.invalidate()
         thumbnails.invalidate()
         notificationShares = nil
         projectSpaceCreation?.close()
@@ -212,180 +226,185 @@ struct BrowserView: View {
         fileOpeningChoice = nil
         pendingFileOpeningChoice = nil
       }
-    }
-    .onDisappear {
-      toolbarPresentation = nil
-      fileCopyShare.invalidate()
-      actions.dismiss()
-      // A departed history sheet cannot hand work to a departed Browser.
-      versionPreview.invalidatePending()
-      thumbnails.invalidate()
-      fileOpeningChoice = nil
-      pendingFileOpeningChoice = nil
-    }
-    .toolbar {
-      ToolbarItemGroup(placement: .keyboard) {
-        Spacer()
-        Button("Done") { searchFocused = false }
-          .accessibilityLabel("Dismiss search keyboard")
-      }
-      ToolbarItem(placement: .topBarLeading) {
-        if store.selectedSpace != nil {
-          Button {
-            search = ""
-            Task { await store.goBack() }
-          } label: {
-            Label("Back", systemImage: "chevron.left")
-          }
-        } else {
-          accountMenu
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active {
+          toolbarPresentation = nil
+          fileCopyShare.invalidate()
+          actions.dismiss()
+          versionPreview.invalidate()
+          thumbnails.invalidate()
+          notificationShares = nil
+          projectSpaceCreation?.close()
+          projectSpaceCreation = nil
+          projectSpacesToRefresh = nil
+          draftDestination = nil
+          cloudNote = nil
+          fileOpeningChoice = nil
+          pendingFileOpeningChoice = nil
         }
       }
-      ToolbarItemGroup(placement: .topBarTrailing) {
-        Button("View and history", systemImage: "ellipsis.circle") { toggleToolbar(.history) }
+      .onDisappear {
+        toolbarPresentation = nil
+        fileCopyShare.invalidate()
+        actions.dismiss()
+        // A departed history sheet cannot hand work to a departed Browser.
+        versionPreview.invalidatePending()
+        thumbnails.invalidate()
+        fileOpeningChoice = nil
+        pendingFileOpeningChoice = nil
+      }
+  }
+
+  @ToolbarContentBuilder
+  private var filesToolbar: some ToolbarContent {
+    ToolbarItemGroup(placement: .keyboard) {
+      Spacer()
+      Button("Done") { searchFocused = false }
+        .accessibilityLabel("Dismiss search keyboard")
+    }
+    ToolbarItem(placement: .topBarLeading) {
+      if store.selectedSpace != nil {
+        Button {
+          search = ""
+          Task { await store.goBack() }
+        } label: {
+          Label("Back", systemImage: "chevron.left")
+        }
+      } else {
+        accountMenu
+      }
+    }
+    ToolbarItemGroup(placement: .topBarTrailing) {
+      Button("View and history", systemImage: "ellipsis.circle") { toggleToolbar(.history) }
         .disabled(currentToolbarScope == nil)
         .accessibilityAddTraits(toolbarPresentation?.kind == .history ? .isSelected : [])
         .accessibilityIdentifier("files.view-history")
-        Button("Search account", systemImage: "magnifyingglass") {
-          toolbarPresentation = nil
-          accountSearch = store.searchContext()
-        }
-        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-        .accessibilityIdentifier("files.search-account")
-        if store.selectedSpace != nil {
-          Button("Add", systemImage: "plus") { toggleToolbar(.add) }
-            .disabled(!addActionsAvailable || currentToolbarScope == nil)
-            .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
-            .accessibilityIdentifier("files.add")
-        }
+      Button("Search account", systemImage: "magnifyingglass") {
+        toolbarPresentation = nil
+        accountSearch = store.searchContext()
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.search-account")
+      if store.selectedSpace != nil {
+        Button("Add", systemImage: "plus") { toggleToolbar(.add) }
+          .disabled(!addActionsAvailable || currentToolbarScope == nil)
+          .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
+          .accessibilityIdentifier("files.add")
       }
     }
-    .refreshable {
-      if store.selectedSpace == nil {
-        await store.refreshSpaces()
-      } else {
-        await store.refreshFolder()
-      }
-    }
-    .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
-      FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
-        itemActions(target.item, presentation: target)
-      }
-    }
-    .sheet(isPresented: $addAccount) { LoginView() }
-    .sheet(item: $detail) { ItemDetailsView(item: $0) }
-    .sheet(item: $pendingRename) { target in
-      RenameItemView(target: target) { search = "" }
-    }
-    .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
-    .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
-    .sheet(item: $draftDestination) {
-      PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
-    }
-    .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
-    .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
-    .sheet(item: $photoBackupDestination) { destination in
-      PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
-    }
-    .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
-    .sheet(item: $relocation) { RelocateItemView(target: $0) }
-    #if RAIUN_VAULT_LINKED
-      .sheet(item: $vaultBrowser) { presentation in
-        EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
-      }
-    #endif
-    .sheet(item: $accountSearch) { context in
-      SearchView(context: context) { search = "" }
-    }
-    .sheet(item: $accountFavorites) { context in
-      FavoritesView(context: context) { search = "" }
-    }
-    .sheet(item: $accountRecents) { context in
-      RecentsView(context: context) { search = "" }
-    }
-    .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
-      NotificationsView(context: context) {
-        guard scenePhase == .active, store.notificationsContextIsCurrent(context) else { return }
-        notificationShares = context
-        accountNotifications = nil
-      }
-    }
-    .sheet(item: $projectSpaceCreation, onDismiss: refreshAfterProjectSpaceSheet) { access in
-      ProjectSpaceCreationHost(access: access) { reason in
-        switch reason {
-        case .created, .reviewSpaces: projectSpacesToRefresh = access
-        case .cancelled, .closed: break
-        }
-        projectSpaceCreation = nil
-      }
-    }
-    .sheet(item: $accountReceivedShares) { context in
-      ReceivedSharesView(context: context)
-    }
-    .sheet(item: $spaceMembers) { context in
-      SpaceMembersView(context: context)
-    }
-    .sheet(item: $spaceTrash) { context in
-      TrashView(context: context)
-    }
-    .sheet(item: $itemSharing) { context in
-      ItemSharingView(context: context)
-    }
-    .sheet(
-      item: $fileVersions,
-      onDismiss: {
-        if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
-          store.previewVersion(selection) { versionPreview.current(selection.id) }
+  }
+
+  private var fileOperationSheets: some View {
+    observedFiles
+      .toolbar { filesToolbar }
+      .refreshable {
+        if store.selectedSpace == nil {
+          await store.refreshSpaces()
+        } else {
+          await store.refreshFolder()
         }
       }
-    ) { context in
-      FileVersionsView(context: context) { selection in
-        _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
-      }
-    }
-    .sheet(item: $itemActivity) { context in
-      ItemActivitiesView(context: context)
-    }
-    .sheet(item: $textEditing) { context in
-      TextFileEditorView(target: context)
-    }
-    .sheet(item: $documentApps) { context in
-      ServerDocumentAppsView(target: context)
-    }
-    .sheet(item: $fileOpeningChoice, onDismiss: completeFileOpeningChoice) { request in
-      NavigationStack {
-        FileOpeningChoiceView(
-          item: request.target.item,
-          onPreview: { selectFileOpeningChoice(.preview, for: request.target) },
-          onShareCopy: { selectFileOpeningChoice(.shareCopy, for: request.target) },
-          onCancel: {
-            pendingFileOpeningChoice = nil
-            fileOpeningChoice = nil
-          })
-      }
-    }
-    .alert("New folder", isPresented: $newFolder) {
-      TextField("Folder name", text: $folderName)
-      Button("Cancel", role: .cancel) { folderName = "" }
-      Button("Create") {
-        let name = folderName
-        folderName = ""
-        Task { await store.createFolder(name: name) }
-      }
-    }
-    .confirmationDialog(
-      "Delete item?",
-      isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
-    ) {
-      Button("Delete", role: .destructive) {
-        if let item = pendingDelete {
-          pendingDelete = nil
-          Task { await store.remove(item) }
+      .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
+        FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
+          itemActions(target.item, presentation: target)
         }
       }
-    } message: {
-      Text("Delete “\(pendingDelete?.name ?? "")” from the server?")
-    }
+      .sheet(isPresented: $addAccount) { LoginView() }
+      .sheet(item: $detail) { ItemDetailsView(item: $0) }
+      .sheet(item: $pendingRename) { target in
+        RenameItemView(target: target) { search = "" }
+      }
+      .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+      .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
+      .sheet(item: $draftDestination) {
+        PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
+      }
+      .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
+      .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
+      .sheet(item: $photoBackupDestination) { destination in
+        PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
+      }
+      .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
+      .sheet(item: $relocation) { RelocateItemView(target: $0) }
+      #if RAIUN_VAULT_LINKED
+        .sheet(item: $vaultBrowser) { presentation in
+          EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
+        }
+      #endif
+  }
+
+  private var accountAndItemSheets: some View {
+    fileOperationSheets
+      .sheet(item: $accountSearch) { context in
+        SearchView(context: context) { search = "" }
+      }
+      .sheet(item: $accountFavorites) { context in
+        FavoritesView(context: context) { search = "" }
+      }
+      .sheet(item: $accountRecents) { context in
+        RecentsView(context: context) { search = "" }
+      }
+      .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
+        NotificationsView(context: context) {
+          guard scenePhase == .active, store.notificationsContextIsCurrent(context) else { return }
+          notificationShares = context
+          accountNotifications = nil
+        }
+      }
+      .sheet(item: $projectSpaceCreation, onDismiss: refreshAfterProjectSpaceSheet) { access in
+        ProjectSpaceCreationHost(access: access) { reason in
+          switch reason {
+          case .created, .reviewSpaces: projectSpacesToRefresh = access
+          case .cancelled, .closed: break
+          }
+          projectSpaceCreation = nil
+        }
+      }
+      .sheet(item: $accountReceivedShares) { context in
+        ReceivedSharesView(context: context)
+      }
+      .sheet(item: $spaceMembers) { context in
+        SpaceMembersView(context: context)
+      }
+      .sheet(item: $spaceTrash) { context in
+        TrashView(context: context)
+      }
+      .sheet(item: $itemSharing) { context in
+        ItemSharingView(context: context)
+      }
+      .sheet(
+        item: $fileVersions,
+        onDismiss: {
+          if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
+            store.previewVersion(selection) { versionPreview.current(selection.id) }
+          }
+        }
+      ) { context in
+        FileVersionsView(context: context) { selection in
+          _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
+        }
+      }
+      .sheet(item: $itemActivity) { context in
+        ItemActivitiesView(context: context)
+      }
+      .sheet(item: $textEditing) { context in
+        TextFileEditorView(target: context)
+      }
+      .sheet(item: $documentApps) { context in
+        ServerDocumentAppsView(target: context)
+      }
+      .sheet(item: $fileOpeningChoice, onDismiss: completeFileOpeningChoice) { request in
+        NavigationStack {
+          FileOpeningChoiceView(
+            item: request.target.item,
+            onPreview: { selectFileOpeningChoice(.preview, for: request.target) },
+            onShareCopy: { selectFileOpeningChoice(.shareCopy, for: request.target) },
+            onCancel: {
+              pendingFileOpeningChoice = nil
+              fileOpeningChoice = nil
+            })
+        }
+      }
   }
 
   @ViewBuilder private var browserContent: some View {
