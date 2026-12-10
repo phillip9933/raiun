@@ -18,11 +18,17 @@ public struct BackupExclusions: Sendable {
   }
   private let rules: [Rule]
 
-  public init(patterns: String) throws {
-    guard patterns.utf16.count <= 8_192 else { throw BackupPlanningError.invalidRules }
-    let lines = patterns.replacingOccurrences(of: "\r\n", with: "\n")
+  /// Normalizes line endings and removes only lines that match Android's blank-line rule.
+  /// Nonblank pattern contents are preserved exactly for editor round-trips.
+  public static func patternLines(_ patterns: String) -> [String] {
+    patterns.replacingOccurrences(of: "\r\n", with: "\n")
       .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
       .filter { !$0.utf16.allSatisfy(Self.whitespace) }
+  }
+
+  public init(patterns: String) throws {
+    guard patterns.utf16.count <= 8_192 else { throw BackupPlanningError.invalidRules }
+    let lines = Self.patternLines(patterns)
     guard lines.count <= 100 else { throw BackupPlanningError.invalidRules }
     rules = try lines.map { line in
       guard line.utf16.count <= 255, !line.hasPrefix("/"),

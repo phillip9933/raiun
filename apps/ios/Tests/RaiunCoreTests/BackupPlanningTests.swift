@@ -4,6 +4,14 @@ import XCTest
 @testable import RaiunCore
 
 final class BackupExclusionsTests: XCTestCase {
+  func testPatternLinesMatchAndroidBlankLineNormalizationExactly() throws {
+    let patterns = "\r\n \t\r*.tmp\r\nCache/\r\n\u{0085}\n"
+    XCTAssertEqual(BackupExclusions.patternLines(patterns), ["*.tmp", "Cache/", "\u{0085}"])
+    XCTAssertThrowsError(try BackupExclusions(patterns: "\u{0085}")) {
+      XCTAssertEqual($0 as? BackupPlanningError, .invalidRules)
+    }
+  }
+
   func testAndroidBasenameDirectoryPruningAndCaseSensitiveFixtures() throws {
     let exclusions = try BackupExclusions(patterns: "*.tmp\ncache/")
     XCTAssertTrue(try exclusions.excludes(relativePath: "folder/file.tmp", isDirectory: false))

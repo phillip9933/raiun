@@ -1,12 +1,26 @@
-# First iPhone test candidate
+# iPhone test candidates
 
-A development-signed USB smoke build at `91afdd9` was installed on a
-second-generation iPhone SE running iOS 27.2.1. Launch and the Storm Welcome
-screen were verified. The shared launcher icon was verified on the preceding
-USB build. Both builds omitted the Share extension. CI uses a
-third-generation SE simulator for its iOS 27.2 lane. Record results against
-the installed source revision and the device's actual model and OS.
-See [PARITY.md](PARITY.md) for verified revisions and outstanding checks.
+The second-generation iPhone SE running iOS 27.2.1 has run the development
+build at `4a47e2be` (`app.raiun.ios`, version `0.1.0`, build `1`). Files, the
+five default dock tabs, Offline's storage summary, and the empty Pinned
+folders screen opened on the phone. A real saved-copy refresh and pin or
+unpin with live data still need acceptance.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48650684522)
+
+The earlier build at `89c0fb34` verified the leading-edge drawer, Settings,
+Appearance and all seven navigation choices. Cancel returned from reorder
+mode to Appearance without saving changes.
+[Appearance build](https://github.com/phillip9933/raiun/actions/runs/48645975708)
+
+The phone displayed a saved sign-in problem. From Files, choose **Add account**
+and check the prefilled server before choosing **Sign in with browser**.
+After sign-in, confirm that Raiun reopens and lists the expected Personal and
+shared Spaces. Live contents and device editing still need acceptance.
+
+The USB build contains the main app. TestFlight distribution and cross-app
+Files integration have separate signing and verification steps. The iOS 27.2
+Simulator lane uses a third-generation SE. See [PARITY.md](PARITY.md) for the
+native and physical checks on each candidate.
 
 ## Signing readiness — 1 December 2026
 
@@ -14,8 +28,9 @@ Read-only account checks found no Raiun entry in the visible App Store Connect
 app list and no repository or environment secrets on GitHub's Actions settings
 page. No credentials were read or created and no account settings changed.
 The provisional identity is `app.raiun.ios`, version `0.1.0`, build `1`.
-The Apple team, app registration and encryption-compliance answers still need
-confirmation. No signed build or TestFlight upload exists.
+At that point the Apple team, app registration and encryption-compliance
+answers needed confirmation. Development signing has since been used on the
+paired iPhone. A TestFlight upload still needs separate authorization.
 
 Use a separate manually triggered distribution workflow for a reviewed commit,
 with protected signing access and an ephemeral macOS runner. Keep PR validation
@@ -87,6 +102,8 @@ Run these with disposable test data after the first pass:
 
 | Check | Expected result |
 | --- | --- |
+| Offline refresh and folder pins | In a build that includes them, save a disposable file and update it from the web client. From Offline, refresh the saved copy and verify the new version. Pin and download a small ordinary folder, relaunch, review it from Pinned folders, and refresh after adding a test file on the server. Unpin and confirm its downloaded files still open. |
+| Compact text-editor history | In a disposable plain-text file or Markdown draft, type text and try Undo and Redo. In Markdown, apply Bold to a selection, undo, and redo. Check that both the text and selection are restored before saving. |
 | App Lock and temporary preview | Enable App Lock with device authentication. Open a file, switch away, and return. The lock screen covers the previous contents and the preview requires fresh admission. |
 | Share from Files or Photos | Share one synthetic file to Raiun. Review it in Raiun, choose an ordinary folder and explicitly start upload. Cancelling the review causes no server write. |
 | Camera backup with limited access | Save a date range and reopen Camera backup from the same folder. The dates are restored. From another destination, the dates start at the defaults. Allow a small Photos selection with a local photo or video. Review and confirm backup. Change the Photos selection in the system Settings and check that Raiun requires a new review. |

@@ -7,8 +7,21 @@ struct FolderBackupExclusionsEditor: View {
   let canSave: @MainActor () -> Bool
   let save: @MainActor (String) throws -> Void
   @Environment(\.dismiss) private var dismiss
-  @State private var exclusions: String
+  @FocusState private var focusedRuleID: UUID?
+  @State private var rules: [Rule]
   @State private var failure: String?
+
+  private struct Rule: Identifiable {
+    let id: UUID
+    var pattern: String
+
+    init(id: UUID = UUID(), pattern: String = "") {
+      self.id = id
+      self.pattern = pattern
+    }
+  }
+
+  private static let maximumRules = 100
 
   init(
     profile: FolderBackupProfile, canSave: @escaping @MainActor () -> Bool,
@@ -17,11 +30,21 @@ struct FolderBackupExclusionsEditor: View {
     self.profile = profile
     self.canSave = canSave
     self.save = save
-    _exclusions = State(initialValue: profile.exclusions)
+    let initial = BackupExclusions.patternLines(profile.exclusions)
+    _rules = State(initialValue: initial.isEmpty ? [Rule()] : initial.map { Rule(pattern: $0) })
   }
 
-  private var valid: Bool { (try? BackupExclusions(patterns: exclusions)) != nil }
-  private var changed: Bool { !exclusions.utf8.elementsEqual(profile.exclusions.utf8) }
+  private var rawDraft: String { rules.map(\.pattern).joined(separator: "\n") }
+
+  private var exclusions: String {
+    BackupExclusions.patternLines(rawDraft).joined(separator: "\n")
+  }
+
+  private var valid: Bool { (try? BackupExclusions(patterns: rawDraft)) != nil }
+  private var changed: Bool {
+    !exclusions.utf8.elementsEqual(
+      BackupExclusions.patternLines(profile.exclusions).joined(separator: "\n").utf8)
+  }
 
   var body: some View {
     NavigationStack {
@@ -33,11 +56,27 @@ struct FolderBackupExclusionsEditor: View {
             .font(.caption).foregroundStyle(theme.mutedText)
         }
         Section("Exclusions") {
-          TextEditor(text: $exclusions)
-            .font(.body.monospaced())
-            .accessibilityLabel("Exclusions")
-            .accessibilityIdentifier("backup.exclusions.patterns")
-            .frame(minHeight: 88)
+          ForEach($rules) { $rule in
+            HStack(spacing: 8) {
+              TextField("Exclusion pattern", text: $rule.pattern)
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focusedRuleID, equals: rule.id)
+                .accessibilityLabel("Exclusion pattern")
+                .accessibilityIdentifier("backup.exclusions.pattern.\(rule.id.uuidString)")
+              Button("Remove exclusion rule", systemImage: "minus.circle", role: .destructive) {
+                removeRule(rule.id)
+              }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.borderless)
+              .frame(minWidth: 44, minHeight: 44)
+              .accessibilityIdentifier("backup.exclusions.remove.\(rule.id.uuidString)")
+            }
+          }
+          Button("Add exclusion rule", systemImage: "plus", action: addRule)
+            .disabled(rules.count >= Self.maximumRules)
+            .accessibilityIdentifier("backup.exclusions.add")
           Text("Enter one pattern per line, such as *.tmp or Cache/.")
             .font(.caption).foregroundStyle(theme.mutedText)
           if !valid {
@@ -59,6 +98,25 @@ struct FolderBackupExclusionsEditor: View {
         }
       }
     }
+  }
+
+  private func addRule() {
+    guard canSave(), rules.count < Self.maximumRules else { return }
+    let rule = Rule()
+    rules.append(rule)
+    focusedRuleID = rule.id
+    failure = nil
+  }
+
+  private func removeRule(_ id: UUID) {
+    guard canSave(), let index = rules.firstIndex(where: { $0.id == id }) else { return }
+    if rules.count == 1 {
+      rules[0].pattern = ""
+    } else {
+      rules.remove(at: index)
+    }
+    if focusedRuleID == id { focusedRuleID = nil }
+    failure = nil
   }
 
   private func submit() {
