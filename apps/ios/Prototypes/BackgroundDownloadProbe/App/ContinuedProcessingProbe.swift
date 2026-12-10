@@ -335,7 +335,7 @@
       guard let schedulerError = error as? BGTaskScheduler.Error else {
         return "unclassified-scheduler-error"
       }
-      switch schedulerError.code {
+      return switch schedulerError.code {
       case .immediateRunIneligible: "immediate-run-ineligible"
       case .notPermitted: "not-permitted"
       case .unavailable: "unavailable"
