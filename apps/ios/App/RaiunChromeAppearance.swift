@@ -45,6 +45,12 @@ struct RaiunChromeBackground: View {
   let finish: RaiunSurfaceFinish
 
   var body: some View {
+    surface
+      .accessibilityHidden(true)
+      .allowsHitTesting(false)
+  }
+
+  @ViewBuilder private var surface: some View {
     switch reduceTransparency ? .opaque : finish {
     case .opaque:
       theme.surface
@@ -83,12 +89,16 @@ struct RaiunMenuBackground: View {
   private var preference = RaiunSurfaceFinish.opaque.rawValue
 
   var body: some View {
-    let finish = RaiunSurfaceFinish(rawValue: preference) ?? .opaque
-    if finish == .opaque {
-      theme.canvas
-    } else {
-      RaiunChromeBackground(finish: finish)
+    Group {
+      let finish = RaiunSurfaceFinish(rawValue: preference) ?? .opaque
+      if finish == .opaque {
+        theme.canvas
+      } else {
+        RaiunChromeBackground(finish: finish)
+      }
     }
+    .accessibilityHidden(true)
+    .allowsHitTesting(false)
   }
 }
 
@@ -197,13 +207,17 @@ struct RaiunWallpaperCanvas: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    if let photo {
-      let opacity = theme.photoTintOpacity(
-        dark: colorScheme == .dark, usesSurface: false, minimum: 0.69)
-      RaiunWallpaperLayer(photo: photo).overlay(theme.canvas.opacity(opacity))
-    } else {
-      theme.canvas
+    Group {
+      if let photo {
+        let opacity = theme.photoTintOpacity(
+          dark: colorScheme == .dark, usesSurface: false, minimum: 0.69)
+        RaiunWallpaperLayer(photo: photo).overlay(theme.canvas.opacity(opacity))
+      } else {
+        theme.canvas
+      }
     }
+    .accessibilityHidden(true)
+    .allowsHitTesting(false)
   }
 }
 

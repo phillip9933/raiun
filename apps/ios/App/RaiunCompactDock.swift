@@ -17,6 +17,7 @@ struct RaiunCompactDock: View {
     }
     .padding(.horizontal, 4)
     .padding(.vertical, 2)
+    .contentShape(.interaction, Rectangle())
     .background {
       let shape = RoundedRectangle(cornerRadius: 18)
       RaiunChromeBackground(finish: appearance).clipShape(shape)
