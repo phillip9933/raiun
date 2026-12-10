@@ -401,7 +401,7 @@ final class FilesFixtureOptInTests: XCTestCase {
       throw error
     }
     recordFocusedPickerState(in: fixture, cancel: cancel)
-    try recoverExactPickerRootIfLocal(in: fixture, cancel: cancel)
+    try recoverExactPickerRootIfLocal(in: fixture, captureLocalEvidence: true)
     try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
 
     let folder = pickerMatches(["Sample Folder"], in: fixture)
@@ -541,8 +541,8 @@ final class FilesFixtureOptInTests: XCTestCase {
     do {
       if exactRoot {
         // A directoryURL hint can fall back to the stock local view.
-        let cancel = try pickerCancel(in: fixture, timeout: 8)
-        try recoverExactPickerRootIfLocal(in: fixture, cancel: cancel)
+        _ = try pickerCancel(in: fixture, timeout: 8)
+        try recoverExactPickerRootIfLocal(in: fixture)
       } else {
         try reachPickerLocations(in: fixture)
         recordObservation("FILES_PICKER_V1 locations-proved")
@@ -647,7 +647,10 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
-  private func recoverExactPickerRootIfLocal(in fixture: XCUIApplication, cancel: XCUIElement) throws {
+  private func recoverExactPickerRootIfLocal(
+    in fixture: XCUIApplication, captureLocalEvidence: Bool = false
+  ) throws {
+    let cancel = try verifiedPickerCancel(in: fixture)
     let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
     let appFrame = fixture.frame
     let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
@@ -658,62 +661,122 @@ final class FilesFixtureOptInTests: XCTestCase {
       && browse.firstMatch.isHittable
     recordObservation(
       "FILES_PICKER_V1 local-title=\(localTitle) local-empty=\(emptyVisible) browse-selected=\(selectedBrowse) locations=\(min(locations.count, 9))")
-    guard (localTitle || emptyVisible), selectedBrowse, locations.count == 0 else { return }
-    // Only the positively verified iPhone picker header admits a top-left Back action.
-    guard appFrame.width > 0, appFrame.height > 0 else { throw PickerObservationError.rootUnverified }
-    let headerY = cancel.frame.midY
-    let topLeft = CGRect(
-      x: appFrame.minX + appFrame.width * 0.03, y: headerY - 18,
-      width: appFrame.width * 0.17, height: 36)
-    try tapVerifiedPickerBack(in: fixture, cancel: cancel, topLeft: topLeft)
+    guard localTitle, emptyVisible, selectedBrowse, locations.count == 0 else { return }
+    if captureLocalEvidence {
+      let captured = captureFilesIfForeground(fixture, named: "FilesPickerLocalHeader")
+      recordObservation("FILES_PICKER_FOCUSED_V1 local-header-screenshot=\(captured)")
+      guard captured else { throw PickerObservationError.rootUnverified }
+    }
+    try tapVerifiedPickerBack(in: fixture)
 
+    let locationsAfterBack = pickerMatches(["Locations"], in: fixture)
     let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
-    guard locations.firstMatch.waitForExistence(timeout: 5), locations.count == 1,
-      stockLocal.count == 1, localEmpty.count == 0
+    guard locationsAfterBack.firstMatch.waitForExistence(timeout: 5),
+      locationsAfterBack.count == 1,
+      stockLocal.count == 1, pickerMatches(["On My iPhone is Empty"], in: fixture).count == 0
     else { throw PickerObservationError.locationsUnverified }
-    _ = try pickerCancel(in: fixture, timeout: 0)
+    _ = try verifiedPickerCancel(in: fixture)
     recordObservation("FILES_PICKER_V1 locations-proved-after-local-back")
     _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
-    try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
+    let providerRow = try visibleFixtureRow(Self.enablementLabels, in: fixture)
+    _ = try verifiedPickerCancel(in: fixture)
+    guard fixture.state == .runningForeground, locationsAfterBack.count == 1,
+      providerRow.isHittable, providerRow.isEnabled
+    else { throw PickerObservationError.rootUnverified }
+    providerRow.tap()
     recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
   }
 
   @MainActor
-  private func tapVerifiedPickerBack(
-    in fixture: XCUIApplication, cancel: XCUIElement, topLeft: CGRect
-  ) throws {
-    let buttons = fixture.buttons
-    guard buttons.count <= 40 else { throw PickerObservationError.rootUnverified }
-    let inHeader = buttons.allElementsBoundByIndex.filter { button in
-      let frame = button.frame
-      return topLeft.contains(CGPoint(x: frame.midX, y: frame.midY))
-    }
+  private func tapVerifiedPickerBack(in fixture: XCUIApplication) throws {
     let names = ["Back", "Browse", "Locations"]
-    if inHeader.count == 1, let back = inHeader.first,
-      names.contains(back.label) || names.contains(back.identifier),
-      back.isEnabled, back.isHittable
-    {
+    let exactLabels = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
+    let headerButtons = fixture.navigationBars.buttons.matching(exactLabels)
+    let matchCount = headerButtons.count
+    guard matchCount <= 1 else { throw PickerObservationError.rootUnverified }
+
+    let appFrame = fixture.frame
+    let currentCancel = try verifiedPickerCancel(in: fixture)
+    let cancelFrame = currentCancel.frame
+    guard !appFrame.isEmpty, !cancelFrame.isEmpty,
+      appFrame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
+      cancelFrame.midX >= appFrame.midX, cancelFrame.midY <= appFrame.midY
+    else { throw PickerObservationError.rootUnverified }
+    let topLeft = CGRect(
+      x: appFrame.minX + appFrame.width * 0.03, y: cancelFrame.midY - 18,
+      width: appFrame.width * 0.17, height: 36)
+    guard !topLeft.isEmpty, appFrame.contains(topLeft) else {
+      throw PickerObservationError.rootUnverified
+    }
+
+    if matchCount == 1 {
+      let back = headerButtons.firstMatch
+      let frame = back.frame
+      guard names.contains(back.label) || names.contains(back.identifier),
+        !frame.isEmpty, topLeft.contains(CGPoint(x: frame.midX, y: frame.midY)),
+        back.isEnabled, back.isHittable, fixture.state == .runningForeground
+      else {
+        recordObservation("FILES_PICKER_V1 local-back=exact-selector-unverified")
+        throw PickerObservationError.rootUnverified
+      }
+      _ = try verifiedPickerCancel(in: fixture)
+      guard fixture.state == .runningForeground, headerButtons.count == 1,
+        names.contains(back.label) || names.contains(back.identifier),
+        back.isEnabled, back.isHittable
+      else { throw PickerObservationError.rootUnverified }
       recordObservation("FILES_PICKER_V1 local-back=exact-accessibility")
       back.tap()
       return
     }
 
-    // Use the observed compact portrait geometry only when the header has no AX button.
+    // The compact coordinate fallback is allowed only after fresh local-root proof.
+    let freshCancel = try verifiedPickerCancel(in: fixture)
+    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel)
+    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+    let locations = pickerMatches(["Locations"], in: fixture)
+    guard fixture.state == .runningForeground, localTitle,
+      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+      browse.count == 1, browse.firstMatch.isSelected, browse.firstMatch.isHittable,
+      locations.count == 0
+    else {
+      recordObservation("FILES_PICKER_V1 local-back=geometry-unverified")
+      throw PickerObservationError.rootUnverified
+    }
+
+    // Preserve the observed compact portrait geometry only with that exact local state.
     let frame = fixture.frame
-    let cancelFrame = cancel.frame
-    let cancelX = (cancelFrame.midX - frame.minX) / frame.width
-    let cancelY = (cancelFrame.midY - frame.minY) / frame.height
-    guard inHeader.isEmpty, (320...430).contains(frame.width),
+    let freshCancelFrame = freshCancel.frame
+    let cancelX = (freshCancelFrame.midX - frame.minX) / frame.width
+    let cancelY = (freshCancelFrame.midY - frame.minY) / frame.height
+    guard (320...430).contains(frame.width),
       (560...950).contains(frame.height), frame.width < frame.height,
+      frame.contains(topLeft),
       (0.65...0.88).contains(cancelX), (0.08...0.18).contains(cancelY),
-      (22...72).contains(cancelFrame.width), (22...72).contains(cancelFrame.height),
-      cancel.isEnabled, cancel.isHittable
+      (22...72).contains(freshCancelFrame.width),
+      (22...72).contains(freshCancelFrame.height),
+      freshCancel.isEnabled, freshCancel.isHittable, fixture.state == .runningForeground
     else {
       recordObservation("FILES_PICKER_V1 local-back=unverified")
       throw PickerObservationError.rootUnverified
     }
     recordObservation("FILES_PICKER_V1 local-back=bounded-geometry")
     fixture.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: cancelY)).tap()
+  }
+
+  @MainActor
+  private func verifiedPickerCancel(in fixture: XCUIApplication) throws -> XCUIElement {
+    guard fixture.state == .runningForeground else {
+      throw PickerObservationError.rootUnverified
+    }
+    let cancel = try pickerCancel(in: fixture, timeout: 0)
+    let frame = fixture.frame
+    let cancelFrame = cancel.frame
+    guard !frame.isEmpty, !cancelFrame.isEmpty,
+      frame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
+      cancel.isEnabled, cancel.isHittable
+    else { throw PickerObservationError.rootUnverified }
+    return cancel
   }
 
   @MainActor
@@ -739,7 +802,7 @@ final class FilesFixtureOptInTests: XCTestCase {
     let namedBar = title.firstMatch.waitForExistence(timeout: 5) && title.count == 1
     let namedHeader = allowExactHeaderTitle && title.count == 0
       && pickerHeaderTitle(names, in: fixture, cancel: cancel)
-    guard (namedBar || namedHeader), pickerMatches(["Locations"], in: fixture).count == 0
+    guard namedBar || namedHeader, pickerMatches(["Locations"], in: fixture).count == 0
     else { throw PickerObservationError.rootUnverified }
   }
 
