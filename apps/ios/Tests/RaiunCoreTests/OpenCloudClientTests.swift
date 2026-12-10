@@ -15,6 +15,20 @@ private actor FixtureTransport: HTTPTransport {
   func recorded() -> [URLRequest] { requests }
 }
 
+private actor CurrentScopeChecks {
+  private let failingCall: Int?
+  private var calls = 0
+
+  init(failingCall: Int? = nil) { self.failingCall = failingCall }
+
+  func requireCurrent() throws {
+    calls += 1
+    if calls == failingCall { throw CloudError.invalidResponse }
+  }
+
+  func count() -> Int { calls }
+}
+
 final class OpenCloudClientTests: XCTestCase {
   private let server = URL(string: "https://cloud.example.test")!
   private let root = URL(string: "https://cloud.example.test/dav/spaces/space")!
@@ -254,6 +268,160 @@ final class OpenCloudClientTests: XCTestCase {
     let requests = await transport.recorded()
     XCTAssertEqual(requests.map(\.url), [folder])
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
+  }
+
+  func testVerifiedFolderCreationChecksExactParentAndReadsBackOneExactChild() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: parent.path, id: "backup", folder: true)])),
+      HTTPResponse(status: 201, body: Data()),
+      xml(multistatus([response(href: parent.path, id: "backup", folder: true)])),
+      xml(multistatus([response(href: child.path + "/", id: "new-folder", folder: true)])),
+    ])
+    let current = CurrentScopeChecks()
+    let created = try await OpenCloudClient(account: account, transport: transport)
+      .createVerifiedFolder(
+        name: "2026", parent: parent, expectedParentID: "backup", in: space,
+        credential: credential, requireCurrent: { try await current.requireCurrent() })
+
+    XCTAssertEqual(created.id, "new-folder")
+    XCTAssertEqual(created.name, "2026")
+    XCTAssertTrue(EncryptedRootMetadata.sameCollection(created.url, child))
+    XCTAssertTrue(created.isFolder)
+    let guardCount = await current.count()
+    XCTAssertEqual(guardCount, 5)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "MKCOL", "PROPFIND", "PROPFIND"])
+    XCTAssertEqual(requests.map(\.url), [parent, child, parent, child])
+    XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Depth") }, ["0", nil, "0", "0"])
+    XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
+    XCTAssertNil(requests[1].httpBody)
+  }
+
+  func testVerifiedFolderCreationRefusesStaleParentBeforeMutation() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: parent.path, id: "replacement", folder: true)]))
+    ])
+    let current = CurrentScopeChecks()
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport).createVerifiedFolder(
+        name: "2026", parent: parent, expectedParentID: "reviewed", in: space,
+        credential: credential, requireCurrent: { try await current.requireCurrent() })
+      XCTFail("A replacement parent was allowed to receive MKCOL")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.url), [parent])
+    XCTAssertFalse(requests.contains(where: { $0.httpMethod == "MKCOL" && $0.url == child }))
+  }
+
+  func testVerifiedFolderCreationDoesNotRetryKnownConflict() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    for status in [405, 409] {
+      let transport = FixtureTransport([
+        xml(multistatus([response(href: parent.path, id: "backup", folder: true)])),
+        HTTPResponse(status: status, body: Data()),
+      ])
+      do {
+        _ = try await OpenCloudClient(account: account, transport: transport).createVerifiedFolder(
+          name: "2026", parent: parent, expectedParentID: "backup", in: space,
+          credential: credential, requireCurrent: {})
+        XCTFail("An existing or replaced target was accepted")
+      } catch {
+        XCTAssertEqual(error as? VerifiedFolderCreationError, .conflict)
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.url), [parent, child])
+      XCTAssertEqual(requests.filter { $0.httpMethod == "MKCOL" }.count, 1)
+    }
+  }
+
+  func testVerifiedFolderCreationMarksDispatchAndReadbackFailuresUncertain() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    let parentRow = xml(multistatus([response(href: parent.path, id: "backup", folder: true)]))
+
+    let lostResponse = FixtureTransport([parentRow])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: lostResponse).createVerifiedFolder(
+        name: "2026", parent: parent, expectedParentID: "backup", in: space,
+        credential: credential, requireCurrent: {})
+      XCTFail("A lost MKCOL response was treated as a safe retry")
+    } catch { XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain) }
+    let lostRequests = await lostResponse.recorded()
+    XCTAssertEqual(lostRequests.filter { $0.httpMethod == "MKCOL" }.count, 1)
+
+    let invalidReadback = FixtureTransport([
+      parentRow,
+      HTTPResponse(status: 201, body: Data()),
+      parentRow,
+      xml(multistatus([response(href: child.path, id: "created", folder: false)])),
+    ])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: invalidReadback)
+        .createVerifiedFolder(
+          name: "2026", parent: parent, expectedParentID: "backup", in: space,
+          credential: credential, requireCurrent: {})
+      XCTFail("An unverified readback was accepted")
+    } catch { XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain) }
+    let readbackRequests = await invalidReadback.recorded()
+    XCTAssertEqual(readbackRequests.filter { $0.httpMethod == "MKCOL" }.count, 1)
+
+    let reusedParentIdentity = FixtureTransport([
+      parentRow,
+      HTTPResponse(status: 201, body: Data()),
+      parentRow,
+      xml(multistatus([response(href: child.path, id: "backup", folder: true)])),
+    ])
+    do {
+      _ = try await OpenCloudClient(account: account, transport: reusedParentIdentity)
+        .createVerifiedFolder(
+          name: "2026", parent: parent, expectedParentID: "backup", in: space,
+          credential: credential, requireCurrent: {})
+      XCTFail("The parent identity was accepted as a distinct new child")
+    } catch { XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain) }
+    let reusedRequests = await reusedParentIdentity.recorded()
+    XCTAssertEqual(reusedRequests.filter { $0.httpMethod == "MKCOL" }.count, 1)
+  }
+
+  func testVerifiedFolderCreationScopeLossAfterDispatchIsUncertain() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: parent.path, id: "backup", folder: true)])),
+      HTTPResponse(status: 201, body: Data()),
+    ])
+    let current = CurrentScopeChecks(failingCall: 3)
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport).createVerifiedFolder(
+        name: "2026", parent: parent, expectedParentID: "backup", in: space,
+        credential: credential, requireCurrent: { try await current.requireCurrent() })
+      XCTFail("A scope loss after MKCOL was reported as a safe no-op")
+    } catch { XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["PROPFIND", "MKCOL"])
+    XCTAssertEqual(requests.map(\.url), [parent, child])
+  }
+
+  func testVerifiedFolderCreationScopeChangeBeforeDispatchIsKnownNoMutation() async throws {
+    let parent = root.appendingPathComponent("Backup")
+    let child = parent.appendingPathComponent("2026")
+    let transport = FixtureTransport([
+      xml(multistatus([response(href: parent.path, id: "backup", folder: true)]))
+    ])
+    let current = CurrentScopeChecks(failingCall: 2)
+    do {
+      _ = try await OpenCloudClient(account: account, transport: transport).createVerifiedFolder(
+        name: "2026", parent: parent, expectedParentID: "backup", in: space,
+        credential: credential, requireCurrent: { try await current.requireCurrent() })
+      XCTFail("A stale picker scope reached MKCOL")
+    } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.url), [parent])
+    XCTAssertFalse(requests.contains(where: { $0.httpMethod == "MKCOL" && $0.url == child }))
   }
 
   func testBackupCreatesOnlyMissingChildAndRequiresFreshOrdinaryMetadata() async throws {

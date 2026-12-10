@@ -218,6 +218,15 @@ month and day, by one date folder, or by a custom pattern using date tokens.
 Existing profiles can change the pattern. A changed pattern clears the earlier
 file review and requires a fresh review before starting a manual backup.
 
+While setting up a folder backup, **Change folder** opens the ordinary
+Personal and Project Space picker. The draft keeps its local source,
+date pattern and exclusions while you browse. **Create folder** requires
+an exact parent check. The picker reloads that folder after creation and
+waits for **Use this folder** before setting the destination. Raiun verifies
+the selected folder again when saving the profile. If the creation outcome
+is uncertain, refresh the location before trying again. Shared destinations
+and live backup acceptance remain open.
+
 The Spaces screen offers **Disabled Spaces** after account discovery. It shows
 ordinary project Spaces that the server marks disabled and lets the active
 account list. **Enable Space** and **Disable Space** each ask for confirmation

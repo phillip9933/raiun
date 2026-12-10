@@ -8,21 +8,34 @@ struct FolderBackupSetupView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var source: FolderBackupSource?
   @State private var sourceName = ""
   @State private var exclusions = ""
   @State private var mediaType = FolderBackupMediaType.allFiles
   @State private var dateOrganization = "NONE"
   @State private var selecting = false
+  @State private var destinationScope: ScanDestinationScope?
+  @State private var chosenDestination: ChosenScanDestination?
   @State private var work: Task<Void, Never>?
   @State private var failure: String?
   @State private var exited = false
 
-  private var current: Bool { !exited && store.folderDestinationIsCurrent(destination) }
-  private var ready: Bool { current && scenePhase == .active && work == nil }
+  private var current: Bool {
+    !exited && store.folderDestinationIsCurrent(destination)
+  }
+  private var destinationCurrent: Bool {
+    guard let chosenDestination else { return true }
+    return store.scanDestinationIsCurrent(chosenDestination.target, choice: chosenDestination)
+  }
+  private var canChooseDestination: Bool { current && scenePhase == .active && work == nil }
+  private var ready: Bool { canChooseDestination && destinationCurrent }
   private var dateOrganizationValid: Bool {
     FolderBackupDateOrganizationPicker.isValid(
       dateOrganization, timeZoneIdentifier: TimeZone.current.identifier)
+  }
+  private var selectedDestination: OrdinaryFolderDestination {
+    chosenDestination?.target ?? destination
   }
 
   var body: some View {
@@ -30,11 +43,14 @@ struct FolderBackupSetupView: View {
       Form {
         if current {
           Section("Destination") {
-            Text(verbatim: destination.session.account.displayName)
-            Text(verbatim: destination.session.account.server.host ?? "")
+            Text(verbatim: selectedDestination.session.account.displayName)
+            Text(verbatim: selectedDestination.session.account.server.host ?? "")
               .font(.caption).foregroundStyle(theme.mutedText)
-            Text(verbatim: destination.space.name)
-            Text(verbatim: destination.folderName).font(.headline)
+            Text(verbatim: selectedDestination.space.name)
+            Text(verbatim: selectedDestination.folderName).font(.headline)
+            Button("Change folder") { beginDestinationSelection() }
+              .disabled(!canChooseDestination || sceneID == nil)
+              .accessibilityIdentifier("backup.destination.change")
           }
           Section("Source folder") {
             if source != nil {
@@ -74,13 +90,41 @@ struct FolderBackupSetupView: View {
             .disabled(!ready || source == nil || !dateOrganizationValid)
         }
       }
+      .navigationDestination(isPresented: showsDestinationPicker) {
+        if let scope = destinationScope {
+          ScanDestinationPicker(scope: scope, mode: .folderBackup, embedded: true) { selected in
+            guard current, sceneID == scope.scene,
+              store.scanDestinationScopeIsCurrent(scope),
+              selected.scope.id == scope.id,
+              store.scanDestinationIsCurrent(selected.target, choice: selected)
+            else { return }
+            chosenDestination = selected
+            failure = nil
+          }
+        }
+      }
     }
     .fileImporter(isPresented: $selecting, allowedContentTypes: [.folder], onCompletion: picked)
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { close() }
     }
-    .onDisappear { invalidate() }
+    .onDisappear { work?.cancel() }
+  }
+
+  private var showsDestinationPicker: Binding<Bool> {
+    Binding(
+      get: { destinationScope != nil },
+      set: { if !$0 { destinationScope = nil } })
+  }
+
+  private func beginDestinationSelection() {
+    guard canChooseDestination, let sceneID else { return }
+    do {
+      destinationScope = try store.scanDestinationScope(origin: destination, scene: sceneID)
+    } catch {
+      failure = Self.message(error)
+    }
   }
 
   private func picked(_ result: Result<URL, any Error>) {
@@ -123,9 +167,9 @@ struct FolderBackupSetupView: View {
         try await store.saveFolderBackup(
           source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
           timeZoneIdentifier: TimeZone.current.identifier, destination: destination,
-          mediaType: mediaType)
+          mediaType: mediaType, choice: chosenDestination)
         try Task.checkCancellation()
-        if current {
+        if current && destinationCurrent {
           store.library.message = "Backup profile saved."
           close()
         }
@@ -142,6 +186,8 @@ struct FolderBackupSetupView: View {
     sourceName = ""
     exclusions = ""
     mediaType = .allFiles
+    chosenDestination = nil
+    destinationScope = nil
   }
 
   private func close() {
@@ -154,6 +200,7 @@ struct FolderBackupSetupView: View {
     if let error = error as? FolderBackupProfileError { return error.localizedDescription }
     if error as? BackupPlanningError == .invalidRules { return "Check the exclusion patterns." }
     if let error = error as? CloudError { return error.localizedDescription }
+    if let error = error as? VerifiedFolderCreationError { return error.localizedDescription }
     return "Raiun could not save the backup profile. Check the folder and account."
   }
 }

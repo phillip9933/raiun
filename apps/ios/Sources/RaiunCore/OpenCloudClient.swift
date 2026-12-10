@@ -20,6 +20,22 @@ public enum OrdinaryPlacementError: Error, Equatable, Sendable, LocalizedError {
   }
 }
 
+public enum VerifiedFolderCreationError: Error, Equatable, Sendable, LocalizedError {
+  /// The server refused a create-only request because the parent or target changed.
+  case conflict
+  /// MKCOL may have reached the server, but the requested folder was not verified afterward.
+  case outcomeUncertain
+
+  public var errorDescription: String? {
+    switch self {
+    case .conflict:
+      "The parent or folder changed. Refresh this location before choosing again."
+    case .outcomeUncertain:
+      "The folder may have been created. Refresh this location before trying again."
+    }
+  }
+}
+
 /// Ordinary file operations and vault discovery. Decryption uses a separate authenticated boundary.
 public struct OpenCloudClient: Sendable {
   public let account: CloudAccount
@@ -385,6 +401,57 @@ public struct OpenCloudClient: Sendable {
     try await requireFolder(parentURL, space: space, credential: credential)
     _ = try await execute(
       request(destination, method: "MKCOL", credential: credential), expected: [201])
+  }
+
+  /// Creates one child of the exact reviewed ordinary parent and returns it only after
+  /// a unique, fresh DAV read verifies its identity. The server does not provide an
+  /// atomic condition tying MKCOL to the parent's ID, so the parent is checked on both
+  /// sides of the mutation. A replacement during the request makes the outcome uncertain.
+  public func createVerifiedFolder(
+    name: String, parent: URL, expectedParentID: String, in space: CloudSpace,
+    credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> CloudItem {
+    guard !expectedParentID.isEmpty else { throw CloudError.invalidResponse }
+    let child = try childURL(name: name, parent: parent, in: space)
+    let mutation = try request(child, method: "MKCOL", credential: credential)
+    try await requireCurrent()
+    try await requireFolder(
+      parent, expectedID: expectedParentID, space: space, credential: credential,
+      requireOrdinaryMetadata: true)
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    do {
+      _ = try await execute(mutation, expected: [201])
+    } catch let error as CloudError where error == .http(405) || error == .http(409) {
+      throw VerifiedFolderCreationError.conflict
+    } catch {
+      // Cancellation, transport loss, an unexpected status, or an unreadable success
+      // response cannot prove that the server did not create the folder.
+      throw VerifiedFolderCreationError.outcomeUncertain
+    }
+
+    do {
+      try await requireCurrent()
+      try await requireFolder(
+        parent, expectedID: expectedParentID, space: space, credential: credential,
+        requireOrdinaryMetadata: true)
+      try await requireCurrent()
+      let matches = try await listing(
+        child, space: space, children: false, expectedID: nil, credential: credential,
+        requireOrdinaryMetadata: true, requireExactSelf: true)
+      try await requireCurrent()
+      guard matches.count == 1, let created = matches.first,
+        created.isFolder, !created.isEncryptedBoundary, !created.id.isEmpty,
+        !created.id.utf8.elementsEqual(expectedParentID.utf8),
+        EncryptedRootMetadata.sameCollection(created.url, child),
+        created.name.utf8.elementsEqual(name.utf8)
+      else { throw CloudError.invalidResponse }
+      return created
+    } catch {
+      throw VerifiedFolderCreationError.outcomeUncertain
+    }
   }
 
   public func rename(

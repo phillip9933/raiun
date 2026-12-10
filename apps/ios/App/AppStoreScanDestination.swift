@@ -152,6 +152,36 @@ extension AppStore {
     return ChosenScanDestination(scope: scope, target: destination)
   }
 
+  func createBackupPickerFolder(
+    name: String, in parent: ScanFolderCandidate, scope: ScanDestinationScope,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> ScanFolderCandidate {
+    try requireScanDestination(scope, space: parent.space)
+    try await requireCurrent()
+    let client = makeClient(scope.session.account)
+    let expected = try client.childURL(name: name, parent: parent.url, in: parent.space)
+    let authorization = try await scanDestinationCredential(
+      scope: scope, folder: parent.url, itemID: parent.itemID, space: parent.space, client: client)
+    let created = try await network {
+      try await client.createVerifiedFolder(
+        name: name, parent: parent.url, expectedParentID: parent.itemID, in: parent.space,
+        credential: authorization,
+        requireCurrent: {
+          try await self.requireScanDestination(scope, space: parent.space)
+          try await requireCurrent()
+        })
+    }
+    do {
+      try requireScanDestination(scope, space: parent.space)
+      try await requireCurrent()
+      guard let candidate = ScanFolderCandidate(child: created, in: parent, expectedURL: expected)
+      else { throw CloudError.invalidResponse }
+      return candidate
+    } catch {
+      throw VerifiedFolderCreationError.outcomeUncertain
+    }
+  }
+
   func scanDestinationCredential(
     for choice: ChosenScanDestination, client: OpenCloudClient
   ) async throws -> AccessCredential {

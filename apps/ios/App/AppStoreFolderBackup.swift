@@ -67,24 +67,32 @@ extension AppStore {
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination,
-    mediaType: FolderBackupMediaType = .allFiles
+    mediaType: FolderBackupMediaType = .allFiles, choice: ChosenScanDestination? = nil
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
-    try requireBackupDestination(destination)
-    let saved = destination.session.account
+    if let choice, choice.scope.origin?.id != destination.id {
+      throw FolderBackupProfileError.changed
+    }
+    let target = choice?.target ?? destination
+    try requireBackupDestination(target, choice: choice)
+    let saved = target.session.account
     let account = CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName)
     let profiles = FolderBackupProfileStore(library: try FileLibraryDisk.root())
     let snapshot = try profiles.read(for: account)
     _ = try BackupExclusions(patterns: exclusions)
-    let authorization = try await credential(saved)
-    try requireBackupDestination(destination)
     let client = makeClient(saved)
-    let (folder, space, itemID) = (destination.folder, destination.space, destination.folderItemID)
-    try await network {
-      try await client.checkOrdinaryUploadFolder(
-        folder, expectedID: itemID, in: space, credential: authorization)
+    let (folder, space, itemID) = (target.folder, target.space, target.folderItemID)
+    if let choice {
+      _ = try await scanDestinationCredential(for: choice, client: client)
+    } else {
+      let authorization = try await credential(saved)
+      try requireBackupDestination(destination)
+      try await network {
+        try await client.checkOrdinaryUploadFolder(
+          folder, expectedID: itemID, in: space, credential: authorization)
+      }
     }
-    try requireBackupDestination(destination)
+    try requireBackupDestination(target, choice: choice)
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let profile = FolderBackupProfile(
       name: name, source: source, space: space, destination: folder,
@@ -231,9 +239,11 @@ extension AppStore {
     return profile
   }
 
-  private func requireBackupDestination(_ destination: OrdinaryFolderDestination) throws {
+  private func requireBackupDestination(
+    _ destination: OrdinaryFolderDestination, choice: ChosenScanDestination? = nil
+  ) throws {
     try Task.checkCancellation()
-    guard folderDestinationIsCurrent(destination) else {
+    guard scanDestinationIsCurrent(destination, choice: choice) else {
       throw FolderBackupProfileError.changed
     }
   }
