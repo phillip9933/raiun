@@ -37,12 +37,14 @@ struct SettingsView: View {
           entry("Appearance", detail: "Theme, language and file list", icon: "paintpalette")
         }
         .accessibilityIdentifier("settings.appearance-link")
+        .raiunSettingsRowSurface()
         NavigationLink {
           FileOpeningSettingsView()
         } label: {
           entry("Opening files", detail: "Preview or ask before sharing", icon: "folder")
         }
         .accessibilityIdentifier("settings.opening-files-link")
+        .raiunSettingsRowSurface()
       }
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
@@ -54,12 +56,15 @@ struct SettingsView: View {
           entry("Permissions", detail: "Camera and photo library access", icon: "hand.raised")
         }
         .accessibilityIdentifier("settings.permissions-link")
+        .raiunSettingsRowSurface()
       }
       Section("Data") {
         if !store.isUITest {
           Button("Folder backups", systemImage: "externaldrive") {
             backupAccount = store.searchContext()
-          }.disabled(store.loading || store.recoveryRequired)
+          }
+          .disabled(store.loading || store.recoveryRequired)
+          .raiunSettingsRowSurface()
           Button {
             guard !requestingPhotoAccess else { return }
             if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
@@ -86,6 +91,7 @@ struct SettingsView: View {
               || store.selectedAccount == nil
           )
           .accessibilityIdentifier("settings.camera-backup")
+          .raiunSettingsRowSurface()
         }
         NavigationLink {
           TemporaryFilesSettingsView(previews: store.onlinePreview)
@@ -95,6 +101,7 @@ struct SettingsView: View {
             icon: "clock.arrow.circlepath")
         }
         .accessibilityIdentifier("settings.temporary-files-link")
+        .raiunSettingsRowSurface()
       }
       accountsSection
       SettingsAboutSection()

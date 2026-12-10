@@ -30,12 +30,18 @@ public struct OpenCloudClient: Sendable {
     self.transport = transport
   }
 
-  public func listSpaces(
+  public func listSpaces(credential: AccessCredential) async throws -> [CloudSpace] {
+    try await listSpaces(credential: credential, requireCurrent: nil)
+  }
+
+  func listSpaces(
     credential: AccessCredential,
-    requireCurrent: (@Sendable () async throws -> Void)? = nil
+    requireCurrent: (@Sendable () async throws -> Void)?
   ) async throws -> [CloudSpace] {
-    try await listGraphSpaces(credential: credential, requireCurrent: requireCurrent) {
-      drive, policy in
+    try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: requireCurrent != nil,
+      requireCurrent: requireCurrent
+    ) { drive, policy in
       guard !drive.isVault else { return nil }
       guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
         throw CloudError.invalidResponse

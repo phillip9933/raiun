@@ -38,6 +38,7 @@ struct SettingsAccountsSection: View {
             .disabled(isSampleAccount)
             .settingsProbeGeometry("Remove account")
         }
+        .raiunSettingsRowSurface()
         if !isSampleAccount {
           Button {
             onEditAccent(account)
@@ -46,6 +47,7 @@ struct SettingsAccountsSection: View {
           }
           .accessibilityLabel("Account color for \(account.displayName)")
           .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
+          .raiunSettingsRowSurface(.secondary)
         }
       }
       if let onAccountInformation, !isSampleAccount {
@@ -53,10 +55,12 @@ struct SettingsAccountsSection: View {
           onAccountInformation()
         }
         .accessibilityIdentifier("settings.account-information")
+        .raiunSettingsRowSurface()
       }
       if let onServerConnection, !isSampleAccount {
         Button("Server connection", systemImage: "network") { onServerConnection() }
           .accessibilityIdentifier("settings.server-connection")
+          .raiunSettingsRowSurface()
       }
       Button(action: onAdd) {
         HStack {
@@ -68,6 +72,7 @@ struct SettingsAccountsSection: View {
         .font(.body)
       }
       .settingsProbeGeometry("Add account")
+      .raiunSettingsRowSurface(.primary)
     } header: {
       Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
     }
@@ -91,7 +96,7 @@ struct SettingsAppearanceView: View {
     Form {
       SettingsAppearanceSection(appearance: $appearance)
       Section {
-        paletteLink
+        paletteLink.raiunSettingsRowSurface()
       }
       if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
         Section {
@@ -101,18 +106,23 @@ struct SettingsAppearanceView: View {
             Text("Bottom navigation").font(.body).fixedSize(horizontal: false, vertical: true)
           }
           .accessibilityIdentifier("settings.tab-order")
+          .raiunSettingsRowSurface()
         }
         Section {
           SettingsChromeAppearanceLink(surface: .dock)
+            .raiunSettingsRowSurface()
           SettingsChromeAppearanceLink(surface: .topBar)
+            .raiunSettingsRowSurface()
           SettingsChromeAppearanceLink(surface: .menu)
+            .raiunSettingsRowSurface()
         }
       }
       RaiunBackgroundSettings()
       BrowserFileDisplaySettings()
     }
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
+    .modifier(RaiunSettingsSurfaces())
     .navigationTitle("Appearance")
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
@@ -148,6 +158,7 @@ struct SettingsAppearanceView: View {
 
 private struct SettingsChromeAppearanceLink: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   @AppStorage private var preference: String
   let surface: RaiunChromeSurface
 
@@ -158,19 +169,21 @@ private struct SettingsChromeAppearanceLink: View {
 
   var body: some View {
     let selected = RaiunSurfaceFinish(rawValue: preference) ?? .opaque
+    let layout =
+      textSize >= .xxxLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
     NavigationLink {
       RaiunChromeAppearanceSettings(surface: surface)
     } label: {
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 8) {
-          Text(surface.title).font(.body).fixedSize()
-          Spacer(minLength: 8)
-          finish(selected).fixedSize()
-        }
-        VStack(alignment: .leading, spacing: 4) {
-          Text(surface.title).font(.body).fixedSize(horizontal: false, vertical: true)
-          finish(selected).fixedSize(horizontal: false, vertical: true)
-        }
+      layout {
+        Text(surface.title)
+          .font(.body)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Text(selected.title)
+          .font(.subheadline)
+          .foregroundStyle(theme.mutedText)
+          .layoutPriority(1)
       }
     }
     .accessibilityLabel(Text(surface.title))
@@ -178,9 +191,6 @@ private struct SettingsChromeAppearanceLink: View {
     .accessibilityIdentifier(surface.accessibilityID)
   }
 
-  private func finish(_ selected: RaiunSurfaceFinish) -> some View {
-    Text(selected.title).font(.subheadline).foregroundStyle(theme.mutedText)
-  }
 }
 
 struct SettingsAppearanceSection: View {
@@ -197,6 +207,7 @@ struct SettingsAppearanceSection: View {
       .pickerStyle(.menu)
       .accessibilityIdentifier("settings.appearance")
       .settingsProbeGeometry("Theme")
+      .raiunSettingsRowSurface()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
         Link(destination: settings) {
           Text("Language")
@@ -207,6 +218,7 @@ struct SettingsAppearanceSection: View {
         }
         .accessibilityIdentifier("settings.language")
         .settingsProbeGeometry("Language link")
+        .raiunSettingsRowSurface()
       }
     } header: {
       Text("Theme and language")
@@ -233,12 +245,14 @@ struct SettingsAboutSection: View {
           .settingsProbeGeometry("App value")
       }
       .settingsProbeGeometry("App row")
+      .raiunSettingsRowSurface()
 
       Text("An independent OpenCloud client.")
         .font(.body)
         .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("Description")
+        .raiunSettingsRowSurface()
 
       Link(destination: URL(string: "https://github.com/phillip9933/raiun")!) {
         Text("Source and support")
@@ -250,12 +264,14 @@ struct SettingsAboutSection: View {
           .contentShape(Rectangle())
       }
       .settingsProbeGeometry("Source and support")
+      .raiunSettingsRowSurface()
 
       Text("Licensed under AGPL-3.0-only.")
         .font(.caption)
         .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("License")
+        .raiunSettingsRowSurface()
     } header: {
       Text("About")
         .font(.body)

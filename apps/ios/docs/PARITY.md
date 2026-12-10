@@ -132,6 +132,11 @@ On compact screens, Settings opens as a full screen within the active
 Raiun window. Files and the dock retain their navigation state while
 the Settings screen owns touch and accessibility focus.
 
+The Files top bar finish now spans the search header, breadcrumbs and
+sort controls. The status area keeps a solid theme color. Unselected
+grid tiles over wallpaper use a lighter tint when Reduce Transparency
+is off. Selected tiles retain a stronger surface.
+
 The ordinary TXT and Markdown editor offers **Save a copy to Files**.
 It snapshots the reviewed text, preserves its UTF-8 encoding mark and
 line endings, and lets the user select an iOS Files folder and confirm the
@@ -143,6 +148,10 @@ Unlocked vault listings place folders before files and sort by name. They
 use the file display preferences for hidden files, filename extensions,
 and size. The displayed size is an estimate derived from the encrypted
 listing length. Native coverage of the new rows is pending.
+JPEG and PNG vault previews can pinch or use buttons to zoom from
+1× to 5×. Panning stays inside the preview, and leaving it clears
+the magnification. The preview uses the existing memory and image
+size limits. Native gesture and accessibility checks are pending.
 
 Offline uses Detailed list, Condensed list and Grid from the shared file
 display preference. Date created sorts on the metadata supplied with each

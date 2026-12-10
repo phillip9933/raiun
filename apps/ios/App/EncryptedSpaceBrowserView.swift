@@ -128,9 +128,8 @@
             VStack(alignment: .leading, spacing: 12) {
               Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
               if let preview {
-                Image(preview.bitmap, scale: 1, label: Text("Encrypted image preview"))
-                  .resizable()
-                  .scaledToFit()
+                EncryptedImagePreview(image: preview)
+                  .id(ObjectIdentifier(preview.bitmap))
               } else {
                 Text("This encrypted image could not be previewed.")
               }

@@ -210,6 +210,7 @@ jobs:
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
+                -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
               )
             fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
@@ -222,6 +223,7 @@ jobs:
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
+              -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \
               -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \
               "${regression_selectors[@]}" \
               -resultBundlePath "$result" test-without-building \
@@ -230,6 +232,7 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
+            -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
@@ -303,7 +306,7 @@ jobs:
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           fi
-          xcrun simctl spawn "$simulator" log show --last 15m --style compact \
+          xcrun simctl spawn "$simulator" log show --last 15m --style compact --info --debug \
             --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
           if [[ -d "$result" ]]; then
@@ -322,16 +325,20 @@ jobs:
           destination = evidence / "text-editor-surface-attachments"
           destination.mkdir(exist_ok=True)
           manifest = json.loads((source / "manifest.json").read_text())
-          test_id = "LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent()"
+          editor_tests = (
+              "LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent()",
+              "OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime()",
+          )
           selected = []
           for entry in manifest:
-              if entry.get("testIdentifier") != test_id:
+              if entry.get("testIdentifier") not in editor_tests:
                   continue
               captures = []
               for attachment in entry.get("attachments", []):
                   label = attachment.get("suggestedHumanReadableName", "")
                   if not label.startswith(("positive-native-text-editor-surface-",
-                                           "incomplete-native-text-editor-surface-")):
+                                           "incomplete-native-text-editor-surface-",
+                                           "ocnote-edit-snapshot-window-synthetic")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
@@ -354,7 +361,8 @@ jobs:
                   label = attachment.get("suggestedHumanReadableName", "")
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
-                                           "upload-form-unavailable", "upload-add-action-unavailable")):
+                                           "upload-form-unavailable", "upload-add-action-unavailable",
+                                           "settings-scrolled-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

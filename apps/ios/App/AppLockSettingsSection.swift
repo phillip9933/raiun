@@ -50,6 +50,7 @@ struct AppLockSettingsSection: View {
         )
         .accessibilityIdentifier("settings.app-lock.enabled")
         .disabled(access.settingsChangeInProgress)
+        .raiunSettingsRowSurface()
         if proposed.enabled {
           Picker(
             "Lock after leaving Raiun",
@@ -66,11 +67,14 @@ struct AppLockSettingsSection: View {
           }
           .accessibilityIdentifier("settings.app-lock.delay")
           .disabled(access.settingsChangeInProgress)
+          .raiunSettingsRowSurface()
         }
         if access.settingsChangeInProgress {
           ProgressView("Checking device authentication…")
+            .raiunSettingsRowSurface()
           if let requestID {
             Button("Cancel change", role: .cancel) { actions.cancel(requestID) }
+              .raiunSettingsRowSurface(.secondary)
           }
         } else if proposed != saved {
           Button("Save App Lock settings") {
@@ -78,12 +82,15 @@ struct AppLockSettingsSection: View {
             needsActiveScene = requestID == nil && access.authenticationError == nil
           }
           .accessibilityIdentifier("settings.app-lock.save")
+          .raiunSettingsRowSurface(.primary)
         }
         if let error = access.authenticationError {
           Text(error.localizedDescription).fixedSize(horizontal: false, vertical: true)
+            .raiunSettingsRowSurface()
         } else if needsActiveScene {
           Text("App Lock settings could not start. Try again while Raiun is active.")
             .fixedSize(horizontal: false, vertical: true)
+            .raiunSettingsRowSurface()
         }
       }
     } header: {

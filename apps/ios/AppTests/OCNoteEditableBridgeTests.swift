@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import WebKit
 import XCTest
 
 @testable import Raiun
@@ -52,9 +53,18 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     XCTAssertEqual(formatted, .completed)
 
     let changed = expectation(description: "Second snapshot includes formatting")
+    let beforeSnapshot = mountedState(owner, window: window)
     XCTAssertTrue(
       owner.requestSnapshot { bytes in
         guard let bytes, let text = String(data: bytes, encoding: .utf8) else {
+          let attachment = XCTAttachment(
+            string: """
+              Before request: \(beforeSnapshot)
+              At callback: \(self.mountedState(owner, window: window))
+              """)
+          attachment.name = "ocnote-edit-snapshot-window-synthetic"
+          attachment.lifetime = .keepAlways
+          self.add(attachment)
           XCTFail("Missing bounded UTF-8 snapshot")
           changed.fulfill()
           return
@@ -65,6 +75,20 @@ final class OCNoteEditableBridgeTests: XCTestCase {
       })
     let second = await XCTWaiter().fulfillment(of: [changed], timeout: 3)
     XCTAssertEqual(second, .completed)
+  }
+
+  private func mountedState(_ owner: UIViewController, window: UIWindow) -> String {
+    let view = owner.viewIfLoaded
+    let webView = view?.subviews.compactMap { $0 as? WKWebView }.first
+    return [
+      "scene active=\(window.windowScene?.activationState == .foregroundActive)",
+      "window key=\(window.isKeyWindow)",
+      "window visible=\(!window.isHidden)",
+      "host attached=\(view?.window === window)",
+      "WebView attached=\(webView?.window === window)",
+      "WebView visible=\(webView?.isHidden == false)",
+      "nonempty WebView=\(webView?.bounds.isEmpty == false)",
+    ].joined(separator: ", ")
   }
 
   func testReadOnlyDefaultNeverAcceptsEditOperations() async throws {

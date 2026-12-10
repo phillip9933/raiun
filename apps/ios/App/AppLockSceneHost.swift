@@ -272,6 +272,7 @@ enum AppLockSceneHost {
       updateSafeRoot()
       guard activation == .active, sceneID != nil else {
         #if DEBUG
+          logWindowDiagnostic(.sceneInactive)
           observeCover(.sceneInactive)
         #endif
         cover()
@@ -279,6 +280,7 @@ enum AppLockSceneHost {
       }
       guard access.contentIsReady, store.contentIsReady else {
         #if DEBUG
+          logWindowDiagnostic(.readiness)
           observeCover(.readiness)
         #endif
         cover()
@@ -421,7 +423,7 @@ enum AppLockSceneHost {
     #if DEBUG
       private enum WindowDiagnosticEvent: String {
         case covered, admitted, modalPending, modalCompleted, modalUnavailable
-        case partialRoot, noModalRoot
+        case partialRoot, noModalRoot, readiness, sceneInactive
       }
 
       /// Synthetic UI-test diagnostics only. Record no account, view, or accessibility text.
@@ -429,7 +431,7 @@ enum AppLockSceneHost {
         _ event: WindowDiagnosticEvent, stage: AppLockModalVisibility.RejectionStage? = nil
       ) {
         let arguments = ProcessInfo.processInfo.arguments
-        guard observedAdmission, arguments.contains("--ui-testing"),
+        guard arguments.contains("--ui-testing"),
           arguments.contains("--ui-lock-window-diagnostics"), windowDiagnosticCount < 32
         else { return }
         let values = [
@@ -442,6 +444,9 @@ enum AppLockSceneHost {
           modalTransition?.completed == true ? "1" : "0",
           activation == .active ? "1" : "0",
           scene.activationState == .foregroundActive ? "1" : "0",
+          observedAdmission ? "1" : "0",
+          container.store.appLock.contentIsReady ? "1" : "0",
+          container.store.contentIsReady ? "1" : "0",
           stage?.rawValue ?? "-",
         ]
         let record = values.joined(separator: ",")

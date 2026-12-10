@@ -4,6 +4,9 @@ import SwiftUI
 struct BrowserView: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunCompactDrawerIsOpen) private var drawerOpen
+  @Environment(\.raiunWallpaper) private var wallpaper
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorScheme) private var colorScheme
   @AppStorage(RaiunChromeSurface.topBar.storageKey)
   private var topBarFinish = RaiunSurfaceFinish.opaque.rawValue
   private let showSavedItems: (@MainActor () -> Void)?
@@ -236,18 +239,7 @@ struct BrowserView: View {
 
   private var filesLayout: some View {
     VStack(spacing: 0) {
-      if isSelectingFiles {
-        fileSelectionBar
-      } else {
-        topSearchBar
-      }
-      if store.selectedSpace != nil {
-        if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
-        folderBreadcrumb
-      } else if usesCompactFilesChrome {
-        compactLocationsHeader
-      }
-      if !isSelectingFiles { browseToolbar }
+      filesHeader
       if let fileBatch, fileBatch.scope == currentToolbarScope {
         FileBatchDownloadStatus(download: store.ordinaryFileDownloads, scopeID: fileBatch.id) {
           closeFileBatch()
@@ -278,7 +270,30 @@ struct BrowserView: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
-    .background { RaiunWallpaperCanvas().ignoresSafeArea() }
+    .background {
+      RaiunWallpaperCanvas().ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+    }
+    .background { theme.canvas.ignoresSafeArea() }
+  }
+
+  private var filesHeader: some View {
+    VStack(spacing: 0) {
+      if isSelectingFiles {
+        fileSelectionBar
+      } else {
+        topSearchBar
+      }
+      if store.selectedSpace != nil {
+        if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
+        folderBreadcrumb
+      } else if usesCompactFilesChrome {
+        compactLocationsHeader
+      }
+      if !isSelectingFiles { browseToolbar }
+    }
+    .background {
+      RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
+    }
   }
 
   private var browseSurface: some View {
@@ -947,9 +962,6 @@ struct BrowserView: View {
       .disabled(selectedFiles.isEmpty || store.isUITest || fileBatchIsRunning)
     }
     .padding(.horizontal, 8)
-    .background {
-      RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
-    }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.selection.toolbar")
   }
@@ -1279,9 +1291,6 @@ struct BrowserView: View {
       },
       accountMenu: { accountMenu }
     )
-    .background {
-      RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
-    }
   }
 
   private func openBrowseDrawer() {
@@ -1434,7 +1443,7 @@ struct BrowserView: View {
                   item: item, thumbnails: store.isUITest ? nil : thumbnails,
                   display: fileDisplay, condensed: fileLayout == .condensed
                 )
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
@@ -1442,6 +1451,10 @@ struct BrowserView: View {
               itemActionsButton(item)
             }
             .contextMenu { itemActions(item) }
+            .listRowInsets(
+              usesCompactFilesChrome
+                ? EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16) : nil
+            )
             .listRowSeparator(showFileRowDividers ? .visible : .hidden)
             .listRowBackground(theme.surface)
             .listRowSeparatorTint(theme.divider)
@@ -1513,7 +1526,7 @@ struct BrowserView: View {
       .padding(12)
       .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
       .background {
-        selectionBackground(for: item).clipShape(.rect(cornerRadius: 14))
+        selectionBackground(for: item, tile: true).clipShape(.rect(cornerRadius: 14))
       }
     }
     .buttonStyle(.plain)
@@ -1526,9 +1539,14 @@ struct BrowserView: View {
     selectedFiles.contains(where: { $0.matches(item) })
   }
 
-  private func selectionBackground(for item: CloudItem) -> some View {
-    theme.surface.overlay {
-      if isSelectingFiles && fileIsSelected(item) { theme.accent.opacity(0.15) }
+  private func selectionBackground(for item: CloudItem, tile: Bool = false) -> some View {
+    let selected = isSelectingFiles && fileIsSelected(item)
+    let opacity =
+      tile && !selected && wallpaper != nil && !reduceTransparency
+      ? theme.photoTintOpacity(dark: colorScheme == .dark, minimum: 0.42)
+      : 1
+    return theme.surface.opacity(opacity).overlay {
+      if selected { theme.accent.opacity(0.15) }
     }
   }
 

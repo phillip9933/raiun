@@ -19,7 +19,7 @@ public struct ProjectSpaceRenameClient: Sendable {
 
   public func rename(
     _ captured: CloudSpace, to proposedName: String, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> CloudSpace {
     let name: String
     do { name = try ProjectSpaceCreationClient.normalizedName(proposedName) } catch {
@@ -45,7 +45,7 @@ public struct ProjectSpaceRenameClient: Sendable {
     // another administrator can still rename the Space between this read and our PATCH.
     let endpoint = try Self.driveEndpoint(server: account.server, driveID: captured.id)
     try policy.sameOrigin(endpoint)
-    let body = try JSONEncoder().encode(RenameBody(name: name))
+    let body = try JSONEncoder().encode(ProjectSpaceRenameBody(name: name))
     let mutation = try request(endpoint, credential: credential, method: "PATCH", body: body)
     try SpaceRenameEndpoint.admit(mutation, server: account.server, driveID: captured.id)
     try await requireCurrent()
@@ -143,8 +143,9 @@ public struct ProjectSpaceRenameClient: Sendable {
     return CloudSpace(id: id, name: name, davRoot: davRoot, rootItemID: rootID, isProject: true)
   }
 
-  private struct RenameBody: Codable { let name: String }
 }
+
+private struct ProjectSpaceRenameBody: Codable { let name: String }
 
 private enum SpaceRenameEndpoint {
   static func admit(_ request: URLRequest, server: URL, driveID: String) throws {
@@ -158,7 +159,7 @@ private enum SpaceRenameEndpoint {
           .absoluteString.utf8),
       request.value(forHTTPHeaderField: "Content-Type") == "application/json",
       let body = request.httpBody, body.count <= 2_048,
-      let payload = try? JSONDecoder().decode(RenameBody.self, from: body),
+      let payload = try? JSONDecoder().decode(ProjectSpaceRenameBody.self, from: body),
       try ProjectSpaceCreationClient.normalizedName(payload.name).utf8.elementsEqual(
         payload.name.utf8),
       !request.httpShouldHandleCookies,

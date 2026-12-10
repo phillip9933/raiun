@@ -8,11 +8,13 @@ private actor ProjectSpaceRenameTransport: HTTPTransport {
     let status: Int
     let body: Data
     let url: URL?
+    let contentRange: String?
 
-    init(_ status: Int, _ json: String, url: URL? = nil) {
+    init(_ status: Int, _ json: String, url: URL? = nil, contentRange: String? = nil) {
       self.status = status
       body = Data(json.utf8)
       self.url = url
+      self.contentRange = contentRange
     }
   }
 
@@ -25,7 +27,9 @@ private actor ProjectSpaceRenameTransport: HTTPTransport {
     requests.append(request)
     guard !replies.isEmpty else { throw CloudError.network }
     let reply = replies.removeFirst()
-    return HTTPResponse(status: reply.status, body: reply.body, url: reply.url ?? request.url)
+    return HTTPResponse(
+      status: reply.status, body: reply.body, contentRange: reply.contentRange,
+      url: reply.url ?? request.url)
   }
 }
 
@@ -132,16 +136,18 @@ final class ProjectSpaceRenameClientTests: XCTestCase {
     let wrongIdentity = Self.renamed.replacingOccurrences(
       of: "storage$project", with: "storage$other")
     let staleListing = Self.listing
+    let partialListing = Reply(200, Self.renamedListing, contentRange: "items 0-0/2")
     for replies in [
       [Reply(200, Self.listing), Reply(200, wrongIdentity)],
       [Reply(200, Self.listing), Reply(200, Self.renamed), Reply(200, staleListing)],
+      [Reply(200, Self.listing), Reply(200, Self.renamed), partialListing],
     ] {
       let transport = ProjectSpaceRenameTransport(replies)
       let client = ProjectSpaceRenameClient(account: Self.account, transport: transport)
       do {
         _ = try await client.rename(
           space(), to: "New name", credential: Self.credential, requireCurrent: {})
-        XCTFail("A mismatched identity or stale refreshed listing is ambiguous")
+        XCTFail("A mismatched identity, stale listing or partial response is ambiguous")
       } catch { XCTAssertEqual(error as? ProjectSpaceRenameError, .outcomeUncertain) }
       let requests = await transport.requests
       XCTAssertEqual(

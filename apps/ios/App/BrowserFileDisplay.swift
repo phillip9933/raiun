@@ -87,22 +87,27 @@ struct BrowserFileDisplaySettings: View {
         }
       }
       .accessibilityIdentifier("settings.file-display.layout")
+      .raiunSettingsRowSurface()
       Toggle(isOn: preferences.$showSize) {
         Text("File size").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display.size")
+      .raiunSettingsRowSurface()
       Toggle(isOn: preferences.$showModified) {
         Text("Date modified").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display.modified")
+      .raiunSettingsRowSurface()
       Toggle(isOn: preferences.$showExtensions) {
         Text("File extensions").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display.extensions")
+      .raiunSettingsRowSurface()
       Toggle(isOn: preferences.$showHidden) {
         Text("Hidden files").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display.hidden")
+      .raiunSettingsRowSurface()
       Toggle(isOn: $showFileRowDividers) {
         Text("File list dividers")
           .fixedSize(horizontal: false, vertical: true)
@@ -110,6 +115,7 @@ struct BrowserFileDisplaySettings: View {
       }
       .accessibilityIdentifier("settings.file-row-dividers")
       .settingsProbeGeometry("File row dividers switch")
+      .raiunSettingsRowSurface()
     } header: {
       Text("File list display").foregroundStyle(theme.mutedText)
     }

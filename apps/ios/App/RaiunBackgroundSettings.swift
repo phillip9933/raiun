@@ -18,22 +18,27 @@ struct RaiunBackgroundSettings: View {
       }
       .disabled(!background.isReady || background.isBusy)
       .accessibilityIdentifier("settings.background.choose")
+      .raiunSettingsRowSurface()
       if hasImage {
         Button("Preview") { showingPreview = true }
           .accessibilityIdentifier("settings.background.preview")
+          .raiunSettingsRowSurface(.secondary)
         Button("Use default background") {
           Task { await background.remove() }
         }
         .disabled(!background.isReady || background.isBusy)
         .accessibilityIdentifier("settings.background.remove")
+        .raiunSettingsRowSurface(.secondary)
       }
       if background.isBusy {
         ProgressView("Loading image…")
+          .raiunSettingsRowSurface()
       }
       if background.hasFailed {
         Text("Couldn’t update the background image.")
           .foregroundStyle(.red)
           .accessibilityIdentifier("settings.background.error")
+          .raiunSettingsRowSurface()
       }
     } header: {
       Text("Background image")

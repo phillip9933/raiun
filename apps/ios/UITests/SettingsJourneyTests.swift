@@ -73,7 +73,7 @@ final class SettingsJourneyTests: XCTestCase {
   func testSettingsStartsWithAppearanceAndShowsNativePermissions() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics"]
     app.launch()
     defer { app.terminate() }
     try selectSettings(app)
@@ -127,7 +127,7 @@ final class SettingsJourneyTests: XCTestCase {
   private func auditAppearanceLanguage(expectedSystemSize: String) throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
     app.launch()
     defer { app.terminate() }
     try selectSettings(app)

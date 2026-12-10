@@ -164,6 +164,7 @@ enum NavigationJourney {
     let ready = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in direct.firstMatch.exists || menu.exists }, object: nil)
     guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+      captureSyntheticNavigationFailure(app, context: "navigation-unavailable")
       XCTFail("Neither the destination nor the navigation menu appeared.")
       throw Unavailable.missing
     }
@@ -191,16 +192,22 @@ enum NavigationJourney {
     if key == "settings", app.launchArguments.contains("--ui-testing"),
       !app.collectionViews["screen.settings"].waitForExistence(timeout: 5)
     {
-      XCTContext.runActivity(named: "Capture missing Settings form") { activity in
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "compact-files-hit-test-settings-form"
-        screenshot.lifetime = .keepAlways
-        activity.add(screenshot)
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "compact-files-hit-test-settings-form-hierarchy"
-        hierarchy.lifetime = .keepAlways
-        activity.add(hierarchy)
-      }
+      captureSyntheticNavigationFailure(app, context: "settings-form")
+    }
+  }
+
+  @MainActor
+  private static func captureSyntheticNavigationFailure(_ app: XCUIApplication, context: String) {
+    guard app.launchArguments.contains("--ui-testing") else { return }
+    XCTContext.runActivity(named: "Capture navigation screen") { activity in
+      let screenshot = XCTAttachment(screenshot: app.screenshot())
+      screenshot.name = "compact-files-hit-test-\(context)"
+      screenshot.lifetime = .keepAlways
+      activity.add(screenshot)
+      let hierarchy = XCTAttachment(string: app.debugDescription)
+      hierarchy.name = "compact-files-hit-test-\(context)-hierarchy"
+      hierarchy.lifetime = .keepAlways
+      activity.add(hierarchy)
     }
   }
 
