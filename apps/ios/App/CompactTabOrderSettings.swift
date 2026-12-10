@@ -75,7 +75,7 @@ struct CompactTabOrderSettings: View {
     .accessibilityIdentifier("settings.tab-order.list")
     .environment(\.defaultMinListRowHeight, 52)
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
     .environment(\.editMode, $editMode)
     .navigationTitle("Bottom navigation")
     .navigationBarTitleDisplayMode(.inline)
@@ -123,6 +123,7 @@ struct CompactTabOrderSettings: View {
     }
     .frame(minHeight: 44)
     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+    .raiunSettingsRowSurface()
   }
 
   private func destinationLabel(_ destination: CompactTabDestination) -> some View {

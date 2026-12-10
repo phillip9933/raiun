@@ -48,6 +48,8 @@ struct FolderBackupSetupView: View {
             Picker("Date folders", selection: $dateOrganization) {
               Text("Keep folder structure").tag("NONE")
               Text("Year and month").tag("YEAR_MONTH")
+              Text("Year, month and day").tag("[YYYY]/[MM]/[DD]")
+              Text("Date (YYYY-MM-DD)").tag("[YYYY]-[MM]-[DD]")
             }
             Text("Exclusions").font(.caption).foregroundStyle(theme.mutedText)
             TextEditor(text: $exclusions)

@@ -185,6 +185,8 @@ private struct SettingsChromeAppearanceLink: View {
           .foregroundStyle(theme.mutedText)
           .layoutPriority(1)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
     }
     .accessibilityLabel(Text(surface.title))
     .accessibilityValue(Text(selected.title))

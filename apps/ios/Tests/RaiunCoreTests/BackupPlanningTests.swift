@@ -129,6 +129,15 @@ final class BackupDestinationPlannerTests: XCTestCase {
     }
   }
 
+  func testAndroidDateFolderPresetsPlanAsMonthDayHierarchyOrSingleDateFolder() throws {
+    XCTAssertEqual(
+      try Self.plan(organization: "[YYYY]/[MM]/[DD]").parentSegments,
+      ["Photos", "2026", "09", "29", "Camera"])
+    XCTAssertEqual(
+      try Self.plan(organization: "[YYYY]-[MM]-[DD]").parentSegments,
+      ["Photos", "2026-09-29", "Camera"])
+  }
+
   func testAndroidAllTokensReorderedAndEnglishMonthNames() throws {
     XCTAssertEqual(
       try Self.plan(organization: "[DD]/[MMMM]/[YY]").parentSegments,

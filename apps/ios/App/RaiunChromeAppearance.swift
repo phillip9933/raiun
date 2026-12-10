@@ -123,7 +123,9 @@ struct RaiunChromeAppearanceSettings: View {
             Text(finish.title).fixedSize(horizontal: false, vertical: true)
             Spacer()
             if selected {
-              Image(systemName: "checkmark").accessibilityHidden(true)
+              Image(systemName: "checkmark")
+                .foregroundStyle(theme.accent)
+                .accessibilityHidden(true)
             }
           }
           .frame(minHeight: 44)
@@ -132,10 +134,13 @@ struct RaiunChromeAppearanceSettings: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("\(surface.accessibilityID).\(finish.rawValue)")
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .raiunSettingsRowSurface()
       }
     }
+    .environment(\.defaultMinListRowHeight, 52)
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
     .navigationTitle(surface.title)
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
