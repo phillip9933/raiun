@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -18,7 +18,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '[{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"}]' || '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]') }}
+        include: >-
+          ${{ fromJSON(
+            contains(github.event.head_commit.message, '[ios-compact-regressions]')
+              && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
+            || contains(github.event.head_commit.message, '[ios-compact-smoke-se]')
+              && '[{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
+            || contains(github.event.head_commit.message, '[ios-compact-smoke]')
+              && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"}]'
+            || '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]') }}
     # Reserve the documented runner headroom for separate native phases and evidence.
     timeout-minutes: ${{ matrix.ios == '27.2' && 90 || 60 }}
     env:
@@ -28,7 +36,8 @@ jobs:
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
       RAIUN_APP_LOCK_MENU_CONTROL: ${{ contains(github.event.head_commit.message, '[app-lock-menu-control]') }}
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
-      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') }}
+      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
+      RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
     defaults:
       run:
         working-directory: apps/ios
@@ -73,7 +82,7 @@ jobs:
             -disableAutomaticPackageResolution -resolvePackageDependencies \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
       - name: Run standalone core tests on macOS
-        if: env.RAIUN_IOS_COMPACT_SMOKE != 'true'
+        if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Build the Vault-linked app and test targets for Simulator
         id: simulator
@@ -194,6 +203,15 @@ jobs:
           )
           test_status=0
           if [[ "$RAIUN_IOS_COMPACT_SMOKE" == "true" ]]; then
+            regression_selectors=()
+            if [[ "$RAIUN_IOS_COMPACT_REGRESSIONS" == "true" ]]; then
+              regression_selectors+=(
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesSignInFailureCanOpenAddAccountForTheSameServer
+                -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
+                -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
+                -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
+              )
+            fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
@@ -205,6 +223,7 @@ jobs:
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
               -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \
+              "${regression_selectors[@]}" \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           else
@@ -326,13 +345,16 @@ jobs:
           selected = []
           for entry in manifest:
               if not entry.get("testIdentifier", "").startswith(
-                  ("CompactNavigationUITests/", "SettingsJourneyTests/")):
+                  ("CompactNavigationUITests/", "SettingsJourneyTests/",
+                   "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
+                   "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
               captures = []
               for attachment in entry.get("attachments", []):
                   label = attachment.get("suggestedHumanReadableName", "")
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-",
-                                           "storm-leading-navigation-drawer")):
+                                           "storm-leading-navigation-drawer", "storm-transfer-summary-",
+                                           "upload-form-unavailable", "upload-add-action-unavailable")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

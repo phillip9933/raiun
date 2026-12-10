@@ -51,6 +51,7 @@ struct BrowserView: View {
   @State private var notificationShares: AccountSearchContext?
   @State private var projectSpaceCreation: ProjectSpaceCreationAccess?
   @State private var projectSpacesToRefresh: ProjectSpaceCreationAccess?
+  @State private var projectSpaceRename: ProjectSpaceRenameAccess?
   @State private var accountReceivedShares: AccountSearchContext?
   @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
@@ -387,6 +388,8 @@ struct BrowserView: View {
           projectSpaceCreation?.close()
           projectSpaceCreation = nil
           projectSpacesToRefresh = nil
+          projectSpaceRename?.close()
+          projectSpaceRename = nil
           draftDestination = nil
           cloudNote = nil
           fileOpeningChoice = nil
@@ -405,6 +408,8 @@ struct BrowserView: View {
             projectSpaceCreation?.close()
             projectSpaceCreation = nil
             projectSpacesToRefresh = nil
+            projectSpaceRename?.close()
+            projectSpaceRename = nil
             draftDestination = nil
             cloudNote = nil
             fileOpeningChoice = nil
@@ -517,8 +522,13 @@ struct BrowserView: View {
   }
 
   private var accountAndItemSheets: AnyView {
-    let accountPresentations = AnyView(
+    let spacePresentations = AnyView(
       fileOperationSheets
+        .sheet(item: $projectSpaceRename) { access in
+          ProjectSpaceRenameSheet(access: access)
+        })
+    let accountPresentations = AnyView(
+      spacePresentations
         .sheet(item: $accountSearch) { context in
           SearchView(context: context) { search = "" }
         }
@@ -1348,13 +1358,8 @@ struct BrowserView: View {
               .listRowSeparator(.hidden)
           }
           ForEach(store.spaces) { space in
-            Button {
-              Task { await store.selectSpace(space) }
-            } label: {
-              SpaceLocationLabel(space: space)
-            }
-            .listRowBackground(theme.surface)
-            .accessibilityIdentifier("files.location.\(space.id)")
+            locationRow(space)
+              .listRowBackground(theme.surface)
           }
         }
       }
@@ -1454,6 +1459,35 @@ struct BrowserView: View {
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.list")
+    }
+  }
+
+  private func locationRow(_ space: CloudSpace) -> some View {
+    HStack(spacing: 4) {
+      Button {
+        Task { await store.selectSpace(space) }
+      } label: {
+        SpaceLocationLabel(space: space)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("files.location.\(space.id)")
+      if space.isProject == true && !store.isUITest {
+        Menu {
+          Button("Rename Space", systemImage: "pencil") {
+            guard scenePhase == .active, projectSpaceRename == nil else { return }
+            projectSpaceRename = store.projectSpaceRenameAccess(for: space, in: sceneID)
+          }
+        } label: {
+          Image(systemName: "ellipsis")
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Space actions")
+        .accessibilityIdentifier("files.location.actions.\(space.id)")
+        .disabled(scenePhase != .active || store.loading || store.recoveryRequired)
+      }
     }
   }
 

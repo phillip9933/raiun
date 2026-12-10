@@ -361,7 +361,10 @@ enum AppLockSceneHost {
           && attached(host, to: window, covering: window.bounds)
           && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
         #if DEBUG
-          if !acknowledged { observeCover(.partialRoot) }
+          if !acknowledged {
+            logWindowDiagnostic(.partialRoot)
+            observeCover(.partialRoot)
+          }
         #endif
         return acknowledged
       case .noModal:
@@ -369,11 +372,15 @@ enum AppLockSceneHost {
           (current == nil || current?.completed == true)
           && attached(host, to: window, covering: window.bounds)
         #if DEBUG
-          if !acknowledged { observeCover(.noModalRoot) }
+          if !acknowledged {
+            logWindowDiagnostic(.noModalRoot)
+            observeCover(.noModalRoot)
+          }
         #endif
         return acknowledged
       case .unavailable(let stage):
         #if DEBUG
+          logWindowDiagnostic(.modalUnavailable, stage: stage)
           observeCover(.modalUnavailable, stage: stage)
         #else
           _ = stage
@@ -413,11 +420,14 @@ enum AppLockSceneHost {
 
     #if DEBUG
       private enum WindowDiagnosticEvent: String {
-        case covered, admitted, modalPending, modalCompleted
+        case covered, admitted, modalPending, modalCompleted, modalUnavailable
+        case partialRoot, noModalRoot
       }
 
       /// Synthetic UI-test diagnostics only. Record no account, view, or accessibility text.
-      private func logWindowDiagnostic(_ event: WindowDiagnosticEvent) {
+      private func logWindowDiagnostic(
+        _ event: WindowDiagnosticEvent, stage: AppLockModalVisibility.RejectionStage? = nil
+      ) {
         let arguments = ProcessInfo.processInfo.arguments
         guard observedAdmission, arguments.contains("--ui-testing"),
           arguments.contains("--ui-lock-window-diagnostics"), windowDiagnosticCount < 32
@@ -432,6 +442,7 @@ enum AppLockSceneHost {
           modalTransition?.completed == true ? "1" : "0",
           activation == .active ? "1" : "0",
           scene.activationState == .foregroundActive ? "1" : "0",
+          stage?.rawValue ?? "-",
         ]
         let record = values.joined(separator: ",")
         guard record != lastWindowDiagnostic else { return }

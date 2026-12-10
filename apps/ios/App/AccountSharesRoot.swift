@@ -193,12 +193,23 @@ private struct AccountShareInventoryList: View {
     }
     .sheet(item: $details) { detail in
       AccountShareDetailsView(
-        kind: kindLabel(detail.row.kind), isCurrent: { detailsAreCurrent(detail) }
-      ) {
-        try await store.accountShareInventoryDetails(
-          for: detail.row, in: detail.snapshot, context: context, scene: scope.scene,
-          sceneRevision: scope.revision)
-      }
+        kind: kindLabel(detail.row.kind),
+        isCurrent: { detailsAreCurrent(detail) },
+        load: {
+          try await store.accountShareInventoryDetails(
+            for: detail.row, in: detail.snapshot, context: context, scene: scope.scene,
+            sceneRevision: scope.revision)
+        },
+        revoke: { review in
+          guard detailsAreCurrent(detail) else { throw CancellationError() }
+          return try await store.revokeAccountInventoryShare(
+            review, context: context, scene: scope.scene, sceneRevision: scope.revision)
+        },
+        onRevoked: { refreshed in
+          guard detailsAreCurrent(detail) else { return }
+          status = .loaded(refreshed)
+          details = nil
+        })
     }
     .task(id: request) { await load(request) }
     .onChange(of: current) { _, valid in

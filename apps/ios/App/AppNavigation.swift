@@ -32,6 +32,7 @@ struct AppNavigation: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.raiunTheme) private var theme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
@@ -215,8 +216,8 @@ struct AppNavigation: View {
           }
           .fixedSize(horizontal: false, vertical: true)
         }
-        .allowsHitTesting(!showsMenu)
-        .accessibilityHidden(showsMenu)
+        .allowsHitTesting(!showsMenu && !showsSettings)
+        .accessibilityHidden(showsMenu || showsSettings)
         if showsMenu {
           Button(action: closeMenu) {
             Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
@@ -234,9 +235,13 @@ struct AppNavigation: View {
           )
           .transition(reduceMotion ? .opacity : .move(edge: .leading))
         }
+        if showsSettings {
+          compactSettings
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.canvas)
+        }
       }
     }
-    .sheet(isPresented: $showsSettings) { compactSettings }
     .sheet(item: $drawerTrash) { TrashView(context: $0) }
     #if RAIUN_VAULT_LINKED
       .sheet(item: $drawerVault) {

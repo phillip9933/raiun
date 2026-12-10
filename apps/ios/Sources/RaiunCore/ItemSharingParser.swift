@@ -91,6 +91,7 @@ enum ItemSharingParser {
           ? displayText("share_with_displayname") : nil,
         label: kind == .publicLink ? displayText("name") : nil,
         expiration: displayText("expiration", maximum: 128),
+        wireShareID: Data(shareID.utf8),
         exactIdentity: inventoryIdentity(
           row, shareID: shareID, kind: kind, accountID: accountID, server: server),
         verifiedPermissions: inventoryPermissions(row["permissions"]))
@@ -108,9 +109,19 @@ enum ItemSharingParser {
       itemSource == nil || fileSource == nil || itemSource == fileSource,
       let server = exactIdentifier(server.absoluteString)
     else { return nil }
+    let recipientID = optionalExactIdentifier(row["share_with"]).flatMap { $0 }
+    let ordinaryRecipient = hasOrdinaryRecipient(row["share_with_user_type"], kind: kind)
+    let isFolder: Bool?
+    switch try? text(row["item_type"]) {
+    case "folder": isFolder = true
+    case "file": isFolder = false
+    default: isFolder = nil
+    }
     return AccountShareInventoryIdentity(
       accountID: Data(accountID.utf8), server: Data(server.utf8), shareID: Data(shareID.utf8),
-      resourceID: resourceID, kind: kind)
+      resourceID: resourceID, kind: kind,
+      recipientID: kind == .user || kind == .group ? recipientID : nil,
+      ordinaryRecipient: ordinaryRecipient, isFolder: isFolder)
   }
 
   private static func optionalExactIdentifier(_ value: Any?) -> Data?? {

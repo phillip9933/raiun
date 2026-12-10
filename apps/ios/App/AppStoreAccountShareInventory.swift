@@ -1,5 +1,6 @@
 import Foundation
 import RaiunCore
+import UIKit
 
 extension AppStore {
   func accountShareInventory(
@@ -27,8 +28,21 @@ extension AppStore {
     }
   }
 
+  func revokeAccountInventoryShare(
+    _ review: AccountShareInventoryDetails, context: AccountSearchContext,
+    scene: AppLockSceneState.ID, sceneRevision: UUID
+  ) async throws -> AccountShareInventory {
+    try await withAccountShareInventoryClient(
+      context, in: scene, sceneRevision: sceneRevision, mutating: true
+    ) { client, authorization, requireCurrent in
+      try await client.revokeAccountShare(
+        review, credential: authorization, requireCurrent: requireCurrent)
+    }
+  }
+
   private func withAccountShareInventoryClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, sceneRevision: UUID,
+    mutating: Bool = false,
     perform: @escaping @Sendable (
       ItemSharingClient, AccessCredential, @Sendable () async throws -> Void
     ) async throws -> Result
@@ -39,22 +53,32 @@ extension AppStore {
     else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
     let account = context.account
-    try requireAccountShareInventory(
-      context, in: scene, revision: sceneRevision, admission: admission)
+    let requireCurrent: @MainActor @Sendable () throws -> Void = {
+      try self.requireAccountShareInventory(
+        context, in: scene, revision: sceneRevision, admission: admission)
+      if mutating {
+        guard UIApplication.shared.applicationState == .active,
+          UIApplication.shared.isProtectedDataAvailable
+        else { throw CancellationError() }
+      }
+    }
+    try requireCurrent()
     let authorization = try await credential(account)
-    try requireAccountShareInventory(
-      context, in: scene, revision: sceneRevision, admission: admission)
+    try requireCurrent()
     let client = ItemSharingClient(
       account: CloudAccount(
         id: account.id, server: account.server, displayName: account.displayName))
-    let result = try await checkedSearchResult(context: context) {
-      try await perform(client, authorization) {
-        try await self.requireAccountShareInventory(
-          context, in: scene, revision: sceneRevision, admission: admission)
-      }
+    let operation: @Sendable () async throws -> Result = {
+      try await perform(client, authorization) { try await requireCurrent() }
     }
-    try requireAccountShareInventory(
-      context, in: scene, revision: sceneRevision, admission: admission)
+    if mutating {
+      let result = try await networkMutation(
+        operation, onRetired: { _ in InternalShareError.outcomeUncertain })
+      do { try requireCurrent() } catch { throw InternalShareError.outcomeUncertain }
+      return result
+    }
+    let result = try await checkedSearchResult(context: context, operation: operation)
+    try requireCurrent()
     return result
   }
 

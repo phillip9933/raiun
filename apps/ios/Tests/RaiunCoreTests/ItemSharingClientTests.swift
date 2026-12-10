@@ -179,6 +179,193 @@ final class ItemSharingClientTests: XCTestCase {
     }
   }
 
+  func testReviewedAccountDetailsExposeRevokeOnlyForExactDirectRecipients() async throws {
+    var user = fixture.share(id: "user-grant", source: "user-resource")
+    user["share_with_user_type"] = 0
+    var legacyGuest = fixture.share(id: "guest-grant", source: "guest-resource")
+    legacyGuest["share_with_user_type"] = 1
+    var group = fixture.share(id: "group-grant", source: "group-resource", type: 1)
+    group["share_with"] = "synthetic-group-id"
+    let inventoryTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([user, legacyGuest, group]),
+    ])
+    let inventory = try await ItemSharingClient(
+      account: fixture.account, transport: inventoryTransport
+    ).accountInventory(credential: fixture.credential)
+
+    for (identifier, expected) in [
+      ("user-grant", true), ("guest-grant", false),
+      ("group-grant", true),
+    ] {
+      let row = try XCTUnwrap(
+        inventory.rows.first { $0.exactIdentity?.shareID == Data(identifier.utf8) })
+      let detailsTransport = ItemSharingTransport([
+        fixture.capability(), fixture.ocs([user, legacyGuest, group]),
+      ])
+      let details = try await ItemSharingClient(
+        account: fixture.account, transport: detailsTransport
+      ).accountInventoryDetails(for: row, in: inventory, credential: fixture.credential) {}
+      XCTAssertEqual(details.canRevoke, expected, identifier)
+      XCTAssertFalse(String(reflecting: details).contains(identifier))
+    }
+
+    var missingRecipient = fixture.share(id: "missing-recipient", source: "missing-resource")
+    missingRecipient.removeValue(forKey: "share_with")
+    let missingTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([missingRecipient]),
+    ])
+    let missingInventory = try await ItemSharingClient(
+      account: fixture.account, transport: missingTransport
+    ).accountInventory(credential: fixture.credential)
+    let missingRow = try XCTUnwrap(missingInventory.rows.first)
+    let missingDetailsTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([missingRecipient]),
+    ])
+    let missingDetails = try await ItemSharingClient(
+      account: fixture.account, transport: missingDetailsTransport
+    ).accountInventoryDetails(
+      for: missingRow, in: missingInventory, credential: fixture.credential
+    ) {}
+    XCTAssertFalse(missingDetails.canRevoke)
+  }
+
+  func testAccountGrantRevokePreflightsExactReviewedRowAndReturnsFreshInventory() async throws {
+    var share = fixture.share(id: "direct/grant", source: "direct-resource")
+    share["share_with_user_type"] = 0
+    let readTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.capability(), fixture.ocs([share]),
+    ])
+    let reader = ItemSharingClient(account: fixture.account, transport: readTransport)
+    let inventory = try await reader.accountInventory(credential: fixture.credential)
+    let row = try XCTUnwrap(inventory.rows.first)
+    let reviewed = try await reader.accountInventoryDetails(
+      for: row, in: inventory, credential: fixture.credential
+    ) {}
+    XCTAssertTrue(reviewed.canRevoke)
+
+    var deleted = share
+    deleted["id"] = ""
+    deleted["file_source"] = "direct-resource"
+    deleted.removeValue(forKey: "url")
+    deleted.removeValue(forKey: "token")
+    deleted.removeValue(forKey: "password")
+    let revokeTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.ocs(deleted),
+      fixture.capability(), fixture.ocs([]),
+    ])
+    let result = try await ItemSharingClient(
+      account: fixture.account, transport: revokeTransport, actionTransport: revokeTransport
+    ).revokeAccountShare(reviewed, credential: fixture.credential)
+
+    XCTAssertTrue(result.rows.isEmpty)
+    let requests = await revokeTransport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "DELETE", "GET", "GET"])
+    let deletion = try XCTUnwrap(requests.first { $0.httpMethod == "DELETE" })
+    let deletionURL = try XCTUnwrap(deletion.url)
+    let deletionComponents = try XCTUnwrap(
+      URLComponents(url: deletionURL, resolvingAgainstBaseURL: false))
+    XCTAssertEqual(
+      deletionComponents.percentEncodedPath,
+      "/ocs/v2.php/apps/files_sharing/api/v1/shares/direct%2Fgrant")
+    XCTAssertEqual(deletionComponents.queryItems, [URLQueryItem(name: "format", value: "json")])
+    XCTAssertNil(deletion.httpBody)
+  }
+
+  func testAccountGrantRevokeRefusesChangedVisibleMetadataBeforeMutation() async throws {
+    var reviewedShare = fixture.share(id: "direct-grant", source: "direct-resource")
+    reviewedShare["share_with_user_type"] = 0
+    reviewedShare["share_with_displayname"] = "caf\u{00e9}"
+    let initialTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([reviewedShare]), fixture.capability(),
+      fixture.ocs([reviewedShare]),
+    ])
+    let initialClient = ItemSharingClient(account: fixture.account, transport: initialTransport)
+    let inventory = try await initialClient.accountInventory(credential: fixture.credential)
+    let reviewed = try await initialClient.accountInventoryDetails(
+      for: XCTUnwrap(inventory.rows.first), in: inventory, credential: fixture.credential
+    ) {}
+
+    for (key, value) in [
+      ("path", "/Changed.txt"), ("share_with_displayname", "Changed person"),
+      ("share_with_displayname", "cafe\u{0301}"),
+      ("permissions", 3), ("expiration", "2028-03-04"),
+    ] as [(String, Any)] {
+      var changed = reviewedShare
+      changed[key] = value
+      let transport = ItemSharingTransport([fixture.capability(), fixture.ocs([changed])])
+      do {
+        _ = try await ItemSharingClient(
+          account: fixture.account, transport: transport, actionTransport: transport
+        ).revokeAccountShare(reviewed, credential: fixture.credential)
+        XCTFail("Changed \(key) reached the revoke request")
+      } catch {
+        XCTAssertEqual(error as? ItemSharingError, .inventoryRowUnavailable)
+      }
+      let requests = await transport.recorded()
+      XCTAssertFalse(requests.contains { $0.httpMethod == "DELETE" })
+    }
+  }
+
+  func testAccountGrantRevokeAcceptsVerifiedEmptyRevaData() async throws {
+    var share = fixture.share(id: "direct-grant", source: "direct-resource")
+    share["share_with_user_type"] = 0
+    let readerTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.capability(), fixture.ocs([share]),
+    ])
+    let reader = ItemSharingClient(account: fixture.account, transport: readerTransport)
+    let inventory = try await reader.accountInventory(credential: fixture.credential)
+    let reviewed = try await reader.accountInventoryDetails(
+      for: XCTUnwrap(inventory.rows.first), in: inventory, credential: fixture.credential
+    ) {}
+    let transport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.ocs([]),
+      fixture.capability(), fixture.ocs([]),
+    ])
+
+    let refreshed = try await ItemSharingClient(
+      account: fixture.account, transport: transport, actionTransport: transport
+    ).revokeAccountShare(reviewed, credential: fixture.credential)
+
+    XCTAssertTrue(refreshed.rows.isEmpty)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.filter { $0.httpMethod == "DELETE" }.count, 1)
+  }
+
+  func testAccountGrantRevokeReturnsUncertainIfAFullRefreshCannotConfirmAbsence() async throws {
+    var share = fixture.share(id: "direct-grant", source: "direct-resource")
+    share["share_with_user_type"] = 0
+    let initialTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.capability(), fixture.ocs([share]),
+    ])
+    let initialClient = ItemSharingClient(account: fixture.account, transport: initialTransport)
+    let inventory = try await initialClient.accountInventory(credential: fixture.credential)
+    let reviewed = try await initialClient.accountInventoryDetails(
+      for: XCTUnwrap(inventory.rows.first), in: inventory, credential: fixture.credential
+    ) {}
+    var deleted = share
+    deleted["id"] = ""
+    deleted["file_source"] = "direct-resource"
+    deleted.removeValue(forKey: "url")
+    deleted.removeValue(forKey: "token")
+    deleted.removeValue(forKey: "password")
+    var retainedWithChangedResource = share
+    retainedWithChangedResource["item_source"] = "reassigned-resource"
+    let transport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([share]), fixture.ocs(deleted),
+      fixture.capability(), fixture.ocs([retainedWithChangedResource]),
+    ])
+    do {
+      _ = try await ItemSharingClient(
+        account: fixture.account, transport: transport, actionTransport: transport
+      ).revokeAccountShare(reviewed, credential: fixture.credential)
+      XCTFail("A still-present grant was reported as revoked")
+    } catch {
+      XCTAssertEqual(error as? InternalShareError, .outcomeUncertain)
+    }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.filter { $0.httpMethod == "DELETE" }.count, 1)
+  }
+
   func testAccountInventoryDetailsRequiresCapturedAccountAndCurrentScope() async throws {
     let transport = ItemSharingTransport([fixture.capability(), fixture.ocs([fixture.share()])])
     let client = ItemSharingClient(account: fixture.account, transport: transport)

@@ -82,6 +82,34 @@ public struct InternalSharesClient: Sendable {
     }
   }
 
+  /// Revoke a grant already selected from a complete account-wide outgoing list.
+  /// The caller revalidates that exact row immediately before invoking this method.
+  func revokeAccountInventoryGrant(
+    _ grant: ItemShareRow, resourceID: String, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> InternalShareAcknowledgement {
+    try Task.checkCancellation()
+    guard grant.kind == .user || grant.kind == .group,
+      let grantResource = grant.resourceID, InternalSharePolicy.equal(grantResource, resourceID),
+      grant.association == .inspectedResource,
+      let recipient = grant.recipientID, InternalSharePolicy.text(recipient)
+    else { throw InternalShareError.unverifiedShare }
+    let request = try InternalShareActionPolicy.request(
+      server: account.server, shareID: grant.id, credential: credential)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    let acknowledgement = try await action(request) {
+      try InternalShareResponseParser.revoked($0, grant: grant, resourceID: resourceID)
+    }
+    do {
+      try await requireCurrent()
+      try Task.checkCancellation()
+    } catch {
+      throw InternalShareError.outcomeUncertain
+    }
+    return acknowledgement
+  }
+
   /// Change only the permissions of an existing direct user or group grant.
   /// Recheck app admission after the metadata reads and refresh after the action.
   public func updatePermissions(

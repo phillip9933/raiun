@@ -281,6 +281,41 @@
         }
       }
     },
+    "Project Space": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekt-Space"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio de proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace de projet"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトスペース"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço de projeto"
+          }
+        }
+      }
+    },
     "Public link": {
       "extractionState": "manual",
       "localizations": {
@@ -8600,6 +8635,216 @@
         }
       }
     },
+    "Rename %@ to %@ for %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ in „%@“ für %@ umbenennen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cambiar el nombre de %@ a %@ para %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer %@ en %@ pour %@ ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の名前を %@ に変更しますか？ アカウントは %@ です。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar o nome de %@ para %@ na conta %@?"
+          }
+        }
+      }
+    },
+    "Rename Space": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space umbenennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar nombre del espacio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer l’espace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スペースの名前を変更"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar o nome do espaço"
+          }
+        }
+      }
+    },
+    "Rename failed. Refresh the list and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umbenennen fehlgeschlagen. Aktualisiere die Liste und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cambiar el nombre. Actualiza la lista y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le renommage a échoué. Actualisez la liste et réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前を変更できませんでした。一覧を更新してからやり直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível mudar o nome. Atualize a lista e tente novamente."
+          }
+        }
+      }
+    },
+    "Rename project Space?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekt-Space umbenennen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cambiar el nombre del espacio de proyecto?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer l’espace de projet ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プロジェクトスペースの名前を変更しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar o nome do espaço de projeto?"
+          }
+        }
+      }
+    },
+    "Rename result unknown. Refresh the Space list before trying again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Ergebnis ist unklar. Aktualisiere die Space-Liste, bevor du es erneut versuchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar el cambio de nombre. Actualiza la lista de espacios antes de volver a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le résultat du renommage est inconnu. Actualisez la liste des espaces avant de réessayer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前の変更結果を確認できませんでした。スペースの一覧を更新してからやり直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar a alteração do nome. Atualize a lista de espaços antes de tentar novamente."
+          }
+        }
+      }
+    },
+    "Renaming Space…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space wird umbenannt …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiando nombre del espacio…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommage de l’espace…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スペースの名前を変更中…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A mudar o nome do espaço…"
+          }
+        }
+      }
+    },
     "Reopen the note to check the latest version. Your draft is still saved.": {
       "extractionState": "manual",
       "localizations": {
@@ -9930,6 +10175,41 @@
         }
       }
     },
+    "Space actions": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space-Aktionen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acciones del espacio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions de l’espace"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スペースの操作"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ações do espaço"
+          }
+        }
+      }
+    },
     "Space created.": {
       "extractionState": "manual",
       "localizations": {
@@ -10066,6 +10346,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nome do espaço"
+          }
+        }
+      }
+    },
+    "Space renamed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space umbenannt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio renombrado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace renommé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スペースの名前を変更しました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço renomeado."
           }
         }
       }
@@ -14736,6 +15051,41 @@
         }
       }
     },
+    "This Space changed. Refresh the list and reopen Rename.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Space wurde geändert. Aktualisiere die Liste und öffne „Umbenennen“ erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este espacio ha cambiado. Actualiza la lista y vuelve a abrir Cambiar nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet espace a changé. Actualisez la liste et ouvrez à nouveau Renommer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このスペースが変更されました。一覧を更新して名前の変更を開き直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este espaço foi alterado. Atualize a lista e abra novamente a opção Mudar o nome."
+          }
+        }
+      }
+    },
     "This account does not have permission to create Spaces.": {
       "extractionState": "manual",
       "localizations": {
@@ -14907,6 +15257,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta pasta está vazia"
+          }
+        }
+      }
+    },
+    "This project Space changed. Close this sheet, refresh the Space list, and open Rename again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Projekt-Space wurde geändert. Schließe dieses Fenster, aktualisiere die Space-Liste und öffne „Umbenennen“ erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este espacio de proyecto ha cambiado. Cierra esta pantalla, actualiza la lista de espacios y vuelve a abrir Cambiar nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet espace de projet a changé. Fermez cette fenêtre, actualisez la liste des espaces et ouvrez à nouveau Renommer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このプロジェクトスペースが変更されました。この画面を閉じて一覧を更新し、名前の変更を開き直してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este espaço de projeto foi alterado. Feche esta janela, atualize a lista de espaços e abra novamente a opção Mudar o nome."
           }
         }
       }
@@ -17486,6 +17871,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "A alterar a função…"
+          }
+        }
+      }
+    },
+    "Revoke this share?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Freigabe aufheben?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Revocar este recurso compartido?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Révoquer ce partage ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有を解除しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogar esta partilha?"
+          }
+        }
+      }
+    },
+    "Revoking share…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freigabe wird aufgehoben …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revocando recurso compartido…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Révocation du partage…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有を解除中…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A revogar partilha…"
           }
         }
       }
@@ -21280,6 +21735,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove deste dispositivo as cópias guardadas selecionadas."
+          }
+        }
+      }
+    },
+    "Raiun could not confirm the change. Refresh share details to check access.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte die Änderung nicht bestätigen. Aktualisiere die Freigabedetails, um den Zugriff zu prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no pudo confirmar el cambio. Actualiza los detalles del recurso compartido para comprobar el acceso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu confirmer la modification. Actualisez les détails du partage pour vérifier l’accès."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun で変更を確認できませんでした。共有の詳細を更新してアクセス権を確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu confirmar a alteração. Atualize os detalhes da partilha para verificar o acesso."
           }
         }
       }

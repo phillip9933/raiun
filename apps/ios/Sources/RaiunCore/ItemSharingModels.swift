@@ -73,11 +73,14 @@ public struct AccountShareInventoryRow: Identifiable, Sendable {
   public let recipientName: String?
   public let label: String?
   public let expiration: String?
+  let wireShareID: Data
   let exactIdentity: AccountShareInventoryIdentity?
   let verifiedPermissions: ItemSharePermissions
 
   /// Whether this row has enough exact server identity for a fresh read-only lookup.
   public var canOpenDetails: Bool { exactIdentity != nil }
+
+  var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 
 struct AccountShareInventoryIdentity: Equatable, Sendable, CustomReflectable {
@@ -86,6 +89,9 @@ struct AccountShareInventoryIdentity: Equatable, Sendable, CustomReflectable {
   let shareID: Data
   let resourceID: Data
   let kind: ItemShareKind
+  let recipientID: Data?
+  let ordinaryRecipient: Bool
+  let isFolder: Bool?
 
   var customMirror: Mirror { Mirror(self, children: [:]) }
 }
@@ -94,6 +100,21 @@ struct AccountShareInventoryIdentity: Equatable, Sendable, CustomReflectable {
 public struct AccountShareInventoryDetails: Sendable {
   public let row: AccountShareInventoryRow
   public let permissions: ItemSharePermissions
+  let grantIdentity: AccountShareInventoryIdentity?
+
+  /// Only a reviewed, exact outgoing user or group grant can be revoked.
+  public var canRevoke: Bool {
+    guard let grantIdentity else { return false }
+    guard grantIdentity.kind == .user || grantIdentity.kind == .group,
+      grantIdentity.ordinaryRecipient, grantIdentity.recipientID != nil,
+      grantIdentity.isFolder != nil,
+      let shareID = String(data: grantIdentity.shareID, encoding: .utf8),
+      (try? InternalSharePolicy.encodedID(shareID)) != nil
+    else { return false }
+    return true
+  }
+
+  var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 
 /// The outgoing shares and links returned by the server for the selected account.

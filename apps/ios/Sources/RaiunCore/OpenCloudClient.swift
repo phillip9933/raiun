@@ -30,8 +30,12 @@ public struct OpenCloudClient: Sendable {
     self.transport = transport
   }
 
-  public func listSpaces(credential: AccessCredential) async throws -> [CloudSpace] {
-    try await listGraphSpaces(credential: credential) { drive, policy in
+  public func listSpaces(
+    credential: AccessCredential,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil
+  ) async throws -> [CloudSpace] {
+    try await listGraphSpaces(credential: credential, requireCurrent: requireCurrent) {
+      drive, policy in
       guard !drive.isVault else { return nil }
       guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
         throw CloudError.invalidResponse
@@ -234,7 +238,8 @@ public struct OpenCloudClient: Sendable {
     ) { directory in
       try await scoped.listing(
         directory.url, space: space, children: true, expectedID: directory.id,
-        credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
+        credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true,
+        includeCreationDate: true)
     }
     // Recheck the selected folder after planning. This cannot attest an atomic
     // subtree snapshot; each later content read still checks its own version.

@@ -4,13 +4,18 @@ import Foundation
 public struct ItemSharingClient: Sendable {
   private let account: CloudAccount
   private let transport: any HTTPTransport
+  private let actionTransport: (any HTTPTransport)?
   static let maximumCapabilityBytes = 1_024 * 1_024
   static let maximumShareBytes = 4 * 1_024 * 1_024
   private static let sharesPath = "ocs/v2.php/apps/files_sharing/api/v1/shares"
 
-  public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
+  public init(
+    account: CloudAccount, transport: any HTTPTransport = URLSessionTransport(),
+    actionTransport: (any HTTPTransport)? = nil
+  ) {
     self.account = account
     self.transport = transport
+    self.actionTransport = actionTransport
   }
 
   public func capabilities(credential: AccessCredential) async throws -> ItemSharingCapabilities {
@@ -56,7 +61,9 @@ public struct ItemSharingClient: Sendable {
       Data(inventory.server.absoluteString.utf8) == identity.server,
       Data(account.id.utf8) == identity.accountID,
       Data(account.server.absoluteString.utf8) == identity.server,
-      inventory.rows.contains(where: { $0.id == row.id && $0.exactIdentity == identity })
+      inventory.rows.contains(where: {
+        $0.id == row.id && $0.wireShareID == identity.shareID && $0.exactIdentity == identity
+      })
     else { throw ItemSharingError.inventoryRowUnavailable }
 
     try Task.checkCancellation()
@@ -76,8 +83,77 @@ public struct ItemSharingClient: Sendable {
     let displayRow = AccountShareInventoryRow(
       id: verified.id, kind: verified.kind, path: verified.path,
       recipientName: verified.recipientName, label: verified.label,
-      expiration: verified.expiration, exactIdentity: nil, verifiedPermissions: .unspecified)
-    return AccountShareInventoryDetails(row: displayRow, permissions: verified.verifiedPermissions)
+      expiration: verified.expiration, wireShareID: identity.shareID,
+      exactIdentity: nil, verifiedPermissions: .unspecified)
+    return AccountShareInventoryDetails(
+      row: displayRow, permissions: verified.verifiedPermissions, grantIdentity: identity)
+  }
+
+  /// Revoke one exact direct grant reviewed from this account's outgoing inventory.
+  /// A successful DELETE is followed by one complete inventory read; absence is required.
+  /// The server has no compare-and-swap guard. A change after preflight remains possible.
+  public func revokeAccountShare(
+    _ reviewed: AccountShareInventoryDetails, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void = {}
+  ) async throws -> AccountShareInventory {
+    guard reviewed.canRevoke, let identity = reviewed.grantIdentity,
+      Data(account.id.utf8) == identity.accountID,
+      Data(account.server.absoluteString.utf8) == identity.server,
+      let shareID = String(data: identity.shareID, encoding: .utf8),
+      let resourceID = String(data: identity.resourceID, encoding: .utf8),
+      let recipientIDData = identity.recipientID,
+      let recipientID = String(data: recipientIDData, encoding: .utf8)
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let fresh = try await accountInventory(credential: credential, requireCurrent: requireCurrent)
+    try await requireCurrent()
+    let matches = fresh.rows.filter { $0.exactIdentity == identity }
+    guard matches.count == 1, let current = matches.first,
+      current.kind == reviewed.row.kind,
+      Self.sameVisible(current.path, reviewed.row.path),
+      Self.sameVisible(current.recipientName, reviewed.row.recipientName),
+      Self.sameVisible(current.label, reviewed.row.label),
+      Self.sameVisible(current.expiration, reviewed.row.expiration),
+      current.verifiedPermissions == reviewed.permissions
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let grant = ItemShareRow(
+      id: shareID, kind: identity.kind, resourceID: resourceID,
+      association: .inspectedResource, path: current.path, recipientID: recipientID,
+      displayName: current.recipientName, additionalInfo: nil,
+      permissions: current.verifiedPermissions, label: current.label,
+      expiration: current.expiration, isFolder: identity.isFolder,
+      hasOrdinaryRecipient: identity.ordinaryRecipient)
+    let internalClient = InternalSharesClient(
+      account: account, metadataTransport: transport,
+      actionTransport: actionTransport ?? InternalShareActionTransport(server: account.server))
+    let receipt = try await internalClient.revokeAccountInventoryGrant(
+      grant, resourceID: resourceID, credential: credential, requireCurrent: requireCurrent)
+    guard receipt.shareID.utf8.elementsEqual(shareID.utf8) else {
+      throw InternalShareError.outcomeUncertain
+    }
+
+    let remaining: AccountShareInventory
+    do {
+      remaining = try await accountInventory(credential: credential, requireCurrent: requireCurrent)
+      try await requireCurrent()
+    } catch {
+      throw InternalShareError.outcomeUncertain
+    }
+    guard !remaining.rows.contains(where: { $0.wireShareID == identity.shareID }) else {
+      throw InternalShareError.outcomeUncertain
+    }
+    return remaining
+  }
+
+  private static func sameVisible(_ left: String?, _ right: String?) -> Bool {
+    switch (left, right) {
+    case (nil, nil): true
+    case (let left?, let right?): left.utf8.elementsEqual(right.utf8)
+    default: false
+    }
   }
 
   public func inspect(_ item: CloudItem, in space: CloudSpace, credential: AccessCredential)

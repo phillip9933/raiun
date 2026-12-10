@@ -489,7 +489,10 @@ final class RaiunUITests: XCTestCase {
   func testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile() {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test",
+      "--ui-lock-window-diagnostics",
+    ]
     app.launch()
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     // Add stays directly available; no native overflow menu is required.

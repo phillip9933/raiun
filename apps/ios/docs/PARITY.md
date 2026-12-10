@@ -128,6 +128,10 @@ and review keep the browser’s current location. Camera backup runs in the
 foreground and requires explicit review before uploading. Native acceptance
 of the revised Appearance and Camera backup entry is pending.
 
+On compact screens, Settings opens as a full screen within the active
+Raiun window. Files and the dock retain their navigation state while
+the Settings screen owns touch and accessibility focus.
+
 The ordinary TXT and Markdown editor offers **Save a copy to Files**.
 It snapshots the reviewed text, preserves its UTF-8 encoding mark and
 line endings, and lets the user select an iOS Files folder and confirm the
@@ -143,12 +147,21 @@ listing length. Native coverage of the new rows is pending.
 Offline uses Detailed list, Condensed list and Grid from the shared file
 display preference. Date created sorts on the metadata supplied with each
 saved file. Size, date, extension and row-divider settings carry through.
+Offline actions also opens the active account's temporary-file cleanup
+screen, which shows whether a protected copy still needs cleanup.
 
 An ordinary folder menu can review a one-time foreground offline download
 of up to 20 files. Raiun verifies the folder and completes its review before
 starting the first file. Each download checks the file version again. The
 review shows file count and size, and the result shows saved, failed,
 cancelled and pending files. Native and live-server acceptance are pending.
+
+The Spaces list offers a confirmed name change for an ordinary project
+Space. Raiun checks the exact project and its current name before
+submitting the change. It refreshes the account's Spaces and displays
+success after verifying the result. Another server rename can occur
+between the preflight check and submission. An uncertain result requires
+a fresh review.
 
 ### Android redesign screen comparison
 
@@ -512,8 +525,12 @@ controlled-server validation remain pending.
 outgoing share. The app reloads the account inventory and verifies
 the share, its resource and its kind before displaying permissions
 and expiry. Records missing an exact identity can still display in
-the inventory. Direct editing and revocation from the inventory,
-and native and live acceptance of the details view, remain open.
+the inventory. **Shared by me** can revoke an eligible direct user or
+group grant after confirmation. Raiun rechecks the reviewed grant and
+refreshes the inventory to verify that the grant is gone. If the
+outcome is uncertain, the detail screen offers a fresh check.
+Inventory editing, public-link revocation from this screen, and
+native and live acceptance remain open.
 
 ## Parity status rules
 

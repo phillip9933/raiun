@@ -155,7 +155,9 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   func testSpacesSignInFailureCanOpenAddAccountForTheSameServer() {
     continueAfterFailure = false
-    let app = launch(extraArguments: ["--ui-space-sign-in-required"])
+    let app = launch(extraArguments: [
+      "--ui-space-sign-in-required", "--ui-lock-window-diagnostics",
+    ])
     defer { app.terminate() }
     let addAccount = app.buttons["files.locations.add-account"]
     XCTAssertTrue(addAccount.waitForExistence(timeout: 5))
@@ -163,7 +165,9 @@ final class CompactNavigationUITests: XCTestCase {
     addAccount.tap()
 
     let server = app.textFields["login.server"]
-    XCTAssertTrue(server.waitForExistence(timeout: 5))
+    let formOpened = server.waitForExistence(timeout: 5)
+    if !formOpened { captureHitFailure(app, name: "add-account-form") }
+    XCTAssertTrue(formOpened)
     XCTAssertEqual(server.value as? String, "https://cloud.example.invalid")
     let cancel = app.buttons["login.cancel"]
     XCTAssertTrue(cancel.isHittable)
@@ -175,7 +179,8 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   func testVerifiedAccountSignInKeepsItsServerAndSignInMethod() {
     continueAfterFailure = false
-    let app = launch(extraArguments: ["--ui-space-verified-sign-in-required"])
+    let app = launch(
+      extraArguments: ["--ui-space-verified-sign-in-required", "--ui-lock-window-diagnostics"])
     defer { app.terminate() }
     let reauthorize = app.buttons["files.locations.sign-in-again"]
     XCTAssertTrue(reauthorize.waitForExistence(timeout: 5))
@@ -183,7 +188,9 @@ final class CompactNavigationUITests: XCTestCase {
     reauthorize.tap()
 
     let server = app.textFields["login.server"]
-    XCTAssertTrue(server.waitForExistence(timeout: 5))
+    let formOpened = server.waitForExistence(timeout: 5)
+    if !formOpened { captureHitFailure(app, name: "sign-in-again-form") }
+    XCTAssertTrue(formOpened)
     XCTAssertEqual(server.value as? String, "https://cloud.example.invalid")
     XCTAssertFalse(server.isEnabled)
     XCTAssertFalse(app.switches["Use an app password"].exists)

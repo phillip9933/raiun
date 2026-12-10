@@ -80,6 +80,7 @@ final class SettingsJourneyTests: XCTestCase {
 
     let form = app.collectionViews["screen.settings"]
     XCTAssertTrue(form.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["files.search.toggle"].isHittable)
     let appearance = app.buttons["settings.appearance-link"]
     let permissions = app.buttons["settings.permissions-link"]
     XCTAssertTrue(appearance.isHittable)

@@ -5,15 +5,20 @@ struct AccountShareDetailsView: View {
   let kind: LocalizedStringKey
   let isCurrent: @MainActor () -> Bool
   let load: @MainActor () async throws -> AccountShareInventoryDetails
+  let revoke: @MainActor (AccountShareInventoryDetails) async throws -> AccountShareInventory
+  let onRevoked: @MainActor (AccountShareInventory) -> Void
 
   @Environment(\.dismiss) private var dismiss
   @State private var state: LoadState = .loading
   @State private var attempt = UUID()
+  @State private var confirmation = false
+  @State private var revocation: Task<Void, Never>?
 
   private enum LoadState {
     case loading
     case loaded(AccountShareInventoryDetails)
     case unavailable
+    case revocationUnconfirmed
   }
 
   var body: some View {
@@ -37,6 +42,16 @@ struct AccountShareDetailsView: View {
             .accessibilityIdentifier("shares.inventory.detail.close")
         }
       }
+      .confirmationDialog(
+        "Revoke this share?", isPresented: $confirmation, titleVisibility: .visible
+      ) {
+        Button("Revoke share", role: .destructive) { revokeReviewedShare() }
+          .accessibilityIdentifier("shares.inventory.detail.confirm-revoke")
+      } message: {
+        if current, case .loaded(let details) = state, let recipient = details.row.recipientName {
+          Text(verbatim: recipient)
+        }
+      }
     }
     .task(id: attempt) {
       guard !Task.isCancelled, isCurrent() else { return }
@@ -51,8 +66,8 @@ struct AccountShareDetailsView: View {
         state = .unavailable
       }
     }
-    .onChange(of: current) { _, valid in if !valid { state = .unavailable } }
-    .onDisappear { state = .unavailable }
+    .onChange(of: current) { _, valid in if !valid { closeReview() } }
+    .onDisappear { closeReview() }
   }
 
   @ViewBuilder private var content: some View {
@@ -79,12 +94,62 @@ struct AccountShareDetailsView: View {
         Text(verbatim: details.permissions.displayDescription)
           .fixedSize(horizontal: false, vertical: true)
       }
+      if allowsRevocation(details) {
+        Section {
+          if revocation != nil {
+            ProgressView("Revoking share…")
+          } else {
+            Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {
+              guard isCurrent() else { return }
+              confirmation = true
+            }
+            .accessibilityIdentifier("shares.inventory.detail.revoke")
+          }
+        }
+      }
     case .unavailable:
       Text("Share details are unavailable.")
       Button("Try again") { attempt = UUID() }
         .frame(minHeight: 44)
         .accessibilityIdentifier("shares.inventory.detail.retry")
+    case .revocationUnconfirmed:
+      Text("Raiun could not confirm the change. Refresh share details to check access.")
+        .fixedSize(horizontal: false, vertical: true)
+      Button("Refresh", systemImage: "arrow.clockwise") { attempt = UUID() }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("shares.inventory.detail.refresh")
     }
+  }
+
+  private func revokeReviewedShare() {
+    guard revocation == nil, isCurrent(), case .loaded(let review) = state,
+      allowsRevocation(review)
+    else {
+      return
+    }
+    let requested = attempt
+    revocation = Task { @MainActor in
+      defer { if attempt == requested { revocation = nil } }
+      do {
+        let refreshed = try await revoke(review)
+        guard !Task.isCancelled, isCurrent(), attempt == requested else { return }
+        onRevoked(refreshed)
+      } catch {
+        guard !Task.isCancelled, isCurrent(), attempt == requested else { return }
+        state = .revocationUnconfirmed
+      }
+    }
+  }
+
+  private func allowsRevocation(_ details: AccountShareInventoryDetails) -> Bool {
+    details.canRevoke && details.row.path != nil && details.row.recipientName != nil
+  }
+
+  private func closeReview() {
+    confirmation = false
+    revocation?.cancel()
+    revocation = nil
+    state = .unavailable
   }
 }
 

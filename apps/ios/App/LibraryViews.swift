@@ -31,6 +31,7 @@ struct OfflineView: View {
   @State private var showTextDraftError = false
   @State private var noteAccess: LocalOCNoteAccess?
   @State private var showLocalNoteError = false
+  @State private var showTemporaryFiles = false
 
   var body: some View {
     observedLibrary
@@ -113,6 +114,13 @@ struct OfflineView: View {
                 .accessibilityIdentifier("offline.text-drafts")
               Button("Open local note", systemImage: "note.text") { openLocalNote() }
                 .accessibilityIdentifier("offline.open-local-note")
+              Button("Temporary local files", systemImage: "tray") {
+                guard scenePhase == .active, let sceneID,
+                  store.appLock.ownerSceneRevision(sceneID) != nil
+                else { return }
+                showTemporaryFiles = true
+              }
+              .accessibilityIdentifier("offline.temporary-files")
             }
             .accessibilityIdentifier("offline.actions")
             .disabled(
@@ -127,6 +135,16 @@ struct OfflineView: View {
     libraryNavigation
       .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
       .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
+      .sheet(isPresented: $showTemporaryFiles) {
+        NavigationStack {
+          TemporaryFilesSettingsView(previews: store.onlinePreview)
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { showTemporaryFiles = false }
+              }
+            }
+        }
+      }
   }
 
   private var libraryPresentations: some View {
@@ -169,7 +187,10 @@ struct OfflineView: View {
   private var observedLibrary: some View {
     libraryPresentations
       .onDisappear { clearDownloadReview() }
-      .onChange(of: sceneID) { _, _ in clearDownloadReview() }
+      .onChange(of: sceneID) { _, _ in
+        clearDownloadReview()
+        showTemporaryFiles = false
+      }
       .onChange(of: store.selectedAccount) { _, _ in
         query = ""
         pendingRemoval = nil
@@ -180,7 +201,10 @@ struct OfflineView: View {
         review?.selection.retainExisting(records)
       }
       .onChange(of: store.contentIsReady) { _, ready in
-        if !ready { clearDownloadReview() }
+        if !ready {
+          clearDownloadReview()
+          showTemporaryFiles = false
+        }
       }
       .onChange(of: store.contextGeneration) { _, _ in
         query = ""
@@ -188,6 +212,7 @@ struct OfflineView: View {
         clearTextDrafts()
         noteAccess = nil
         showLocalNoteError = false
+        showTemporaryFiles = false
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
@@ -195,6 +220,7 @@ struct OfflineView: View {
           clearDownloadReview()
           clearTextDrafts()
           showLocalNoteError = false
+          showTemporaryFiles = false
         }
       }
   }

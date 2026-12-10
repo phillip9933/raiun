@@ -97,6 +97,7 @@ final class AppStore: ObservableObject {
   let ordinaryFileDownloads = OrdinaryFileBatchDownload()
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
+  var activeProjectSpaceRenames: Set<[Data]> = []
   var activeCloudNoteReplacements: [CloudNoteResourceKey: ScanBatchAdmission] = [:]
   var activeDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
@@ -553,6 +554,34 @@ final class AppStore: ObservableObject {
       !spaces.contains(where: { $0.id == space.id })
     else { return }
     spaces.append(space)
+  }
+
+  func installVerifiedProjectSpaceRename(_ updated: CloudSpace, replacing original: CloudSpace)
+    -> Bool
+  {
+    func matches(_ space: CloudSpace) -> Bool {
+      original.isProject == true && space.isProject == true
+        && space.id.utf8.elementsEqual(original.id.utf8)
+        && space.rootItemID.utf8.elementsEqual(original.rootItemID.utf8)
+        && space.davRoot.absoluteString.utf8.elementsEqual(original.davRoot.absoluteString.utf8)
+    }
+    let indices = spaces.indices.filter { matches(spaces[$0]) }
+    guard contentIsReady, !loading, !recoveryRequired, !recoveryInProgress, matches(updated),
+      indices.count == 1, let index = indices.first,
+      spaces[index].name.utf8.elementsEqual(original.name.utf8)
+    else { return false }
+    spaces[index] = updated
+    if let selectedSpace, matches(selectedSpace),
+      selectedSpace.name.utf8.elementsEqual(original.name.utf8)
+    {
+      self.selectedSpace = updated
+      if let first = breadcrumbs.first, first.itemID.utf8.elementsEqual(original.rootItemID.utf8),
+        first.url.absoluteString.utf8.elementsEqual(original.davRoot.absoluteString.utf8)
+      {
+        breadcrumbs[0] = (updated.name, first.url, first.itemID)
+      }
+    }
+    return true
   }
 
   func selectSpace(_ space: CloudSpace) async {
