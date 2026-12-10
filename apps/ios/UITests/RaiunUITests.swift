@@ -493,8 +493,28 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(summary.label.contains("25%"))
     XCTAssertTrue(file.isHittable)
     XCTAssertFalse(summary.frame.intersects(file.frame))
+    let openTransfers = app.buttons["files.open-transfers"]
+    XCTAssertFalse(openTransfers.exists)
     capture(app, name: "storm-dark-files-active-transfer-synthetic")
+
     summary.tap()
+    XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.navigationBars["Transfers"].exists)
+    XCTAssertTrue(summary.label.contains("25%"))
+    XCTAssertFalse(summary.label.contains("Project plan.pdf"))
+    XCTAssertFalse(summary.label.contains("Autumn in Kyoto.jpg"))
+    XCTAssertFalse(openTransfers.frame.intersects(file.frame))
+    capture(app, name: "storm-dark-files-active-transfer-expanded-synthetic")
+
+    summary.tap()
+    let collapsed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: openTransfers)
+    XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
+    XCTAssertTrue(file.isHittable)
+
+    summary.tap()
+    XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
+    openTransfers.tap()
     XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
     let transfers = app.descendants(matching: .any)["screen.transfers"]
     XCTAssertTrue(transfers.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))

@@ -695,9 +695,11 @@ Folders and vaults do not appear when a filter is active. Native checks
 are pending.
 
 While the selected account has active transfers, Files reserves space
-for a neutral status summary.
-It shows known progress for a single transfer and opens the existing
-Transfers destination.
+for a neutral status summary. It shows a percentage and progress bar when
+progress for a single transfer is available. Tap the summary to expand or
+collapse it. Open Transfers selects the existing Transfers destination.
+The Files summary uses generic activity labels. Native checks for the
+expanded view are pending.
 
 The iPhone keeps its native tab bar, sheets, SF typography and Dynamic
 Type. iPad keeps its native sidebar. Account identities and the protected

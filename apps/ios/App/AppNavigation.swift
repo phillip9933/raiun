@@ -126,64 +126,43 @@ private struct ActiveTransferSummary: View {
   let admittedScene: @MainActor () -> UUID?
   let openTransfers: () -> Void
 
+  private struct Owner: Hashable {
+    let scene: UUID
+    let accountID: Data
+    let transferID: Data
+  }
+
   var body: some View {
     if scenePhase == .active, let scene = admittedScene(), store.contentIsReady,
       !store.recoveryRequired, !store.recoveryInProgress,
       let accountID = store.selectedAccount?.id
     {
-      let active = library.transfers.filter {
-        $0.accountID.utf8.elementsEqual(accountID.utf8) && $0.status.isActive
-      }
+      let active = library.transfers.filter { isActive($0, for: accountID) }
       if let first = active.first {
         let generation = store.contextGeneration
+        let owner = Owner(
+          scene: scene, accountID: Data(accountID.utf8), transferID: Data(first.id.utf8))
         let detail = active.count == 1 ? activity(first) : ("Transfers in progress", nil)
-        Button {
-          guard scenePhase == .active, admittedScene() == scene, store.contentIsReady,
-            !store.recoveryRequired, !store.recoveryInProgress,
-            store.contextGeneration == generation, let currentAccount = store.selectedAccount,
-            currentAccount.id.utf8.elementsEqual(accountID.utf8)
-          else { return }
-          openTransfers()
-        } label: {
-          HStack(spacing: 12) {
-            Image(systemName: "arrow.up.arrow.down")
-              .foregroundStyle(RaiunTheme.accent)
-              .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-              Text(detail.0).font(.subheadline.weight(.semibold))
-              if let fraction = detail.1 {
-                Text(fraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
-                  .font(.subheadline.monospacedDigit())
-                  .foregroundStyle(.secondary)
-              }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-              .font(.footnote.weight(.semibold))
-              .foregroundStyle(.secondary)
-              .accessibilityHidden(true)
-          }
-          .foregroundStyle(.primary)
-          .padding(.horizontal, 12)
-          .padding(.vertical, 8)
-          .frame(minHeight: 44)
-          .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-          .overlay {
-            RoundedRectangle(cornerRadius: 12)
-              .strokeBorder(RaiunTheme.divider)
-              .allowsHitTesting(false)
-          }
-          .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens Transfers")
-        .accessibilityIdentifier("files.active-transfer-summary")
-        .frame(maxWidth: 460)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        ActiveTransferSummaryCard(
+          title: detail.0, fraction: detail.1,
+          canInteract: {
+            guard scenePhase == .active, admittedScene() == scene, store.contentIsReady,
+              !store.recoveryRequired, !store.recoveryInProgress,
+              store.contextGeneration == generation, let currentAccount = store.selectedAccount,
+              currentAccount.id.utf8.elementsEqual(accountID.utf8),
+              let current = library.transfers.first(where: { isActive($0, for: accountID) })
+            else { return false }
+            return current.id.utf8.elementsEqual(first.id.utf8)
+          },
+          openTransfers: openTransfers
+        )
+        .id(owner)
       }
     }
+  }
+
+  private func isActive(_ entry: TransferEntry, for accountID: String) -> Bool {
+    entry.accountID.utf8.elementsEqual(accountID.utf8) && entry.status.isActive
   }
 
   private func activity(_ entry: TransferEntry) -> (LocalizedStringKey, Double?) {
@@ -207,7 +186,93 @@ private struct ActiveTransferSummary: View {
 
   private func fraction(_ bytes: Int64, of total: Int64?) -> Double? {
     guard let total, total > 0 else { return nil }
-    return Double(min(max(bytes, 0), total)) / Double(total)
+    let received = min(max(bytes, 0), total)
+    let value = Double(received) / Double(total)
+    return received < total ? min(value, Double(1).nextDown) : value
+  }
+}
+
+private struct ActiveTransferSummaryCard: View {
+  @State private var expanded = false
+  let title: LocalizedStringKey
+  let fraction: Double?
+  let canInteract: @MainActor () -> Bool
+  let openTransfers: @MainActor () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        guard canInteract() else { return }
+        expanded.toggle()
+      } label: {
+        header
+      }
+      .buttonStyle(.plain)
+      .accessibilityHint(expanded ? Text("Hide transfer details") : Text("Show transfer details"))
+      .accessibilityIdentifier("files.active-transfer-summary")
+
+      if expanded {
+        Divider().padding(.horizontal, 12)
+        Button {
+          guard canInteract() else { return }
+          openTransfers()
+        } label: {
+          Text("Open Transfers")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(RaiunTheme.accent)
+        .padding(.horizontal, 12)
+        .accessibilityIdentifier("files.open-transfers")
+      }
+    }
+    .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+    .overlay {
+      RoundedRectangle(cornerRadius: 12)
+        .strokeBorder(RaiunTheme.divider)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    .frame(maxWidth: 460)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 4)
+  }
+
+  private var header: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 12) {
+        Image(systemName: "arrow.up.arrow.down")
+          .foregroundStyle(RaiunTheme.accent)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(.subheadline.weight(.semibold))
+          if let fraction {
+            Text(fraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+              .font(.subheadline.monospacedDigit())
+              .foregroundStyle(.secondary)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .accessibilityHidden(true)
+      }
+      if let fraction {
+        ProgressView(value: fraction)
+          .progressViewStyle(.linear)
+          .tint(RaiunTheme.accent)
+          .accessibilityHidden(true)
+      }
+    }
+    .foregroundStyle(.primary)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .frame(minHeight: 44)
+    .contentShape(Rectangle())
   }
 }
 

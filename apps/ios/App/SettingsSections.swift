@@ -82,8 +82,10 @@ struct SettingsAppearanceSection: View {
       Toggle(isOn: $showFileRowDividers) {
         Text("Show file row dividers")
           .fixedSize(horizontal: false, vertical: true)
+          .settingsProbeGeometry("File row dividers label")
       }
       .accessibilityIdentifier("settings.file-row-dividers")
+      .settingsProbeGeometry("File row dividers switch")
       NavigationLink {
         BrowserFileDisplaySettings()
       } label: {
