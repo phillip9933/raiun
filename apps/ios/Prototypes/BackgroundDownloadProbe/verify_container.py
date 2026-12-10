@@ -36,7 +36,7 @@ def verify(root, case):
     if receipt.get("outcome") == "pending":
         return False
     leaves = list(root.glob("*.staged"))
-    if case in ("normal", "held"):
+    if case in ("normal", "held", "tlsNormal"):
         target = root / (receipt["token"] + ".staged")
         if (state.get("gate") != "admitted" or receipt.get("epoch") != state["epoch"]
                 or receipt.get("outcome") != "staged" or leaves != [target]

@@ -151,6 +151,25 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
   }
 
   @MainActor
+  func testDurableTLSNormalWhileActive() {
+    continueAfterFailure = false
+    executionTimeAllowance = 120
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-durable-tls-normal"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    app.buttons["Admit synthetic account"].tap()
+    XCTAssertTrue(app.staticTexts["Synthetic account: admitted"].waitForExistence(timeout: 5))
+    app.buttons["Queue one download"].tap()
+    let terminal = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Durable TLS transport:")
+    ).firstMatch
+    XCTAssertTrue(terminal.waitForExistence(timeout: 70), "No durable TLS terminal callback observed.")
+    XCTAssertEqual(terminal.label, "Durable TLS transport: success")
+    XCTAssertEqual(app.state, .runningForeground)
+  }
+
+  @MainActor
   func testPinnedHttpsTransportControl() {
     continueAfterFailure = false
     executionTimeAllowance = 120

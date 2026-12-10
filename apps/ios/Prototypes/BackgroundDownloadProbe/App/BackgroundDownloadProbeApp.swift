@@ -18,7 +18,8 @@ struct BackgroundDownloadProbeApp: App {
 
 private struct ProbeView: View {
   @ObservedObject var probe: DownloadProbe
-  @State private var route = Probe.Route.normal
+  @State private var route: Probe.Route =
+    ProcessInfo.processInfo.arguments.contains("--probe-durable-tls-normal") ? .tlsNormal : .normal
 
   private var pinnedHTTPSOnly: Bool {
     ProcessInfo.processInfo.arguments.contains("--probe-pinned-https")
@@ -39,13 +40,19 @@ private struct ProbeView: View {
       } else {
         loopbackControls
       }
-      Section("Last callback") { Text(probe.status) }
+      Section("Last callback") {
+        Text(probe.durableTLSResult ?? probe.status)
+      }
     }
   }
 
   private var loopbackRoutes: [Probe.Route] {
     Probe.Route.allCases.filter {
-      $0 != .held || ProcessInfo.processInfo.arguments.contains("--probe-held-https")
+      switch $0 {
+      case .held: ProcessInfo.processInfo.arguments.contains("--probe-held-https")
+      case .tlsNormal: ProcessInfo.processInfo.arguments.contains("--probe-durable-tls-normal")
+      default: true
+      }
     }
   }
 
@@ -68,6 +75,12 @@ private struct ProbeView: View {
 @MainActor
 final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
   @Published private(set) var status = "No callback in this process."
+  @Published private(set) var durableTLSResult: String?
+
+  private var startsDurableTLSControl: Bool {
+    ProcessInfo.processInfo.arguments.contains("--probe-durable-tls-normal")
+  }
+  private var durableTLSStarted = false
 
   private let logger = Logger(subsystem: Probe.sessionID, category: "lifecycle")
   private var wakeCompletions: [() -> Void] = []
@@ -214,6 +227,10 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
 
   func start(_ route: Probe.Route) {
     guard UIApplication.shared.applicationState == .active else { return }
+    if route == .tlsNormal {
+      guard startsDurableTLSControl, !durableTLSStarted else { return }
+      durableTLSStarted = true
+    }
     do {
       let store = try storage()
       var state = try store.load()
@@ -248,6 +265,24 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
   private func storage() throws -> ProbeStorage {
     guard UIApplication.shared.isProtectedDataAvailable else { throw ProbeStorage.Failure.locked }
     return try ProbeStorage()
+  }
+
+  private func isDurableTLSControl(_ task: URLSessionTask) -> Bool {
+    startsDurableTLSControl && task.originalRequest?.url == Probe.Route.tlsNormal.url
+  }
+
+  private func recordDurableTLSArrival(_ task: URLSessionTask) {
+    guard isDurableTLSControl(task) else { return }
+    logger.info("Durable TLS control received a download callback.")
+  }
+
+  private func recordDurableTLSTerminal(_ task: URLSessionTask, failed: Bool) {
+    guard isDurableTLSControl(task) else { return }
+    let active = UIApplication.shared.applicationState == .active
+    let outcome = failed ? "failure" : "success"
+    let activity = active ? "true" : "false"
+    logger.info("Durable TLS control terminal active=\(activity, privacy: .public) transport=\(outcome, privacy: .public)")
+    durableTLSResult = active ? "Durable TLS transport: " + outcome : "Durable TLS transport: inactive"
   }
 
   private func staged(_ task: URLSessionDownloadTask, at temporaryURL: URL) {
@@ -351,6 +386,7 @@ extension DownloadProbe: URLSessionDownloadDelegate {
   ) {
     MainActor.assumeIsolated {
       guard session.configuration.identifier == Probe.sessionID else { return }
+      recordDurableTLSArrival(downloadTask)
       staged(downloadTask, at: location)
     }
   }
@@ -362,6 +398,7 @@ extension DownloadProbe: URLSessionDownloadDelegate {
       guard session.configuration.identifier == Probe.sessionID else { return }
       if let error { recordTransportError(error, phase: "background") }
       completed(task, failed: error != nil)
+      recordDurableTLSTerminal(task, failed: error != nil)
       if error == nil { recordHeldEvent("task-complete") }
     }
   }
