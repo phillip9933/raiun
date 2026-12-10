@@ -29,6 +29,161 @@ private actor ItemSharingTransport: HTTPTransport {
 final class ItemSharingClientTests: XCTestCase {
   private let fixture = ItemSharingFixtures.self
 
+  func testAccountInventoryUsesUnfilteredOCSAndReturnsDisplayMetadataOnly() async throws {
+    // The unfiltered Reva OCS response combines individual grants and public links.
+    let shares: [[String: Any]] = [
+      [
+        "id": "wire-user-grant", "share_type": 0, "item_source": "personal-item",
+        "path": "/Plan.txt", "share_with": "wire-user-id", "share_with_displayname": "Synthetic User",
+        "share_with_user_type": 0,
+      ],
+      [
+        "id": "wire-group-grant", "share_type": "1", "file_source": "project-item",
+        "path": "/Specs", "share_with_displayname": "Synthetic Group",
+      ],
+      [
+        "id": "wire-link-grant", "share_type": 3, "item_source": "project-item", "path": "/Specs",
+        "name": "Read-only link", "share_with": "***redacted***",
+        "share_with_displayname": "***redacted***", "expiration": "2027-02-01",
+        "url": "https://cloud.example.test/s/synthetic-link-token", "token": "synthetic-link-token",
+        "password": "synthetic-link-password",
+      ],
+      ["id": "wire-federated-grant", "share_type": 6, "path": "/Federated.txt"],
+    ]
+    let response = fixture.ocs(shares, extraMeta: ["totalitems": "4"])
+    let transport = ItemSharingTransport([fixture.capability(), response])
+    let inventory = try await ItemSharingClient(account: fixture.account, transport: transport)
+      .accountInventory(credential: fixture.credential)
+
+    XCTAssertEqual(inventory.accountID, fixture.account.id)
+    XCTAssertEqual(inventory.server, fixture.server)
+    XCTAssertEqual(inventory.rows.map(\.kind), [.user, .group, .publicLink, .unsupported(6)])
+    XCTAssertEqual(inventory.rows.map(\.path), ["/Plan.txt", "/Specs", "/Specs", "/Federated.txt"])
+    XCTAssertEqual(
+      inventory.rows.map(\.recipientName), ["Synthetic User", "Synthetic Group", nil, nil])
+    XCTAssertEqual(inventory.rows[2].label, "Read-only link")
+    XCTAssertEqual(inventory.rows[2].expiration, "2027-02-01")
+    XCTAssertEqual(Set(inventory.rows.map(\.id)).count, 4)
+    let description = String(reflecting: inventory)
+    let privateValues = [
+      "synthetic-link-token", "synthetic-link-password", "wire-link-grant",
+      "wire-user-id", "project-item", "***redacted***",
+    ]
+    for value in privateValues {
+      XCTAssertFalse(description.contains(value))
+    }
+
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+    let request = try XCTUnwrap(requests.last)
+    let parts = try XCTUnwrap(
+      URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
+    XCTAssertEqual(parts.path, "/ocs/v2.php/apps/files_sharing/api/v1/shares")
+    XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "format", value: "json")])
+    XCTAssertFalse(request.httpShouldHandleCookies)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "OCS-APIRequest"), "true")
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+    let limits = await transport.limits()
+    XCTAssertEqual(
+      limits, [ItemSharingClient.maximumCapabilityBytes, ItemSharingClient.maximumShareBytes])
+  }
+
+  func testAccountInventoryDropsUnsafeOptionalMetadataWithoutLosingKnownRows() async throws {
+    let shares: [[String: Any]] = [
+      [
+        "id": "1", "share_type": 0, "path": "/Private\u{0000}file",
+        "share_with_displayname": ["unexpected object"],
+        "expiration": String(repeating: "x", count: 129),
+      ],
+      [
+        "id": "2", "share_type": 3, "path": "/synthetic-wire-password",
+        "name": "Echo of synthetic-wire-token", "expiration": "https://cloud.example.test/s/secret",
+        "token": "synthetic-wire-token", "password": "synthetic-wire-password",
+      ],
+    ]
+    let transport = ItemSharingTransport([fixture.capability(), fixture.ocs(shares)])
+    let inventory = try await ItemSharingClient(account: fixture.account, transport: transport)
+      .accountInventory(credential: fixture.credential)
+    XCTAssertEqual(inventory.rows.map(\.kind), [.user, .publicLink])
+    for row in inventory.rows {
+      XCTAssertNil(row.path)
+      XCTAssertNil(row.recipientName)
+      XCTAssertNil(row.label)
+      XCTAssertNil(row.expiration)
+    }
+  }
+
+  func testAccountInventoryDistinguishesEmptyFromServerFailures() async throws {
+    let emptyTransport = ItemSharingTransport([fixture.capability(), fixture.ocs([])])
+    let empty = try await ItemSharingClient(account: fixture.account, transport: emptyTransport)
+      .accountInventory(credential: fixture.credential)
+    XCTAssertTrue(empty.rows.isEmpty)
+
+    let forbidden = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([], status: 403, message: "synthetic-private-message"),
+    ])
+    do {
+      _ = try await ItemSharingClient(account: fixture.account, transport: forbidden)
+        .accountInventory(credential: fixture.credential)
+      XCTFail("A failed OCS response became an empty inventory.")
+    } catch {
+      XCTAssertEqual(error as? ItemSharingError, .ocs(403))
+      XCTAssertFalse(error.localizedDescription.contains("synthetic-private-message"))
+    }
+    let unsupported = ItemSharingTransport([fixture.capability(["api_enabled": false])])
+    do {
+      _ = try await ItemSharingClient(account: fixture.account, transport: unsupported)
+        .accountInventory(credential: fixture.credential)
+      XCTFail("The inventory was requested for a server without sharing support.")
+    } catch {
+      XCTAssertEqual(error as? ItemSharingError, .unsupported)
+    }
+    let requests = await unsupported.recorded()
+    XCTAssertEqual(requests.count, 1)
+  }
+
+  func testAccountInventoryRejectsPartialDuplicateAndOversizedResponses() async throws {
+    let failures: [(HTTPResponse, CloudError)] = [
+      (fixture.ocs([], extraMeta: ["next": "https://outside.example.test/next"]), .invalidResponse),
+      (fixture.ocs([], extraMeta: ["totalitems": "1"]), .invalidResponse),
+      (fixture.ocs([fixture.share(id: "same"), fixture.share(id: "same")]), .invalidResponse),
+      (fixture.ocs([["id": "missing-type"]]), .invalidResponse),
+      (
+        HTTPResponse(
+          status: 200, body: Data(repeating: 32, count: ItemSharingClient.maximumShareBytes + 1)),
+        .responseTooLarge
+      ),
+    ]
+    for (response, expected) in failures {
+      let transport = ItemSharingTransport([fixture.capability(), response])
+      do {
+        _ = try await ItemSharingClient(account: fixture.account, transport: transport)
+          .accountInventory(credential: fixture.credential)
+        XCTFail("An invalid response published an account inventory.")
+      } catch {
+        XCTAssertEqual(error as? CloudError, expected)
+      }
+    }
+  }
+
+  func testAccountInventoryDoesNotPublishAfterAccountAdmissionChanges() async throws {
+    for invalidatedAfter in 0...2 {
+      let transport = ItemSharingTransport([fixture.capability(), fixture.ocs([])])
+      let client = ItemSharingClient(account: fixture.account, transport: transport)
+      do {
+        _ = try await client.accountInventory(credential: fixture.credential) {
+          let requests = await transport.recorded()
+          guard requests.count < invalidatedAfter else { throw CancellationError() }
+        }
+        XCTFail("A stale account published an inventory.")
+      } catch {
+        XCTAssertTrue(error is CancellationError)
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.count, invalidatedAfter)
+    }
+  }
+
   func testInspectionHydratesBeforeResourceScopedReadAndPreservesOpaqueQueryEncoding() async throws
   {
     let item = fixture.item(id: "storage$id!/A+B & ?#=%2F")

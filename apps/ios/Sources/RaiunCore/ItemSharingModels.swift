@@ -64,6 +64,24 @@ public struct ItemSharingInspection: Sendable {
   public let rows: [ItemShareRow]
 }
 
+/// Display metadata for one row in a server-returned account snapshot.
+public struct AccountShareInventoryRow: Identifiable, Sendable {
+  /// A local identity for this snapshot. The server's share and resource IDs stay private.
+  public let id: UUID
+  public let kind: ItemShareKind
+  public let path: String?
+  public let recipientName: String?
+  public let label: String?
+  public let expiration: String?
+}
+
+/// The outgoing shares and links returned by the server for the selected account.
+public struct AccountShareInventory: Sendable {
+  public let accountID: String
+  public let server: URL
+  public let rows: [AccountShareInventoryRow]
+}
+
 public enum ItemSharingError: Error, Equatable, Sendable, LocalizedError {
   case unsupported
   case ocs(Int)

@@ -1,12 +1,12 @@
 import Foundation
 
-/// Read-only item inspection. No public-link, recipient or invitation mutations
-/// are implemented, and returned metadata cannot bypass current account admission.
+/// Read-only OCS sharing metadata for an item or the selected account.
 public struct ItemSharingClient: Sendable {
   private let account: CloudAccount
   private let transport: any HTTPTransport
   static let maximumCapabilityBytes = 1_024 * 1_024
   static let maximumShareBytes = 4 * 1_024 * 1_024
+  private static let sharesPath = "ocs/v2.php/apps/files_sharing/api/v1/shares"
 
   public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
     self.account = account
@@ -24,6 +24,23 @@ public struct ItemSharingClient: Sendable {
     let request = try request(
       path: "ocs/v1.php/cloud/capabilities", query: [], credential: credential)
     return try await execute(request, maximumBytes: Self.maximumCapabilityBytes)
+  }
+
+  public func accountInventory(
+    credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void = {}
+  ) async throws -> AccountShareInventory {
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let capability = try await capabilities(credential: credential)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    guard capability.sharingEnabled else { throw ItemSharingError.unsupported }
+    let request = try request(path: Self.sharesPath, query: [], credential: credential)
+    let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
+    let rows = try ItemSharingParser.inventoryRows(response)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return AccountShareInventory(accountID: account.id, server: account.server, rows: rows)
   }
 
   public func inspect(_ item: CloudItem, in space: CloudSpace, credential: AccessCredential)
@@ -48,7 +65,7 @@ public struct ItemSharingClient: Sendable {
     try Task.checkCancellation()
     // OCS calls the opaque resource reference "space". It is not a drive/Space ID.
     let request = try request(
-      path: "ocs/v2.php/apps/files_sharing/api/v1/shares",
+      path: Self.sharesPath,
       query: [URLQueryItem(name: "space", value: location.item.id)], credential: credential)
     let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
     let rows = try ItemSharingParser.rows(response, resourceID: location.item.id)

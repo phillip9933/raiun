@@ -1,0 +1,265 @@
+import Foundation
+import RaiunCore
+import SwiftUI
+
+/// Account Shares content for an existing navigation stack. Snapshots and the
+/// selected category are volatile and belong only to the current admitted scene.
+struct AccountSharesRoot: View {
+  let context: AccountSearchContext
+  @EnvironmentObject private var store: AppStore
+
+  var body: some View {
+    AccountSharesContent(context: context, access: store.appLock)
+  }
+}
+
+private enum AccountSharesCategory: String, CaseIterable, Hashable {
+  case received, outgoing, links
+
+  var title: LocalizedStringKey {
+    switch self {
+    case .received: "Received"
+    case .outgoing: "Outgoing shares"
+    case .links: "Public links"
+    }
+  }
+}
+
+private struct AccountSharesScope: Hashable {
+  let contextID: UUID
+  let generation: UUID
+  let epoch: UUID
+  let scene: AppLockSceneState.ID
+  let revision: UUID
+}
+
+private struct AccountSharesContent: View {
+  let context: AccountSearchContext
+  @ObservedObject var access: AppLockController
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.dynamicTypeSize) private var textSize
+  @State private var selected: AccountSharesCategory = .received
+  @State private var selectedScope: AccountSharesScope?
+
+  private var scope: AccountSharesScope? {
+    guard scenePhase == .active, access.contentIsReady, let sceneID,
+      store.receivedSharesAreCurrent(context, in: sceneID),
+      let revision = access.activeSceneRevision(sceneID)
+    else { return nil }
+    return AccountSharesScope(
+      contextID: context.id, generation: context.generation, epoch: access.presentationIdentity,
+      scene: sceneID, revision: revision)
+  }
+
+  private var category: AccountSharesCategory { selectedScope == scope ? selected : .received }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if textSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 0) { options }
+          .padding(.horizontal)
+      } else {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) { options }.fixedSize(horizontal: true, vertical: false)
+          VStack(alignment: .leading, spacing: 0) { options }
+        }
+        .padding(.horizontal)
+      }
+      if let scope {
+        switch category {
+        case .received:
+          ReceivedSharesView(context: context, showsClose: false)
+        case .outgoing, .links:
+          AccountShareInventoryList(context: context, scope: scope, category: category, access: access)
+            .id(category)
+        }
+      } else {
+        ContentUnavailableView("Shares", systemImage: "person.2")
+      }
+    }
+    .background(RaiunTheme.canvas)
+    .navigationTitle("Shares")
+    .onChange(of: scope) { _, current in
+      if selectedScope != current {
+        selected = .received
+        selectedScope = nil
+      }
+    }
+    .onDisappear {
+      selected = .received
+      selectedScope = nil
+    }
+  }
+
+  private var options: some View {
+    ForEach(AccountSharesCategory.allCases, id: \.self) { choice in
+      Button {
+        guard let scope else { return }
+        selectedScope = scope
+        selected = choice
+      } label: {
+        Text(choice.title)
+          .fixedSize(horizontal: false, vertical: true)
+          .font(.callout)
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(category == choice ? RaiunTheme.accent : RaiunTheme.mutedText)
+      .accessibilityAddTraits(category == choice ? .isSelected : [])
+      .accessibilityIdentifier("shares.category.\(choice.rawValue)")
+      .disabled(scope == nil)
+    }
+  }
+}
+
+private struct AccountShareInventoryList: View {
+  let context: AccountSearchContext
+  let scope: AccountSharesScope
+  let category: AccountSharesCategory
+  @ObservedObject var access: AppLockController
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var attempt: UUID? = UUID()
+  @State private var status: Status = .loading
+
+  private enum Status {
+    case idle, loading, failed, unsupported
+    case loaded(AccountShareInventory)
+  }
+
+  private struct Request: Equatable {
+    let attempt: UUID?
+    let current: Bool
+  }
+
+  private var current: Bool {
+    scenePhase == .active && access.contentIsReady && access.presentationIdentity == scope.epoch
+      && access.activeSceneRevision(scope.scene) == scope.revision
+      && store.receivedSharesAreCurrent(context, in: scope.scene)
+  }
+
+  var body: some View {
+    let request = Request(attempt: attempt, current: current)
+    List {
+      if current {
+        Section {
+          Text(verbatim: context.account.displayName).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(verbatim: context.account.server.host ?? "")
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        inventory
+      }
+    }
+    .listStyle(.insetGrouped)
+    .privacySensitive()
+    .scrollContentBackground(.hidden)
+    .background(RaiunTheme.canvas)
+    .accessibilityIdentifier("shares.inventory.\(category.rawValue)")
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
+          .disabled(!current || isLoading)
+          .accessibilityIdentifier("shares.inventory.refresh")
+      }
+    }
+    .task(id: request) { await load(request) }
+    .onChange(of: current) { _, valid in
+      if !valid {
+        attempt = nil
+        status = .idle
+      }
+    }
+    .onDisappear {
+      attempt = nil
+      status = .idle
+    }
+  }
+
+  private var isLoading: Bool {
+    if case .loading = status { return true }
+    return false
+  }
+
+  @ViewBuilder private var inventory: some View {
+    switch status {
+    case .idle:
+      Button("Check shares") { refresh() }.disabled(!current)
+    case .loading:
+      ProgressView("Checking sharing…")
+      Button("Cancel check", role: .cancel) {
+        attempt = nil
+        status = .idle
+      }
+      .accessibilityIdentifier("shares.inventory.cancel")
+    case .failed:
+      Text("Shared items could not be loaded.").fixedSize(horizontal: false, vertical: true)
+      Button("Try again") { refresh() }.disabled(!current)
+    case .unsupported:
+      Text("This server does not advertise sharing support.")
+        .fixedSize(horizontal: false, vertical: true)
+    case .loaded(let snapshot):
+      let rows = snapshot.rows.filter { row in
+        category == .links ? row.kind == .publicLink : row.kind != .publicLink
+      }
+      if rows.isEmpty {
+        Text("The server returned no shares in this category.")
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      ForEach(rows) { row in inventoryRow(row) }
+    }
+  }
+
+  private func inventoryRow(_ row: AccountShareInventoryRow) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(verbatim: row.path ?? String(localized: "Name unavailable"))
+        .font(.body).fixedSize(horizontal: false, vertical: true)
+      Text(kindLabel(row.kind))
+        .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+      if let name = row.recipientName {
+        LabeledContent("Recipient") { Text(verbatim: name) }
+      }
+      if let label = row.label {
+        LabeledContent("Label") { Text(verbatim: label) }
+      }
+      if let expiration = row.expiration {
+        LabeledContent("Expiration") { Text(verbatim: expiration) }
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private func kindLabel(_ kind: ItemShareKind) -> LocalizedStringKey {
+    switch kind {
+    case .user: "User share"
+    case .group: "Group share"
+    case .publicLink: "Public link"
+    case .unsupported: "Unsupported share type"
+    }
+  }
+
+  private func refresh() {
+    guard current else { return }
+    status = .loading
+    attempt = UUID()
+  }
+
+  private func load(_ request: Request) async {
+    guard request.current, let id = request.attempt, current, attempt == id else { return }
+    status = .loading
+    do {
+      let snapshot = try await store.accountShareInventory(
+        context, in: scope.scene, sceneRevision: scope.revision)
+      guard !Task.isCancelled, current, attempt == id else { return }
+      status = .loaded(snapshot)
+    } catch {
+      guard !Task.isCancelled, current, attempt == id else { return }
+      status = (error as? ItemSharingError) == .unsupported ? .unsupported : .failed
+    }
+  }
+}

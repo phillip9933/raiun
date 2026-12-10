@@ -2,6 +2,24 @@ import XCTest
 
 final class CompactNavigationUITests: XCTestCase {
   @MainActor
+  func testSampleSharesDoesNotAdmitAccountInventory() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+
+    try NavigationJourney.open("shares", in: app)
+    XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 5))
+    for category in ["received", "outgoing", "links"] {
+      let button = app.buttons["shares.category.\(category)"]
+      XCTAssertTrue(button.waitForExistence(timeout: 5))
+      XCTAssertFalse(button.isEnabled)
+    }
+    XCTAssertFalse(app.descendants(matching: .any)["shares.inventory.outgoing"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["shares.inventory.links"].exists)
+    XCTAssertFalse(app.buttons["shares.inventory.refresh"].exists)
+  }
+
+  @MainActor
   func testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive() throws {
     continueAfterFailure = false
     let app = launch()

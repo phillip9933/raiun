@@ -45,32 +45,7 @@ enum ItemSharingParser {
   }
 
   static func rows(_ response: HTTPResponse, resourceID: String) throws -> [ItemShareRow] {
-    let ocs = try envelope(response, maximumBytes: ItemSharingClient.maximumShareBytes)
-    guard let values = ocs["data"] as? [Any], values.count <= maximumRows else {
-      throw CloudError.invalidResponse
-    }
-    if let meta = ocs["meta"] as? [String: Any], let total = meta["totalitems"],
-      !(total is NSNull), (total as? String) != ""
-    {
-      guard try integer(total, maximum: maximumRows) == values.count else {
-        throw CloudError.invalidResponse
-      }
-    }
-    var identifiers = Set<Data>()
-    var result: [ItemShareRow] = []
-    for value in values {
-      try Task.checkCancellation()
-      guard let row = value as? [String: Any], let id = try text(row["id"], required: true),
-        identifiers.insert(Data(id.utf8)).inserted,
-        let type = try optionalInteger(row["share_type"], maximum: Int32.max)
-      else { throw CloudError.invalidResponse }
-      let kind: ItemShareKind
-      switch type {
-      case 0: kind = .user
-      case 1: kind = .group
-      case 3: kind = .publicLink
-      default: kind = .unsupported(type)
-      }
+    try shareRows(response) { row, id, kind in
       let source = try text(row["item_source"]) ?? text(row["file_source"])
       let association: ItemShareAssociation
       if let source {
@@ -86,18 +61,68 @@ enum ItemSharingParser {
         permissions = .unspecified
       }
       let itemType = try text(row["item_type"])
-      result.append(
-        ItemShareRow(
-          id: id, kind: kind, resourceID: source, association: association,
-          path: try text(row["path"]), recipientID: try text(row["share_with"]),
-          displayName: try text(row["share_with_displayname"]),
-          additionalInfo: try text(row["share_with_additional_info"]), permissions: permissions,
-          label: try text(row["name"]), expiration: try text(row["expiration"], maximum: 128),
-          isFolder: itemType == "folder" ? true : itemType == "file" ? false : nil,
-          hasOrdinaryRecipient: hasOrdinaryRecipient(row["share_with_user_type"], kind: kind)))
+      return ItemShareRow(
+        id: id, kind: kind, resourceID: source, association: association,
+        path: try text(row["path"]), recipientID: try text(row["share_with"]),
+        displayName: try text(row["share_with_displayname"]),
+        additionalInfo: try text(row["share_with_additional_info"]), permissions: permissions,
+        label: try text(row["name"]), expiration: try text(row["expiration"], maximum: 128),
+        isFolder: itemType == "folder" ? true : itemType == "file" ? false : nil,
+        hasOrdinaryRecipient: hasOrdinaryRecipient(row["share_with_user_type"], kind: kind))
+    }
+  }
+
+  static func inventoryRows(_ response: HTTPResponse) throws -> [AccountShareInventoryRow] {
+    try shareRows(response) { row, _, kind in
+      let secretValues = ["url", "token", "password", "link"].compactMap { row[$0] as? String }
+        .filter { !$0.isEmpty }
+      func displayText(_ field: String, maximum: Int = 4_096) -> String? {
+        guard let value = try? text(row[field], maximum: maximum),
+          !value.contains("://"),
+          !secretValues.contains(where: { value.contains($0) })
+        else { return nil }
+        return value
+      }
+      return AccountShareInventoryRow(
+        id: UUID(), kind: kind, path: displayText("path"),
+        recipientName: kind == .user || kind == .group ? displayText("share_with_displayname") : nil,
+        label: kind == .publicLink ? displayText("name") : nil,
+        expiration: displayText("expiration", maximum: 128))
+    }
+  }
+
+  private static func shareRows<Row>(
+    _ response: HTTPResponse, decode: ([String: Any], String, ItemShareKind) throws -> Row
+  ) throws -> [Row] {
+    let ocs = try envelope(response, maximumBytes: ItemSharingClient.maximumShareBytes)
+    guard let values = ocs["data"] as? [Any], values.count <= maximumRows else {
+      throw CloudError.invalidResponse
+    }
+    if let meta = ocs["meta"] as? [String: Any], let total = meta["totalitems"],
+      !(total is NSNull), (total as? String) != ""
+    {
+      guard try integer(total, maximum: maximumRows) == values.count else {
+        throw CloudError.invalidResponse
+      }
+    }
+    var identifiers = Set<Data>()
+    let rows = try values.map { value in
+      try Task.checkCancellation()
+      guard let row = value as? [String: Any], let id = try text(row["id"], required: true),
+        identifiers.insert(Data(id.utf8)).inserted,
+        let type = try optionalInteger(row["share_type"], maximum: Int32.max)
+      else { throw CloudError.invalidResponse }
+      let kind: ItemShareKind
+      switch type {
+      case 0: kind = .user
+      case 1: kind = .group
+      case 3: kind = .publicLink
+      default: kind = .unsupported(type)
+      }
+      return try decode(row, id, kind)
     }
     try Task.checkCancellation()
-    return result
+    return rows
   }
 
   static func envelope(_ response: HTTPResponse, maximumBytes: Int) throws -> [String: Any] {

@@ -66,6 +66,7 @@ private struct AccountCompactDestinationHost: View {
             .id(owned.context.id)
         } else {
           ContentUnavailableView(destination.title, systemImage: destination.systemImage)
+            .navigationTitle(destination.title)
         }
       }
       .toolbar {
@@ -95,7 +96,7 @@ private struct AccountCompactDestinationHost: View {
     case .favorites:
       FavoritesView(context: context, showsClose: false, onLocated: onLocated)
     case .shares:
-      ReceivedSharesView(context: context, showsClose: false)
+      AccountSharesRoot(context: context)
     default:
       EmptyView()
     }

@@ -42,6 +42,12 @@ failures in the native note editor tests. The next test fixture uses a visible
 key window and retains all snapshot and timeout checks. Exact reruns are
 pending. [Older SE simulator log](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097199276)
 
+The follow-up Shares screen adds read-only outgoing grants and public link
+metadata. It requests the account-level OCS list used by Android and labels
+the results as server-returned metadata. Opening resources and changing
+shares still use the existing item-specific checks. Native and live-server
+acceptance are pending.
+
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.
 The native All spaces and Save as journeys passed on all three.

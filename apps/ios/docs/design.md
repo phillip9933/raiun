@@ -727,8 +727,10 @@ Select **Save** to apply the draft or **Cancel** to retain the previous dock.
 
 Choose three to five of Recents, Favorites, Personal, Shares, Spaces, Offline
 and Transfers. The default dock has the first five. Unpinned items and
-Settings stay in **Menu**. The Shares destination opens incoming shares.
-Outgoing sharing actions stay with the files they share. **Dock appearance**
+Settings stay in **Menu**. **Shares** opens Received, Outgoing shares and
+Public links. The outgoing and link lists show the metadata the current
+server returns. To change a share, open the file or folder that has the share.
+**Dock appearance**
 offers **Opaque**, **Clear** and **Blurred**. Reduce Transparency uses an
 opaque surface. At accessibility text sizes, dock icons keep their spoken
 labels. Native compact, accessibility and physical checks are pending.
