@@ -26,6 +26,9 @@
       let center =
         (result.bitmap.height / 2) * result.bitmap.bytesPerRow
         + (result.bitmap.width / 2) * 4
+      guard CFDataGetLength(pixels) >= center + 4 else {
+        return XCTFail("The rendered page has no center pixel")
+      }
       XCTAssertGreaterThan(pixelBytes[center], pixelBytes[center + 1])
       XCTAssertGreaterThan(pixelBytes[center], pixelBytes[center + 2])
     }
@@ -60,6 +63,64 @@
       XCTAssertNil(VaultPDFPage.renderPDFData(oversizedPage as CFData, pageNumber: 1))
     }
 
+    func testAuthenticatesVaultPDFAndHandlesItsRotatedPage() async throws {
+      let scope = VaultCodecScope(
+        accountID: "synthetic", server: URL(string: "https://vault.example.invalid")!,
+        spaceID: "space", rootID: "root", epoch: UUID())
+      let owner = VaultCodecOwner(scope: scope)
+      let proof = Data(
+        "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxjJdqt8tZwz4T4aqNHEYH6So6VL7q9CSyqqMsXVy3mVBuGfURA3SHYnF3y6oosH89wfxTYp"
+          .utf8)
+      try await owner.unlock(password: Array("potato".utf8), proof: proof, scope: scope)
+      // Two synthetic colored pages. The second page has /Rotate 90.
+      let bytes = try XCTUnwrap(
+        Data(
+          base64Encoded: """
+            UkNMT05FAAAHAgMEBQYHCAkKCwwNDg8QERITFBUWFxhR7nn/bJBVWDcQCrp98cIvi93R5bn4DTi1Qpjrkg
+            bje/EyhS9GYnNTxF18x49w1hR483ofEZgO1J/YGRV9rUKdiCaPzAuV7061dlTmQNopEqX73gGsmNzqGkop
+            Wak1i1it08M/zPkeu0XLmHi+hfoOYhdxW3KTsL5OBPV/aUJGn4GeGjocJH+SYpWg9EjG3CPlWyYtoiAM/o
+            4tuSI1ZC2/GIo3EMRcXK7XaKYLSjlXnI5XbbbGC6iiEVI/y8isWisz52GIu3BLMs0tR26dqhqzy/PuzKam
+            Kr0gHod1z7jXk/c7rygMWDxKi4B6XCDRAN8vzRe8UMWaUE6Z4OuuX4IUkmgv+9nQULpdEnNG3lCt93JMTl
+            LdKdH5lxrjN+EaIPcBfW7NZ18dAZ9IGIj+LGkPhTyF4i0tToFM5lLfS3Udpmui9cbDqlTFpx4O2Abnxnnc
+            yGFk+iiJ2PMwGGDJ1/H/z0JNIFQAGOjYZVBmZf00L2oKIucEL2hgskWcVMefmtGxtrT1HpYrMNCBBoJAET
+            6ok88W7ZMYjolIIYK2QyEk96ukBJ3gu8hF3J9lwT/DKsIlZ94Q+VpJChdC1QwdZF0WFYc96sjXHw8R6xGh
+            mgHsdGmHllFbw5f7+ArZvniqAce9eU9sQsjvsERiNtxc/J8R+HRVT0WdKJYQvRj/FvSHvdIffOOV8foTRd
+            b4aMW84nWa1Mpv1MZtdMFYjWsCBAN/6gO9A3gIMSO95tDzdM95t3HvSCIdXhjBaiooqWjehg5ii4YtiZ+8
+            sX6JYx26vbV+WpIYa4C6ydIQJcWcmusxbRhFIx+pgzth9UoUG3nxGPCz0jeBTD17tZvJZqnDwoEja8jrXh
+            E3xFPex+Hkwz9/wXysWwaTD+HeYaqzIpR0KzoP
+            """, options: .ignoreUnknownCharacters))
+      let rendered = try await owner.withDecodedContent(
+        bytes, expectedPlaintextLength: 657, scope: scope
+      ) { (content: borrowing VaultContentBytes) in
+        try VaultPDFPage.render(content, pageNumber: 2)
+      }
+      var damaged = bytes
+      damaged[damaged.count - 1] ^= 1
+      do {
+        _ = try await owner.withDecodedContent(
+          damaged, expectedPlaintextLength: 657, scope: scope
+        ) { (content: borrowing VaultContentBytes) in
+          try VaultPDFPage.render(content, pageNumber: 2)
+        }
+        XCTFail("Tampered vault content produced a PDF page")
+      } catch VaultCodecError.invalidContent {}
+      await owner.seal()
+
+      XCTAssertEqual(rendered.pageNumber, 2)
+      XCTAssertEqual(rendered.pageCount, 2)
+      XCTAssertLessThan(rendered.bitmap.width, rendered.bitmap.height)
+      let data = try XCTUnwrap(rendered.bitmap.dataProvider?.data)
+      let center =
+        (rendered.bitmap.height / 2) * rendered.bitmap.bytesPerRow
+        + (rendered.bitmap.width / 2) * 4
+      guard CFDataGetLength(data) >= center + 4 else {
+        return XCTFail("The rendered page has no center pixel")
+      }
+      let pixel = try XCTUnwrap(CFDataGetBytePtr(data)) + center
+      XCTAssertGreaterThan(pixel[0], pixel[2])
+      XCTAssertEqual(pixel[3], 255)
+    }
+
     private func makePDF(
       pageCount: Int, pageSize: CGSize = CGSize(width: 612, height: 792), encrypted: Bool = false
     ) throws -> Data {
@@ -75,7 +136,7 @@
         ]
       }
       let context = try XCTUnwrap(
-        CGContext(consumer: consumer, mediaBox: &box, options: options.map { $0 as CFDictionary }))
+        CGContext(consumer: consumer, mediaBox: &box, options.map { $0 as CFDictionary }))
       for index in 0..<pageCount {
         context.beginPDFPage(nil)
         context.setFillColor(

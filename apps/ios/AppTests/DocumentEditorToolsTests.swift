@@ -5,6 +5,44 @@ import XCTest
 @testable import Raiun
 
 final class DocumentEditorToolsTests: XCTestCase {
+  func testToolbarDefaultsMatchAndroidEditorActions() {
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.defaults(markdown: true),
+      ["bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all"])
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.defaults(markdown: false), ["undo", "redo", "select-all"])
+  }
+
+  func testToolbarOrderDropsUnknownAndDuplicateIDsAndAppendsMissingActions() {
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.decode("redo,unknown,redo,bold", markdown: true),
+      ["redo", "bold", "italic", "heading", "bullet", "link", "code", "undo", "select-all"])
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.decode("bold,code", markdown: false),
+      ["undo", "redo", "select-all"])
+  }
+
+  func testToolbarOrderEncodingAndMovementStayWithinTheEditorMode() {
+    let moved = (0..<6).reduce(DocumentEditorToolbarOrder.defaults(markdown: true)) { order, _ in
+      DocumentEditorToolbarOrder.moving("undo", by: -1, in: order, markdown: true)
+    }
+    XCTAssertEqual(moved.first, "undo")
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.encode(moved, markdown: true), moved.joined(separator: ","))
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.moving("undo", by: -1, in: moved, markdown: true), moved)
+    XCTAssertEqual(
+      DocumentEditorToolbarOrder.moving("bold", by: 1, in: moved, markdown: false),
+      DocumentEditorToolbarOrder.defaults(markdown: false))
+  }
+
+  func testToolbarFitsOnlyWholeButtonsAndAlwaysReservesMore() {
+    XCTAssertEqual(DocumentEditorToolbarOrder.inlineCount(availableWidth: 43, actionCount: 9), 0)
+    XCTAssertEqual(DocumentEditorToolbarOrder.inlineCount(availableWidth: 44, actionCount: 9), 0)
+    XCTAssertEqual(DocumentEditorToolbarOrder.inlineCount(availableWidth: 320, actionCount: 9), 5)
+    XCTAssertEqual(DocumentEditorToolbarOrder.inlineCount(availableWidth: 1_024, actionCount: 3), 3)
+  }
+
   func testBoldKeepsWhitespaceAndWholeUnicodeCharacters() throws {
     let edit = try XCTUnwrap(DocumentSourceEdit.bold.apply(to: " 👩🏽‍💻 é ", selection: 0..<5))
     XCTAssertEqual(edit.text, " **👩🏽‍💻 é** ")

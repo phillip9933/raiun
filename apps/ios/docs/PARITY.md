@@ -151,6 +151,12 @@ name. It creates a separate file and asks for a different name when the
 destination is occupied. The choice belongs to the original active scene
 and account. Native picker, provider, and device acceptance are pending.
 
+The editor toolbar candidate follows Android's order for plain text and
+Markdown. It uses the space available above the editor and keeps the
+remaining commands in More editor actions. Each editor remembers its own
+order. Rearrange actions has Save, Cancel and Reset. Reordering keeps the
+document and selection intact. Native menu and reorder checks are pending.
+
 The biometric unlock candidate offers per-vault enrollment after a password
 unlock. iOS protects the saved wrapping key with the enrolled device
 biometrics and a device passcode. The record stays on this device. Each

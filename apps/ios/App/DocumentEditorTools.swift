@@ -1,5 +1,53 @@
 import Foundation
 
+enum DocumentEditorToolbarOrder {
+  static let plainTextDefaults = ["undo", "redo", "select-all"]
+  static let markdownDefaults = [
+    "bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all",
+  ]
+
+  static func defaults(markdown: Bool) -> [String] {
+    markdown ? markdownDefaults : plainTextDefaults
+  }
+
+  static func normalized(_ ids: [String], markdown: Bool) -> [String] {
+    let defaults = defaults(markdown: markdown)
+    let allowed = Set(defaults)
+    var result: [String] = []
+    for id in ids where allowed.contains(id) && !result.contains(id) {
+      result.append(id)
+    }
+    result.append(contentsOf: defaults.filter { !result.contains($0) })
+    return result
+  }
+
+  static func decode(_ stored: String, markdown: Bool) -> [String] {
+    normalized(stored.split(separator: ",").map(String.init), markdown: markdown)
+  }
+
+  static func encode(_ ids: [String], markdown: Bool) -> String {
+    normalized(ids, markdown: markdown).joined(separator: ",")
+  }
+
+  static func moving(_ id: String, by offset: Int, in ids: [String], markdown: Bool) -> [String] {
+    let order = normalized(ids, markdown: markdown)
+    guard offset == -1 || offset == 1, let index = order.firstIndex(of: id) else { return order }
+    let destination = index + offset
+    guard order.indices.contains(destination) else { return order }
+    var changed = order
+    changed.insert(changed.remove(at: index), at: destination)
+    return changed
+  }
+
+  static func inlineCount(availableWidth: CGFloat, actionCount: Int) -> Int {
+    guard availableWidth.isFinite, availableWidth > 0, actionCount > 0 else { return 0 }
+    let buttonWidth: CGFloat = 44
+    let spacing: CGFloat = 8
+    let slots = Int((availableWidth + spacing) / (buttonWidth + spacing))
+    return min(actionCount, max(0, slots - 1))
+  }
+}
+
 /// Source edits use character offsets so a toolbar never splits an emoji or a combining sequence.
 enum DocumentSourceEdit: String, CaseIterable {
   case bold, italic, heading, bullet, link, code
@@ -94,53 +142,191 @@ enum DocumentSourceEdit: String, CaseIterable {
     @Binding var text: String
     @Binding var selection: TextSelection?
     @Binding var history: DocumentEditorHistory
+    @AppStorage private var storedOrder: String
+    @State private var isEditingOrder = false
+    @State private var draftOrder: [String] = []
     let markdown: Bool
     let enabled: Bool
     let identifier: String
     let onRestore: (DocumentEditorHistory.Field) -> Void
 
+    init(
+      text: Binding<String>, selection: Binding<TextSelection?>,
+      history: Binding<DocumentEditorHistory>, markdown: Bool, enabled: Bool,
+      identifier: String, preferenceStore: UserDefaults? = nil,
+      onRestore: @escaping (DocumentEditorHistory.Field) -> Void
+    ) {
+      _text = text
+      _selection = selection
+      _history = history
+      self.markdown = markdown
+      self.enabled = enabled
+      self.identifier = identifier
+      self.onRestore = onRestore
+      let key = markdown ? "editor-toolbar-order.markdown" : "editor-toolbar-order.plain-text"
+      _storedOrder = AppStorage(wrappedValue: "", key, store: preferenceStore)
+    }
+
+    private var actions: [ToolbarAction] {
+      let undo = ToolbarAction(
+        id: "undo", title: "Undo", symbol: "arrow.uturn.backward",
+        isEnabled: enabled && history.canUndo
+      ) {
+        onRestore(
+          history.undo(
+            currentText: text,
+            currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
+      }
+      let redo = ToolbarAction(
+        id: "redo", title: "Redo", symbol: "arrow.uturn.forward",
+        isEnabled: enabled && history.canRedo
+      ) {
+        onRestore(
+          history.redo(
+            currentText: text,
+            currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
+      }
+      let selectAll = ToolbarAction(
+        id: "select-all", title: "Select all", symbol: "selection.pin.in.out",
+        isEnabled: enabled && !text.isEmpty
+      ) {
+        selection = TextSelection(range: text.startIndex..<text.endIndex)
+      }
+      var result = [undo, redo, selectAll]
+      if markdown {
+        result.append(
+          contentsOf: DocumentSourceEdit.allCases.map { command in
+            ToolbarAction(
+              id: command.rawValue, title: command.title, symbol: command.symbol,
+              isEnabled: enabled
+            ) {
+              apply(command)
+            }
+          })
+      }
+      return result
+    }
+
+    private var orderedActions: [ToolbarAction] {
+      let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0) })
+      return DocumentEditorToolbarOrder.decode(storedOrder, markdown: markdown).compactMap {
+        byID[$0]
+      }
+    }
+
     var body: some View {
-      ScrollView(.horizontal) {
+      GeometryReader { geometry in
+        let ordered = orderedActions
+        let visibleCount = DocumentEditorToolbarOrder.inlineCount(
+          availableWidth: geometry.size.width, actionCount: ordered.count)
         HStack(spacing: 8) {
-          Button("Undo", systemImage: "arrow.uturn.backward") {
-            guard enabled else { return }
-            onRestore(
-              history.undo(
-                currentText: text,
-                currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
+          ForEach(Array(ordered.prefix(visibleCount))) { action in
+            toolbarButton(action)
           }
-          .disabled(!enabled || !history.canUndo)
-          .accessibilityIdentifier(identifier + ".undo")
-          Button("Redo", systemImage: "arrow.uturn.forward") {
-            guard enabled else { return }
-            onRestore(
-              history.redo(
-                currentText: text,
-                currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
-          }
-          .disabled(!enabled || !history.canRedo)
-          .accessibilityIdentifier(identifier + ".redo")
-          Button("Select all", systemImage: "selection.pin.in.out") {
-            guard enabled else { return }
-            selection = TextSelection(range: text.startIndex..<text.endIndex)
-          }
-          .disabled(text.isEmpty)
-          .accessibilityIdentifier(identifier + ".select-all")
-          if markdown {
-            ForEach(DocumentSourceEdit.allCases, id: \.self) { command in
-              Button(command.title, systemImage: command.symbol) { apply(command) }
-                .accessibilityIdentifier(identifier + "." + command.rawValue)
+          moreMenu(hidden: Array(ordered.dropFirst(visibleCount)))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(height: 44)
+      .accessibilityIdentifier(identifier + ".tools")
+      .sheet(isPresented: $isEditingOrder) { orderEditor }
+    }
+
+    private func toolbarButton(_ action: ToolbarAction) -> some View {
+      Button(action.title, systemImage: action.symbol, action: action.perform)
+        .disabled(!action.isEnabled)
+        .labelStyle(.iconOnly)
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .frame(width: 44, height: 44)
+        .accessibilityIdentifier(identifier + "." + action.id)
+    }
+
+    private func moreMenu(hidden: [ToolbarAction]) -> some View {
+      Menu {
+        ForEach(hidden) { action in
+          Button(action.title, systemImage: action.symbol, action: action.perform)
+            .disabled(!action.isEnabled)
+            .accessibilityIdentifier(identifier + "." + action.id)
+        }
+        if !hidden.isEmpty { Divider() }
+        Button("Rearrange actions", systemImage: "slider.horizontal.3") {
+          draftOrder = DocumentEditorToolbarOrder.decode(storedOrder, markdown: markdown)
+          isEditingOrder = true
+        }
+        .accessibilityIdentifier(identifier + ".rearrange")
+      } label: {
+        Image(systemName: "ellipsis")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel("More editor actions")
+      .accessibilityIdentifier(identifier + ".more")
+    }
+
+    private var orderEditor: some View {
+      NavigationStack {
+        List {
+          ForEach(Array(draftOrder.enumerated()), id: \.element) { index, id in
+            if let action = actions.first(where: { $0.id == id }) {
+              HStack(spacing: 8) {
+                Text(action.title)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                  draftOrder = DocumentEditorToolbarOrder.moving(
+                    id, by: -1, in: draftOrder, markdown: markdown)
+                } label: {
+                  Image(systemName: "arrow.up")
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .disabled(index == 0)
+                .accessibilityLabel("Move action up")
+                .accessibilityValue(Text(action.title))
+                .accessibilityIdentifier(identifier + ".move-up." + id)
+                Button {
+                  draftOrder = DocumentEditorToolbarOrder.moving(
+                    id, by: 1, in: draftOrder, markdown: markdown)
+                } label: {
+                  Image(systemName: "arrow.down")
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .disabled(index == draftOrder.count - 1)
+                .accessibilityLabel("Move action down")
+                .accessibilityValue(Text(action.title))
+                .accessibilityIdentifier(identifier + ".move-down." + id)
+              }
+              .buttonStyle(.borderless)
+              .accessibilityElement(children: .contain)
+              .accessibilityIdentifier(identifier + ".order-row." + id)
             }
           }
         }
-        .buttonStyle(.bordered)
-        .labelStyle(.iconOnly)
-        .controlSize(.large)
-        .fixedSize(horizontal: false, vertical: true)
+        .navigationTitle("Rearrange actions")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { isEditingOrder = false }
+              .accessibilityIdentifier(identifier + ".order-cancel")
+          }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Save") {
+              storedOrder = DocumentEditorToolbarOrder.encode(draftOrder, markdown: markdown)
+              isEditingOrder = false
+            }
+            .accessibilityIdentifier(identifier + ".order-save")
+          }
+          ToolbarItem(placement: .bottomBar) {
+            Button("Reset") {
+              draftOrder = DocumentEditorToolbarOrder.defaults(markdown: markdown)
+            }
+            .disabled(draftOrder == DocumentEditorToolbarOrder.defaults(markdown: markdown))
+            .accessibilityIdentifier(identifier + ".order-reset")
+          }
+        }
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .disabled(!enabled)
-      .accessibilityIdentifier(identifier + ".tools")
+      .accessibilityIdentifier(identifier + ".order-editor")
+      .presentationDetents([.large])
     }
 
     private func apply(_ command: DocumentSourceEdit) {
@@ -172,6 +358,14 @@ enum DocumentSourceEdit: String, CaseIterable {
             accepted.startIndex, offsetBy: edited.selection.lowerBound)..<accepted.index(
             accepted.startIndex, offsetBy: edited.selection.upperBound))
     }
+  }
+
+  private struct ToolbarAction: Identifiable {
+    let id: String
+    let title: LocalizedStringKey
+    let symbol: String
+    let isEnabled: Bool
+    let perform: () -> Void
   }
 
   extension DocumentSourceEdit {

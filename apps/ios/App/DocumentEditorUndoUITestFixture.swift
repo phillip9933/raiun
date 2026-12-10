@@ -15,6 +15,13 @@
     @State private var selection: TextSelection?
     @State private var history = DocumentEditorHistory(text: "Storm", selection: 0..<5)
 
+    private let preferences: UserDefaults? = {
+      let key = "RAIUN_UI_EDITOR_TOOLBAR_FIXTURE"
+      guard let value = ProcessInfo.processInfo.environment[key], let id = UUID(uuidString: value)
+      else { return nil }
+      return UserDefaults(suiteName: "app.raiun.ios.editor-fixture.\(id.uuidString)")
+    }()
+
     private var editorText: Binding<String> {
       Binding(
         get: { text },
@@ -33,7 +40,10 @@
         DocumentEditorTools(
           text: editorText, selection: $selection, history: $history,
           markdown: true, enabled: true, identifier: "undo-fixture",
-          onRestore: restore)
+          preferenceStore: preferences,
+          onRestore: restore
+        )
+        .frame(maxWidth: 350)
         TextEditor(text: editorText, selection: $selection)
           .accessibilityLabel("Synthetic editor")
           .accessibilityIdentifier("undo-fixture.editor")

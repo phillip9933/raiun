@@ -213,8 +213,6 @@ jobs:
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
                 -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
-                -only-testing:RaiunAppTests/DocumentEditorToolsTests
-                -only-testing:RaiunUITests/DocumentEditorUndoUITests/testMarkdownToolbarUndoRedoRestoresTextAndSelection
               )
               if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
                 regression_selectors+=(
@@ -233,6 +231,8 @@ jobs:
               -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+              -only-testing:RaiunUITests/DocumentEditorUndoUITests \
+              -only-testing:RaiunAppTests/DocumentEditorToolsTests \
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
               -only-testing:RaiunAppTests/FavoritesMutationTests/testFolderFavoriteCanBeLocatedAndRemoved \
@@ -251,6 +251,7 @@ jobs:
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \
+            -only-testing:RaiunAppTests/VaultPDFPageTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/LibraryRenderingTests/testSharedTextEditorSurfaceNativeTraitsAndContent \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
@@ -301,6 +302,7 @@ jobs:
             -only-testing:RaiunAppTests/AppLockSceneTests \
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
             -only-testing:RaiunUITests/CompactNavigationUITests \
+            -only-testing:RaiunUITests/DocumentEditorUndoUITests \
             -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
             -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
             -only-testing:RaiunUITests/SettingsJourneyTests/testTemporaryFilesSettingsShowsScopedCleanupStatus \
@@ -349,14 +351,16 @@ jobs:
           )
           selected = []
           for entry in manifest:
-              if entry.get("testIdentifier") not in editor_tests:
+              identifier = entry.get("testIdentifier", "")
+              if identifier not in editor_tests and not identifier.startswith("DocumentEditorUndoUITests/"):
                   continue
               captures = []
               for attachment in entry.get("attachments", []):
                   label = attachment.get("suggestedHumanReadableName", "")
                   if not label.startswith(("positive-native-text-editor-surface-",
                                            "incomplete-native-text-editor-surface-",
-                                           "ocnote-edit-snapshot-window-synthetic")):
+                                           "ocnote-edit-snapshot-window-synthetic",
+                                           "synthetic-editor-toolbar-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
@@ -380,7 +384,7 @@ jobs:
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
-                                           "settings-scrolled-")):
+                                           "settings-scrolled-", "bottom-navigation-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
