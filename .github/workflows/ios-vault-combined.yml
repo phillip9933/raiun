@@ -210,6 +210,7 @@ jobs:
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
+            -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \

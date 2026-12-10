@@ -7,6 +7,7 @@ struct AppNavigation<
 >: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = CompactTabOrder.defaultValue
   @State private var selection: Destination? = .files
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
@@ -16,9 +17,7 @@ struct AppNavigation<
   private let transfers: TransfersContent
   private let settings: SettingsContent
 
-  private enum Destination: Hashable {
-    case files, offline, transfers, settings
-  }
+  private typealias Destination = CompactTabDestination
 
   init(
     filesRequest: UUID? = nil,
@@ -71,20 +70,23 @@ struct AppNavigation<
       .navigationSplitViewStyle(.balanced)
     } else {
       TabView(selection: $selection) {
-        NavigationStack { filesContent }
-          .tag(Optional(Destination.files))
-          .tabItem { Label("Files", systemImage: "folder") }
-        NavigationStack { offline }
-          .tag(Optional(Destination.offline))
-          .tabItem { Label("Offline", systemImage: "arrow.down.circle") }
-        NavigationStack { transfers }
-          .tag(Optional(Destination.transfers))
-          .tabItem { Label("Transfers", systemImage: "arrow.up.arrow.down") }
-        NavigationStack { settings }
-          .modifier(SettingsTabBarBackground(largeText: dynamicTypeSize.isAccessibilitySize))
-          .tag(Optional(Destination.settings))
-          .tabItem { Label("Settings", systemImage: "gearshape") }
+        ForEach(CompactTabOrder.destinations(from: compactTabOrder), id: \.self) { destination in
+          compactTab(destination)
+            .tag(Optional(destination))
+            .tabItem { Label(destination.title, systemImage: destination.systemImage) }
+        }
       }
+    }
+  }
+
+  @ViewBuilder private func compactTab(_ destination: Destination) -> some View {
+    switch destination {
+    case .files: NavigationStack { filesContent }
+    case .offline: NavigationStack { offline }
+    case .transfers: NavigationStack { transfers }
+    case .settings:
+      NavigationStack { settings }
+        .modifier(SettingsTabBarBackground(largeText: dynamicTypeSize.isAccessibilitySize))
     }
   }
 

@@ -1,5 +1,6 @@
 import RaiunCore
 import SwiftUI
+import UIKit
 
 // Shared by Settings and Debug section probes so diagnostics exercise the actual
 // product layout. Actions and bindings are supplied by the owning Settings view.
@@ -66,6 +67,7 @@ enum FileListAppearance {
 }
 
 struct SettingsAppearanceSection: View {
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Binding var appearance: String
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
@@ -92,6 +94,14 @@ struct SettingsAppearanceSection: View {
         Text("File list display").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display")
+      if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
+        NavigationLink {
+          CompactTabOrderSettings()
+        } label: {
+          Text("Tab order").fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.tab-order")
+      }
     } header: {
       Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
     }

@@ -10,30 +10,36 @@ breadcrumbs, quiet file row dividers and a compact transfer summary.
 iOS uses the matching artwork and palette with native toolbar, tab and
 sidebar controls.
 
-A development-signed USB smoke build at `3ad8435` installed and opened on
-an iPhone SE running iOS 27.2.1. The dark Welcome screen rendered the
-shared mark and the browser sign-in action fit without scrolling. The
-installed 120-pixel launcher icon was checked against the Android-derived
-source. The smoke package omitted the Share extension. Complete Share
-signing, real-server sign-in and physical browser, transfer and vault
-acceptance are still pending.
-[Device build](https://github.com/phillip9933/raiun/actions/runs/48503980333)
+A development-signed USB smoke build at `91afdd9` installed and opened on
+a second-generation iPhone SE running iOS 27.2.1. The dark Welcome screen
+matched the previously verified Storm capture. The 120-pixel launcher icon
+was verified against the Android-derived artwork on `3ad8435`. The USB
+package omitted the Share extension. Complete Share signing, real-server
+sign-in and physical browser, transfer and vault acceptance are pending.
+[Current device build](https://github.com/phillip9933/raiun/actions/runs/48517310569)
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.
 The native All spaces and Save as journeys passed on all three.
 The iPhone SE App Lock return-from-background journey also passed.
 The separate large-text Settings phase retained issues on iOS 18.5 and SE.
-Native compilation after the hosted-fixture concurrency correction
-passed on all three simulator runners at `5d93498`. The iOS 26.5 run
-passed 212 selected cases and skipped one physical-only case. Welcome
-and the folder breadcrumb passed. Opening file preferences and the
-divider toggle failed their native assertions. The latest source exposes
-the selected opening value to accessibility and targets the native
-divider switch in the UI test. Those corrections require a rerun, as
-does the transfer summary.
+Native compilation passed on all three simulator runners at `5d93498`.
+Each lane passed 212 selected cases and skipped one physical-only case.
+Welcome and the folder breadcrumb passed. The file-opening preference
+and divider tests failed. The iPhone SE audit also found the floating tab
+bar covered part of the Language row at maximum text size.
+
+The later `9925182` Xcode 26.6 run found a filename sort collation failure
+and a Swift actor mismatch in the expanded transfer card. The candidate
+corrects both and adds scrollable room below the last compact Settings row
+on iOS 26 and later at accessibility text sizes. The file preference
+tests now wait for the changed value, filter state or row order.
+The corrected `91afdd9` standalone core and Simulator build steps passed
+on Xcode 16.4 and 26.6. The native interactions and the separate compact
+Settings rerun are pending.
 [Navigation and Settings evidence](https://github.com/phillip9933/raiun/actions/runs/48489817388)
-· [Revised native matrix](https://github.com/phillip9933/raiun/actions/runs/48503980473)
+· [Native repair matrix](https://github.com/phillip9933/raiun/actions/runs/48517911416)
+· [iPhone development handoff](https://github.com/phillip9933/raiun/actions/runs/48517310569)
 
 The native background transport rehearsal verified a fixed 4,096-byte
 HTTPS object through foreground and background URLSession configurations
@@ -215,6 +221,7 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Account identity and per-account color; app lock; appearance, language and file-opening preferences | `feature/account`, `feature/settings`, `core/security`; `docs/SHARED-DESIGN.md` | iOS has account colors, light/dark/system appearance and native app-language settings. The focused App Lock source passed five SE simulator journeys. The local combined source adds the Settings activation and delay controls through device authentication. Combined native and physical acceptance, file-opening preferences and the remaining translations are pending. |
 | Ordinary folder file display | `feature/settings`, `feature/files`, `core/ui` | iOS has local switches for size, modification date, extensions and dot-prefixed names in Files. The size and date controls apply to the list. Name and visibility controls apply to list and grid. Native acceptance is pending. |
 | Current-folder quick filters | `feature/files/FolderQuickFilters.kt`, `core/database/ResourceDirectoryPaging.kt` | iOS uses the current DAV listing to filter ordinary files in list and grid by media type and modification date. Name search suspends the filters until the query is cleared. Refresh keeps the filter for the same admitted account, Space and folder. Native acceptance is pending. |
+| Navigation customization | `feature/settings/NavigationSettings.kt`, `feature/files/FileBrowserDock.kt` | Appearance → Tab order lets iPhone users reorder the four native tabs. Files remains the default launch destination. iPad uses its native sidebar. Native ordering, adjustable dock appearance and the broader set of Android pin choices remain pending. |
 | Ordinary folder sorting | `feature/files/FileBrowserScreen.kt`, `core/database/ResourceDirectoryPaging.kt` | The iOS list and grid share ascending and descending Name, Date modified, Date created, Size and File type options. Folders stay first. Date created uses the optional DAV creation date. File type uses the filename extension with a media-type fallback. Native and live acceptance are pending. |
 | Personal files and Spaces browsing, including encrypted Spaces | `feature/files`, `feature/spaces`; `app` route composition | Graph Space discovery and ordinary DAV browsing are present. The Spaces list can create one ordinary project Space when Graph confirms create permission. The app sends a reviewed name once. It stores the operation before sending and checks the returned ID in the current account’s Spaces list before it shows success. The focused macOS checks passed for the Graph client and the operation journal in [run 48168476120](https://github.com/phillip9933/raiun/actions/runs/48168476120). Native creation, live server and phone checks remain pending. The linked vault supports password-gated encrypted Space navigation. |
 | Search, favorites, recents and offline inventories | `feature/search`, `feature/files` | Partial source: current-folder search, account-wide REPORT search, Favorites, protected per-account Recents, and the Offline catalog are implemented. Maximum Files and Maximum Search passed on the iOS 18.5 phone and SE in run 47141598337, attempt 2. Earlier tablet and ordinary UI findings remain open. Physical acceptance remains pending. |

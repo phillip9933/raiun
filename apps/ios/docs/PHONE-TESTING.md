@@ -1,9 +1,12 @@
 # First iPhone test candidate
 
-No signed phone build has been delivered yet. This checklist is for a later
-candidate after its native build checks and the authorized signing setup.
-The planned phone is an iPhone SE running iOS 27; its generation is not yet recorded. CI requests the third-generation SE with iOS 27.2, which does not establish an exact hardware match. Record results against the installed version and build number. See
-[PARITY.md](PARITY.md) for implemented features and verified revisions.
+A development-signed USB smoke build at `91afdd9` was installed on a
+second-generation iPhone SE running iOS 27.2.1. Launch and the Storm Welcome
+screen were verified. The shared launcher icon was verified on the preceding
+USB build. Both builds omitted the Share extension. CI uses a
+third-generation SE simulator for its iOS 27.2 lane. Record results against
+the installed source revision and the device's actual model and OS.
+See [PARITY.md](PARITY.md) for verified revisions and outstanding checks.
 
 ## Signing readiness — 1 December 2026
 
@@ -25,8 +28,9 @@ intended internal testers separately from public App Store publication.
 
 - Complete the native test matrix and inspect the Release archive. Keep failed
   or skipped checks visible in the handoff; an unsigned archive cannot be installed.
-- Register Raiun's approved app identity and configure signing and the intended
-  TestFlight delivery. Confirm the archive's encryption-compliance answers.
+- Verify development signing for the enrolled iPhone before installing a USB
+  candidate. Prepare App Store Connect compliance and distribution signing
+  separately when a TestFlight upload is authorized.
 - For a candidate that embeds the Share extension, verify provisioning for
   both bundle identifiers and their shared App Group before export.
 - Use a controlled OpenCloud account with ordinary test files and an empty test
@@ -35,8 +39,9 @@ intended internal testers separately from public App Store publication.
   `app.raiun.ios:/oauth`. Follow [AUTHENTICATION.md](AUTHENTICATION.md); do not
   replace another client's callback or change deployment-wide discovery casually.
   App-password login is an alternative only where the server enables it.
-- Record the iPhone model, iOS version, app version/build and server version.
-  Confirm installation from the intended TestFlight build before testing.
+- Record the iPhone model, iOS version, app version/build, source revision and
+  server version. Verify the installed build came from the intended USB or
+  TestFlight candidate.
 
 ## First pass
 
@@ -44,12 +49,14 @@ intended internal testers separately from public App Store publication.
 | --- | --- |
 | Launch and sign in | The account and server are clear. Browser cancellation returns safely; successful authorization returns to Raiun and lists the account's Spaces. |
 | Browse Personal and another available Space | Names, file sizes, breadcrumbs and navigation match the selected account and folder. Refresh does not move to another location. |
+| Filter and sort a test folder | A PDF filter shows only ordinary PDF files. Name search pauses the filter and clearing the query restores it. Sorting by Size changes direction when selected again and keeps folders first. |
 | Open a small text file, image and PDF | A primary file tap opens a temporary preview. Closing returns to the same folder. Previewing does not silently save an Offline copy or create a transfer-history entry. |
 | Save a small ordinary file for Offline | The completed copy appears under Offline. With networking unavailable, the saved copy opens; an uncached online file does not appear to be available offline. |
 | Upload into the empty test folder | Add → Upload file opens a destination confirmation and the system picker. Cancel and reopen work. A completed upload is visible in Raiun and the server web client. An existing name is refused rather than overwritten. |
 | Rename, copy and move test items | Cancel leaves the item unchanged. Confirmation shows the intended source and destination; the resulting server state matches the accepted operation. |
 | Search, Favorites and Recents | Search submits without a newline or trapped keyboard. Favorites reflect explicit add/remove actions. A successfully presented ordinary preview enters Recents; Show in folder opens its checked current location or reports that it cannot. |
 | Cancel a transfer | Transfers reports cancellation or an already-completed outcome honestly. A failed cleanup remains visible and retryable. No provider original is removed. |
+| Expand the transfer summary in Files | The card shows known progress, keeps folder actions reachable, and opens the selected account's Transfers screen. |
 | Switch between the two test accounts | Files, Offline, transfers, Favorites and Recents remain scoped to the selected account. A delayed response must not replace the other account's screen. |
 | Remove one test account | The confirmation identifies the account. Its credentials and local data are removed or cleanup remains explicitly pending. Other accounts and server originals remain available. |
 
