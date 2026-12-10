@@ -28,9 +28,11 @@
           id: account.id, server: account.server, displayName: account.displayName),
         space: space, item: item)
       let original = ExistingCloudNoteSession(
-        selection: selection, sceneRevision: revision, source: source, scope: scope, initialDraft: nil)
+        selection: selection, sceneRevision: revision, source: source, scope: scope,
+        initialDraft: nil)
       let second = ExistingCloudNoteSession(
-        selection: selection, sceneRevision: revision, source: source, scope: scope, initialDraft: nil)
+        selection: selection, sceneRevision: revision, source: source, scope: scope,
+        initialDraft: nil)
 
       let destination = try XCTUnwrap(store.noteCopyRoot(original))
       XCTAssertEqual(destination.folder.folder, space.davRoot)

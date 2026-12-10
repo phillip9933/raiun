@@ -254,7 +254,8 @@ struct ServerDocumentCopySheet: View {
         destination: selected?.folder ?? originalFolder,
         accessibilityPrefix: "cloud-note-copy", chosenPath: path,
         noteFolderPicker: ExistingNoteCopyFolderPicker(
-          root: root, isCurrent: { true }, loadFolders: { parent in
+          root: root, isCurrent: { true },
+          loadFolders: { parent in
             parent.folder.folderItemID == originalFolder.folderItemID ? [child] : []
           },
           chooseFolder: { folder, path in

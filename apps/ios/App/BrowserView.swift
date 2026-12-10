@@ -89,7 +89,10 @@ struct BrowserView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if store.selectedSpace != nil { allSpacesButton }
+      if store.selectedSpace != nil {
+        allSpacesButton
+        folderBreadcrumb
+      }
       if store.selectedSpace != nil && grid { folderSearch }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
@@ -476,6 +479,29 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.all-spaces")
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal)
+  }
+
+  @ViewBuilder private var folderBreadcrumb: some View {
+    let names = store.breadcrumbs.map(\.name)
+    if names.count > 1, let sceneID {
+      let generation = store.contextGeneration
+      FolderBreadcrumbView(names: names) { index in
+        guard scenePhase == .active, store.contextGeneration == generation,
+          let sceneRevision = store.appLock.ownerSceneRevision(sceneID)
+        else { return }
+        Task { @MainActor in
+          guard scenePhase == .active else { return }
+          await store.jumpToFolderAncestor(
+            at: index, generation: generation, scene: sceneID, sceneRevision: sceneRevision
+          ) {
+            search = ""
+            searchFocused = false
+            inlineActions.clear()
+          }
+        }
+      }
+      .disabled(store.recoveryRequired || store.recoveryInProgress)
+    }
   }
 
   private var folderSearch: some View {

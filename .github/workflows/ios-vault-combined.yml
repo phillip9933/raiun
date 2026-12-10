@@ -236,6 +236,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testTextCopyReviewRejectsOriginalNameAndRequiresSubmit \
             -only-testing:RaiunUITests/RaiunUITests/testNoteCopyReviewsChosenFolderAndOnlySubmitsAfterConfirmation \
             -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
+            -only-testing:RaiunUITests/RaiunUITests/testFolderBreadcrumbJumpsToPersonalAndClearsSearch \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
             -only-testing:RaiunAppTests/ScanEncoderTests \

@@ -91,6 +91,41 @@
       withExtendedLifetime(observer) {}
     }
 
+    func testFolderAncestorRequiresCurrentGenerationAndActiveScene() async throws {
+      let h = try AppLockHostedHarness(self)
+      let store = h.store
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
+      let documents = try XCTUnwrap(UITestFiles.items.first(where: { $0.id == "documents" }))
+      await store.openFolder(documents)
+      let generation = store.contextGeneration
+      let revision = try XCTUnwrap(h.access.ownerSceneRevision(h.scene))
+
+      await store.jumpToFolderAncestor(
+        at: 0, generation: UUID(), scene: h.scene, sceneRevision: revision
+      ) { XCTFail("A stale folder action must not clear or change the browser") }
+      await store.jumpToFolderAncestor(
+        at: 0, generation: generation, scene: h.scene, sceneRevision: UUID()
+      ) { XCTFail("An action from a stale scene must not clear or change the browser") }
+      XCTAssertEqual(store.folder, documents.url)
+
+      var accepted = false
+      await store.jumpToFolderAncestor(
+        at: 0, generation: generation, scene: h.scene, sceneRevision: revision
+      ) { accepted = true }
+      XCTAssertTrue(accepted)
+      XCTAssertEqual(store.folder, UITestFiles.root)
+      XCTAssertEqual(store.breadcrumbs.map(\.name), ["Personal"])
+
+      await store.openFolder(documents)
+      let secondGeneration = store.contextGeneration
+      h.access.lock()
+      await store.jumpToFolderAncestor(
+        at: 0, generation: secondGeneration, scene: h.scene, sceneRevision: revision
+      ) { XCTFail("A locked browser must not accept folder navigation") }
+      XCTAssertTrue(store.breadcrumbs.isEmpty)
+    }
+
     func testOldPickerDestinationAndContextStayInvalidAfterSameAccountReadmission() async throws {
       let h = try AppLockHostedHarness(self)
       let account = UITestFiles.account

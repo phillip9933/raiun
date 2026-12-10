@@ -525,6 +525,33 @@ final class AppStore: ObservableObject {
     await refreshFolder()
   }
 
+  func jumpToFolderAncestor(
+    at index: Int, generation expected: UUID, scene: AppLockSceneState.ID, sceneRevision: UUID,
+    onAccepted: @MainActor () -> Void
+  ) async {
+    let path = breadcrumbs
+    guard !Task.isCancelled, contentIsReady, !recoveryRequired, !recoveryInProgress,
+      generation == expected, appLock.ownerSceneRevision(scene) == sceneRevision,
+      path.indices.dropLast().contains(index)
+    else { return }
+    onAccepted()
+    breadcrumbs = Array(path.prefix(through: index))
+    folder = path[index].url
+    items = []
+    #if DEBUG
+      if isUITest {
+        generation = UUID()
+        if selectedAccount == UITestFiles.account, selectedSpace == UITestFiles.space,
+          folder == UITestFiles.root
+        {
+          items = UITestFiles.items
+        }
+        return
+      }
+    #endif
+    await refreshFolder()
+  }
+
   func refreshFolder() async {
     guard contentIsReady, !isUITest, let account = selectedAccount, let space = selectedSpace else {
       return

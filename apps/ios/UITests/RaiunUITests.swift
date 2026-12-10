@@ -41,6 +41,34 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testFolderBreadcrumbJumpsToPersonalAndClearsSearch() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let documents = app.buttons["files.item.documents"]
+    XCTAssertTrue(documents.waitForExistence(timeout: 10))
+    documents.tap()
+
+    let personal = app.buttons["files.breadcrumb.0"]
+    XCTAssertTrue(personal.waitForExistence(timeout: 5))
+    XCTAssertEqual(personal.label, "Personal")
+    XCTAssertGreaterThanOrEqual(personal.frame.height, 44)
+    XCTAssertEqual(app.staticTexts["files.breadcrumb.current"].label, "Documents")
+    capture(app, name: "light-files-breadcrumb-synthetic")
+
+    let search = app.textFields["files.search"]
+    search.tap()
+    search.typeText("No matching synthetic file")
+    XCTAssertTrue(app.keyboards.firstMatch.exists)
+    personal.tap()
+
+    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
+    XCTAssertTrue(documents.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
+    XCTAssertFalse(personal.exists)
+    XCTAssertTrue(app.buttons["files.all-spaces"].exists)
+  }
+
+  @MainActor
   func testTextCopyReviewRejectsOriginalNameAndRequiresSubmit() {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -112,7 +140,8 @@ final class RaiunUITests: XCTestCase {
     useFolder.tap()
     XCTAssertTrue(name.waitForExistence(timeout: 5))
     let reviewedFolder = app.staticTexts.containing(
-      NSPredicate(format: "label CONTAINS %@", "Documents")).firstMatch
+      NSPredicate(format: "label CONTAINS %@", "Documents")
+    ).firstMatch
     XCTAssertTrue(reviewedFolder.exists)
     XCTAssertFalse(submission.exists)
     name.tap()

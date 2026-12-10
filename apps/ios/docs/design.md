@@ -41,8 +41,10 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 ### Return to all Spaces
 
 In an open Files folder, choose **All spaces** above the list to open the Locations
-list from any folder. The list keeps the current account. Use **Back** to
-return to the parent folder.
+list from any folder. The list keeps the current account. In a nested folder,
+scroll the breadcrumb horizontally to see its ancestors. Choose an ancestor
+to open it and clear the folder search. Use **Back** to return to the parent
+folder. Native capture and VoiceOver checks for the breadcrumb are pending.
 
 ### Keep Both for a picker upload
 
