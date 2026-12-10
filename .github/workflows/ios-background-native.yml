@@ -92,11 +92,37 @@ jobs:
             printf '%s\n' "$simulator" > "$EVIDENCE/$route-simulator.txt"
             xcrun simctl boot "$simulator"
             xcrun simctl bootstatus "$simulator" -b 2>&1 | tee "$EVIDENCE/$route-boot.log"
+            signing=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+            if [[ "$SYNTHETIC_APP_ID" == true ]]; then
+              test "$HTTPS_ONLY" == true
+              test "$RAIUN_PROBE_SIM_RUNTIME" = com.apple.CoreSimulator.SimRuntime.iOS-27-2
+              test "$route" = normal
+              signature_dir=$(mktemp -d "$RUNNER_TEMP/RaiunBackgroundSigning.XXXXXX")
+              entitlements="$signature_dir/Host.entitlements"
+              identity=$(python3 - "$entitlements" "$bundle" <<'PYTHON'
+          from pathlib import Path
+          import plistlib
+          import secrets
+          import sys
+
+          target, bundle = sys.argv[1:]
+          identity = f"F{secrets.token_hex(5)[:9].upper()}.{bundle}"
+          Path(target).write_bytes(plistlib.dumps({"application-identifier": identity}))
+          print(identity)
+          PYTHON
+              )
+              plutil -lint -- "$entitlements"
+              signing=(
+                CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual
+                DEVELOPMENT_TEAM= PROVISIONING_PROFILE= PROVISIONING_PROFILE_SPECIFIER=
+                "RAIUN_PROBE_ENTITLEMENTS=$entitlements"
+              )
+            fi
             args=(
               -project BackgroundDownloadProbe.xcodeproj -scheme BackgroundDownloadProbe
               -configuration Debug -destination "platform=iOS Simulator,id=$simulator"
               -derivedDataPath "$RUNNER_TEMP/RaiunBackgroundProbe" -disableAutomaticPackageResolution
-              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+              "${signing[@]}"
             )
             if [[ "$route" == normal ]]; then
               xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
@@ -116,36 +142,32 @@ jobs:
           PYTHON
             fi
             if [[ "$SYNTHETIC_APP_ID" == true ]]; then
-              test "$HTTPS_ONLY" == true
-              test "$RAIUN_PROBE_SIM_RUNTIME" = com.apple.CoreSimulator.SimRuntime.iOS-27-2
-              test "$route" = normal
-              identity="RAIUN00000.$bundle"
-              entitlements="$RUNNER_TEMP/raiun-synthetic-background.entitlements"
-              python3 - "$host/Info.plist" "$bundle" "$identity" "$entitlements" <<'PYTHON'
-          from pathlib import Path
-          import plistlib
-          import sys
-
-          info, bundle, identity, target = sys.argv[1:]
-          if plistlib.loads(Path(info).read_bytes()).get('CFBundleIdentifier') != bundle:
-              raise SystemExit('Unexpected disposable app bundle.')
-          Path(target).write_bytes(plistlib.dumps({'application-identifier': identity}))
-          PYTHON
-              /usr/bin/codesign --force --sign - --entitlements "$entitlements" "$host"
               /usr/bin/codesign --verify --strict "$host"
-              /usr/bin/codesign --display --entitlements - --xml "$host" > "$RUNNER_TEMP/raiun-verification.entitlements"
-              python3 - "$RUNNER_TEMP/raiun-verification.entitlements" "$identity" <<'PYTHON' \
-                > "$EVIDENCE/ad-hoc-simulator-identity.json"
+              /usr/bin/codesign -dvv "$host" 2> "$signature_dir/signature.txt"
+              grep -Fxq 'Signature=adhoc' "$signature_dir/signature.txt"
+              xcrun segedit "$host/BackgroundDownloadProbe" -extract __TEXT __entitlements \
+                "$signature_dir/embedded.plist"
+              xcrun segedit "$host/BackgroundDownloadProbe" -extract __TEXT __ents_der \
+                "$signature_dir/embedded.der"
+              python3 - "$host/Info.plist" "$bundle" "$identity" "$signature_dir" <<'PYTHON' \
+                  > "$EVIDENCE/ad-hoc-simulator-identity.json"
           import json
           from pathlib import Path
           import plistlib
           import sys
 
-          entitlements, identity = sys.argv[1:]
-          actual = plistlib.loads(Path(entitlements).read_bytes().rstrip(b'\0'))
-          if actual != {'application-identifier': identity}:
-              raise SystemExit('Unexpected entitlements in the disposable app.')
-          print(json.dumps({'mode': 'ad-hoc-simulator-only', 'application_identifier_verified': True}))
+          info, bundle, identity, scratch = sys.argv[1:]
+          signature = Path(scratch)
+          if plistlib.loads(Path(info).read_bytes()).get("CFBundleIdentifier") != bundle:
+              raise SystemExit("Unexpected disposable app bundle.")
+          embedded = plistlib.loads((signature / "embedded.plist").read_bytes().rstrip(b"\0"))
+          if embedded.get("application-identifier") != identity:
+              raise SystemExit("Unexpected Simulator identity.")
+          if identity.encode("ascii") not in (signature / "embedded.der").read_bytes():
+              raise SystemExit("Missing DER identity.")
+          if "com.apple.security.application-groups" in embedded or "keychain-access-groups" in embedded:
+              raise SystemExit("Unexpected sharing entitlement.")
+          print(json.dumps({"mode": "ad-hoc-at-simulator-build", "embedded_identity_verified": True}))
           PYTHON
             fi
             xcrun simctl install "$simulator" "$host"

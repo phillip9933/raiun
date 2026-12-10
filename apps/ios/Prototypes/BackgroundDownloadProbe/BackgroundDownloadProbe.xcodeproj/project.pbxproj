@@ -106,6 +106,7 @@
       isa = XCBuildConfiguration;
       buildSettings = {
         CODE_SIGNING_ALLOWED = NO;
+        CODE_SIGN_ENTITLEMENTS = "$(RAIUN_PROBE_ENTITLEMENTS)";
         CURRENT_PROJECT_VERSION = 1;
         GENERATE_INFOPLIST_FILE = YES;
         INFOPLIST_FILE = App/Info.plist;
