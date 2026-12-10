@@ -9,8 +9,9 @@ final class BrowserFolderSortTests: XCTestCase {
     let file = item("file", name: "a", size: 1, modified: 1)
     for criterion in BrowserFolderSort.Criterion.allCases {
       for ascending in [true, false] {
-        XCTAssertEqual(BrowserFolderSort(criterion: criterion, ascending: ascending)
-          .sorted([file, folder]).map(\.id), ["folder", "file"])
+        XCTAssertEqual(
+          BrowserFolderSort(criterion: criterion, ascending: ascending)
+            .sorted([file, folder]).map(\.id), ["folder", "file"])
       }
     }
   }
@@ -23,19 +24,25 @@ final class BrowserFolderSortTests: XCTestCase {
   }
 
   func testMissingDatesAndSizesAreZeroAndNameBreaksTies() {
-    let items = [item("value", name: "c", size: 5, modified: 5),
-      item("missing", name: "b"), item("zero", name: "a", size: 0, modified: 0)]
+    let items = [
+      item("value", name: "c", size: 5, modified: 5),
+      item("missing", name: "b"), item("zero", name: "a", size: 0, modified: 0),
+    ]
     for criterion in [BrowserFolderSort.Criterion.size, .dateModified] {
-      XCTAssertEqual(BrowserFolderSort(criterion: criterion).sorted(items).map(\.id),
+      XCTAssertEqual(
+        BrowserFolderSort(criterion: criterion).sorted(items).map(\.id),
         ["zero", "missing", "value"])
-      XCTAssertEqual(BrowserFolderSort(criterion: criterion, ascending: false).sorted(items).map(\.id),
+      XCTAssertEqual(
+        BrowserFolderSort(criterion: criterion, ascending: false).sorted(items).map(\.id),
         ["value", "missing", "zero"])
     }
   }
 
   func testCreationUsesOnlySuppliedMetadataAndSnapshotsItOnce() {
-    let items = [item("old", name: "a", modified: 900), item("new", name: "b", modified: 1),
-      item("unknown", name: "c", modified: 999)]
+    let items = [
+      item("old", name: "a", modified: 900), item("new", name: "b", modified: 1),
+      item("unknown", name: "c", modified: 999),
+    ]
     var calls = [String: Int]()
     let sorted = BrowserFolderSort(criterion: .dateCreated).sorted(items) { item in
       calls[item.id, default: 0] += 1
@@ -44,17 +51,22 @@ final class BrowserFolderSortTests: XCTestCase {
     }
     XCTAssertEqual(sorted.map(\.id), ["unknown", "old", "new"])
     XCTAssertEqual(calls, ["old": 1, "new": 1, "unknown": 1])
-    XCTAssertEqual(BrowserFolderSort(criterion: .dateCreated).sorted(items).map(\.id),
+    XCTAssertEqual(
+      BrowserFolderSort(criterion: .dateCreated).sorted(items).map(\.id),
       ["old", "new", "unknown"])
   }
 
   func testTypeUsesLastExtensionThenMimeIncludingBlankSuffix() {
-    let items = [item("zip", name: "archive.tar.ZIP"), item("mime", name: "README"),
-      item("blank", name: "trailing. "), item("dot", name: ".env"), item("unknown", name: "LICENSE")]
+    let items = [
+      item("zip", name: "archive.tar.ZIP"), item("mime", name: "README"),
+      item("blank", name: "trailing. "), item("dot", name: ".env"),
+      item("unknown", name: "LICENSE"),
+    ]
     let metadata: (CloudItem) -> BrowserFolderSort.Metadata = { item in
       .init(mimeType: item.id == "mime" || item.id == "blank" ? "text/plain" : nil)
     }
-    XCTAssertEqual(BrowserFolderSort(criterion: .fileType).sorted(items, metadata: metadata).map(\.id),
+    XCTAssertEqual(
+      BrowserFolderSort(criterion: .fileType).sorted(items, metadata: metadata).map(\.id),
       ["unknown", "dot", "mime", "blank", "zip"])
   }
 
@@ -72,7 +84,8 @@ final class BrowserFolderSortTests: XCTestCase {
     _ id: String, name: String, folder: Bool = false, size: Int64? = nil,
     modified: TimeInterval? = nil, path: String? = nil
   ) -> CloudItem {
-    CloudItem(id: id, name: name,
+    CloudItem(
+      id: id, name: name,
       url: URL(string: "https://example.invalid/dav/" + (path ?? id))!,
       isFolder: folder, size: size, modifiedAt: modified.map { Date(timeIntervalSince1970: $0) },
       etag: nil)

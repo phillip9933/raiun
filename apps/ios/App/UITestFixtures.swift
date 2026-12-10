@@ -22,7 +22,8 @@
       CloudItem(
         id: "project-plan", name: "Project plan.pdf",
         url: root.appendingPathComponent("Project plan.pdf"), isFolder: false,
-        size: 2_400_000, modifiedAt: nil, etag: "\"fixture-1\"", listedContentType: "application/pdf"),
+        size: 2_400_000, modifiedAt: nil, etag: "\"fixture-1\"",
+        listedContentType: "application/pdf"),
       CloudItem(
         id: "travel-photo", name: "Autumn in Kyoto.jpg",
         url: root.appendingPathComponent("Autumn in Kyoto.jpg"), isFolder: false,

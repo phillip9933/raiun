@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 import SwiftUI
 
-struct FolderQuickFilterScope: Equatable {
+struct FolderQuickFilterScope: Hashable {
   let accessEpoch: UUID
   let accountID: String
   let spaceID: String
@@ -52,58 +52,94 @@ struct FolderQuickFilter: Equatable {
 
 struct FolderQuickFilterControls: View {
   @Binding var filter: FolderQuickFilter
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @State private var expanded: Control?
   let showFilters: Bool
   let sort: BrowserFolderSort
   let selectSort: @MainActor (BrowserFolderSort) -> Void
 
+  private enum Control {
+    case type, modified, sorting
+  }
+
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 12) {
-        controls
+    VStack(alignment: .leading, spacing: 0) {
+      if dynamicTypeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 0) { controls }
+      } else {
+        HStack(spacing: 12) { controls }
       }
-      .fixedSize(horizontal: true, vertical: false)
-      VStack(alignment: .leading, spacing: 0) {
-        controls
+      if let expanded, showFilters || expanded == .sorting {
+        options(for: expanded)
+          .padding(.horizontal, 8)
+          .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 12))
       }
     }
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal)
+    .onChange(of: showFilters) { _, visible in
+      if !visible && expanded != .sorting { expanded = nil }
+    }
   }
 
   @ViewBuilder private var controls: some View {
     if showFilters {
-      typeMenu
-      modifiedMenu
+      control(
+        filter.type?.filterLabel ?? "File type", name: "File type",
+        selection: filter.type?.filterLabel ?? "Any", icon: "line.3.horizontal.decrease.circle",
+        id: "files.filter.type", control: .type)
+      control(
+        filter.modified?.label ?? "Date modified", name: "Date modified",
+        selection: filter.modified?.label ?? "Any", icon: "line.3.horizontal.decrease.circle",
+        id: "files.filter.modified", control: .modified)
     }
-    FolderSortMenu(sort: sort, select: selectSort)
+    control(
+      "Sort", name: "Sort", selection: sort.criterion.title, icon: "arrow.up.arrow.down",
+      id: "files.folder-sort", control: .sorting)
   }
 
-  private var typeMenu: some View {
-    Menu {
-      Section("This folder only") {
+  private func control(
+    _ title: LocalizedStringKey, name: LocalizedStringKey, selection: LocalizedStringKey,
+    icon: String, id: String, control: Control
+  ) -> some View {
+    Button {
+      expanded = expanded == control ? nil : control
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: icon).accessibilityHidden(true)
+        Text(title).fixedSize(horizontal: false, vertical: true)
+      }
+      .font(.callout)
+      .foregroundStyle(RaiunTheme.accent)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(name))
+    .accessibilityValue(Text(selection))
+    .accessibilityIdentifier(id)
+  }
+
+  @ViewBuilder private func options(for control: Control) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if control != .sorting {
+        Text("This folder only")
+          .font(.caption)
+          .foregroundStyle(RaiunTheme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      switch control {
+      case .type:
         option("Any", id: "files.filter.type.any", selected: filter.type == nil) {
           filter.type = nil
         }
         ForEach(CloudItem.ListedFileType.allCases, id: \.self) { type in
-          option(
-            type.filterLabel, id: "files.filter.type.\(type)", selected: filter.type == type
-          ) {
+          option(type.filterLabel, id: "files.filter.type.\(type)", selected: filter.type == type) {
             filter.type = type
           }
         }
-      }
-    } label: {
-      label(filter.type?.filterLabel ?? "File type", active: filter.type != nil)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("File type")
-    .accessibilityValue(Text(filter.type?.filterLabel ?? "Any"))
-    .accessibilityIdentifier("files.filter.type")
-  }
-
-  private var modifiedMenu: some View {
-    Menu {
-      Section("This folder only") {
+      case .modified:
         option("Any", id: "files.filter.modified.any", selected: filter.modified == nil) {
           filter.modified = nil
         }
@@ -115,41 +151,33 @@ struct FolderQuickFilterControls: View {
             filter.modified = modified
           }
         }
+      case .sorting:
+        FolderSortOptions(sort: sort) { selection in
+          expanded = nil
+          selectSort(selection)
+        }
       }
-    } label: {
-      label(filter.modified?.label ?? "Date modified", active: filter.modified != nil)
     }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Date modified")
-    .accessibilityValue(Text(filter.modified?.label ?? "Any"))
-    .accessibilityIdentifier("files.filter.modified")
   }
 
   private func option(
     _ title: LocalizedStringKey, id: String, selected: Bool, action: @escaping @MainActor () -> Void
   ) -> some View {
-    Button(action: action) {
-      if selected {
-        Label(title, systemImage: "checkmark")
-      } else {
-        Text(title)
+    Button {
+      action()
+      expanded = nil
+    } label: {
+      HStack {
+        Text(title).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
       }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityIdentifier(id)
-  }
-
-  private func label(_ title: LocalizedStringKey, active: Bool) -> some View {
-    Label {
-      Text(title).fixedSize(horizontal: false, vertical: true)
-    } icon: {
-      Image(
-        systemName: active
-          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
-      )
-    }
-    .font(.callout)
-    .frame(minHeight: 44)
-    .contentShape(Rectangle())
   }
 }
 

@@ -41,11 +41,12 @@ Three menu checks failed before reaching their intended option. The
 transfer check stopped at initial file reachability. The iOS 18.5 suite
 passed 218, including file-opening preference persistence and dividers.
 It failed the filter, sort and transfer-card checks and skipped one
-physical-only case. The follow-up uses
-direct native menu options, places Sort beside the folder filters, and
-checks file reachability before and after expanding the card. It gives
-the card an explicit accessibility label and progress value. The
-compact Settings and updated UI reruns are pending.
+physical-only case. The iOS 26.5 recordings show the privacy cover
+after menu taps and excess vertical space in the filter row. The
+follow-up uses in-place options for opening files, folder filters
+and sort. It also checks compact layout, file reachability and the
+accessible progress value before and after expansion. The compact
+Settings and updated UI reruns are pending.
 [Navigation and Settings evidence](https://github.com/phillip9933/raiun/actions/runs/48489817388)
 · [Native repair matrix](https://github.com/phillip9933/raiun/actions/runs/48517911416)
 · [iPhone development handoff](https://github.com/phillip9933/raiun/actions/runs/48517310569)

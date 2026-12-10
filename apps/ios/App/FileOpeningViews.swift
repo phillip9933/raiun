@@ -26,6 +26,7 @@ struct FileOpeningSettingsView: View {
   @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
   @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
   @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
+  @State private var expandedKind: String?
 
   var body: some View {
     Form {
@@ -49,26 +50,32 @@ struct FileOpeningSettingsView: View {
     -> some View
   {
     let selected: LocalizedStringKey = selection.wrappedValue ? "Ask before sharing" : "Preview"
-    return Menu {
-      openingOption("Preview", id: "preview", enabled: false, selection: selection)
-      openingOption("Ask before sharing", id: "ask", enabled: true, selection: selection)
-    } label: {
-      HStack {
-        Text(title).fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 8)
-        Text(selected)
-          .fixedSize(horizontal: false, vertical: true)
-          .foregroundStyle(RaiunTheme.mutedText)
-        Image(systemName: "chevron.up.chevron.down")
-          .accessibilityHidden(true)
+    return VStack(alignment: .leading, spacing: 0) {
+      Button {
+        expandedKind = expandedKind == kind ? nil : kind
+      } label: {
+        HStack {
+          Text(title).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 8)
+          Text(selected)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(RaiunTheme.mutedText)
+          Image(systemName: expandedKind == kind ? "chevron.up" : "chevron.down")
+            .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
       }
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(title))
+      .accessibilityValue(Text(selected))
+      .accessibilityIdentifier("settings.opening-files.\(kind)")
+      if expandedKind == kind {
+        openingOption("Preview", id: "preview", enabled: false, selection: selection)
+        openingOption("Ask before sharing", id: "ask", enabled: true, selection: selection)
+      }
     }
-    .buttonStyle(.plain)
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(Text(selected))
-    .accessibilityIdentifier("settings.opening-files.\(kind)")
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   private func openingOption(
@@ -76,13 +83,22 @@ struct FileOpeningSettingsView: View {
   ) -> some View {
     Button {
       selection.wrappedValue = enabled
+      expandedKind = nil
     } label: {
-      if selection.wrappedValue == enabled {
-        Label(title, systemImage: "checkmark")
-      } else {
-        Text(title)
+      HStack {
+        Text(title).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 8)
+        if selection.wrappedValue == enabled {
+          Image(systemName: "checkmark").accessibilityHidden(true)
+        }
       }
+      .foregroundStyle(RaiunTheme.accent)
+      .frame(minHeight: 44)
+      .padding(.leading, 12)
+      .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(selection.wrappedValue == enabled ? .isSelected : [])
     .accessibilityIdentifier("settings.opening-files.option.\(id)")
   }
 }

@@ -89,7 +89,8 @@ struct BrowserView: View {
   }
 
   private var currentFilterScope: FolderQuickFilterScope? {
-    guard store.contentIsReady, let account = store.selectedAccount, let space = store.selectedSpace,
+    guard store.contentIsReady, let account = store.selectedAccount,
+      let space = store.selectedSpace,
       let folder = store.folder
     else { return nil }
     return FolderQuickFilterScope(
@@ -567,7 +568,9 @@ struct BrowserView: View {
           folderSort = selection
           actions.dismiss()
           inlineActions.clear()
-        })
+        }
+      )
+      .id(scope)
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     }
   }
@@ -695,9 +698,10 @@ struct BrowserView: View {
                 activate(item)
               } label: {
                 FileRow(
-                  item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                  .contentShape(Rectangle())
+                  item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
               .accessibilityIdentifier("files.item.\(item.id)")
@@ -756,9 +760,10 @@ struct BrowserView: View {
             activate(item)
           } label: {
             FileRow(
-              item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay)
-              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-              .contentShape(Rectangle())
+              item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay
+            )
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
           .accessibilityIdentifier("files.item.\(item.id)")

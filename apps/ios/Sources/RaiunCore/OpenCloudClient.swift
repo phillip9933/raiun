@@ -651,12 +651,12 @@ public struct OpenCloudClient: Sendable {
   private static func properties(includeCreationDate: Bool) -> String {
     let created = includeCreationDate ? "<d:creationdate/>" : ""
     return """
-    <?xml version="1.0" encoding="utf-8"?>
-    <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
-    <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><d:getlastmodified/>\(created)
-    <oc:fileid/><oc:id/><oc:name/><oc:size/><oc:permissions/><v:integrity-id/>
-    </d:prop></d:propfind>
-    """
+      <?xml version="1.0" encoding="utf-8"?>
+      <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
+      <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><d:getlastmodified/>\(created)
+      <oc:fileid/><oc:id/><oc:name/><oc:size/><oc:permissions/><v:integrity-id/>
+      </d:prop></d:propfind>
+      """
   }
 }
 

@@ -77,8 +77,8 @@ final class RaiunUITests: XCTestCase {
     let plan = app.staticTexts["Project plan.pdf"]
     XCTAssertTrue(type.waitForExistence(timeout: 10))
     type.tap()
-    let pdf = menuAction("PDF", id: "files.filter.type.pdf", in: app)
-    assertMenuActionIsHittable(pdf, in: app, captureName: "folder-pdf-menu-unavailable")
+    let pdf = app.buttons["files.filter.type.pdf"]
+    assertOptionIsHittable(pdf, in: app, captureName: "folder-pdf-option-unavailable")
     pdf.tap()
     waitForTransition("Apply the PDF filter") {
       type.value as? String == "PDF" && plan.exists && !photo.exists
@@ -102,7 +102,7 @@ final class RaiunUITests: XCTestCase {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
     let menu = app.buttons["files.folder-sort"]
-    let size = menuAction("Size", id: "files.folder-sort.size", in: app)
+    let size = app.buttons["files.folder-sort.size"]
     let folder = app.buttons["files.item.documents"]
     let photo = app.staticTexts["Autumn in Kyoto.jpg"]
     let notes = app.staticTexts["Meeting notes – November.txt"]
@@ -112,14 +112,14 @@ final class RaiunUITests: XCTestCase {
     XCTAssertLessThan(photo.frame.minY, notes.frame.minY)
 
     menu.tap()
-    assertMenuActionIsHittable(size, in: app, captureName: "folder-size-menu-unavailable")
+    assertOptionIsHittable(size, in: app, captureName: "folder-size-option-unavailable")
     size.tap()
     waitForTransition("Sort files from smallest to largest after folders") {
       !size.exists && Self.orderedVertically(folder, notes, photo)
     }
 
     menu.tap()
-    assertMenuActionIsHittable(size, in: app, captureName: "folder-size-menu-reopen-unavailable")
+    assertOptionIsHittable(size, in: app, captureName: "folder-size-option-reopen-unavailable")
     size.tap()
     waitForTransition("Sort files from largest to smallest after folders") {
       !size.exists && Self.orderedVertically(folder, photo, notes)
@@ -227,8 +227,8 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(images.value as? String, "Preview")
 
     text.tap()
-    let ask = menuAction("Ask before sharing", id: "settings.opening-files.option.ask", in: app)
-    assertMenuActionIsHittable(ask, in: app, captureName: "opening-ask-menu-unavailable")
+    let ask = app.buttons["settings.opening-files.option.ask"]
+    assertOptionIsHittable(ask, in: app, captureName: "opening-ask-option-unavailable")
     ask.tap()
     waitForTransition("Apply the text opening preference") {
       text.value as? String == "Ask before sharing"
@@ -242,24 +242,14 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(pdf.value as? String, "Preview")
     XCTAssertEqual(images.value as? String, "Preview")
     text.tap()
-    let preview = menuAction("Preview", id: "settings.opening-files.option.preview", in: app)
-    assertMenuActionIsHittable(preview, in: app, captureName: "opening-preview-menu-unavailable")
+    let preview = app.buttons["settings.opening-files.option.preview"]
+    assertOptionIsHittable(preview, in: app, captureName: "opening-preview-option-unavailable")
     preview.tap()
     waitForTransition("Restore Preview for text files") { text.value as? String == "Preview" }
   }
 
   @MainActor
-  private func menuAction(_ label: String, id: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR ((elementType == %d OR elementType == %d) AND label == %@)",
-        id, XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue,
-        label)
-    ).firstMatch
-  }
-
-  @MainActor
-  private func assertMenuActionIsHittable(
+  private func assertOptionIsHittable(
     _ action: XCUIElement, in app: XCUIApplication, captureName: String
   ) {
     let ready = XCTNSPredicateExpectation(
@@ -525,12 +515,15 @@ final class RaiunUITests: XCTestCase {
     let file = app.buttons["files.item.project-plan"]
     let folder = app.buttons["files.item.documents"]
     let list = app.collectionViews["files.list"]
+    let search = app.textFields["files.search"]
     let present = summary.waitForExistence(timeout: 10)
     captureSyntheticState(app, name: "storm-transfer-summary-initial")
     XCTAssertTrue(present)
     XCTAssertEqual(summary.label, "Downloading")
     XCTAssertEqual(summary.value as? String, "25%")
+    XCTAssertTrue(search.isHittable)
     XCTAssertTrue(folder.isHittable)
+    XCTAssertLessThanOrEqual(folder.frame.minY - search.frame.maxY, 100)
     XCTAssertLessThanOrEqual(folder.frame.maxY, summary.frame.minY)
     revealFile(file, in: list, above: summary)
     let openTransfers = app.buttons["files.open-transfers"]
