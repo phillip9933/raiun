@@ -409,8 +409,18 @@ final class FilesFixtureOptInTests: XCTestCase {
         throw error
       }
       recordFocusedPickerState(in: fixture, cancel: cancel)
-      try recoverExactPickerRootIfLocal(in: fixture, captureLocalEvidence: true)
-      try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+      let providerReadyCancel = try recoverExactPickerRootIfLocal(
+        in: fixture, captureLocalEvidence: true)
+      do {
+        try provePickerRoot(
+          in: fixture, allowExactHeaderTitle: true, currentCancel: providerReadyCancel)
+      } catch {
+        let captured = captureFilesIfForeground(
+          fixture, named: "FilesPickerAfterProviderTapFailure")
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-provider-root-screenshot=\(captured)")
+        recordPickerAfterProviderFailure(in: fixture)
+        throw error
+      }
 
       let folder = pickerMatches(["Sample Folder"], in: fixture)
       let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
@@ -561,7 +571,7 @@ final class FilesFixtureOptInTests: XCTestCase {
         if exactRoot {
           // A directoryURL hint can fall back to the stock local view.
           _ = try pickerCancel(in: fixture, timeout: 8)
-          try recoverExactPickerRootIfLocal(in: fixture)
+          _ = try recoverExactPickerRootIfLocal(in: fixture)
         } else {
           try reachPickerLocations(in: fixture)
           recordObservation("FILES_PICKER_V1 locations-proved")
@@ -671,7 +681,7 @@ final class FilesFixtureOptInTests: XCTestCase {
     @MainActor
     private func recoverExactPickerRootIfLocal(
       in fixture: XCUIApplication, captureLocalEvidence: Bool = false
-    ) throws {
+    ) throws -> XCUIElement? {
       let cancel = try verifiedPickerCancel(in: fixture)
       let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
       let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
@@ -684,7 +694,7 @@ final class FilesFixtureOptInTests: XCTestCase {
       recordObservation(
         "FILES_PICKER_V1 local-title=\(localTitle) local-empty=\(emptyVisible) browse-selected=\(selectedBrowse) locations=\(min(locations.count, 9))"
       )
-      guard localTitle, emptyVisible, selectedBrowse, locations.count == 0 else { return }
+      guard localTitle, emptyVisible, selectedBrowse, locations.count == 0 else { return nil }
       if captureLocalEvidence {
         let captured = captureFilesIfForeground(fixture, named: "FilesPickerLocalHeader")
         recordObservation("FILES_PICKER_FOCUSED_V1 local-header-screenshot=\(captured)")
@@ -723,6 +733,30 @@ final class FilesFixtureOptInTests: XCTestCase {
       else { throw PickerObservationError.rootUnverified }
       providerRow.tap()
       recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+      guard captureLocalEvidence else { return nil }
+      do {
+        let fresh = try waitForFocusedPickerCancel(in: fixture, timeout: 8)
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-provider-ready=unique-enabled-hittable")
+        return fresh
+      } catch {
+        let captured = captureFilesIfForeground(
+          fixture, named: "FilesPickerAfterProviderTapFailure")
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-provider-screenshot=\(captured)")
+        recordPickerAfterProviderFailure(in: fixture)
+        throw error
+      }
+    }
+
+    @MainActor
+    private func recordPickerAfterProviderFailure(in fixture: XCUIApplication) {
+      let cancel = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+      let root = fixture.navigationBars.matching(
+        NSPredicate(
+          format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
+      let locations = pickerMatches(["Locations"], in: fixture)
+      recordObservation(
+        "FILES_PICKER_FOCUSED_V1 post-provider-failure foreground=\(fixture.state == .runningForeground) cancel-count=\(min(cancel.count, 9)) cancel-enabled=\(cancel.count == 1 && cancel.firstMatch.isEnabled) cancel-hittable=\(cancel.count == 1 && cancel.firstMatch.isHittable) provider-root-count=\(min(root.count, 9)) locations-count=\(min(locations.count, 9))"
+      )
     }
 
     @MainActor
@@ -878,9 +912,15 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     @MainActor
     private func provePickerRoot(
-      in fixture: XCUIApplication, allowExactHeaderTitle: Bool = false
+      in fixture: XCUIApplication, allowExactHeaderTitle: Bool = false,
+      currentCancel: XCUIElement? = nil
     ) throws {
-      let cancel = try pickerCancel(in: fixture, timeout: 0)
+      let cancel: XCUIElement
+      if let currentCancel {
+        cancel = currentCancel
+      } else {
+        cancel = try pickerCancel(in: fixture, timeout: 0)
+      }
       let names = Self.enablementLabels
       let title = fixture.navigationBars.matching(
         NSPredicate(format: "label IN %@ OR identifier IN %@", names, names))

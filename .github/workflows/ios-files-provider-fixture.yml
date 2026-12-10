@@ -377,7 +377,7 @@ jobs:
           uid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
           png = re.compile(
               rf'^File: ({uid}\.png), suggested name: "'
-              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure|FilesLocationsEdit|FilesFixtureDocument|FilesPickerLocations|FilesPickerRoot|FilesPickerNavigationFailure|FilesPickerLocalHeader|FilesPickerAfterBrowseRetap)'
+              r'(FilesOverflowAfterPublicTap|FilesBrowseRootFailure|FilesLocationsRootBeforeMore|FilesLocationsRootMoreFailure|FilesLocationsEdit|FilesFixtureDocument|FilesPickerLocations|FilesPickerRoot|FilesPickerNavigationFailure|FilesPickerLocalHeader|FilesPickerAfterBrowseRetap|FilesPickerAfterProviderTapFailure)'
               rf'(?:_[0-9]+_{uid})?(?:\.png)?"$'
           )
           candidates = [
@@ -395,6 +395,7 @@ jobs:
               ("FilesPickerLocations", "files-picker-locations-status.txt"),
               ("FilesPickerLocalHeader", "files-picker-local-header-status.txt"),
               ("FilesPickerAfterBrowseRetap", "files-picker-after-browse-retap-status.txt"),
+              ("FilesPickerAfterProviderTapFailure", "files-picker-after-provider-failure-status.txt"),
               ("FilesPickerRoot", "files-picker-root-status.txt"),
               ("FilesPickerNavigationFailure", "files-picker-navigation-failure-status.txt"),
           ):
