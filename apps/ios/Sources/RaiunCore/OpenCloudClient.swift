@@ -440,8 +440,10 @@ public struct OpenCloudClient: Sendable {
   /// before returning a conditional GET. This does not download bytes or attest
   /// an atomic server subtree; the response must still pass FileDownloader checks.
   public func checkedDownloadRequest(
-    for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil
   ) async throws -> URLRequest {
+    try await requireCurrent?()
     try Task.checkCancellation()
     let capturedRequest = try downloadRequest(for: item, in: space, credential: credential)
     guard !account.id.isEmpty, !item.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -451,8 +453,15 @@ public struct OpenCloudClient: Sendable {
     let locator = SearchLocator(
       accountID: account.id, space: space, resourceID: item.id, url: item.url,
       name: item.name, isFolder: false)
-    let location = try await SearchHydrator(account: account, transport: transport)
+    let readTransport: any HTTPTransport
+    if let requireCurrent {
+      readTransport = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
+    } else {
+      readTransport = transport
+    }
+    let location = try await SearchHydrator(account: account, transport: readTransport)
       .resolve(locator, credential: credential)
+    try await requireCurrent?()
     try Task.checkCancellation()
     let current = try Self.strongETag(location.item.etag)
     guard let captured = capturedRequest.value(forHTTPHeaderField: "If-Match"),

@@ -88,7 +88,9 @@ public struct OfflineCatalog {
 
   /// A replacement uses a fresh UUID and leaves the old file and entry intact
   /// until the new file and atomic metadata replacement have both succeeded.
-  public func commit(_ record: OfflineRecord, downloadedFile: URL) throws -> URL {
+  public func commit(
+    _ record: OfflineRecord, downloadedFile: URL, replacing expectedPrevious: OfflineRecord? = nil
+  ) throws -> URL {
     try validate(record)
     let account = try accountDirectory(record.accountID)
     var snapshot = try recover(account: account, accountID: record.accountID)
@@ -96,6 +98,18 @@ public struct OfflineCatalog {
       !snapshot.records.contains(where: { canonical($0.id) == canonical(record.id) })
     else {
       throw OfflineCatalogError.duplicateRecord
+    }
+    let replaced = snapshot.records.filter {
+      $0.spaceID == record.spaceID && $0.item.id == record.item.id
+    }
+    if let expectedPrevious {
+      guard replaced == [expectedPrevious],
+        record.accountID.utf8.elementsEqual(expectedPrevious.accountID.utf8),
+        record.spaceID.utf8.elementsEqual(expectedPrevious.spaceID.utf8),
+        record.item.id.utf8.elementsEqual(expectedPrevious.item.id.utf8),
+        record.item.url.absoluteString.utf8.elementsEqual(
+          expectedPrevious.item.url.absoluteString.utf8)
+      else { throw OfflineCatalogError.invalidRecord }
     }
     let pendingDirectory = account.appendingPathComponent("pending", isDirectory: true)
     try ensureDirectory(pendingDirectory)
@@ -114,9 +128,6 @@ public struct OfflineCatalog {
     guard Darwin.unlink(expectedPending.path) == 0 else {
       _ = Darwin.unlink(destination.path)
       throw OfflineCatalogError.cleanupFailed
-    }
-    let replaced = snapshot.records.filter {
-      $0.spaceID == record.spaceID && $0.item.id == record.item.id
     }
     snapshot.records.removeAll { $0.spaceID == record.spaceID && $0.item.id == record.item.id }
     snapshot.records.append(record)

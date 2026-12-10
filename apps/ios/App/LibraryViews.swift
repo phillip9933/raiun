@@ -18,6 +18,9 @@ struct OfflineView: View {
   @State private var review: DownloadReview?
   @State private var pendingBatch: DownloadReview?
   @State private var removalResult: OfflineDownloadRemovalResult?
+  @State private var refreshAccess: SavedDownloadRefreshAccess?
+  @State private var refreshTask: Task<Void, Never>?
+  @State private var refreshOutcome: SavedDownloadRefreshOutcome?
 
   private struct DownloadReview {
     let accountID: String
@@ -186,15 +189,20 @@ struct OfflineView: View {
 
   private var observedLibrary: some View {
     libraryPresentations
-      .onDisappear { clearDownloadReview() }
+      .onDisappear {
+        clearDownloadReview()
+        clearSavedDownloadRefresh()
+      }
       .onChange(of: sceneID) { _, _ in
         clearDownloadReview()
+        clearSavedDownloadRefresh()
         showTemporaryFiles = false
       }
       .onChange(of: store.selectedAccount) { _, _ in
         query = ""
         pendingRemoval = nil
         clearDownloadReview()
+        clearSavedDownloadRefresh()
       }
       .onChange(of: library.offline) { _, records in
         pendingBatch = nil
@@ -203,12 +211,14 @@ struct OfflineView: View {
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
           clearDownloadReview()
+          clearSavedDownloadRefresh()
           showTemporaryFiles = false
         }
       }
       .onChange(of: store.contextGeneration) { _, _ in
         query = ""
         clearDownloadReview()
+        clearSavedDownloadRefresh()
         clearTextDrafts()
         noteAccess = nil
         showLocalNoteError = false
@@ -218,6 +228,7 @@ struct OfflineView: View {
         if phase != .active {
           query = ""
           clearDownloadReview()
+          clearSavedDownloadRefresh()
           clearTextDrafts()
           showLocalNoteError = false
           showTemporaryFiles = false
@@ -302,6 +313,13 @@ struct OfflineView: View {
     .accessibilityAddTraits(review?.selection.records.contains(record) == true ? .isSelected : [])
     .contextMenu {
       if review == nil {
+        if !store.isUITest {
+          Button("Refresh saved copy", systemImage: "arrow.clockwise") {
+            startSavedDownloadRefresh(record)
+          }
+          .disabled(refreshAccess != nil || scenePhase != .active)
+          .accessibilityIdentifier("offline.refresh-saved-copy")
+        }
         Button("Remove download", systemImage: "trash", role: .destructive) {
           pendingRemoval = record
         }
@@ -321,6 +339,7 @@ struct OfflineView: View {
         Text("Size unavailable")
       }
       if summary.unknownSizeCount > 0 { Text("Some file sizes are unavailable.").font(.caption) }
+      savedDownloadRefreshStatus
       if let review {
         Text("\(review.selection.records.count) selected")
         let layout =
@@ -351,6 +370,62 @@ struct OfflineView: View {
       }
     }
     .accessibilityIdentifier("offline.storage-review")
+  }
+
+  @ViewBuilder private var savedDownloadRefreshStatus: some View {
+    if refreshAccess != nil {
+      ProgressView("Checking saved copy…")
+        .accessibilityIdentifier("offline.refresh-progress")
+      Button("Cancel", role: .cancel) { clearSavedDownloadRefresh() }
+        .buttonStyle(.borderless)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("offline.refresh-cancel")
+    } else if let refreshOutcome {
+      Text(refreshMessage(for: refreshOutcome))
+        .font(.callout)
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("offline.refresh-result")
+    }
+  }
+
+  private func refreshMessage(for outcome: SavedDownloadRefreshOutcome) -> LocalizedStringKey {
+    switch outcome {
+    case .unchanged: "The saved copy is up to date."
+    case .updated: "Saved copy updated."
+    case .failed: "Raiun could not update the saved copy."
+    }
+  }
+
+  private func startSavedDownloadRefresh(_ record: OfflineRecord) {
+    guard refreshAccess == nil, scenePhase == .active, let sceneID,
+      let request = try? SavedDownloadRefreshAccess(record: record, store: store, scene: sceneID)
+    else { return }
+    refreshOutcome = nil
+    refreshAccess = request
+    refreshTask = Task {
+      let outcome: SavedDownloadRefreshOutcome?
+      do {
+        outcome = try await store.refreshSavedDownload(request)
+      } catch is CancellationError {
+        outcome = nil
+      } catch {
+        outcome = .failed
+      }
+      guard refreshAccess?.id == request.id else { return }
+      refreshOutcome = request.scopeIsCurrent(in: store) ? outcome : nil
+      request.close()
+      refreshAccess = nil
+      refreshTask = nil
+    }
+  }
+
+  private func clearSavedDownloadRefresh() {
+    refreshAccess?.close()
+    refreshAccess = nil
+    refreshTask?.cancel()
+    refreshTask = nil
+    refreshOutcome = nil
   }
 
   private func beginDownloadReview() {

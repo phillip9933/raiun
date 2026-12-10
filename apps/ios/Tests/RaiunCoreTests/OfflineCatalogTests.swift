@@ -98,6 +98,52 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testRefreshReplacesOnlyTheExactPreviousRecord() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let previous = record()
+      let original = try catalog.commit(previous, downloadedFile: stage(previous, in: catalog))
+      let candidate = record(name: "Refresh.pdf")
+      let pending = try stage(candidate, in: catalog, bytes: "next")
+      let result = try catalog.commit(candidate, downloadedFile: pending, replacing: previous)
+
+      XCTAssertEqual(try catalog.read(accountID: account), [candidate])
+      XCTAssertEqual(try Data(contentsOf: result), Data("next".utf8))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+    }
+  }
+
+  func testRefreshCannotResurrectARemovedRecordOrOverwriteANewerDownload() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let previous = record()
+      _ = try catalog.commit(previous, downloadedFile: stage(previous, in: catalog))
+      let candidate = record(name: "Refresh.pdf")
+      let pending = try stage(candidate, in: catalog, bytes: "late")
+      try catalog.remove(previous)
+
+      XCTAssertThrowsError(
+        try catalog.commit(candidate, downloadedFile: pending, replacing: previous)
+      ) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+      }
+      XCTAssertTrue(try catalog.read(accountID: account).isEmpty)
+      XCTAssertEqual(try Data(contentsOf: pending), Data("late".utf8))
+
+      let newer = record(name: "Current.pdf")
+      let current = try catalog.commit(
+        newer, downloadedFile: stage(newer, in: catalog, bytes: "keep"))
+      XCTAssertThrowsError(
+        try catalog.commit(candidate, downloadedFile: pending, replacing: previous)
+      ) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+      }
+      XCTAssertEqual(try catalog.read(accountID: account), [newer])
+      XCTAssertEqual(try Data(contentsOf: current), Data("keep".utf8))
+      XCTAssertEqual(try Data(contentsOf: pending), Data("late".utf8))
+    }
+  }
+
   func testSymlinksWrongSizeAndMissingFilesNeverBecomeReadableEntries() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)

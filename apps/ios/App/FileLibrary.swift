@@ -289,6 +289,7 @@ final class FileLibrary: ObservableObject {
     item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest,
     continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     requireCurrent: (@MainActor @Sendable () throws -> Void)? = nil,
+    replacing expectedPrevious: OfflineRecord? = nil,
     onSettled: (@MainActor (TransferEntry.Status) -> Void)? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
@@ -346,7 +347,7 @@ final class FileLibrary: ObservableObject {
             }
             try requireAdmission(account.id, admission: admission)
             try requireCurrent?()
-            _ = try catalog.commit(record, downloadedFile: staging)
+            _ = try catalog.commit(record, downloadedFile: staging, replacing: expectedPrevious)
             settledStatus = .completed
             finish(id: entry.id, status: .completed)
             if activeAccountID == account.id { selectAccount(account.id) }

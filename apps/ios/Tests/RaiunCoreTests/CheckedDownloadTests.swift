@@ -154,6 +154,22 @@ final class CheckedDownloadTests: XCTestCase {
     }
   }
 
+  func testOwnerScopeWithdrawalStopsCheckedDownloadBeforeNextRead() async throws {
+    let transport = FavoritesFixtureTransport(fixture.metadata())
+    let client = OpenCloudClient(account: fixture.account, transport: transport)
+    do {
+      _ = try await client.checkedDownloadRequest(
+        for: fixture.item(), in: fixture.space, credential: fixture.credential
+      ) {
+        if await transport.recorded().count == 1 { throw CancellationError() }
+      }
+      XCTFail("An inactive owner reached DAV preflight.")
+    } catch is CancellationError {}
+
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+  }
+
   func testPreflightHTTPFailureReturnsNoRequestAndDoesNotRetry() async throws {
     for status in [302, 401, 403, 500] {
       let transport = FavoritesFixtureTransport([

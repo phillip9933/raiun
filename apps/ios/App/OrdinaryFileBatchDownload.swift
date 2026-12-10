@@ -250,6 +250,7 @@ extension AppStore {
 
   func enqueueCheckedOfflineDownload(
     _ item: CloudItem, in space: CloudSpace, account: SavedAccount,
+    replacing expectedPrevious: OfflineRecord? = nil,
     requireCurrent: @escaping @MainActor @Sendable () throws -> Void
   ) async throws -> OrdinaryFileBatchDownload.Transfer? {
     try requireCurrent()
@@ -257,16 +258,17 @@ extension AppStore {
     let authorization = try await credential(account)
     try requireCurrent()
     let request = try await network {
-      try await requireCurrent()
-      return try await client.checkedDownloadRequest(
-        for: item, in: space, credential: authorization)
+      try await client.checkedDownloadRequest(
+        for: item, in: space, credential: authorization,
+        requireCurrent: { try await requireCurrent() })
     }
     try requireCurrent()
     let receipt = OrdinaryFileDownloadReceipt()
     guard
       let id = library.download(
         item: item, space: space, account: account, request: request,
-        requireCurrent: requireCurrent, onSettled: { receipt.settle($0) })
+        requireCurrent: requireCurrent, replacing: expectedPrevious,
+        onSettled: { receipt.settle($0) })
     else { return nil }
     let library = self.library
     return .init(

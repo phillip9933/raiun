@@ -200,6 +200,13 @@ restore the text and selection. The controls share the existing editor tools
 row. Synthetic Swift tests passed for the history model. Native toolbar
 and account-backed document journeys still need verification.
 
+The Offline file menu offers **Refresh saved copy** for one downloaded
+ordinary file. Raiun checks the current server file and publishes a new
+local copy only after the download verifies. If the saved copy was removed
+or replaced while the refresh was running, the newer local state wins.
+Selecting the action starts a foreground refresh for that file only.
+Native and live-server acceptance remain pending.
+
 ### Android redesign screen comparison
 
 The current comparison uses Android's rendered references from the
