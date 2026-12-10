@@ -355,8 +355,11 @@ are pending.
 The iOS 27.2 SE capture showed About content through the floating tab bar at
 an accessibility text size. The audit returned a contrast finding without an
 element label. On iOS 26 and later, Settings uses a solid system tab-bar
-background at accessibility text sizes. A new check must confirm how the
-bar and scrolling content render together.
+background at accessibility text sizes. The About section uses separate
+native Form rows for the app name, description, source link and license.
+The source link uses underlined text in the primary system color. It can
+wrap to more than one line. A new check must confirm the layout and contrast
+at standard and accessibility text sizes.
 
 
 ## Public-link form audit follow-up

@@ -86,26 +86,37 @@ struct SettingsAppearanceSection: View {
 struct SettingsAboutSection: View {
   var body: some View {
     Section {
-      VStack(alignment: .leading, spacing: 12) {
-        LabeledContent("App") {
-          Text("Raiun for iOS").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry(
-            "App value")
-        }.settingsProbeGeometry("App row")
-        Text("An independent OpenCloud client.")
-          .font(.body).foregroundStyle(RaiunTheme.mutedText)
+      LabeledContent("App") {
+        Text("Raiun for iOS")
+          .font(.body)
+          .foregroundStyle(RaiunTheme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
-          .settingsProbeGeometry("Description")
-        Link(
-          "Source and support", destination: URL(string: "https://github.com/phillip9933/raiun")!
-        )
-        .frame(minHeight: 44, alignment: .leading)
-        .settingsProbeGeometry("Source and support")
-        Text("Licensed under AGPL-3.0-only.")
-          .font(.caption).foregroundStyle(RaiunTheme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
-          .settingsProbeGeometry("License")
+          .settingsProbeGeometry("App value")
       }
-      .settingsProbeGeometry("About content")
+      .settingsProbeGeometry("App row")
+
+      Text("An independent OpenCloud client.")
+        .font(.body)
+        .foregroundStyle(RaiunTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .settingsProbeGeometry("Description")
+
+      Link(destination: URL(string: "https://github.com/phillip9933/raiun")!) {
+        Text("Source and support")
+          .font(.body)
+          .underline()
+          .foregroundStyle(.primary)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .settingsProbeGeometry("Source and support")
+
+      Text("Licensed under AGPL-3.0-only.")
+        .font(.caption)
+        .foregroundStyle(RaiunTheme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .settingsProbeGeometry("License")
     } header: {
       Text("About")
         .font(.body)
