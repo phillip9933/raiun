@@ -674,7 +674,18 @@ final class FilesFixtureOptInTests: XCTestCase {
     guard locationsAfterBack.firstMatch.waitForExistence(timeout: 5),
       locationsAfterBack.count == 1,
       stockLocal.count == 1, pickerMatches(["On My iPhone is Empty"], in: fixture).count == 0
-    else { throw PickerObservationError.locationsUnverified }
+    else {
+      if captureLocalEvidence {
+        let captured = captureFilesIfForeground(fixture, named: "FilesPickerAfterLocalBack")
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-back-screenshot=\(captured)")
+        let labels = ["Locations", "On My iPhone", "On My iPhone is Empty", "Recents", "Shared"]
+        for label in labels {
+          let count = min(pickerMatches([label], in: fixture).count, 9)
+          recordObservation("FILES_PICKER_FOCUSED_V1 post-back-label=\(label) count=\(count)")
+        }
+      }
+      throw PickerObservationError.locationsUnverified
+    }
     _ = try verifiedPickerCancel(in: fixture)
     recordObservation("FILES_PICKER_V1 locations-proved-after-local-back")
     _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
