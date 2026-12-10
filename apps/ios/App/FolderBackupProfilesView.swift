@@ -9,6 +9,7 @@ struct FolderBackupProfilesView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var snapshot: SavedFolderBackupProfiles?
   @State private var profileAction: ProfileAction?
+  @State private var exclusionsEdit: ExclusionsEdit?
   @State private var task: Task<Void, Never>?
   @State private var inspected: Inspection?
   @State private var approval: FolderBackupProfile?
@@ -16,6 +17,12 @@ struct FolderBackupProfilesView: View {
   @State private var summary: FolderBackupSummary?
   @State private var failure: String?
   @State private var exited = false
+
+  private struct ExclusionsEdit: Identifiable {
+    let id = UUID()
+    let profile: FolderBackupProfile
+    let revision: UUID
+  }
 
   private struct Inspection {
     let plan: FolderBackupPreparation
@@ -112,6 +119,24 @@ struct FolderBackupProfilesView: View {
         )
       }
     }
+    .sheet(item: $exclusionsEdit) { edit in
+      FolderBackupExclusionsEditor(
+        profile: edit.profile,
+        canSave: { ready && exclusionsEdit?.id == edit.id },
+        save: { value in
+          guard ready, exclusionsEdit?.id == edit.id else {
+            throw FolderBackupProfileError.changed
+          }
+          let updated = try store.updateFolderBackupExclusions(
+            value, profileID: edit.profile.id, session: session, expectedRevision: edit.revision)
+          inspected = nil
+          approval = nil
+          summary = nil
+          failure = nil
+          snapshot = updated
+          exclusionsEdit = nil
+        })
+    }
     .task(id: ready) { if ready && snapshot == nil { load() } }
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
@@ -153,6 +178,13 @@ struct FolderBackupProfilesView: View {
       if showReminder {
         Button("Dismiss review reminder") { dismissReviewReminder(profile) }.disabled(!ready)
       }
+      Button("Edit exclusions") {
+        guard ready, let revision = snapshot?.revision else { return }
+        approval = nil
+        exclusionsEdit = ExclusionsEdit(profile: profile, revision: revision)
+      }
+      .disabled(!ready)
+      .accessibilityIdentifier("backup.edit-exclusions.\(profile.id)")
       Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
       Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
         .disabled(!ready)
@@ -309,6 +341,7 @@ struct FolderBackupProfilesView: View {
     approval = nil
     summary = nil
     profileAction = nil
+    exclusionsEdit = nil
     failure = nil
   }
 

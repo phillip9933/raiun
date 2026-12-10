@@ -26,6 +26,15 @@ extension AppStore {
       profiles, for: account, expectedRevision: expectedRevision)
   }
 
+  func updateFolderBackupExclusions(
+    _ exclusions: String, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateExclusions(
+      exclusions, profileID: profileID, for: account, expectedRevision: expectedRevision)
+  }
+
   func setFolderBackupReviewRequired(
     _ required: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
   ) throws -> SavedFolderBackupProfiles {

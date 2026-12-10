@@ -50,6 +50,17 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     self.paused = paused
   }
 
+  /// Changes exclusion rules without rebinding the protected source or destination.
+  func withExclusions(_ value: String) throws -> Self {
+    _ = try BackupExclusions(patterns: value)
+    guard !value.utf8.elementsEqual(exclusions.utf8) else { return self }
+    return Self(
+      id: id, name: name, source: source, space: space, destination: destination,
+      destinationItemID: destinationItemID, exclusions: value,
+      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier, paused: paused
+    ).requiringReview(true)
+  }
+
   public func withPaused(_ value: Bool) -> Self {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
@@ -184,6 +195,21 @@ public struct FolderBackupProfileStore {
     guard current.revision == expectedRevision else { throw FolderBackupProfileError.changed }
     return try persist(
       profiles, photoBackup: current.photoBackup, for: account, revision: UUID())
+  }
+
+  public func updateExclusions(
+    _ value: String, profileID: UUID, for account: CloudAccount, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID })
+    else { throw FolderBackupProfileError.changed }
+    // The editor supplies only rules and an identity, never a replacement grant or folder.
+    let replacement = try profile.withExclusions(value)
+    guard !value.utf8.elementsEqual(profile.exclusions.utf8) else { return snapshot }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? replacement : $0 },
+      for: account, expectedRevision: expectedRevision)
   }
 
   public func photoBackupSetup(

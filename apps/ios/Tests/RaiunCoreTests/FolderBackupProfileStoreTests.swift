@@ -252,6 +252,69 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertEqual(try store.read(for: account).revision, saved.revision)
   }
 
+  func testExclusionsEditRoundTripsWithoutRebindingAndRequiresFreshReview() throws {
+    let (library, store) = try fixture()
+    let account = account()
+    let selected = try profile(for: account, paused: true)
+      .confirmingDestination(itemID: "fixed-folder")
+    let other = try profile(for: account)
+    let saved = try store.write([selected, other], for: account, expectedRevision: nil)
+    let revision = try XCTUnwrap(saved.revision)
+    let updated = try store.updateExclusions(
+      "*.tmp\nCache/", profileID: selected.id, for: account, expectedRevision: revision)
+    let reopened = try FolderBackupProfileStore(library: library).read(for: account)
+    let edited = try XCTUnwrap(reopened.profiles.first)
+    XCTAssertEqual(edited.exclusions, "*.tmp\nCache/")
+    XCTAssertTrue(edited.needsReview)
+    XCTAssertEqual(edited.id, selected.id)
+    XCTAssertEqual(edited.name, selected.name)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    XCTAssertEqual(try encoder.encode(edited.source), try encoder.encode(selected.source))
+    XCTAssertEqual(edited.space, selected.space)
+    XCTAssertEqual(edited.destination, selected.destination)
+    XCTAssertEqual(edited.destinationItemID, selected.destinationItemID)
+    XCTAssertEqual(edited.dateOrganization, selected.dateOrganization)
+    XCTAssertEqual(edited.timeZoneIdentifier, selected.timeZoneIdentifier)
+    XCTAssertEqual(edited.paused, selected.paused)
+    XCTAssertEqual(reopened.profiles[1].id, other.id)
+    XCTAssertEqual(reopened.profiles[1].exclusions, other.exclusions)
+    XCTAssertEqual(reopened.revision, updated.revision)
+    XCTAssertNotEqual(reopened.revision, revision)
+    XCTAssertThrowsError(try store.updateExclusions(
+      "old-editor/", profileID: selected.id, for: account, expectedRevision: revision)) {
+        XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
+    }
+    XCTAssertEqual(try store.read(for: account).revision, updated.revision)
+  }
+
+  func testExclusionsEditRejectsInvalidRulesWrongAccountAndMissingProfile() throws {
+    let (_, store) = try fixture()
+    let account = account()
+    let selected = try profile(for: account).confirmingDestination(itemID: "fixed-folder")
+    let saved = try store.write([selected], for: account, expectedRevision: nil)
+    let revision = try XCTUnwrap(saved.revision)
+    XCTAssertThrowsError(try store.updateExclusions(
+      "../outside", profileID: selected.id, for: account, expectedRevision: revision)) {
+        XCTAssertEqual($0 as? BackupPlanningError, .invalidRules)
+    }
+    for id in [UUID(), selected.id] {
+      let destinationAccount = id == selected.id ? self.account() : account
+      XCTAssertThrowsError(try store.updateExclusions(
+        "*.tmp", profileID: id, for: destinationAccount, expectedRevision: revision)) {
+          XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
+      }
+    }
+    let unchanged = try XCTUnwrap(store.read(for: account).profiles.first)
+    XCTAssertEqual(unchanged.exclusions, selected.exclusions)
+    XCTAssertFalse(unchanged.needsReview)
+    XCTAssertEqual(try store.read(for: account).revision, revision)
+    let unchangedSave = try store.updateExclusions(
+      selected.exclusions, profileID: selected.id, for: account, expectedRevision: revision)
+    XCTAssertEqual(unchangedSave.revision, revision)
+    XCTAssertFalse(try XCTUnwrap(unchangedSave.profiles.first).needsReview)
+  }
+
   private func account() -> CloudAccount {
     CloudAccount(
       id: UUID().uuidString, server: SearchFixtures.server, displayName: "Synthetic")

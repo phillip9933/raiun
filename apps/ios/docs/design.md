@@ -709,3 +709,12 @@ calling the new theme complete. The launcher adapts Android's Storm
 foreground and background to the iOS square asset. The cloud and
 lightning cutouts remain legible at iPhone launcher sizes. Check the
 native Home Screen icon on device after installing the build.
+
+### Edit saved backup exclusions
+
+A saved folder backup offers **Edit exclusions**. The native form keeps the
+profile name, Space and folder visible. Save validates the existing bounded
+pattern grammar and preserves the source grant, destination and other settings.
+Cancel discards the edit. A changed account, settings revision or active backup
+blocks saving. A successful edit clears the old file review and requires a new
+review before upload. Native layout, accessibility and device checks are pending.
