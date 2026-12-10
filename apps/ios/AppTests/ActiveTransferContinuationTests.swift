@@ -322,9 +322,12 @@
         transferContinuation: driver.makeContinuation())
       library.admit(account.id)
       library.selectAccount(account.id)
+      let continuationIsCurrent: @MainActor @Sendable () -> Bool = {
+        access.ownerSceneRevision(scene) == revision
+      }
       library.download(
         item: item, space: space, account: account, request: request,
-        continuationIsCurrent: scoped ? { access.ownerSceneRevision(scene) == revision } : nil)
+        continuationIsCurrent: scoped ? continuationIsCurrent : nil)
       let id = try XCTUnwrap(library.transfers.first?.id)
       addTeardownBlock {
         await backend.releaseResponse()
