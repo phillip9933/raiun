@@ -313,84 +313,74 @@ struct BrowserView: View {
     }
   }
 
-  private var observedFiles: some View {
-    filesLayout
-      .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Spaces"))
-      .navigationBarTitleDisplayMode(horizontalSizeClass == .compact ? .inline : .automatic)
-      .opaqueNavigationBarOnModernIOS()
-      .toolbar(usesCompactFilesChrome ? .hidden : .automatic, for: .navigationBar)
-      .onReceive(store.objectWillChange) { _ in actions.dismiss() }
-      .onReceive(store.ordinaryFileDownloads.$running) { batchRunning = $0 }
-      .onChange(of: usesInlineActions) { _, inline in
-        if inline {
-          actions.dismiss()
-          fileCopyShare.invalidate()
-          fileOpeningChoice = nil
-          pendingFileOpeningChoice = nil
+  private var observedFiles: AnyView {
+    // Bound the concrete SwiftUI types. One long modifier chain exhausted the
+    // Swift metadata decoder stack when Files opened on a physical iPhone SE.
+    let content = AnyView(filesLayout)
+    let navigation = AnyView(
+      content
+        .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Spaces"))
+        .navigationBarTitleDisplayMode(horizontalSizeClass == .compact ? .inline : .automatic)
+        .opaqueNavigationBarOnModernIOS()
+        .toolbar(usesCompactFilesChrome ? .hidden : .automatic, for: .navigationBar)
+        .onReceive(store.objectWillChange) { _ in actions.dismiss() }
+        .onReceive(store.ordinaryFileDownloads.$running) { batchRunning = $0 }
+        .onChange(of: usesInlineActions) { _, inline in
+          if inline {
+            actions.dismiss()
+            fileCopyShare.invalidate()
+            fileOpeningChoice = nil
+            pendingFileOpeningChoice = nil
+          }
         }
-      }
-      .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
-      .onChange(of: search) { _, _ in
-        inlineActions.clear()
-        toolbarPresentation = nil
-      }
-      .onChange(of: drawerOpen) { _, open in
-        if open {
-          searchFocused = false
+        .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions)))
+    let selection = AnyView(
+      navigation
+        .onChange(of: search) { _, _ in
+          inlineActions.clear()
           toolbarPresentation = nil
+        }
+        .onChange(of: drawerOpen) { _, open in
+          if open {
+            searchFocused = false
+            toolbarPresentation = nil
+            clearFileSelection()
+            closeFavoriteBatch()
+          }
+        }
+        .onChange(of: clearQueryRequest) { _, _ in
           clearFileSelection()
-          closeFavoriteBatch()
-        }
-      }
-      .onChange(of: clearQueryRequest) { _, _ in
-        clearFileSelection()
-        searchExpanded = false
-        search = ""
-        searchFocused = false
-        toolbarPresentation = nil
-      }
-      .task(id: transferUploadRequest?.id) {
-        openTransferredAddMenu()
-      }
-      .onChange(of: currentToolbarScope) { _, scope in
-        if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
-        if selectionScope != scope { clearFileSelection() }
-        if fileBatch?.scope != scope { withdrawFileBatch() }
-        if favoriteBatch?.scope != scope { closeFavoriteBatch() }
-      }
-      .onChange(of: store.items) { _, _ in
-        pendingLocalRemoval = nil
-        if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
-      }
-      .onChange(of: currentFilterScope) { _, scope in
-        if folderFilter?.scope != scope { folderFilter = nil }
-        searchFocused = false
-        searchExpanded = false
-        search = ""
-      }
-      .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
-      .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
-      .onChange(of: store.contextGeneration) { _, _ in
-        accountInformation = nil
-        fileCopyShare.invalidate()
-        thumbnails.invalidate()
-        notificationShares = nil
-        projectSpaceCreation?.close()
-        projectSpaceCreation = nil
-        projectSpacesToRefresh = nil
-        draftDestination = nil
-        cloudNote = nil
-        fileOpeningChoice = nil
-        pendingFileOpeningChoice = nil
-      }
-      .onChange(of: scenePhase) { _, phase in
-        if phase != .active {
-          accountInformation = nil
+          searchExpanded = false
+          search = ""
           searchFocused = false
           toolbarPresentation = nil
+        }
+        .task(id: transferUploadRequest?.id) {
+          openTransferredAddMenu()
+        }
+        .onChange(of: currentToolbarScope) { _, scope in
+          if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
+          if selectionScope != scope { clearFileSelection() }
+          if fileBatch?.scope != scope { withdrawFileBatch() }
+          if favoriteBatch?.scope != scope { closeFavoriteBatch() }
+        }
+        .onChange(of: store.items) { _, _ in
+          pendingLocalRemoval = nil
+          if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
+        }
+        .onChange(of: currentFilterScope) { _, scope in
+          if folderFilter?.scope != scope { folderFilter = nil }
+          searchFocused = false
+          searchExpanded = false
+          search = ""
+        }
+        .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
+        .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() })
+    return AnyView(
+      selection
+        .onChange(of: store.contextGeneration) { _, _ in
+          accountInformation = nil
           fileCopyShare.invalidate()
-          actions.dismiss()
-          versionPreview.invalidate()
           thumbnails.invalidate()
           notificationShares = nil
           projectSpaceCreation?.close()
@@ -401,21 +391,39 @@ struct BrowserView: View {
           fileOpeningChoice = nil
           pendingFileOpeningChoice = nil
         }
-      }
-      .onDisappear {
-        clearFileSelection()
-        withdrawFileBatch()
-        closeFavoriteBatch()
-        searchFocused = false
-        toolbarPresentation = nil
-        fileCopyShare.invalidate()
-        actions.dismiss()
-        // A departed history sheet cannot hand work to a departed Browser.
-        versionPreview.invalidatePending()
-        thumbnails.invalidate()
-        fileOpeningChoice = nil
-        pendingFileOpeningChoice = nil
-      }
+        .onChange(of: scenePhase) { _, phase in
+          if phase != .active {
+            accountInformation = nil
+            searchFocused = false
+            toolbarPresentation = nil
+            fileCopyShare.invalidate()
+            actions.dismiss()
+            versionPreview.invalidate()
+            thumbnails.invalidate()
+            notificationShares = nil
+            projectSpaceCreation?.close()
+            projectSpaceCreation = nil
+            projectSpacesToRefresh = nil
+            draftDestination = nil
+            cloudNote = nil
+            fileOpeningChoice = nil
+            pendingFileOpeningChoice = nil
+          }
+        }
+        .onDisappear {
+          clearFileSelection()
+          withdrawFileBatch()
+          closeFavoriteBatch()
+          searchFocused = false
+          toolbarPresentation = nil
+          fileCopyShare.invalidate()
+          actions.dismiss()
+          // A departed history sheet cannot hand work to a departed Browser.
+          versionPreview.invalidatePending()
+          thumbnails.invalidate()
+          fileOpeningChoice = nil
+          pendingFileOpeningChoice = nil
+        })
   }
 
   @ToolbarContentBuilder
@@ -445,131 +453,142 @@ struct BrowserView: View {
     }
   }
 
-  private var fileOperationSheets: some View {
-    observedFiles
-      .toolbar { filesToolbar }
-      .refreshable {
-        if store.selectedSpace == nil {
-          await store.refreshSpaces()
-        } else {
-          await store.refreshFolder()
+  private var fileOperationSheets: AnyView {
+    let itemPresentations = AnyView(
+      observedFiles
+        .toolbar { filesToolbar }
+        .refreshable {
+          if store.selectedSpace == nil {
+            await store.refreshSpaces()
+          } else {
+            await store.refreshFolder()
+          }
         }
-      }
-      .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
-        FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
-          itemActions(target.item, presentation: target)
+        .sheet(item: actionsSheetTarget, onDismiss: finishFileAction) { target in
+          FileActionsSheet(itemName: target.item.name, cancel: { actions.dismiss(target.id) }) {
+            itemActions(target.item, presentation: target)
+          }
         }
-      }
-      .sheet(item: $addAccount) { request in
-        LoginView(
-          initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
-          showsCancel: true, reauthorizing: request.reauthorizing)
-      }
-      .sheet(item: $accountInformation) { context in
-        NavigationStack {
-          AccountInformationView(context: context)
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { accountInformation = nil }
+        .sheet(item: $addAccount) { request in
+          LoginView(
+            initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
+            showsCancel: true, reauthorizing: request.reauthorizing)
+        }
+        .sheet(item: $accountInformation) { context in
+          NavigationStack {
+            AccountInformationView(context: context)
+              .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                  Button("Close") { accountInformation = nil }
+                }
               }
-            }
+          }
         }
-      }
-      .sheet(item: $detail) { ItemDetailsView(item: $0) }
-      .sheet(item: $pendingRename) { target in
-        RenameItemView(target: target) { search = "" }
-      }
-      .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
-      .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
-      .sheet(item: $draftDestination) {
-        PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
-      }
-      .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
-      .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
-      .sheet(item: $photoBackupDestination) { destination in
-        PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
-      }
-      .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
-      .sheet(item: $relocation) { RelocateItemView(target: $0) }
-      #if RAIUN_VAULT_LINKED
-        .sheet(item: $vaultBrowser) { presentation in
+        .sheet(item: $detail) { ItemDetailsView(item: $0) }
+        .sheet(item: $pendingRename) { target in
+          RenameItemView(target: target) { search = "" }
+        })
+    let transferPresentations = AnyView(
+      itemPresentations
+        .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+        .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
+        .sheet(item: $draftDestination) {
+          PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
+        }
+        .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
+        .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
+        .sheet(item: $photoBackupDestination) { destination in
+          PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
+        }
+        .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
+        .sheet(item: $relocation) { RelocateItemView(target: $0) })
+    #if RAIUN_VAULT_LINKED
+      return AnyView(
+        transferPresentations.sheet(item: $vaultBrowser) { presentation in
           EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
-        }
-      #endif
+        })
+    #else
+      return transferPresentations
+    #endif
   }
 
-  private var accountAndItemSheets: some View {
-    fileOperationSheets
-      .sheet(item: $accountSearch) { context in
-        SearchView(context: context) { search = "" }
-      }
-      .sheet(item: $accountFavorites) { context in
-        FavoritesView(context: context) { search = "" }
-      }
-      .sheet(item: $accountRecents) { context in
-        RecentsView(context: context) { search = "" }
-      }
-      .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
-        NotificationsView(context: context) {
-          guard scenePhase == .active, store.notificationsContextIsCurrent(context) else { return }
-          notificationShares = context
-          accountNotifications = nil
+  private var accountAndItemSheets: AnyView {
+    let accountPresentations = AnyView(
+      fileOperationSheets
+        .sheet(item: $accountSearch) { context in
+          SearchView(context: context) { search = "" }
         }
-      }
-      .sheet(item: $projectSpaceCreation, onDismiss: refreshAfterProjectSpaceSheet) { access in
-        ProjectSpaceCreationHost(access: access) { reason in
-          switch reason {
-          case .created, .reviewSpaces: projectSpacesToRefresh = access
-          case .cancelled, .closed: break
-          }
-          projectSpaceCreation = nil
+        .sheet(item: $accountFavorites) { context in
+          FavoritesView(context: context) { search = "" }
         }
-      }
-      .sheet(item: $accountReceivedShares) { context in
-        ReceivedSharesView(context: context)
-      }
-      .sheet(item: $spaceMembers) { context in
-        SpaceMembersView(context: context)
-      }
-      .sheet(item: $spaceTrash) { context in
-        TrashView(context: context)
-      }
-      .sheet(item: $itemSharing) { context in
-        ItemSharingView(context: context)
-      }
-      .sheet(
-        item: $fileVersions,
-        onDismiss: {
-          if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
-            store.previewVersion(selection) { versionPreview.current(selection.id) }
+        .sheet(item: $accountRecents) { context in
+          RecentsView(context: context) { search = "" }
+        }
+        .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
+          NotificationsView(context: context) {
+            guard scenePhase == .active, store.notificationsContextIsCurrent(context) else {
+              return
+            }
+            notificationShares = context
+            accountNotifications = nil
           }
         }
-      ) { context in
-        FileVersionsView(context: context) { selection in
-          _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
+        .sheet(item: $projectSpaceCreation, onDismiss: refreshAfterProjectSpaceSheet) { access in
+          ProjectSpaceCreationHost(access: access) { reason in
+            switch reason {
+            case .created, .reviewSpaces: projectSpacesToRefresh = access
+            case .cancelled, .closed: break
+            }
+            projectSpaceCreation = nil
+          }
         }
-      }
-      .sheet(item: $itemActivity) { context in
-        ItemActivitiesView(context: context)
-      }
-      .sheet(item: $textEditing) { context in
-        TextFileEditorView(target: context)
-      }
-      .sheet(item: $documentApps) { context in
-        ServerDocumentAppsView(target: context)
-      }
-      .sheet(item: $fileOpeningChoice, onDismiss: completeFileOpeningChoice) { request in
-        NavigationStack {
-          FileOpeningChoiceView(
-            item: request.target.item,
-            onPreview: { selectFileOpeningChoice(.preview, for: request.target) },
-            onShareCopy: { selectFileOpeningChoice(.shareCopy, for: request.target) },
-            onCancel: {
-              pendingFileOpeningChoice = nil
-              fileOpeningChoice = nil
-            })
+        .sheet(item: $accountReceivedShares) { context in
+          ReceivedSharesView(context: context)
         }
-      }
+        .sheet(item: $spaceMembers) { context in
+          SpaceMembersView(context: context)
+        }
+        .sheet(item: $spaceTrash) { context in
+          TrashView(context: context)
+        })
+    return AnyView(
+      accountPresentations
+        .sheet(item: $itemSharing) { context in
+          ItemSharingView(context: context)
+        }
+        .sheet(
+          item: $fileVersions,
+          onDismiss: {
+            if let selection = versionPreview.consume(store: store, active: scenePhase == .active) {
+              store.previewVersion(selection) { versionPreview.current(selection.id) }
+            }
+          }
+        ) { context in
+          FileVersionsView(context: context) { selection in
+            _ = try versionPreview.stage(selection, store: store, active: scenePhase == .active)
+          }
+        }
+        .sheet(item: $itemActivity) { context in
+          ItemActivitiesView(context: context)
+        }
+        .sheet(item: $textEditing) { context in
+          TextFileEditorView(target: context)
+        }
+        .sheet(item: $documentApps) { context in
+          ServerDocumentAppsView(target: context)
+        }
+        .sheet(item: $fileOpeningChoice, onDismiss: completeFileOpeningChoice) { request in
+          NavigationStack {
+            FileOpeningChoiceView(
+              item: request.target.item,
+              onPreview: { selectFileOpeningChoice(.preview, for: request.target) },
+              onShareCopy: { selectFileOpeningChoice(.shareCopy, for: request.target) },
+              onCancel: {
+                pendingFileOpeningChoice = nil
+                fileOpeningChoice = nil
+              })
+          }
+        })
   }
 
   @ViewBuilder private var browserContent: some View {
