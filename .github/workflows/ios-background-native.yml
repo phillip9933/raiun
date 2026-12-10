@@ -133,7 +133,7 @@ jobs:
           PYTHON
               /usr/bin/codesign --force --sign - --entitlements "$entitlements" "$host"
               /usr/bin/codesign --verify --strict "$host"
-              /usr/bin/codesign -d --entitlements - "$host" > "$RUNNER_TEMP/raiun-verification.entitlements"
+              /usr/bin/codesign --display --entitlements - --xml "$host" > "$RUNNER_TEMP/raiun-verification.entitlements"
               python3 - "$RUNNER_TEMP/raiun-verification.entitlements" "$identity" <<'PYTHON' \
                 > "$EVIDENCE/ad-hoc-simulator-identity.json"
           import json
