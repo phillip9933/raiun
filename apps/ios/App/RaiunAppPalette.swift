@@ -45,6 +45,7 @@ struct RaiunAppPalette: Sendable {
   var transferAccent: Color { selection.palette == .storm ? accent : adaptive(\.tertiary) }
   var canvas: Color { adaptive(\.canvas) }
   var surface: Color { adaptive(\.surface) }
+  var settingsCard: Color { adaptive(\.settingsCard) }
   var mutedText: Color { adaptive(\.mutedText) }
   var divider: Color { adaptive(\.divider) }
 

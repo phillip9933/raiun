@@ -10,6 +10,7 @@ struct TextFileEditorView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var textSelection: TextSelection?
+  @State private var history = DocumentEditorHistory()
   @State private var session: TextEditingSession?
   @State private var draft: SavedTextDraft?
   @State private var textBytes = Data()
@@ -51,6 +52,12 @@ struct TextFileEditorView: View {
         guard ready, let session, !needsDraftReview, markdownPreview == nil else { return }
         do {
           _ = try session.document.replacingText(value)
+          let current = String(decoding: textBytes, as: UTF8.self)
+          history.edit(
+            currentText: current,
+            currentSelection: history.field.selection,
+            nextText: value,
+            nextSelection: DocumentEditorHistory.selectionOffsets(textSelection, in: value))
           let bytes = Data(value.utf8)
           if bytes != textBytes {
             textBytes = bytes
@@ -88,9 +95,10 @@ struct TextFileEditorView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
               DocumentEditorTools(
-                text: editorText, selection: $textSelection,
+                text: editorText, selection: $textSelection, history: $history,
                 markdown: MarkdownPreviewBlock.supports(fileName: target.item.name),
-                enabled: ready && !needsDraftReview, identifier: "text-editor")
+                enabled: ready && !needsDraftReview, identifier: "text-editor",
+                onRestore: restoreEditorState)
               TextEditor(text: editorText, selection: $textSelection)
                 .font(.system(.body, design: .monospaced))
                 .textInputAutocapitalization(.never)
@@ -154,6 +162,11 @@ struct TextFileEditorView: View {
     }
     .interactiveDismissDisabled(unsaved)
     .task(id: scenePhase) { await load() }
+    .onChange(of: textSelection) { _, selection in
+      let value = String(decoding: textBytes, as: UTF8.self)
+      history.updateSelection(
+        text: value, selection: DocumentEditorHistory.selectionOffsets(selection, in: value))
+    }
     .task(id: inputRevision) {
       guard ready, unsaved else { return }
       do {
@@ -260,6 +273,8 @@ struct TextFileEditorView: View {
       draft = loaded.saved
       textBytes = Data(
         (needsDraftReview ? loaded.document.text : draft?.text ?? loaded.document.text).utf8)
+      let value = String(decoding: textBytes, as: UTF8.self)
+      history.reset(text: value, selection: value.count..<value.count)
     } catch is CancellationError {
       return
     } catch {
@@ -335,6 +350,7 @@ struct TextFileEditorView: View {
       textSelection = nil
       markdownPreview = nil
       textBytes = Data(draft.text.utf8)
+      history.reset(text: draft.text)
       resolvedOlderDraft = true
       failure = nil
     } catch { failure = Self.userMessage(error) }
@@ -349,9 +365,20 @@ struct TextFileEditorView: View {
       textSelection = nil
       markdownPreview = nil
       textBytes = Data(session.document.text.utf8)
+      history.reset(text: session.document.text)
       inputRevision = UUID()
       failure = nil
     } catch { failure = Self.userMessage(error) }
+  }
+
+  private func restoreEditorState(_ state: DocumentEditorHistory.Field) {
+    guard ready, let session, !needsDraftReview, markdownPreview == nil,
+      let document = try? session.document.replacingText(state.text)
+    else { return }
+    textBytes = Data(document.text.utf8)
+    textSelection = DocumentEditorHistory.textSelection(state.selection, in: document.text)
+    inputRevision = UUID()
+    failure = nil
   }
 
   private func suspend() {
@@ -370,6 +397,7 @@ struct TextFileEditorView: View {
 
   private func clear() {
     textSelection = nil
+    history.reset()
     copyReview = nil
     filesCopyReview = nil
     activeFilesPicker = nil

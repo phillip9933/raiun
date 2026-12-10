@@ -7,6 +7,7 @@ struct SettingsView: View {
   @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.appLockSettingsActions) private var appLockSettingsActions
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
@@ -110,7 +111,9 @@ struct SettingsView: View {
     .background { RaiunMenuBackground() }
     .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
-    .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
+    .navigationTitle("Settings")
+    .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .automatic : .inline)
+    .accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
   }
 

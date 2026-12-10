@@ -38,7 +38,6 @@ jobs:
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
       RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
-      RAIUN_IOS_DOCK_UNDERLAP_PROBE: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
     defaults:
       run:
         working-directory: apps/ios
@@ -212,11 +211,8 @@ jobs:
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
                 -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
-              )
-            fi
-            if [[ "$RAIUN_IOS_DOCK_UNDERLAP_PROBE" == "true" ]]; then
-              regression_selectors+=(
-                -only-testing:RaiunUITests/RaiunUITests/testTranslucentDockUnderlapKeepsSyntheticFilesAndTransfersReachable
+                -only-testing:RaiunAppTests/DocumentEditorToolsTests
+                -only-testing:RaiunUITests/DocumentEditorUndoUITests/testMarkdownToolbarUndoRedoRestoresTextAndSelection
               )
             fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
@@ -360,8 +356,7 @@ jobs:
               if not entry.get("testIdentifier", "").startswith(
                   ("CompactNavigationUITests/", "SettingsJourneyTests/",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
-                   "RaiunUITests/testStormTransferSummaryKeepsFilesReachable",
-                   "RaiunUITests/testTranslucentDockUnderlapKeepsSyntheticFilesAndTransfersReachable")):
+                   "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
               captures = []
               for attachment in entry.get("attachments", []):
@@ -369,7 +364,7 @@ jobs:
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
-                                           "settings-scrolled-", "dock-underlap-")):
+                                           "settings-scrolled-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

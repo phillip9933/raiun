@@ -97,7 +97,7 @@ final class AppStore: ObservableObject {
   let ordinaryFileDownloads = OrdinaryFileBatchDownload()
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
-  var activeProjectSpaceRenames: Set<[Data]> = []
+  var activeProjectSpaceEdits: Set<[Data]> = []
   var activeCloudNoteReplacements: [CloudNoteResourceKey: ScanBatchAdmission] = [:]
   var activeDraftUploads: [UUID: ScanBatchAdmission] = [:]
   let localPreview = LocalPreviewPresenter()
@@ -556,9 +556,9 @@ final class AppStore: ObservableObject {
     spaces.append(space)
   }
 
-  func installVerifiedProjectSpaceRename(_ updated: CloudSpace, replacing original: CloudSpace)
-    -> Bool
-  {
+  func installVerifiedProjectSpaceEdit(
+    _ updated: CloudSpace, replacing original: CloudSpace, field: ProjectSpaceEditField
+  ) -> Bool {
     func matches(_ space: CloudSpace) -> Bool {
       original.isProject == true && space.isProject == true
         && space.id.utf8.elementsEqual(original.id.utf8)
@@ -568,11 +568,13 @@ final class AppStore: ObservableObject {
     let indices = spaces.indices.filter { matches(spaces[$0]) }
     guard contentIsReady, !loading, !recoveryRequired, !recoveryInProgress, matches(updated),
       indices.count == 1, let index = indices.first,
-      spaces[index].name.utf8.elementsEqual(original.name.utf8)
+      spaces[index].name.utf8.elementsEqual(original.name.utf8),
+      field.value(in: spaces[index]).utf8.elementsEqual(field.value(in: original).utf8)
     else { return false }
     spaces[index] = updated
     if let selectedSpace, matches(selectedSpace),
-      selectedSpace.name.utf8.elementsEqual(original.name.utf8)
+      selectedSpace.name.utf8.elementsEqual(original.name.utf8),
+      field.value(in: selectedSpace).utf8.elementsEqual(field.value(in: original).utf8)
     {
       self.selectedSpace = updated
       if let first = breadcrumbs.first, first.itemID.utf8.elementsEqual(original.rootItemID.utf8),

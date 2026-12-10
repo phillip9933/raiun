@@ -1,4 +1,5 @@
 import Foundation
+import RaiunCore
 import XCTest
 
 @testable import Raiun
@@ -54,5 +55,22 @@ final class DocumentEditorToolsTests: XCTestCase {
     let fenced = try XCTUnwrap(
       DocumentSourceEdit.code.apply(to: source, selection: 0..<source.count))
     XCTAssertEqual(fenced.text, "```\none\r\ntwo\n```")
+  }
+
+  func testMarkdownFormattingSelectionCanBeUndoneAndRedone() throws {
+    let source = "Keep **this** line"
+    let selection = 5..<13
+    let edit = try XCTUnwrap(DocumentSourceEdit.italic.apply(to: source, selection: selection))
+    var history = DocumentEditorHistory(text: source, selection: selection)
+    history.edit(
+      currentText: source, currentSelection: selection,
+      nextText: edit.text, nextSelection: edit.selection)
+
+    let undone = history.undo(currentText: edit.text, currentSelection: edit.selection)
+    XCTAssertEqual(undone.text, source)
+    XCTAssertEqual(undone.selection, selection)
+    let redone = history.redo(currentText: undone.text, currentSelection: undone.selection)
+    XCTAssertEqual(redone.text, edit.text)
+    XCTAssertEqual(redone.selection, edit.selection)
   }
 }

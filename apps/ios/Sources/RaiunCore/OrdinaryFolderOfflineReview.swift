@@ -54,21 +54,3 @@ public struct OrdinaryFolderOfflineReview: Sendable {
     return Self(accountID: accountID, space: space, root: root, files: files, totalBytes: total)
   }
 }
-
-/// Checks owner authority on both sides of every transport await, including
-/// Graph pagination and ancestor proof. The owner supplies scene/account checks.
-struct OrdinaryFolderReviewTransport: HTTPTransport {
-  let base: any HTTPTransport
-  let requireCurrent: @Sendable () async throws -> Void
-
-  func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
-    try Task.checkCancellation()
-    try await requireCurrent()
-    try Task.checkCancellation()
-    let response = try await base.send(request, maximumResponseBytes: maximumResponseBytes)
-    try Task.checkCancellation()
-    try await requireCurrent()
-    try Task.checkCancellation()
-    return response
-  }
-}

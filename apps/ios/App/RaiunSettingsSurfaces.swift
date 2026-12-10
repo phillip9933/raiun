@@ -22,7 +22,7 @@ enum RaiunSettingsSurfaceKind {
   }
 }
 
-/// Applies translucency to actual Form rows while keeping strong defaults elsewhere.
+/// Uses the shared Settings card palette on compact native Form rows.
 struct RaiunSettingsRowSurface: ViewModifier {
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -42,8 +42,9 @@ struct RaiunSettingsRowSurface: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    if usesTranslucentSurfaces {
-      content.listRowBackground(theme.surface.opacity(kind.opacity))
+    if isCompact {
+      content.listRowBackground(
+        theme.settingsCard.opacity(usesTranslucentSurfaces ? kind.opacity : 1))
     } else {
       content
     }

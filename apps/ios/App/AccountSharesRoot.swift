@@ -205,6 +205,17 @@ private struct AccountShareInventoryList: View {
           return try await store.revokeAccountInventoryShare(
             review, context: context, scene: scope.scene, sceneRevision: scope.revision)
         },
+        locate: { review in
+          guard detailsAreCurrent(detail) else { throw CancellationError() }
+          let location = try await store.locatePublicInventoryResource(
+            review, in: detail.snapshot, context: context, scene: scope.scene,
+            sceneRevision: scope.revision)
+          try Task.checkCancellation()
+          guard detailsAreCurrent(detail) else { throw CancellationError() }
+          try store.installSearchLocation(location, context: context)
+          details = nil
+          onLocated()
+        },
         onRevoked: { refreshed in
           guard detailsAreCurrent(detail) else { return }
           status = .loaded(refreshed)

@@ -33,17 +33,6 @@
         url: root.appendingPathComponent("Meeting notes.txt"), isFolder: false,
         size: 8_600, modifiedAt: nil, etag: "\"fixture-3\""),
     ]
-
-    static var dockUnderlapItems: [CloudItem] {
-      items
-        + (0..<24).map { index in
-          let number = String(format: "%02d", index)
-          return CloudItem(
-            id: "dock-underlap-\(number)", name: "Underlap item \(number).txt",
-            url: root.appendingPathComponent("Underlap item \(number).txt"), isFolder: false,
-            size: Int64(1_000 + index), modifiedAt: nil, etag: "\"underlap-\(number)\"")
-        }
-    }
   }
 
   extension AppStore {
@@ -73,17 +62,14 @@
           discovery: .failed(CloudError.invalidResponse.localizedDescription))
         return
       }
-      let items =
-        ProcessInfo.processInfo.arguments.contains("--ui-dock-underlap-test")
-        ? UITestFiles.dockUnderlapItems : UITestFiles.items
-      adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: items)
+      adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
       guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
       let local = TransferEntry(
-        id: "storm-local", accountID: UITestFiles.account.id, item: items[2],
+        id: "storm-local", accountID: UITestFiles.account.id, item: UITestFiles.items[2],
         space: UITestFiles.space, startedAt: .distantPast, status: .downloading,
         received: 600_000)
       let other = TransferEntry(
-        id: "storm-other", accountID: "storm-other-account", item: items[3],
+        id: "storm-other", accountID: "storm-other-account", item: UITestFiles.items[3],
         space: UITestFiles.space, startedAt: .distantPast, status: .downloading,
         received: 10)
       library.installStormTransferFixture([local, other])

@@ -39,6 +39,8 @@ struct RaiunApp: App {
         TextCopyReviewUITestFixture()
       } else if FileOpeningChoiceUITestFixture.enabled {
         FileOpeningChoiceUITestFixture()
+      } else if DocumentEditorUndoUITestFixture.enabled {
+        DocumentEditorUndoUITestFixture()
       } else if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {

@@ -41,18 +41,29 @@ public struct OpenCloudClient: Sendable {
     try await listGraphSpaces(
       credential: credential, requireCompleteResponse: requireCurrent != nil,
       requireCurrent: requireCurrent
-    ) { drive, policy in
-      guard !drive.isVault else { return nil }
-      guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
-        throw CloudError.invalidResponse
-      }
-      if root.deleted?.state == "trashed" { return nil }
-      try policy.davRoot(root.webDavUrl)
-      return CloudSpace(
-        id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
-        isProject: drive.driveType?.isProject, isPersonal: drive.driveType?.isPersonal,
-        presentation: drive.presentation)
+    ) { drive, policy in try Self.ordinarySpace(drive, policy: policy) }
+  }
+
+  func listSpacesWithRawProjectDescription(
+    _ captured: CloudSpace, credential: AccessCredential,
+    requireCurrent: (@Sendable () async throws -> Void)?
+  ) async throws -> (spaces: [CloudSpace], description: SpaceMembersParser.RawDescription) {
+    let policy = try EndpointPolicy(server: account.server)
+    var descriptions = [SpaceMembersParser.RawDescription]()
+    let spaces: [CloudSpace] = try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent,
+      inspectPage: { response in
+        if let description = try SpaceMembersParser.projectDescriptionIfPresent(
+          response, captured: captured, policy: policy)
+        {
+          descriptions.append(description)
+        }
+      },
+      project: { drive, policy in try Self.ordinarySpace(drive, policy: policy) })
+    guard descriptions.count == 1, let description = descriptions.first else {
+      throw CloudError.invalidResponse
     }
+    return (spaces, description)
   }
 
   func confirmOrdinaryVaultSpace(
@@ -157,6 +168,7 @@ public struct OpenCloudClient: Sendable {
   private func listGraphSpaces<Space>(
     credential: AccessCredential, requireCompleteResponse: Bool = false,
     requireCurrent: (@Sendable () async throws -> Void)? = nil,
+    inspectPage: ((HTTPResponse) throws -> Void)? = nil,
     project: (Drive, EndpointPolicy) throws -> Space?
   ) async throws -> [Space] {
     let policy = try EndpointPolicy(server: account.server)
@@ -180,6 +192,7 @@ public struct OpenCloudClient: Sendable {
         else { throw CloudError.invalidResponse }
       }
       if requireCompleteResponse, response.contentRange != nil { throw CloudError.invalidResponse }
+      try inspectPage?(response)
       let page: DrivePage
       do { page = try JSONDecoder().decode(DrivePage.self, from: response.body) } catch {
         throw CloudError.invalidResponse
@@ -203,6 +216,19 @@ public struct OpenCloudClient: Sendable {
     }
     try Task.checkCancellation()
     return spaces
+  }
+
+  private static func ordinarySpace(_ drive: Drive, policy: EndpointPolicy) throws -> CloudSpace? {
+    guard !drive.isVault else { return nil }
+    guard let root = drive.root, !drive.name.isEmpty, !root.id.isEmpty else {
+      throw CloudError.invalidResponse
+    }
+    if root.deleted?.state == "trashed" { return nil }
+    try policy.davRoot(root.webDavUrl)
+    return CloudSpace(
+      id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
+      isProject: drive.driveType?.isProject, isPersonal: drive.driveType?.isPersonal,
+      presentation: drive.presentation)
   }
 
   public func children(
@@ -230,7 +256,7 @@ public struct OpenCloudClient: Sendable {
     let version = try Self.strongETag(root.etag)
     let scoped = OpenCloudClient(
       account: account,
-      transport: OrdinaryFolderReviewTransport(base: transport, requireCurrent: requireCurrent))
+      transport: ScopedReadTransport(base: transport, requireCurrent: requireCurrent))
     try await scoped.verifyNewTextDraftFolder(
       root.url, expectedID: root.id, in: space, credential: credential)
     let current = try await scoped.listing(

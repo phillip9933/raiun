@@ -1,6 +1,13 @@
 import Foundation
 
 enum SpaceMembersParser {
+  enum RawDescription: Equatable {
+    case missing
+    case value(String)
+
+    var text: String { if case .value(let value) = self { value } else { "" } }
+  }
+
   static let maximumBytes = 2 * 1_024 * 1_024
   static let rolesKey = "@libre.graph.permissions.roles.allowedValues"
   static let actionsKey = "@libre.graph.permissions.actions.allowedValues"
@@ -20,7 +27,14 @@ enum SpaceMembersParser {
       else { throw CloudError.invalidResponse }
       if id.utf8.elementsEqual(captured.id.utf8) { selected = row }
     }
-    guard let row = selected, let type = row["driveType"] as? String,
+    guard let row = selected else { throw CloudError.invalidResponse }
+    return try projectRow(row, captured: captured, policy: policy)
+  }
+
+  private static func projectRow(
+    _ row: [String: Any], captured: CloudSpace, policy: EndpointPolicy
+  ) throws -> CloudSpace {
+    guard let type = row["driveType"] as? String,
       type.utf8.elementsEqual("project".utf8),
       row["@libre.graph.contentType"] == nil,
       let name = row["name"] as? String, validText(name, maximum: 4_096),
@@ -32,6 +46,43 @@ enum SpaceMembersParser {
     else { throw CloudError.invalidResponse }
     try policy.davRoot(url)
     return CloudSpace(id: captured.id, name: name, davRoot: url, rootItemID: id, isProject: true)
+  }
+
+  /// Reads a project's raw description from one checked Graph page. Missing is distinct from
+  /// an explicit empty string; malformed values never become an empty display hint.
+  static func projectDescriptionIfPresent(
+    _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy
+  ) throws -> RawDescription? {
+    let root = try object(response, allowNextLink: true)
+    guard let rows = root["value"] as? [[String: Any]], rows.count <= 1_000 else {
+      throw CloudError.invalidResponse
+    }
+    var identities = Set<Data>()
+    var found = false
+    for row in rows {
+      guard let id = row["id"] as? String, validText(id, maximum: 4_096),
+        identities.insert(Data(id.utf8)).inserted
+      else { throw CloudError.invalidResponse }
+      if id.utf8.elementsEqual(captured.id.utf8) { found = true }
+    }
+    guard found else { return nil }
+    guard
+      let row = rows.first(where: {
+        guard let id = $0["id"] as? String else { return false }
+        return id.utf8.elementsEqual(captured.id.utf8)
+      })
+    else { throw CloudError.invalidResponse }
+    _ = try projectRow(row, captured: captured, policy: policy)
+    guard let value = row["description"] else { return .missing }
+    guard let text = value as? String, validDescription(text) else {
+      throw CloudError.invalidResponse
+    }
+    return .value(text)
+  }
+
+  static func validDescription(_ value: String) -> Bool {
+    value.count <= 512 && value.utf8.count <= 2_048
+      && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
   }
 
   static func permissions(_ response: HTTPResponse) throws -> (
@@ -198,7 +249,9 @@ enum SpaceMembersParser {
       && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
   }
 
-  private static func object(_ response: HTTPResponse) throws -> [String: Any] {
+  private static func object(
+    _ response: HTTPResponse, allowNextLink: Bool = false
+  ) throws -> [String: Any] {
     guard response.body.count <= maximumBytes else { throw CloudError.responseTooLarge }
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
@@ -228,7 +281,7 @@ enum SpaceMembersParser {
     }
     do {
       guard let root = try JSONSerialization.jsonObject(with: response.body) as? [String: Any],
-        root["@odata.nextLink"] == nil, root["@odata.deltaLink"] == nil
+        allowNextLink || root["@odata.nextLink"] == nil, root["@odata.deltaLink"] == nil
       else { throw CloudError.invalidResponse }
       return root
     } catch { throw CloudError.invalidResponse }

@@ -40,11 +40,22 @@ extension AppStore {
     }
   }
 
+  func locatePublicInventoryResource(
+    _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID
+  ) async throws -> SearchLocation {
+    try await withAccountShareInventoryClient(context, in: scene, sceneRevision: sceneRevision) {
+      client, authorization, requireCurrent in
+      try await client.locatePublicLinkResource(
+        review, in: inventory, credential: authorization, requireCurrent: requireCurrent)
+    }
+  }
+
   private func withAccountShareInventoryClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, sceneRevision: UUID,
     mutating: Bool = false,
     perform: @escaping @Sendable (
-      ItemSharingClient, AccessCredential, @Sendable () async throws -> Void
+      ItemSharingClient, AccessCredential, @escaping @Sendable () async throws -> Void
     ) async throws -> Result
   ) async throws -> Result {
     try Task.checkCancellation()

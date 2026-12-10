@@ -114,6 +114,32 @@ public struct AccountShareInventoryDetails: Sendable {
     return true
   }
 
+  /// Whether this exact reviewed row has the minimum metadata for a fresh, exact-ID locate.
+  public var canLocatePublicLinkResource: Bool { publicLinkLocatePattern != nil }
+
+  var publicLinkLocatePattern: String? {
+    guard let identity = grantIdentity,
+      identity.kind == .publicLink, identity.isFolder != nil,
+      let resourceID = String(data: identity.resourceID, encoding: .utf8),
+      !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      case .recognizedBits(let permissions) = self.permissions,
+      (identity.isFolder == true ? [1, 4, 5, 15] : [1, 3]).contains(permissions)
+    else { return nil }
+    return Self.safeLocatePattern(row.path)
+  }
+
+  private static func safeLocatePattern(_ path: String?) -> String? {
+    guard let path, path.utf8.count <= 4_096, !path.contains("://"), !path.contains("\\"),
+      !path.unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.contains($0) || $0.value == 0xFFFE || $0.value == 0xFFFF
+      })
+    else { return nil }
+    let name = path.split(separator: "/", omittingEmptySubsequences: true).last.map(String.init)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let name, !name.isEmpty, name != ".", name != ".." else { return nil }
+    return name
+  }
+
   var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 

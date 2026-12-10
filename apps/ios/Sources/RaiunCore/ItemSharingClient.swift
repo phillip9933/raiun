@@ -2,8 +2,8 @@ import Foundation
 
 /// Read-only OCS sharing metadata for an item or the selected account.
 public struct ItemSharingClient: Sendable {
-  private let account: CloudAccount
-  private let transport: any HTTPTransport
+  let account: CloudAccount
+  let transport: any HTTPTransport
   private let actionTransport: (any HTTPTransport)?
   static let maximumCapabilityBytes = 1_024 * 1_024
   static let maximumShareBytes = 4 * 1_024 * 1_024

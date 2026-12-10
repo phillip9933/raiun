@@ -123,6 +123,7 @@ struct SettingsAppearanceView: View {
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
     .navigationTitle("Appearance")
+    .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .automatic : .inline)
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
     .opaqueNavigationBarOnModernIOS()

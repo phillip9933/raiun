@@ -6,6 +6,7 @@ struct AccountShareDetailsView: View {
   let isCurrent: @MainActor () -> Bool
   let load: @MainActor () async throws -> AccountShareInventoryDetails
   let revoke: @MainActor (AccountShareInventoryDetails) async throws -> AccountShareInventory
+  let locate: @MainActor (AccountShareInventoryDetails) async throws -> Void
   let onRevoked: @MainActor (AccountShareInventory) -> Void
 
   @Environment(\.dismiss) private var dismiss
@@ -13,6 +14,8 @@ struct AccountShareDetailsView: View {
   @State private var attempt = UUID()
   @State private var confirmation = false
   @State private var revocation: Task<Void, Never>?
+  @State private var locationLookup: Task<Void, Never>?
+  @State private var locationUnavailable = false
 
   private enum LoadState {
     case loading
@@ -107,6 +110,21 @@ struct AccountShareDetailsView: View {
           }
         }
       }
+      if details.canLocatePublicLinkResource {
+        Section {
+          if locationLookup != nil {
+            ProgressView("Locating shared item…")
+          } else {
+            Button("Locate shared item", systemImage: "folder") { locateReviewedItem(details) }
+              .accessibilityIdentifier("shares.inventory.detail.locate")
+          }
+          if locationUnavailable {
+            Text("Raiun could not locate the shared item in this account.")
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("shares.inventory.detail.location-unavailable")
+          }
+        }
+      }
     case .unavailable:
       Text("Share details are unavailable.")
       Button("Try again") { attempt = UUID() }
@@ -145,10 +163,28 @@ struct AccountShareDetailsView: View {
     details.canRevoke && details.row.path != nil && details.row.recipientName != nil
   }
 
+  private func locateReviewedItem(_ review: AccountShareInventoryDetails) {
+    guard locationLookup == nil, isCurrent(), review.canLocatePublicLinkResource else { return }
+    let requested = attempt
+    locationUnavailable = false
+    locationLookup = Task { @MainActor in
+      defer { if attempt == requested { locationLookup = nil } }
+      do {
+        try await locate(review)
+      } catch {
+        guard !Task.isCancelled, isCurrent(), attempt == requested else { return }
+        locationUnavailable = true
+      }
+    }
+  }
+
   private func closeReview() {
     confirmation = false
     revocation?.cancel()
     revocation = nil
+    locationLookup?.cancel()
+    locationLookup = nil
+    locationUnavailable = false
     state = .unavailable
   }
 }

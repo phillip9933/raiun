@@ -310,6 +310,7 @@ private struct NewTextDraftEditor: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @State private var textSelection: TextSelection?
+  @State private var history = DocumentEditorHistory()
   @State private var name = Data()
   @State private var text = Data()
   @State private var savedName = Data()
@@ -397,6 +398,11 @@ private struct NewTextDraftEditor: View {
       if !isCurrent { exit() }
     }
     .onDisappear { clear() }
+    .onChange(of: textSelection) { _, selection in
+      let value = String(decoding: text, as: UTF8.self)
+      history.updateSelection(
+        text: value, selection: DocumentEditorHistory.selectionOffsets(selection, in: value))
+    }
     .privacySensitive()
   }
 
@@ -424,8 +430,9 @@ private struct NewTextDraftEditor: View {
           .accessibilityIdentifier("text-draft.markdown-preview")
         } else {
           DocumentEditorTools(
-            text: edit($text, field: .text), selection: $textSelection,
-            markdown: isMarkdown, enabled: current && !publishing, identifier: "text-draft")
+            text: edit($text, field: .text), selection: $textSelection, history: $history,
+            markdown: isMarkdown, enabled: current && !publishing, identifier: "text-draft",
+            onRestore: restoreEditorState)
           TextEditor(text: edit($text, field: .text), selection: $textSelection)
             .font(.system(.body, design: .monospaced))
             .frame(minHeight: 160)
@@ -498,6 +505,14 @@ private struct NewTextDraftEditor: View {
           return
         }
         rejectedFields.remove(field)
+        if field == .text {
+          let currentText = String(decoding: value.wrappedValue, as: UTF8.self)
+          history.edit(
+            currentText: currentText,
+            currentSelection: history.field.selection,
+            nextText: updated,
+            nextSelection: DocumentEditorHistory.selectionOffsets(textSelection, in: updated))
+        }
         value.wrappedValue = Data(updated.utf8)
       })
   }
@@ -505,12 +520,27 @@ private struct NewTextDraftEditor: View {
   private func restore() {
     guard current, !loaded else { return }
     loaded = true
-    guard let saved = session.saved else { return }
+    guard let saved = session.saved else {
+      history.reset(text: String(decoding: text, as: UTF8.self))
+      return
+    }
     revision = saved.summary.revision
     name = Data(saved.summary.basename.utf8)
     text = saved.body
     savedName = name
     savedText = text
+    history.reset(text: String(decoding: text, as: UTF8.self))
+  }
+
+  private func restoreEditorState(_ state: DocumentEditorHistory.Field) {
+    guard current, !publishing, markdownPreview == nil,
+      state.text.utf8.count <= TextEditorDocument.maximumBytes
+    else { return }
+    text = Data(state.text.utf8)
+    textSelection = DocumentEditorHistory.textSelection(state.selection, in: state.text)
+    rejectedFields.remove(.text)
+    failure = nil
+    showSaved = false
   }
 
   private func save() -> Bool {
@@ -559,6 +589,7 @@ private struct NewTextDraftEditor: View {
 
   private func clear() {
     textSelection = nil
+    history.reset()
     focused = nil
     confirmClose = false
     markdownPreview = nil

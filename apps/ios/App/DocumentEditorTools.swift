@@ -92,13 +92,33 @@ enum DocumentSourceEdit: String, CaseIterable {
   struct DocumentEditorTools: View {
     @Binding var text: String
     @Binding var selection: TextSelection?
+    @Binding var history: DocumentEditorHistory
     let markdown: Bool
     let enabled: Bool
     let identifier: String
+    let onRestore: (DocumentEditorHistory.Field) -> Void
 
     var body: some View {
       ScrollView(.horizontal) {
         HStack(spacing: 8) {
+          Button("Undo", systemImage: "arrow.uturn.backward") {
+            guard enabled else { return }
+            onRestore(
+              history.undo(
+                currentText: text,
+                currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
+          }
+          .disabled(!enabled || !history.canUndo)
+          .accessibilityIdentifier(identifier + ".undo")
+          Button("Redo", systemImage: "arrow.uturn.forward") {
+            guard enabled else { return }
+            onRestore(
+              history.redo(
+                currentText: text,
+                currentSelection: DocumentEditorHistory.selectionOffsets(selection, in: text)))
+          }
+          .disabled(!enabled || !history.canRedo)
+          .accessibilityIdentifier(identifier + ".redo")
           Button("Select all", systemImage: "selection.pin.in.out") {
             guard enabled else { return }
             selection = TextSelection(range: text.startIndex..<text.endIndex)
@@ -174,6 +194,31 @@ enum DocumentSourceEdit: String, CaseIterable {
       case .link: "link"
       case .code: "chevron.left.forwardslash.chevron.right"
       }
+    }
+  }
+
+  extension DocumentEditorHistory {
+    static func selectionOffsets(_ selection: TextSelection?, in text: String) -> Range<Int> {
+      let cursor = text.count
+      guard let selection, case .selection(let range) = selection.indices,
+        isIndex(range.lowerBound, in: text), isIndex(range.upperBound, in: text)
+      else { return cursor..<cursor }
+      return text.distance(
+        from: text.startIndex, to: range.lowerBound)..<text.distance(
+          from: text.startIndex, to: range.upperBound)
+    }
+
+    static func textSelection(_ range: Range<Int>, in text: String) -> TextSelection {
+      let lower = min(max(range.lowerBound, 0), text.count)
+      let upper = min(max(range.upperBound, lower), text.count)
+      let lowerIndex = text.index(text.startIndex, offsetBy: lower)
+      guard lower != upper else { return TextSelection(insertionPoint: lowerIndex) }
+      let upperIndex = text.index(text.startIndex, offsetBy: upper)
+      return TextSelection(range: lowerIndex..<upperIndex)
+    }
+
+    private static func isIndex(_ index: String.Index, in text: String) -> Bool {
+      index == text.endIndex || text.indices.contains(index)
     }
   }
 #endif

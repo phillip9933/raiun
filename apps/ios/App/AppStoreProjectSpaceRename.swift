@@ -2,13 +2,35 @@ import Foundation
 import RaiunCore
 import UIKit
 
-enum ProjectSpaceRenameAccessError: Error { case unavailable }
+enum ProjectSpaceEditAccessError: Error { case unavailable }
+
+enum ProjectSpaceEditField: Equatable, Sendable {
+  case name, description
+
+  func value(in space: CloudSpace) -> String {
+    switch self {
+    case .name: space.name
+    case .description: space.presentation?.description ?? ""
+    }
+  }
+
+  func normalized(_ value: String) throws -> String {
+    switch self {
+    case .name:
+      do { return try ProjectSpaceCreationClient.normalizedName(value) } catch {
+        throw ProjectSpaceRenameError.invalidName
+      }
+    case .description: return try ProjectSpaceRenameClient.normalizedDescription(value)
+    }
+  }
+}
 
 @MainActor
-final class ProjectSpaceRenameAccess: Identifiable {
+final class ProjectSpaceEditAccess: Identifiable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
+  let field: ProjectSpaceEditField
   let scene: AppLockSceneState.ID
   let sceneRevision: UUID
   let admission: AppLockController.Admission
@@ -16,11 +38,13 @@ final class ProjectSpaceRenameAccess: Identifiable {
   private(set) var attemptStarted = false
 
   init(
-    session: AccountSearchContext, space: CloudSpace, scene: AppLockSceneState.ID,
+    session: AccountSearchContext, space: CloudSpace, field: ProjectSpaceEditField,
+    scene: AppLockSceneState.ID,
     sceneRevision: UUID, admission: AppLockController.Admission
   ) {
     self.session = session
     self.space = space
+    self.field = field
     self.scene = scene
     self.sceneRevision = sceneRevision
     self.admission = admission
@@ -37,52 +61,51 @@ final class ProjectSpaceRenameAccess: Identifiable {
 
 extension AppStore {
   /// Captures the exact account and project Space represented by a Space-row action.
-  func projectSpaceRenameAccess(
-    for space: CloudSpace, in scene: AppLockSceneState.ID?
-  ) -> ProjectSpaceRenameAccess? {
+  func projectSpaceEditAccess(
+    for space: CloudSpace, field: ProjectSpaceEditField, in scene: AppLockSceneState.ID?
+  ) -> ProjectSpaceEditAccess? {
     guard !isUITest, space.isProject == true, let scene,
-      let session = searchContext(), spaces.contains(where: { Self.sameRenameSpace($0, space) }),
+      let session = searchContext(),
+      spaces.contains(where: { Self.sameEditableSpace($0, space, field: field) }),
       let sceneRevision = appLock.ownerSceneRevision(scene),
       let admission = try? appLock.captureAdmission()
     else { return nil }
-    let access = ProjectSpaceRenameAccess(
-      session: session, space: space, scene: scene, sceneRevision: sceneRevision,
+    let access = ProjectSpaceEditAccess(
+      session: session, space: space, field: field, scene: scene, sceneRevision: sceneRevision,
       admission: admission)
-    return projectSpaceRenameIsCurrent(access) ? access : nil
+    return projectSpaceEditIsCurrent(access) ? access : nil
   }
 
-  func projectSpaceRenameIsCurrent(_ access: ProjectSpaceRenameAccess) -> Bool {
+  func projectSpaceEditIsCurrent(_ access: ProjectSpaceEditAccess) -> Bool {
     let account = access.session.account
     return access.isOpen && !loading && searchContextIsCurrent(access.session)
-      && selectedAccount.map({ Self.sameRenameAccount($0, account) }) == true
-      && accounts.contains(where: { Self.sameRenameAccount($0, account) })
+      && selectedAccount.map({ Self.sameAccountIdentity($0, account) }) == true
+      && accounts.contains(where: { Self.sameAccountIdentity($0, account) })
       && access.space.isProject == true
-      && spaces.contains(where: { Self.sameRenameSpace($0, access.space) })
+      && spaces.contains(where: { Self.sameEditableSpace($0, access.space, field: access.field) })
       && appLock.accepts(access.admission)
       && appLock.ownerSceneRevision(access.scene) == access.sceneRevision
       && UIApplication.shared.applicationState == .active
       && UIApplication.shared.isProtectedDataAvailable
   }
 
-  func renameProjectSpace(to proposedName: String, access: ProjectSpaceRenameAccess) async throws {
-    guard access.beginAttempt() else { throw ProjectSpaceRenameAccessError.unavailable }
+  func editProjectSpace(to proposedValue: String, access: ProjectSpaceEditAccess) async throws {
+    guard access.beginAttempt() else { throw ProjectSpaceEditAccessError.unavailable }
     defer { access.close() }
     let requireCurrent: @MainActor @Sendable () throws -> Void = {
       try Task.checkCancellation()
-      guard self.projectSpaceRenameIsCurrent(access) else { throw CancellationError() }
+      guard self.projectSpaceEditIsCurrent(access) else { throw CancellationError() }
     }
     try requireCurrent()
     let account = access.session.account
     let space = access.space
     let operationKey = [Data(account.id.utf8), Data(space.id.utf8)]
-    guard activeProjectSpaceRenames.insert(operationKey).inserted else {
-      throw ProjectSpaceRenameAccessError.unavailable
+    guard activeProjectSpaceEdits.insert(operationKey).inserted else {
+      throw ProjectSpaceEditAccessError.unavailable
     }
-    defer { activeProjectSpaceRenames.remove(operationKey) }
-    let expectedName: String
-    do { expectedName = try ProjectSpaceCreationClient.normalizedName(proposedName) } catch {
-      throw ProjectSpaceRenameError.invalidName
-    }
+    defer { activeProjectSpaceEdits.remove(operationKey) }
+    let field = access.field
+    let expectedValue = try field.normalized(proposedValue)
     let credential = try await credential(account)
     try requireCurrent()
     let client = ProjectSpaceRenameClient(
@@ -90,32 +113,42 @@ extension AppStore {
         id: account.id, server: account.server, displayName: account.displayName))
     let updated = try await networkMutation(
       {
-        try await client.rename(
-          space, to: proposedName, credential: credential,
-          requireCurrent: { try await requireCurrent() })
+        switch field {
+        case .name:
+          try await client.rename(
+            space, to: expectedValue, credential: credential,
+            requireCurrent: { try await requireCurrent() })
+        case .description:
+          try await client.updateDescription(
+            space, to: expectedValue, credential: credential,
+            requireCurrent: { try await requireCurrent() })
+        }
       }, onRetired: { _ in ProjectSpaceRenameError.outcomeUncertain })
     try requireCurrent()
-    guard Self.sameRenameIdentity(updated, space),
-      updated.name.utf8.elementsEqual(expectedName.utf8)
+    guard Self.sameSpaceIdentity(updated, space),
+      field.value(in: updated).utf8.elementsEqual(expectedValue.utf8)
     else {
       throw ProjectSpaceRenameError.outcomeUncertain
     }
-    guard installVerifiedProjectSpaceRename(updated, replacing: space) else {
+    guard installVerifiedProjectSpaceEdit(updated, replacing: space, field: field) else {
       throw ProjectSpaceRenameError.outcomeUncertain
     }
   }
 
-  private static func sameRenameSpace(_ lhs: CloudSpace, _ rhs: CloudSpace) -> Bool {
-    sameRenameIdentity(lhs, rhs) && lhs.name.utf8.elementsEqual(rhs.name.utf8)
+  private static func sameEditableSpace(
+    _ lhs: CloudSpace, _ rhs: CloudSpace, field: ProjectSpaceEditField
+  ) -> Bool {
+    sameSpaceIdentity(lhs, rhs) && lhs.name.utf8.elementsEqual(rhs.name.utf8)
+      && field.value(in: lhs).utf8.elementsEqual(field.value(in: rhs).utf8)
   }
 
-  private static func sameRenameIdentity(_ lhs: CloudSpace, _ rhs: CloudSpace) -> Bool {
+  private static func sameSpaceIdentity(_ lhs: CloudSpace, _ rhs: CloudSpace) -> Bool {
     lhs.isProject == true && rhs.isProject == true && lhs.id.utf8.elementsEqual(rhs.id.utf8)
       && lhs.rootItemID.utf8.elementsEqual(rhs.rootItemID.utf8)
       && lhs.davRoot.absoluteString.utf8.elementsEqual(rhs.davRoot.absoluteString.utf8)
   }
 
-  private static func sameRenameAccount(_ lhs: SavedAccount, _ rhs: SavedAccount) -> Bool {
+  private static func sameAccountIdentity(_ lhs: SavedAccount, _ rhs: SavedAccount) -> Bool {
     lhs.id.utf8.elementsEqual(rhs.id.utf8)
       && lhs.server.absoluteString.utf8.elementsEqual(rhs.server.absoluteString.utf8)
       && lhs.username.utf8.elementsEqual(rhs.username.utf8)

@@ -29,6 +29,7 @@ public struct RaiunPaletteRoles: Equatable, Sendable {
   public let tertiary: Int
   public let canvas: Int
   public let surface: Int
+  public let settingsCard: Int
   public let mutedText: Int
   public let divider: Int
 }
@@ -65,7 +66,10 @@ public struct RaiunPaletteSelection: Equatable, Sendable {
     let baseSurface = dark ? 0x192327 : 0xFFFFFF
     let canvas = palette == .storm ? baseCanvas : Self.mix(baseCanvas, colors.primary, 0.05)
     let surface = palette == .storm ? baseSurface : Self.mix(baseSurface, colors.primary, 0.035)
-    let backgrounds = [canvas, surface]
+    let baseSettingsCard = dark ? 0x293A40 : 0xE9EEF0
+    let settingsCard =
+      palette == .storm ? baseSettingsCard : Self.mix(baseSettingsCard, colors.primary, 0.035)
+    let backgrounds = [canvas, surface, settingsCard]
     let primary =
       palette == .storm
       ? (dark ? 0x77D8D1 : 0x006A68)
@@ -75,7 +79,7 @@ public struct RaiunPaletteSelection: Equatable, Sendable {
     let muted = dark ? 0xADBEC6 : 0x52636D
     return RaiunPaletteRoles(
       primary: primary, secondary: secondary, tertiary: tertiary,
-      canvas: canvas, surface: surface,
+      canvas: canvas, surface: surface, settingsCard: settingsCard,
       mutedText: palette == .storm
         ? muted : Self.accessible(muted, toward: direction, backgrounds: backgrounds),
       divider: dark ? 0x34464E : 0xDCE3E7)

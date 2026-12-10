@@ -172,6 +172,34 @@ success after verifying the result. Another server rename can occur
 between the preflight check and submission. An uncertain result requires
 a fresh review.
 
+The second-generation iPhone SE running iOS 27.2.1 launched the
+Xcode 27.2 development build at `f96a3748`. Files showed the five dock
+destinations. The leading-edge gesture opened the drawer, and Settings
+opened Appearance, including Theme, Language, Bottom navigation and
+Top bar appearance. The build still showed the saved-account sign-in
+error, so live folders and files need a fresh browser sign-in.
+[Arm64 development archive](https://github.com/phillip9933/raiun/actions/runs/48638646353)
+
+The follow-up uses inline Settings and Appearance titles on compact
+screens. Its light and dark Storm Settings card fills use the Android
+reference tones on native Form rows. Theme and accent contrast are
+covered in the Swift package. The revised titles and card colors need
+candidate iPhone and Simulator checks.
+
+Ordinary project Spaces also offer **Edit description**, including an
+explicit confirmation when clearing an existing description. The client
+checks the exact Space and previous description, then sends only the new
+description. Success follows a fresh Graph read. Another server update can
+occur between the check and the write. An uncertain result requires a
+fresh review. Native and live verification remain pending.
+
+The plain-text and Markdown editor tools include **Undo** and **Redo** for
+typing and formatting changes. The editor keeps up to 20 changes in memory
+while its scene remains active, within a fixed byte budget. Undo and redo
+restore the text and selection. The controls share the existing editor tools
+row. Synthetic Swift tests passed for the history model. Native toolbar
+and account-backed document journeys still need verification.
+
 ### Android redesign screen comparison
 
 The current comparison uses Android's rendered references from the
@@ -188,7 +216,7 @@ covers Welcome. The matching iPhone screen states still need fresh captures.
 | Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. The follow-up groups Settings, Community discussions, storage and app version at the bottom. | Physical gestures, image import, display and file protection. |
 | Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
 | Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has search, sort, list/grid views, saved storage totals and confirmed removal of selected device downloads. | Automatic background scheduling, removal checks on the phone, grouped temporary and kept offline storage, and encrypted offline storage. |
-| Welcome, Settings and editors | Shared crest and palette, Personalization first, and a Permissions screen showing iOS camera and photo access. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
+| Welcome, Settings and editors | Shared crest and palette, Personalization first, and a Permissions screen showing iOS camera and photo access. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, Undo/Redo native acceptance and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
 The Files action menu can enter selection for ordinary files. The
@@ -538,8 +566,12 @@ the inventory. **Shared by me** can revoke an eligible direct user or
 group grant after confirmation. Raiun rechecks the reviewed grant and
 refreshes the inventory to verify that the grant is gone. If the
 outcome is uncertain, the detail screen offers a fresh check.
-Inventory editing, public-link revocation from this screen, and
-native and live acceptance remain open.
+An eligible public link offers **Locate shared item**. Raiun rechecks the
+reviewed share, looks for one exact resource identity in search, and verifies
+the containing folder before opening it in Files. Existing file sharing
+controls are available from the verified file row. Inventory editing and
+public-link revocation directly from inventory remain open, along with
+native and live acceptance.
 
 ## Parity status rules
 

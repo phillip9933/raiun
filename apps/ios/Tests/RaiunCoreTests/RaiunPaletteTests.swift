@@ -12,6 +12,7 @@ final class RaiunPaletteTests: XCTestCase {
       XCTAssertEqual(roles.primary, dark ? 0x77D8D1 : 0x006A68)
       XCTAssertEqual(roles.canvas, dark ? 0x11181C : 0xF6F8FA)
       XCTAssertEqual(roles.surface, dark ? 0x192327 : 0xFFFFFF)
+      XCTAssertEqual(roles.settingsCard, dark ? 0x293A40 : 0xE9EEF0)
       XCTAssertEqual(roles.mutedText, dark ? 0xADBEC6 : 0x52636D)
       XCTAssertEqual(roles.divider, dark ? 0x34464E : 0xDCE3E7)
     }
@@ -32,7 +33,7 @@ final class RaiunPaletteTests: XCTestCase {
     }
   }
 
-  func testAllAccentsRemainReadableOnBothSurfacesIncludingExtremeCustomSeeds() {
+  func testAllAccentsRemainReadableOnAppSurfacesIncludingExtremeCustomSeeds() {
     let samples = [0, 0xFFFFFF, 0x808080, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]
     for palette in RaiunPalette.allCases {
       for sample in samples {
@@ -40,7 +41,7 @@ final class RaiunPaletteTests: XCTestCase {
         for dark in [false, true] {
           let roles = RaiunPaletteSelection(palette: palette, seeds: seeds).resolved(dark: dark)
           for foreground in [roles.primary, roles.secondary, roles.tertiary, roles.mutedText] {
-            for background in [roles.canvas, roles.surface] {
+            for background in [roles.canvas, roles.surface, roles.settingsCard] {
               XCTAssertGreaterThanOrEqual(
                 contrast(foreground, background), 4.5, "\(palette) \(dark) \(sample)")
             }

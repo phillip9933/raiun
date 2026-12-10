@@ -285,3 +285,11 @@ quarter-complete download and the second account provides an isolation
 check. The fixture sends no request, writes no transfer history and
 stays out of Release. The test captures the Files layout and verifies
 that the summary opens Transfers.
+
+## DEV-LIMIT(IOS-027) Synthetic text-editor history controls
+
+The paired `--ui-testing --ui-document-editor-history-test` launch arguments
+open a Debug-only screen. It exercises the real text tools using a fixed
+in-memory sample. It has no account context, filesystem access, or network
+operations. The production account and draft admission checks remain in
+force in the rest of the app. Release builds omit the fixture and its route.

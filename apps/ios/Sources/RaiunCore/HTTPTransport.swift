@@ -25,6 +25,23 @@ public protocol HTTPTransport: Sendable {
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse
 }
 
+/// Rechecks the owner's admission around every request in an admitted read.
+struct ScopedReadTransport: HTTPTransport {
+  let base: any HTTPTransport
+  let requireCurrent: @Sendable () async throws -> Void
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try Task.checkCancellation()
+    let response = try await base.send(request, maximumResponseBytes: maximumResponseBytes)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return response
+  }
+}
+
 private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,

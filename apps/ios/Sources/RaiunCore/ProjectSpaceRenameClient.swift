@@ -2,6 +2,7 @@ import Foundation
 
 public enum ProjectSpaceRenameError: Error, Equatable, Sendable {
   case invalidName
+  case invalidDescription
   case changed
   case outcomeUncertain
 }
@@ -47,7 +48,8 @@ public struct ProjectSpaceRenameClient: Sendable {
     try policy.sameOrigin(endpoint)
     let body = try JSONEncoder().encode(ProjectSpaceRenameBody(name: name))
     let mutation = try request(endpoint, credential: credential, method: "PATCH", body: body)
-    try SpaceRenameEndpoint.admit(mutation, server: account.server, driveID: captured.id)
+    try ProjectSpaceEditEndpoint.admit(
+      mutation, server: account.server, driveID: captured.id, field: .name, value: name)
     try await requireCurrent()
     try Task.checkCancellation()
     let response: HTTPResponse
@@ -72,6 +74,79 @@ public struct ProjectSpaceRenameClient: Sendable {
       return current
     } catch {
       // A failed PATCH response cannot prove whether the server applied the rename.
+      throw ProjectSpaceRenameError.outcomeUncertain
+    }
+  }
+
+  public static func normalizedDescription(_ proposed: String) throws -> String {
+    let value = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard SpaceMembersParser.validDescription(value) else {
+      throw ProjectSpaceRenameError.invalidDescription
+    }
+    return value
+  }
+
+  /// Updates only an ordinary project Space description after a fresh server comparison.
+  public func updateDescription(
+    _ captured: CloudSpace, to proposedDescription: String, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> CloudSpace {
+    let description = try Self.normalizedDescription(proposedDescription)
+    guard captured.isProject == true else { throw ProjectSpaceRenameError.changed }
+    try await requireCurrent()
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.davRoot(captured.davRoot)
+    guard SpaceMembersParser.validText(captured.id, maximum: 4_096),
+      captured.rootItemID.utf8.elementsEqual(captured.id.utf8),
+      SpaceMembersParser.validDescription(captured.presentation?.description ?? "")
+    else { throw ProjectSpaceRenameError.changed }
+
+    let graph = OpenCloudClient(account: account, transport: transport)
+    let preflight = try await graph.listSpacesWithRawProjectDescription(
+      captured, credential: credential, requireCurrent: requireCurrent)
+    let expected = captured.presentation?.description ?? ""
+    let preflightMatches = preflight.spaces.filter { $0.id.utf8.elementsEqual(captured.id.utf8) }
+    guard preflightMatches.count == 1, let current = preflightMatches.first,
+      current.isProject == true,
+      current.name.utf8.elementsEqual(captured.name.utf8),
+      current.rootItemID.utf8.elementsEqual(captured.rootItemID.utf8),
+      current.davRoot.absoluteString.utf8.elementsEqual(captured.davRoot.absoluteString.utf8),
+      preflight.description.text.utf8.elementsEqual(expected.utf8)
+    else { throw ProjectSpaceRenameError.changed }
+    guard !description.utf8.elementsEqual(expected.utf8) else { return captured }
+
+    let endpoint = try Self.driveEndpoint(server: account.server, driveID: captured.id)
+    try policy.sameOrigin(endpoint)
+    let body = try JSONEncoder().encode(ProjectSpaceDescriptionBody(description: description))
+    let mutation = try request(endpoint, credential: credential, method: "PATCH", body: body)
+    try ProjectSpaceEditEndpoint.admit(
+      mutation, server: account.server, driveID: captured.id, field: .description,
+      value: description)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    do {
+      let response = try await transport.send(mutation, maximumResponseBytes: Self.maximumBytes)
+      try await requireCurrent()
+      try validate(response, for: mutation, status: 200)
+      let patchedDescription = try Self.parseDriveDescription(
+        response.body, account: account, captured: captured)
+      guard patchedDescription.utf8.elementsEqual(description.utf8) else {
+        throw CloudError.invalidResponse
+      }
+      let refreshed = try await graph.listSpacesWithRawProjectDescription(
+        captured, credential: credential, requireCurrent: requireCurrent)
+      let matches = refreshed.spaces.filter { $0.id.utf8.elementsEqual(captured.id.utf8) }
+      guard matches.count == 1, let verified = matches.first,
+        verified.isProject == true,
+        verified.name.utf8.elementsEqual(captured.name.utf8),
+        verified.rootItemID.utf8.elementsEqual(captured.rootItemID.utf8),
+        verified.davRoot.absoluteString.utf8.elementsEqual(captured.davRoot.absoluteString.utf8),
+        refreshed.description.text.utf8.elementsEqual(description.utf8),
+        (verified.presentation?.description ?? "").utf8.elementsEqual(description.utf8)
+      else { throw CloudError.invalidResponse }
+      return verified
+    } catch {
+      // The server may have applied the PATCH even when its response or reread failed.
       throw ProjectSpaceRenameError.outcomeUncertain
     }
   }
@@ -129,6 +204,12 @@ public struct ProjectSpaceRenameClient: Sendable {
   private static func parseDrive(
     _ body: Data, account: CloudAccount, captured: CloudSpace
   ) throws -> CloudSpace {
+    try parseDriveObject(body, account: account, captured: captured).space
+  }
+
+  private static func parseDriveObject(
+    _ body: Data, account: CloudAccount, captured: CloudSpace
+  ) throws -> (space: CloudSpace, fields: [String: Any]) {
     guard let drive = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
       let id = drive["id"] as? String, id.utf8.elementsEqual(captured.id.utf8),
       drive["driveType"] as? String == "project", drive["@libre.graph.contentType"] == nil,
@@ -140,28 +221,54 @@ public struct ProjectSpaceRenameClient: Sendable {
       let davRoot = URL(string: rawURL)
     else { throw CloudError.invalidResponse }
     try EndpointPolicy(server: account.server).davRoot(davRoot)
-    return CloudSpace(id: id, name: name, davRoot: davRoot, rootItemID: rootID, isProject: true)
+    return (
+      CloudSpace(id: id, name: name, davRoot: davRoot, rootItemID: rootID, isProject: true), drive
+    )
+  }
+
+  private static func parseDriveDescription(
+    _ body: Data, account: CloudAccount, captured: CloudSpace
+  ) throws -> String {
+    let parsed = try parseDriveObject(body, account: account, captured: captured)
+    guard parsed.space.name.utf8.elementsEqual(captured.name.utf8),
+      let description = parsed.fields["description"] as? String,
+      SpaceMembersParser.validDescription(description)
+    else { throw CloudError.invalidResponse }
+    return description
   }
 
 }
 
 private struct ProjectSpaceRenameBody: Codable { let name: String }
+private struct ProjectSpaceDescriptionBody: Codable { let description: String }
 
-private enum SpaceRenameEndpoint {
-  static func admit(_ request: URLRequest, server: URL, driveID: String) throws {
+private enum ProjectSpaceEditEndpoint {
+  enum Field: Equatable { case name, description }
+
+  static func admit(
+    _ request: URLRequest, server: URL, driveID: String, field: Field, value: String
+  ) throws {
     let policy = try EndpointPolicy(server: server)
     guard let url = request.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url)
+    let key = field == .name ? "name" : "description"
+    let maximumBodyBytes = field == .name ? 2_048 : 4_096
+    let normalized: String?
+    switch field {
+    case .name: normalized = try? ProjectSpaceCreationClient.normalizedName(value)
+    case .description: normalized = try? ProjectSpaceRenameClient.normalizedDescription(value)
+    }
     guard request.httpMethod == "PATCH", request.httpBodyStream == nil,
       url.query == nil, url.fragment == nil,
       url.absoluteString.utf8.elementsEqual(
         try ProjectSpaceRenameClient.driveEndpoint(server: server, driveID: driveID)
           .absoluteString.utf8),
       request.value(forHTTPHeaderField: "Content-Type") == "application/json",
-      let body = request.httpBody, body.count <= 2_048,
-      let payload = try? JSONDecoder().decode(ProjectSpaceRenameBody.self, from: body),
-      try ProjectSpaceCreationClient.normalizedName(payload.name).utf8.elementsEqual(
-        payload.name.utf8),
+      let body = request.httpBody, body.count <= maximumBodyBytes,
+      let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+      Set(payload.keys) == [key], let supplied = payload[key] as? String,
+      let normalized, normalized.utf8.elementsEqual(value.utf8),
+      supplied.utf8.elementsEqual(value.utf8),
       !request.httpShouldHandleCookies,
       request.value(forHTTPHeaderField: "Accept") == "application/json",
       request.value(forHTTPHeaderField: "Cache-Control") == "no-store",

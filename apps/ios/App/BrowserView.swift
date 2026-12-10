@@ -54,7 +54,7 @@ struct BrowserView: View {
   @State private var notificationShares: AccountSearchContext?
   @State private var projectSpaceCreation: ProjectSpaceCreationAccess?
   @State private var projectSpacesToRefresh: ProjectSpaceCreationAccess?
-  @State private var projectSpaceRename: ProjectSpaceRenameAccess?
+  @State private var projectSpaceEdit: ProjectSpaceEditAccess?
   @State private var accountReceivedShares: AccountSearchContext?
   @State private var spaceMembers: SpaceMembersContext?
   @State private var spaceTrash: TrashContext?
@@ -403,8 +403,8 @@ struct BrowserView: View {
           projectSpaceCreation?.close()
           projectSpaceCreation = nil
           projectSpacesToRefresh = nil
-          projectSpaceRename?.close()
-          projectSpaceRename = nil
+          projectSpaceEdit?.close()
+          projectSpaceEdit = nil
           draftDestination = nil
           cloudNote = nil
           fileOpeningChoice = nil
@@ -423,8 +423,8 @@ struct BrowserView: View {
             projectSpaceCreation?.close()
             projectSpaceCreation = nil
             projectSpacesToRefresh = nil
-            projectSpaceRename?.close()
-            projectSpaceRename = nil
+            projectSpaceEdit?.close()
+            projectSpaceEdit = nil
             draftDestination = nil
             cloudNote = nil
             fileOpeningChoice = nil
@@ -539,8 +539,8 @@ struct BrowserView: View {
   private var accountAndItemSheets: AnyView {
     let spacePresentations = AnyView(
       fileOperationSheets
-        .sheet(item: $projectSpaceRename) { access in
-          ProjectSpaceRenameSheet(access: access)
+        .sheet(item: $projectSpaceEdit) { access in
+          ProjectSpaceEditSheet(access: access)
         })
     let accountPresentations = AnyView(
       spacePresentations
@@ -1488,9 +1488,9 @@ struct BrowserView: View {
       .accessibilityIdentifier("files.location.\(space.id)")
       if space.isProject == true && !store.isUITest {
         Menu {
-          Button("Rename Space", systemImage: "pencil") {
-            guard scenePhase == .active, projectSpaceRename == nil else { return }
-            projectSpaceRename = store.projectSpaceRenameAccess(for: space, in: sceneID)
+          Button("Rename Space", systemImage: "pencil") { openSpaceEdit(.name, for: space) }
+          Button("Edit description", systemImage: "text.alignleft") {
+            openSpaceEdit(.description, for: space)
           }
         } label: {
           Image(systemName: "ellipsis")
@@ -1502,6 +1502,11 @@ struct BrowserView: View {
         .disabled(scenePhase != .active || store.loading || store.recoveryRequired)
       }
     }
+  }
+
+  private func openSpaceEdit(_ field: ProjectSpaceEditField, for space: CloudSpace) {
+    guard scenePhase == .active, projectSpaceEdit == nil else { return }
+    projectSpaceEdit = store.projectSpaceEditAccess(for: space, field: field, in: sceneID)
   }
 
   private func gridButton(_ item: CloudItem) -> some View {
