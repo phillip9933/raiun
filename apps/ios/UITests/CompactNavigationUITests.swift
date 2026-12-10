@@ -2,20 +2,16 @@ import XCTest
 
 final class CompactNavigationUITests: XCTestCase {
   @MainActor
-  func testPinsAndDockAppearanceSaveAndKeepOtherDestinationsInMenu() throws {
+  func testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive() throws {
     continueAfterFailure = false
-    let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
-    app.launch()
+    let app = launch()
     defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
 
     let dock = app.descendants(matching: .any)["navigation.dock"]
-    XCTAssertTrue(dock.waitForExistence(timeout: 10))
     assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "spaces"])
     capture(app, name: "storm-five-dock-items")
-
-    try SettingsNavigation.open(in: app)
-    app.buttons["settings.appearance-link"].tap()
+    try openAppearance(in: app)
     app.buttons["settings.tab-order"].tap()
     let unpin = app.buttons["settings.tab-order.spaces.pin"]
     let pinOffline = app.buttons["settings.tab-order.offline.pin"]
@@ -29,10 +25,44 @@ final class CompactNavigationUITests: XCTestCase {
     app.buttons["settings.tab-order"].tap()
     XCTAssertTrue(unpin.waitForExistence(timeout: 5))
     XCTAssertFalse(pinOffline.isEnabled)
-    unpin.tap()
-    pinOffline.tap()
-    app.buttons["settings.tab-order.save"].tap()
+  }
 
+  @MainActor
+  func testSavedPinsSurviveLaunchAndUnpinnedDestinationsStayInMenu() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    try openAppearance(in: app)
+    changePins(in: app, remove: "spaces", add: "offline")
+    app.navigationBars["Appearance"].buttons["Settings"].tap()
+    app.buttons["settings.close"].tap()
+    assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
+    let menu = app.buttons["navigation.menu"]
+    XCTAssertTrue(menu.isHittable)
+    menu.tap()
+    XCTAssertTrue(app.buttons["navigation.menu.spaces"].isHittable)
+    XCTAssertTrue(app.buttons["navigation.menu.transfers"].isHittable)
+    XCTAssertTrue(app.buttons["navigation.settings"].isHittable)
+    XCTAssertFalse(app.buttons["navigation.menu.offline"].exists)
+
+    app.terminate()
+    app.launch()
+    assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
+
+    // Restore the initial pins for other synthetic journeys on this Simulator.
+    try openAppearance(in: app)
+    changePins(in: app, remove: "offline", add: "spaces")
+  }
+
+  @MainActor
+  func testDockAppearanceChoicePersists() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+    try openAppearance(in: app)
     app.buttons["settings.dock-appearance"].tap()
     let blur = app.buttons["settings.dock-appearance.blurred"]
     XCTAssertTrue(blur.waitForExistence(timeout: 5))
@@ -41,36 +71,66 @@ final class CompactNavigationUITests: XCTestCase {
     app.navigationBars["Dock appearance"].buttons["Appearance"].tap()
     app.navigationBars["Appearance"].buttons["Settings"].tap()
     app.buttons["settings.close"].tap()
-
-    assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
     capture(app, name: "storm-blurred-custom-dock")
-    let menu = app.buttons["navigation.menu"]
-    XCTAssertTrue(menu.isHittable)
-    menu.tap()
-    XCTAssertTrue(app.buttons["navigation.menu.spaces"].isHittable)
-    XCTAssertTrue(app.buttons["navigation.menu.transfers"].isHittable)
-    XCTAssertTrue(app.buttons["navigation.settings"].isHittable)
-    XCTAssertFalse(app.buttons["navigation.menu.offline"].exists)
-    app.navigationBars["Menu"].buttons["Close"].tap()
 
-    app.terminate()
-    app.launch()
-    XCTAssertTrue(dock.waitForExistence(timeout: 10))
-    assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
-
-    // Restore defaults for the next synthetic journey on this Simulator.
-    try SettingsNavigation.open(in: app)
-    app.buttons["settings.appearance-link"].tap()
-    app.buttons["settings.tab-order"].tap()
-    app.buttons["settings.tab-order.offline.pin"].tap()
-    app.buttons["settings.tab-order.spaces.pin"].tap()
-    app.buttons["settings.tab-order.save"].tap()
+    try openAppearance(in: app)
     app.buttons["settings.dock-appearance"].tap()
-    app.buttons["settings.dock-appearance.opaque"].tap()
+    XCTAssertTrue(blur.waitForExistence(timeout: 5))
+    XCTAssertTrue(blur.isSelected)
+    let opaque = app.buttons["settings.dock-appearance.opaque"]
+    opaque.tap()
+    XCTAssertTrue(opaque.isSelected)
   }
 
   @MainActor
-  private func assertDock(_ dock: XCUIElement, keys: [String], file: StaticString = #filePath, line: UInt = #line) {
+  private func launch() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launch()
+    return app
+  }
+
+  @MainActor
+  private func checkSidebarIfPresent(_ app: XCUIApplication) throws -> Bool {
+    let personal = app.descendants(matching: .any)["navigation.personal"]
+    XCTAssertTrue(personal.waitForExistence(timeout: 10))
+    guard !app.descendants(matching: .any)["navigation.dock"].exists else { return false }
+    let expected = ["recents", "favorites", "personal", "shares", "spaces", "offline", "transfers"]
+    for key in expected {
+      XCTAssertTrue(app.descendants(matching: .any)["navigation." + key].exists)
+    }
+    try openAppearance(in: app)
+    XCTAssertFalse(app.buttons["settings.tab-order"].exists)
+    XCTAssertFalse(app.buttons["settings.dock-appearance"].exists)
+    return true
+  }
+
+  @MainActor
+  private func openAppearance(in app: XCUIApplication) throws {
+    try SettingsNavigation.open(in: app)
+    let row = app.buttons["settings.appearance-link"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    XCTAssertTrue(row.isHittable)
+    row.tap()
+  }
+
+  @MainActor
+  private func changePins(in app: XCUIApplication, remove: String, add: String) {
+    app.buttons["settings.tab-order"].tap()
+    let removePin = app.buttons["settings.tab-order.\(remove).pin"]
+    let addPin = app.buttons["settings.tab-order.\(add).pin"]
+    XCTAssertTrue(removePin.waitForExistence(timeout: 5))
+    removePin.tap()
+    XCTAssertTrue(addPin.isHittable)
+    addPin.tap()
+    app.buttons["settings.tab-order.save"].tap()
+  }
+
+  @MainActor
+  private func assertDock(
+    _ dock: XCUIElement, keys: [String], file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertTrue(dock.waitForExistence(timeout: 10), file: file, line: line)
     XCTAssertEqual(dock.buttons.count, keys.count, file: file, line: line)
     let ordered = dock.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }
     XCTAssertEqual(

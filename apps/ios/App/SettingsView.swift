@@ -58,7 +58,7 @@ struct SettingsView: View {
       }
     }
     .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
-    .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
+    .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
     .sheet(isPresented: $addAccount) { LoginView() }
@@ -85,14 +85,6 @@ struct SettingsView: View {
     }
   }
 
-  private var recordsSyntheticGeometry: Bool {
-    #if DEBUG
-      store.isUITest && ProcessInfo.processInfo.arguments.contains("--ui-testing")
-        && store.accounts == [UITestFiles.account]
-    #else
-      false
-    #endif
-  }
 }
 
 private struct SettingsFormBottomScrollEffect: ViewModifier {

@@ -3,14 +3,7 @@ import SwiftUI
 import UIKit
 
 /// Uses a configurable dock on compact screens and the native sidebar on iPad.
-struct AppNavigation<
-  FilesContent: View, OfflineContent: View, TransfersContent: View, SettingsContent: View
->: View {
-  struct BrowserNavigation {
-    let menu: (@MainActor () -> Void)?
-    let clearQuery: UUID?
-  }
-
+struct AppNavigation: View {
   private enum Destination: Hashable {
     case tab(CompactTabDestination), settings
 
@@ -41,25 +34,15 @@ struct AppNavigation<
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
-  private let files: (BrowserNavigation) -> FilesContent
-  private let offline: OfflineContent
-  private let transfers: TransfersContent
-  private let settings: SettingsContent
+  private let showSavedItems: @MainActor () -> Void
 
   init(
-    filesRequest: UUID? = nil,
-    admittedScene: @escaping @MainActor () -> UUID? = { nil },
-    @ViewBuilder files: @escaping (BrowserNavigation) -> FilesContent,
-    @ViewBuilder offline: () -> OfflineContent,
-    @ViewBuilder transfers: () -> TransfersContent,
-    @ViewBuilder settings: () -> SettingsContent
+    filesRequest: UUID?, admittedScene: @escaping @MainActor () -> UUID?,
+    showSavedItems: @escaping @MainActor () -> Void
   ) {
     self.filesRequest = filesRequest
     self.admittedScene = admittedScene
-    self.files = files
-    self.offline = offline()
-    self.transfers = transfers()
-    self.settings = settings()
+    self.showSavedItems = showSavedItems
   }
 
   var body: some View {
@@ -151,6 +134,7 @@ struct AppNavigation<
     selection = .tab(destination)
     switch destination {
     case .personal:
+      clearQuery = UUID()
       personalRequest = UUID()
     case .spaces:
       personalRequest = nil
@@ -173,15 +157,18 @@ struct AppNavigation<
     switch selection {
     case .tab(.personal), .tab(.spaces):
       NavigationStack {
-        files(BrowserNavigation(menu: compact ? openMenu : nil, clearQuery: clearQuery))
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
-          }
+        BrowserView(
+          showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
+          clearQueryRequest: clearQuery
+        )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
+        }
       }
     case .tab(.offline):
-      NavigationStack { offline.toolbar { if compact { menuItem } } }
+      NavigationStack { OfflineView().toolbar { if compact { menuItem } } }
     case .tab(.transfers):
-      NavigationStack { transfers.toolbar { if compact { menuItem } } }
+      NavigationStack { TransfersView().toolbar { if compact { menuItem } } }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
       if let tab = selection.tab {
         AccountCompactDestinationView(destination: tab, onLocated: showLocatedFile)
@@ -189,7 +176,7 @@ struct AppNavigation<
           .id(tab)
       }
     case .settings:
-      NavigationStack { settings }
+      NavigationStack { SettingsView() }
     }
   }
 
@@ -217,7 +204,7 @@ struct AppNavigation<
           .accessibilityIdentifier("navigation.menu.\(tab.rawValue)")
         }
         NavigationLink {
-          settings.toolbar {
+          SettingsView().toolbar {
             ToolbarItem(placement: .confirmationAction) {
               Button("Close") { showsMenu = false }
                 .accessibilityIdentifier("settings.close")

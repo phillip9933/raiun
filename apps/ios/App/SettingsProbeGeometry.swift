@@ -1,4 +1,10 @@
+import Foundation
 import SwiftUI
+
+enum SettingsGeometryScreen: String {
+  case settings = "settingsFull"
+  case appearance = "settingsAppearanceFull"
+}
 
 extension View {
   @ViewBuilder
@@ -11,17 +17,29 @@ extension View {
   }
 
   @ViewBuilder
-  func settingsFullProbeGeometry(enabled: Bool) -> some View {
+  func settingsFullProbeGeometry(
+    enabled: Bool, screen: SettingsGeometryScreen = .settings
+  ) -> some View {
     #if DEBUG
-      modifier(SettingsFullProbeGeometryModifier(enabled: enabled))
+      modifier(SettingsFullProbeGeometryModifier(enabled: enabled, screen: screen))
     #else
       self
     #endif
   }
 }
 
+extension AppStore {
+  var recordsSyntheticSettingsGeometry: Bool {
+    #if DEBUG
+      isUITest && ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        && accounts == [UITestFiles.account]
+    #else
+      false
+    #endif
+  }
+}
+
 #if DEBUG
-  import Foundation
   import UIKit
 
   // DEV-LIMIT(IOS-005): Measurements require an explicit synthetic Debug route.
@@ -66,7 +84,12 @@ extension View {
   private struct SettingsFullProbeGeometryModifier: ViewModifier {
     let enabled: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var trace = SettingsProbeGeometryTrace(mode: "settingsFull")
+    @State private var trace: SettingsProbeGeometryTrace
+
+    @MainActor init(enabled: Bool, screen: SettingsGeometryScreen) {
+      self.enabled = enabled
+      _trace = State(wrappedValue: SettingsProbeGeometryTrace(mode: screen.rawValue))
+    }
 
     func body(content: Content) -> some View {
       content

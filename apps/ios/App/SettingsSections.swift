@@ -67,6 +67,7 @@ enum FileListAppearance {
 }
 
 struct SettingsAppearanceView: View {
+  @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Binding var appearance: String
 
@@ -96,13 +97,13 @@ struct SettingsAppearanceView: View {
           Text("File list display").fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("settings.file-display")
-        NavigationLink {
-          RaiunDockAppearanceSettings()
-        } label: {
-          Text("Dock appearance").fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("settings.dock-appearance")
         if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
+          NavigationLink {
+            RaiunDockAppearanceSettings()
+          } label: {
+            Text("Dock appearance").fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityIdentifier("settings.dock-appearance")
           NavigationLink {
             CompactTabOrderSettings()
           } label: {
@@ -115,6 +116,7 @@ struct SettingsAppearanceView: View {
     .scrollContentBackground(.hidden)
     .background(RaiunTheme.canvas)
     .navigationTitle("Appearance")
+    .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
     .opaqueNavigationBarOnModernIOS()
   }
