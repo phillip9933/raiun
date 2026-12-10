@@ -99,17 +99,8 @@ struct SettingsAppearanceView: View {
       Section {
         paletteLink
       }
-      Section {
-        NavigationLink {
-          BrowserFileDisplaySettings()
-        } label: {
-          Text("File list display").font(.body).fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("settings.file-display")
-        if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
-          chromeAppearance(.topBar)
-          chromeAppearance(.dock)
-          chromeAppearance(.menu)
+      if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
+        Section {
           NavigationLink {
             CompactTabOrderSettings()
           } label: {
@@ -117,8 +108,21 @@ struct SettingsAppearanceView: View {
           }
           .accessibilityIdentifier("settings.tab-order")
         }
+        Section {
+          SettingsChromeAppearanceLink(surface: .dock)
+          SettingsChromeAppearanceLink(surface: .topBar)
+          SettingsChromeAppearanceLink(surface: .menu)
+        }
       }
       RaiunBackgroundSettings()
+      Section {
+        NavigationLink {
+          BrowserFileDisplaySettings()
+        } label: {
+          Text("File list display").font(.body).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.file-display")
+      }
     }
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
@@ -126,15 +130,6 @@ struct SettingsAppearanceView: View {
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")
     .opaqueNavigationBarOnModernIOS()
-  }
-
-  private func chromeAppearance(_ surface: RaiunChromeSurface) -> some View {
-    NavigationLink {
-      RaiunChromeAppearanceSettings(surface: surface)
-    } label: {
-      Text(surface.title).font(.body).fixedSize(horizontal: false, vertical: true)
-    }
-    .accessibilityIdentifier(surface.accessibilityID)
   }
 
   private var paletteLink: some View {
@@ -161,6 +156,43 @@ struct SettingsAppearanceView: View {
     .accessibilityLabel(Text("Color palette"))
     .accessibilityValue(Text(selection.palette.title))
     .accessibilityIdentifier("settings.color-palette")
+  }
+}
+
+private struct SettingsChromeAppearanceLink: View {
+  @Environment(\.raiunTheme) private var theme
+  @AppStorage private var preference: String
+  let surface: RaiunChromeSurface
+
+  init(surface: RaiunChromeSurface) {
+    self.surface = surface
+    _preference = AppStorage(wrappedValue: RaiunSurfaceFinish.opaque.rawValue, surface.storageKey)
+  }
+
+  var body: some View {
+    let selected = RaiunSurfaceFinish(rawValue: preference) ?? .opaque
+    NavigationLink {
+      RaiunChromeAppearanceSettings(surface: surface)
+    } label: {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          Text(surface.title).font(.body).fixedSize()
+          Spacer(minLength: 8)
+          finish(selected).fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 4) {
+          Text(surface.title).font(.body).fixedSize(horizontal: false, vertical: true)
+          finish(selected).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+    .accessibilityLabel(Text(surface.title))
+    .accessibilityValue(Text(selected.title))
+    .accessibilityIdentifier(surface.accessibilityID)
+  }
+
+  private func finish(_ selected: RaiunSurfaceFinish) -> some View {
+    Text(selected.title).font(.subheadline).foregroundStyle(theme.mutedText)
   }
 }
 

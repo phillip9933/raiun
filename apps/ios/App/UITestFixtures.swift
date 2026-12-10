@@ -38,6 +38,13 @@
   extension AppStore {
     // DEV-LIMIT(IOS-001): No saved-account restoration, network or Keychain use.
     func installUITestFixtures() {
+      if ProcessInfo.processInfo.arguments.contains("--ui-space-sign-in-required") {
+        adoptUITest(
+          account: UITestFiles.account, space: nil, items: [],
+          discovery: .failed(
+            OAuthSessionError.invalidArchive.localizedDescription, needsSignIn: true))
+        return
+      }
       if ProcessInfo.processInfo.arguments.contains("--ui-space-discovery-failure") {
         adoptUITest(
           account: UITestFiles.account, space: nil, items: [],

@@ -124,6 +124,7 @@ public struct FileDownloader: Sendable {
   public func download(
     request: URLRequest, expectedETag: String, expectedLength: Int64,
     destination: URL,
+    responseAccepted: @Sendable () async throws -> Void = {},
     progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> URL {
     let source = try Self.validateRequest(
@@ -137,6 +138,7 @@ public struct FileDownloader: Sendable {
           try Self.validate(
             metadata, source: source, expectedETag: expectedETag, expectedLength: expectedLength)
           try await staging.acceptResponse()
+          try await responseAccepted()
         },
         consume: { chunk in
           try Task.checkCancellation()

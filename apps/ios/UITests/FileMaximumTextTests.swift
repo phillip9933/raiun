@@ -26,8 +26,14 @@ final class FileMaximumTextTests: XCTestCase {
     let list = app.collectionViews["files.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 10))
     XCTAssertTrue(app.navigationBars["Personal"].exists)
-    let filter = app.textFields["files.search"].value as? String
-    XCTAssertNotNil(filter)
+    let collapsed = app.buttons["files.search.toggle"].exists
+    let filter = FilesToolbarNavigation.folderSearchValue(in: app)
+    if collapsed {
+      XCTAssertNil(filter)
+      XCTAssertTrue(app.buttons["files.search.toggle"].isHittable)
+    } else {
+      XCTAssertNotNil(filter)
+    }
     capture(app, stage: "before")
 
     let fixtures = [
@@ -49,8 +55,9 @@ final class FileMaximumTextTests: XCTestCase {
       XCTAssertGreaterThan(geometry.caption.height, 2 * 14.3, fixture.caption)
     }
     try verifyPinnedFolderSearch(above: list, app: app)
+    if collapsed { app.buttons["files.search.close"].tap() }
     XCTAssertTrue(app.navigationBars["Personal"].exists)
-    XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
+    XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["preview.error"].exists)
     capture(app, stage: "after")
@@ -59,7 +66,7 @@ final class FileMaximumTextTests: XCTestCase {
   @MainActor
   private func verifyPinnedFolderSearch(above list: XCUIElement, app: XCUIApplication) throws {
     enum NavigationError: Error { case searchUnavailable }
-    let query = app.textFields["files.search"]
+    let query = try FilesToolbarNavigation.openFolderSearch(in: app)
     let label = app.staticTexts["Search this folder"]
     let navigation = app.navigationBars["Personal"]
     let screen = app.frame

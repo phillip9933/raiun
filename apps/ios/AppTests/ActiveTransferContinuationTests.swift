@@ -69,6 +69,42 @@
     }
   }
 
+  private actor HeldOrdinaryDownload: FileDownloadTransport {
+    private var responseGate: CheckedContinuation<Void, Never>?
+    private var bodyGate: CheckedContinuation<Void, Never>?
+    private var responseReleased = false
+    private var bodyReleased = false
+    private(set) var entered = false
+    private(set) var accepted = false
+
+    func receive(
+      _ request: URLRequest,
+      validate: @Sendable (FileDownloadMetadata) async throws -> Void,
+      consume: @Sendable (Data) async throws -> Void
+    ) async throws {
+      entered = true
+      if !responseReleased { await withCheckedContinuation { responseGate = $0 } }
+      try await validate(
+        FileDownloadMetadata(
+          url: request.url!, status: 200, headers: ["ETag": "\"v1\"", "Content-Length": "4"]))
+      accepted = true
+      if !bodyReleased { await withCheckedContinuation { bodyGate = $0 } }
+      try await consume(Data("data".utf8))
+    }
+
+    func releaseResponse() {
+      responseReleased = true
+      responseGate?.resume()
+      responseGate = nil
+    }
+
+    func releaseBody() {
+      bodyReleased = true
+      bodyGate?.resume()
+      bodyGate = nil
+    }
+  }
+
   @MainActor
   final class ActiveTransferContinuationTests: XCTestCase {
     func testLastParticipantEndsAssertionAndStaleExpirationCannotCancelNextTransfer() throws {
@@ -159,6 +195,144 @@
       XCTAssertNil(library.message)
       let methods = await backend.methods
       XCTAssertEqual(methods, ["HEAD"])
+    }
+
+    func testAcceptedDownloadContinuesAfterItsSceneBackgroundsAndEndsAfterCompletion() async throws
+    {
+      let driver = AssertionDriver()
+      let (library, backend, id, access, scene) = try enqueueDownload(driver)
+      try await waitUntil { await backend.entered }
+      XCTAssertTrue(driver.expirations.isEmpty, "Waiting for response headers owns no assertion.")
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      XCTAssertEqual(driver.expirations.count, 1)
+      access.sceneChanged(scene, to: .background, at: ProcessInfo.processInfo.systemUptime)
+      XCTAssertTrue(driver.ended.isEmpty)
+      await backend.releaseBody()
+      await library.waitForAccountTask(id)
+      XCTAssertEqual(library.transfers.first?.status, .completed)
+      XCTAssertEqual(library.offline.count, 1)
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+    }
+
+    func testUnscopedDownloadRetainsForegroundBehaviorWithoutAssertion() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, _, _) = try enqueueDownload(driver, scoped: false)
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      XCTAssertTrue(driver.expirations.isEmpty)
+      await backend.releaseBody()
+      await library.waitForAccountTask(id)
+      XCTAssertEqual(library.transfers.first?.status, .completed)
+      XCTAssertEqual(library.offline.count, 1)
+    }
+
+    func testDownloadExpirationCancelsBeforeOfflinePublication() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, _, _) = try enqueueDownload(driver)
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      try XCTUnwrap(driver.expirations.first)()
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      await backend.releaseBody()
+      await library.waitForAccountTask(id)
+      XCTAssertEqual(library.transfers.first?.status, .cancelled)
+      XCTAssertTrue(library.offline.isEmpty)
+      XCTAssertEqual(driver.ended.count, 1)
+    }
+
+    func testBackgroundedOwnerDoesNotBorrowAnotherScenesAdmissionForDownloadAssertion() async throws
+    {
+      let driver = AssertionDriver()
+      let (library, backend, id, access, scene) = try enqueueDownload(driver)
+      try await waitUntil { await backend.entered }
+      _ = access.registerScene(state: .active, at: ProcessInfo.processInfo.systemUptime)
+      access.sceneChanged(scene, to: .background, at: ProcessInfo.processInfo.systemUptime)
+      access.sceneChanged(scene, to: .active, at: ProcessInfo.processInfo.systemUptime)
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      XCTAssertTrue(driver.expirations.isEmpty, "A new revision is not the original active scene.")
+      await backend.releaseBody()
+      await library.waitForAccountTask(id)
+      XCTAssertEqual(library.transfers.first?.status, .completed)
+      XCTAssertTrue(driver.ended.isEmpty)
+    }
+
+    func testDownloadAccountRevocationEndsAssertionBeforeAsynchronousDrain() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, _, _) = try enqueueDownload(driver)
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      let removal = Task {
+        await library.cancelAll(accountID: "22222222-2222-4222-8222-222222222222")
+      }
+      try await waitUntil { !library.isAccountAdmitted("22222222-2222-4222-8222-222222222222") }
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      await backend.releaseBody()
+      await removal.value
+      await library.waitForAccountTask(id)
+      XCTAssertTrue(library.offline.isEmpty)
+      XCTAssertEqual(library.transfers.first?.status, .cancelled)
+      XCTAssertEqual(driver.ended.count, 1)
+    }
+
+    func testDownloadLockSealEndsAssertionBeforeDrainAndCannotPublishLateBody() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, _, access, _) = try enqueueDownload(driver)
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      access.lock()
+      let drain = library.sealForAppLock()
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      await backend.releaseBody()
+      await drain.wait()
+      XCTAssertTrue(library.offline.isEmpty)
+      XCTAssertTrue(library.transfers.isEmpty)
+      XCTAssertEqual(driver.ended.count, 1)
+    }
+
+    private func enqueueDownload(
+      _ driver: AssertionDriver, scoped: Bool = true
+    ) throws -> (FileLibrary, HeldOrdinaryDownload, String, AppLockController, AppLockSceneState.ID)
+    {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        .resolvingSymlinksInPath().standardizedFileURL
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      let server = URL(string: "https://cloud.example.invalid")!
+      let account = SavedAccount(
+        id: "22222222-2222-4222-8222-222222222222", server: server, username: "synthetic",
+        displayName: "Synthetic")
+      let space = CloudSpace(
+        id: "personal", name: "Personal",
+        davRoot: server.appendingPathComponent("dav/spaces/personal", isDirectory: true),
+        rootItemID: "root")
+      let item = CloudItem(
+        id: "file", name: "synthetic.txt",
+        url: space.davRoot.appendingPathComponent("synthetic.txt"),
+        isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
+      let request = try OpenCloudClient(
+        account: CloudAccount(id: account.id, server: server, displayName: "Synthetic")
+      ).downloadRequest(for: item, in: space, credential: .bearer("synthetic-only"))
+      let backend = HeldOrdinaryDownload()
+      let access = AppLockController.hostedReadyDisabled()
+      let scene = access.registerScene(state: .active, at: ProcessInfo.processInfo.systemUptime)
+      let revision = try XCTUnwrap(access.ownerSceneRevision(scene))
+      let library = FileLibrary(
+        access: access, storageRoot: root, downloader: FileDownloader(transport: backend),
+        transferContinuation: driver.makeContinuation())
+      library.admit(account.id)
+      library.selectAccount(account.id)
+      library.download(
+        item: item, space: space, account: account, request: request,
+        continuationIsCurrent: scoped ? { access.ownerSceneRevision(scene) == revision } : nil)
+      let id = try XCTUnwrap(library.transfers.first?.id)
+      addTeardownBlock {
+        await backend.releaseResponse()
+        await backend.releaseBody()
+        await library.cancelAll(accountID: account.id)
+        try FileManager.default.removeItem(at: root)
+      }
+      return (library, backend, id, access, scene)
     }
 
     private func enqueue(

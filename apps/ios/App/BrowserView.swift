@@ -15,6 +15,7 @@ struct BrowserView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
+  @State private var searchExpanded = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var folderSort = BrowserFolderSort()
@@ -60,10 +61,16 @@ struct BrowserView: View {
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var detail: CloudItem?
-  @State private var addAccount = false
+  @State private var addAccount: AddAccountRequest?
   @State private var actions = FileActionsPresentation()
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
+
+  private struct AddAccountRequest: Identifiable {
+    let id = UUID()
+    var server: URL? = nil
+    var prefersAppPassword = false
+  }
 
   init(
     showSavedItems: (@MainActor () -> Void)? = nil,
@@ -185,18 +192,7 @@ struct BrowserView: View {
         }
         .padding(.horizontal)
       }
-      let visibleToolbar = toolbarPresentation.flatMap { presentation in
-        currentToolbarScope == presentation.scope ? presentation : nil
-      }
-      ZStack {
-        browserContent.scrollDismissesKeyboard(.interactively)
-          .opacity(visibleToolbar == nil ? 1 : 0)
-          .allowsHitTesting(visibleToolbar == nil)
-          .accessibilityHidden(visibleToolbar != nil)
-        if let visibleToolbar {
-          toolbarPanel(visibleToolbar)
-        }
-      }
+      browseSurface
     }
     .background(alignment: .topTrailing) {
       BrowserFileCopyAnchor(model: fileCopyShare)
@@ -205,6 +201,26 @@ struct BrowserView: View {
         .allowsHitTesting(false)
     }
     .background { RaiunWallpaperCanvas().ignoresSafeArea() }
+  }
+
+  private var browseSurface: some View {
+    let visibleToolbar = toolbarPresentation.flatMap { presentation in
+      currentToolbarScope == presentation.scope ? presentation : nil
+    }
+    return ZStack {
+      browserContent.scrollDismissesKeyboard(.interactively)
+        .opacity(visibleToolbar == nil ? 1 : 0)
+        .allowsHitTesting(visibleToolbar == nil)
+        .accessibilityHidden(visibleToolbar != nil)
+      if let visibleToolbar {
+        toolbarPanel(visibleToolbar)
+      }
+    }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if usesCompactAdd && !searchFocused {
+        compactAddButton
+      }
+    }
   }
 
   private var observedFiles: some View {
@@ -233,6 +249,7 @@ struct BrowserView: View {
         }
       }
       .onChange(of: clearQueryRequest) { _, _ in
+        searchExpanded = false
         search = ""
         searchFocused = false
         toolbarPresentation = nil
@@ -242,6 +259,9 @@ struct BrowserView: View {
       }
       .onChange(of: currentFilterScope) { _, scope in
         if folderFilter?.scope != scope { folderFilter = nil }
+        searchFocused = false
+        searchExpanded = false
+        search = ""
       }
       .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
@@ -330,7 +350,11 @@ struct BrowserView: View {
           itemActions(target.item, presentation: target)
         }
       }
-      .sheet(isPresented: $addAccount) { LoginView() }
+      .sheet(item: $addAccount) { request in
+        LoginView(
+          initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
+          showsCancel: true)
+      }
       .sheet(item: $detail) { ItemDetailsView(item: $0) }
       .sheet(item: $pendingRename) { target in
         RenameItemView(target: target) { search = "" }
@@ -518,6 +542,33 @@ struct BrowserView: View {
   private var addActionsAvailable: Bool {
     store.selectedSpace != nil && (!store.isUITest || UploadPickerUITestMode.enabled)
       && !store.loading && !store.recoveryRequired && !store.recoveryInProgress
+  }
+
+  private var usesCompactAdd: Bool {
+    openNavigationMenu != nil && store.selectedSpace != nil
+  }
+
+  private var compactAddButton: some View {
+    let enabled = addActionsAvailable && currentToolbarScope != nil
+    return Button("Add", systemImage: "plus") {
+      toggleToolbar(.add)
+    }
+    .labelStyle(.iconOnly)
+    .font(.system(size: 22, weight: .medium))
+    .foregroundStyle(enabled ? theme.canvas : theme.mutedText)
+    .frame(width: 56, height: 56)
+    .background(
+      enabled ? theme.accent : theme.surface,
+      in: RoundedRectangle(cornerRadius: 16)
+    )
+    .contentShape(RoundedRectangle(cornerRadius: 16))
+    .buttonStyle(.plain)
+    .disabled(!enabled)
+    .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
+    .accessibilityIdentifier("files.add")
+    .frame(maxWidth: .infinity, alignment: .trailing)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
   }
 
   private func toggleToolbar(_ kind: BrowserToolbarPresentation.Kind) {
@@ -726,7 +777,8 @@ struct BrowserView: View {
 
   private var browseToolbar: some View {
     BrowserBrowseToolbar(
-      hasFolder: store.selectedSpace != nil, layout: fileLayout,
+      hasFolder: store.selectedSpace != nil,
+      showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: fileLayout,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
       historyEnabled: currentToolbarScope != nil,
@@ -768,7 +820,7 @@ struct BrowserView: View {
 
   private var topSearchBar: some View {
     BrowserTopSearchBar(
-      query: $search, searchFocused: $searchFocused,
+      searchExpanded: $searchExpanded, query: $search, searchFocused: $searchFocused,
       hasFolder: store.selectedSpace != nil,
       accountActionsEnabled: scenePhase == .active && store.contentIsReady
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
@@ -815,7 +867,7 @@ struct BrowserView: View {
           Label("Couldn't load Spaces", systemImage: "exclamationmark.circle")
         }
       } description: {
-        if case .failed(let failure) = store.spaceDiscovery {
+        if case .failed(let failure, _) = store.spaceDiscovery {
           Text(failure)
         }
       } actions: {
@@ -823,8 +875,20 @@ struct BrowserView: View {
           guard scenePhase == .active, !store.loading else { return }
           Task { await store.refreshSpaces() }
         }
+        .buttonStyle(.bordered)
         .disabled(scenePhase != .active || store.recoveryRequired || store.recoveryInProgress)
         .accessibilityIdentifier("files.locations.refresh")
+        if case .failed(_, needsSignIn: true) = store.spaceDiscovery,
+          let account = store.selectedAccount
+        {
+          Button("Add account") {
+            guard scenePhase == .active, store.selectedAccount == account else { return }
+            addAccount = AddAccountRequest(
+              server: account.server, prefersAppPassword: account.oauth == nil)
+          }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("files.locations.add-account")
+        }
       }
     }
   }
@@ -943,13 +1007,18 @@ struct BrowserView: View {
     Button {
       activate(item)
     } label: {
-      VStack(spacing: 10) {
-        gridGlyph(item)
+      VStack(alignment: .leading, spacing: 10) {
         Text(verbatim: fileDisplay.name(for: item))
           .font(.callout).foregroundStyle(.primary).lineLimit(3)
           .accessibilityLabel(Text(verbatim: item.name))
-      }.frame(maxWidth: .infinity, minHeight: 140)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        gridGlyph(item)
+          .frame(maxWidth: .infinity)
+          .accessibilityHidden(true)
+        BrowserFileMetadata(item: item, display: fileDisplay)
+      }
+      .padding(12)
+      .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+      .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("files.item.\(item.id)")
@@ -1235,7 +1304,7 @@ struct BrowserView: View {
         ) {
           Task {
             guard current() else { return }
-            await store.download(item)
+            await store.download(item, scene: sceneID)
           }
         }
       }
@@ -1253,7 +1322,7 @@ struct BrowserView: View {
       ForEach(store.accounts) { account in
         Button(account.displayName) { Task { await store.selectAccount(account) } }
       }
-      Button("Add account", systemImage: "person.badge.plus") { addAccount = true }
+      Button("Add account", systemImage: "person.badge.plus") { addAccount = AddAccountRequest() }
     } label: {
       Image(systemName: "person.crop.circle")
         .foregroundStyle(selectedAccountAccent)
@@ -1499,18 +1568,7 @@ struct FileRow: View {
         Text(verbatim: display?.name(for: item) ?? item.name)
           .font(.body).foregroundStyle(.primary)
           .accessibilityLabel(Text(verbatim: item.name))
-        if display?.showSize != false || item.isFolder || item.size == nil {
-          kindLabel.font(.caption).foregroundStyle(theme.mutedText)
-        }
-        if display?.showModified == true, let modified = item.modifiedAt,
-          modified.timeIntervalSince1970 > 0
-        {
-          let age = Date.now.timeIntervalSince(modified)
-          let format: Date.FormatStyle =
-            (0..<86_400).contains(age) ? .dateTime.hour().minute() : .dateTime.year().month().day()
-          Text(modified, format: format)
-            .font(.caption).foregroundStyle(theme.mutedText)
-        }
+        BrowserFileMetadata(item: item, display: display)
       }
       Spacer(minLength: 4)
       if item.isFolder {
@@ -1527,13 +1585,6 @@ struct FileRow: View {
       .foregroundStyle(item.isFolder ? theme.folder : theme.fileIcon)
       .frame(width: condensed ? 24 : 34).accessibilityHidden(true)
   }
-  private var kindLabel: Text {
-    if item.isFolder { return Text("Folder") }
-    if let size = item.size {
-      return Text(verbatim: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-    }
-    return Text("File")
-  }
   private var symbol: String {
     switch (item.name as NSString).pathExtension.lowercased() {
     case "pdf": "doc.richtext"
@@ -1544,8 +1595,56 @@ struct FileRow: View {
   }
 }
 
+private struct BrowserFileMetadata: View {
+  @Environment(\.raiunTheme) private var theme
+  let item: CloudItem
+  let display: BrowserFileDisplay?
+
+  var body: some View {
+    Group {
+      if let kind, let modified {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 4) {
+            kind
+            Text(verbatim: "·").accessibilityHidden(true)
+            modified
+          }
+          .fixedSize()
+          VStack(alignment: .leading, spacing: 2) {
+            kind
+            modified
+          }
+        }
+      } else {
+        kind
+        modified
+      }
+    }
+    .font(.caption)
+    .foregroundStyle(theme.mutedText)
+  }
+
+  private var kind: Text? {
+    if item.isFolder { return Text("Folder") }
+    guard let size = item.size else { return Text("File") }
+    guard display?.showSize != false else { return nil }
+    return Text(verbatim: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+  }
+
+  private var modified: Text? {
+    guard display?.showModified == true, let date = item.modifiedAt,
+      date.timeIntervalSince1970 > 0
+    else { return nil }
+    let format: Date.FormatStyle =
+      (0..<86_400).contains(Date.now.timeIntervalSince(date))
+      ? .dateTime.hour().minute() : .dateTime.year().month().day()
+    return Text(date, format: format)
+  }
+}
+
 struct ItemDetailsView: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.raiunSceneID) private var sceneID
   let item: CloudItem
   @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var store: AppStore
@@ -1556,7 +1655,7 @@ struct ItemDetailsView: View {
         if !item.isFolder {
           Section {
             Button("Save offline", systemImage: "arrow.down.circle") {
-              Task { await store.download(item) }
+              Task { await store.download(item, scene: sceneID) }
               dismiss()
             }.disabled(store.isUITest)
           }

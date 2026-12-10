@@ -176,6 +176,7 @@ final class AppLockJourneyTests: XCTestCase {
     XCTAssertEqual(app.staticTexts.matching(identifier: "Project plan.pdf").count, 0)
     XCTAssertFalse(app.navigationBars["Details"].exists)
     XCTAssertFalse(app.textFields["files.search"].exists)
+    XCTAssertFalse(app.buttons["files.search.toggle"].exists)
   }
 
   @MainActor

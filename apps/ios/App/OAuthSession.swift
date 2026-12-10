@@ -35,7 +35,9 @@ enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .invalidArchive, .bindingMismatch:
+    case .invalidArchive:
+      String(localized: "The saved sign-in could not be opened. Sign in again.")
+    case .bindingMismatch:
       "The saved sign-in does not match this account. Sign in again."
     case .invalidToken, .refreshFailed:
       "The sign-in session could not be renewed. Sign in again."

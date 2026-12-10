@@ -17,7 +17,7 @@ final class FavoritesJourneyTests: XCTestCase {
     }
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     let originalLabels = itemIDs.map { app.buttons["files.item.\($0)"].label }
-    let originalFilter = app.textFields["files.search"].value as? String
+    let originalFilter = FilesToolbarNavigation.folderSearchValue(in: app)
     capture(app, stage: "personal-before-favorites")
 
     try FilesToolbarNavigation.openViewAndHistory(in: app)
@@ -50,7 +50,7 @@ final class FavoritesJourneyTests: XCTestCase {
       XCTAssertTrue(app.buttons["files.item.\(id)"].exists, id)
     }
     XCTAssertEqual(itemIDs.map { app.buttons["files.item.\($0)"].label }, originalLabels)
-    XCTAssertEqual(app.textFields["files.search"].value as? String, originalFilter)
+    XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), originalFilter)
     capture(app, stage: "personal-unchanged-after-close")
 
     try NavigationJourney.open("transfers", in: app)

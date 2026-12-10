@@ -19,9 +19,13 @@ available, and Settings. In a nested folder, the Menu and Back buttons remain
 available. In **Appearance → Bottom navigation**, choose
 and order three to five dock items, then save. Regular-width iPad layouts use
 a native sidebar. **Personal** and **Spaces** use the Files browser, which
-shows the current account and server context. The Files search row retains
-the folder filter and the separate account-wide search. Below it, the folder
-controls expose sort, list/grid, View and history, and Add directly. Locations
+shows the current account and server context. The top bar shows the Raiun
+wordmark, Menu, notifications and account controls. Open the folder filter
+from its search icon. Account search stays in the native toolbar while a
+folder is open. Below the top bar, the folder controls expose sort, layout
+and View and history. Add sits above the dock on iPhone and stays in the
+folder toolbar on iPad. Cycle through the detailed list, condensed
+list and grid. Raiun remembers the chosen layout. Locations
 shows owner, description and usage when the server returns those details.
 **Shares** uses **Shared with me**, **Shared by me** and **Public links**.
 **Offline** lists saved items for the selected account. **Transfers** groups

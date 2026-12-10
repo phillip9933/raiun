@@ -114,6 +114,41 @@ final class FileDownloadTests: XCTestCase {
     }
   }
 
+  func testRejectedResponseNeverAcquiresAcceptedResponseContinuation() async throws {
+    let directory = try temporaryDirectory()
+    let fixture = DownloadFixture(metadata: metadata(status: 206), chunks: [Data("abcdef".utf8)])
+    let calls = DownloadProgress()
+    do {
+      _ = try await FileDownloader(transport: fixture).download(
+        request: request(), expectedETag: "\"v1\"", expectedLength: 6,
+        destination: directory.appendingPathComponent("file"),
+        responseAccepted: { await calls.record(1) })
+      XCTFail("Partial response must not acquire continuation or publish.")
+    } catch { XCTAssertEqual(error as? CloudError, .http(206)) }
+    let values = await calls.snapshot()
+    XCTAssertTrue(values.isEmpty)
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+  }
+
+  func testAcceptedResponseCancellationCleansProtectedStagingBeforeAnyBody() async throws {
+    let directory = try temporaryDirectory()
+    let fixture = DownloadFixture(metadata: metadata(), chunks: [Data("abcdef".utf8)])
+    let calls = DownloadProgress()
+    do {
+      _ = try await FileDownloader(transport: fixture).download(
+        request: request(), expectedETag: "\"v1\"", expectedLength: 6,
+        destination: directory.appendingPathComponent("file"),
+        responseAccepted: {
+          await calls.record(1)
+          throw CancellationError()
+        })
+      XCTFail("Revoked admission must not publish.")
+    } catch { XCTAssertTrue(error is CancellationError) }
+    let values = await calls.snapshot()
+    XCTAssertEqual(values, [1])
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+  }
+
   func testRejectsOverrunAndTruncationWithoutLeavingFiles() async throws {
     for content in ["abc", "abcdefg"] {
       let directory = try temporaryDirectory()

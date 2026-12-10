@@ -12,6 +12,13 @@ struct LoginView: View {
   @State private var useAppPassword = false
   @State private var presenter: UIViewController?
   @State private var signInTask: Task<Void, Never>?
+  private let showsCancel: Bool
+
+  init(initialServer: URL? = nil, prefersAppPassword: Bool = false, showsCancel: Bool = false) {
+    _server = State(initialValue: initialServer?.absoluteString ?? "")
+    _useAppPassword = State(initialValue: prefersAppPassword)
+    self.showsCancel = showsCancel
+  }
 
   var body: some View {
     NavigationStack {
@@ -92,6 +99,15 @@ struct LoginView: View {
       .background(theme.canvas)
       .navigationTitle("Welcome")
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if showsCancel {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { dismiss() }
+              .disabled(store.loading)
+              .accessibilityIdentifier("login.cancel")
+          }
+        }
+      }
       .background(SignInPresentationAnchor { presenter = $0 }.frame(width: 0, height: 0))
       .interactiveDismissDisabled(store.loading)
       .onDisappear {

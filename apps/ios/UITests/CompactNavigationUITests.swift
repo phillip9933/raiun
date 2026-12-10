@@ -9,15 +9,19 @@ final class CompactNavigationUITests: XCTestCase {
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
 
+    let search = app.buttons["files.search.toggle"]
     let query = app.textFields["files.search"]
     let sort = app.buttons["files.folder-sort"]
     let view = app.buttons["files.view-toggle"]
     let history = app.buttons["files.view-history"]
     let list = app.collectionViews["files.list"]
-    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    XCTAssertTrue(search.waitForExistence(timeout: 5))
+    XCTAssertTrue(search.isHittable)
+    XCTAssertFalse(query.exists)
+    XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
     for element in [sort, view, history] {
       XCTAssertTrue(element.isHittable)
-      XCTAssertLessThanOrEqual(query.frame.maxY, element.frame.minY)
+      XCTAssertLessThanOrEqual(search.frame.maxY, element.frame.minY)
     }
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     XCTAssertLessThanOrEqual(view.frame.maxY, list.frame.minY)
@@ -29,13 +33,25 @@ final class CompactNavigationUITests: XCTestCase {
     capture(app, name: "storm-personal-condensed-list")
     view.tap()
     XCTAssertTrue(app.scrollViews["files.grid"].waitForExistence(timeout: 5))
-    XCTAssertTrue(query.isHittable)
+    XCTAssertTrue(search.isHittable)
     view.tap()
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     XCTAssertEqual(view.value as? String, "Detailed list")
     let last = app.buttons["files.item.notes"]
-    XCTAssertTrue(FilesReachability.reveal(last, in: list, app: app))
-    XCTAssertLessThanOrEqual(last.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(add.frame.midX, app.frame.midX)
+    XCTAssertLessThanOrEqual(add.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
+    XCTAssertTrue(FilesReachability.reveal(last, in: list, app: app, above: add))
+    XCTAssertLessThanOrEqual(last.frame.maxY, add.frame.minY)
+
+    let opened = try FilesToolbarNavigation.openFolderSearch(in: app)
+    XCTAssertTrue(opened.isHittable)
+    XCTAssertLessThanOrEqual(opened.frame.maxY, list.frame.minY)
+    let close = app.buttons["files.search.close"]
+    XCTAssertTrue(close.isHittable)
+    close.tap()
+    XCTAssertTrue(query.waitForNonExistence(timeout: 5))
   }
 
   @MainActor
@@ -88,6 +104,26 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.tap()
     XCTAssertTrue(refresh.isHittable)
+  }
+
+  @MainActor
+  func testSpacesSignInFailureCanOpenAddAccountForTheSameServer() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-space-sign-in-required"])
+    defer { app.terminate() }
+    let addAccount = app.buttons["files.locations.add-account"]
+    XCTAssertTrue(addAccount.waitForExistence(timeout: 5))
+    XCTAssertTrue(addAccount.isHittable)
+    addAccount.tap()
+
+    let server = app.textFields["login.server"]
+    XCTAssertTrue(server.waitForExistence(timeout: 5))
+    XCTAssertEqual(server.value as? String, "https://cloud.example.invalid")
+    let cancel = app.buttons["login.cancel"]
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
+    XCTAssertTrue(addAccount.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Couldn't load Spaces"].exists)
   }
 
   @MainActor
@@ -170,7 +206,9 @@ final class CompactNavigationUITests: XCTestCase {
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
     try openAppearance(in: app)
-    app.buttons["settings.dock-appearance"].tap()
+    let dock = app.buttons["settings.dock-appearance"]
+    try revealAppearanceSetting(dock, in: app)
+    dock.tap()
     let blur = app.buttons["settings.dock-appearance.blurred"]
     XCTAssertTrue(blur.waitForExistence(timeout: 5))
     blur.tap()
@@ -181,7 +219,9 @@ final class CompactNavigationUITests: XCTestCase {
     capture(app, name: "storm-blurred-custom-dock")
 
     try openAppearance(in: app)
-    app.buttons["settings.dock-appearance"].tap()
+    try revealAppearanceSetting(dock, in: app)
+    XCTAssertEqual(dock.value as? String, "Blurred")
+    dock.tap()
     XCTAssertTrue(blur.waitForExistence(timeout: 5))
     XCTAssertTrue(blur.isSelected)
     let opaque = app.buttons["settings.dock-appearance.opaque"]
@@ -260,6 +300,18 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     XCTAssertTrue(row.isHittable)
     row.tap()
+  }
+
+  @MainActor
+  private func revealAppearanceSetting(_ row: XCUIElement, in app: XCUIApplication) throws {
+    enum Unavailable: Error { case setting }
+    let form = app.collectionViews["screen.appearance"]
+    guard form.waitForExistence(timeout: 5) else { throw Unavailable.setting }
+    for _ in 0..<4 where !row.isHittable { form.swipeUp() }
+    guard row.isHittable else {
+      XCTFail("The Appearance option must be hittable.")
+      throw Unavailable.setting
+    }
   }
 
   @MainActor

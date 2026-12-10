@@ -1,7 +1,8 @@
 import Foundation
 import UIKit
 
-/// One UIKit assertion covers the admitted manual PUTs. It owns cancellation only.
+/// One UIKit assertion covers admitted manual PUTs and accepted ordinary GETs.
+/// It owns cancellation only, never admission or durable resumption.
 @MainActor
 final class ActiveTransferContinuation {
   typealias Expiration = @MainActor @Sendable () -> Void
@@ -13,7 +14,7 @@ final class ActiveTransferContinuation {
 
     static let application = Driver(
       begin: { expiration in
-        UIApplication.shared.beginBackgroundTask(withName: "File upload") {
+        UIApplication.shared.beginBackgroundTask(withName: "File transfer") {
           // UIKit calls expiration synchronously on the main thread.
           MainActor.assumeIsolated { expiration() }
         }

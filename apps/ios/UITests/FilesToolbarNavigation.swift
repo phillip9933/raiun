@@ -49,6 +49,31 @@ enum FilesReachability {
 /// Uses the explicit Files menu, never the platform's implicit toolbar overflow.
 enum FilesToolbarNavigation {
   @MainActor
+  static func openFolderSearch(in app: XCUIApplication) throws -> XCUIElement {
+    enum NavigationError: Error { case unavailable }
+    let field = app.textFields["files.search"]
+    if !field.exists {
+      let search = app.buttons["files.search.toggle"]
+      guard search.waitForExistence(timeout: 5), search.isHittable else {
+        XCTFail("Files must expose the folder search control.")
+        throw NavigationError.unavailable
+      }
+      search.tap()
+    }
+    guard field.waitForExistence(timeout: 5), field.isHittable else {
+      XCTFail("The folder search field must be hittable after opening it.")
+      throw NavigationError.unavailable
+    }
+    return field
+  }
+
+  @MainActor
+  static func folderSearchValue(in app: XCUIApplication) -> String? {
+    let field = app.textFields["files.search"]
+    return field.exists ? field.value as? String : nil
+  }
+
+  @MainActor
   static func openViewAndHistory(in app: XCUIApplication) throws {
     enum NavigationError: Error { case unavailable }
     let menu = app.buttons["files.view-history"]

@@ -8,7 +8,7 @@ final class AppStore: ObservableObject {
   enum SpaceDiscovery {
     case notChecked
     case loaded
-    case failed(String)
+    case failed(String, needsSignIn: Bool = false)
   }
 
   private var projectionAdmission: AppLockController.Admission?
@@ -503,9 +503,20 @@ final class AppStore: ObservableObject {
         !Task.isCancelled, !(error is CancellationError)
       else { return }
       let failure = userMessage(error)
-      spaceDiscoveryValue = .failed(failure)
+      spaceDiscoveryValue = .failed(failure, needsSignIn: needsNewSignIn(error))
       if !spaces.isEmpty || selectedSpace != nil { message = failure }
     }
+  }
+
+  private func needsNewSignIn(_ error: Error) -> Bool {
+    if let session = error as? OAuthSessionError { return session != .busy }
+    if let cloud = error as? CloudError {
+      return cloud == .invalidCredential || cloud == .http(401)
+    }
+    if let storage = error as? LocalStorageError, case .credentialUnavailable = storage {
+      return true
+    }
+    return false
   }
 
   func installDiscoveredProjectSpace(_ space: CloudSpace, access: ProjectSpaceCreationAccess) {
@@ -783,12 +794,13 @@ final class AppStore: ObservableObject {
     }
   }
 
-  func download(_ item: CloudItem) async {
+  func download(_ item: CloudItem, scene: AppLockSceneState.ID? = nil) async {
     guard contentIsReady, !isUITest, !recoveryRequired, items.contains(item),
       let account = selectedAccount, let space = selectedSpace
     else { return }
     guard let admission = try? appLock.captureAdmission() else { return }
     let epoch = generation
+    let sceneRevision = scene.flatMap { appLock.ownerSceneRevision($0) }
     do {
       let authorization = try await credential(account)
       try appLock.require(admission)
@@ -798,7 +810,14 @@ final class AppStore: ObservableObject {
       guard !recoveryRequired, selectedAccount == account, selectedSpace == space,
         items.contains(item)
       else { return }
-      library.download(item: item, space: space, account: account, request: request)
+      library.download(
+        item: item, space: space, account: account, request: request,
+        continuationIsCurrent: { [weak self] in
+          guard let self, let scene, let sceneRevision else { return false }
+          return self.appLock.ownerSceneRevision(scene) == sceneRevision
+            && self.generation == epoch && self.selectedAccount == account
+            && self.selectedSpace == space && !self.recoveryRequired
+        })
     } catch {
       if appLock.accepts(admission), generation == epoch { message = userMessage(error) }
     }

@@ -251,6 +251,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testViewHistoryInlineChoicesCollapseBeforeChangingView \
             -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile \
             -only-testing:RaiunUITests/RaiunUITests/testFolderQuickFilterSuspendsDuringNameSearch \
+            -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles \
             -only-testing:RaiunUITests/RaiunUITests/testFolderSortReversesSizeAndKeepsFoldersFirst \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \

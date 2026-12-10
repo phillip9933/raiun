@@ -55,7 +55,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(app.staticTexts["files.breadcrumb.current"].label, "Documents")
     capture(app, name: "light-files-breadcrumb-synthetic")
 
-    let search = app.textFields["files.search"]
+    let search = try FilesToolbarNavigation.openFolderSearch(in: app)
     search.tap()
     search.typeText("No matching synthetic file")
     XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -64,6 +64,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
     XCTAssertTrue(documents.waitForExistence(timeout: 5))
     XCTAssertFalse(app.keyboards.firstMatch.exists)
+    XCTAssertFalse(search.exists)
     XCTAssertFalse(personal.exists)
     XCTAssertTrue(app.buttons["files.all-spaces"].exists)
   }
@@ -119,7 +120,7 @@ final class RaiunUITests: XCTestCase {
     }
     capture(app, name: "light-files-pdf-quick-filter-synthetic")
 
-    let query = app.textFields["files.search"]
+    let query = try FilesToolbarNavigation.openFolderSearch(in: app)
     query.tap()
     query.typeText("Autumn")
     waitForTransition("Suspend the PDF filter during search") {
@@ -360,7 +361,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Autumn in Kyoto.jpg"].exists)
     capture(app, name: "light-files-synthetic")
 
-    let search = app.textFields["files.search"]
+    let search = try FilesToolbarNavigation.openFolderSearch(in: app)
     XCTAssertTrue(search.exists)
     search.tap()
     search.typeText("Project plan")
@@ -554,7 +555,8 @@ final class RaiunUITests: XCTestCase {
     let file = app.buttons["files.item.project-plan"]
     let folder = app.buttons["files.item.documents"]
     let list = app.collectionViews["files.list"]
-    let search = app.textFields["files.search"]
+    let collapsedSearch = app.buttons["files.search.toggle"]
+    let search = collapsedSearch.exists ? collapsedSearch : app.textFields["files.search"]
     let present = summary.waitForExistence(timeout: 10)
     captureSyntheticState(app, name: "storm-transfer-summary-initial")
     XCTAssertTrue(present)
@@ -625,7 +627,10 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(appearance.isHittable)
     appearance.tap()
     let display = app.buttons["settings.file-display"]
-    XCTAssertTrue(display.waitForExistence(timeout: 5))
+    let appearanceForm = app.collectionViews["screen.appearance"]
+    XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+    for _ in 0..<4 where !display.isHittable { appearanceForm.swipeUp() }
+    XCTAssertTrue(display.isHittable)
     display.tap()
     XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))
     let dividers = app.switches["settings.file-row-dividers"]
@@ -656,7 +661,9 @@ final class RaiunUITests: XCTestCase {
       for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
       XCTAssertTrue(appearance.isHittable)
       appearance.tap()
-      XCTAssertTrue(display.waitForExistence(timeout: 5))
+      XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+      for _ in 0..<4 where !display.isHittable { appearanceForm.swipeUp() }
+      XCTAssertTrue(display.isHittable)
       display.tap()
     }
     XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))

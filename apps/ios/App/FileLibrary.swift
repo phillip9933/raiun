@@ -284,7 +284,10 @@ final class FileLibrary: ObservableObject {
     admittedAccounts.insert(accountID)
   }
 
-  func download(item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest) {
+  func download(
+    item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest,
+    continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil
+  ) {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled, !item.isFolder,
       let length = item.size, let etag = item.etag
@@ -316,6 +319,7 @@ final class FileLibrary: ObservableObject {
         // The nested progress callback does not extend that ownership.
         task: Task { [self] in
           defer {
+            transferContinuation.end(entry.id)
             tasks[entry.id] = nil
             refreshLocalRecoveryAccounts()
           }
@@ -323,7 +327,12 @@ final class FileLibrary: ObservableObject {
             try requireAdmission(account.id, admission: admission)
             _ = try await downloader.download(
               request: request, expectedETag: etag,
-              expectedLength: length, destination: staging
+              expectedLength: length, destination: staging,
+              responseAccepted: { [self] in
+                try await continueAcceptedDownload(
+                  entry.id, accountID: account.id, admission: admission,
+                  isCurrent: continuationIsCurrent)
+              }
             ) { [weak self] received, _ in
               await self?.updateProgress(id: entry.id, admission: admission, received: received)
             }
@@ -351,6 +360,19 @@ final class FileLibrary: ObservableObject {
     } catch {
       message = "The download could not be started. Check available storage and unlock your device."
     }
+  }
+
+  /// The GET is already running. Only its still-active originating scene can
+  /// acquire a short assertion; unscoped downloads retain foreground behavior.
+  private func continueAcceptedDownload(
+    _ id: String, accountID: String, admission: AppLockController.Admission,
+    isCurrent: (@MainActor @Sendable () -> Bool)?
+  ) throws {
+    try requireAdmission(accountID, admission: admission)
+    guard accessController.confirmedSettings?.enabled == false, isCurrent?() == true,
+      let task = tasks[id]?.task, !task.isCancelled
+    else { return }
+    try transferContinuation.begin(id) { task.cancel() }
   }
 
   func pickerUploadDestinationIsOccupied(_ request: URLRequest) async throws -> Bool {
@@ -941,7 +963,10 @@ final class FileLibrary: ObservableObject {
 
   func cancelAll(accountID: String) async {
     admittedAccounts.remove(accountID)
-    for entry in history where entry.accountID == accountID { progressValues[entry.id] = nil }
+    for entry in history where entry.accountID == accountID {
+      if entry.transferDirection == .download { transferContinuation.end(entry.id) }
+      progressValues[entry.id] = nil
+    }
     let work = tasks.values.filter { $0.accountID == accountID }.map(\.task)
     for task in work { task.cancel() }
     for task in work { await task.value }

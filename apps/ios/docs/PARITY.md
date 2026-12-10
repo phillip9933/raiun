@@ -79,6 +79,29 @@ live file browsing, and physical photo import remain open.
 [Installed arm64 build](https://github.com/phillip9933/raiun/actions/runs/48558739886)
 · [Exact simulator validation](https://github.com/phillip9933/raiun/actions/runs/48558739879)
 
+The exact iOS 18.5 Simulator build of `40bd976` stopped before tests. Its
+Photos picker label read a main-actor object from a sendable closure. The
+same error stopped the iOS 26.5 Simulator build, and GitHub cancelled its
+iOS 27.2 job before it started. The follow-up captures only whether a
+background exists. Xcode 27.2 built the earlier source for the phone.
+
+The older `3636ab5` SE simulator passed 234 selected cases, failed four and
+skipped one. The separate App Lock Details check reached the locked return
+and restored Files after a fresh unlock, then timed out before completing
+its final assertions. The disabled App Lock menu control stopped before
+tapping the menu. The Project plan row was partly under the dock. The
+follow-up reserves the dock inside Files' navigation hierarchy and shortens
+repeated accessibility queries while keeping the lock, modal and row
+reachability assertions.
+[SE diagnostics](https://github.com/phillip9933/raiun/actions/runs/48548114769/job/149159405804)
+
+The newer `5e65223` arm64 development build installed and launched on the SE.
+Both tapping Menu and swiping from the left opened the drawer. Files showed
+an existing saved sign-in error during Spaces discovery. Fresh browser
+sign-in and the live file rows still need device acceptance. The follow-up
+adds an action that opens a new sign-in for the same server.
+[Verified SE build](https://github.com/phillip9933/raiun/actions/runs/48566377827)
+
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels
 the results as server-returned metadata. Opening resources and changing
@@ -97,11 +120,11 @@ covers Welcome. The matching iPhone screen states still need fresh captures.
 
 | Screen | Current iPhone changes | Validation or feature work remaining |
 | --- | --- | --- |
-| Personal and search | Persistent search row with Menu, notifications and account controls. Sort direction and the layout control are above the list. The follow-up adds Android's detailed list, condensed list and grid sequence and saves the choice. | Small-screen and large-text captures, live search, and visual differences including Android's compact wordmark and floating Add button. |
+| Personal and search | Raiun wordmark, Menu, notifications and account controls. The local folder filter opens from its own button. Account search stays separate. Detailed list, condensed list and grid follow Android's sequence and save the choice. Rows and tiles use the file-detail preferences. The iPhone Add button sits above the dock. | Small-screen and large-text captures, live search and upload picker acceptance. |
 | Drawer and Appearance | Leading-edge drawer, editable dock, matching surface finishes and presets, plus a device-local background from Photos. The follow-up groups Settings, Community discussions, storage and app version at the bottom. | Physical gestures, image import, display and file protection. |
 | Spaces and Shares | Description, owner and storage use when present. Shares labels match Android, including Shared by me. | Live account inventory, direct management from outgoing inventory and missing Android actions. |
 | Transfers and Offline | Grouped active work and history with direction, file type, status, and preset or custom start-date filters. Offline has local name search, sort and list/grid views. | Automatic background scheduling, grouped temporary and kept offline storage, and encrypted offline storage. |
-| Welcome, Settings and editors | Shared crest and palette, grouped personalization, and native controls. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
+| Welcome, Settings and editors | Shared crest and palette, Personalization first, and a Permissions screen showing iOS camera and photo access. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
@@ -154,6 +177,13 @@ protected write returned, but the file attribute lookup did not include
 the file-protection key. The probe rejected staging and published no verified
 payload. Physical protection and background lifecycle checks remain open.
 [Durable staging diagnostic](https://github.com/phillip9933/raiun/actions/runs/48533263195)
+
+For ordinary downloads, the follow-up can request a short iOS continuation
+period after the server response passes validation and protected staging
+has started. The initiating scene must still be active, and App Lock must
+be off. The normal offline commit checks still apply. Expiry cancels the
+transfer. Durable restart recovery and automatic backup scheduling remain
+open. Native and physical validation are pending.
 
 At `8521b02`, iOS 18.5, iOS 26.5 and iOS 27.2 iPhone SE each passed 695 core
 and 187 selected native tests. Each simulator reported one physical-only

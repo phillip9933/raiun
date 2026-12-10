@@ -60,6 +60,7 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
 /// Persistent browse actions stay reachable while the inline action panel is open.
 struct BrowserBrowseToolbar<SortControl: View>: View {
   let hasFolder: Bool
+  let showsAdd: Bool
   let layout: BrowserFileLayout
   let historySelected: Bool
   let addSelected: Bool
@@ -90,7 +91,7 @@ struct BrowserBrowseToolbar<SortControl: View>: View {
         .disabled(!historyEnabled)
         .accessibilityAddTraits(historySelected ? .isSelected : [])
         .accessibilityIdentifier("files.view-history")
-      if hasFolder {
+      if showsAdd {
         Button("Add", systemImage: "plus", action: openAdd)
           .frame(width: 44, height: 44)
           .disabled(!addEnabled)

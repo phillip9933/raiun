@@ -15,7 +15,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
       XCTAssertTrue(app.buttons["files.item.\(id)"].waitForExistence(timeout: 10))
     }
     let original = ids.map { app.buttons["files.item.\($0)"].label }
-    let filter = app.textFields["files.search"].value as? String
+    let filter = FilesToolbarNavigation.folderSearchValue(in: app)
     let file = app.buttons["files.item.project-plan"]
     XCTAssertTrue(file.isHittable)
     file.tap()
@@ -41,7 +41,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     try restoreFirstFile(app, stage: "after-context-preview")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
-    XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
+    XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)
     capture(app, stage: "server-requirement-files-unchanged")
     audit(app)
 
@@ -61,7 +61,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Personal"].exists)
     try restoreFirstFile(app, stage: "after-details")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
-    XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
+    XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)
     capture(app, stage: "details-closed-files-unchanged")
     try NavigationJourney.open("offline", in: app)
     XCTAssertTrue(app.staticTexts["No files saved offline"].waitForExistence(timeout: 5))
@@ -75,19 +75,21 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
   private func restoreFirstFile(_ app: XCUIApplication, stage: String) throws {
     enum NavigationError: Error { case firstRowUnavailable }
     let first = app.buttons["files.item.documents"]
+    let search = app.buttons["files.search.toggle"]
     let query = app.textFields["files.search"]
-    if first.exists, query.exists, query.isHittable { return }
+    let control = search.exists ? search : query
+    if first.exists, control.exists, control.isHittable { return }
     capture(app, stage: stage + "-before-viewport-restore")
     let list = app.collectionViews["files.list"]
     if list.exists {
       // Native context presentation can scroll Project into view and evict the
-      // first lazy row. Restore it and the scrolling query before comparing state.
+      // first lazy row. Restore it and the folder-search entry before comparing state.
       for _ in 0..<4 {
         let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         let end = start.withOffset(CGVector(dx: 0, dy: min(96, list.frame.height / 4)))
         start.press(
           forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-        if first.exists, query.exists, query.isHittable {
+        if first.exists, control.exists, control.isHittable {
           capture(app, stage: stage + "-after-viewport-restore")
           return
         }
