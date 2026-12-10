@@ -34,13 +34,19 @@ SE. The build includes the new Appearance pages and customizable dock.
 Physical dock interaction and visual acceptance are pending.
 [Redesigned iPhone build](https://github.com/phillip9933/raiun/actions/runs/48538494455)
 
-The older SE simulator log for `3264842` reported file hit-testing failures
-in the transfer-summary and App Lock Details journeys. The next Files layout
-uses an inline title on compact screens to add space above the list. The
-strict reachability and App Lock checks remain in place. It also reported
-failures in the native note editor tests. The next test fixture uses a visible
-key window and retains all snapshot and timeout checks. Exact reruns are
-pending. [Older SE simulator log](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097199276)
+The older SE simulator at `3264842` passed 227 selected cases, failed two,
+and skipped one physical-only case. The transfer card file was outside the
+hittable area, and the note editor failed to return its second snapshot.
+Three separate App Lock journeys stopped at initial file reachability. The
+Details capture shows the test row below the start of the dock. Upper
+Settings reported contrast findings. Lower Settings timed out while acquiring
+a Simulator background assertion. The final job was cancelled after diagnostic
+export. [Older SE simulator log](https://github.com/phillip9933/raiun/actions/runs/48527819029/job/149097199276)
+
+The updated Files layout uses an inline title on compact screens. Its tests
+keep hit-testing and privacy checks and use measured drags within the visible
+list. The note fixture uses a visible key window with the same snapshot
+assertions and time limits. Current-source simulator results are pending.
 
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels

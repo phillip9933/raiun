@@ -559,7 +559,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(folder.isHittable)
     XCTAssertLessThanOrEqual(folder.frame.minY - search.frame.maxY, 100)
     XCTAssertLessThanOrEqual(folder.frame.maxY, summary.frame.minY)
-    revealFile(file, in: list, above: summary)
+    revealFile(file, in: list, app: app, above: summary)
     let openTransfers = app.buttons["files.open-transfers"]
     XCTAssertFalse(openTransfers.exists)
     capture(app, name: "storm-dark-files-active-transfer-synthetic")
@@ -570,7 +570,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(summary.value as? String, "25%")
     XCTAssertFalse(summary.label.contains("Project plan.pdf"))
     XCTAssertFalse(summary.label.contains("Autumn in Kyoto.jpg"))
-    revealFile(file, in: list, above: summary)
+    revealFile(file, in: list, app: app, above: summary)
     XCTAssertFalse(openTransfers.frame.intersects(file.frame))
     capture(app, name: "storm-dark-files-active-transfer-expanded-synthetic")
 
@@ -578,7 +578,7 @@ final class RaiunUITests: XCTestCase {
     let collapsed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: openTransfers)
     XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
-    revealFile(file, in: list, above: summary)
+    revealFile(file, in: list, app: app, above: summary)
 
     summary.tap()
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
@@ -590,12 +590,13 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
-  private func revealFile(_ file: XCUIElement, in list: XCUIElement, above summary: XCUIElement) {
+  private func revealFile(
+    _ file: XCUIElement, in list: XCUIElement, app: XCUIApplication, above summary: XCUIElement
+  ) {
     XCTAssertTrue(list.exists)
-    for _ in 0..<3 {
-      if file.exists, file.isHittable, file.frame.maxY <= summary.frame.minY { break }
-      list.swipeUp()
-    }
+    let reachable = FilesReachability.reveal(file, in: list, app: app, above: summary)
+    if !reachable { captureSyntheticState(app, name: "file-unreachable-above-transfer-summary") }
+    XCTAssertTrue(reachable)
     XCTAssertTrue(summary.isHittable)
     XCTAssertTrue(file.isHittable)
     XCTAssertLessThanOrEqual(file.frame.maxY, summary.frame.minY)

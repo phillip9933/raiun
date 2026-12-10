@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 
 enum NavigationObstructions {
@@ -7,6 +8,41 @@ enum NavigationObstructions {
     if dock.exists && !dock.frame.isEmpty { return dock.frame }
     let tabBar = app.tabBars.firstMatch
     return tabBar.exists ? tabBar.frame : .null
+  }
+}
+
+enum FilesReachability {
+  @MainActor
+  static func reveal(
+    _ file: XCUIElement, in list: XCUIElement, app: XCUIApplication,
+    above bottomControl: XCUIElement? = nil
+  ) -> Bool {
+    for attempt in 0...3 {
+      guard list.exists else { return false }
+      let screen = app.frame
+      let listFrame = list.frame.intersection(screen)
+      let navigation = app.navigationBars.firstMatch
+      let top = navigation.exists ? max(listFrame.minY, navigation.frame.maxY) : listFrame.minY
+      let bottomBar = NavigationObstructions.bottomFrame(in: app)
+      var bottom = bottomBar.isNull ? listFrame.maxY : min(listFrame.maxY, bottomBar.minY)
+      if let bottomControl, bottomControl.exists { bottom = min(bottom, bottomControl.frame.minY) }
+      guard bottom - top > 44 else { return false }
+      let visible = CGRect(x: listFrame.minX, y: top, width: listFrame.width, height: bottom - top)
+      let row = file.exists ? file.frame : .null
+      if !row.isNull, visible.contains(row), file.isHittable { return true }
+      guard attempt < 3 else { return false }
+
+      // Begin and end inside the visible list, above the dock and transfer card.
+      let towardTop = !row.isNull && row.minY < top
+      let movement = towardTop ? visible.height * 0.4 : -visible.height * 0.4
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      let start = origin.withOffset(
+        CGVector(dx: visible.midX - screen.minX, dy: visible.midY - screen.minY))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: movement)),
+        withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+    return false
   }
 }
 

@@ -181,15 +181,23 @@ final class AppLockJourneyTests: XCTestCase {
     let file = app.buttons["files.item.project-plan"]
     let ready = file.waitForExistence(timeout: 10)
     capture(app, stage: stage)
+    let personal = app.navigationBars["Personal"].exists
+    let locked = app.staticTexts["app-lock.heading"].exists
+    let canUnlock = app.buttons["app-lock.unlock"].exists
+    let canReconcile = app.buttons["app-lock.reconcile"].exists
     XCTAssertTrue(ready)
-    XCTAssertTrue(file.isHittable)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(personal)
     for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
       XCTAssertTrue(app.buttons["files.item.\(id)"].exists)
     }
-    XCTAssertFalse(app.staticTexts["app-lock.heading"].exists)
-    XCTAssertFalse(app.buttons["app-lock.unlock"].exists)
-    XCTAssertFalse(app.buttons["app-lock.reconcile"].exists)
+    XCTAssertFalse(locked)
+    XCTAssertFalse(canUnlock)
+    XCTAssertFalse(canReconcile)
+    guard ready, personal, !locked, !canUnlock, !canReconcile else { return }
+    let reachable = FilesReachability.reveal(file, in: app.collectionViews["files.list"], app: app)
+    if !reachable { capture(app, stage: "\(stage)-file-unreachable") }
+    XCTAssertTrue(reachable)
+    XCTAssertTrue(file.isHittable)
   }
 
   @MainActor
