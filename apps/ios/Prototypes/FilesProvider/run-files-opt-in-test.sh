@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit && "${3:-}" != --preview-document && "${3:-}" != --observe-root-sentinel && "${3:-}" != --observe-domain-enablement && "${3:-}" != --observe-document-picker && "${3:-}" != --observe-document-picker-root && "${3:-}" != --observe-document-picker-root-focused) ]]; then
+if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit && "${3:-}" != --preview-document && "${3:-}" != --observe-root-sentinel && "${3:-}" != --observe-domain-enablement && "${3:-}" != --observe-document-picker && "${3:-}" != --observe-document-picker-root && "${3:-}" != --observe-document-picker-root-focused && "${3:-}" != --observe-document-group-picker-root-focused) ]]; then
   echo 'Pass a fresh disposable booted simulator UUID and a new absolute evidence directory.' >&2
   exit 2
 fi
@@ -11,13 +11,17 @@ evidence="$2"
 mode="${3:-}"
 signing_mode="${RAIUN_FILES_SIMULATOR_SIGNING:-unsigned}"
 if [[ ("$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused) && "$signing_mode" != signed-control ]]; then
-  echo 'The root sentinel, domain enablement and picker probes require the existing ungrouped signed control.' >&2
+  echo 'The existing root and picker probes require the ungrouped signed control.' >&2
+  exit 2
+fi
+if [[ "$mode" == --observe-document-group-picker-root-focused && "$signing_mode" != document-group ]]; then
+  echo 'The focused group picker probe requires the synthetic document-group signing mode.' >&2
   exit 2
 fi
 case "$signing_mode" in
   unsigned) ;;
   signed-control|document-group)
-    if [[ "$mode" != --preview-document && "$mode" != --observe-root-sentinel && "$mode" != --observe-domain-enablement && "$mode" != --observe-document-picker && "$mode" != --observe-document-picker-root && "$mode" != --observe-document-picker-root-focused ]]; then
+    if [[ "$mode" != --preview-document && "$mode" != --observe-root-sentinel && "$mode" != --observe-domain-enablement && "$mode" != --observe-document-picker && "$mode" != --observe-document-picker-root && "$mode" != --observe-document-picker-root-focused && "$mode" != --observe-document-group-picker-root-focused ]]; then
       echo 'Local simulator signing is only available for direct preview.' >&2
       exit 2
     fi
@@ -43,7 +47,7 @@ elif [[ "$mode" == --observe-document-picker ]]; then
 elif [[ "$mode" == --observe-document-picker-root ]]; then
   test_name=testObserveExactRootDocumentPickerVisibility
   xcode_deadline=900
-elif [[ "$mode" == --observe-document-picker-root-focused ]]; then
+elif [[ "$mode" == --observe-document-picker-root-focused || "$mode" == --observe-document-group-picker-root-focused ]]; then
   test_name=testObserveFocusedExactRootPickerWithRegisteredDomain
   xcode_deadline=900
 fi
@@ -78,7 +82,7 @@ if [[ "$signing_mode" != unsigned ]]; then
     )
   fi
 fi
-if [[ "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused ]]; then
+if [[ "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused || "$mode" == --observe-document-group-picker-root-focused ]]; then
   signing_settings+=(RAIUN_FIXTURE_ROOT_SENTINEL=RAIUN_FIXTURE_ROOT_SENTINEL)
 fi
 test_status=0
@@ -88,7 +92,7 @@ if [[ "$mode" == --observe-edit ]]; then
   capture_pid=$!
 fi
 activation_pid=""
-if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused ]]; then
+if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused || "$mode" == --observe-document-group-picker-root-focused ]]; then
   stop_activation_collector() {
     if [[ -n "$activation_pid" ]]; then
       kill -TERM "$activation_pid" 2>/dev/null || true
@@ -124,7 +128,7 @@ if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"
   wait "$capture_pid"
 fi
-if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused ]]; then
+if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$mode" == --observe-domain-enablement || "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused || "$mode" == --observe-document-group-picker-root-focused ]]; then
   observation_status=0
   touch "$evidence/.activation-xcodebuild-finished"
   wait "$activation_pid" || observation_status=$?
@@ -141,7 +145,7 @@ if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$m
     grep '^FILES_ENABLEMENT_V1 ' "$evidence/opt-in-xcodebuild.log" \
       > "$evidence/files-domain-enablement-receipts.txt" || true
   fi
-  if [[ "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused ]]; then
+  if [[ "$mode" == --observe-document-picker || "$mode" == --observe-document-picker-root || "$mode" == --observe-document-picker-root-focused || "$mode" == --observe-document-group-picker-root-focused ]]; then
     grep -E '^FILES_(PICKER|PICKER_FOCUSED|ENABLEMENT)_V1 ' "$evidence/opt-in-xcodebuild.log" \
       > "$evidence/files-document-picker-receipts.txt" || true
   fi
