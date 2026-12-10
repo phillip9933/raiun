@@ -364,7 +364,7 @@ final class FilesFixtureOptInTests: XCTestCase {
     defer {
       if !cleanupAttempted {
         if pickerRequested { _ = dismissObservedPicker(in: fixture) }
-        let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+        let removed = finishFocusedPickerObservation(fixture, status: status)
         recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
       }
     }
@@ -386,7 +386,15 @@ final class FilesFixtureOptInTests: XCTestCase {
     pickerRequested = true
     open.tap()
 
-    let cancel = try pickerCancel(in: fixture, timeout: 8)
+    let cancel: XCUIElement
+    do {
+      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 8)
+    } catch {
+      let captured = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
+      recordObservation("FILES_PICKER_FOCUSED_V1 failure-screenshot=\(captured)")
+      recordFocusedPickerFailureState(in: fixture)
+      throw error
+    }
     recordFocusedPickerState(in: fixture, cancel: cancel)
     try recoverExactPickerRootIfLocal(in: fixture, cancel: cancel)
     try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
@@ -410,10 +418,66 @@ final class FilesFixtureOptInTests: XCTestCase {
     pickerRequested = !dismissed
     recordObservation("FILES_PICKER_FOCUSED_V1 dismissed=\(dismissed)")
     cleanupAttempted = true
-    let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+    let removed = finishFocusedPickerObservation(fixture, status: status)
     recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
     XCTAssertTrue(dismissed, "The synthetic picker did not close.")
     XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+  }
+
+  @MainActor
+  private func recordFocusedPickerFailureState(in fixture: XCUIApplication) {
+    let cancel = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+    let root = fixture.navigationBars.matching(
+      NSPredicate(format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
+    let local = fixture.navigationBars.matching(
+      NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
+    recordObservation(
+      "FILES_PICKER_FOCUSED_V1 readiness-failure foreground=\(fixture.state == .runningForeground) cancel-count=\(min(cancel.count, 9)) cancel-hittable=\(cancel.count == 1 && cancel.firstMatch.isHittable) provider-root-bars=\(min(root.count, 9)) local-root-bars=\(min(local.count, 9))")
+  }
+
+  @MainActor
+  private func finishFocusedPickerObservation(
+    _ fixture: XCUIApplication, status: XCUIElement
+  ) -> Bool {
+    guard fixtureIsRunning(fixture) else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=fixture-not-running")
+      return false
+    }
+    fixture.activate()
+    let cancel = fixture.buttons.matching(identifier: "fixture-opt-in-cancel")
+    guard cancel.count == 1, cancel.firstMatch.isHittable, cancel.firstMatch.isEnabled else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=cancel-control-unverified")
+      return false
+    }
+    cancel.firstMatch.tap()
+    let terminal = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label IN %@", ["request-failed-domain-absent", "cleanup-failed"]),
+      object: status)
+    let completed = XCTWaiter.wait(for: [terminal], timeout: 20) == .completed
+    recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status-terminal=\(completed)")
+    let receipt = readFocusedDomainState(fixture)
+    recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-domain-readback=\(receipt)")
+    return receipt == "domain-absent"
+  }
+
+  @MainActor
+  private func readFocusedDomainState(_ fixture: XCUIApplication) -> String {
+    fixture.activate()
+    let button = fixture.buttons.matching(identifier: "fixture-opt-in-read-domain")
+    let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-domain-receipt")
+    guard fixture.state == .runningForeground, button.count == 1, button.firstMatch.isHittable,
+      button.firstMatch.isEnabled, receipt.count == 1,
+      let prior = (receipt.firstMatch.value as? String).flatMap(Int.init), (0..<10).contains(prior)
+    else { return "unverified" }
+    button.firstMatch.tap()
+    let refreshed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
+      object: receipt.firstMatch)
+    guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return "unverified" }
+    let label = receipt.firstMatch.label
+    return ["domain-absent", "domain-query-failed",
+      "domain-present enabled=true expectedName=true",
+      "domain-present enabled=false expectedName=true"].contains(label) ? label : "unverified"
   }
 
   @MainActor
@@ -684,6 +748,28 @@ final class FilesFixtureOptInTests: XCTestCase {
       throw PickerObservationError.sheetUnverified
     }
     return cancel
+  }
+
+  @MainActor
+  private func waitForFocusedPickerCancel(in fixture: XCUIApplication, timeout: TimeInterval) throws
+    -> XCUIElement
+  {
+    let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+      guard fixture.state == .runningForeground else {
+        throw PickerObservationError.sheetUnverified
+      }
+      let count = query.count
+      guard count <= 1 else { throw FixtureTestError.nonUniqueControl(count) }
+      if count == 1 {
+        let cancel = query.firstMatch
+        if cancel.isHittable && cancel.isEnabled { return cancel }
+      }
+      if timeout == 0 || Date() >= deadline { break }
+      RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.2)))
+    } while Date() < deadline
+    throw PickerObservationError.sheetUnverified
   }
 
   @MainActor
