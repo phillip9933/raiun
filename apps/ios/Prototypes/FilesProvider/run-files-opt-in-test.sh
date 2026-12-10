@@ -26,6 +26,7 @@ case "$signing_mode" in
 esac
 test_name=testEnableFixtureLocation
 time_allowance=360
+xcode_deadline=540
 if [[ "$mode" == --observe-overflow ]]; then
   test_name=testObserveFilesOverflow
 fi
@@ -35,10 +36,12 @@ elif [[ "$mode" == --observe-root-sentinel ]]; then
   test_name=testObserveRootSentinel
 elif [[ "$mode" == --observe-domain-enablement ]]; then
   test_name=testObserveDomainEnablement
+  xcode_deadline=900
 fi
 if [[ "$mode" == --observe-edit ]]; then
   test_name=testObserveFilesAfterEdit
   time_allowance=600
+  xcode_deadline=900
 fi
 if [[ ! "$device" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ || "$evidence" != /* || -e "$evidence" ]]; then
   echo 'Expected a simulator UUID and a new absolute evidence directory.' >&2
@@ -97,15 +100,16 @@ if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel || "$m
     sleep 0.1
   done
 fi
-xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configuration Debug \
+python3 run-owned-xcodebuild.py --seconds "$xcode_deadline" \
+  --receipt "$evidence/opt-in-xcodebuild-process.json" --log "$evidence/opt-in-xcodebuild.log" \
+  -- xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
   "-only-testing:FilesFixtureUITests/FilesFixtureOptInTests/$test_name" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance "$time_allowance" \
   -maximum-test-execution-time-allowance "$time_allowance" \
   -testLanguage en -testRegion US -resultBundlePath "$evidence/FilesOptIn.xcresult" \
   -derivedDataPath "$build_dir" -disableAutomaticPackageResolution \
-  "${signing_settings[@]}" test \
-  2>&1 | tee "$evidence/opt-in-xcodebuild.log" || test_status=$?
+  "${signing_settings[@]}" test || test_status=$?
 
 if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"

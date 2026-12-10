@@ -198,15 +198,32 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/files-opt-in-evidence"
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-2
+          model=com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation
           mkdir -p "$evidence"
+          printf 'boot=unverified\nruntime=%s\nmodel=%s\n' "$runtime" "$model" > "$evidence/opt-in-boot-status.txt"
           git ls-files -z .github/workflows/ios-files-provider-fixture.yml apps/ios/Prototypes/FilesProvider \
             | xargs -0 shasum -a 256 > "$evidence/source-sha256.txt"
           xcodebuild -version | tee "$evidence/toolchain.txt"
           xcrun simctl list runtimes -j > "$evidence/simulator-runtimes.json"
-          device="$(xcrun simctl create RaiunFilesOptIn com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$runtime")"
+          device="$(xcrun simctl create RaiunFilesOptIn "$model" "$runtime")"
           printf 'udid=%s\n' "$device" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
+          printf 'boot=ready\nruntime=%s\nmodel=%s\n' "$runtime" "$model" > "$evidence/opt-in-boot-status.txt"
+
+      - name: Upload Files opt-in boot receipt
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-files-opt-in-boot-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/files-opt-in-evidence/opt-in-boot-status.txt
+            ${{ runner.temp }}/files-opt-in-evidence/source-sha256.txt
+            ${{ runner.temp }}/files-opt-in-evidence/toolchain.txt
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Exercise the public Files opt-in
         id: opt-in-probe

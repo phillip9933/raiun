@@ -106,3 +106,19 @@ location and waits up to 25 seconds for **Sample Folder**. It cancels the
 fixture and checks exact-domain removal without requesting a download.
 The receipts distinguish domain state, Files visibility, callback collection,
 and cleanup.
+
+### Opt-in task deadline and boot receipt
+
+The workflow uploads the boot state, source hashes, and Xcode version
+before it starts XCTest. This artifact can confirm a completed boot when
+the later task is cancelled. It contains no simulator identifier. The
+main artifact still carries the separate exact cleanup result.
+
+The opt-in runner gives its xcodebuild process group 9 minutes in the
+normal modes, or 15 minutes for Locations edit and domain enablement.
+This outer command limit leaves time to collect evidence. The existing
+XCTest execution limits stay in effect. If the command exceeds its
+deadline, the runner stops only the process group it started. It records
+the cause, raw xcodebuild return code when available, and wrapper status
+in `opt-in-xcodebuild-process.json`. Status 124 with outcome `deadline`
+indicates the inner deadline. The native log remains separate.
