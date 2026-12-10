@@ -242,6 +242,10 @@ private enum FixtureHydrationProbe {
     started = true
     // Registration can activate the provider before Files opens its location.
     log.notice("FILES_ACTIVATION_BEGIN_V1 \(run, privacy: .public)")
+    #if RAIUN_FIXTURE_GROUP_PROBE
+    let availability = FixtureDomain.documentGroupAvailability
+    log.notice("FILES_DOCUMENT_GROUP_HOST_V1 \(availability, privacy: .public)")
+    #endif
     let outcome = await request(run: run) { registered in
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()

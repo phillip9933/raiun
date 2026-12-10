@@ -17,12 +17,17 @@ RUN = "83efc813-88af-412c-be90-798e0bcb8109"
 BEGIN = f"FILES_ACTIVATION_BEGIN_V1 {RUN}"
 END = f"FILES_ACTIVATION_END_V1 {RUN}"
 HOST_EVENTS = {BEGIN, END}
+HOST_GROUP_EVENTS = {
+    "FILES_DOCUMENT_GROUP_HOST_V1 available": "document-group-host-available",
+    "FILES_DOCUMENT_GROUP_HOST_V1 unavailable": "document-group-host-unavailable",
+}
 PREFIX = "FILES_ACTIVATION_PROVIDER_V1 "
 SCOPES = ("root", "sample-folder", "working-set", "trash", "other")
 PROVIDER_EVENTS = {
     PREFIX + stage for stage in (
         "init-fixture-domain", "init-other-domain", "invalidated", "root-item-requested",
         "root-item-returned", "root-item-rejected",
+        "document-group-provider-available", "document-group-provider-unavailable",
     )
 } | {
     f"{PREFIX}{stage}-{scope}"
@@ -47,7 +52,7 @@ DRAIN_GRACE = 3
 
 CATEGORY_EVENTS = {
     "synthetic-activation": PROVIDER_EVENTS,
-    "synthetic-hydration": HOST_EVENTS | HYDRATION_EVENTS,
+    "synthetic-hydration": HOST_EVENTS | HOST_GROUP_EVENTS.keys() | HYDRATION_EVENTS,
 }
 BOUNDARY_NAMES = {BEGIN: "registration-begin", END: "registration-end"}
 
@@ -59,7 +64,7 @@ def log_predicate():
             f'{{{", ".join(json.dumps(message) for message in sorted(messages))}}})'
         )
 
-    host = match("FilesFixture", "synthetic-hydration", HOST_EVENTS)
+    host = match("FilesFixture", "synthetic-hydration", HOST_EVENTS | HOST_GROUP_EVENTS.keys())
     provider = match("FilesFixtureProvider", "synthetic-activation", PROVIDER_EVENTS)
     hydration = match("FilesFixtureProvider", "synthetic-hydration", HYDRATION_EVENTS)
     return f'subsystem == "{SUBSYSTEM}" AND ({host} OR {provider} OR {hydration})'
@@ -89,14 +94,17 @@ def report_for(state, matches):
     ends = [at for at, event in matches if event == END]
     verified = state == "drained" and len(starts) == len(ends) == 1 and starts[0] < ends[0]
     ordered = sorted(matches, key=lambda match: match[0])
+    def event_name(event):
+        return HOST_GROUP_EVENTS.get(event, BOUNDARY_NAMES.get(event, event.removeprefix(PREFIX)))
+
+    observations = PROVIDER_EVENTS | HYDRATION_EVENTS | HOST_GROUP_EVENTS.keys()
     events = [
-        {"elapsedSeconds": round((at - starts[0]).total_seconds(), 6),
-         "event": event.removeprefix(PREFIX)}
+        {"elapsedSeconds": round((at - starts[0]).total_seconds(), 6), "event": event_name(event)}
         for at, event in ordered
-        if verified and starts[0] < at < ends[0] and event in PROVIDER_EVENTS | HYDRATION_EVENTS
+        if verified and starts[0] < at < ends[0] and event in observations
     ]
     captured = [
-        {"timestamp": at.isoformat(), "event": BOUNDARY_NAMES.get(event, event.removeprefix(PREFIX))}
+        {"timestamp": at.isoformat(), "event": event_name(event)}
         for at, event in ordered
     ]
     if state == "drained":

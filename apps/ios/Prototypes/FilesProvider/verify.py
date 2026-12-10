@@ -57,8 +57,20 @@ def verify_source():
         r"\bURLSession\b|\bNWConnection\b|\bSecItem\w+\b|\bAppAuth\b|"
         r"\bcontainerURL\(forSecurityApplicationGroupIdentifier:|\bUIApplication\.shared\b"
     )
-    check(not re.search(prohibited, swift), "Unexpected runtime channel in fixture")
-    check("CODE_SIGN_ENTITLEMENTS" not in project, "Unexpected entitlement file")
+    group_probe = """  #if RAIUN_FIXTURE_GROUP_PROBE
+  static var documentGroupAvailability: String {
+    let identifier = "group.local.raiun.rehearsal.files.dec09.documents"
+    let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    return url == nil ? "unavailable" : "available"
+  }
+  #endif"""
+    shared = (ROOT / "Shared/FixtureDomain.swift").read_text()
+    check(shared.count(group_probe) == 1, "Unexpected synthetic document group probe")
+    check(not re.search(prohibited, swift.replace(group_probe, "", 1)),
+          "Unexpected runtime channel in fixture")
+    signing_setting = '"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "$(RAIUN_FIXTURE_ENTITLEMENTS)";'
+    check(project.count(signing_setting) == 2 and project.count("CODE_SIGN_ENTITLEMENTS") == 2,
+          "Unexpected entitlement configuration")
     check(not list(ROOT.rglob("*.entitlements")), "Unexpected entitlement file on disk")
     check("CODE_SIGNING_ALLOWED = NO" in project, "Signing must be disabled")
     check("SUPPORTED_PLATFORMS = iphonesimulator" in project, "Simulator-only project required")

@@ -14,6 +14,11 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
     super.init()
     FixtureActivation.record(
       domain.identifier == FixtureDomain.identifier ? "init-fixture-domain" : "init-other-domain")
+    #if RAIUN_FIXTURE_GROUP_PROBE
+    if domain.identifier == FixtureDomain.identifier {
+      FixtureActivation.record("document-group-provider-\(FixtureDomain.documentGroupAvailability)")
+    }
+    #endif
   }
 
   func invalidate() {

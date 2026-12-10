@@ -9,6 +9,17 @@ fi
 device="$1"
 evidence="$2"
 mode="${3:-}"
+signing_mode="${RAIUN_FILES_SIMULATOR_SIGNING:-unsigned}"
+case "$signing_mode" in
+  unsigned) ;;
+  signed-control|document-group)
+    if [[ "$mode" != --preview-document ]]; then
+      echo 'Local simulator signing is only available for direct preview.' >&2
+      exit 2
+    fi
+    ;;
+  *) echo 'Unknown synthetic simulator signing mode.' >&2; exit 2 ;;
+esac
 test_name=testEnableFixtureLocation
 time_allowance=360
 if [[ "$mode" == --observe-overflow ]]; then
@@ -30,6 +41,23 @@ mkdir -p "$evidence"
 python3 verify.py
 build_dir="$(mktemp -d "${TMPDIR:-/tmp}/raiun-files-opt-in.XXXXXX")"
 printf 'Scratch build directory: %s\n' "$build_dir"
+signing_settings=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
+if [[ "$signing_mode" != unsigned ]]; then
+  printf '%s\n' "$signing_mode" > "$evidence/files-simulator-signing-mode.txt"
+  signing_settings=(
+    CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_STYLE=Manual
+    CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE=
+    PROVISIONING_PROFILE_SPECIFIER= REGISTER_APP_GROUPS=NO
+    RAIUN_FIXTURE_GROUP_PROBE=RAIUN_FIXTURE_GROUP_PROBE
+  )
+  if [[ "$signing_mode" == document-group ]]; then
+    python3 document-group.py prepare "$build_dir"
+    signing_settings+=(
+      "RAIUN_FIXTURE_ENTITLEMENTS=$build_dir/FixtureDocumentGroup.entitlements"
+      "RAIUN_FIXTURE_PROVIDER_PLIST=$build_dir/FixtureProviderGroup-Info.plist"
+    )
+  fi
+fi
 test_status=0
 capture_pid=""
 if [[ "$mode" == --observe-edit ]]; then
@@ -65,7 +93,7 @@ xcodebuild -project FilesFixture.xcodeproj -scheme FilesFixtureOptIn -configurat
   -maximum-test-execution-time-allowance "$time_allowance" \
   -testLanguage en -testRegion US -resultBundlePath "$evidence/FilesOptIn.xcresult" \
   -derivedDataPath "$build_dir" -disableAutomaticPackageResolution \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test \
+  "${signing_settings[@]}" test \
   2>&1 | tee "$evidence/opt-in-xcodebuild.log" || test_status=$?
 
 if [[ -n "$capture_pid" ]]; then
@@ -79,6 +107,10 @@ if [[ "$mode" == --preview-document ]]; then
   activation_pid=""
   printf '%s\n' "$test_status" > "$evidence/opt-in-native-exit-code.txt"
   printf '%s\n' "$observation_status" > "$evidence/files-activation-collector-exit-code.txt"
+  if [[ "$signing_mode" != unsigned ]]; then
+    python3 document-group.py report "$build_dir" "$evidence" "$signing_mode" \
+      || echo 'Document group evidence could not be written.' >&2
+  fi
   grep -m 1 '^FILES_METADATA_ROUND_TRIP_V1 ' "$evidence/opt-in-xcodebuild.log" \
     > "$evidence/files-metadata-round-trip.txt" || true
   printf 'XCUI result: %s\nActivation log result: %s\n' "$test_status" "$observation_status"
