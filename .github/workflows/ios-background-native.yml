@@ -122,7 +122,7 @@ jobs:
               -project BackgroundDownloadProbe.xcodeproj -scheme BackgroundDownloadProbe
               -configuration Debug -destination "platform=iOS Simulator,id=$simulator"
               -derivedDataPath "$RUNNER_TEMP/RaiunBackgroundProbe" -disableAutomaticPackageResolution
-              "${signing[@]}"
+              ARCHS=arm64 "${signing[@]}"
             )
             if [[ "$route" == normal ]]; then
               xcodebuild "${args[@]}" build-for-testing 2>&1 | tee "$EVIDENCE/build.log"
@@ -145,6 +145,8 @@ jobs:
               /usr/bin/codesign --verify --strict "$host"
               /usr/bin/codesign -dvv "$host" 2> "$signature_dir/signature.txt"
               grep -Fxq 'Signature=adhoc' "$signature_dir/signature.txt"
+              xcrun lipo -archs "$host/BackgroundDownloadProbe" > "$EVIDENCE/host-architectures.txt"
+              grep -Fxq arm64 "$EVIDENCE/host-architectures.txt"
               xcrun segedit "$host/BackgroundDownloadProbe" -extract __TEXT __entitlements \
                 "$signature_dir/embedded.plist"
               xcrun segedit "$host/BackgroundDownloadProbe" -extract __TEXT __ents_der \
