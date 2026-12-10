@@ -87,6 +87,7 @@ enum DocumentSourceEdit: String, CaseIterable {
 }
 
 #if canImport(SwiftUI)
+  import RaiunCore
   import SwiftUI
 
   struct DocumentEditorTools: View {

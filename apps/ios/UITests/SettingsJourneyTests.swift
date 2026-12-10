@@ -141,6 +141,8 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
     let appearanceForm = app.collectionViews["screen.appearance"]
     XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["files.search.toggle"].isHittable)
+    XCTAssertFalse(app.staticTexts["files.list-count"].exists)
     let appearanceControls = [
       appearanceForm.buttons["settings.appearance"],
       nativeLink("Language", in: app),

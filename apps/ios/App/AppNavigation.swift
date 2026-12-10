@@ -216,6 +216,7 @@ struct AppNavigation: View {
           }
           .fixedSize(horizontal: false, vertical: true)
         }
+        .opacity(showsSettings ? 0 : 1)
         .allowsHitTesting(!showsMenu && !showsSettings)
         .accessibilityHidden(showsMenu || showsSettings)
         if showsMenu {
@@ -242,6 +243,7 @@ struct AppNavigation: View {
         }
       }
     }
+    .background(theme.canvas.ignoresSafeArea())
     .sheet(item: $drawerTrash) { TrashView(context: $0) }
     #if RAIUN_VAULT_LINKED
       .sheet(item: $drawerVault) {

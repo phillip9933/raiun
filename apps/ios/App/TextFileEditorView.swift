@@ -89,24 +89,7 @@ struct TextFileEditorView: View {
               if MarkdownPreviewBlock.supports(fileName: target.item.name) {
                 markdownModeButton
               }
-              Text("File text")
-                .font(.subheadline)
-                .foregroundStyle(theme.mutedText)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-              DocumentEditorTools(
-                text: editorText, selection: $textSelection, history: $history,
-                markdown: MarkdownPreviewBlock.supports(fileName: target.item.name),
-                enabled: ready && !needsDraftReview, identifier: "text-editor",
-                onRestore: restoreEditorState)
-              TextEditor(text: editorText, selection: $textSelection)
-                .font(.system(.body, design: .monospaced))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .disabled(needsDraftReview)
-                .accessibilityLabel("File text")
-                .accessibilityIdentifier("text-editor.body")
-                .raiunTextEditorSurface(showPrompt: textBytes.isEmpty && !needsDraftReview)
+              textEntry
             } else if failure == nil {
               ProgressView("Opening text file…")
             }
@@ -369,6 +352,27 @@ struct TextFileEditorView: View {
       inputRevision = UUID()
       failure = nil
     } catch { failure = Self.userMessage(error) }
+  }
+
+  @ViewBuilder private var textEntry: some View {
+    Text("File text")
+      .font(.subheadline)
+      .foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityHidden(true)
+    DocumentEditorTools(
+      text: editorText, selection: $textSelection, history: $history,
+      markdown: MarkdownPreviewBlock.supports(fileName: target.item.name),
+      enabled: ready && !needsDraftReview, identifier: "text-editor",
+      onRestore: restoreEditorState)
+    TextEditor(text: editorText, selection: $textSelection)
+      .font(.system(.body, design: .monospaced))
+      .textInputAutocapitalization(.never)
+      .autocorrectionDisabled()
+      .disabled(needsDraftReview)
+      .accessibilityLabel("File text")
+      .accessibilityIdentifier("text-editor.body")
+      .raiunTextEditorSurface(showPrompt: textBytes.isEmpty && !needsDraftReview)
   }
 
   private func restoreEditorState(_ state: DocumentEditorHistory.Field) {
