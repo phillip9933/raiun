@@ -87,7 +87,8 @@ struct FileOpeningChoiceView: View {
   struct FileOpeningChoiceUITestFixture: View {
     static var enabled: Bool {
       let arguments = ProcessInfo.processInfo.arguments
-      return arguments.contains("--ui-testing") && arguments.contains("--ui-file-opening-choice-test")
+      return arguments.contains("--ui-testing")
+        && arguments.contains("--ui-file-opening-choice-test")
     }
 
     @State private var presented = false

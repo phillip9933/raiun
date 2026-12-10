@@ -60,8 +60,15 @@ struct SettingsAccountsSection: View {
   }
 }
 
+enum FileListAppearance {
+  static let dividersKey = "showFileRowDividers"
+  static let dividersDefault = true
+}
+
 struct SettingsAppearanceSection: View {
   @Binding var appearance: String
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
 
   var body: some View {
     Section {
@@ -72,6 +79,11 @@ struct SettingsAppearanceSection: View {
       choice("System", value: "system", probe: "System")
       choice("Light", value: "light", probe: "Light")
       choice("Dark", value: "dark", probe: "Dark")
+      Toggle(isOn: $showFileRowDividers) {
+        Text("Show file row dividers")
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .accessibilityIdentifier("settings.file-row-dividers")
     } header: {
       Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
     }

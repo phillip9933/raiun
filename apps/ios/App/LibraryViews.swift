@@ -210,10 +210,16 @@ struct TransfersView: View {
             }
             Text(byteSummary(entry))
               .font(.caption).foregroundStyle(.secondary)
-          }.padding(.vertical, 4)
-        }.listStyle(.plain)
+          }
+          .padding(.vertical, 4)
+          .listRowBackground(RaiunTheme.surface)
+          .listRowSeparatorTint(RaiunTheme.divider)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
       }
     }
+    .background(RaiunTheme.canvas)
     .safeAreaInset(edge: .bottom) {
       if let accountID = store.selectedAccount?.id,
         library.pendingLocalRecoveryAccounts.contains(accountID)

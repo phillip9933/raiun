@@ -69,7 +69,9 @@ final class SpaceMemberRemovalTests: XCTestCase {
     let removal = try await Self.plan()
     var changed = Self.member()
     changed["grantedToV2"] = ["group": ["id": "changed-identity"]]
-    let responses = try [Self.permissions([changed]), Self.permissions([Self.member()], action: nil)]
+    let responses = try [
+      Self.permissions([changed]), Self.permissions([Self.member()], action: nil),
+    ]
     for response in responses {
       let transport = RemovalTransport([try Self.discovery(), response])
       do {

@@ -141,7 +141,8 @@ extension AppStore {
   func checkedTrashPurge(
     _ entries: [TrashEntry], listing: TrashListing, context: TrashContext,
     authorization: @escaping @MainActor () async throws -> AccessCredential,
-    purge: @escaping @Sendable (TrashEntry, AccessCredential) async throws -> TrashPurgeAcknowledgement
+    purge: @escaping @Sendable (TrashEntry, AccessCredential) async throws ->
+      TrashPurgeAcknowledgement
   ) throws -> Task<Void, Never> {
     try requireTrash(context)
     guard !isUITest else { throw AccountTrashError.sampleAccount }

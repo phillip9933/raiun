@@ -46,6 +46,8 @@ struct BrowserView: View {
   @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
   @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
   @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var detail: CloudItem?
   @State private var addAccount = false
   @State private var grid = false
@@ -567,7 +569,7 @@ struct BrowserView: View {
                     gridGlyph(item)
                     Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
                   }.frame(maxWidth: .infinity, minHeight: 140)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                    .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("files.item.\(item.id)")
@@ -577,12 +579,14 @@ struct BrowserView: View {
             }
           }
         }.padding()
-      }.background(Color(.systemGroupedBackground))
+      }
+      .background(RaiunTheme.canvas)
         .accessibilityIdentifier("files.grid")
     } else {
       List {
         folderSearch
           .listRowInsets(EdgeInsets())
+          .listRowBackground(RaiunTheme.canvas)
           .listRowSeparator(.hidden)
         // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
@@ -596,6 +600,9 @@ struct BrowserView: View {
             inlineActionsRow(item, compact: true)
               .id(Data(item.id.utf8))
               .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+              .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+              .listRowBackground(RaiunTheme.surface)
+              .listRowSeparatorTint(RaiunTheme.divider)
           } else {
             HStack(spacing: 8) {
               Button {
@@ -610,10 +617,16 @@ struct BrowserView: View {
               itemActionsButton(item)
             }
             .contextMenu { itemActions(item) }
+            .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+            .listRowBackground(RaiunTheme.surface)
+            .listRowSeparatorTint(RaiunTheme.divider)
           }
         }
-      }.listStyle(.plain)
-        .accessibilityIdentifier("files.list")
+      }
+      .listStyle(.plain)
+      .scrollContentBackground(.hidden)
+      .background(RaiunTheme.canvas)
+      .accessibilityIdentifier("files.list")
     }
   }
 
@@ -625,7 +638,7 @@ struct BrowserView: View {
         gridGlyph(item)
         Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
       }.frame(maxWidth: .infinity, minHeight: 140)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14))
+        .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("files.item.\(item.id)")

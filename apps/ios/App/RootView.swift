@@ -51,7 +51,7 @@ struct RootView: View {
       } else if store.accounts.isEmpty {
         LoginView()
       } else {
-        AppNavigation(filesRequest: filesRequest) {
+        AppNavigation(filesRequest: filesRequest, admittedScene: admittedShortcutScene) {
           BrowserView(showSavedItems: { showSavedItems() })
         } offline: {
           OfflineView()

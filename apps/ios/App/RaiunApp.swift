@@ -57,19 +57,26 @@ struct RaiunApp: App {
 }
 
 enum RaiunTheme {
-  static let accent = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0.514, green: 0.820, blue: 0.898, alpha: 1)
-        : UIColor(red: 0, green: 0.404, blue: 0.498, alpha: 1)
-    })
+  // Storm teal roles from Raiun's shared Android redesign. Keep platform text
+  // weights, control shapes, and account-specific accents native.
+  static let accent = adaptive(light: 0x006A68, dark: 0x77D8D1)
   static let folder = accent
-  static let mutedText = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0.678, green: 0.745, blue: 0.776, alpha: 1)
-        : UIColor(red: 0.322, green: 0.388, blue: 0.427, alpha: 1)
-    })
+  static let canvas = adaptive(light: 0xF6F8FA, dark: 0x11181C)
+  static let surface = adaptive(light: 0xFFFFFF, dark: 0x192327)
+  static let mutedText = adaptive(light: 0x52636D, dark: 0xADBEC6)
+  static let divider = adaptive(light: 0xDCE3E7, dark: 0x34464E)
+
+  private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    Color(
+      uiColor: UIColor { traits in
+        let rgb = traits.userInterfaceStyle == .dark ? dark : light
+        return UIColor(
+          red: CGFloat((rgb >> 16) & 0xFF) / 255,
+          green: CGFloat((rgb >> 8) & 0xFF) / 255,
+          blue: CGFloat(rgb & 0xFF) / 255,
+          alpha: 1)
+      })
+  }
 }
 
 extension View {
@@ -78,7 +85,7 @@ extension View {
     #if compiler(>=6.2)
       if #available(iOS 26, *) {
         scrollEdgeEffectHidden(true, for: .top)
-          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+          .toolbarBackground(RaiunTheme.canvas, for: .navigationBar)
           .toolbarBackgroundVisibility(.visible, for: .navigationBar)
       } else {
         self

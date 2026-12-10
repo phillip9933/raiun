@@ -389,6 +389,37 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testStormFileRowDividersCanBeHidden() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "dark")
+    let plan = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(plan.waitForExistence(timeout: 10))
+    capture(app, name: "storm-dark-files-dividers-on-synthetic")
+
+    try navigationButton("Settings", in: app).tap()
+    let settings = app.collectionViews["screen.settings"]
+    let dividers = app.switches["settings.file-row-dividers"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    for _ in 0..<3 where !dividers.isHittable {
+      settings.swipeUp()
+    }
+    XCTAssertTrue(dividers.isHittable)
+    XCTAssertEqual(dividers.value as? String, "1")
+    dividers.tap()
+    XCTAssertEqual(dividers.value as? String, "0")
+    try navigationButton("Files", in: app).tap()
+    XCTAssertTrue(plan.waitForExistence(timeout: 5))
+    capture(app, name: "storm-dark-files-dividers-off-synthetic")
+    try navigationButton("Settings", in: app).tap()
+    for _ in 0..<3 where !dividers.isHittable {
+      settings.swipeUp()
+    }
+    XCTAssertEqual(dividers.value as? String, "0")
+    dividers.tap()
+    XCTAssertEqual(dividers.value as? String, "1")
+  }
+
+  @MainActor
   func testDarkThemeCaptures() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "dark")

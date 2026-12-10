@@ -667,3 +667,22 @@ the text. Markdown up to 16 KiB uses the existing renderer with links and images
 disabled. Larger text within the vault's existing size limit appears as plain
 text. Preview access follows the vault's existing admission and scene lifecycle.
 Native and physical acceptance are pending.
+
+## Raiun 2 and Storm teal
+
+Raiun uses the balanced R, cloud and lightning mark adopted for Android.
+The in-app crest follows Android's rendered vector geometry and uses the
+same teal roles in light and dark. The teal controls, off-white light
+canvas and deep navy dark canvas carry through Welcome, Files and
+Transfers. File row dividers are quiet and visible by default. Users can
+turn them off in Settings under Appearance. While the selected account
+has active transfers, Files reserves space for a neutral status summary.
+It shows known progress for a single transfer and opens the existing
+Transfers destination.
+
+The iPhone keeps its native tab bar, sheets, SF typography and Dynamic
+Type. iPad keeps its native sidebar. Account identities and the protected
+editor, vault and transfer behavior follow their existing access rules.
+Compare native light and dark captures and compact and large text before
+calling the new theme complete. The launcher artwork has a separate
+cross-platform review.

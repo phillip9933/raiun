@@ -23,7 +23,8 @@ final class TrashPurgeCoordinator: ObservableObject {
       case .partial(let confirmed, let selected):
         String(
           localized:
-            "The server confirmed permanent deletion for \(confirmed) of \(selected) selected items. Refresh Deleted files before continuing.")
+            "The server confirmed permanent deletion for \(confirmed) of \(selected) selected items. Refresh Deleted files before continuing."
+        )
       case .stopped: "Deletion was stopped. Refresh Deleted files before choosing an item again."
       }
     }
@@ -168,7 +169,8 @@ enum AccountTrashPurgeError: Error, LocalizedError {
     case .invalidSelection:
       String(
         localized:
-          "Select between 1 and \(TrashPurgeCoordinator.maximumBatchItems) deleted items, then confirm again.")
+          "Select between 1 and \(TrashPurgeCoordinator.maximumBatchItems) deleted items, then confirm again."
+      )
     case .busy: "A permanent deletion is still settling. Wait, then refresh Deleted files."
     case .refreshRequired: "Refresh Deleted files before choosing a new permanent deletion."
     case .reconciliationLimit:

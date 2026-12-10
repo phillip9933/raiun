@@ -239,12 +239,16 @@
       await task.value
 
       let requests = await transport.recorded()
-      XCTAssertEqual(requests.map(\.httpMethod), [
-        "GET", "PROPFIND", "DELETE", "GET", "PROPFIND", "DELETE",
-      ])
-      XCTAssertEqual(requests.filter { $0.httpMethod == "DELETE" }.map { $0.url?.path }, [
-        "/dav/spaces/trash-bin/storage/first", "/dav/spaces/trash-bin/storage/second",
-      ])
+      XCTAssertEqual(
+        requests.map(\.httpMethod),
+        [
+          "GET", "PROPFIND", "DELETE", "GET", "PROPFIND", "DELETE",
+        ])
+      XCTAssertEqual(
+        requests.filter { $0.httpMethod == "DELETE" }.map { $0.url?.path },
+        [
+          "/dav/spaces/trash-bin/storage/first", "/dav/spaces/trash-bin/storage/second",
+        ])
       XCTAssertEqual(h.store.trashPurges.state(for: context), .confirmed)
       XCTAssertThrowsError(try Self.start(h, context: context)) {
         XCTAssertEqual(
@@ -303,7 +307,9 @@
           switch entry.id {
           case "first": return ack
           case "second": return await gate.value()
-          default: XCTFail("Cancellation dispatched an unattempted batch item"); return ack
+          default:
+            XCTFail("Cancellation dispatched an unattempted batch item")
+            return ack
           }
         })
 
@@ -414,7 +420,8 @@
       }.joined()
       return HTTPResponse(
         status: 207,
-        body: Data("""
+        body: Data(
+          """
           <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
           \(rows)</d:multistatus>
           """.utf8))

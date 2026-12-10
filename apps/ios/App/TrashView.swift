@@ -118,7 +118,9 @@ struct TrashView: View {
                     }
                   }
                   .disabled(
-                    !selected && selectedDeletionIDs.count >= TrashPurgeCoordinator.maximumBatchItems)
+                    !selected
+                      && selectedDeletionIDs.count >= TrashPurgeCoordinator.maximumBatchItems
+                  )
                   .accessibilityAddTraits(selected ? .isSelected : [])
                 } else {
                   NavigationLink(value: row.id) {
@@ -292,7 +294,8 @@ struct TrashView: View {
         (error as? AccountTrashPurgeError)?.localizedDescription
         ?? (error as? AccountTrashError)?.localizedDescription
         ?? String(
-          localized: "Permanent deletion could not start. Refresh Deleted files before trying again.")
+          localized:
+            "Permanent deletion could not start. Refresh Deleted files before trying again.")
     }
   }
 

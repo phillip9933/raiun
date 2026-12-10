@@ -1,7 +1,17 @@
 {
   "images": [
     {
-      "filename": "crest.svg",
+      "filename": "crest-light.pdf",
+      "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "crest-dark.pdf",
       "idiom": "universal"
     }
   ],

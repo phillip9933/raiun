@@ -65,9 +65,10 @@
         return XCTFail("Eligible in-memory Markdown stayed unformatted.")
       }
       XCTAssertEqual(try XCTUnwrap(blocks.first).kind, .heading(1))
-      XCTAssertTrue(blocks.allSatisfy { block in
-        block.content.runs.allSatisfy { $0.link == nil && $0.imageURL == nil }
-      })
+      XCTAssertTrue(
+        blocks.allSatisfy { block in
+          block.content.runs.allSatisfy { $0.link == nil && $0.imageURL == nil }
+        })
       let large = String(repeating: "x", count: 16 * 1_024 + 1)
       guard case .plain(let value) = VaultPreview.render(large, name: "large.md") else {
         return XCTFail("Markdown parsing went beyond the presentation limit.")

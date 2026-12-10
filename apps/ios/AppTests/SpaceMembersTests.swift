@@ -389,11 +389,10 @@
       let context = try XCTUnwrap(h.store.spaceMembersContext())
       let listing = h.removalListing()
       let member = try XCTUnwrap(listing.members.first)
-      var hasPermission = false
       var sends = 0
       let services = SpaceMembersServices(
         current: { h.active }, invalidations: h.changes.eraseToAnyPublisher(),
-        list: { h.removalListing(canRemove: hasPermission) },
+        list: { h.removalListing(canRemove: h.hasRemovalPermission) },
         removeMember: { _ in
           sends += 1
           throw SpaceMemberRemovalError.outcomeUncertain
@@ -404,7 +403,7 @@
       XCTAssertNil(model.prepareRemoval(member: member))
       XCTAssertEqual(sends, 0)
 
-      hasPermission = true
+      h.hasRemovalPermission = true
       await model.load(context: context, using: services)?.value
       let review = try XCTUnwrap(model.prepareRemoval(member: member))
       let submitted = try XCTUnwrap(model.removeMember(review, context: context, using: services))
@@ -440,6 +439,7 @@
       id: "caf\u{e9}", server: URL(string: "https://members.example.test")!,
       username: "synthetic", displayName: "Synthetic account")
     var active = true
+    var hasRemovalPermission = false
     let changes = PassthroughSubject<Void, Never>()
     var space: CloudSpace { makeSpace() }
     var member: SpaceMember {

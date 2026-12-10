@@ -19,8 +19,9 @@ struct LoginView: View {
           VStack(alignment: .leading, spacing: 8) {
             RaiunBrand()
             Text("Connect to your OpenCloud server to browse your files and Spaces.")
-              .foregroundStyle(.secondary)
+              .foregroundStyle(RaiunTheme.mutedText)
           }.padding(.vertical, 8)
+            .listRowBackground(RaiunTheme.surface)
         }
         Section("Server address") {
           TextField("https://cloud.example.com", text: $server)
@@ -28,6 +29,7 @@ struct LoginView: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .accessibilityLabel("Server address").accessibilityIdentifier("login.server")
             .disabled(store.loading)
+            .listRowBackground(RaiunTheme.surface)
         }
         Section {
           Toggle("Use an app password", isOn: $useAppPassword).disabled(store.loading)
@@ -59,6 +61,7 @@ struct LoginView: View {
               : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain."
           )
         }
+        .listRowBackground(RaiunTheme.surface)
         .disabled(store.loading)
         Section {
           Button(action: connect) {
@@ -75,6 +78,7 @@ struct LoginView: View {
                 ? username.isEmpty || password.isEmpty : presenter == nil)
           )
           .accessibilityIdentifier("login.connect")
+          .listRowBackground(RaiunTheme.surface)
           if store.loading {
             Button("Cancel sign-in", role: .cancel) {
               signInTask?.cancel()
@@ -83,6 +87,8 @@ struct LoginView: View {
           }
         }
       }
+      .scrollContentBackground(.hidden)
+      .background(RaiunTheme.canvas)
       .navigationTitle("Welcome")
       .navigationBarTitleDisplayMode(.inline)
       .background(SignInPresentationAnchor { presenter = $0 }.frame(width: 0, height: 0))
