@@ -29,6 +29,26 @@ final class FavoritesClientTests: XCTestCase {
     }
   }
 
+  func testAuthorityIsCheckedBeforeReadsImmediatelyBeforeMutationAndAfterAcknowledgement()
+    async throws
+  {
+    for stop in 1...3 {
+      let metadata = FavoritesFixtureTransport(fixture.metadata())
+      let action = FavoritesFixtureTransport([HTTPResponse(status: 204, body: Data())])
+      let authority = FavoriteAuthorityCounter(stop: stop)
+      do {
+        try await client(metadata, action).setFavorite(
+          true, for: fixture.item(), in: fixture.space, credential: fixture.credential,
+          requireCurrent: { try await authority.requireCurrent() })
+        XCTFail("Withdrawn authority returned success")
+      } catch { XCTAssertTrue(error is CancellationError) }
+      let reads = await metadata.recorded()
+      let writes = await action.recorded()
+      XCTAssertEqual(reads.count, stop == 1 ? 0 : 2)
+      XCTAssertEqual(writes.count, stop == 3 ? 1 : 0)
+    }
+  }
+
   func testUnadmittedAndUnsupportedItemsMakeNoRequest() async throws {
     let targets = [
       fixture.item(folder: true), fixture.item(encrypted: true), fixture.item(etag: nil),
@@ -180,5 +200,15 @@ final class FavoritesClientTests: XCTestCase {
     -> FavoritesClient
   {
     FavoritesClient(account: fixture.account, metadataTransport: metadata, actionTransport: action)
+  }
+}
+
+private actor FavoriteAuthorityCounter {
+  let stop: Int
+  private var count = 0
+  init(stop: Int) { self.stop = stop }
+  func requireCurrent() throws {
+    count += 1
+    if count == stop { throw CancellationError() }
   }
 }

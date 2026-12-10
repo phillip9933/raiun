@@ -284,14 +284,17 @@ final class FileLibrary: ObservableObject {
     admittedAccounts.insert(accountID)
   }
 
+  @discardableResult
   func download(
     item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest,
-    continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil
-  ) {
+    continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
+    requireCurrent: (@MainActor @Sendable () throws -> Void)? = nil,
+    onSettled: (@MainActor (TransferEntry.Status) -> Void)? = nil
+  ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled, !item.isFolder,
       let length = item.size, let etag = item.etag
-    else { return }
+    else { return nil }
     guard
       !history.contains(where: {
         $0.accountID == account.id && $0.item.id == item.id && $0.space.id == space.id
@@ -299,13 +302,14 @@ final class FileLibrary: ObservableObject {
       })
     else {
       message = "This file is already downloading."
-      return
+      return nil
     }
     let record = OfflineRecord(accountID: account.id, item: item, spaceID: space.id)
     let entry = TransferEntry(
       id: record.id, accountID: account.id, item: item, space: space,
       startedAt: Date(), status: .downloading, received: 0)
     do {
+      try requireCurrent?()
       let catalog = try catalog()
       let staging = try catalog.stagingURL(for: record)
       history.insert(entry, at: 0)
@@ -318,17 +322,21 @@ final class FileLibrary: ObservableObject {
         // The transfer owns its library until persistence and cleanup finish.
         // The nested progress callback does not extend that ownership.
         task: Task { [self] in
+          var settledStatus = TransferEntry.Status.failed
           defer {
+            onSettled?(settledStatus)
             transferContinuation.end(entry.id)
             tasks[entry.id] = nil
             refreshLocalRecoveryAccounts()
           }
           do {
             try requireAdmission(account.id, admission: admission)
+            try requireCurrent?()
             _ = try await downloader.download(
               request: request, expectedETag: etag,
               expectedLength: length, destination: staging,
               responseAccepted: { [self] in
+                try await MainActor.run { try requireCurrent?() }
                 try await continueAcceptedDownload(
                   entry.id, accountID: account.id, admission: admission,
                   isCurrent: continuationIsCurrent)
@@ -337,7 +345,9 @@ final class FileLibrary: ObservableObject {
               await self?.updateProgress(id: entry.id, admission: admission, received: received)
             }
             try requireAdmission(account.id, admission: admission)
+            try requireCurrent?()
             _ = try catalog.commit(record, downloadedFile: staging)
+            settledStatus = .completed
             finish(id: entry.id, status: .completed)
             if activeAccountID == account.id { selectAccount(account.id) }
           } catch {
@@ -352,13 +362,14 @@ final class FileLibrary: ObservableObject {
                   "A temporary download could not be removed. Unlock your device and retry account recovery."
               }
             }
-            finish(
-              id: entry.id,
-              status: Task.isCancelled || error is CancellationError ? .cancelled : .failed)
+            settledStatus = Task.isCancelled || error is CancellationError ? .cancelled : .failed
+            finish(id: entry.id, status: settledStatus)
           }
         })
+      return entry.id
     } catch {
       message = "The download could not be started. Check available storage and unlock your device."
+      return nil
     }
   }
 

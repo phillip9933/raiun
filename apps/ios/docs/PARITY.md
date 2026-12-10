@@ -138,6 +138,53 @@ covers Welcome. The matching iPhone screen states still need fresh captures.
 | Welcome, Settings and editors | Shared crest and palette, Personalization first, and a Permissions screen showing iOS camera and photo access. The editor follow-up adds OpenCloud Note formatting buttons and toolbar order, plus selection-based Markdown tools and Select all. | Paired screen captures across text sizes and both appearances, native and protected editor journeys, plain-text Undo/Redo parity and live sign-in. |
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
+The Files action menu can enter selection for ordinary files. The
+selection header shows a count and offers **Keep offline**, **Add to
+Favorites** and **Copy**. Each file must still match its listed identity, version,
+parent folder and owner scene before starting. The actions process one
+file at a time and report confirmed results. Copy shows one reviewed
+ordinary destination for the selection, stops after the first failure
+and distinguishes confirmed copies from uncertain or unattempted files.
+**Clear local** removes reviewed downloads for those same item identities
+from this device, including earlier saved revisions. Folder selection,
+bulk move and deletion, and iPhone acceptance remain open.
+
+The iPhone Add menu anchors to its lower-right button while keeping the
+list visible. Rows and tiles show the current filtered folder and file
+counts. Account information opens from the account menu or Settings and
+shows the selected account's read-only profile, group labels and quota
+when supplied by the server. The account color is edited locally.
+Profile photo management and live iPhone acceptance remain open.
+
+Server connection Settings shows the selected server and offers an
+explicit HTTPS reachability check. The check uses the server's status
+endpoint, sends no credentials, and keeps results inside the active
+account and scene. Network routing and certificate configuration remain
+open.
+
+Compact Files uses one custom wordmark header. The locations heading
+includes Refresh. The folder toolbar has Up for nested folders and a
+separate account search action. The iPad detail column uses its native
+navigation bar. The account-color editor previews the same choice in
+light and dark appearance.
+
+Scan review can choose an ordinary Personal or project Space and one of
+its nested folders within the admitted account. Each upload verifies the
+destination again. Scanner picker appearance, upload integration and
+phone acceptance still need native verification.
+
+Foreground folder backup profiles offer **Photos**, **Videos** and
+**All files**. They use the source provider's file type and keep the
+existing exclusions and date rules. Earlier saved profiles open as
+**All files**. Automatic backup and validation with physical Files
+providers remain open.
+
+An unlocked vault can open an eligible JPEG or PNG on tap. The preview
+uses authenticated content up to 128 KiB and produces a bitmap up to
+512 pixels per side for the owning active scene. Inline thumbnails,
+larger images and encrypted offline copies remain open. Native rendering
+and device acceptance are pending.
+
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
 189 tests at `f995eda`, with one physical-only skip per lane.
 The native All spaces and Save as journeys passed on all three.

@@ -24,6 +24,7 @@ struct AppNavigation: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
@@ -196,7 +197,7 @@ struct AppNavigation: View {
             .environment(\.raiunCompactDrawerIsOpen, showsMenu)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
           VStack(spacing: 0) {
-            if isCompactFilesDestination { activeTransferSummary }
+            if showsCompactTransferSummary { activeTransferSummary }
             compactDock
           }
           .fixedSize(horizontal: false, vertical: true)
@@ -231,11 +232,12 @@ struct AppNavigation: View {
     #endif
   }
 
-  private var isCompactFilesDestination: Bool {
+  private var showsCompactTransferSummary: Bool {
     #if DEBUG
       if referenceContent != nil { return false }
     #endif
-    return selection == .tab(.personal) || selection == .tab(.spaces)
+    guard let tab = selection.tab else { return false }
+    return tab != .transfers
   }
 
   private var compactDock: some View {
@@ -399,7 +401,8 @@ struct AppNavigation: View {
     #if RAIUN_VAULT_LINKED
       guard !store.isUITest, !store.loading else { return nil }
       return {
-        guard canOpenMenu, let presentation = store.encryptedSpaceBrowser.start(in: store)
+        guard canOpenMenu, let sceneID,
+          let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
         else { return }
         closeMenu()
         drawerVault = presentation

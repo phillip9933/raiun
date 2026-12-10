@@ -5,6 +5,10 @@ public enum UploadCondition: Sendable {
   case replace(expectedETag: String)
 }
 
+public enum ReviewedCopyError: Error, Equatable, Sendable {
+  case refusedCondition
+}
+
 public enum OrdinaryPlacementError: Error, Equatable, Sendable, LocalizedError {
   case encryptedTree, unverifiedMetadata, treeLimit
 
@@ -70,13 +74,36 @@ public struct OpenCloudClient: Sendable {
     try Task.checkCancellation()
   }
 
+  /// Review and revalidate a same-account ordinary folder under a live owner lease.
+  public func verifyOrdinaryCopyFolder(
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    guard !expectedID.isEmpty, expectedID.utf8.count <= 4_096 else {
+      throw CloudError.invalidResponse
+    }
+    try await requireCurrent()
+    try EndpointPolicy(server: account.server).resource(folder, in: space.davRoot)
+    guard
+      try await matchesOrdinarySpace(
+        space, credential: credential,
+        admits: { $0.driveType?.isPersonalOrProject == true && $0.root?.deleted?.state == nil },
+        requireCurrent: requireCurrent)
+    else { throw OrdinaryPlacementError.unverifiedMetadata }
+    try await checkExactOrdinaryFolder(
+      folder, expectedID: expectedID, in: space, credential: credential,
+      requireCurrent: requireCurrent)
+    try await requireCurrent()
+  }
+
   private func matchesOrdinarySpace(
-    _ captured: CloudSpace, credential: AccessCredential, admits: (Drive) -> Bool
+    _ captured: CloudSpace, credential: AccessCredential, admits: (Drive) -> Bool,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil
   ) async throws -> Bool {
     // Include encrypted and trashed entries in the uniqueness check. A second
     // drive must not be able to advertise the same physical DAV root.
     let matches: [(id: String, root: DriveRoot, ordinary: Bool)] = try await listGraphSpaces(
-      credential: credential, requireCompleteResponse: true
+      credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent
     ) { drive, policy in
       guard let root = drive.root else { return nil }
       let rootParts = root.webDavUrl.cloudPathSegments
@@ -299,6 +326,58 @@ public struct OpenCloudClient: Sendable {
       destinationSpace: destinationSpace, method: .copy, credential: credential)
   }
 
+  /// Copies one reviewed ordinary file without replacing a destination. The supplied
+  /// owner check runs at the request boundary after all metadata preflight.
+  public func copyReviewedOrdinaryFile(
+    _ item: CloudItem,
+    sourceSpace: CloudSpace, sourceFolder: URL, sourceFolderID: String,
+    destinationSpace: CloudSpace, destinationFolder: URL, destinationFolderID: String,
+    credential: AccessCredential, requireCurrent: @escaping @Sendable () async throws -> Void,
+    beforeSubmit: @Sendable () async throws -> Void
+  ) async throws {
+    try Task.checkCancellation()
+    try OrdinaryFileBatchDownloadPolicy.validate([item], folder: sourceFolder)
+    try validateItem(item, space: sourceSpace)
+    let destination = try childURL(name: item.name, parent: destinationFolder, in: destinationSpace)
+    let sourceURL = try childURL(name: item.name, parent: sourceFolder, in: sourceSpace)
+    guard sourceURL.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8),
+      destination.cloudPathSegments != item.url.cloudPathSegments
+    else {
+      throw CloudError.invalidEndpoint
+    }
+    try await verifyOrdinaryCopyFolder(
+      sourceFolder, expectedID: sourceFolderID, in: sourceSpace, credential: credential,
+      requireCurrent: requireCurrent)
+    try await verifyOrdinaryCopyFolder(
+      destinationFolder, expectedID: destinationFolderID, in: destinationSpace,
+      credential: credential,
+      requireCurrent: requireCurrent)
+    let etag = try Self.strongETag(item.etag)
+    let source = try await listing(
+      item.url, space: sourceSpace, children: false, expectedID: item.id, credential: credential,
+      requireOrdinaryMetadata: true, requireExactSelf: true)
+    guard source.count == 1, let current = source.first, !current.isFolder,
+      current.etag?.utf8.elementsEqual(etag.utf8) == true
+    else { throw CloudError.preconditionRequired }
+
+    var mutation = try request(item.url, method: "COPY", credential: credential)
+    mutation.setValue(etag, forHTTPHeaderField: "If-Match")
+    mutation.setValue("F", forHTTPHeaderField: "Overwrite")
+    mutation.setValue(destination.absoluteString, forHTTPHeaderField: "Destination")
+    mutation.setValue("infinity", forHTTPHeaderField: "Depth")
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try await beforeSubmit()
+    // Once called, a failed exchange cannot prove the server did not commit.
+    let response = try await transport.send(
+      mutation, maximumResponseBytes: DavMultistatus.maximumBytes)
+    guard response.url?.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8) == true,
+      response.contentRange == nil, response.body.count <= DavMultistatus.maximumBytes
+    else { throw CloudError.invalidResponse }
+    if response.status == 412 { throw ReviewedCopyError.refusedCondition }
+    guard response.status == 201 else { throw CloudError.http(response.status) }
+  }
+
   private enum PlacementMethod: String {
     case copy = "COPY"
     case move = "MOVE"
@@ -441,7 +520,8 @@ public struct OpenCloudClient: Sendable {
   }
 
   func checkExactOrdinaryFolder(
-    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil
   ) async throws {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(folder, in: space.davRoot)
@@ -455,6 +535,7 @@ public struct OpenCloudClient: Sendable {
       throw EncryptedSpaceProofError.staleLocator
     }
     for (index, url) in path.enumerated() {
+      try await requireCurrent?()
       let items = try await listing(
         url, space: space, children: false, expectedID: index == 0 ? space.rootItemID : nil,
         credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)

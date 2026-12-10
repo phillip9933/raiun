@@ -25,17 +25,22 @@ final class RaiunUITests: XCTestCase {
     let documents = app.buttons["files.item.documents"]
     XCTAssertTrue(documents.waitForExistence(timeout: 10))
     documents.tap()
-    XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Documents", in: app, timeout: 5))
+    let parent =
+      FilesBrowserChrome.isCompact(in: app)
+      ? app.buttons["files.folder-up"] : app.buttons["Back"]
+    XCTAssertTrue(parent.exists)
+    XCTAssertTrue(parent.isHittable)
 
     let allSpaces = app.buttons["files.all-spaces"]
     XCTAssertTrue(allSpaces.waitForExistence(timeout: 5))
     XCTAssertTrue(allSpaces.isHittable)
     allSpaces.tap()
 
-    XCTAssertTrue(app.navigationBars["Spaces"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Spaces", in: app, timeout: 5))
     XCTAssertTrue(app.buttons["files.location.personal"].exists)
     XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
-    XCTAssertFalse(app.navigationBars["Documents"].exists)
+    XCTAssertFalse(FilesBrowserChrome.isAt("Documents", in: app))
     XCTAssertFalse(app.textFields["files.search"].exists)
     capture(app, name: "light-spaces-from-folder-synthetic")
   }
@@ -61,7 +66,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.keyboards.firstMatch.exists)
     personal.tap()
 
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 5))
     XCTAssertTrue(documents.waitForExistence(timeout: 5))
     XCTAssertFalse(app.keyboards.firstMatch.exists)
     XCTAssertFalse(search.exists)
@@ -497,6 +502,12 @@ final class RaiunUITests: XCTestCase {
     add.tap()
     let addPanel = app.scrollViews["files.add.actions"]
     XCTAssertTrue(addPanel.waitForExistence(timeout: 5))
+    if app.descendants(matching: .any)["navigation.dock"].exists {
+      XCTAssertTrue(addPanel.staticTexts["Add to: Personal"].exists)
+      XCTAssertLessThanOrEqual(addPanel.frame.maxY, add.frame.minY)
+      XCTAssertGreaterThan(addPanel.frame.minX, app.frame.minX + 8)
+      XCTAssertTrue(add.isSelected)
+    }
     let upload = addPanel.buttons["files.add.upload"]
     assertOptionIsHittable(upload, in: app, captureName: "upload-add-action-unavailable")
     upload.tap()
@@ -587,11 +598,20 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
     revealFile(file, in: list, app: app, above: summary)
 
+    if app.descendants(matching: .any)["navigation.dock"].exists {
+      try NavigationJourney.open("shares", in: app)
+      XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 5))
+      XCTAssertTrue(summary.isHittable)
+      XCTAssertEqual(summary.value as? String, "25%")
+      XCTAssertLessThanOrEqual(summary.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
+      capture(app, name: "storm-dark-shares-active-transfer-synthetic")
+    }
     summary.tap()
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
     XCTAssertTrue(openTransfers.isHittable)
     openTransfers.tap()
     XCTAssertTrue(app.navigationBars["Transfers"].waitForExistence(timeout: 5))
+    XCTAssertFalse(summary.exists)
     let transfers = app.descendants(matching: .any)["screen.transfers"]
     XCTAssertTrue(transfers.staticTexts["Project plan.pdf"].waitForExistence(timeout: 5))
     XCTAssertFalse(transfers.staticTexts["Autumn in Kyoto.jpg"].exists)

@@ -29,7 +29,8 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
       if searchVisible { folderSearch }
     }
     .padding(.horizontal, 12)
-    .padding(.vertical, 8)
+    .padding(.top, 8)
+    .padding(.bottom, openMenu != nil && !searchVisible ? 4 : 8)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.top-search-bar")
   }

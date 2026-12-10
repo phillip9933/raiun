@@ -30,9 +30,11 @@ public struct FavoritesClient: Sendable {
   }
 
   public func setFavorite(
-    _ favorite: Bool, for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+    _ favorite: Bool, for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void = {}
   ) async throws {
     try Task.checkCancellation()
+    try await requireCurrent()
     guard !account.id.isEmpty else { throw CloudError.invalidEndpoint }
     guard !item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
     guard !item.isFolder else { throw FavoritesError.unsupportedItem }
@@ -52,9 +54,11 @@ public struct FavoritesClient: Sendable {
     let request = try FavoriteActionPolicy.request(
       server: account.server, resourceID: location.item.id, favorite: favorite,
       credential: credential, initiatorID: Self.initiatorID)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try Task.checkCancellation()
     let response: HTTPResponse
     do {
-      try Task.checkCancellation()
       response = try await actionTransport.send(request, maximumResponseBytes: 64 * 1_024)
     } catch is CancellationError {
       throw CancellationError()
@@ -68,5 +72,7 @@ public struct FavoritesClient: Sendable {
     try Task.checkCancellation()
     guard response.body.count <= 64 * 1_024 else { throw CloudError.responseTooLarge }
     guard (200..<300).contains(response.status) else { throw CloudError.http(response.status) }
+    try await requireCurrent()
+    try Task.checkCancellation()
   }
 }

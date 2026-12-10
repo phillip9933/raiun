@@ -50,6 +50,7 @@
       case password(space: String, rejected: Bool)
       case directory([Row], nested: Bool)
       case preview(name: String, content: TextPreview?)
+      case imagePreview(name: String, image: VaultStillImage?)
       case unavailable
     }
 
@@ -58,6 +59,12 @@
       let context: AccountSearchContext
       let lock: AppLockController.Admission
       let folderParent: FolderParent?
+      let imageScene: ImageScene?
+    }
+
+    private struct ImageScene: Sendable {
+      let id: AppLockSceneState.ID
+      let revision: UUID
     }
 
     private enum Locator {
@@ -105,18 +112,36 @@
     private var retirement: Task<Void, Never>?
 
     func state(for id: UUID, in store: AppStore) -> Phase {
-      admitted(id, in: store) == nil ? .closed : phase
+      guard let permit = admitted(id, in: store) else { return .closed }
+      if case .imagePreview = phase, !canUseImage(permit, in: store) { return .closed }
+      return phase
+    }
+
+    func imageIsCurrent(
+      _ id: UUID, ownerScene: AppLockSceneState.ID?, in store: AppStore
+    ) -> Bool {
+      guard let ownerScene, let permit = admitted(id, in: store),
+        permit.imageScene?.id == ownerScene
+      else { return false }
+      return canUseImage(permit, in: store)
     }
 
     func enteredPassword(for id: UUID, in store: AppStore) -> String {
       admitted(id, in: store) == nil ? "" : password
     }
 
-    func start(in store: AppStore, folderParent: FolderParent? = nil) -> Presentation? {
+    func start(
+      in store: AppStore, folderParent: FolderParent? = nil, ownerScene: AppLockSceneState.ID? = nil
+    ) -> Presentation? {
       guard admission == nil, retirement == nil, !store.isUITest,
         let lock = try? store.appLock.captureAdmission(), let context = store.searchContext()
       else { return nil }
-      let permit = Admission(id: UUID(), context: context, lock: lock, folderParent: folderParent)
+      let imageScene = ownerScene.flatMap { scene in
+        store.appLock.ownerSceneRevision(scene).map { ImageScene(id: scene, revision: $0) }
+      }
+      let permit = Admission(
+        id: UUID(), context: context, lock: lock, folderParent: folderParent, imageScene: imageScene
+      )
       admission = permit
       loadInventory(permit.id, in: store)
       return Presentation(id: permit.id, isFolderInventory: folderParent != nil)
@@ -257,13 +282,24 @@
       move(to: Array(directories.dropLast()), permit: permit, in: store)
     }
 
-    func preview(_ row: UUID, presentation: UUID, in store: AppStore) {
+    func preview(
+      _ row: UUID, presentation: UUID, in store: AppStore, ownerScene: AppLockSceneState.ID? = nil
+    ) {
       guard let permit = admitted(presentation, in: store), operation == nil,
         case .directory = phase, let active = session,
         let entry = folderRows.first(where: { $0.row.id == row }), entry.row.canPreview,
         let file = entry.file
       else { return }
       let name = entry.row.name
+      if let format = VaultStillImage.Format(fileName: name) {
+        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+          let directory = directories.last
+        else { return }
+        previewImage(
+          file, name: name, format: format, directory: directory, session: active,
+          permit: permit, in: store)
+        return
+      }
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
@@ -288,9 +324,40 @@
       }
     }
 
+    private func previewImage(
+      _ file: EncryptedFile, name: String, format: VaultStillImage.Format,
+      directory: EncryptedDirectory, session: Session, permit: Admission, in store: AppStore
+    ) {
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let ciphertext = try await store.encryptedFileCiphertext(
+            file, in: directory, context: permit.context, sessionEpoch: permit.id
+          ) { try self.requireImage(permit, in: store) }
+          try requireImage(permit, in: store)
+          let image = try await session.owner.withDecodedContent(
+            ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
+            scope: session.scope
+          ) { (content: borrowing VaultContentBytes) in
+            try VaultStillImage.render(content, format: format)
+          }
+          try requireImage(permit, in: store)
+          phase = .imagePreview(name: name, image: image)
+        } catch {
+          if canUseImage(permit, in: store) { phase = .imagePreview(name: name, image: nil) }
+        }
+      }
+    }
+
     func closePreview(_ id: UUID, in store: AppStore) {
-      guard admitted(id, in: store) != nil, case .preview = phase else { return }
-      phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
+      guard admitted(id, in: store) != nil else { return }
+      switch phase {
+      case .preview, .imagePreview:
+        phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
+      default:
+        break
+      }
     }
 
     func revoke(_ id: UUID? = nil) {
@@ -348,7 +415,10 @@
         try require(permit, in: store)
         let name = try await active.owner.decodeName(entry.encodedName, scope: active.scope)
         try require(permit, in: store)
-        let canPreview = entry.file != nil && TextPreview.supports(name: name)
+        let canPreview =
+          entry.file != nil
+          && (TextPreview.supports(name: name)
+            || (canUseImage(permit, in: store) && VaultStillImage.Format(fileName: name) != nil))
         let row = Row(
           id: UUID(), name: name, isFolder: entry.folder != nil, canPreview: canPreview)
         rows.append(FolderRow(row: row, directory: entry.folder, file: entry.file))
@@ -377,6 +447,15 @@
     private func canUse(_ permit: Admission, in store: AppStore) -> Bool {
       !Task.isCancelled && admission?.id == permit.id && store.appLock.accepts(permit.lock)
         && store.searchContextIsCurrent(permit.context)
+    }
+
+    private func canUseImage(_ permit: Admission, in store: AppStore) -> Bool {
+      guard canUse(permit, in: store), let scene = permit.imageScene else { return false }
+      return store.appLock.ownerSceneRevision(scene.id) == scene.revision
+    }
+
+    private func requireImage(_ permit: Admission, in store: AppStore) throws {
+      guard canUseImage(permit, in: store) else { throw CancellationError() }
     }
 
     private func require(_ permit: Admission, in store: AppStore) throws {

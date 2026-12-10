@@ -24,6 +24,7 @@ public struct FolderBackupPreparation: Sendable {
   public let candidates: [Candidate]
   public let excludedEntries: Int
   public let skippedSpecialEntries: Int
+  public let filteredFiles: Int
 
   /// Call away from the UI with the current account and an admitted profile.
   public static func inspect(
@@ -54,8 +55,13 @@ public struct FolderBackupPreparation: Sendable {
     var files = Set<Data>()
     var folders = Set<Data>()
     var candidates: [Candidate] = []
+    var filteredFiles = 0
     for source in inventory.files {
       try Task.checkCancellation()
+      guard profile.mediaType.includes(contentType: source.contentType) else {
+        filteredFiles += 1
+        continue
+      }
       guard let name = source.relativePath.last else {
         throw BackupPlanningError.invalidRelativePath
       }
@@ -84,7 +90,7 @@ public struct FolderBackupPreparation: Sendable {
     try Task.checkCancellation()
     return FolderBackupPreparation(
       profileID: profile.id, candidates: candidates, excludedEntries: inventory.excludedEntries,
-      skippedSpecialEntries: inventory.skippedSpecialEntries)
+      skippedSpecialEntries: inventory.skippedSpecialEntries, filteredFiles: filteredFiles)
   }
 
   private static func milliseconds(_ time: Date?) throws -> Int64? {

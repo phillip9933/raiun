@@ -321,6 +321,81 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertFalse(try XCTUnwrap(unchangedSave.profiles.first).needsReview)
   }
 
+  func testLegacyRecordReadsWithoutRewriteAndFilterEditUpgradesAtomically() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner, paused: true).confirmingDestination(
+      itemID: "fixed-folder")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    let directory = library.appendingPathComponent("FolderBackups", isDirectory: true)
+    let leaf = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        .first(where: { $0.pathExtension == "json" }))
+    var record = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
+    record["version"] = 1
+    var profiles = try XCTUnwrap(record["profiles"] as? [[String: Any]])
+    profiles[0].removeValue(forKey: "mediaType")
+    record["profiles"] = profiles
+    let legacyBytes = try JSONSerialization.data(withJSONObject: record)
+    try legacyBytes.write(to: leaf, options: .atomic)
+    let legacy = try store.read(for: owner)
+    XCTAssertEqual(legacy.profiles.first?.mediaType, .allFiles)
+    XCTAssertEqual(try Data(contentsOf: leaf), legacyBytes)
+    let revision = try XCTUnwrap(legacy.revision)
+    let changed = try store.updateMediaType(
+      .photos, profileID: selected.id, for: owner, expectedRevision: revision)
+    XCTAssertNotEqual(changed.revision, revision)
+    let reloaded = try XCTUnwrap(store.read(for: owner).profiles.first)
+    XCTAssertEqual(reloaded.mediaType, .photos)
+    XCTAssertTrue(reloaded.paused)
+    XCTAssertTrue(reloaded.needsReview)
+    XCTAssertEqual(reloaded.destinationItemID, "fixed-folder")
+    XCTAssertEqual(reloaded.exclusions, selected.exclusions)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    XCTAssertEqual(try encoder.encode(reloaded.source), try encoder.encode(selected.source))
+    let upgraded = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
+    XCTAssertEqual(upgraded["version"] as? Int, 2)
+    XCTAssertThrowsError(
+      try store.updateMediaType(
+        .videos, profileID: selected.id, for: owner, expectedRevision: revision))
+    let unchanged = try store.updateMediaType(
+      .photos, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(changed.revision))
+    XCTAssertEqual(unchanged.revision, changed.revision)
+    XCTAssertNotNil(saved.revision)
+  }
+
+  func testRecordsRejectMissingFilterUnknownVersionAndFilteredLegacyVersion() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    _ = try store.write([profile(for: owner)], for: owner, expectedRevision: nil)
+    let leaf = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(
+        at: library.appendingPathComponent("FolderBackups"), includingPropertiesForKeys: nil
+      ).first(where: { $0.pathExtension == "json" }))
+    let initial = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
+    for version in [1, 2, 3] {
+      var record = initial
+      record["version"] = version
+      if version == 1 {
+        var profiles = try XCTUnwrap(record["profiles"] as? [[String: Any]])
+        profiles[0]["mediaType"] = "IMAGE"
+        record["profiles"] = profiles
+      } else if version == 2 {
+        var profiles = try XCTUnwrap(record["profiles"] as? [[String: Any]])
+        profiles[0].removeValue(forKey: "mediaType")
+        record["profiles"] = profiles
+      }
+      try JSONSerialization.data(withJSONObject: record).write(to: leaf, options: .atomic)
+      XCTAssertThrowsError(try store.read(for: owner)) {
+        XCTAssertEqual($0 as? FolderBackupProfileError, .invalidProfile)
+      }
+    }
+  }
+
   private func account() -> CloudAccount {
     CloudAccount(
       id: UUID().uuidString, server: SearchFixtures.server, displayName: "Synthetic")

@@ -7,7 +7,10 @@ struct FavoritesServices: Sendable {
   let authorization: @MainActor @Sendable () async throws -> AccessCredential
   let snapshot: @Sendable (AccessCredential) async throws -> FavoriteSnapshot
   let resolve: @Sendable (FavoriteLocator, AccessCredential) async throws -> SearchLocation
-  let action: @Sendable (Bool, CloudItem, CloudSpace, AccessCredential) async throws -> Void
+  let action:
+    @Sendable (
+      Bool, CloudItem, CloudSpace, AccessCredential, @escaping @Sendable () async throws -> Void
+    ) async throws -> Void
 }
 
 extension AppStore {
@@ -45,10 +48,10 @@ extension AppStore {
           try await SearchHydrator(account: account).resolve(locator, credential: credential)
         }
       },
-      action: { desired, item, space, credential in
+      action: { desired, item, space, credential, requireCurrent in
         try await self.checkedSearchResult(context: context) {
           try await FavoritesClient(account: account).setFavorite(
-            desired, for: item, in: space, credential: credential)
+            desired, for: item, in: space, credential: credential, requireCurrent: requireCurrent)
         }
       })
   }

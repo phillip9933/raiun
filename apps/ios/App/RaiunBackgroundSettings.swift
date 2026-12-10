@@ -21,7 +21,7 @@ struct RaiunBackgroundSettings: View {
       if hasImage {
         Button("Preview") { showingPreview = true }
           .accessibilityIdentifier("settings.background.preview")
-        Button("Remove image", role: .destructive) {
+        Button("Use default background") {
           Task { await background.remove() }
         }
         .disabled(!background.isReady || background.isBusy)

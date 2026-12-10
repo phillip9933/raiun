@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 import XCTest
 
@@ -51,4 +52,107 @@ final class LinkedVaultOwnerTests: XCTestCase {
       XCTFail("A sealed owner admitted content decoding")
     } catch VaultCodecError.unavailable {}
   }
+  #if RAIUN_VAULT_LINKED
+    func testLinkedStillImagePreviewAuthenticatesAndOwnsIndependentPixels() async throws {
+      struct Fixture {
+        let length: Int
+        let encoded: String
+        func bytes() throws -> Data {
+          try XCTUnwrap(Data(base64Encoded: encoded, options: .ignoreUnknownCharacters))
+        }
+      }
+      let scope = VaultCodecScope(
+        accountID: "synthetic", server: URL(string: "https://vault.example.invalid")!,
+        spaceID: "space", rootID: "root", epoch: UUID())
+      let owner = VaultCodecOwner(scope: scope)
+      let proof = Data(
+        "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxjJdqt8tZwz4T4aqNHEYH6So6VL7q9CSyqqMsXVy3mVBuGfURA3SHYnF3y6oosH89wfxTYp"
+          .utf8)
+      try await owner.unlock(password: Array("potato".utf8), proof: proof, scope: scope)
+      // Synthetic PNG/JPEG fixtures framed and secretbox-authenticated with the public test key.
+      let png = Fixture(
+        length: 77,
+        encoded: """
+          UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxitYvAS2i/vwiyn/OTZKYj1G8c2zJZ9ZxeHV/3h4BzgZo
+          WsfHMDfUAJK0yMlLoFSqL99QYZdVOuWf6z1RK/fgWjxbXBhKq555HQ2vu1h7E7/Qhg2EnR01h6uxeEq08=
+          """)
+      let jpeg = Fixture(
+        length: 287,
+        encoded: """
+          UkNMT05FAAACAgMEBQYHCAkKCwwNDg8QERITFBUWFxh9xrZXzFDKckshtedZkHsrz91jVt0ZYWHapsARILlfOX
+          HaTQskk2huTf9mFfAt8E3T7oiOZAUavoWzYZJXUL4Fiwoj3dcRUQFgmPO8b/LTcnhPCiPITPUjszxa73L4L6Bj
+          qmYh+0LOtJTonRqSb5lvqGv9pDOCTnr105518WfCJ7NAJlpPaUZGvky53y+YVHhC+etidLRI99/neBDPF+T8nQ
+          r2UeA+sSsGlxb6U+zUwcvajbWxwEdj1NtI+hNc5o9Rg9jBoSTLZXE3oGJ/wFUcDVlqI67LOpG67kx7TVlY9uHv
+          /1wOTGdqh7HPYfGeLlx1lZJw3YH9FBrKBYD2TcjER/aJ+5bBUd4vHwp1XDQq5dr9HyzkrU+wN2FDtbaGhb8x6E
+          g1ojTL/1AEbhLNHAY=
+          """)
+      let animated = Fixture(
+        length: 208,
+        encoded: """
+          UkNMT05FAAADAgMEBQYHCAkKCwwNDg8QERITFBUWFxi+4yfKOPbp6WTky7rYWX/eWyGqQRI6tGByoYlVwbOSW2
+          JJmLw/91FG5BdaBg8VdwZrEgd0Li0i2nnj2YlEBqpKYIuTmh7TP7AZi3oLzis9iTk+a8ZfjnV0voGBkhoQXnG2
+          4NiN/AF+9kZibiGWcTQ18macHk/Z12R36WDaHs8+49pQtOY21t3v3x2nKGG59EAqzFzXiCtptbw9V54OCzxUJl
+          AeDscuTRxdy64NcEZSat/7H70q73OcIfty5c3hpX+4PwMXFPgX0u748aqnB6Vv9y7L04S4pMddc4vgey3vmg==
+          """)
+      let large = Fixture(
+        length: 114,
+        encoded: """
+          UkNMT05FAAAEAgMEBQYHCAkKCwwNDg8QERITFBUWFxh11FV0pqmMX1azNwaZOg0e4eDnS2PacZCk3zidPuVw8N
+          BPPp60ggdLgd5CbgWdfi2rsxbrGO+/n0sYffyElTXONzMWXKE8C7sfz+yEzaSBPImm5MzeUpo15HwsTH12Cl0o
+          B1JLcTPa+gn6CUjQ8IgRlQSkKrP0xZIfnEbOlToaULfZ
+          """)
+      let truncated = Fixture(
+        length: 65,
+        encoded: """
+          UkNMT05FAAAFAgMEBQYHCAkKCwwNDg8QERITFBUWFxiyOJk+Xsa05NbNcRl/poCn50jumCa6Du7d42ohQtR6r7
+          bkKDoJmD9gz5/hceFUVUbPGO0OJ/IRV+XlY4dzWbLHKRKCy1F39Sq6xkMGZs3sL0w=
+          """)
+      func decode(_ fixture: Fixture, as format: VaultStillImage.Format) async throws
+        -> VaultStillImage
+      {
+        try await owner.withDecodedContent(
+          fixture.bytes(), expectedPlaintextLength: fixture.length, scope: scope
+        ) { (content: borrowing VaultContentBytes) in
+          try VaultStillImage.render(content, format: format)
+        }
+      }
+      let pngPreview = try await decode(png, as: .png)
+      let jpegPreview = try await decode(jpeg, as: .jpeg)
+      for (fixture, kind) in [
+        (png, VaultStillImage.Format.jpeg), (animated, .png), (large, .png),
+        (truncated, .png),
+      ] {
+        do {
+          _ = try await decode(fixture, as: kind)
+          XCTFail("The image exceeded the supported still preview format")
+        } catch VaultCodecError.invalidContent {}
+      }
+      var tampered = try png.bytes()
+      tampered[tampered.count - 1] ^= 1
+      do {
+        _ = try await owner.withDecodedContent(
+          tampered, expectedPlaintextLength: png.length, scope: scope
+        ) { (content: borrowing VaultContentBytes) in
+          try VaultStillImage.render(content, format: .png)
+        }
+        XCTFail("A tampered encrypted file produced a bitmap")
+      } catch VaultCodecError.invalidContent {}
+
+      await owner.seal()
+      // Force reading the independent bitmap after the raw codec buffer and owner are gone.
+      for preview in [pngPreview, jpegPreview] {
+        XCTAssertEqual(preview.bitmap.width, 2)
+        XCTAssertEqual(preview.bitmap.height, 3)
+        let provider = try XCTUnwrap(preview.bitmap.dataProvider)
+        let pixels = try XCTUnwrap(provider.data)
+        guard CFDataGetLength(pixels) >= 4 else {
+          return XCTFail("The independent bitmap did not contain an RGBA pixel")
+        }
+        let pixel = try XCTUnwrap(CFDataGetBytePtr(pixels))
+        XCTAssertGreaterThan(pixel[0], pixel[2])
+        XCTAssertGreaterThan(pixel[2], pixel[1])
+        XCTAssertEqual(pixel[3], 255)
+      }
+    }
+  #endif
 }

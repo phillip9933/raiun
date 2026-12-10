@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import UniformTypeIdentifiers
 
 public enum FolderBackupSourceError: Error, Equatable, Sendable, LocalizedError {
   case permission, stale, wrongAccount, invalidFolder, incompleteInventory, inventoryLimit
@@ -32,6 +33,14 @@ public struct FolderBackupFile: Equatable, Sendable {
   public let relativePath: [String]
   public let size: Int64
   public let lastModified: Date?
+  public let contentType: String?
+
+  init(relativePath: [String], size: Int64, lastModified: Date?, contentType: String? = nil) {
+    self.relativePath = relativePath
+    self.size = size
+    self.lastModified = lastModified
+    self.contentType = contentType
+  }
 }
 
 public struct FolderBackupInventory: Sendable {
@@ -53,7 +62,7 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
   private static let maximumInventoryPathBytes = 4 * 1_024 * 1_024
   private static let keys: Set<URLResourceKey> = [
     .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isAliasFileKey, .isPackageKey,
-    .fileSizeKey, .contentModificationDateKey,
+    .fileSizeKey, .contentModificationDateKey, .contentTypeKey,
   ]
   private let version: Int
   private let accountID: String
@@ -241,7 +250,8 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
       }
       files.append(
         FolderBackupFile(
-          relativePath: relative, size: Int64(size), lastModified: values.contentModificationDate))
+          relativePath: relative, size: Int64(size), lastModified: values.contentModificationDate,
+          contentType: values.contentType?.preferredMIMEType))
     }
     try Task.checkCancellation()
     guard !failed.withLock({ $0 }) else { throw FolderBackupSourceError.incompleteInventory }

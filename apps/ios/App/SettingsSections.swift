@@ -12,6 +12,8 @@ struct SettingsAccountsSection: View {
   let onEditAccent: (SavedAccount) -> Void
   let onRemove: (SavedAccount) -> Void
   let onAdd: () -> Void
+  var onAccountInformation: (() -> Void)? = nil
+  var onServerConnection: (() -> Void)? = nil
 
   var body: some View {
     Section {
@@ -45,6 +47,16 @@ struct SettingsAccountsSection: View {
           .accessibilityLabel("Account color for \(account.displayName)")
           .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
         }
+      }
+      if let onAccountInformation, !isSampleAccount {
+        Button(
+          "Account information", systemImage: "person.text.rectangle", action: onAccountInformation
+        )
+        .accessibilityIdentifier("settings.account-information")
+      }
+      if let onServerConnection, !isSampleAccount {
+        Button("Server connection", systemImage: "network", action: onServerConnection)
+          .accessibilityIdentifier("settings.server-connection")
       }
       Button(action: onAdd) {
         HStack {

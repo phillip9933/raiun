@@ -27,6 +27,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public let dateOrganization: String
   public let timeZoneIdentifier: String
   public let paused: Bool
+  public let mediaType: FolderBackupMediaType
+  fileprivate var mediaTypeWasPresent = true
   // An absent flag in an older profile means there is no pending review.
   private var pendingReview: Bool? = nil
 
@@ -36,7 +38,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     id: UUID = UUID(), name: String, source: FolderBackupSource, space: CloudSpace,
     destination: URL, destinationItemID: String? = nil, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String,
-    paused: Bool = false
+    paused: Bool = false, mediaType: FolderBackupMediaType = .allFiles
   ) {
     self.id = id
     self.name = name
@@ -48,6 +50,41 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     self.dateOrganization = dateOrganization
     self.timeZoneIdentifier = timeZoneIdentifier
     self.paused = paused
+    self.mediaType = mediaType
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case id, name, source, space, destination, destinationItemID, exclusions
+    case dateOrganization, timeZoneIdentifier, paused, pendingReview, mediaType
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      id: try values.decode(UUID.self, forKey: .id),
+      name: try values.decode(String.self, forKey: .name),
+      source: try values.decode(FolderBackupSource.self, forKey: .source),
+      space: try values.decode(CloudSpace.self, forKey: .space),
+      destination: try values.decode(URL.self, forKey: .destination),
+      destinationItemID: try values.decodeIfPresent(String.self, forKey: .destinationItemID),
+      exclusions: try values.decode(String.self, forKey: .exclusions),
+      dateOrganization: try values.decode(String.self, forKey: .dateOrganization),
+      timeZoneIdentifier: try values.decode(String.self, forKey: .timeZoneIdentifier),
+      paused: try values.decode(Bool.self, forKey: .paused),
+      mediaType: values.contains(.mediaType)
+        ? try values.decode(FolderBackupMediaType.self, forKey: .mediaType) : .allFiles)
+    pendingReview = try values.decodeIfPresent(Bool.self, forKey: .pendingReview)
+    mediaTypeWasPresent = values.contains(.mediaType)
+  }
+
+  func withMediaType(_ value: FolderBackupMediaType) -> Self {
+    guard value != mediaType else { return self }
+    return Self(
+      id: id, name: name, source: source, space: space, destination: destination,
+      destinationItemID: destinationItemID, exclusions: exclusions,
+      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
+      paused: paused, mediaType: value
+    ).requiringReview(true)
   }
 
   /// Changes exclusion rules without rebinding the protected source or destination.
@@ -57,7 +94,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     return Self(
       id: id, name: name, source: source, space: space, destination: destination,
       destinationItemID: destinationItemID, exclusions: value,
-      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier, paused: paused
+      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier, paused: paused,
+      mediaType: mediaType
     ).requiringReview(true)
   }
 
@@ -66,7 +104,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       id: id, name: name, source: source, space: space, destination: destination,
       destinationItemID: destinationItemID, exclusions: exclusions,
       dateOrganization: dateOrganization,
-      timeZoneIdentifier: timeZoneIdentifier, paused: value
+      timeZoneIdentifier: timeZoneIdentifier, paused: value, mediaType: mediaType
     ).requiringReview(needsReview)
   }
 
@@ -74,7 +112,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     Self(
       id: id, name: name, source: source, space: space, destination: destination,
       destinationItemID: itemID, exclusions: exclusions, dateOrganization: dateOrganization,
-      timeZoneIdentifier: timeZoneIdentifier, paused: paused
+      timeZoneIdentifier: timeZoneIdentifier, paused: paused, mediaType: mediaType
     ).requiringReview(needsReview)
   }
 
@@ -176,7 +214,11 @@ public struct FolderBackupProfileStore {
       let bytes = try Data(contentsOf: leaf)
       guard bytes.count == length else { throw FolderBackupProfileError.invalidProfile }
       let record = try JSONDecoder().decode(Record.self, from: bytes)
-      guard record.version == 1, record.accountID.utf8.elementsEqual(account.id.utf8),
+      guard [1, 2].contains(record.version),
+        record.version == 1
+          ? record.profiles.allSatisfy({ $0.mediaType == .allFiles })
+          : record.profiles.allSatisfy(\.mediaTypeWasPresent),
+        record.accountID.utf8.elementsEqual(account.id.utf8),
         record.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
       else { throw FolderBackupProfileError.invalidProfile }
       try validate(record.profiles, account: account)
@@ -209,6 +251,20 @@ public struct FolderBackupProfileStore {
     guard !value.utf8.elementsEqual(profile.exclusions.utf8) else { return snapshot }
     return try write(
       snapshot.profiles.map { $0.id == profileID ? replacement : $0 },
+      for: account, expectedRevision: expectedRevision)
+  }
+
+  public func updateMediaType(
+    _ value: FolderBackupMediaType, profileID: UUID, for account: CloudAccount,
+    expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID })
+    else { throw FolderBackupProfileError.changed }
+    guard value != profile.mediaType else { return snapshot }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? $0.withMediaType(value) : $0 },
       for: account, expectedRevision: expectedRevision)
   }
 
@@ -258,7 +314,7 @@ public struct FolderBackupProfileStore {
     for account: CloudAccount, revision: UUID
   ) throws -> SavedFolderBackupProfiles {
     let record = Record(
-      version: 1, accountID: account.id, server: account.server,
+      version: 2, accountID: account.id, server: account.server,
       revision: revision, profiles: profiles, photoBackup: photoBackup)
     let bytes = try JSONEncoder().encode(record)
     guard bytes.count <= Self.maximumBytes else { throw FolderBackupProfileError.invalidProfile }

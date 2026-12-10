@@ -38,7 +38,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     XCTAssertEqual(error.label, requirement)
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
     XCTAssertFalse(app.buttons["app.retry-preview-cleanup"].exists)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     try restoreFirstFile(app, stage: "after-context-preview")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
     XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)
@@ -58,7 +58,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     let closed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: detailsBar)
     XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     try restoreFirstFile(app, stage: "after-details")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
     XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)

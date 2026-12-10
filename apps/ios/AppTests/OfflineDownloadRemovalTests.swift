@@ -60,6 +60,25 @@
       XCTAssertEqual(try catalog.read(accountID: accountB), [foreign])
     }
 
+    func testClearLocalMatchesOlderSavedRevisionAndRemovesOnlyItsCapturedCopy() throws {
+      let (library, catalog) = try fixture()
+      let saved = try save(catalog, account: accountA)
+      let otherAccount = try save(catalog, account: accountB)
+      let current = CloudItem(
+        id: saved.item.id, name: saved.item.name, url: saved.item.url,
+        isFolder: false, size: 8, modifiedAt: nil, etag: "\"newer-server-version\"")
+      library.selectAccount(accountA)
+      let captured = OfflineDownloadIdentity.matching(
+        records: library.offline, items: [current], accountID: accountA, spaceID: saved.spaceID)
+      XCTAssertEqual(captured, [saved])
+      let result = library.removeOffline(
+        captured, accountID: accountA, admission: try library.accessController.captureAdmission())
+      XCTAssertEqual(result.removed, 1)
+      XCTAssertEqual(result.notRemoved, 0)
+      XCTAssertTrue(try catalog.read(accountID: accountA).isEmpty)
+      XCTAssertEqual(try catalog.read(accountID: accountB), [otherAccount])
+    }
+
     private func fixture() throws -> (FileLibrary, OfflineCatalog) {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .resolvingSymlinksInPath().standardizedFileURL

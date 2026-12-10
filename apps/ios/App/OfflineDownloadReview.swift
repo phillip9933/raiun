@@ -42,3 +42,26 @@ struct OfflineDownloadRemovalResult {
   let removed: Int
   let notRemoved: Int
 }
+
+/// Match only stable remote identity. Saved versions may be older; record UUIDs
+/// are captured separately so confirmation never removes a newer saved copy.
+enum OfflineDownloadIdentity {
+  static func matching(
+    records: [OfflineRecord], items: [CloudItem], accountID: String, spaceID: String
+  ) -> Set<OfflineRecord> {
+    Set(
+      records.filter { record in
+        equal(record.accountID, accountID) && equal(record.spaceID, spaceID)
+          && !record.item.isFolder && !record.item.isEncryptedBoundary
+          && items.contains { item in
+            !item.isFolder && !item.isEncryptedBoundary && !item.id.isEmpty
+              && equal(record.item.id, item.id)
+              && equal(record.item.url.absoluteString, item.url.absoluteString)
+          }
+      })
+  }
+
+  private static func equal(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf8.elementsEqual(rhs.utf8)
+  }
+}

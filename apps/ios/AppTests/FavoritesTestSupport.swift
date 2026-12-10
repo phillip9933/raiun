@@ -172,9 +172,11 @@
             if let resolve { return try await resolve(locator) }
             return try await data.location(locator)
           },
-          action: { desired, _, _, _ in
+          action: { desired, _, _, _, requireCurrent in
+            try await requireCurrent()
             await effects.changed(desired)
             try await action?(desired)
+            try await requireCurrent()
           }))
     }
 

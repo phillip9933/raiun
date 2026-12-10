@@ -25,7 +25,7 @@ enum RaiunChromeSurface: String {
 }
 
 enum RaiunSurfaceFinish: String, CaseIterable {
-  case opaque, clear, glass, blurred
+  case opaque, clear, blurred, glass
 
   var title: LocalizedStringKey {
     switch self {

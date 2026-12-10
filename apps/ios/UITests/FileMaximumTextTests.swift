@@ -25,7 +25,7 @@ final class FileMaximumTextTests: XCTestCase {
     defer { app.terminate() }
     let list = app.collectionViews["files.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 10))
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     let collapsed = app.buttons["files.search.toggle"].exists
     let filter = FilesToolbarNavigation.folderSearchValue(in: app)
     if collapsed {
@@ -56,7 +56,7 @@ final class FileMaximumTextTests: XCTestCase {
     }
     try verifyPinnedFolderSearch(above: list, app: app)
     if collapsed { app.buttons["files.search.close"].tap() }
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     XCTAssertEqual(FilesToolbarNavigation.folderSearchValue(in: app), filter)
     XCTAssertFalse(app.buttons["preview.cancel"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["preview.error"].exists)
@@ -68,11 +68,26 @@ final class FileMaximumTextTests: XCTestCase {
     enum NavigationError: Error { case searchUnavailable }
     let query = try FilesToolbarNavigation.openFolderSearch(in: app)
     let label = app.staticTexts["Search this folder"]
-    let navigation = app.navigationBars["Personal"]
     let screen = app.frame
-    let top = navigation.exists ? max(screen.minY, navigation.frame.maxY) : screen.minY
-    let controls = CGRect(
-      x: screen.minX, y: top, width: screen.width, height: list.frame.minY - top)
+    let controls: CGRect
+    if FilesBrowserChrome.isCompact(in: app) {
+      let header = app.descendants(matching: .any)["files.top-search-bar"]
+      let browse = app.descendants(matching: .any)["files.browse-toolbar"]
+      guard header.exists, browse.exists, !header.frame.isEmpty, !browse.frame.isEmpty else {
+        XCTFail("The compact search and browse chrome must exist before measuring Files.")
+        throw NavigationError.searchUnavailable
+      }
+      XCTAssertTrue(screen.contains(header.frame))
+      XCTAssertLessThanOrEqual(header.frame.maxY, browse.frame.minY)
+      XCTAssertLessThanOrEqual(browse.frame.maxY, list.frame.minY)
+      controls = header.frame
+    } else {
+      let navigation = app.navigationBars["Personal"]
+      XCTAssertTrue(navigation.exists)
+      let top = max(screen.minY, navigation.frame.maxY)
+      controls = CGRect(
+        x: screen.minX, y: top, width: screen.width, height: list.frame.minY - top)
+    }
     if query.waitForExistence(timeout: 5), label.exists, query.isHittable,
       controls.contains(query.frame), controls.contains(label.frame)
     {
@@ -162,6 +177,13 @@ final class FileMaximumTextTests: XCTestCase {
   @MainActor
   private func visibleViewport(list: XCUIElement, app: XCUIApplication) -> CGRect {
     var viewport = list.frame.intersection(app.frame)
+    guard let upperChrome = FilesBrowserChrome.upperFrame(in: app) else {
+      XCTFail("The Files upper chrome is required to measure the visible list.")
+      return .null
+    }
+    let top = max(viewport.minY, upperChrome.maxY)
+    viewport = CGRect(
+      x: viewport.minX, y: top, width: viewport.width, height: max(0, viewport.maxY - top))
     // SwiftUI's CollectionView can extend behind bottom navigation. Exclude
     // that covered area instead of accepting geometrically hidden content.
     let frame = NavigationObstructions.bottomFrame(in: app)

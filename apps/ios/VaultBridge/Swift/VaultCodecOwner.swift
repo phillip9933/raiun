@@ -1,3 +1,5 @@
+import CoreFoundation
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -23,6 +25,20 @@ struct VaultContentBytes: ~Copyable {
 
   var count: Int { bytes.count }
   subscript(index: Int) -> UInt8 { bytes[index] }
+
+  /// The consumer must synchronously render into independent bitmap storage.
+  /// The CFData borrows the codec output until the consumer returns.
+  func withBorrowedImageData(_ render: (CFData) -> CGImage?) -> CGImage? {
+    guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { return nil }
+    let length = bytes.count
+    return autoreleasepool {
+      guard
+        let input = CFDataCreateWithBytesNoCopy(
+          kCFAllocatorDefault, source, length, kCFAllocatorNull)
+      else { return nil }
+      return render(input)
+    }
+  }
 
   func plainText() throws -> String {
     guard bytes.allSatisfy({ $0 >= 32 || $0 == 9 || $0 == 10 || $0 == 13 }),

@@ -9,12 +9,21 @@ final class SearchJourneyTests: XCTestCase {
     let app = launchSearchFixture()
     defer { app.terminate() }
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
-    let back = app.buttons["Back"]
-    XCTAssertTrue(back.waitForExistence(timeout: 5))
-    back.tap()
-    XCTAssertTrue(app.navigationBars["Spaces"].waitForExistence(timeout: 5))
+    let locations =
+      FilesBrowserChrome.isCompact(in: app)
+      ? app.buttons["files.all-spaces"] : app.buttons["Back"]
+    XCTAssertTrue(locations.waitForExistence(timeout: 5))
+    XCTAssertTrue(locations.isHittable)
+    locations.tap()
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Spaces", in: app, timeout: 5))
+    if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertTrue(app.buttons["files.locations.refresh"].exists)
+      XCTAssertTrue(app.buttons["files.locations.refresh"].isHittable)
+    }
     XCTAssertFalse(app.buttons["files.item.project-plan"].exists)
-    XCTAssertTrue(app.buttons["Personal"].exists)
+    let personal = app.buttons["files.location.personal"]
+    XCTAssertTrue(personal.exists)
+    XCTAssertEqual(personal.label, "Personal")
     capture(app, stage: "spaces-before-search")
 
     let query = openSearch(app)
@@ -33,7 +42,7 @@ final class SearchJourneyTests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: query)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 5))
     for id in ["documents", "photos", "project-plan", "travel-photo", "notes"] {
       XCTAssertTrue(app.buttons["files.item.\(id)"].waitForExistence(timeout: 5), id)
     }
@@ -62,7 +71,7 @@ final class SearchJourneyTests: XCTestCase {
     app.buttons["search.account.close"].tap()
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["files.item.travel-photo"].exists)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
   }
 
   /// CI runs this case separately with the simulator already at AX5 and records

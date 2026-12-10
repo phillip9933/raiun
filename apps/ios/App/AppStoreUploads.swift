@@ -180,9 +180,10 @@ extension AppStore {
   /// Returns the queued transfer identifier. Creation is confirmed by the transfer history.
   @discardableResult
   func uploadScan(
-    _ scan: EncodedScan, name: String, destination: OrdinaryFolderDestination
+    _ scan: EncodedScan, name: String, destination: OrdinaryFolderDestination,
+    choice: ChosenScanDestination? = nil
   ) throws -> String {
-    guard folderDestinationIsCurrent(destination) else {
+    guard scanDestinationIsCurrent(destination, choice: choice) else {
       throw UploadAdmissionError.destinationChanged
     }
     guard name.utf8.count <= 255, name.hasSuffix("." + scan.format.fileExtension) else {
@@ -195,9 +196,13 @@ extension AppStore {
       generated: scan.data, maximumBytes: Int64(ScanEncoder.maximumOutputBytes),
       contentType: scan.format.mimeType, name: name,
       destination: url, space: destination.space, account: account,
+      beforeSubmit: scanDestinationBeforeSubmit(destination, choice: choice),
       credential: { [weak self] in
-        guard let self, self.folderDestinationIsCurrent(destination) else {
+        guard let self, self.scanDestinationIsCurrent(destination, choice: choice) else {
           throw CancellationError()
+        }
+        if let choice {
+          return try await self.scanDestinationCredential(for: choice, client: client)
         }
         let authorization = try await self.credential(account)
         guard self.folderDestinationIsCurrent(destination) else { throw CancellationError() }

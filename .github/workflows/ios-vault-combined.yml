@@ -214,11 +214,21 @@ jobs:
             -only-testing:RaiunAppTests/OCNoteFormattingOrderTests \
             -only-testing:RaiunAppTests/OAuthSessionTests \
             -only-testing:RaiunAppTests/OfflineDownloadReviewTests \
+            -only-testing:RaiunAppTests/OfflineDownloadIdentityTests \
             -only-testing:RaiunAppTests/OfflineDownloadRemovalTests \
             -only-testing:RaiunAppTests/ShareNameSearchRequestTests \
+            -only-testing:RaiunAppTests/OrdinaryFileBatchDownloadTests \
+            -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \
+            -only-testing:RaiunAppTests/OrdinaryFileBatchDownloadAdmissionTests \
+            -only-testing:RaiunAppTests/OrdinaryFileFavoriteBatchTests \
+            -only-testing:RaiunAppTests/OrdinaryFileFavoriteBatchRunnerTests \
+            -only-testing:RaiunAppTests/OrdinaryCopyBatchResultTests \
+            -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests \
+            -only-testing:RaiunAppTests/AccountAccentRenderingTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
+            -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests \
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
@@ -261,6 +271,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
             -only-testing:RaiunAppTests/ScanEncoderTests \
+            -only-testing:RaiunAppTests/ScanDestinationPickerTests \
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           if [[ -d "$result" ]]; then

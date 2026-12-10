@@ -146,7 +146,7 @@ final class TrashJourneyTests: XCTestCase {
 
   @MainActor
   private func open(_ app: XCUIApplication) {
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
     let menu = app.buttons["files.view-history"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
@@ -168,7 +168,7 @@ final class TrashJourneyTests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: close)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     XCTAssertFalse(app.navigationBars["Deleted item"].exists)
     capture(app, stage: "files-before-integrity-scroll")
     let documents = app.buttons["files.item.documents"]
@@ -189,13 +189,13 @@ final class TrashJourneyTests: XCTestCase {
   ) throws {
     let list = app.collectionViews["files.list"]
     XCTAssertTrue(list.exists)
-    let navigation = app.navigationBars["Personal"]
+    let upperChrome = try XCTUnwrap(FilesBrowserChrome.upperFrame(in: app))
     let bottomBar = NavigationObstructions.bottomFrame(in: app)
     XCTAssertTrue(
       !bottomBar.isNull || app.descendants(matching: .any)["navigation.personal"].exists)
     for attempt in 0...6 {
       let screen = list.frame.intersection(app.frame)
-      let top = max(screen.minY, navigation.frame.maxY) + 8
+      let top = max(screen.minY, upperChrome.maxY) + 8
       let bottom = (bottomBar.isNull ? screen.maxY : min(screen.maxY, bottomBar.minY)) - 8
       let usable = CGRect(
         x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))

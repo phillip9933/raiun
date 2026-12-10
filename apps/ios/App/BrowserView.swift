@@ -12,6 +12,7 @@ struct BrowserView: View {
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  @Environment(\.dynamicTypeSize) private var selectionTextSize
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
@@ -19,6 +20,14 @@ struct BrowserView: View {
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var folderSort = BrowserFolderSort()
+  @State private var selectionScope: BrowserToolbarScope?
+  @State private var selectedFiles: [FileActionsTarget] = []
+  @State private var fileBatch: BrowserFileBatch?
+  @State private var batchRunning = false
+  @State private var favoriteBatch: BrowserFavoriteBatch?
+  @State private var copyBatch: OrdinaryCopyBatchScope?
+  @State private var pendingLocalRemoval: BrowserLocalRemoval?
+  @State private var localRemovalResult: OfflineDownloadRemovalResult?
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
@@ -62,6 +71,7 @@ struct BrowserView: View {
   private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var detail: CloudItem?
   @State private var addAccount: AddAccountRequest?
+  @State private var accountInformation: AccountSearchContext?
   @State private var actions = FileActionsPresentation()
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
@@ -71,6 +81,29 @@ struct BrowserView: View {
     var server: URL? = nil
     var prefersAppPassword = false
     var reauthorizing: SavedAccount? = nil
+  }
+
+  private struct BrowserFileBatch {
+    let id: UUID
+    let scope: BrowserToolbarScope
+  }
+
+  private struct BrowserLocalRemoval {
+    let toolbar: BrowserToolbarScope
+    let targets: [FileActionsTarget]
+    let records: Set<OfflineRecord>
+    let accountID: String
+    let spaceID: String
+    let scene: AppLockSceneState.ID
+    let sceneRevision: UUID
+    let admission: AppLockController.Admission
+  }
+
+  private struct BrowserFavoriteBatch {
+    let id: UUID
+    let scope: BrowserToolbarScope
+    var task: Task<Void, Never>?
+    var result: OrdinaryFileFavoriteBatchResult?
   }
 
   init(
@@ -147,6 +180,29 @@ struct BrowserView: View {
 
   var body: some View {
     accountAndItemSheets
+      .confirmationDialog(
+        "Remove selected downloads?",
+        isPresented: Binding(
+          get: { pendingLocalRemoval != nil }, set: { if !$0 { pendingLocalRemoval = nil } }),
+        presenting: pendingLocalRemoval
+      ) { removal in
+        Button("Remove downloads", role: .destructive) { clearSelectedLocalCopies(removal) }
+      } message: { removal in
+        Text("\(removal.records.count) selected")
+        Text("Remove the selected saved copies from this device.")
+      }
+      .alert(
+        "Downloaded files",
+        isPresented: Binding(
+          get: { localRemovalResult != nil }, set: { if !$0 { localRemovalResult = nil } })
+      ) {
+        Button("Close", role: .cancel) { localRemovalResult = nil }
+      } message: {
+        if let result = localRemovalResult {
+          Text("Removed \(result.removed) of \(result.removed + result.notRemoved) downloads.")
+          if result.notRemoved > 0 { Text("Refresh the list and try again.") }
+        }
+      }
       .alert("New folder", isPresented: $newFolder) {
         TextField("Folder name", text: $folderName)
         Button("Cancel", role: .cancel) { folderName = "" }
@@ -173,12 +229,26 @@ struct BrowserView: View {
 
   private var filesLayout: some View {
     VStack(spacing: 0) {
-      topSearchBar
-      if store.selectedSpace != nil {
-        allSpacesButton
-        folderBreadcrumb
+      if isSelectingFiles {
+        fileSelectionBar
+      } else {
+        topSearchBar
       }
-      browseToolbar
+      if store.selectedSpace != nil {
+        if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
+        folderBreadcrumb
+      } else if usesCompactFilesChrome {
+        compactLocationsHeader
+      }
+      if !isSelectingFiles { browseToolbar }
+      if let fileBatch, fileBatch.scope == currentToolbarScope {
+        FileBatchDownloadStatus(download: store.ordinaryFileDownloads, scopeID: fileBatch.id) {
+          closeFileBatch()
+        }
+      }
+      if let favoriteBatch, favoriteBatch.scope == currentToolbarScope {
+        favoriteStatus(favoriteBatch)
+      }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
         versionPreview.invalidate()
@@ -208,18 +278,31 @@ struct BrowserView: View {
     let visibleToolbar = toolbarPresentation.flatMap { presentation in
       currentToolbarScope == presentation.scope ? presentation : nil
     }
+    let showsAddCard = usesCompactAdd && visibleToolbar?.kind == .add
     return VStack(spacing: 0) {
-      ZStack {
+      ZStack(alignment: .bottomTrailing) {
         browserContent.scrollDismissesKeyboard(.interactively)
-          .opacity(visibleToolbar == nil ? 1 : 0)
+          .opacity(visibleToolbar == nil || showsAddCard ? 1 : 0)
           .allowsHitTesting(visibleToolbar == nil)
           .accessibilityHidden(visibleToolbar != nil)
         if let visibleToolbar {
-          toolbarPanel(visibleToolbar)
+          if showsAddCard {
+            GeometryReader { viewport in
+              toolbarPanel(visibleToolbar, compactAdd: true)
+                .frame(
+                  width: min(310, max(0, viewport.size.width - 32)),
+                  height: min(334, max(0, viewport.size.height - 8))
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 16)
+            }
+          } else {
+            toolbarPanel(visibleToolbar)
+          }
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      if usesCompactAdd && !searchFocused {
+      if usesCompactAdd && !searchFocused && !isSelectingFiles {
         compactAddButton
       }
     }
@@ -230,7 +313,9 @@ struct BrowserView: View {
       .navigationTitle(store.breadcrumbs.last.map { Text(verbatim: $0.name) } ?? Text("Spaces"))
       .navigationBarTitleDisplayMode(horizontalSizeClass == .compact ? .inline : .automatic)
       .opaqueNavigationBarOnModernIOS()
+      .toolbar(usesCompactFilesChrome ? .hidden : .automatic, for: .navigationBar)
       .onReceive(store.objectWillChange) { _ in actions.dismiss() }
+      .onReceive(store.ordinaryFileDownloads.$running) { batchRunning = $0 }
       .onChange(of: usesInlineActions) { _, inline in
         if inline {
           actions.dismiss()
@@ -248,9 +333,12 @@ struct BrowserView: View {
         if open {
           searchFocused = false
           toolbarPresentation = nil
+          clearFileSelection()
+          closeFavoriteBatch()
         }
       }
       .onChange(of: clearQueryRequest) { _, _ in
+        clearFileSelection()
         searchExpanded = false
         search = ""
         searchFocused = false
@@ -258,6 +346,13 @@ struct BrowserView: View {
       }
       .onChange(of: currentToolbarScope) { _, scope in
         if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
+        if selectionScope != scope { clearFileSelection() }
+        if fileBatch?.scope != scope { withdrawFileBatch() }
+        if favoriteBatch?.scope != scope { closeFavoriteBatch() }
+      }
+      .onChange(of: store.items) { _, _ in
+        pendingLocalRemoval = nil
+        if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
       }
       .onChange(of: currentFilterScope) { _, scope in
         if folderFilter?.scope != scope { folderFilter = nil }
@@ -268,6 +363,8 @@ struct BrowserView: View {
       .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.contextGeneration) { _, _ in
+        accountInformation = nil
+        copyBatch = nil
         fileCopyShare.invalidate()
         thumbnails.invalidate()
         notificationShares = nil
@@ -281,6 +378,8 @@ struct BrowserView: View {
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          accountInformation = nil
+          copyBatch = nil
           searchFocused = false
           toolbarPresentation = nil
           fileCopyShare.invalidate()
@@ -298,6 +397,9 @@ struct BrowserView: View {
         }
       }
       .onDisappear {
+        clearFileSelection()
+        withdrawFileBatch()
+        closeFavoriteBatch()
         searchFocused = false
         toolbarPresentation = nil
         fileCopyShare.invalidate()
@@ -318,31 +420,21 @@ struct BrowserView: View {
         .accessibilityLabel("Dismiss search keyboard")
     }
     ToolbarItemGroup(placement: .topBarLeading) {
-      if store.selectedSpace != nil {
+      if !usesCompactFilesChrome && store.selectedSpace != nil {
         Button {
-          search = ""
-          searchFocused = false
-          Task { await store.goBack() }
+          goToParent()
         } label: {
           Label("Back", systemImage: "chevron.left")
         }
       }
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
-      if store.selectedSpace != nil {
+      if !usesCompactFilesChrome && store.selectedSpace != nil {
         Button("Search account", systemImage: "magnifyingglass", action: openAccountSearch)
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
           .accessibilityIdentifier("files.search-account")
-      } else if store.selectedAccount != nil {
-        Button("Refresh", systemImage: "arrow.clockwise") {
-          guard scenePhase == .active, !store.loading else { return }
-          Task { await store.refreshSpaces() }
-        }
-        .disabled(
-          scenePhase != .active || store.loading || store.recoveryRequired
-            || store.recoveryInProgress
-        )
-        .accessibilityIdentifier("files.locations.refresh")
+      } else if !usesCompactFilesChrome && store.selectedAccount != nil {
+        refreshLocationsButton
       }
     }
   }
@@ -367,6 +459,16 @@ struct BrowserView: View {
           initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
           showsCancel: true, reauthorizing: request.reauthorizing)
       }
+      .sheet(item: $accountInformation) { context in
+        NavigationStack {
+          AccountInformationView(context: context)
+            .toolbar {
+              ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { accountInformation = nil }
+              }
+            }
+        }
+      }
       .sheet(item: $detail) { ItemDetailsView(item: $0) }
       .sheet(item: $pendingRename) { target in
         RenameItemView(target: target) { search = "" }
@@ -383,6 +485,7 @@ struct BrowserView: View {
       }
       .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
       .sheet(item: $relocation) { RelocateItemView(target: $0) }
+      .sheet(item: $copyBatch) { OrdinaryCopyBatchView(scope: $0) }
       #if RAIUN_VAULT_LINKED
         .sheet(item: $vaultBrowser) { presentation in
           EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
@@ -481,7 +584,7 @@ struct BrowserView: View {
     }
   }
 
-  private var allSpacesButton: some View {
+  private func allSpacesButton(iconOnly: Bool) -> some View {
     Button {
       guard scenePhase == .active else { return }
       search = ""
@@ -491,14 +594,16 @@ struct BrowserView: View {
       HStack(spacing: 8) {
         Image(systemName: "externaldrive.badge.icloud")
           .font(.system(size: 20)).accessibilityHidden(true)
-        Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
-          .font(.headline)
-          .fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 0)
-        Image(systemName: "chevron.down")
-          .font(.system(size: 12)).accessibilityHidden(true)
+        if !iconOnly {
+          Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.down")
+            .font(.system(size: 12)).accessibilityHidden(true)
+        }
       }
-      .frame(minHeight: 44)
+      .frame(minWidth: 44, minHeight: 44)
     }
     .disabled(store.recoveryRequired || store.recoveryInProgress)
     .accessibilityLabel("All spaces")
@@ -506,8 +611,46 @@ struct BrowserView: View {
       Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
     )
     .accessibilityIdentifier("files.all-spaces")
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal)
+    .frame(maxWidth: iconOnly ? 44 : .infinity, alignment: iconOnly ? .center : .leading)
+    .padding(.horizontal, iconOnly ? 0 : 16)
+  }
+
+  private var compactLocationsHeader: some View {
+    HStack(spacing: 8) {
+      Text("Spaces")
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("files.locations.title")
+      Spacer()
+      if store.selectedAccount != nil {
+        refreshLocationsButton.labelStyle(.iconOnly)
+          .frame(width: 44, height: 44)
+      }
+    }
+    .frame(minHeight: 44)
+    .padding(.horizontal, 16)
+  }
+
+  private var refreshLocationsButton: some View {
+    Button("Refresh", systemImage: "arrow.clockwise") {
+      guard let scope = currentToolbarScope else { return }
+      Task { @MainActor in
+        guard currentToolbarScope == scope else { return }
+        await store.refreshSpaces()
+      }
+    }
+    .disabled(currentToolbarScope == nil)
+    .accessibilityIdentifier("files.locations.refresh")
+  }
+
+  private func goToParent() {
+    guard let scope = currentToolbarScope else { return }
+    search = ""
+    searchFocused = false
+    Task { @MainActor in
+      guard currentToolbarScope == scope else { return }
+      await store.goBack()
+    }
   }
 
   @ViewBuilder private var folderBreadcrumb: some View {
@@ -557,12 +700,240 @@ struct BrowserView: View {
   }
 
   private var usesCompactAdd: Bool {
-    openNavigationMenu != nil && store.selectedSpace != nil
+    usesCompactFilesChrome && store.selectedSpace != nil
+  }
+
+  private var usesCompactFilesChrome: Bool { openNavigationMenu != nil }
+
+  private var hasCompactPersonalRoot: Bool {
+    usesCompactFilesChrome && store.selectedSpace?.isPersonal == true
+      && store.breadcrumbs.count == 1
+  }
+
+  private var isSelectingFiles: Bool {
+    guard let selectionScope else { return false }
+    return currentToolbarScope == selectionScope
+  }
+
+  private func canSelectForOffline(_ item: CloudItem) -> Bool {
+    guard let folder = store.folder ?? store.selectedSpace?.davRoot else { return false }
+    return (try? OrdinaryFileBatchDownloadScope.validate([item], folder: folder)) != nil
+  }
+
+  private func startFileSelection(_ item: CloudItem? = nil) {
+    guard let scope = currentToolbarScope, scope.space != nil, !fileBatchIsRunning else {
+      return
+    }
+    toolbarPresentation = nil
+    searchFocused = false
+    actions.dismiss()
+    inlineActions.clear()
+    selectedFiles = []
+    selectionScope = scope
+    if let item { toggleSelectedFile(item) }
+  }
+
+  private func clearFileSelection() {
+    pendingLocalRemoval = nil
+    localRemovalResult = nil
+    selectionScope = nil
+    selectedFiles = []
+  }
+
+  private func toggleSelectedFile(_ item: CloudItem) {
+    guard isSelectingFiles, !fileBatchIsRunning, canSelectForOffline(item),
+      let session = store.searchContext(),
+      let space = store.selectedSpace
+    else { return }
+    if let index = selectedFiles.firstIndex(where: { $0.matches(item) }) {
+      selectedFiles.remove(at: index)
+      return
+    }
+    guard selectedFiles.count < OrdinaryFileBatchDownloadScope.maximumCount else { return }
+    let target = FileActionsTarget(session: session, space: space, folder: store.folder, item: item)
+    guard target.isCurrent(in: store) else { return }
+    selectedFiles.append(target)
+  }
+
+  private func saveFileSelection() {
+    guard isSelectingFiles, let selectionScope, let sceneID,
+      !fileBatchIsRunning,
+      selectedFiles.allSatisfy({ $0.isCurrent(in: store) }),
+      let batch = try? store.captureOrdinaryFileBatchDownload(
+        selectedFiles.map(\.item), scene: sceneID),
+      (try? store.ordinaryFileDownloads.start(batch, store: store)) != nil
+    else { return }
+    fileBatch = BrowserFileBatch(id: batch.id, scope: selectionScope)
+    clearFileSelection()
+  }
+
+  private var fileBatchIsRunning: Bool { batchRunning || favoriteBatch?.task != nil }
+
+  private func copyFileSelection() {
+    guard isSelectingFiles, let sceneID, !fileBatchIsRunning, copyBatch == nil,
+      selectedFiles.allSatisfy({ $0.isCurrent(in: store) })
+    else { return }
+    copyBatch = try? store.captureOrdinaryCopyBatch(
+      selectedFiles.map(\.item), ownerScene: sceneID)
+  }
+
+  private func favoriteFileSelection() {
+    guard isSelectingFiles, let selectionScope, let sceneID, !fileBatchIsRunning,
+      selectedFiles.allSatisfy({ $0.isCurrent(in: store) }),
+      let scope = try? store.captureOrdinaryFileFavoriteBatch(
+        selectedFiles.map(\.item), scene: sceneID)
+    else { return }
+    let task = Task { @MainActor in
+      let result = await store.addFavorites(scope)
+      guard favoriteBatch?.id == scope.id, currentToolbarScope == selectionScope else { return }
+      favoriteBatch?.task = nil
+      favoriteBatch?.result = result
+      if result.status == .completed || result.status == .refreshFailed { clearFileSelection() }
+    }
+    favoriteBatch = BrowserFavoriteBatch(id: scope.id, scope: selectionScope, task: task)
+  }
+
+  private func closeFavoriteBatch() {
+    favoriteBatch?.task?.cancel()
+    favoriteBatch = nil
+  }
+
+  private func favoriteStatus(_ batch: BrowserFavoriteBatch) -> some View {
+    HStack(spacing: 8) {
+      if let result = batch.result {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Added \(result.acknowledged) of \(result.requested) to Favorites")
+          if result.status == .refreshFailed {
+            Text("Refresh Favorites to show the latest changes.").font(.caption)
+          } else if result.status == .stopped {
+            Text("Favorites stopped before every selected file was confirmed.").font(.caption)
+          }
+        }
+        Spacer(minLength: 0)
+        Button("Close", action: closeFavoriteBatch).frame(minHeight: 44)
+      } else {
+        ProgressView("Adding to Favorites…")
+        Spacer(minLength: 0)
+        Button("Cancel", role: .cancel) { favoriteBatch?.task?.cancel() }
+          .frame(minHeight: 44)
+      }
+    }
+    .padding(.horizontal)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("files.selection.favorite-status")
+  }
+
+  private func closeFileBatch() {
+    if let fileBatch { store.ordinaryFileDownloads.clearReport(scopeID: fileBatch.id) }
+    fileBatch = nil
+  }
+
+  private func withdrawFileBatch() {
+    if let fileBatch { store.ordinaryFileDownloads.cancel(scopeID: fileBatch.id) }
+    closeFileBatch()
+  }
+
+  private func presentLocalRemoval() {
+    guard isSelectingFiles, !fileBatchIsRunning, !store.isUITest,
+      let toolbar = selectionScope, toolbar == currentToolbarScope,
+      !selectedFiles.isEmpty, selectedFiles.allSatisfy({ $0.isCurrent(in: store) }),
+      let account = store.selectedAccount, let space = store.selectedSpace,
+      scenePhase == .active, let sceneID,
+      let revision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission()
+    else { return }
+    let records = OfflineDownloadIdentity.matching(
+      records: store.library.offline, items: selectedFiles.map(\.item),
+      accountID: account.id, spaceID: space.id)
+    guard !records.isEmpty else { return }
+    localRemovalResult = nil
+    pendingLocalRemoval = BrowserLocalRemoval(
+      toolbar: toolbar, targets: selectedFiles, records: records,
+      accountID: account.id, spaceID: space.id, scene: sceneID,
+      sceneRevision: revision, admission: admission)
+  }
+
+  private func clearSelectedLocalCopies(_ removal: BrowserLocalRemoval) {
+    guard isSelectingFiles, !fileBatchIsRunning, !store.isUITest,
+      scenePhase == .active, sceneID == removal.scene,
+      currentToolbarScope == removal.toolbar, selectionScope == removal.toolbar,
+      store.appLock.ownerSceneRevision(removal.scene) == removal.sceneRevision,
+      store.appLock.accepts(removal.admission),
+      store.selectedAccount?.id.utf8.elementsEqual(removal.accountID.utf8) == true,
+      store.selectedSpace?.id.utf8.elementsEqual(removal.spaceID.utf8) == true,
+      removal.targets.allSatisfy({ $0.isCurrent(in: store) }),
+      selectedFiles.count == removal.targets.count,
+      removal.targets.allSatisfy({ target in selectedFiles.contains { $0.id == target.id } })
+    else {
+      pendingLocalRemoval = nil
+      return
+    }
+    // Never look up replacement records here: the confirmation owns exact UUIDs.
+    let result = store.library.removeOffline(
+      removal.records, accountID: removal.accountID, admission: removal.admission)
+    clearFileSelection()
+    localRemovalResult = result
+  }
+
+  private var fileSelectionBar: some View {
+    let actionLayout =
+      selectionTextSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 12))
+    return VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 6) {
+        Button("Clear selection", systemImage: "xmark") {
+          favoriteBatch?.task?.cancel()
+          clearFileSelection()
+        }
+        .labelStyle(.iconOnly)
+        .frame(width: 44, height: 44)
+        .accessibilityIdentifier("files.selection.clear")
+        Text("\(selectedFiles.count) selected")
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Button("Keep offline", systemImage: "arrow.down.circle", action: saveFileSelection)
+          .labelStyle(.iconOnly)
+          .frame(width: 44, height: 44)
+          .disabled(selectedFiles.isEmpty || store.isUITest || fileBatchIsRunning)
+          .accessibilityIdentifier("files.selection.keep-offline")
+      }
+      actionLayout {
+        Button(action: copyFileSelection) {
+          Label("Copy", systemImage: "doc.on.doc")
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("files.selection.copy")
+        Button(action: favoriteFileSelection) {
+          Label("Add to Favorites", systemImage: "star")
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("files.selection.favorite")
+        BrowserClearLocalAction(
+          library: store.library, items: selectedFiles.map(\.item),
+          accountID: store.selectedAccount?.id, spaceID: store.selectedSpace?.id,
+          enabled: isSelectingFiles && !selectedFiles.isEmpty && !store.isUITest
+            && !fileBatchIsRunning,
+          select: presentLocalRemoval)
+      }
+      .font(.callout)
+      .padding(.horizontal, 8)
+      .disabled(selectedFiles.isEmpty || store.isUITest || fileBatchIsRunning)
+    }
+    .padding(.horizontal, 8)
+    .background {
+      RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("files.selection.toolbar")
   }
 
   private var compactAddButton: some View {
     let enabled = addActionsAvailable && currentToolbarScope != nil
-    return Button("Add", systemImage: "plus") {
+    let open = toolbarPresentation?.kind == .add
+    return Button(open ? LocalizedStringKey("Close") : "Add", systemImage: open ? "xmark" : "plus")
+    {
       toggleToolbar(.add)
     }
     .labelStyle(.iconOnly)
@@ -576,7 +947,7 @@ struct BrowserView: View {
     .contentShape(RoundedRectangle(cornerRadius: 16))
     .buttonStyle(.plain)
     .disabled(!enabled)
-    .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
+    .accessibilityAddTraits(open ? .isSelected : [])
     .accessibilityIdentifier("files.add")
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.horizontal, 16)
@@ -607,12 +978,18 @@ struct BrowserView: View {
     action()
   }
 
-  private func toolbarPanel(_ presentation: BrowserToolbarPresentation) -> some View {
+  private func toolbarPanel(
+    _ presentation: BrowserToolbarPresentation, compactAdd: Bool = false
+  ) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 4) {
-        Text(presentation.kind.title)
-          .font(.headline).accessibilityAddTraits(.isHeader)
-        if presentation.kind != .sort, let account = store.selectedAccount {
+        if compactAdd, let folder = store.breadcrumbs.last?.name ?? store.selectedSpace?.name {
+          Text("Add to: \(folder)").font(.headline).accessibilityAddTraits(.isHeader)
+          Divider()
+        } else {
+          Text(presentation.kind.title).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+        if !compactAdd, presentation.kind != .sort, let account = store.selectedAccount {
           Text(verbatim: account.displayName)
           Text(verbatim: account.server.host ?? "")
             .font(.caption).foregroundStyle(theme.mutedText)
@@ -632,27 +1009,43 @@ struct BrowserView: View {
       .padding()
       .buttonStyle(BrowserToolbarButtonStyle())
     }
-    .background { RaiunMenuBackground() }
+    .background {
+      if compactAdd {
+        RoundedRectangle(cornerRadius: 18).fill(theme.surface)
+          .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(theme.divider) }
+      } else {
+        RaiunMenuBackground()
+      }
+    }
+    .clipShape(.rect(cornerRadius: compactAdd ? 18 : 0))
     .accessibilityIdentifier(presentation.kind.panelID)
   }
 
   @ViewBuilder private func historyActions(_ scope: BrowserToolbarPresentation) -> some View {
+    if scope.scope.space != nil, visibleItems.contains(where: canSelectForOffline) {
+      Button("Select files", systemImage: "checkmark.circle") {
+        performToolbarAction(scope) { startFileSelection() }
+      }
+      .disabled(fileBatchIsRunning)
+      .accessibilityIdentifier("files.selection.start")
+    }
     #if RAIUN_VAULT_LINKED
       if !store.isUITest {
         Button("Encrypted Spaces", systemImage: "lock") {
           performToolbarAction(scope) {
-            guard scenePhase == .active else { return }
-            vaultBrowser = store.encryptedSpaceBrowser.start(in: store)
+            guard scenePhase == .active, let sceneID else { return }
+            vaultBrowser = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
           }
         }
         .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
         if let space = store.selectedSpace, let parent = store.breadcrumbs.last {
           Button("Encrypted Folders", systemImage: "lock") {
             performToolbarAction(scope) {
-              guard scenePhase == .active else { return }
+              guard scenePhase == .active, let sceneID else { return }
               let folder = EncryptedSpaceBrowser.FolderParent(
                 space: space, url: parent.url, id: parent.itemID)
-              vaultBrowser = store.encryptedSpaceBrowser.start(in: store, folderParent: folder)
+              vaultBrowser = store.encryptedSpaceBrowser.start(
+                in: store, folderParent: folder, ownerScene: sceneID)
             }
           }
           .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
@@ -789,13 +1182,16 @@ struct BrowserView: View {
 
   private var browseToolbar: some View {
     BrowserBrowseToolbar(
-      hasFolder: store.selectedSpace != nil,
+      compact: usesCompactFilesChrome, hasFolder: store.selectedSpace != nil,
       showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: fileLayout,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
       historyEnabled: currentToolbarScope != nil,
       addEnabled: addActionsAvailable && currentToolbarScope != nil,
       openHistory: { toggleToolbar(.history) }, openAdd: { toggleToolbar(.add) },
+      openParent: usesCompactFilesChrome && store.breadcrumbs.count > 1 ? goToParent : nil,
+      openAccountSearch: usesCompactFilesChrome && store.selectedSpace != nil
+        ? openAccountSearch : nil,
       toggleLayout: {
         guard currentToolbarScope != nil else { return }
         searchFocused = false
@@ -804,6 +1200,7 @@ struct BrowserView: View {
         inlineActions.clear()
         fileDisplayPreferences.layout = fileLayout.next
       },
+      locationControl: { if hasCompactPersonalRoot { allSpacesButton(iconOnly: true) } },
       sortControl: { folderSortButton })
   }
 
@@ -934,14 +1331,17 @@ struct BrowserView: View {
         }
       }
     } else if fileLayout == .tiles {
+      let listedItems = visibleItems
       ScrollView {
         folderFilterControls
-        if visibleItems.isEmpty && !store.loading {
+        if listedItems.isEmpty && !store.loading {
           ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
         }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
-          ForEach(visibleItems) { item in
-            if usesInlineActions {
+          ForEach(listedItems) { item in
+            if isSelectingFiles {
+              gridButton(item)
+            } else if usesInlineActions {
               VStack(alignment: .leading, spacing: 4) {
                 gridButton(item)
                 inlineActionsRow(item)
@@ -956,21 +1356,30 @@ struct BrowserView: View {
             }
           }
         }.padding()
+        if !listedItems.isEmpty {
+          fileCount(listedItems).padding(.horizontal, 16).padding(.bottom, 12)
+        }
       }
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.grid")
     } else {
+      let listedItems = visibleItems
       List {
         folderFilterControls
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
           .listRowSeparator(.hidden)
-        if visibleItems.isEmpty && !store.loading {
+        if listedItems.isEmpty && !store.loading {
           ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
             .listRowSeparator(.hidden)
         }
-        ForEach(visibleItems) { item in
-          if usesInlineActions {
+        ForEach(listedItems) { item in
+          if isSelectingFiles {
+            selectableFileRow(item)
+              .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+              .listRowBackground(selectionBackground(for: item))
+              .listRowSeparatorTint(theme.divider)
+          } else if usesInlineActions {
             inlineActionsRow(item, compact: true)
               .id(Data(item.id.utf8))
               .listRowInsets(
@@ -1003,8 +1412,14 @@ struct BrowserView: View {
             .listRowSeparatorTint(theme.divider)
           }
         }
+        if !listedItems.isEmpty {
+          fileCount(listedItems)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
       }
       .listStyle(.plain)
+      .contentMargins(.top, 0, for: .scrollContent)
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.list")
@@ -1013,12 +1428,18 @@ struct BrowserView: View {
 
   private func gridButton(_ item: CloudItem) -> some View {
     Button {
-      activate(item)
+      if isSelectingFiles { toggleSelectedFile(item) } else { activate(item) }
     } label: {
       VStack(alignment: .leading, spacing: 10) {
-        Text(verbatim: fileDisplay.name(for: item))
-          .font(.callout).foregroundStyle(.primary).lineLimit(3)
-          .accessibilityLabel(Text(verbatim: item.name))
+        HStack(alignment: .top, spacing: 6) {
+          Text(verbatim: fileDisplay.name(for: item))
+            .font(.callout).foregroundStyle(.primary).lineLimit(3)
+            .accessibilityLabel(Text(verbatim: item.name))
+          if isSelectingFiles {
+            Spacer(minLength: 0)
+            fileSelectionIndicator(item)
+          }
+        }
         gridGlyph(item)
           .frame(maxWidth: .infinity)
           .accessibilityHidden(true)
@@ -1026,9 +1447,73 @@ struct BrowserView: View {
       }
       .padding(12)
       .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
-      .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
+      .background {
+        selectionBackground(for: item).clipShape(.rect(cornerRadius: 14))
+      }
     }
     .buttonStyle(.plain)
+    .disabled(isSelectingFiles && !canSelectRow(item))
+    .accessibilityAddTraits(isSelectingFiles && fileIsSelected(item) ? .isSelected : [])
+    .accessibilityIdentifier("files.item.\(item.id)")
+  }
+
+  private func fileIsSelected(_ item: CloudItem) -> Bool {
+    selectedFiles.contains(where: { $0.matches(item) })
+  }
+
+  private func selectionBackground(for item: CloudItem) -> some View {
+    theme.surface.overlay {
+      if isSelectingFiles && fileIsSelected(item) { theme.accent.opacity(0.15) }
+    }
+  }
+
+  private func fileCount(_ items: [CloudItem]) -> some View {
+    let folders = items.count(where: \.isFolder)
+    return HStack(spacing: 5) {
+      Text("\(folders) folders")
+      Text(verbatim: "·").accessibilityHidden(true)
+      Text("\(items.count - folders) files")
+    }
+    .font(.footnote).foregroundStyle(theme.mutedText)
+    .fixedSize(horizontal: false, vertical: true)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("files.list-count")
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func canSelectRow(_ item: CloudItem) -> Bool {
+    !fileBatchIsRunning && canSelectForOffline(item)
+      && (fileIsSelected(item) || selectedFiles.count < OrdinaryFileBatchDownloadScope.maximumCount)
+  }
+
+  @ViewBuilder private func fileSelectionIndicator(_ item: CloudItem) -> some View {
+    if canSelectForOffline(item) {
+      let selected = fileIsSelected(item)
+      Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+        .font(.title3)
+        .foregroundStyle(selected ? theme.accent : theme.mutedText)
+        .accessibilityHidden(true)
+    }
+  }
+
+  private func selectableFileRow(_ item: CloudItem) -> some View {
+    Button {
+      toggleSelectedFile(item)
+    } label: {
+      HStack(spacing: 8) {
+        FileRow(
+          item: item, thumbnails: store.isUITest ? nil : thumbnails,
+          display: fileDisplay, condensed: fileLayout == .condensed
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        fileSelectionIndicator(item)
+      }
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(!canSelectRow(item))
+    .accessibilityAddTraits(fileIsSelected(item) ? .isSelected : [])
     .accessibilityIdentifier("files.item.\(item.id)")
   }
 
@@ -1172,6 +1657,16 @@ struct BrowserView: View {
         return
       }
       action()
+    }
+    if canSelectForOffline(item), !fileBatchIsRunning {
+      FileActionButton(
+        title: "Select files", systemImage: "checkmark.circle", inline: fullWidth,
+        dispatch: dispatch
+      ) {
+        guard current() else { return }
+        startFileSelection(item)
+      }
+      .accessibilityIdentifier("files.selection.item-start")
     }
     FileActionButton(
       title: "Sharing", systemImage: "person.2", inline: fullWidth,
@@ -1327,6 +1822,14 @@ struct BrowserView: View {
 
   private var accountMenu: some View {
     Menu {
+      if !store.isUITest, store.selectedAccount != nil {
+        Button("Account information", systemImage: "person.text.rectangle") {
+          guard scenePhase == .active else { return }
+          accountInformation = store.searchContext()
+        }
+        .disabled(currentToolbarScope == nil)
+        .accessibilityIdentifier("files.account-information")
+      }
       ForEach(store.accounts) { account in
         Button(account.displayName) { Task { await store.selectAccount(account) } }
       }
@@ -1336,6 +1839,7 @@ struct BrowserView: View {
         .foregroundStyle(selectedAccountAccent)
         .accessibilityLabel("Accounts")
     }
+    .accessibilityIdentifier("files.account-menu")
   }
 
   private var selectedAccountAccent: Color {
@@ -1431,6 +1935,37 @@ struct BrowserView: View {
     } catch is CancellationError {
     } catch {
       store.message = String(localized: "This note could not be displayed.")
+    }
+  }
+}
+
+private struct FileBatchDownloadStatus: View {
+  @ObservedObject var download: OrdinaryFileBatchDownload
+  let scopeID: UUID
+  let close: () -> Void
+
+  var body: some View {
+    if let report = download.report, report.scopeID == scopeID {
+      HStack(spacing: 8) {
+        if download.running { ProgressView() }
+        VStack(alignment: .leading, spacing: 2) {
+          Text("\(report.result.saved) of \(report.result.outcomes.count) saved offline")
+          if !download.running, report.result.saved < report.result.outcomes.count {
+            Text("The download stopped before every file was saved.")
+              .font(.caption)
+          }
+        }
+        Spacer(minLength: 0)
+        if download.running {
+          Button("Cancel", role: .cancel) { download.cancel(scopeID: scopeID) }
+            .frame(minHeight: 44)
+        } else {
+          Button("Close", action: close).frame(minHeight: 44)
+        }
+      }
+      .padding(.horizontal)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("files.selection.status")
     }
   }
 }

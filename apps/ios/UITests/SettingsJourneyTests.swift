@@ -139,16 +139,19 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
     let appearanceForm = app.collectionViews["screen.appearance"]
     XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
-    let language = [nativeLink("Language", in: app)]
+    let appearanceControls = [
+      appearanceForm.staticTexts["settings.appearance"],
+      nativeLink("Language", in: app),
+    ]
     revealAbout(
-      app, form: appearanceForm, anchors: language, expectedSize: expectedSystemSize,
+      app, form: appearanceForm, anchors: appearanceControls, expectedSize: expectedSystemSize,
       stage: "appearance-language")
     capture(
-      app, anchors: language, expectedSize: expectedSystemSize,
+      app, anchors: appearanceControls, expectedSize: expectedSystemSize,
       stage: "appearance-language-before-audit")
     audit(app, expectedSize: expectedSystemSize, stage: "appearance-language")
     capture(
-      app, anchors: language, expectedSize: expectedSystemSize,
+      app, anchors: appearanceControls, expectedSize: expectedSystemSize,
       stage: "appearance-language-after-audit")
   }
 
@@ -230,6 +233,11 @@ final class SettingsJourneyTests: XCTestCase {
   private func usableFrame(_ app: XCUIApplication, form: XCUIElement) -> CGRect {
     let screen = app.frame.intersection(form.frame)
     let top = max(screen.minY, app.navigationBars.firstMatch.frame.maxY)
+    // Compact Settings is a modal sheet. The underlying Files dock can remain
+    // in the accessibility snapshot, but it does not cover the sheet's Form.
+    if FilesBrowserChrome.isCompact(in: app) {
+      return CGRect(x: screen.minX, y: top, width: screen.width, height: max(0, screen.maxY - top))
+    }
     var bottom = screen.maxY
     let bottomBar = NavigationObstructions.bottomFrame(in: app)
     if !bottomBar.isNull, bottomBar.intersects(screen) {

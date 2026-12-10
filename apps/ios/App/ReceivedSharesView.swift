@@ -15,6 +15,7 @@ struct ReceivedSharesView: View {
   @State private var pendingVisibility: VisibilityChange?
   @State private var activeVisibility: VisibilityChange?
   @State private var showHidden = false
+  @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
 
   init(context: AccountSearchContext, showsClose: Bool = true) {
     self.context = context
@@ -107,6 +108,9 @@ struct ReceivedSharesView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(theme.canvas)
     .privacySensitive()
     .opaqueNavigationBarOnModernIOS()
     .navigationTitle("Shared with me")
@@ -122,13 +126,16 @@ struct ReceivedSharesView: View {
           }
         }
       }
-      ToolbarItem(placement: .primaryAction) {
+      ToolbarItemGroup(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") {
           pendingVisibility = nil
           status = .loading
           reloadID = UUID()
         }
         .disabled(request.scene == nil || activeVisibility != nil)
+        ReceivedShareLayoutControl(
+          layout: $layout, enabled: request.scene != nil && activeVisibility == nil,
+          identifier: "received-shares.layout")
       }
     }
   }
@@ -163,12 +170,12 @@ struct ReceivedSharesView: View {
         Text("No visible shared items.")
           .fixedSize(horizontal: false, vertical: true)
       }
-      ForEach(displayed) { row in
+      ReceivedShareItems(items: displayed, layout: layout) { row in
         if row.isFolder {
           NavigationLink {
             ReceivedShareFolderView(context: context, share: row, location: .root)
           } label: {
-            ReceivedShareRow(name: row.name, isFolder: true, isHidden: row.isHidden)
+            ReceivedShareRow(name: row.name, isFolder: true, isHidden: row.isHidden, layout: layout)
           }
           .contextMenu {
             if row.canChangeVisibility {
@@ -178,7 +185,7 @@ struct ReceivedSharesView: View {
             }
           }
         } else {
-          ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden)
+          ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden, layout: layout)
         }
       }
     }
@@ -263,26 +270,6 @@ struct ReceivedSharesView: View {
   }
 }
 
-private struct ReceivedShareRow: View {
-  let name: String
-  let isFolder: Bool
-  var isHidden = false
-
-  var body: some View {
-    Label {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(verbatim: name)
-        if isHidden { Text("Hidden").font(.subheadline) }
-      }
-      .fixedSize(horizontal: false, vertical: true)
-    } icon: {
-      Image(systemName: isFolder ? "folder" : "doc").accessibilityHidden(true)
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityValue(isFolder ? Text("Folder") : Text("File"))
-  }
-}
-
 private struct ReceivedShareFolderView: View {
   let context: AccountSearchContext
   let share: ReceivedShare
@@ -311,6 +298,8 @@ private struct ReceivedShareFolderView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.raiunTheme) private var theme
+  @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
   @State private var refreshID = UUID()
   @State private var status: Status = .loading
 
@@ -348,14 +337,14 @@ private struct ReceivedShareFolderView: View {
             Text("The server returned no items in this folder.")
               .fixedSize(horizontal: false, vertical: true)
           }
-          ForEach(rows, id: \.id) { row in
+          ReceivedShareItems(items: rows, layout: layout) { row in
             if let child = row.descendant {
               NavigationLink {
                 ReceivedShareFolderView(
                   context: context, share: share,
                   location: .descendant(child, parent: folderHandle, name: row.entry.name))
               } label: {
-                ReceivedShareRow(name: row.entry.name, isFolder: true)
+                ReceivedShareRow(name: row.entry.name, isFolder: true, layout: layout)
               }
             } else if let file = row.textPreview {
               NavigationLink {
@@ -363,27 +352,36 @@ private struct ReceivedShareFolderView: View {
                   context: context, share: share, parent: folderHandle, file: file,
                   filename: row.entry.name)
               } label: {
-                ReceivedShareRow(name: row.entry.name, isFolder: false)
+                ReceivedShareRow(
+                  name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
               }
             } else {
-              ReceivedShareRow(name: row.entry.name, isFolder: row.entry.isFolder)
+              ReceivedShareRow(
+                name: row.entry.name, isFolder: row.entry.isFolder, size: row.entry.size,
+                layout: layout)
             }
           }
         }
       }
     }
     .task(id: request) { await load(request) }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(theme.canvas)
     .privacySensitive()
     .opaqueNavigationBarOnModernIOS()
     .navigationTitle(request.sceneID == nil ? Text("Shared with me") : Text(verbatim: folderName))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
-      ToolbarItem(placement: .primaryAction) {
+      ToolbarItemGroup(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") {
           status = .loading
           refreshID = UUID()
         }
         .disabled(request.sceneID == nil)
+        ReceivedShareLayoutControl(
+          layout: $layout, enabled: request.sceneID != nil,
+          identifier: "received-share-folder.layout")
       }
     }
   }

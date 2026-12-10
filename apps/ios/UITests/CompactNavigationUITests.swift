@@ -19,6 +19,7 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(search.isHittable)
     XCTAssertFalse(query.exists)
     XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     for element in [sort, view, history] {
       if !element.isHittable { captureHitFailure(app, name: "files-toolbar") }
       XCTAssertTrue(element.isHittable)
@@ -53,6 +54,51 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(close.isHittable)
     close.tap()
     XCTAssertTrue(query.waitForNonExistence(timeout: 5))
+  }
+
+  @MainActor
+  func testFolderSelectionReplacesSearchAndKeepsSampleFilesReadOnly() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let history = app.buttons["files.view-history"]
+    XCTAssertTrue(history.waitForExistence(timeout: 5))
+    XCTAssertTrue(history.isHittable)
+    history.tap()
+    let start = app.buttons["files.selection.start"]
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    start.tap()
+
+    let clear = app.buttons["files.selection.clear"]
+    let keep = app.buttons["files.selection.keep-offline"]
+    let favorite = app.buttons["files.selection.favorite"]
+    let copy = app.buttons["files.selection.copy"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["files.search.toggle"].exists)
+    XCTAssertFalse(keep.isEnabled)
+    XCTAssertFalse(favorite.isEnabled)
+    XCTAssertFalse(copy.isEnabled)
+    XCTAssertTrue(app.staticTexts["0 selected"].exists)
+
+    let document = app.buttons["files.item.project-plan"]
+    let list = app.collectionViews["files.list"]
+    XCTAssertTrue(FilesReachability.reveal(document, in: list, app: app))
+    document.tap()
+    XCTAssertTrue(document.isSelected)
+    XCTAssertTrue(app.staticTexts["1 selected"].exists)
+    XCTAssertFalse(keep.isEnabled)
+    XCTAssertFalse(favorite.isEnabled)
+    XCTAssertFalse(copy.isEnabled)
+    capture(app, name: "storm-files-offline-selection")
+    document.tap()
+    XCTAssertTrue(app.staticTexts["0 selected"].exists)
+
+    clear.tap()
+    XCTAssertTrue(history.waitForExistence(timeout: 5))
+    XCTAssertFalse(clear.exists)
+    XCTAssertTrue(app.buttons["files.search.toggle"].exists)
   }
 
   @MainActor

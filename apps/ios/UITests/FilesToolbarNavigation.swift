@@ -11,6 +11,61 @@ enum NavigationObstructions {
   }
 }
 
+/// The compact dock is the authoritative layout marker. Never fall back to a
+/// native browser title when the compact custom chrome is missing or incorrect.
+enum FilesBrowserChrome {
+  @MainActor
+  static func isCompact(in app: XCUIApplication) -> Bool {
+    app.descendants(matching: .any)["navigation.dock"].exists
+  }
+
+  @MainActor
+  static func isAt(_ location: String, in app: XCUIApplication) -> Bool {
+    if isCompact(in: app) {
+      guard app.descendants(matching: .any)["files.top-search-bar"].exists,
+        app.descendants(matching: .any)["files.browse-toolbar"].exists,
+        !app.navigationBars[location].exists
+      else { return false }
+      if location == "Spaces" {
+        let heading = app.staticTexts["files.locations.title"]
+        return heading.exists && heading.label == "Spaces"
+          && !app.buttons["files.all-spaces"].exists
+      }
+      let locations = app.buttons["files.all-spaces"]
+      return locations.exists && locations.label == "All spaces"
+        && locations.value as? String == location
+    }
+    return app.navigationBars[location].exists
+  }
+
+  @MainActor
+  static func waitForLocation(
+    _ location: String, in app: XCUIApplication, timeout: TimeInterval
+  ) -> Bool {
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in isAt(location, in: app) }, object: nil)
+    return XCTWaiter.wait(for: [ready], timeout: timeout) == .completed
+  }
+
+  @MainActor
+  static func upperFrame(in app: XCUIApplication) -> CGRect? {
+    if isCompact(in: app) {
+      let browse = app.descendants(matching: .any)["files.browse-toolbar"]
+      if browse.exists { return browse.frame.isEmpty ? nil : browse.frame }
+      // Selection deliberately replaces the normal browser toolbar. This is an
+      // explicit product chrome boundary, never a content/List fallback.
+      let selection = app.descendants(matching: .any)["files.selection.toolbar"]
+      guard selection.exists, !selection.frame.isEmpty else { return nil }
+      return selection.frame
+    }
+    let locations = app.buttons["files.all-spaces"]
+    let folder = locations.exists ? locations.value as? String : nil
+    let navigation = app.navigationBars[folder ?? "Spaces"]
+    guard navigation.exists, !navigation.frame.isEmpty else { return nil }
+    return navigation.frame
+  }
+}
+
 enum FilesReachability {
   @MainActor
   static func reveal(
@@ -21,8 +76,8 @@ enum FilesReachability {
       guard list.exists else { return false }
       let screen = app.frame
       let listFrame = list.frame.intersection(screen)
-      let navigation = app.navigationBars.firstMatch
-      let top = navigation.exists ? max(listFrame.minY, navigation.frame.maxY) : listFrame.minY
+      guard let upperChrome = FilesBrowserChrome.upperFrame(in: app) else { return false }
+      let top = max(listFrame.minY, upperChrome.maxY)
       let bottomBar = NavigationObstructions.bottomFrame(in: app)
       var bottom = bottomBar.isNull ? listFrame.maxY : min(listFrame.maxY, bottomBar.minY)
       if let bottomControl, bottomControl.exists { bottom = min(bottom, bottomControl.frame.minY) }

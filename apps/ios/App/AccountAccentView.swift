@@ -44,6 +44,7 @@ struct AccountAccentView: View {
   let account: SavedAccount
   let onSave: (AccountAccent?) throws -> Void
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var choice: AccountAccent?
   @State private var saveFailed = false
 
@@ -59,16 +60,24 @@ struct AccountAccentView: View {
     NavigationStack {
       Form {
         Section {
-          Label {
-            VStack(alignment: .leading) {
-              Text(account.displayName)
-              Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
-            }.fixedSize(horizontal: false, vertical: true)
-          } icon: {
-            Image(systemName: "person.crop.circle")
-              .foregroundStyle((choice ?? .automatic(for: account.id)).indicator)
-              .accessibilityHidden(true)
+          Text("This setting changes the account color on this device.")
+            .font(.subheadline).foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+          if let host = account.server.host {
+            Text(verbatim: host)
+              .font(.caption).foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityLabel("Server: \(host)")
           }
+          let layout =
+            textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+          layout {
+            preview("Light", style: .light)
+            preview("Dark", style: .dark)
+          }
+          .accessibilityElement(children: .contain)
+          .accessibilityIdentifier("account-color.previews")
         }
         Section {
           Picker("Account color", selection: $choice) {
@@ -77,8 +86,6 @@ struct AccountAccentView: View {
               option(accent.label, accent: accent).tag(Optional(accent))
             }
           }.pickerStyle(.inline)
-        } footer: {
-          Text("This setting changes the account color on this device.")
         }
       }
       .navigationTitle("Account color")
@@ -102,6 +109,34 @@ struct AccountAccentView: View {
         Text("Check that the account is still available, then try again.")
       }
     }
+  }
+
+  private func preview(_ title: LocalizedStringKey, style: UIUserInterfaceStyle) -> some View {
+    let traits = UITraitCollection(userInterfaceStyle: style)
+    let accent = choice ?? .automatic(for: account.id)
+    let marker = Color(uiColor: UIColor(accent.indicator).resolvedColor(with: traits))
+    let background = Color(uiColor: UIColor(theme.surface).resolvedColor(with: traits))
+    let label = Color(uiColor: UIColor.label.resolvedColor(with: traits))
+    let divider = Color(uiColor: UIColor(theme.divider).resolvedColor(with: traits))
+    return VStack(alignment: .leading, spacing: 8) {
+      Text(title).font(.caption.weight(.semibold))
+        .accessibilityAddTraits(.isHeader)
+      Text(verbatim: account.displayName.first.map { String($0).uppercased() } ?? "?")
+        .font(.headline).foregroundStyle(marker)
+        .padding(8).frame(minWidth: 36, minHeight: 36)
+        .background(marker.opacity(0.10), in: Circle())
+        .overlay { Circle().strokeBorder(marker) }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityHidden(true)
+      Text(verbatim: account.displayName)
+        .font(.caption).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .foregroundStyle(label)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .padding(10)
+    .background(background, in: RoundedRectangle(cornerRadius: 10))
+    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(divider) }
   }
 
   private func option(_ label: LocalizedStringKey, accent: AccountAccent) -> some View {

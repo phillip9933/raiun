@@ -68,7 +68,9 @@ extension AppStore {
         guard !location.item.isFolder else { throw FavoritesError.unsupportedItem }
         guard !location.item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
         self.favorites.markSaved()
-        try await services.action(false, location.item, location.space, authorization)
+        try await services.action(false, location.item, location.space, authorization) {
+          try await self.requireFavorites(context, ticket: ticket)
+        }
         try self.requireFavorites(context, ticket: ticket)
         try await self.refreshAfterFavoriteChange(
           context: context, ticket: ticket, services: services)
@@ -91,7 +93,9 @@ extension AppStore {
           throw AccountFavoritesError.unavailable
         }
         self.favorites.markSaved()
-        try await services.action(desired, item, space, authorization)
+        try await services.action(desired, item, space, authorization) {
+          try await self.requireFavorites(context, ticket: ticket)
+        }
         try self.requireFavorites(context, ticket: ticket)
         try await self.refreshAfterFavoriteChange(
           context: context, ticket: ticket, services: services)
@@ -106,29 +110,85 @@ extension AppStore {
     }
   }
 
+  /// One admitted foreground batch; no browser refresh or recursive Favorites.run call.
+  func addFavorites(_ scope: OrdinaryFileFavoriteBatchScope) async
+    -> OrdinaryFileFavoriteBatchResult
+  {
+    var result = OrdinaryFileFavoriteBatchResult(
+      requested: scope.targets.count, acknowledged: 0, status: .cancelled)
+    guard (try? scope.requireCurrent(in: self)) != nil else { return result }
+    let context = scope.context
+    _ = await favorites.run(
+      context: context, phase: .changing,
+      current: { (try? scope.requireCurrent(in: self)) != nil },
+      operation: { ticket in
+        try self.requireFavoriteBatch(scope, ticket: ticket)
+        let observations = scope.observeCancellation(in: self, ticket: ticket)
+        defer { for observation in observations { observation.cancel() } }
+        let services: FavoritesServices
+        do { services = try self.favoritesServices(context: context) } catch {
+          result.status = (try? scope.requireCurrent(in: self)) == nil ? .cancelled : .stopped
+          throw error
+        }
+        let execution = await OrdinaryFileFavoriteBatchRunner.run(
+          count: scope.targets.count,
+          requireCurrent: { try self.requireFavoriteBatch(scope, ticket: ticket) },
+          perform: { index in
+            let target = scope.targets[index]
+            let authorization = try await services.authorization()
+            try self.requireFavoriteBatch(scope, ticket: ticket)
+            self.favorites.markSaved()
+            try await services.action(true, target.item, target.space, authorization) {
+              try await self.requireFavoriteBatch(scope, ticket: ticket)
+            }
+          },
+          refresh: {
+            try await self.refreshAfterFavoriteChange(
+              context: context, ticket: ticket, services: services,
+              requireCurrent: { try scope.requireCurrent(in: self) })
+          })
+        result = execution.result
+        if let failure = execution.failure { throw failure }
+        return result.status == .completed
+      })
+    return result
+  }
+
+  private func requireFavoriteBatch(_ scope: OrdinaryFileFavoriteBatchScope, ticket: UUID) throws {
+    try scope.requireCurrent(in: self)
+    try requireFavorites(scope.context, ticket: ticket)
+  }
+
   private func refreshAfterFavoriteChange(
-    context: AccountSearchContext, ticket: UUID, services: FavoritesServices
+    context: AccountSearchContext, ticket: UUID, services: FavoritesServices,
+    requireCurrent: @MainActor () throws -> Void = {}
   ) async throws {
     do {
-      try await refreshFavorites(context: context, ticket: ticket, services: services)
+      try await refreshFavorites(
+        context: context, ticket: ticket, services: services, requireCurrent: requireCurrent)
     } catch is CancellationError { throw CancellationError() } catch {
       throw AccountFavoritesError.refreshAfterChange
     }
   }
 
   private func refreshFavorites(
-    context: AccountSearchContext, ticket: UUID, services: FavoritesServices
+    context: AccountSearchContext, ticket: UUID, services: FavoritesServices,
+    requireCurrent: @MainActor () throws -> Void = {}
   ) async throws {
+    try requireCurrent()
     try requireFavorites(context, ticket: ticket)
     let authorization = try await services.authorization()
+    try requireCurrent()
     try requireFavorites(context, ticket: ticket)
     let snapshot = try await services.snapshot(authorization)
+    try requireCurrent()
     try requireFavorites(context, ticket: ticket)
     let account = favoriteAccount(context)
     guard snapshot.accountID.utf8.elementsEqual(account.id.utf8),
       snapshot.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
     else { throw CloudError.invalidResponse }
     let listing = try await services.disk.write(snapshot, account: account)
+    try requireCurrent()
     try requireFavorites(context, ticket: ticket)
     favorites.publish(listing, provenance: .checked)
   }

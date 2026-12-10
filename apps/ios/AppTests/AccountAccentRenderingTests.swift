@@ -15,10 +15,11 @@
         id: "account-1", server: URL(string: "https://cloud.example.test")!,
         username: "synthetic", displayName: "Alex Morgan — synthetic account")
       XCTAssertEqual(AccountAccent.automatic(for: account.id), .jade)
-      let cases: [(String, UIUserInterfaceStyle, AccountAccent?)] = [
-        ("automatic-light", .light, nil), ("plum-dark", .dark, .plum),
+      let cases: [(String, UIUserInterfaceStyle, AccountAccent?, DynamicTypeSize)] = [
+        ("automatic-light", .light, nil, .large), ("plum-dark", .dark, .plum, .large),
+        ("plum-dark-maximum", .dark, .plum, .accessibility5),
       ]
-      for (name, style, choice) in cases {
+      for (name, style, choice, textSize) in cases {
         let scene = try XCTUnwrap(
           UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -32,6 +33,7 @@
           XCTFail("Appearance capture must not save an account preference")
         }
         .tint(RaiunTheme.accent)
+        .environment(\.dynamicTypeSize, textSize)
         .onAppear {
           if !announced {
             announced = true
@@ -99,6 +101,7 @@
             Intended choice: \(choice?.rawValue ?? "automatic"); resolved accent: \(accent.rawValue).
             OS: \(UIDevice.current.systemVersion); requested style: \(style.rawValue);
             observed style: \(host.traitCollection.userInterfaceStyle.rawValue);
+            SwiftUI text size: \(textSize).
             native category: \(host.traitCollection.preferredContentSizeCategory.rawValue).
             Appearance/layout/drawing readiness: \(ready). No save or credential/network service used.
             Not a picker interaction, persistence, .all audit, VoiceOver or physical-device result.

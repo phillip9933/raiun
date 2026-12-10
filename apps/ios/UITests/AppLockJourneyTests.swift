@@ -127,7 +127,7 @@ final class AppLockJourneyTests: XCTestCase {
   private func requireViewAndHistory(_ app: XCUIApplication, stage: String) throws {
     requireFiles(app, stage: stage + "-files")
     app.buttons["files.item.documents"].tap()
-    XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Documents", in: app, timeout: 5))
     capture(app, stage: stage + "-before-tap")
     try FilesToolbarNavigation.openViewAndHistory(in: app)
     let gridView = app.buttons["files.view-toggle"]
@@ -184,7 +184,7 @@ final class AppLockJourneyTests: XCTestCase {
     let file = app.buttons["files.item.project-plan"]
     let ready = file.waitForExistence(timeout: 10)
     capture(app, stage: stage)
-    let personal = app.navigationBars["Personal"].exists
+    let personal = FilesBrowserChrome.isAt("Personal", in: app)
     let locked = app.staticTexts["app-lock.heading"].exists
     let canUnlock = app.buttons["app-lock.unlock"].exists
     let canReconcile = app.buttons["app-lock.reconcile"].exists

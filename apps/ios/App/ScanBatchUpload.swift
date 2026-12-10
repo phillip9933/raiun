@@ -117,9 +117,10 @@ final class ScanBatchUpload {
 
 extension AppStore {
   func reviewScanBatch(
-    baseName: String, count: Int, destination: OrdinaryFolderDestination
+    baseName: String, count: Int, destination: OrdinaryFolderDestination,
+    choice: ChosenScanDestination? = nil
   ) throws -> ScanBatchReview {
-    guard folderDestinationIsCurrent(destination) else { throw CancellationError() }
+    guard scanDestinationIsCurrent(destination, choice: choice) else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
     let client = makeClient(destination.session.account)
     let targets = try ScanBatchTarget.review(baseName: baseName, count: count) { name in
@@ -132,11 +133,12 @@ extension AppStore {
 
   func beginScanBatch(
     _ review: ScanBatchReview, pages: [Data], destination: OrdinaryFolderDestination,
-    ownerScene: AppLockSceneState.ID
+    ownerScene: AppLockSceneState.ID, choice: ChosenScanDestination? = nil
   ) throws -> ScanBatchUpload {
     guard activeScanBatch == nil, review.destinationID == destination.id,
       pages.count == review.targets.count,
-      appLock.accepts(review.admission), folderDestinationIsCurrent(destination)
+      appLock.accepts(review.admission), scanDestinationIsCurrent(destination, choice: choice),
+      choice == nil || choice?.scope.scene == ownerScene
     else { throw CancellationError() }
     let operation = ScanBatchUpload(pages: pages, library: library, ownerScene: ownerScene)
     activeScanBatch = operation
@@ -145,7 +147,8 @@ extension AppStore {
 
   func uploadScanBatch(
     _ review: ScanBatchReview, destination: OrdinaryFolderDestination,
-    operation: ScanBatchUpload, didSettle: ([ScanBatchUpload.Outcome]) -> Void
+    operation: ScanBatchUpload, choice: ChosenScanDestination? = nil,
+    didSettle: ([ScanBatchUpload.Outcome]) -> Void
   ) async {
     guard activeScanBatch === operation else { return }
     defer { activeScanBatch = nil }
@@ -156,7 +159,8 @@ extension AppStore {
     await operation.run(
       targets: review.targets,
       enqueue: { page, target, receipt in
-        guard appLock.accepts(admission), folderDestinationIsCurrent(destination),
+        guard appLock.accepts(admission), scanDestinationIsCurrent(destination, choice: choice),
+          choice == nil || choice?.scope.scene == operation.ownerScene,
           !library.pendingLocalRecoveryAccounts.contains(account.id)
         else { return nil }
         return library.upload(
@@ -164,8 +168,15 @@ extension AppStore {
           contentType: ScanFormat.jpeg.mimeType, name: target.name,
           destination: target.url, space: destination.space, account: account,
           checkAdmission: { try lease.require() }, receipt: receipt,
+          beforeSubmit: scanDestinationBeforeSubmit(destination, choice: choice),
           credential: { [weak self] in
             guard let self else { throw CancellationError() }
+            if let choice {
+              try lease.require()
+              let credential = try await self.scanDestinationCredential(for: choice, client: client)
+              try lease.require()
+              return credential
+            }
             return try await self.scanBatchCredential(
               destination: destination, client: client, admission: admission, lease: lease)
           })

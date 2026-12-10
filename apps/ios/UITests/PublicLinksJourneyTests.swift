@@ -245,7 +245,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     app.buttons["sharing.close"].tap()
     waitAbsent(app.buttons["sharing.close"])
     XCTAssertEqual(fileLabels(app), original)
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: stage)

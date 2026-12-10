@@ -15,7 +15,7 @@ final class SharingJourneyTests: XCTestCase {
     for id in itemIDs {
       XCTAssertTrue(app.buttons["files.item.\(id)"].waitForExistence(timeout: 10), id)
     }
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     let originalLabels = itemIDs.map { app.buttons["files.item.\($0)"].label }
     let originalFilter = FilesToolbarNavigation.folderSearchValue(in: app)
     capture(app, stage: "personal-before-sharing")
@@ -48,7 +48,7 @@ final class SharingJourneyTests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: close)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 5))
     for id in itemIDs {
       XCTAssertTrue(app.buttons["files.item.\(id)"].exists, id)
     }

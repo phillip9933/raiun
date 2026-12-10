@@ -63,7 +63,10 @@ final class AppStore: ObservableObject {
   private(set) var loading: Bool {
     get { projectionIsCurrent ? loadingValue : false }
     set {
-      if newValue { activeScanBatch?.stop() }
+      if newValue {
+        activeScanBatch?.stop()
+        ordinaryFileDownloads.cancel()
+      }
       loadingValue = newValue
     }
   }
@@ -89,6 +92,7 @@ final class AppStore: ObservableObject {
   let notificationDismissals = NotificationDismissalController()
   let trashPurges = TrashPurgeCoordinator()
   let folderBackupRuns = FolderBackupRunCoordinator()
+  let ordinaryFileDownloads = OrdinaryFileBatchDownload()
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
   var activeCloudNoteReplacements: [CloudNoteResourceKey: ScanBatchAdmission] = [:]
@@ -103,6 +107,7 @@ final class AppStore: ObservableObject {
       #endif
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
+      ordinaryFileDownloads.cancel()
       activeScanBatch?.stop()
       for upload in activeDraftUploads.values { upload.revoke() }
       for upload in activeCloudNoteReplacements.values { upload.revoke() }
@@ -1205,6 +1210,7 @@ final class AppStore: ObservableObject {
     notificationDismissals.sealPresentation()
     trashPurges.cancelActive()
     folderBackupRuns.cancel()
+    ordinaryFileDownloads.cancel()
   }
 
   private func drainScopedFeatureWork() async {
@@ -1215,6 +1221,7 @@ final class AppStore: ObservableObject {
     await notificationDismissals.drain()
     await trashPurges.drain()
     await folderBackupRuns.drain()
+    await ordinaryFileDownloads.drain()
   }
 
   private func userMessage(_ error: Error) -> String {

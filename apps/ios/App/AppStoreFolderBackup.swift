@@ -35,6 +35,16 @@ extension AppStore {
       exclusions, profileID: profileID, for: account, expectedRevision: expectedRevision)
   }
 
+  func updateFolderBackupMediaType(
+    _ mediaType: FolderBackupMediaType, profileID: UUID, session: AccountSearchContext,
+    expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateMediaType(
+      mediaType, profileID: profileID, for: account, expectedRevision: expectedRevision)
+  }
+
   func setFolderBackupReviewRequired(
     _ required: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
   ) throws -> SavedFolderBackupProfiles {
@@ -46,7 +56,8 @@ extension AppStore {
 
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
-    dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination
+    dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination,
+    mediaType: FolderBackupMediaType = .allFiles
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     try requireBackupDestination(destination)
@@ -68,7 +79,8 @@ extension AppStore {
     let profile = FolderBackupProfile(
       name: name, source: source, space: space, destination: folder,
       destinationItemID: itemID, exclusions: exclusions,
-      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
+      dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
+      mediaType: mediaType)
     try profiles.write(
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
@@ -148,7 +160,11 @@ extension AppStore {
     }
     var summary = FolderBackupSummary()
     for candidate in preparation.candidates {
-      _ = try currentBackupProfile(profile.id, session: session, revision: revision)
+      let currentProfile = try currentBackupProfile(
+        profile.id, session: session, revision: revision)
+      guard currentProfile.mediaType.includes(contentType: candidate.source.contentType) else {
+        throw FolderBackupProfileError.changed
+      }
       let parent = candidate.destination.deletingLastPathComponent()
       guard
         let id = library.uploadBackup(

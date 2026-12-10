@@ -10,7 +10,8 @@ struct FolderBackupProfilesView: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var snapshot: SavedFolderBackupProfiles?
   @State private var profileAction: ProfileAction?
-  @State private var exclusionsEdit: ExclusionsEdit?
+  @State private var exclusionsEdit: ProfileEdit?
+  @State private var mediaTypeEdit: ProfileEdit?
   @State private var task: Task<Void, Never>?
   @State private var inspected: Inspection?
   @State private var approval: FolderBackupProfile?
@@ -19,7 +20,7 @@ struct FolderBackupProfilesView: View {
   @State private var failure: String?
   @State private var exited = false
 
-  private struct ExclusionsEdit: Identifiable {
+  private struct ProfileEdit: Identifiable {
     let id = UUID()
     let profile: FolderBackupProfile
     let revision: UUID
@@ -138,6 +139,22 @@ struct FolderBackupProfilesView: View {
           exclusionsEdit = nil
         })
     }
+    .sheet(item: $mediaTypeEdit) { edit in
+      FolderBackupMediaTypeEditor(
+        profile: edit.profile,
+        canSave: { ready && mediaTypeEdit?.id == edit.id },
+        save: { value in
+          guard ready, mediaTypeEdit?.id == edit.id else { throw FolderBackupProfileError.changed }
+          let updated = try store.updateFolderBackupMediaType(
+            value, profileID: edit.profile.id, session: session, expectedRevision: edit.revision)
+          inspected = nil
+          approval = nil
+          summary = nil
+          failure = nil
+          snapshot = updated
+          mediaTypeEdit = nil
+        })
+    }
     .task(id: ready) { if ready && snapshot == nil { load() } }
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
@@ -168,6 +185,9 @@ struct FolderBackupProfilesView: View {
         Text("\(inspected.plan.candidates.count) files to back up")
         Text("\(inspected.plan.excludedEntries) excluded entries")
         Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
+        if profile.mediaType != .allFiles {
+          Text("\(inspected.plan.filteredFiles) files outside the selected type")
+        }
         Button("Back up now") { approval = profile }
           .disabled(!ready || inspected.plan.candidates.isEmpty)
       }
@@ -179,10 +199,19 @@ struct FolderBackupProfilesView: View {
       if showReminder {
         Button("Dismiss review reminder") { dismissReviewReminder(profile) }.disabled(!ready)
       }
+      Button {
+        guard ready, let revision = snapshot?.revision else { return }
+        approval = nil
+        mediaTypeEdit = ProfileEdit(profile: profile, revision: revision)
+      } label: {
+        LabeledContent("Files to back up") { Text(profile.mediaType.title) }
+      }
+      .disabled(!ready)
+      .accessibilityIdentifier("backup.edit-media-type.\(profile.id)")
       Button("Edit exclusions") {
         guard ready, let revision = snapshot?.revision else { return }
         approval = nil
-        exclusionsEdit = ExclusionsEdit(profile: profile, revision: revision)
+        exclusionsEdit = ProfileEdit(profile: profile, revision: revision)
       }
       .disabled(!ready)
       .accessibilityIdentifier("backup.edit-exclusions.\(profile.id)")
@@ -343,6 +372,7 @@ struct FolderBackupProfilesView: View {
     summary = nil
     profileAction = nil
     exclusionsEdit = nil
+    mediaTypeEdit = nil
     failure = nil
   }
 

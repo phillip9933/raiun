@@ -26,6 +26,9 @@ struct DocumentScanView: View {
   @State private var stopping = false
   @State private var exited = false
   @State private var failure: String?
+  @State private var destinationScope: ScanDestinationScope?
+  @State private var chosenDestination: ChosenScanDestination?
+  @State private var showDestinationPicker = false
 
   private enum CaptureFormat: Hashable {
     case pdf, jpeg, jpegBatch
@@ -36,7 +39,18 @@ struct DocumentScanView: View {
     let format: CaptureFormat
   }
 
-  private var current: Bool { store.folderDestinationIsCurrent(destination) }
+  private var uploadDestination: OrdinaryFolderDestination {
+    chosenDestination?.target ?? destination
+  }
+  private var current: Bool {
+    if let chosenDestination,
+      chosenDestination.scope.origin.id != destination.id
+        || chosenDestination.scope.scene != sceneID
+    {
+      return false
+    }
+    return store.scanDestinationIsCurrent(uploadDestination, choice: chosenDestination)
+  }
   private var ready: Bool { current && scenePhase == .active && !exited }
   private var canName: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -46,8 +60,14 @@ struct DocumentScanView: View {
         Section("Destination") {
           destinationRow("Account", value: destination.session.account.displayName)
           destinationRow("Server", value: destination.session.account.server.host ?? "")
-          destinationRow("Space", value: destination.space.name)
-          destinationRow("Folder", value: destination.folderName)
+          destinationRow("Space", value: uploadDestination.space.name)
+          destinationRow("Folder", value: uploadDestination.folderName)
+          Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
+            .disabled(
+              !ready || sceneID == nil || encoding != nil || capture != nil
+                || review != nil || batchTask != nil || batchFinished
+            )
+            .accessibilityIdentifier("scan.destination.change")
         }
         if let review {
           batchReview(review)
@@ -74,6 +94,15 @@ struct DocumentScanView: View {
       )
       .ignoresSafeArea()
     }
+    .sheet(isPresented: $showDestinationPicker) {
+      if let destinationScope {
+        ScanDestinationPicker(scope: destinationScope) { choice in
+          guard ready, store.scanDestinationIsCurrent(choice.target, choice: choice) else { return }
+          chosenDestination = choice
+          failure = nil
+        }
+      }
+    }
     .interactiveDismissDisabled(batchTask != nil)
     .onChange(of: current) { _, isCurrent in
       if !isCurrent { close() }
@@ -84,7 +113,7 @@ struct DocumentScanView: View {
       if phase == .background || (phase == .inactive && capture == nil) { close() }
     }
     .onDisappear {
-      if capture == nil { discard() }
+      if capture == nil && !showDestinationPicker { discard() }
     }
   }
 
@@ -133,6 +162,20 @@ struct DocumentScanView: View {
       jpegPages = nil
       failure = nil
     }
+  }
+
+  private func openDestinationPicker() {
+    guard ready, let sceneID else { return }
+    if destinationScope == nil {
+      destinationScope = try? store.scanDestinationScope(origin: destination, scene: sceneID)
+    }
+    guard let scope = destinationScope, scope.origin.id == destination.id, scope.scene == sceneID,
+      store.scanDestinationScopeIsCurrent(scope)
+    else {
+      failure = String(localized: "Scan destination is unavailable.")
+      return
+    }
+    showDestinationPicker = true
   }
 
   private func scanSize(pages: Int, bytes: Int) -> some View {
@@ -296,7 +339,8 @@ struct DocumentScanView: View {
       } else {
         do {
           review = try store.reviewScanBatch(
-            baseName: name, count: jpegPages.count, destination: destination)
+            baseName: name, count: jpegPages.count, destination: uploadDestination,
+            choice: chosenDestination)
         } catch {
           failure = String(localized: "Choose a valid base file name and check the destination.")
         }
@@ -306,7 +350,7 @@ struct DocumentScanView: View {
     guard let encoded else { return }
     do {
       try store.uploadScan(
-        encoded, name: fileName(encoded), destination: destination)
+        encoded, name: fileName(encoded), destination: uploadDestination, choice: chosenDestination)
       close()
     } catch let error as CloudError {
       failure = error.localizedDescription
@@ -316,9 +360,11 @@ struct DocumentScanView: View {
   }
 
   private func startBatch(_ pages: [Data], review: ScanBatchReview) {
+    let target = uploadDestination
+    let choice = chosenDestination
     guard let sceneID,
       let operation = try? store.beginScanBatch(
-        review, pages: pages, destination: destination, ownerScene: sceneID)
+        review, pages: pages, destination: target, ownerScene: sceneID, choice: choice)
     else {
       failure = String(localized: "The batch could not start. Check the destination and Transfers.")
       return
@@ -330,7 +376,9 @@ struct DocumentScanView: View {
         batch = nil
         batchTask = nil
       }
-      await store.uploadScanBatch(review, destination: destination, operation: operation) {
+      await store.uploadScanBatch(
+        review, destination: target, operation: operation, choice: choice
+      ) {
         if ready && batch === operation { outcomes = $0 }
       }
       if ready && batch === operation { batchFinished = true }

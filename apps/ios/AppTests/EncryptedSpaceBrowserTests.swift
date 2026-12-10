@@ -53,6 +53,30 @@
       XCTAssertNil(browser.start(in: store))
     }
 
+    func testImagePreviewRequiresExactActiveOwnerSceneRevision() async throws {
+      let store = AppStore()
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: [], sampleMode: false)
+      let browser = store.encryptedSpaceBrowser
+      let owner = store.appLock.registerScene(state: .active, at: 1)
+      let other = store.appLock.registerScene(state: .active, at: 1)
+      let view = try XCTUnwrap(browser.start(in: store, ownerScene: owner))
+      XCTAssertTrue(browser.imageIsCurrent(view.id, ownerScene: owner, in: store))
+      XCTAssertFalse(browser.imageIsCurrent(view.id, ownerScene: other, in: store))
+      XCTAssertFalse(browser.imageIsCurrent(view.id, ownerScene: nil, in: store))
+      store.appLock.sceneChanged(owner, to: .inactive, at: 2)
+      XCTAssertFalse(browser.imageIsCurrent(view.id, ownerScene: owner, in: store))
+      store.appLock.sceneChanged(owner, to: .active, at: 3)
+      XCTAssertFalse(browser.imageIsCurrent(view.id, ownerScene: owner, in: store))
+      // No network work can start before the queued inventory task is revoked.
+      browser.revoke(view.id)
+      await browser.drain()
+      let textOnly = try XCTUnwrap(browser.start(in: store))
+      XCTAssertFalse(browser.imageIsCurrent(textOnly.id, ownerScene: owner, in: store))
+      browser.revoke(textOnly.id)
+      await browser.drain()
+    }
+
     func testVaultMarkdownUsesInertPreviewAndKeepsLargerTextReadable() throws {
       typealias VaultPreview = EncryptedSpaceBrowser.TextPreview
       XCTAssertTrue(VaultPreview.supports(name: "notes.TXT"))

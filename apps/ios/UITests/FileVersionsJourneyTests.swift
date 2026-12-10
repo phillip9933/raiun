@@ -124,7 +124,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Version record 1"].waitForExistence(timeout: 10))
     XCUIDevice.shared.press(.home)
     app.activate()
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
     XCTAssertFalse(app.buttons["file-versions.close"].exists)
     XCTAssertFalse(app.staticTexts["Version record 1"].exists)
     _ = try open(app)
@@ -180,7 +180,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     app.launchArguments = ["--ui-testing", "--ui-theme", theme]
     if let mode { app.launchArguments += ["--ui-file-versions", mode] }
     app.launch()
-    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 10))
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
     return app
   }
 
@@ -260,7 +260,7 @@ final class FileVersionsJourneyTests: XCTestCase {
         Native enabled: \(nativeCount == 1 && nativeButton.isEnabled)
         Native hittable: \(nativeCount == 1 && nativeButton.isHittable)
         Primary frame: \(item.frame)
-        Navigation frame: \(app.navigationBars["Personal"].frame)
+        Browser upper chrome frame: \(String(describing: FilesBrowserChrome.upperFrame(in: app)))
         Tab frame: \(tabFrame)
         App frame: \(app.frame)
         Sequential screenshot, hierarchy and target observations; capture can affect timing.
@@ -274,7 +274,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(menuFrame.width, 44)
     XCTAssertGreaterThanOrEqual(menuFrame.height, 44)
     XCTAssertTrue(app.frame.contains(menuFrame))
-    XCTAssertGreaterThanOrEqual(menuFrame.minY, app.navigationBars["Personal"].frame.maxY + 8)
+    let upperChrome = try XCTUnwrap(FilesBrowserChrome.upperFrame(in: app))
+    XCTAssertGreaterThanOrEqual(menuFrame.minY, upperChrome.maxY + 8)
     XCTAssertLessThanOrEqual(menuFrame.maxY, (tabFrame.isNull ? app.frame.maxY : tabFrame.minY) - 8)
     XCTAssertTrue(menu.isEnabled)
     guard menu.isHittable else {
@@ -361,7 +362,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertTrue(close.isHittable)
     close.tap()
     XCTAssertTrue(close.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.navigationBars["Personal"].exists)
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     XCTAssertFalse(app.staticTexts["Version record 1"].exists)
     let file = app.buttons["files.item.project-plan"]
     try revealFile(file, app: app, grid: grid)
@@ -377,7 +378,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     XCTAssertTrue(surface.waitForExistence(timeout: 5))
     for attempt in 0...6 {
       let screen = surface.frame.intersection(app.frame)
-      let top = max(screen.minY, app.navigationBars["Personal"].frame.maxY) + 8
+      let upperChrome = try XCTUnwrap(FilesBrowserChrome.upperFrame(in: app))
+      let top = max(screen.minY, upperChrome.maxY) + 8
       let bottomBar = NavigationObstructions.bottomFrame(in: app)
       let bottom = (bottomBar.isNull ? screen.maxY : min(screen.maxY, bottomBar.minY)) - 8
       let usable = CGRect(x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))

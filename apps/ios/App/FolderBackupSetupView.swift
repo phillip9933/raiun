@@ -11,6 +11,7 @@ struct FolderBackupSetupView: View {
   @State private var source: FolderBackupSource?
   @State private var sourceName = ""
   @State private var exclusions = ""
+  @State private var mediaType = FolderBackupMediaType.allFiles
   @State private var dateOrganization = "NONE"
   @State private var selecting = false
   @State private var work: Task<Void, Never>?
@@ -39,6 +40,10 @@ struct FolderBackupSetupView: View {
             Text("Raiun keeps access to the selected folder for this backup profile.")
               .font(.caption).foregroundStyle(theme.mutedText)
           }
+          Section {
+            FolderBackupMediaTypePicker(selection: $mediaType)
+          }
+          .disabled(!ready)
           Section("Organization") {
             Picker("Date folders", selection: $dateOrganization) {
               Text("Keep folder structure").tag("NONE")
@@ -115,7 +120,8 @@ struct FolderBackupSetupView: View {
       do {
         try await store.saveFolderBackup(
           source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
-          timeZoneIdentifier: TimeZone.current.identifier, destination: destination)
+          timeZoneIdentifier: TimeZone.current.identifier, destination: destination,
+          mediaType: mediaType)
         try Task.checkCancellation()
         if current {
           store.library.message = "Backup profile saved."
@@ -133,6 +139,7 @@ struct FolderBackupSetupView: View {
     source = nil
     sourceName = ""
     exclusions = ""
+    mediaType = .allFiles
   }
 
   private func close() {

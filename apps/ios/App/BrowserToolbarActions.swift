@@ -58,7 +58,8 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
 }
 
 /// Persistent browse actions stay reachable while the inline action panel is open.
-struct BrowserBrowseToolbar<SortControl: View>: View {
+struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
+  let compact: Bool
   let hasFolder: Bool
   let showsAdd: Bool
   let layout: BrowserFileLayout
@@ -68,15 +69,31 @@ struct BrowserBrowseToolbar<SortControl: View>: View {
   let addEnabled: Bool
   let openHistory: @MainActor () -> Void
   let openAdd: @MainActor () -> Void
+  let openParent: (@MainActor () -> Void)?
+  let openAccountSearch: (@MainActor () -> Void)?
   let toggleLayout: @MainActor () -> Void
+  @ViewBuilder let locationControl: () -> LocationControl
   @ViewBuilder let sortControl: () -> SortControl
 
   var body: some View {
     HStack(spacing: 8) {
+      locationControl()
+      if let openParent {
+        Button("Up one folder", systemImage: "arrow.left", action: openParent)
+          .frame(width: 44, height: 44)
+          .disabled(!historyEnabled)
+          .accessibilityIdentifier("files.folder-up")
+      }
       sortControl()
         .font(.callout)
         .labelStyle(.titleAndIcon)
         .frame(maxWidth: .infinity, alignment: .leading)
+      if let openAccountSearch {
+        Button("Search account", systemImage: "magnifyingglass.circle", action: openAccountSearch)
+          .frame(width: 44, height: 44)
+          .disabled(!historyEnabled)
+          .accessibilityIdentifier("files.search-account")
+      }
       if hasFolder {
         Button(
           layout.next.title, systemImage: layout.next.image, action: toggleLayout
@@ -103,7 +120,7 @@ struct BrowserBrowseToolbar<SortControl: View>: View {
     .labelStyle(.iconOnly)
     .font(.system(size: 20))
     .padding(.horizontal, 16)
-    .padding(.vertical, 4)
+    .padding(.vertical, compact ? 0 : 4)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.browse-toolbar")
   }

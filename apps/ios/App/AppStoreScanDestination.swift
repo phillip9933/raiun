@@ -1,0 +1,166 @@
+import Foundation
+import RaiunCore
+
+struct ScanDestinationScope: Sendable {
+  let origin: OrdinaryFolderDestination
+  let scene: AppLockSceneState.ID
+  fileprivate let revision: UUID
+  fileprivate let admission: AppLockController.Admission
+}
+
+struct ScanFolderCandidate: Identifiable, Sendable {
+  let id = UUID()
+  let space: CloudSpace
+  let url: URL
+  let name: String
+  let itemID: String
+
+  init(root space: CloudSpace) {
+    self.space = space
+    url = space.davRoot
+    name = space.name
+    itemID = space.rootItemID
+  }
+
+  init?(child: CloudItem, in parent: Self, expectedURL: URL) {
+    guard child.isFolder, !child.isEncryptedBoundary, !child.id.isEmpty,
+      child.id.utf8.count <= 4_096,
+      !child.id.utf8.elementsEqual(parent.itemID.utf8),
+      let listed = URLComponents(url: child.url, resolvingAgainstBaseURL: false),
+      let expected = URLComponents(url: expectedURL, resolvingAgainstBaseURL: false),
+      listed.scheme == expected.scheme, listed.host == expected.host, listed.port == expected.port,
+      listed.user == nil, listed.password == nil, listed.query == nil, listed.fragment == nil,
+      listed.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/")).utf8
+        .elementsEqual(
+          expected.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/")).utf8)
+    else { return nil }
+    space = parent.space
+    url = child.url
+    name = child.name
+    itemID = child.id
+  }
+}
+
+struct ChosenScanDestination: Sendable {
+  let scope: ScanDestinationScope
+  let target: OrdinaryFolderDestination
+
+  fileprivate init(scope: ScanDestinationScope, target: OrdinaryFolderDestination) {
+    self.scope = scope
+    self.target = target
+  }
+}
+
+extension AppStore {
+  func scanDestinationScope(
+    origin: OrdinaryFolderDestination, scene: AppLockSceneState.ID
+  ) throws -> ScanDestinationScope {
+    guard folderDestinationIsCurrent(origin), let revision = appLock.activeSceneRevision(scene)
+    else { throw CancellationError() }
+    return ScanDestinationScope(
+      origin: origin, scene: scene, revision: revision, admission: try appLock.captureAdmission())
+  }
+
+  func scanDestinationScopeIsCurrent(_ scope: ScanDestinationScope) -> Bool {
+    folderDestinationIsCurrent(scope.origin) && appLock.accepts(scope.admission)
+      && appLock.activeSceneRevision(scope.scene) == scope.revision
+  }
+
+  func scanDestinationIsCurrent(
+    _ destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
+  ) -> Bool {
+    guard let choice else { return folderDestinationIsCurrent(destination) }
+    return choice.target.id == destination.id && scanDestinationScopeIsCurrent(choice.scope)
+      && scanSpaceIsCurrent(destination.space)
+  }
+
+  func scanDestinationBeforeSubmit(
+    _ destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
+  ) -> FileUploadStart? {
+    guard let choice else { return nil }
+    return { [weak self] in
+      guard let self, self.scanDestinationIsCurrent(destination, choice: choice)
+      else { throw CancellationError() }
+    }
+  }
+
+  func scanDestinationRoots(_ scope: ScanDestinationScope) throws -> [ScanFolderCandidate] {
+    guard scanDestinationScopeIsCurrent(scope) else { throw CancellationError() }
+    return spaces.filter { scanSpaceIsCurrent($0) }.map(ScanFolderCandidate.init(root:))
+  }
+
+  func scanDestinationFolders(
+    in parent: ScanFolderCandidate, scope: ScanDestinationScope
+  ) async throws -> [ScanFolderCandidate] {
+    let account = scope.origin.session.account
+    let client = makeClient(account)
+    let authorization = try await scanDestinationCredential(
+      scope: scope, folder: parent.url, itemID: parent.itemID, space: parent.space, client: client)
+    let rows = try await network {
+      try await self.requireScanDestination(scope, space: parent.space)
+      return try await client.children(
+        in: parent.space, folder: parent.url, credential: authorization)
+    }
+    try requireScanDestination(scope, space: parent.space)
+    guard rows.count <= 512 else { throw CloudError.responseTooLarge }
+    return rows.compactMap { row in
+      guard let exact = try? client.childURL(name: row.name, parent: parent.url, in: parent.space),
+        let candidate = ScanFolderCandidate(child: row, in: parent, expectedURL: exact),
+        (try? client.childURL(name: "Scan.pdf", parent: row.url, in: parent.space)) != nil
+      else { return nil }
+      return candidate
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  func chooseScanDestination(
+    _ folder: ScanFolderCandidate, scope: ScanDestinationScope
+  ) async throws -> ChosenScanDestination {
+    let client = makeClient(scope.origin.session.account)
+    _ = try await scanDestinationCredential(
+      scope: scope, folder: folder.url, itemID: folder.itemID, space: folder.space, client: client)
+    try requireScanDestination(scope, space: folder.space)
+    let destination = OrdinaryFolderDestination(
+      session: scope.origin.session, space: folder.space, folder: folder.url,
+      folderName: folder.name, folderItemID: folder.itemID)
+    return ChosenScanDestination(scope: scope, target: destination)
+  }
+
+  func scanDestinationCredential(
+    for choice: ChosenScanDestination, client: OpenCloudClient
+  ) async throws -> AccessCredential {
+    try await scanDestinationCredential(
+      scope: choice.scope, folder: choice.target.folder, itemID: choice.target.folderItemID,
+      space: choice.target.space, client: client)
+  }
+
+  private func scanDestinationCredential(
+    scope: ScanDestinationScope, folder: URL, itemID: String, space: CloudSpace,
+    client: OpenCloudClient
+  ) async throws -> AccessCredential {
+    try requireScanDestination(scope, space: space)
+    let authorization = try await credential(scope.origin.session.account)
+    try requireScanDestination(scope, space: space)
+    try await network {
+      try await self.requireScanDestination(scope, space: space)
+      // Reuse the fresh Graph Space and exact ordinary DAV ancestor proof.
+      try await client.verifyNewTextDraftFolder(
+        folder, expectedID: itemID, in: space, credential: authorization)
+    }
+    try requireScanDestination(scope, space: space)
+    return authorization
+  }
+
+  private func requireScanDestination(_ scope: ScanDestinationScope, space: CloudSpace) throws {
+    try Task.checkCancellation()
+    guard scanDestinationScopeIsCurrent(scope), scanSpaceIsCurrent(space)
+    else { throw CancellationError() }
+  }
+
+  private func scanSpaceIsCurrent(_ space: CloudSpace) -> Bool {
+    guard space.isPersonal == true || space.isProject == true else { return false }
+    let matches = spaces.filter { $0.id.utf8.elementsEqual(space.id.utf8) }
+    guard matches.count == 1, let match = matches.first else { return false }
+    return FileVersionsContext.sameSpace(match, space)
+      && (match.isPersonal == true || match.isProject == true)
+  }
+}

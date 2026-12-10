@@ -5,6 +5,7 @@
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.raiunSceneID) private var sceneID
     @ObservedObject var model: EncryptedSpaceBrowser
     let presentation: EncryptedSpaceBrowser.Presentation
 
@@ -100,7 +101,7 @@
               }
             } else if row.canPreview {
               Button {
-                model.preview(row.id, presentation: presentation.id, in: store)
+                model.preview(row.id, presentation: presentation.id, in: store, ownerScene: sceneID)
               } label: {
                 Label {
                   Text(verbatim: row.name)
@@ -116,6 +117,26 @@
               }
             }
           }
+        }
+      case .imagePreview(let name, let preview):
+        if model.imageIsCurrent(presentation.id, ownerScene: sceneID, in: store) {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+              Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
+              if let preview {
+                Image(preview.bitmap, scale: 1, label: Text("Encrypted image preview"))
+                  .resizable()
+                  .scaledToFit()
+              } else {
+                Text("This encrypted image could not be previewed.")
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+          }
+          .safeAreaInset(edge: .bottom) { backToFolder }
+        } else {
+          Text("Vault closed")
         }
       case .preview(let name, let preview):
         ScrollView {
@@ -133,13 +154,15 @@
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding()
         }
-        .safeAreaInset(edge: .bottom) {
-          Button("Back to folder") { model.closePreview(presentation.id, in: store) }
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(.bar)
-        }
+        .safeAreaInset(edge: .bottom) { backToFolder }
       }
+    }
+
+    private var backToFolder: some View {
+      Button("Back to folder") { model.closePreview(presentation.id, in: store) }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
   }
 

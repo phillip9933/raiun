@@ -13,6 +13,8 @@ struct SettingsView: View {
   @State private var pendingRemoval: SavedAccount?
   @State private var editingAccent: SavedAccount?
   @State private var backupAccount: AccountSearchContext?
+  @State private var accountInformation: AccountSearchContext?
+  @State private var serverConnection: AccountSearchContext?
   var body: some View {
     Form {
       Section("Personalization") {
@@ -59,7 +61,9 @@ struct SettingsView: View {
         accounts: store.accounts, accentOverrides: store.accountAccents,
         isSampleAccount: store.isUITest,
         onEditAccent: { editingAccent = $0 },
-        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
+        onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true },
+        onAccountInformation: store.selectedAccount == nil ? nil : openAccountInformation,
+        onServerConnection: store.selectedAccount == nil ? nil : openServerConnection)
       SettingsAboutSection()
     }
     .scrollContentBackground(.hidden)
@@ -77,6 +81,26 @@ struct SettingsView: View {
     .sheet(item: $backupAccount) { session in
       FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
     }
+    .sheet(item: $accountInformation) { context in
+      NavigationStack {
+        AccountInformationView(context: context)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close") { accountInformation = nil }
+            }
+          }
+      }
+    }
+    .sheet(item: $serverConnection) { context in
+      NavigationStack {
+        ServerConnectionSettingsView(context: context)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close") { serverConnection = nil }
+            }
+          }
+      }
+    }
     .confirmationDialog(
       "Remove account from this device?",
       isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
@@ -90,6 +114,14 @@ struct SettingsView: View {
     } message: {
       Text("Server files are not deleted. You will need to sign in again to reconnect.")
     }
+  }
+
+  private func openAccountInformation() {
+    accountInformation = store.searchContext()
+  }
+
+  private func openServerConnection() {
+    serverConnection = store.searchContext()
   }
 
   private func entry(
