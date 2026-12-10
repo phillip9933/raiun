@@ -79,8 +79,7 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
     HStack(spacing: 8) {
       locationControl()
       if let openParent {
-        Button("Up one folder", systemImage: "arrow.left", action: openParent)
-          .frame(width: 44, height: 44)
+        control("Up one folder", systemImage: "arrow.left", action: openParent)
           .disabled(!historyEnabled)
           .accessibilityIdentifier("files.folder-up")
       }
@@ -89,28 +88,24 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
         .labelStyle(.titleAndIcon)
         .frame(maxWidth: .infinity, alignment: .leading)
       if let openAccountSearch {
-        Button("Search account", systemImage: "magnifyingglass.circle", action: openAccountSearch)
-          .frame(width: 44, height: 44)
+        control("Search account", systemImage: "magnifyingglass.circle", action: openAccountSearch)
           .disabled(!historyEnabled)
           .accessibilityIdentifier("files.search-account")
       }
       if hasFolder {
-        Button(
+        control(
           layout.next.title, systemImage: layout.next.image, action: toggleLayout
         )
-        .frame(width: 44, height: 44)
         .disabled(!historyEnabled)
         .accessibilityValue(Text(layout.title))
         .accessibilityIdentifier("files.view-toggle")
       }
-      Button("View and history", systemImage: "ellipsis.circle", action: openHistory)
-        .frame(width: 44, height: 44)
+      control("View and history", systemImage: "ellipsis.circle", action: openHistory)
         .disabled(!historyEnabled)
         .accessibilityAddTraits(historySelected ? .isSelected : [])
         .accessibilityIdentifier("files.view-history")
       if showsAdd {
-        Button("Add", systemImage: "plus", action: openAdd)
-          .frame(width: 44, height: 44)
+        control("Add", systemImage: "plus", action: openAdd)
           .disabled(!addEnabled)
           .accessibilityAddTraits(addSelected ? .isSelected : [])
           .accessibilityIdentifier("files.add")
@@ -123,5 +118,15 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
     .padding(.vertical, compact ? 0 : 4)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("files.browse-toolbar")
+  }
+
+  private func control(
+    _ title: LocalizedStringKey, systemImage: String, action: @escaping @MainActor () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Label(title, systemImage: systemImage)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
   }
 }

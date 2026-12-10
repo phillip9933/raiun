@@ -229,17 +229,32 @@ private struct RaiunWallpaperLayer: View {
   var body: some View {
     GeometryReader { region in
       let hasViewport = viewport.width > 0 && viewport.height > 0
-      let size = hasViewport ? viewport : region.size
+      let cropSize = hasViewport ? viewport : region.size
       let origin =
         hasViewport
         ? region.frame(in: .named(RaiunWallpaperGeometry.spaceName)).origin : .zero
-      Image(uiImage: photo).resizable().scaledToFill()
-        .frame(width: size.width, height: size.height)
-        .clipped()
-        .blur(radius: blur, opaque: true)
-        .offset(x: -origin.x, y: -origin.y)
-        .frame(width: region.size.width, height: region.size.height, alignment: .topLeading)
-        .clipped()
+      let image = Image(uiImage: photo)
+      let imageSize = photo.size
+      let blurRadius = blur
+      // Draw the shared crop into this surface instead of laying out an oversized
+      // Image. A screen-sized descendant can expand the dock's accessibility frame.
+      Canvas { graphics, surfaceSize in
+        guard imageSize.width > 0, imageSize.height > 0,
+          cropSize.width > 0, cropSize.height > 0
+        else { return }
+        let scale = max(cropSize.width / imageSize.width, cropSize.height / imageSize.height)
+        let width = imageSize.width * scale
+        let height = imageSize.height * scale
+        let crop = CGRect(
+          x: (cropSize.width - width) / 2 - origin.x,
+          y: (cropSize.height - height) / 2 - origin.y,
+          width: width, height: height)
+        var context = graphics
+        context.clip(to: Path(CGRect(origin: .zero, size: surfaceSize)))
+        if blurRadius > 0 { context.addFilter(.blur(radius: blurRadius, options: .opaque)) }
+        let resolved = context.resolve(image)
+        context.draw(resolved, in: crop)
+      }
     }
     .environment(\.layoutDirection, .leftToRight)
     .accessibilityHidden(true)

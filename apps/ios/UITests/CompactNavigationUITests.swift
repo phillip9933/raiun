@@ -229,11 +229,11 @@ final class CompactNavigationUITests: XCTestCase {
     revealTabSwitch(unpin, in: app)
     XCTAssertEqual(unpin.value as? String, "1")
     XCTAssertFalse(pinOffline.isEnabled)
-    unpin.tap()
+    setTabSwitch(unpin, to: "0")
     revealTabSwitch(pinOffline, in: app)
     XCTAssertTrue(pinOffline.isEnabled)
     XCTAssertEqual(pinOffline.value as? String, "0")
-    pinOffline.tap()
+    setTabSwitch(pinOffline, to: "1")
     capture(app, name: "bottom-navigation-pins-and-order")
     app.buttons["settings.tab-order.cancel"].tap()
     try revealAppearanceSetting(editor, in: app)
@@ -289,6 +289,14 @@ final class CompactNavigationUITests: XCTestCase {
     app.navigationBars["Appearance"].buttons["Settings"].tap()
     app.buttons["settings.close"].tap()
     capture(app, name: "storm-blurred-custom-dock")
+    let menu = app.buttons["navigation.menu"]
+    let navigationDock = app.descendants(matching: .any)["navigation.dock"]
+    XCTAssertTrue(navigationDock.waitForExistence(timeout: 5))
+    if !menu.isHittable || navigationDock.frame.intersects(menu.frame) {
+      captureHitFailure(app, name: "blurred-dock")
+    }
+    XCTAssertTrue(menu.isHittable)
+    XCTAssertGreaterThan(navigationDock.frame.minY, menu.frame.maxY)
 
     try openAppearance(in: app)
     try revealAppearanceSetting(dock, in: app)
@@ -394,10 +402,22 @@ final class CompactNavigationUITests: XCTestCase {
     let removePin = app.switches["settings.tab-order.\(remove).pin"]
     let addPin = app.switches["settings.tab-order.\(add).pin"]
     revealTabSwitch(removePin, in: app)
-    removePin.tap()
+    setTabSwitch(removePin, to: "0")
     revealTabSwitch(addPin, in: app)
-    addPin.tap()
+    setTabSwitch(addPin, to: "1")
     app.buttons["settings.tab-order.save"].tap()
+  }
+
+  @MainActor
+  private func setTabSwitch(_ control: XCUIElement, to value: String) {
+    XCTAssertTrue(control.isEnabled)
+    // Some native lists expose the whole row as the accessibility element.
+    // Tap the actual switch at the trailing side of a full-width row.
+    let horizontal: CGFloat = control.frame.width >= 120 ? 0.91 : 0.5
+    control.coordinate(withNormalizedOffset: CGVector(dx: horizontal, dy: 0.5)).tap()
+    let changed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", value), object: control)
+    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
   }
 
   @MainActor

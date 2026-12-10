@@ -10,7 +10,7 @@ struct RaiunDrawerEdgeSwipe: ViewModifier {
     content.overlay(alignment: .leading) {
       if let open {
         Color.clear
-          .frame(width: 24)
+          .frame(width: 12)
           .frame(maxHeight: .infinity)
           .contentShape(Rectangle())
           .gesture(

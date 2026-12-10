@@ -280,6 +280,9 @@ jobs:
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           fi
+          xcrun simctl spawn "$simulator" log show --last 15m --style compact \
+            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG "' \
+            > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results tests --path "$result" \
               > "$RAIUN_VAULT_EVIDENCE/simulator-tests.json"
@@ -520,6 +523,7 @@ jobs:
             ios-vault-combined-evidence/simulator-platform.log
             ios-vault-combined-evidence/simulator-test.log
             ios-vault-combined-evidence/simulator-tests.json
+            ios-vault-combined-evidence/lock-window-lifecycle.log
             ios-vault-combined-evidence/text-editor-surface-attachments/*
             ios-vault-combined-evidence/compact-files-attachments/*
             ios-vault-combined-evidence/settings-large-text.log

@@ -1410,8 +1410,8 @@ struct BrowserView: View {
               .id(Data(item.id.utf8))
               .listRowInsets(
                 EdgeInsets(
-                  top: fileLayout == .condensed ? 2 : 10, leading: 16,
-                  bottom: fileLayout == .condensed ? 2 : 10, trailing: 16)
+                  top: fileLayout == .condensed ? 2 : 4, leading: 16,
+                  bottom: fileLayout == .condensed ? 2 : 4, trailing: 16)
               )
               .listRowSeparator(showFileRowDividers ? .visible : .hidden)
               .listRowBackground(theme.surface)
@@ -1445,6 +1445,7 @@ struct BrowserView: View {
         }
       }
       .listStyle(.plain)
+      .environment(\.defaultMinListRowHeight, 44)
       .contentMargins(.top, 0, for: .scrollContent)
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
