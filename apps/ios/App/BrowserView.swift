@@ -8,6 +8,7 @@ struct BrowserView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
+  @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var folderSort = BrowserFolderSort()
   @State private var newFolder = false
@@ -129,7 +130,7 @@ struct BrowserView: View {
         allSpacesButton
         folderBreadcrumb
       }
-      if store.selectedSpace != nil && grid { folderSearch }
+      if store.selectedSpace != nil && grid && toolbarPresentation == nil { folderSearch }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
         versionPreview.invalidate()
@@ -144,7 +145,18 @@ struct BrowserView: View {
         }
         .padding(.horizontal)
       }
-      browserContent.scrollDismissesKeyboard(.interactively)
+      let visibleToolbar = toolbarPresentation.flatMap { presentation in
+        currentToolbarScope == presentation.scope ? presentation : nil
+      }
+      ZStack {
+        browserContent.scrollDismissesKeyboard(.interactively)
+          .opacity(visibleToolbar == nil ? 1 : 0)
+          .allowsHitTesting(visibleToolbar == nil)
+          .accessibilityHidden(visibleToolbar != nil)
+        if let visibleToolbar {
+          toolbarPanel(visibleToolbar)
+        }
+      }
     }
     .background(alignment: .topTrailing) {
       BrowserFileCopyAnchor(model: fileCopyShare)
@@ -164,6 +176,9 @@ struct BrowserView: View {
     }
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
+    .onChange(of: currentToolbarScope) { _, scope in
+      if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
+    }
     .onChange(of: currentFilterScope) { _, scope in
       if folderFilter?.scope != scope { folderFilter = nil }
     }
@@ -183,6 +198,7 @@ struct BrowserView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
+        toolbarPresentation = nil
         fileCopyShare.invalidate()
         actions.dismiss()
         versionPreview.invalidate()
@@ -198,6 +214,7 @@ struct BrowserView: View {
       }
     }
     .onDisappear {
+      toolbarPresentation = nil
       fileCopyShare.invalidate()
       actions.dismiss()
       // A departed history sheet cannot hand work to a departed Browser.
@@ -225,137 +242,21 @@ struct BrowserView: View {
         }
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
-        Menu("View and history", systemImage: "ellipsis.circle") {
-          #if RAIUN_VAULT_LINKED
-            if !store.isUITest {
-              Button("Encrypted Spaces", systemImage: "lock") {
-                guard scenePhase == .active else { return }
-                vaultBrowser = store.encryptedSpaceBrowser.start(in: store)
-              }
-              .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-              if let space = store.selectedSpace, let parent = store.breadcrumbs.last {
-                Button("Encrypted Folders", systemImage: "lock") {
-                  guard scenePhase == .active else { return }
-                  let folder = EncryptedSpaceBrowser.FolderParent(
-                    space: space, url: parent.url, id: parent.itemID)
-                  vaultBrowser = store.encryptedSpaceBrowser.start(in: store, folderParent: folder)
-                }
-                .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-                .accessibilityIdentifier("files.encrypted-folders")
-              }
-            }
-          #endif
-          if store.selectedSpace == nil && !store.isUITest {
-            Button("Create Space", systemImage: "externaldrive.badge.plus") {
-              guard scenePhase == .active else { return }
-              projectSpaceCreation = store.projectSpaceCreationAccess(in: sceneID)
-            }
-            .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-            .accessibilityIdentifier("files.create-space")
-          }
-          Button("Recents", systemImage: "clock") {
-            accountRecents = store.recentContext()
-          }
-          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-          .accessibilityIdentifier("files.recents")
-          Button("Notifications", systemImage: "bell") {
-            accountNotifications = store.notificationsContext()
-          }
-          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-          .accessibilityIdentifier("files.notifications")
-          if !store.isUITest {
-            Button("Shared with me", systemImage: "person.2") {
-              guard scenePhase == .active else { return }
-              accountReceivedShares = store.searchContext()
-            }
-            .disabled(store.searchContext() == nil)
-            .accessibilityIdentifier("files.received-shares")
-          }
-          if let showSavedItems, !store.isUITest {
-            Button("Saved Items", systemImage: "bookmark") { showSavedItems() }
-              .disabled(store.searchContext() == nil)
-              .accessibilityIdentifier("files.saved-folders")
-          }
-          FavoritesToolbarButton(model: store.favorites) {
-            accountFavorites = store.searchContext()
-          }
-          if store.selectedSpace != nil {
-            if store.selectedSpace?.isProject == true && !store.isUITest {
-              Button("Space members", systemImage: "person.2") {
-                spaceMembers = store.spaceMembersContext()
-              }
-              .disabled(store.spaceMembersContext() == nil)
-              .accessibilityIdentifier("files.space-members")
-            }
-            Button("Deleted files", systemImage: "trash") {
-              spaceTrash = store.trashContext()
-            }
-            .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-            .accessibilityIdentifier("files.deleted-files")
-            Button(
-              grid ? "List view" : "Grid view",
-              systemImage: grid ? "list.bullet" : "square.grid.2x2"
-            ) { grid.toggle() }
-            .accessibilityIdentifier("files.view-toggle")
-          }
-        }
+        Button("View and history", systemImage: "ellipsis.circle") { toggleToolbar(.history) }
+        .disabled(currentToolbarScope == nil)
+        .accessibilityAddTraits(toolbarPresentation?.kind == .history ? .isSelected : [])
         .accessibilityIdentifier("files.view-history")
         Button("Search account", systemImage: "magnifyingglass") {
+          toolbarPresentation = nil
           accountSearch = store.searchContext()
         }
         .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
         .accessibilityIdentifier("files.search-account")
         if store.selectedSpace != nil {
-          Menu("Add", systemImage: "plus") {
-            Button("New folder", systemImage: "folder.badge.plus") { newFolder = true }
-              .disabled(store.isUITest)
-            Button("Upload file", systemImage: "arrow.up.doc") {
-              guard let account = store.selectedAccount, let space = store.selectedSpace else {
-                return
-              }
-              uploadDestination = UploadDestination(
-                account: account, space: space, folder: store.folder,
-                folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
-            }
-            if !store.isUITest {
-              Button("New text draft", systemImage: "square.and.pencil") {
-                createDraft(.plainText)
-              }
-              .disabled(scenePhase != .active || store.folderDestination() == nil)
-              .accessibilityIdentifier("files.new-text-draft")
-              Button("New Markdown draft", systemImage: "doc.text") {
-                createDraft(.markdown)
-              }
-              .disabled(scenePhase != .active || store.folderDestination() == nil)
-              .accessibilityIdentifier("files.new-markdown-draft")
-              Button("New OpenCloud note draft", systemImage: "note.text") {
-                createDraft(.openCloudNote)
-              }
-              .disabled(scenePhase != .active || store.folderDestination() == nil)
-              .accessibilityIdentifier("files.new-note-draft")
-              Button("Scan document", systemImage: "doc.viewfinder") {
-                scanDestination = store.folderDestination()
-              }
-              Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
-                backupDestination = store.folderDestination()
-              }
-              Button("Review camera backup", systemImage: "photo.on.rectangle") {
-                guard scenePhase == .active else { return }
-                photoBackupDestination = store.folderDestination()
-              }
-              .disabled(store.folderDestination() == nil)
-              if IncomingShareInbox.existingDirectory() != nil {
-                Button("Shared with Raiun", systemImage: "tray.and.arrow.up") {
-                  incomingShareDestination = store.folderDestination()
-                }
-              }
-            }
-          }
-          .disabled(
-            (store.isUITest && !UploadPickerUITestMode.enabled) || store.loading
-              || store.recoveryRequired
-          )
-          .accessibilityIdentifier("files.add")
+          Button("Add", systemImage: "plus") { toggleToolbar(.add) }
+            .disabled(!addActionsAvailable || currentToolbarScope == nil)
+            .accessibilityAddTraits(toolbarPresentation?.kind == .add ? .isSelected : [])
+            .accessibilityIdentifier("files.add")
         }
       }
     }
@@ -541,6 +442,215 @@ struct BrowserView: View {
         }
       }
       .disabled(store.recoveryRequired || store.recoveryInProgress)
+    }
+  }
+
+  private var currentToolbarScope: BrowserToolbarScope? {
+    guard scenePhase == .active, store.contentIsReady, !store.loading,
+      !store.recoveryRequired, !store.recoveryInProgress, let account = store.selectedAccount
+    else { return nil }
+    guard sceneID != nil || store.isUITest else { return nil }
+    let sceneRevision = sceneID.flatMap { store.appLock.ownerSceneRevision($0) }
+    if sceneID != nil && sceneRevision == nil { return nil }
+    return BrowserToolbarScope(
+      generation: store.contextGeneration, accessEpoch: store.appLock.presentationIdentity,
+      scene: sceneID, sceneRevision: sceneRevision, account: Data(account.id.utf8),
+      server: Data(account.server.absoluteString.utf8),
+      space: store.selectedSpace.map { Data($0.id.utf8) },
+      spaceRoot: store.selectedSpace.map { Data($0.davRoot.absoluteString.utf8) },
+      spaceRootID: store.selectedSpace.map { Data($0.rootItemID.utf8) },
+      folder: store.folder.map { Data($0.absoluteString.utf8) },
+      folderID: store.breadcrumbs.last.map { Data($0.itemID.utf8) })
+  }
+
+  private var addActionsAvailable: Bool {
+    store.selectedSpace != nil && (!store.isUITest || UploadPickerUITestMode.enabled)
+      && !store.loading && !store.recoveryRequired && !store.recoveryInProgress
+  }
+
+  private func toggleToolbar(_ kind: BrowserToolbarPresentation.Kind) {
+    if toolbarPresentation?.kind == kind {
+      toolbarPresentation = nil
+      return
+    }
+    guard let scope = currentToolbarScope, kind != .add || addActionsAvailable else { return }
+    searchFocused = false
+    actions.dismiss()
+    inlineActions.clear()
+    toolbarPresentation = BrowserToolbarPresentation(kind: kind, scope: scope)
+  }
+
+  private func performToolbarAction(
+    _ presentation: BrowserToolbarPresentation, action: () -> Void
+  ) {
+    guard toolbarPresentation == presentation, currentToolbarScope == presentation.scope,
+      presentation.kind != .add || addActionsAvailable
+    else { return }
+    toolbarPresentation = nil
+    actions.dismiss()
+    inlineActions.clear()
+    action()
+  }
+
+  private func toolbarPanel(_ presentation: BrowserToolbarPresentation) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(presentation.kind.title)
+          .font(.headline).accessibilityAddTraits(.isHeader)
+        if let account = store.selectedAccount {
+          Text(verbatim: account.displayName)
+          Text(verbatim: account.server.host ?? "")
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        }
+        switch presentation.kind {
+        case .history: historyActions(presentation)
+        case .add: addActions(presentation)
+        }
+        Button("Close") { toolbarPresentation = nil }
+          .accessibilityIdentifier(presentation.kind.closeID)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding()
+      .buttonStyle(BrowserToolbarButtonStyle())
+    }
+    .background(RaiunTheme.canvas)
+    .accessibilityIdentifier(presentation.kind.panelID)
+  }
+
+  @ViewBuilder private func historyActions(_ scope: BrowserToolbarPresentation) -> some View {
+    #if RAIUN_VAULT_LINKED
+      if !store.isUITest {
+        Button("Encrypted Spaces", systemImage: "lock") {
+          performToolbarAction(scope) {
+            guard scenePhase == .active else { return }
+            vaultBrowser = store.encryptedSpaceBrowser.start(in: store)
+          }
+        }
+        .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+        if let space = store.selectedSpace, let parent = store.breadcrumbs.last {
+          Button("Encrypted Folders", systemImage: "lock") {
+            performToolbarAction(scope) {
+              guard scenePhase == .active else { return }
+              let folder = EncryptedSpaceBrowser.FolderParent(
+                space: space, url: parent.url, id: parent.itemID)
+              vaultBrowser = store.encryptedSpaceBrowser.start(in: store, folderParent: folder)
+            }
+          }
+          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+          .accessibilityIdentifier("files.encrypted-folders")
+        }
+      }
+    #endif
+    if store.selectedSpace == nil && !store.isUITest {
+      Button("Create Space", systemImage: "externaldrive.badge.plus") {
+        performToolbarAction(scope) {
+          guard scenePhase == .active else { return }
+          projectSpaceCreation = store.projectSpaceCreationAccess(in: sceneID)
+        }
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.create-space")
+    }
+    Button("Recents", systemImage: "clock") {
+      performToolbarAction(scope) { accountRecents = store.recentContext() }
+    }
+    .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+    .accessibilityIdentifier("files.recents")
+    Button("Notifications", systemImage: "bell") {
+      performToolbarAction(scope) { accountNotifications = store.notificationsContext() }
+    }
+    .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+    .accessibilityIdentifier("files.notifications")
+    if !store.isUITest {
+      Button("Shared with me", systemImage: "person.2") {
+        performToolbarAction(scope) {
+          guard scenePhase == .active else { return }
+          accountReceivedShares = store.searchContext()
+        }
+      }
+      .disabled(store.searchContext() == nil)
+      .accessibilityIdentifier("files.received-shares")
+    }
+    if let showSavedItems, !store.isUITest {
+      Button("Saved Items", systemImage: "bookmark") {
+        performToolbarAction(scope) { showSavedItems() }
+      }
+      .disabled(store.searchContext() == nil)
+      .accessibilityIdentifier("files.saved-folders")
+    }
+    FavoritesToolbarButton(model: store.favorites) {
+      performToolbarAction(scope) { accountFavorites = store.searchContext() }
+    }
+    if store.selectedSpace != nil {
+      if store.selectedSpace?.isProject == true && !store.isUITest {
+        Button("Space members", systemImage: "person.2") {
+          performToolbarAction(scope) { spaceMembers = store.spaceMembersContext() }
+        }
+        .disabled(store.spaceMembersContext() == nil)
+        .accessibilityIdentifier("files.space-members")
+      }
+      Button("Deleted files", systemImage: "trash") {
+        performToolbarAction(scope) { spaceTrash = store.trashContext() }
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.deleted-files")
+      Button(
+        grid ? "List view" : "Grid view",
+        systemImage: grid ? "list.bullet" : "square.grid.2x2"
+      ) {
+        performToolbarAction(scope) { grid.toggle() }
+      }
+      .accessibilityIdentifier("files.view-toggle")
+    }
+  }
+
+  @ViewBuilder private func addActions(_ presentation: BrowserToolbarPresentation) -> some View {
+    Button("New folder", systemImage: "folder.badge.plus") {
+      performToolbarAction(presentation) { newFolder = true }
+    }
+    .disabled(store.isUITest)
+    Button("Upload file", systemImage: "arrow.up.doc") {
+      performToolbarAction(presentation) {
+        guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
+        uploadDestination = UploadDestination(
+          account: account, space: space, folder: store.folder,
+          folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
+      }
+    }
+    if !store.isUITest {
+      Button("New text draft", systemImage: "square.and.pencil") {
+        performToolbarAction(presentation) { createDraft(.plainText) }
+      }
+      .disabled(scenePhase != .active || store.folderDestination() == nil)
+      .accessibilityIdentifier("files.new-text-draft")
+      Button("New Markdown draft", systemImage: "doc.text") {
+        performToolbarAction(presentation) { createDraft(.markdown) }
+      }
+      .disabled(scenePhase != .active || store.folderDestination() == nil)
+      .accessibilityIdentifier("files.new-markdown-draft")
+      Button("New OpenCloud note draft", systemImage: "note.text") {
+        performToolbarAction(presentation) { createDraft(.openCloudNote) }
+      }
+      .disabled(scenePhase != .active || store.folderDestination() == nil)
+      .accessibilityIdentifier("files.new-note-draft")
+      Button("Scan document", systemImage: "doc.viewfinder") {
+        performToolbarAction(presentation) { scanDestination = store.folderDestination() }
+      }
+      Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
+        performToolbarAction(presentation) { backupDestination = store.folderDestination() }
+      }
+      Button("Review camera backup", systemImage: "photo.on.rectangle") {
+        performToolbarAction(presentation) {
+          guard scenePhase == .active else { return }
+          photoBackupDestination = store.folderDestination()
+        }
+      }
+      .disabled(store.folderDestination() == nil)
+      if IncomingShareInbox.existingDirectory() != nil {
+        Button("Shared with Raiun", systemImage: "tray.and.arrow.up") {
+          performToolbarAction(presentation) { incomingShareDestination = store.folderDestination() }
+        }
+      }
     }
   }
 

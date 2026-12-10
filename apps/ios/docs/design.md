@@ -718,3 +718,12 @@ pattern grammar and preserves the source grant, destination and other settings.
 Cancel discards the edit. A changed account, settings revision or active backup
 blocks saving. A successful edit clears the old file review and requires a new
 review before upload. Native layout, accessibility and device checks are pending.
+
+### Files toolbar actions
+
+**View and history** and **Add** show one scrollable group of native actions in
+the Files content area. Choose **Close** to return to the same folder position.
+Each action closes the group before it
+opens another view. Account, folder, access or activation changes clear the
+group. The same permission and recovery checks still apply. Native validation,
+large-text captures and accessibility acceptance remain pending.

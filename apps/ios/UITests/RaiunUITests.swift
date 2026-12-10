@@ -69,6 +69,37 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testViewHistoryInlineChoicesCollapseBeforeChangingView() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let toggle = app.buttons["files.view-history"]
+    let panel = app.scrollViews["files.view-history.actions"]
+    let changeView = app.buttons["files.view-toggle"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+    toggle.tap()
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["files.recents"].exists)
+    XCTAssertTrue(app.buttons["files.notifications"].exists)
+    XCTAssertTrue(app.buttons["files.favorites"].exists)
+    for _ in 0..<3 where !changeView.isHittable { panel.swipeUp() }
+    XCTAssertTrue(changeView.isHittable)
+    captureSyntheticState(app, name: "view-history-inline-before-change")
+    changeView.tap()
+    let changed = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        !panel.exists && app.scrollViews["files.grid"].exists
+      }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    toggle.tap()
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    toggle.tap()
+    let closed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: panel)
+    XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+    XCTAssertTrue(app.scrollViews["files.grid"].exists)
+  }
+
+  @MainActor
   func testFolderQuickFilterSuspendsDuringNameSearch() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
@@ -460,11 +491,14 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.buttons["files.search-account"].isHittable)
     XCTAssertTrue(app.buttons["files.view-history"].isHittable)
     add.tap()
+    let addPanel = app.scrollViews["files.add.actions"]
+    XCTAssertTrue(addPanel.waitForExistence(timeout: 5))
     let upload = app.buttons["Upload file"]
     XCTAssertTrue(upload.waitForExistence(timeout: 5))
     upload.tap()
     let choose = app.buttons["upload.choose"]
     XCTAssertTrue(choose.waitForExistence(timeout: 5))
+    XCTAssertFalse(addPanel.exists)
     XCTAssertTrue(choose.isEnabled)
     XCTAssertFalse(app.buttons["upload.submit"].isEnabled)
 
