@@ -166,3 +166,17 @@ cannot prove the picker location, the result is unverified. Picker
 visibility, exact-domain removal, and callback collection have separate
 receipts. The original Files app visibility assertion stays in its own
 existing test.
+
+## Picker starting at the verified synthetic root
+
+The [files-fixture-document-picker-root] marker selects a separate test
+with the same signed simulator fixture. The host checks that the exact
+domain is enabled, obtains its root URL from File Provider and verifies
+the URL maps back to the same domain and root identifier. It passes that
+URL unchanged to the stock picker's starting-directory property. The host
+holds it only in memory and never reads or logs it.
+
+The starting directory is a hint. The test still requires proof of the
+actual picker root before interpreting its rows. A blank sheet or fallback
+location leaves visibility unverified. The test selects no item and keeps
+the same visibility and exact-domain removal assertions.

@@ -2,6 +2,7 @@ import FileProvider
 import Foundation
 import OSLog
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 @main
@@ -134,6 +135,14 @@ private enum FixtureRegistrationProbe {
 
 private struct FixtureOptInView: View {
   @State private var pickerPresented = false
+  @State private var preparedPickerRoot: VerifiedFixturePickerRoot?
+  @State private var presentedPickerRoot: VerifiedFixturePickerRoot?
+  @State private var pickerRootReceipt = ""
+  @State private var verifyingPickerRoot = false
+
+  private var observesPickerRoot: Bool {
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker-root")
+  }
 
   private var pickerObservation: Bool {
     ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker")
@@ -157,7 +166,29 @@ private struct FixtureOptInView: View {
   var body: some View {
     Form {
       Text(verbatim: status).accessibilityIdentifier("fixture-opt-in-status")
-      if pickerObservation {
+      if observesPickerRoot {
+        Button("Verify synthetic picker root") {
+          verifyingPickerRoot = true
+          Task { @MainActor in
+            defer { verifyingPickerRoot = false }
+            let result = await FixtureHydrationProbe.verifiedPickerRoot()
+            preparedPickerRoot = result
+            pickerRootReceipt = result == nil ? "unverified" : "exact-root"
+          }
+        }
+        .accessibilityIdentifier("fixture-opt-in-verify-picker-root")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled || verifyingPickerRoot)
+        if !pickerRootReceipt.isEmpty {
+          Text(verbatim: pickerRootReceipt)
+            .accessibilityIdentifier("fixture-opt-in-picker-root-receipt")
+        }
+        Button("Open exact synthetic picker root") {
+          presentedPickerRoot = preparedPickerRoot
+          preparedPickerRoot = nil
+        }
+        .accessibilityIdentifier("fixture-opt-in-open-picker")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled || preparedPickerRoot == nil)
+      } else if pickerObservation {
         Button("Open synthetic document picker") { pickerPresented = true }
           .accessibilityIdentifier("fixture-opt-in-open-picker")
           .disabled(status != "waiting-for-files-opt-in" || cancelled)
@@ -214,6 +245,9 @@ private struct FixtureOptInView: View {
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
     }
+    .sheet(item: $presentedPickerRoot) { root in
+      ExactRootDocumentPicker(root: root)
+    }
     .fileImporter(isPresented: $pickerPresented, allowedContentTypes: [.item]) { _ in
       // Observe visibility only. Never read or retain a selected URL.
     }
@@ -223,6 +257,43 @@ private struct FixtureOptInView: View {
         reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
         reportMetadata: { metadataReceipt = $0 }, finalDomainRequested: { finalDomainRequested },
         reportFinalDomain: { finalDomainReceipt = $0 })
+    }
+  }
+}
+
+private struct VerifiedFixturePickerRoot: Identifiable {
+  let id = UUID()
+  let url: URL
+}
+
+private struct ExactRootDocumentPicker: UIViewControllerRepresentable {
+  let root: VerifiedFixturePickerRoot
+  @Environment(\.dismiss) private var dismiss
+
+  func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
+
+  func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+    picker.directoryURL = root.url
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+  @MainActor
+  final class Coordinator: NSObject, UIDocumentPickerDelegate {
+    private let dismiss: DismissAction
+
+    init(dismiss: DismissAction) { self.dismiss = dismiss }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { dismiss() }
+
+    func documentPicker(
+      _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+    ) {
+      // The probe never selects an item. Ignore any unexpected selection.
+      dismiss()
     }
   }
 }
@@ -415,6 +486,48 @@ private enum FixtureHydrationProbe {
     case .value(let state): return state
     case .inconclusive(let reason): return reason == "timeout" ? "timeout" : "unverified"
     }
+  }
+
+  @MainActor
+  private final class PickerManagerAdmission {
+    var manager: NSFileProviderManager?
+  }
+
+  static func verifiedPickerRoot() async -> VerifiedFixturePickerRoot? {
+    let admission = PickerManagerAdmission()
+    let eligibility = await MetadataStep<Bool>().wait { finish in
+      Task { @MainActor in
+        do {
+          let domains = try await NSFileProviderManager.domains().filter {
+            $0.identifier == FixtureDomain.identifier
+          }
+          guard domains.count == 1, let domain = domains.first, domain.userEnabled,
+            domain.displayName == FixtureDomain.displayName
+          else {
+            finish(false, nil)
+            return
+          }
+          admission.manager = NSFileProviderManager(for: domain)
+          finish(admission.manager != nil, nil)
+        } catch {
+          finish(nil, error)
+        }
+      }
+    }
+    guard case .value(true) = eligibility, let manager = admission.manager else { return nil }
+    let lookup = await MetadataStep<URL>().wait { finish in
+      manager.getUserVisibleURL(for: .rootContainer, completionHandler: finish)
+    }
+    guard case .value(let url) = lookup, url.isFileURL else { return nil }
+    let domainID = FixtureDomain.identifier.rawValue
+    let rootID = NSFileProviderItemIdentifier.rootContainer.rawValue
+    let reverse = await MetadataStep<Bool>().wait { finish in
+      NSFileProviderManager.getIdentifierForUserVisibleFile(at: url) { item, domain, error in
+        finish(item?.rawValue == rootID && domain?.rawValue == domainID, error)
+      }
+    }
+    guard case .value(true) = reverse else { return nil }
+    return VerifiedFixturePickerRoot(url: url)
   }
 
   private static func metadataReceipt(for registered: NSFileProviderDomain) async -> String {

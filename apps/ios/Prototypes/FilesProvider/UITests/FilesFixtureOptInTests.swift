@@ -340,11 +340,23 @@ final class FilesFixtureOptInTests: XCTestCase {
 
   @MainActor
   func testObserveDocumentPickerVisibility() throws {
+    try observeDocumentPicker(exactRoot: false)
+  }
+
+  @MainActor
+  func testObserveExactRootDocumentPickerVisibility() throws {
+    try observeDocumentPicker(exactRoot: true)
+  }
+
+  @MainActor
+  private func observeDocumentPicker(exactRoot: Bool) throws {
     continueAfterFailure = false
     executionTimeAllowance = 360
     let fixture = XCUIApplication()
     fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-document-picker",
+      "--raiun-files-fixture-ui-enable",
+      exactRoot ? "--raiun-files-fixture-document-picker-root"
+        : "--raiun-files-fixture-document-picker",
       "83efc813-88af-412c-be90-798e0bcb8109",
     ]
     fixture.launch()
@@ -355,7 +367,7 @@ final class FilesFixtureOptInTests: XCTestCase {
     defer {
       if !cleanupAttempted {
         if pickerRequested { _ = dismissObservedPicker(in: fixture) }
-        let removed = cancelObservation(fixture, status: status)
+        let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
         recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
       }
     }
@@ -367,17 +379,23 @@ final class FilesFixtureOptInTests: XCTestCase {
       throw EnablementError.domainNotEnabledAfterDone
     }
 
+    if exactRoot { try verifyPickerRoot(in: fixture) }
     let open = try unique(
       fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
     guard open.isHittable, open.isEnabled else { throw PickerObservationError.sheetUnverified }
     pickerRequested = true
     open.tap()
     do {
-      try reachPickerLocations(in: fixture)
-      recordObservation("FILES_PICKER_V1 locations-proved")
-      _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
-      try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
-      recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+      if exactRoot {
+        // A directoryURL hint can fall back. Verify the modal and actual navigation title.
+        _ = try pickerCancel(in: fixture, timeout: 8)
+      } else {
+        try reachPickerLocations(in: fixture)
+        recordObservation("FILES_PICKER_V1 locations-proved")
+        _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
+        try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
+        recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+      }
       try provePickerRoot(in: fixture)
       recordObservation("FILES_PICKER_V1 fixture-root-proved")
     } catch {
@@ -402,12 +420,26 @@ final class FilesFixtureOptInTests: XCTestCase {
     pickerRequested = !dismissed
     recordObservation("FILES_PICKER_V1 dismissed=\(dismissed)")
     cleanupAttempted = true
-    let removed = cancelObservation(fixture, status: status)
+    let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
     recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
     XCTAssertTrue(dismissed, "The synthetic picker did not close.")
     XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
     XCTAssertTrue(folderVisible, "The picker did not show the exact Sample Folder.")
     XCTAssertTrue(sentinelVisible, "The picker did not show the exact root sentinel.")
+  }
+
+  @MainActor
+  private func verifyPickerRoot(in fixture: XCUIApplication) throws {
+    let prepare = try unique(
+      fixture.buttons.matching(identifier: "fixture-opt-in-verify-picker-root"), timeout: 4)
+    guard prepare.isEnabled, prepare.isHittable else {
+      throw PickerObservationError.rootUnverified
+    }
+    prepare.tap()
+    let receipt = fixture.staticTexts["fixture-opt-in-picker-root-receipt"]
+    let verified = receipt.waitForExistence(timeout: 10) && receipt.label == "exact-root"
+    recordObservation("FILES_PICKER_V1 manager-root-verified=\(verified)")
+    guard verified else { throw PickerObservationError.rootUnverified }
   }
 
   private enum PickerObservationError: Error {
@@ -868,7 +900,8 @@ final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
   private func cancelObservation(
     _ fixture: XCUIApplication, status: XCUIElement, probeMetadata: Bool = false,
-    includeSentinel: Bool = false, finishDomainObservation: Bool = false
+    includeSentinel: Bool = false, finishDomainObservation: Bool = false,
+    requireHittableCancel: Bool = false
   ) -> Bool {
     guard fixtureIsRunning(fixture) else {
       if includeSentinel { print("FILES_METADATA_ROUND_TRIP_V2 unverified") }
@@ -886,6 +919,15 @@ final class FilesFixtureOptInTests: XCTestCase {
       cancel = finish
     } else {
       cancel = fixture.buttons["fixture-opt-in-cancel"]
+    }
+    if requireHittableCancel {
+      guard fixture.state == .runningForeground, !probing, !finishDomainObservation,
+        fixture.buttons.matching(identifier: "fixture-opt-in-cancel").count == 1,
+        cancel.isEnabled, cancel.isHittable
+      else {
+        print("FILES_OVERFLOW_CLEANUP_V1 unverified")
+        return false
+      }
     }
     if cancel.exists && cancel.isEnabled { cancel.tap() }
     let receipt = fixture.staticTexts["fixture-post-failure-metadata-receipt"]
