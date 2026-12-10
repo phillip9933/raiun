@@ -211,10 +211,12 @@ struct SettingsAppearanceSection: View {
 
   var body: some View {
     Section {
-      Picker("Theme", selection: $appearance) {
+      Picker(selection: $appearance) {
         Text("System").tag("system")
         Text("Light").tag("light")
         Text("Dark").tag("dark")
+      } label: {
+        RaiunAppearanceRowLabel("Theme", icon: "paintpalette")
       }
       .pickerStyle(.menu)
       .accessibilityIdentifier("settings.appearance")
@@ -227,10 +229,9 @@ struct SettingsAppearanceSection: View {
           : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         Link(destination: settings) {
           layout {
-            Text("Language")
+            RaiunAppearanceRowLabel("Language", icon: "globe")
               .font(.body)
               .foregroundStyle(.primary)
-              .fixedSize(horizontal: false, vertical: true)
               .frame(maxWidth: .infinity, alignment: .leading)
               .settingsProbeGeometry("Language label")
             Text(verbatim: currentLanguage)
@@ -257,6 +258,30 @@ struct SettingsAppearanceSection: View {
         .font(.footnote)
         .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+struct RaiunAppearanceRowLabel: View {
+  @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
+  let title: LocalizedStringKey
+  let icon: String
+
+  init(_ title: LocalizedStringKey, icon: String) {
+    self.title = title
+    self.icon = icon
+  }
+
+  var body: some View {
+    HStack(spacing: 12) {
+      if !textSize.isAccessibilitySize {
+        Image(systemName: icon)
+          .foregroundStyle(theme.mutedText)
+          .frame(width: 22)
+          .accessibilityHidden(true)
+      }
+      Text(title).fixedSize(horizontal: false, vertical: true)
     }
   }
 }

@@ -274,7 +274,7 @@
         kSecUseAuthenticationContext: context,
       ]
       var result: CFTypeRef?
-      switch SecItemCopyMatching(query as CFDictionary, &result) {
+      return switch SecItemCopyMatching(query as CFDictionary, &result) {
       case errSecSuccess: .present
       case errSecItemNotFound: .absent
       default: .blockedWithoutInteraction

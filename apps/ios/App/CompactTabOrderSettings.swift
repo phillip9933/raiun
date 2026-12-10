@@ -100,26 +100,22 @@ struct CompactTabOrderSettings: View {
   }
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
-    Group {
-      if editMode.isEditing {
+    HStack {
+      Toggle(
+        isOn: Binding(
+          get: { draft.contains(destination) },
+          set: { isPinned in
+            guard isPinned != draft.contains(destination) else { return }
+            draft = CompactTabOrder.toggling(destination, in: draft)
+          })
+      ) {
         destinationLabel(destination)
-      } else {
-        Toggle(
-          isOn: Binding(
-            get: { draft.contains(destination) },
-            set: { isPinned in
-              guard isPinned != draft.contains(destination) else { return }
-              draft = CompactTabOrder.toggling(destination, in: draft)
-            })
-        ) {
-          destinationLabel(destination)
-        }
-        .tint(theme.accent)
-        .disabled(
-          pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
-        )
-        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
       }
+      .tint(theme.accent)
+      .disabled(
+        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
+      )
+      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
     }
     .frame(minHeight: 44)
     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))

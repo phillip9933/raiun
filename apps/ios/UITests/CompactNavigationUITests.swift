@@ -281,6 +281,13 @@ final class CompactNavigationUITests: XCTestCase {
     revealTabSwitch(unpin, in: app)
     XCTAssertEqual(unpin.value as? String, "1")
     XCTAssertFalse(pinOffline.isEnabled)
+    let reorder = app.buttons["settings.tab-order.reorder"]
+    XCTAssertTrue(reorder.isHittable)
+    reorder.tap()
+    XCTAssertTrue(unpin.isHittable)
+    XCTAssertEqual(unpin.value as? String, "1")
+    capture(app, name: "bottom-navigation-reorder-with-pin-switches")
+    reorder.tap()
     setTabSwitch(unpin, to: "0")
     revealTabSwitch(pinOffline, in: app)
     XCTAssertTrue(pinOffline.isEnabled)

@@ -133,6 +133,11 @@ the account, folder, file sort and selected dock destination. Closing Settings
 recreates the visible controls for that destination. This removes the covered
 controls from the accessibility tree while Settings is open. Appearance shows
 the language Raiun is currently using, with language changes in iOS Settings.
+Theme, Language and the file display switches use the same leading icon
+categories as Android. The labels keep their full width at accessibility
+text sizes.
+Bottom navigation keeps the pin switches visible while the native reorder
+handles are active. Save applies the draft and Cancel discards it.
 
 The Files top bar finish now spans the search header, breadcrumbs and
 sort controls. The status area keeps a solid theme color. Unselected

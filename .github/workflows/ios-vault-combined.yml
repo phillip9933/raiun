@@ -230,6 +230,7 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesSearchStaysAboveTheListUntilClosed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
+              -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunAppTests/OCNoteExportTests \
