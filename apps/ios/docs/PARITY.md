@@ -119,6 +119,15 @@ the results as server-returned metadata. Opening resources and changing
 shares still use the existing item-specific checks. Native and live-server
 acceptance are pending.
 
+Appearance groups Theme and Language at the top. File layout and the five
+file display switches are on the same page. Language opens the app’s iOS
+Settings page. Settings also opens Camera backup with an ordinary folder
+chooser for the selected account. With first-time Photos permission, tap
+Camera backup again after responding to the system prompt. Folder choice
+and review keep the browser’s current location. Camera backup runs in the
+foreground and requires explicit review before uploading. Native acceptance
+of the revised Appearance and Camera backup entry is pending.
+
 ### Android redesign screen comparison
 
 The current comparison uses Android's rendered references from the

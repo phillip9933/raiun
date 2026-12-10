@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ScanDestinationPicker: View {
   let scope: ScanDestinationScope
+  var cameraBackup = false
   let onChoose: (ChosenScanDestination) -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -27,16 +28,18 @@ struct ScanDestinationPicker: View {
           accountSection
           folderSection
         } else {
-          Text("Scan destination is unavailable.")
+          Text(
+            cameraBackup
+              ? "Camera backup destination is unavailable." : "Scan destination is unavailable.")
         }
       }
-      .navigationTitle("Choose scan destination")
+      .navigationTitle(cameraBackup ? "Choose backup destination" : "Choose scan destination")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
       }
       .safeAreaInset(edge: .bottom) {
-        Button("Scan in this folder", action: confirm)
+        Button(cameraBackup ? "Back up in this folder" : "Scan in this folder", action: confirm)
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
           .disabled(!current || location == nil || loading || failed || confirming != nil)
@@ -54,7 +57,7 @@ struct ScanDestinationPicker: View {
 
   private var accountSection: some View {
     Section("Account") {
-      Text(verbatim: scope.origin.session.account.displayName)
+      Text(verbatim: scope.session.account.displayName)
     }
   }
 
@@ -121,10 +124,46 @@ struct ScanDestinationPicker: View {
         let choice = try await store.chooseScanDestination(folder, scope: scope)
         guard !Task.isCancelled, current, location?.id == folder.id else { return }
         onChoose(choice)
-        dismiss()
+        if !cameraBackup { dismiss() }
       } catch {
         if !Task.isCancelled, current { failed = true }
       }
+    }
+  }
+}
+
+/// Settings owns one sheet so choosing a folder never races a second presentation.
+struct CameraBackupSettingsFlow: View {
+  let scope: ScanDestinationScope
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.scenePhase) private var phase
+  @State private var choice: ChosenScanDestination?
+
+  private var current: Bool {
+    phase == .active && sceneID == scope.scene && store.scanDestinationScopeIsCurrent(scope)
+  }
+
+  var body: some View {
+    Group {
+      if current {
+        if let choice {
+          PhotoBackupReviewView(
+            destination: choice.target, choice: choice, runs: store.folderBackupRuns)
+        } else {
+          ScanDestinationPicker(scope: scope, cameraBackup: true) {
+            selected in
+            guard current, store.scanDestinationIsCurrent(selected.target, choice: selected) else {
+              return
+            }
+            choice = selected
+          }
+        }
+      }
+    }
+    .onChange(of: current, initial: true) { _, available in
+      if !available { dismiss() }
     }
   }
 }

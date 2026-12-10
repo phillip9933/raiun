@@ -44,7 +44,7 @@ struct DocumentScanView: View {
   }
   private var current: Bool {
     if let chosenDestination,
-      chosenDestination.scope.origin.id != destination.id
+      chosenDestination.scope.origin?.id != destination.id
         || chosenDestination.scope.scene != sceneID
     {
       return false
@@ -169,7 +169,7 @@ struct DocumentScanView: View {
     if destinationScope == nil {
       destinationScope = try? store.scanDestinationScope(origin: destination, scene: sceneID)
     }
-    guard let scope = destinationScope, scope.origin.id == destination.id, scope.scene == sceneID,
+    guard let scope = destinationScope, scope.origin?.id == destination.id, scope.scene == sceneID,
       store.scanDestinationScopeIsCurrent(scope)
     else {
       failure = String(localized: "Scan destination is unavailable.")

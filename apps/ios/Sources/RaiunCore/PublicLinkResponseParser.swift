@@ -49,8 +49,23 @@ enum PublicLinkResponseParser {
   static func revoked(_ response: HTTPResponse, shareID: String, resourceID: String) throws
     -> PublicLinkAcknowledgement
   {
-    _ = try object(response, maximumBytes: maximumBytes)
-    let rows = try ItemSharingParser.rows(response, resourceID: resourceID)
+    var root = try object(response, maximumBytes: maximumBytes)
+    guard response.contentRange == nil,
+      var ocs = root["ocs"] as? [String: Any], let data = ocs["data"]
+    else {
+      throw CloudError.invalidResponse
+    }
+    // Reva supplies null after deleting a saved public link.
+    let normalized: HTTPResponse
+    if data is NSNull {
+      ocs["data"] = []
+      root["ocs"] = ocs
+      normalized = try HTTPResponse(
+        status: response.status, body: JSONSerialization.data(withJSONObject: root))
+    } else {
+      normalized = response
+    }
+    let rows = try ItemSharingParser.rows(normalized, resourceID: resourceID)
     guard rows.isEmpty else { throw CloudError.invalidResponse }
     return PublicLinkAcknowledgement(shareID: shareID)
   }

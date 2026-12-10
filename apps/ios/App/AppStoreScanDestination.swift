@@ -1,8 +1,11 @@
 import Foundation
 import RaiunCore
+import UIKit
 
-struct ScanDestinationScope: Sendable {
-  let origin: OrdinaryFolderDestination
+struct ScanDestinationScope: Identifiable, Sendable {
+  let id = UUID()
+  let origin: OrdinaryFolderDestination?
+  let session: AccountSearchContext
   let scene: AppLockSceneState.ID
   fileprivate let revision: UUID
   fileprivate let admission: AppLockController.Admission
@@ -58,12 +61,36 @@ extension AppStore {
     guard folderDestinationIsCurrent(origin), let revision = appLock.activeSceneRevision(scene)
     else { throw CancellationError() }
     return ScanDestinationScope(
-      origin: origin, scene: scene, revision: revision, admission: try appLock.captureAdmission())
+      origin: origin, session: origin.session, scene: scene, revision: revision,
+      admission: try appLock.captureAdmission())
+  }
+
+  func cameraBackupDestinationScope(scene: AppLockSceneState.ID) throws -> ScanDestinationScope {
+    guard !isUITest, !loading, let session = searchContext(),
+      let revision = appLock.ownerSceneRevision(scene)
+    else { throw CancellationError() }
+    let scope = ScanDestinationScope(
+      origin: nil, session: session, scene: scene, revision: revision,
+      admission: try appLock.captureAdmission())
+    guard scanDestinationScopeIsCurrent(scope) else { throw CancellationError() }
+    return scope
   }
 
   func scanDestinationScopeIsCurrent(_ scope: ScanDestinationScope) -> Bool {
-    folderDestinationIsCurrent(scope.origin) && appLock.accepts(scope.admission)
-      && appLock.activeSceneRevision(scope.scene) == scope.revision
+    if let origin = scope.origin {
+      return folderDestinationIsCurrent(origin) && appLock.accepts(scope.admission)
+        && appLock.activeSceneRevision(scope.scene) == scope.revision
+    }
+    return !isUITest && !loading && searchContextIsCurrent(scope.session)
+      && selectedAccount?.id.utf8.elementsEqual(scope.session.account.id.utf8) == true
+      && selectedAccount.map({
+        FileVersionsContext.sameURL($0.server, scope.session.account.server)
+      })
+        == true
+      && UIApplication.shared.applicationState == .active
+      && UIApplication.shared.isProtectedDataAvailable
+      && appLock.accepts(scope.admission)
+      && appLock.ownerSceneRevision(scope.scene) == scope.revision
   }
 
   func scanDestinationIsCurrent(
@@ -92,7 +119,7 @@ extension AppStore {
   func scanDestinationFolders(
     in parent: ScanFolderCandidate, scope: ScanDestinationScope
   ) async throws -> [ScanFolderCandidate] {
-    let account = scope.origin.session.account
+    let account = scope.session.account
     let client = makeClient(account)
     let authorization = try await scanDestinationCredential(
       scope: scope, folder: parent.url, itemID: parent.itemID, space: parent.space, client: client)
@@ -115,12 +142,12 @@ extension AppStore {
   func chooseScanDestination(
     _ folder: ScanFolderCandidate, scope: ScanDestinationScope
   ) async throws -> ChosenScanDestination {
-    let client = makeClient(scope.origin.session.account)
+    let client = makeClient(scope.session.account)
     _ = try await scanDestinationCredential(
       scope: scope, folder: folder.url, itemID: folder.itemID, space: folder.space, client: client)
     try requireScanDestination(scope, space: folder.space)
     let destination = OrdinaryFolderDestination(
-      session: scope.origin.session, space: folder.space, folder: folder.url,
+      session: scope.session, space: folder.space, folder: folder.url,
       folderName: folder.name, folderItemID: folder.itemID)
     return ChosenScanDestination(scope: scope, target: destination)
   }
@@ -138,7 +165,7 @@ extension AppStore {
     client: OpenCloudClient
   ) async throws -> AccessCredential {
     try requireScanDestination(scope, space: space)
-    let authorization = try await credential(scope.origin.session.account)
+    let authorization = try await credential(scope.session.account)
     try requireScanDestination(scope, space: space)
     try await network {
       try await self.requireScanDestination(scope, space: space)

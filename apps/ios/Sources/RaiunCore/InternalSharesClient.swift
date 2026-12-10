@@ -77,7 +77,8 @@ public struct InternalSharesClient: Sendable {
     let request = try InternalShareActionPolicy.request(
       server: account.server, shareID: fresh.id, credential: credential)
     return try await action(request) {
-      try InternalShareResponseParser.revoked($0, shareID: fresh.id, resourceID: inspection.item.id)
+      try InternalShareResponseParser.revoked(
+        $0, grant: fresh, resourceID: inspection.item.id)
     }
   }
 

@@ -83,8 +83,8 @@ final class AccessibilityProbeTests: XCTestCase {
   @MainActor
   func testActualSettingsAppearanceSectionAccessibility() throws {
     try auditReference(
-      mode: "settingsAppearance", anchors: ["Appearance", "Theme"],
-      buttons: ["System", "Light", "Dark"])
+      mode: "settingsAppearance", anchors: ["Theme and language"],
+      buttons: ["settings.appearance"], links: ["Language"])
   }
 
   @MainActor
@@ -174,7 +174,7 @@ final class AccessibilityProbeTests: XCTestCase {
 
   @MainActor
   private func referenceText(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
-    if ["Accounts", "Appearance", "About"].contains(identifier) {
+    if ["Accounts", "Theme and language", "About"].contains(identifier) {
       // The real Form header is uppercase on iOS 18 and title case on iOS 26.
       return app.staticTexts.matching(
         NSPredicate(format: "label == %@ OR label == %@", identifier, identifier.uppercased())

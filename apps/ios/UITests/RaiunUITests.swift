@@ -646,22 +646,15 @@ final class RaiunUITests: XCTestCase {
     for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
     XCTAssertTrue(appearance.isHittable)
     appearance.tap()
-    let display = app.buttons["settings.file-display"]
     let appearanceForm = app.collectionViews["screen.appearance"]
     XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
-    for _ in 0..<4 where !display.isHittable { appearanceForm.swipeUp() }
-    XCTAssertTrue(display.isHittable)
-    display.tap()
-    XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))
     let dividers = app.switches["settings.file-row-dividers"]
+    for _ in 0..<6 where !dividers.isHittable { appearanceForm.swipeUp() }
     XCTAssertTrue(dividers.waitForExistence(timeout: 5))
     XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "1")
     captureSyntheticState(app, name: "storm-divider-switch-before-disable")
     tapStormDividerSwitch(dividers, expected: "0", in: app)
-    let backToAppearance = app.navigationBars["File list display"].buttons["Appearance"]
-    XCTAssertTrue(backToAppearance.isHittable)
-    backToAppearance.tap()
     let backToSettings = app.navigationBars["Appearance"].buttons["Settings"]
     XCTAssertTrue(backToSettings.waitForExistence(timeout: 5))
     XCTAssertTrue(backToSettings.isHittable)
@@ -676,17 +669,14 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
     try NavigationJourney.open("settings", in: app)
-    if !app.navigationBars["File list display"].exists {
+    if !appearanceForm.exists {
       XCTAssertTrue(settings.waitForExistence(timeout: 5))
       for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
       XCTAssertTrue(appearance.isHittable)
       appearance.tap()
-      XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
-      for _ in 0..<4 where !display.isHittable { appearanceForm.swipeUp() }
-      XCTAssertTrue(display.isHittable)
-      display.tap()
     }
-    XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))
+    XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+    for _ in 0..<6 where !dividers.isHittable { appearanceForm.swipeUp() }
     XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "0")
     tapStormDividerSwitch(dividers, expected: "1", in: app)

@@ -140,7 +140,7 @@ final class SettingsJourneyTests: XCTestCase {
     let appearanceForm = app.collectionViews["screen.appearance"]
     XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
     let appearanceControls = [
-      appearanceForm.staticTexts["settings.appearance"],
+      appearanceForm.buttons["settings.appearance"],
       nativeLink("Language", in: app),
     ]
     revealAbout(

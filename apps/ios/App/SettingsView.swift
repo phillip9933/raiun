@@ -12,6 +12,10 @@ struct SettingsView: View {
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
   @State private var editingAccent: SavedAccount?
+  @Environment(\.raiunSceneID) private var sceneID
+  @State private var photoAccess = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+  @State private var requestingPhotoAccess = false
+  @State private var cameraBackupScope: ScanDestinationScope?
   @State private var backupAccount: AccountSearchContext?
   @State private var accountInformation: AccountSearchContext?
   @State private var serverConnection: AccountSearchContext?
@@ -56,6 +60,32 @@ struct SettingsView: View {
           Button("Folder backups", systemImage: "externaldrive") {
             backupAccount = store.searchContext()
           }.disabled(store.loading || store.recoveryRequired)
+          Button {
+            guard !requestingPhotoAccess else { return }
+            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+              // Permission can change the scene revision. Require a new tap afterwards;
+              // never present a chooser from a pre-permission account or scene admission.
+              requestingPhotoAccess = true
+              Task { @MainActor in
+                photoAccess = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                requestingPhotoAccess = false
+              }
+              return
+            }
+            guard let sceneID else { return }
+            cameraBackupScope = try? store.cameraBackupDestinationScope(scene: sceneID)
+          } label: {
+            if photoAccess == .notDetermined {
+              entry("Camera backup", detail: "Allow Photos access", icon: "photo.on.rectangle")
+            } else {
+              Label("Camera backup", systemImage: "photo.on.rectangle")
+            }
+          }
+          .disabled(
+            requestingPhotoAccess || store.loading || store.recoveryRequired || sceneID == nil
+              || store.selectedAccount == nil
+          )
+          .accessibilityIdentifier("settings.camera-backup")
         }
         NavigationLink {
           TemporaryFilesSettingsView(previews: store.onlinePreview)
@@ -97,6 +127,9 @@ struct SettingsView: View {
         AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
           try store.setAccountAccent(accent, for: account)
         }
+      }
+      .sheet(item: $cameraBackupScope) { scope in
+        CameraBackupSettingsFlow(scope: scope)
       }
       .sheet(item: $backupAccount) { session in
         FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)

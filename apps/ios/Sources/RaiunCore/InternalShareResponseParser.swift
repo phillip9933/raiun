@@ -28,13 +28,52 @@ enum InternalShareResponseParser {
     return InternalShareAcknowledgement(shareID: row.id)
   }
 
-  static func revoked(_ response: HTTPResponse, shareID: String, resourceID: String) throws
+  static func revoked(_ response: HTTPResponse, grant: ItemShareRow, resourceID: String) throws
     -> InternalShareAcknowledgement
   {
-    _ = try object(response)
-    let rows = try ItemSharingParser.rows(response, resourceID: resourceID)
-    guard rows.isEmpty else { throw CloudError.invalidResponse }
-    return InternalShareAcknowledgement(shareID: shareID)
+    let root = try object(response)
+    try validateRevokedData(root, response: response, grant: grant, resourceID: resourceID)
+    return InternalShareAcknowledgement(shareID: grant.id)
+  }
+
+  private static func validateRevokedData(
+    _ root: [String: Any], response: HTTPResponse, grant: ItemShareRow, resourceID: String
+  ) throws {
+    guard grant.kind == .user || grant.kind == .group,
+      let ocs = root["ocs"] as? [String: Any], let data = ocs["data"]
+    else {
+      throw CloudError.invalidResponse
+    }
+    if data is [Any] {
+      let rows = try ItemSharingParser.rows(response, resourceID: resourceID)
+      guard rows.isEmpty else { throw CloudError.invalidResponse }
+      return
+    }
+    // Reva clears the deleted grant's ID before returning its former fields.
+    guard var value = data as? [String: Any], (value["id"] as? String) == ""
+    else { throw CloudError.invalidResponse }
+
+    for key in ["item_source", "file_source"] where value[key] != nil && !(value[key] is NSNull) {
+      guard let source = try ItemSharingParser.text(value[key]),
+        InternalSharePolicy.equal(source, resourceID)
+      else {
+        throw CloudError.invalidResponse
+      }
+    }
+
+    value["id"] = grant.id
+    var converted = root
+    var convertedOCS = ocs
+    convertedOCS["data"] = [value]
+    converted["ocs"] = convertedOCS
+    let normalized = HTTPResponse(
+      status: response.status, body: try JSONSerialization.data(withJSONObject: converted))
+    let rows = try ItemSharingParser.rows(normalized, resourceID: resourceID)
+    guard rows.count == 1, let row = rows.first,
+      InternalSharePolicy.sameGrantIdentity(grant, row),
+      value["permissions"] == nil || value["permissions"] is NSNull
+        || row.permissions == grant.permissions
+    else { throw CloudError.invalidResponse }
   }
 
   private static func singleGrant(

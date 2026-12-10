@@ -72,7 +72,7 @@ struct BrowserFileDisplaySettings: View {
   private var showFileRowDividers = FileListAppearance.dividersDefault
 
   var body: some View {
-    Form {
+    Section {
       Picker("File layout", selection: preferences.$layout) {
         ForEach(BrowserFileLayout.allCases, id: \.self) { layout in
           Label(layout.title, systemImage: layout.image).tag(layout)
@@ -102,9 +102,8 @@ struct BrowserFileDisplaySettings: View {
       }
       .accessibilityIdentifier("settings.file-row-dividers")
       .settingsProbeGeometry("File row dividers switch")
+    } header: {
+      Text("File list display").foregroundStyle(theme.mutedText)
     }
-    .scrollContentBackground(.hidden)
-    .background(theme.canvas)
-    .navigationTitle("File list display")
   }
 }

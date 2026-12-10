@@ -6,6 +6,7 @@ import UIKit
 struct PhotoBackupReviewView: View {
   @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
+  var choice: ChosenScanDestination? = nil
   @ObservedObject var runs: FolderBackupRunCoordinator
 
   @EnvironmentObject private var store: AppStore
@@ -32,7 +33,7 @@ struct PhotoBackupReviewView: View {
   @State private var setupFailure = false
 
   private var destinationIsCurrent: Bool {
-    !closed && store.folderDestinationIsCurrent(destination)
+    !closed && store.scanDestinationIsCurrent(destination, choice: choice)
   }
 
   private var current: Bool { destinationIsCurrent && scenePhase == .active }
@@ -182,7 +183,7 @@ struct PhotoBackupReviewView: View {
     guard current, !loadedSetup else { return }
     loadedSetup = true
     do {
-      savedSetup = try store.photoBackupSetup(for: destination)
+      savedSetup = try store.photoBackupSetup(for: destination, choice: choice)
       setupFailure = false
       guard let savedSetup, let timeZone = TimeZone(identifier: savedSetup.timeZoneIdentifier),
         savedSetup.through <= .now
@@ -204,7 +205,7 @@ struct PhotoBackupReviewView: View {
   private func updateSetup(_ setup: PhotoBackupSetup?) {
     guard idle else { return }
     do {
-      try store.setPhotoBackupSetup(setup, for: destination)
+      try store.setPhotoBackupSetup(setup, for: destination, choice: choice)
       savedSetup = setup
       setupFailure = false
     } catch {
@@ -324,7 +325,7 @@ struct PhotoBackupReviewView: View {
     guard idle, accessible, reviewed?.id == review.id, review.access == access else { return }
     clearResult()
     do {
-      let work = try store.startPhotoBackup(review, destination: destination)
+      let work = try store.startPhotoBackup(review, destination: destination, choice: choice)
       uploading = work
       Task {
         defer { uploading = nil }

@@ -48,3 +48,52 @@ final class ScanDestinationPickerTests: XCTestCase {
       etag: nil, isEncryptedBoundary: encrypted)
   }
 }
+
+#if DEBUG
+  @MainActor
+  extension ScanDestinationPickerTests {
+    func testSettingsScopeNeedsNoBrowserFolderAndPreservesBrowserSelection() throws {
+      let (store, scene, _) = try fixture()
+      XCTAssertNil(store.folderDestination())
+      let scope = try store.cameraBackupDestinationScope(scene: scene)
+      XCTAssertNil(scope.origin)
+      XCTAssertTrue(store.scanDestinationScopeIsCurrent(scope))
+      XCTAssertTrue(try store.scanDestinationRoots(scope).isEmpty)
+      XCTAssertNil(store.selectedSpace)
+      XCTAssertNil(store.folder)
+      XCTAssertTrue(store.library.transfers.isEmpty)
+    }
+
+    func testAccountChangeAndOwnerSceneDeparturePermanentlyInvalidateOldScope() throws {
+      let (store, scene, account) = try fixture()
+      let scope = try store.cameraBackupDestinationScope(scene: scene)
+      _ = store.appLock.registerScene(state: .active, at: 1)
+      store.appLock.sceneChanged(scene, to: .inactive, at: 2)
+      XCTAssertFalse(store.scanDestinationScopeIsCurrent(scope))
+      XCTAssertThrowsError(try store.scanDestinationRoots(scope))
+      store.appLock.sceneChanged(scene, to: .active, at: 3)
+      XCTAssertFalse(store.scanDestinationScopeIsCurrent(scope))
+      let fresh = try store.cameraBackupDestinationScope(scene: scene)
+      let other = SavedAccount(
+        id: "other", server: account.server, username: "other", displayName: "Other")
+      store.adoptUITest(account: other, space: nil, items: [], sampleMode: false)
+      XCTAssertFalse(store.scanDestinationScopeIsCurrent(fresh))
+      store.adoptUITest(account: account, space: nil, items: [], sampleMode: false)
+      XCTAssertFalse(store.scanDestinationScopeIsCurrent(fresh))
+      XCTAssertTrue(store.library.transfers.isEmpty)
+    }
+
+    private func fixture() throws -> (AppStore, AppLockSceneState.ID, SavedAccount) {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      addTeardownBlock { try FileManager.default.removeItem(at: root) }
+      let account = SavedAccount(
+        id: "camera-synthetic", server: URL(string: "https://cloud.example.invalid")!,
+        username: "synthetic", displayName: "Synthetic")
+      let store = AppStore(testLibrary: FileLibrary(storageRoot: root))
+      store.adoptUITest(account: account, space: nil, items: [], sampleMode: false)
+      let scene = store.appLock.registerScene(state: .active, at: 0)
+      return (store, scene, account)
+    }
+  }
+#endif

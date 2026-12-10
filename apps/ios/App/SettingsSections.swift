@@ -91,24 +91,6 @@ struct SettingsAppearanceView: View {
     Form {
       SettingsAppearanceSection(appearance: $appearance)
       Section {
-        if let settings = URL(string: UIApplication.openSettingsURLString) {
-          Link(destination: settings) {
-            Text("Language")
-              .font(.body)
-              .foregroundStyle(.primary)
-              .fixedSize(horizontal: false, vertical: true)
-              .settingsProbeGeometry("Language label")
-          }
-          .accessibilityIdentifier("settings.language")
-          .settingsProbeGeometry("Language link")
-        }
-      } footer: {
-        Text("Change Raiun’s language in iOS Settings.")
-          .font(.footnote)
-          .foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      Section {
         paletteLink
       }
       if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
@@ -127,14 +109,7 @@ struct SettingsAppearanceView: View {
         }
       }
       RaiunBackgroundSettings()
-      Section {
-        NavigationLink {
-          BrowserFileDisplaySettings()
-        } label: {
-          Text("File list display").font(.body).fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("settings.file-display")
-      }
+      BrowserFileDisplaySettings()
     }
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
@@ -214,41 +189,35 @@ struct SettingsAppearanceSection: View {
 
   var body: some View {
     Section {
-      Text("Theme").font(.body)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("settings.appearance")
-        .settingsProbeGeometry("Theme")
-      choice("System", value: "system", probe: "System")
-      choice("Light", value: "light", probe: "Light")
-      choice("Dark", value: "dark", probe: "Dark")
-    } header: {
-      Text("Appearance").foregroundStyle(theme.mutedText).settingsProbeGeometry("Appearance")
-    }
-  }
-
-  private func choice(_ title: LocalizedStringKey, value: String, probe: String) -> some View {
-    let selected = appearance == value
-    return Button {
-      appearance = value
-    } label: {
-      HStack {
-        Text(title)
-          .fixedSize(horizontal: false, vertical: true)
-          .settingsProbeGeometry(probe)
-        Spacer(minLength: 8)
-        if selected {
-          Image(systemName: "checkmark")
-            .foregroundStyle(theme.accent)
-            .accessibilityHidden(true)
-        }
+      Picker("Theme", selection: $appearance) {
+        Text("System").tag("system")
+        Text("Light").tag("light")
+        Text("Dark").tag("dark")
       }
-      .font(.body)
-      .foregroundStyle(.primary)
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
+      .pickerStyle(.menu)
+      .accessibilityIdentifier("settings.appearance")
+      .settingsProbeGeometry("Theme")
+      if let settings = URL(string: UIApplication.openSettingsURLString) {
+        Link(destination: settings) {
+          Text("Language")
+            .font(.body)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .settingsProbeGeometry("Language label")
+        }
+        .accessibilityIdentifier("settings.language")
+        .settingsProbeGeometry("Language link")
+      }
+    } header: {
+      Text("Theme and language")
+        .foregroundStyle(theme.mutedText)
+        .settingsProbeGeometry("Theme and language")
+    } footer: {
+      Text("Change Raiun’s language in iOS Settings.")
+        .font(.footnote)
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
     }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 

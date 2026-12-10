@@ -107,6 +107,22 @@ final class PublicLinksClientTests: XCTestCase {
     )
   }
 
+  func testRevaPublicLinkRevokeNilDataAcknowledgementStillRequiresRefresh() async throws {
+    let item = fixture.item()
+    let metadata = PublicLinkRecordingTransport(inspection(item, rows: [link()]))
+    let actions = PublicLinkRecordingTransport([.response(fixture.ocs(NSNull()))])
+    let result = try await client(metadata, actions).revoke(
+      shareID: "share/id", for: item, in: fixture.space, credential: fixture.credential)
+
+    XCTAssertEqual(result.shareID, "share/id")
+    let writes = await actions.recorded()
+    XCTAssertEqual(writes.count, 1)
+    XCTAssertEqual(writes.first?.httpMethod, "DELETE")
+    XCTAssertNil(writes.first?.httpBody)
+    let reads = await metadata.recorded()
+    XCTAssertEqual(reads.count, 4)
+  }
+
   func testInheritedUnknownMissingAndMismatchedLinksNeverReachActionTransport() async throws {
     var unknownKind = link()
     unknownKind.removeValue(forKey: "item_type")

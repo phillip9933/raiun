@@ -195,7 +195,15 @@ final class InternalSharesClientTests: XCTestCase {
         InternalSharesClient.canRevoke(
           captured, for: fixture.item(folder: kind == 1, encrypted: true)))
       let metadata = InternalShareRecordingTransport(internalFixture.inspection(item, rows: [row]))
-      let actions = InternalShareRecordingTransport([.response(fixture.ocs([]))])
+      var deletedRow = internalFixture.share(
+        item: item, kind: kind, permissions: kind == 1 ? 31 : 19)
+      deletedRow["id"] = ""
+      deletedRow["file_source"] = item.id
+      deletedRow.removeValue(forKey: "url")
+      deletedRow.removeValue(forKey: "token")
+      deletedRow.removeValue(forKey: "password")
+      let deleteReply = kind == 0 ? fixture.ocs(deletedRow) : fixture.ocs([])
+      let actions = InternalShareRecordingTransport([.response(deleteReply)])
       let result = try await client(metadata, actions).revoke(
         captured, for: item,
         in: fixture.space, credential: fixture.credential)
@@ -210,6 +218,30 @@ final class InternalSharesClientTests: XCTestCase {
       )
       let reads = await metadata.recorded()
       XCTAssertEqual(reads.count, 4)
+    }
+  }
+
+  func testRevaOrdinaryRevokeAcknowledgementMustMatchCapturedGrant() async throws {
+    let item = fixture.item()
+    let capturedRow = internalFixture.share(
+      item: item, recipient: "person", kind: 0, permissions: 19)
+    let captured = try internalFixture.captured(capturedRow, item: item)
+
+    for (key, value) in [
+      ("share_type", 1), ("item_source", "another-resource"),
+      ("file_source", "another-resource"), ("share_with", "another-recipient"),
+      ("permissions", 3), ("item_type", "folder"), ("id", "still-present"),
+    ] as [(String, Any)] {
+      var responseRow = capturedRow
+      responseRow["id"] = ""
+      responseRow["file_source"] = item.id
+      responseRow.removeValue(forKey: "url")
+      responseRow.removeValue(forKey: "token")
+      responseRow.removeValue(forKey: "password")
+      responseRow[key] = value
+      XCTAssertThrowsError(
+        try InternalShareResponseParser.revoked(
+          fixture.ocs(responseRow), grant: captured, resourceID: item.id))
     }
   }
 
