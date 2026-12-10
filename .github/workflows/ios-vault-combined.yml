@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(contains(github.event.head_commit.message, '[ios-compact-smoke]') && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"}]' || '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]') }}
+        include: ${{ fromJSON(contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '[{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"}]' || '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"macos-26","xcode":"26.6","device":"iPhone 17 Pro","ios":"26.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]') }}
     # Reserve the documented runner headroom for separate native phases and evidence.
     timeout-minutes: ${{ matrix.ios == '27.2' && 90 || 60 }}
     env:
@@ -28,7 +28,7 @@ jobs:
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
       RAIUN_APP_LOCK_MENU_CONTROL: ${{ contains(github.event.head_commit.message, '[app-lock-menu-control]') }}
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
-      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') }}
+      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') }}
     defaults:
       run:
         working-directory: apps/ios
@@ -202,6 +202,9 @@ jobs:
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+              -only-testing:RaiunAppTests/OCNoteExportTests \
+              -only-testing:RaiunAppTests/OfflineFileSortTests \
+              -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           else
@@ -340,7 +343,7 @@ jobs:
           (destination / "manifest.json").write_text(json.dumps(selected, indent=2) + "\n")
           PY
           fi
-          if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+          if [[ "$RAIUN_IOS_COMPACT_SMOKE" != "true" && "$RAIUN_VAULT_IOS" == "27.2" ]]; then
             lock_status=0
             if start_simulator "App Lock" >> "$phase_log" 2>&1 \
               && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1; then
@@ -412,7 +415,8 @@ jobs:
               if [[ "$test_status" == 0 ]]; then test_status="$menu_status"; fi
             fi
           fi
-          if [[ "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ]]; then
+          if [[ "$RAIUN_IOS_COMPACT_SMOKE" != "true" &&
+            ( "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ) ]]; then
             settings_status=0
             for group in Upper Lower Appearance; do
               if [[ "$group" == "Appearance" ]]; then
