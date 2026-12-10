@@ -35,7 +35,7 @@ struct AccountInformationView: View {
   private var request: Request? {
     guard visible, scenePhase == .active, let sceneID,
       store.accountInformationIsCurrent(context, in: sceneID),
-      let revision = store.appLock.activeSceneRevision(sceneID)
+      let revision = store.appLock.ownerSceneRevision(sceneID)
     else { return nil }
     return Request(contextID: context.id, scene: sceneID, revision: revision, refreshID: refreshID)
   }
@@ -52,6 +52,12 @@ struct AccountInformationView: View {
     List {
       if current != nil {
         Section { badge }
+        if let current {
+          AccountInformationPhotoActions(
+            context: context, scene: current.scene, revision: current.revision,
+            editingAvailable: result != nil, photoAvailable: loadedPhoto?.request == current,
+            onChanged: reloadInformation)
+        }
         Section { colorEntry }
         Section {
           if let result {
@@ -73,12 +79,9 @@ struct AccountInformationView: View {
     .opaqueNavigationBarOnModernIOS()
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
-        Button("Refresh", systemImage: "arrow.clockwise") {
-          reset()
-          refreshID = UUID()
-        }
-        .disabled(current == nil)
-        .accessibilityIdentifier("account-information.refresh")
+        Button("Refresh", systemImage: "arrow.clockwise", action: reloadInformation)
+          .disabled(current == nil)
+          .accessibilityIdentifier("account-information.refresh")
       }
     }
     .onAppear { visible = true }
@@ -184,7 +187,7 @@ struct AccountInformationView: View {
         guard !Task.isCancelled, request == current else { return }
         if let photo { loadedPhoto = LoadedPhoto(request: current, photo: photo) }
       } catch {
-        // The read-only avatar is optional; account details and the monogram remain usable.
+        // The avatar is optional; account details and the monogram remain usable.
         guard !Task.isCancelled, request == current else { return }
       }
     } catch is CancellationError {
@@ -199,5 +202,10 @@ struct AccountInformationView: View {
     loadedPhoto = nil
     loaded = nil
     failedRequest = nil
+  }
+
+  private func reloadInformation() {
+    reset()
+    refreshID = UUID()
   }
 }

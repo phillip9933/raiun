@@ -40,6 +40,7 @@ public struct ReceivedShareNavigableEntry: Identifiable, Sendable {
   public let entry: ReceivedShareFolderEntry
   public let descendant: ReceivedShareDescendant?
   public let textPreview: ReceivedShareTextFile?
+  public let imagePreview: ReceivedShareImageFile?
   public var id: Data { entry.id }
 }
 
@@ -56,6 +57,14 @@ public struct ReceivedShareDescendant: Sendable {
 
 /// Identifies one ordinary text file from a proved received folder. It carries no grant token.
 public struct ReceivedShareTextFile: Sendable {
+  fileprivate let shareID: Data
+  fileprivate let selection: ReceivedShare.Selection
+  fileprivate let parentTrail: [ReceivedShareDAV.Location]
+  fileprivate let location: ReceivedShareDAV.Location
+}
+
+/// Identifies one ordinary JPEG or PNG from a proved received folder. It carries no grant token.
+public struct ReceivedShareImageFile: Sendable {
   fileprivate let shareID: Data
   fileprivate let selection: ReceivedShare.Selection
   fileprivate let parentTrail: [ReceivedShareDAV.Location]
@@ -438,6 +447,12 @@ extension ReceivedSharesClient {
           ? ReceivedShareTextFile(
             shareID: current.id, selection: current.selection,
             parentTrail: listing.trail, location: entry.location)
+          : nil,
+        imagePreview: ReceivedShareImageExpectation(entry) != nil
+          && !ancestorIDs.contains(entry.location.id)
+          ? ReceivedShareImageFile(
+            shareID: current.id, selection: current.selection,
+            parentTrail: listing.trail, location: entry.location)
           : nil)
     }
     try await requireCurrent()
@@ -467,6 +482,38 @@ extension ReceivedSharesClient {
     guard let entry = current.entries.first(where: { $0.location.matches(file.location) }),
       !current.trail.contains(where: { $0.id == entry.location.id }),
       let expected = ReceivedShareTextExpectation(entry)
+    else { throw CloudError.http(404) }
+    let authorization = try credential.header()
+    try await current.proof.requireFileRead(
+      entry.location, driveID: current.driveID, authorization: authorization,
+      requireCurrent: requireCurrent)
+    return try await expected.read(
+      transport: downloadTransport, authorization: authorization, requireCurrent: requireCurrent)
+  }
+
+  /// Reads one complete, freshly verified JPEG or PNG into bounded memory only.
+  public func previewImage(
+    _ file: ReceivedShareImageFile, in selected: ReceivedShare,
+    parent: ReceivedShareDescendant?, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> Data {
+    guard file.shareID == selected.id, file.selection == selected.selection,
+      let pinnedParent = file.parentTrail.last,
+      ReceivedShareDAV.isChild(file.location.url, of: pinnedParent.url)
+    else { throw CloudError.http(404) }
+    if let parent {
+      guard parent.belongs(to: selected), parent.trail.count == file.parentTrail.count,
+        zip(parent.trail, file.parentTrail).allSatisfy({ $0.0.matches($0.1) })
+      else { throw CloudError.http(404) }
+    } else if file.parentTrail.count != 1 {
+      throw CloudError.http(404)
+    }
+    let current = try await proveFolder(
+      selected, trail: file.parentTrail, verifyEveryParent: true, credential: credential,
+      requireCurrent: requireCurrent)
+    guard let entry = current.entries.first(where: { $0.location.matches(file.location) }),
+      !current.trail.contains(where: { $0.id == entry.location.id }),
+      let expected = ReceivedShareImageExpectation(entry)
     else { throw CloudError.http(404) }
     let authorization = try credential.header()
     try await current.proof.requireFileRead(

@@ -355,6 +355,15 @@ private struct ReceivedShareFolderView: View {
                 ReceivedShareRow(
                   name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
               }
+            } else if let file = row.imagePreview {
+              NavigationLink {
+                ReceivedShareImagePreviewView(
+                  context: context, share: share, parent: folderHandle, file: file,
+                  filename: row.entry.name)
+              } label: {
+                ReceivedShareRow(
+                  name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
+              }
             } else {
               ReceivedShareRow(
                 name: row.entry.name, isFolder: row.entry.isFolder, size: row.entry.size,
@@ -468,6 +477,25 @@ extension AppStore {
       try await client.previewText(
         file, in: share, parent: parent, credential: credential, requireCurrent: requireCurrent)
     }
+  }
+
+  func receivedShareImage(
+    _ file: ReceivedShareImageFile, in share: ReceivedShare,
+    parent: ReceivedShareDescendant?, context: AccountSearchContext,
+    scene: AppLockSceneState.ID, revision: UUID
+  ) async throws -> Data {
+    guard appLock.ownerSceneRevision(scene) == revision else { throw CancellationError() }
+    let bytes = try await withReceivedShareClient(context, in: scene) {
+      client, credential, requireCurrent in
+      try await client.previewImage(file, in: share, parent: parent, credential: credential) {
+        try await requireCurrent()
+        guard await self.appLock.ownerSceneRevision(scene) == revision
+        else { throw CancellationError() }
+      }
+    }
+    guard !Task.isCancelled, appLock.ownerSceneRevision(scene) == revision
+    else { throw CancellationError() }
+    return bytes
   }
 
   private func withReceivedShareClient<Result: Sendable>(

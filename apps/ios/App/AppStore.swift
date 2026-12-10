@@ -90,6 +90,8 @@ final class AppStore: ObservableObject {
   let recents = RecentsModel()
   let guestInvitations = GuestInvitationCreateController()
   let notificationDismissals = NotificationDismissalController()
+  var accountPhotoMutationInProgress = false
+  @Published var accountPhotoRevision = UUID()
   let trashPurges = TrashPurgeCoordinator()
   let folderBackupRuns = FolderBackupRunCoordinator()
   let ordinaryFileDownloads = OrdinaryFileBatchDownload()

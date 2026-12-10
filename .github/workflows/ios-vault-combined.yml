@@ -225,6 +225,7 @@ jobs:
             -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests \
             -only-testing:RaiunAppTests/AccountAccentRenderingTests \
             -only-testing:RaiunAppTests/AccountInformationPhotoRenderingTests \
+            -only-testing:RaiunAppTests/AccountInformationPhotoImportTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/CompactTabOrderTests \
             -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \

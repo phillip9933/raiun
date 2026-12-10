@@ -11,6 +11,7 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
   let searchFocused: FocusState<Bool>.Binding
   let hasFolder: Bool
   let accountActionsEnabled: Bool
+  let notificationsOpen: Bool
   let openMenu: (@MainActor () -> Void)?
   let openAccountSearch: @MainActor () -> Void
   let openNotifications: @MainActor () -> Void
@@ -143,11 +144,8 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
 
   private var accountActions: some View {
     HStack(spacing: 4) {
-      Button("Notifications", systemImage: "bell", action: openNotifications)
-        .labelStyle(.iconOnly)
-        .accessibilityIdentifier("files.notifications")
-        .frame(width: 44, height: 44)
-        .disabled(!accountActionsEnabled)
+      BrowserNotificationButton(
+        enabled: accountActionsEnabled, inboxOpen: notificationsOpen, openInbox: openNotifications)
       accountMenu()
         .frame(width: 44, height: 44)
     }

@@ -1216,6 +1216,7 @@ struct BrowserView: View {
       hasFolder: store.selectedSpace != nil,
       accountActionsEnabled: scenePhase == .active && store.contentIsReady
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
+      notificationsOpen: accountNotifications != nil,
       openMenu: openNavigationMenu == nil ? nil : openBrowseDrawer,
       openAccountSearch: openAccountSearch,
       openNotifications: {
@@ -1818,10 +1819,9 @@ struct BrowserView: View {
       }
       Button("Add account", systemImage: "person.badge.plus") { addAccount = AddAccountRequest() }
     } label: {
-      Image(systemName: "person.crop.circle")
-        .foregroundStyle(selectedAccountAccent)
-        .accessibilityLabel("Accounts")
+      BrowserAccountAvatar(accent: selectedAccountAccent)
     }
+    .accessibilityLabel("Accounts")
     .accessibilityIdentifier("files.account-menu")
   }
 

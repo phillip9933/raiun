@@ -72,7 +72,7 @@ struct ReceivedShareTextExpectation: Sendable {
   }
 
   /// Accept only Reva's complete storage, space, and opaque item identity.
-  private static func isFullFileID(_ id: Data) -> Bool {
+  static func isFullFileID(_ id: Data) -> Bool {
     let storage = id.split(separator: 36, omittingEmptySubsequences: false)
     guard storage.count == 2 else { return false }
     let tail = storage[1].split(separator: 33, omittingEmptySubsequences: false)

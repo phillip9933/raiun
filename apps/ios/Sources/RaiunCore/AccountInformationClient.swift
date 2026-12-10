@@ -1,5 +1,11 @@
 import Foundation
 
+public enum PhotoMutationError: Error, Equatable, Sendable {
+  /// The request may have changed the server photo; refresh before deciding what to do next.
+  case uncertainOutcome
+  case inProgress
+}
+
 public struct AccountInformation: Sendable {
   public struct Quota: Equatable, Sendable {
     public let used: Int64
@@ -13,9 +19,10 @@ public struct AccountInformation: Sendable {
   public let quota: Quota?
 }
 
-/// An authenticated, foreground-only read of the current server's Graph profile.
+/// Authenticated, foreground-only access to the current server's Graph profile.
 public struct AccountInformationClient: Sendable {
   static let maximumResponseBytes = 1_024 * 1_024
+  public static let maximumPhotoUploadBytes = AccountInformationPhotoPolicy.maximumBytes
   private let server: URL
   private let transport: any HTTPTransport
 
@@ -94,6 +101,72 @@ public struct AccountInformationClient: Sendable {
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard !response.body.isEmpty else { throw CloudError.invalidResponse }
     return response.body
+  }
+
+  /// Replaces the current user's photo with caller-normalized JPEG bytes.
+  /// Once transport dispatch begins, cancellation or a transport error has an uncertain outcome.
+  public func uploadPhoto(
+    jpeg: Data, credential: AccessCredential, authority: @Sendable () async throws -> Void
+  ) async throws {
+    guard Self.isAdmittedJPEG(jpeg) else { throw CloudError.invalidResponse }
+    try await mutatePhoto(method: "PATCH", body: jpeg, credential: credential, authority: authority)
+  }
+
+  /// Removes the current user's photo. A 404 confirms that it is already absent.
+  public func removePhoto(
+    credential: AccessCredential, authority: @Sendable () async throws -> Void
+  ) async throws {
+    try await mutatePhoto(method: "DELETE", body: nil, credential: credential, authority: authority)
+  }
+
+  private func mutatePhoto(
+    method: String, body: Data?, credential: AccessCredential,
+    authority: @Sendable () async throws -> Void
+  ) async throws {
+    try Task.checkCancellation()
+    try await authority()
+    let policy = try EndpointPolicy(server: server)
+    let url = server.appendingPathComponent("graph/v1.0/me/photo/$value")
+    try policy.sameOrigin(url)
+    var request = URLRequest(
+      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    request.httpMethod = method
+    request.httpShouldHandleCookies = false
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    if let body {
+      request.httpBody = body
+      request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+    }
+    try await authority()
+    try Task.checkCancellation()
+
+    let response: HTTPResponse
+    do {
+      response = try await transport.send(request, maximumResponseBytes: Self.maximumResponseBytes)
+    } catch {
+      // Dispatch may have reached the server. The caller checks its scope before showing a result.
+      throw PhotoMutationError.uncertainOutcome
+    }
+    if Task.isCancelled { throw PhotoMutationError.uncertainOutcome }
+    try await authority()
+    guard response.body.count <= Self.maximumResponseBytes else {
+      throw PhotoMutationError.uncertainOutcome
+    }
+    guard response.contentRange == nil,
+      response.url?.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) == true
+    else { throw PhotoMutationError.uncertainOutcome }
+    if method == "DELETE", response.status == 404 { return }
+    if response.status == 202 || response.status == 408 || (500...599).contains(response.status) {
+      throw PhotoMutationError.uncertainOutcome
+    }
+    guard (200..<300).contains(response.status) else { throw CloudError.http(response.status) }
+  }
+
+  private static func isAdmittedJPEG(_ data: Data) -> Bool {
+    guard (4...maximumPhotoUploadBytes).contains(data.count) else { return false }
+    return data.prefix(2).elementsEqual([0xff, 0xd8])
+      && data.suffix(2).elementsEqual([0xff, 0xd9])
   }
 
   private static func decode(_ data: Data) throws -> AccountInformation {

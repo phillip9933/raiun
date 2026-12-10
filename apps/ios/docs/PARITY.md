@@ -157,8 +157,19 @@ list visible. Rows and tiles show the current filtered folder and file
 counts. Account information opens from the account menu or Settings and
 shows the selected account's read-only profile, group labels and quota
 when supplied by the server. The screen can display its profile photo
-for the active scene and edit the local account color. Uploading or
-removing a profile photo and live iPhone acceptance remain open.
+for the active scene and edit the local account color. Use the Photos
+picker to prepare a square JPEG without the original image metadata.
+The app previews the image before sending it and asks before removing
+the current photo. If the server outcome is uncertain, the app reloads
+the account information without retrying the write. Native and live
+iPhone acceptance remain open.
+
+The Files header uses the active account's monogram and an optional
+server photo. Photo pixels are held in memory only for the current
+account and scene. The bell shows an account-scoped inbox count while
+the Files screen is active. It refreshes every 30 seconds while the screen stays
+open and pauses while the inbox is presented. It retains only the
+count in memory. No push notifications or background polling are used.
 
 Transfers groups failed and interrupted work under **Needs attention**.
 A failed or interrupted ordinary download can be retried after the app
@@ -455,6 +466,14 @@ OpenCloud 9.0 DAV supplies the read's identity and ETag, but does not enforce
 the conditional read across the data gateway. No historical version or atomic
 snapshot guarantee is made. Source-level scripted cases are included. Native
 and controlled-server validation remain pending.
+
+An ordinary JPEG or PNG inside a folder shared with this account can
+also open on tap when the item is small enough for the preview. The
+app rechecks the share, folder ancestry and file permissions, then
+reads up to 2 MiB for the verified item version. It downsamples
+eligible still images to 512 pixels per side and keeps the result
+in memory while the owning scene remains active. Native and
+controlled-server validation remain pending.
 
 ## Parity status rules
 

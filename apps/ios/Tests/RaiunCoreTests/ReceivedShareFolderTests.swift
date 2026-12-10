@@ -539,7 +539,8 @@ final class ReceivedShareFolderTests: XCTestCase {
 
   private func row(
     href: String? = nil, id: String? = nil, isFolder: Bool = true, marker: String? = nil,
-    omitMarker: Bool = false, etag: String? = nil
+    omitMarker: Bool = false, etag: String? = nil, mediaType: String = "text/plain",
+    length: Int = 12
   ) -> String {
     let path = (href ?? folder.path).replacingOccurrences(of: " ", with: "%20")
     let type = isFolder ? "<d:collection/>" : ""
@@ -554,7 +555,7 @@ final class ReceivedShareFolderTests: XCTestCase {
     return """
       <d:response><d:href>\(path)</d:href><d:propstat><d:prop>
       <d:resourcetype>\(type)</d:resourcetype><oc:fileid>\(id ?? item)</oc:fileid>
-      <d:getcontentlength>12</d:getcontentlength><d:getcontenttype>text/plain</d:getcontenttype>
+      <d:getcontentlength>\(length)</d:getcontentlength><d:getcontenttype>\(mediaType)</d:getcontenttype>
       \(markerValue)\(version)
       </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
       \(missingMarker)
@@ -753,6 +754,157 @@ extension ReceivedShareFolderTests {
       }
       XCTFail("A withdrawn scene received text")
     } catch { XCTAssertTrue(error is CancellationError) }
+  }
+}
+
+extension ReceivedShareFolderTests {
+  private var imageID: String { "storage$team!photo" }
+  private var imageURL: URL { folder.appendingPathComponent("Photo.jpg") }
+  private var imageGraphURL: URL {
+    var parts = URLComponents(url: graph, resolvingAgainstBaseURL: false)!
+    parts.percentEncodedPath =
+      String(parts.percentEncodedPath.dropLast(item.utf8.count)) + imageID
+    return parts.url!
+  }
+
+  private func imageReplies(
+    tag: String = #""old""#, contentAllowed: Bool = true,
+    fileID: String? = nil, mediaType: String = "image/jpeg"
+  ) -> [HTTPResponse] {
+    let fileRow = row(
+      href: imageURL.path, id: fileID ?? imageID, isFolder: false, etag: tag,
+      mediaType: mediaType, length: 8)
+    let action = contentAllowed ? #""libre.graph/driveItem/content/read""# : ""
+    return [
+      inventory(), effective(address: folder.absoluteString), dav(row()), dav(row() + fileRow),
+      response(
+        """
+        {"id":"\(imageID)","file":{},"parentReference":{"driveId":"storage$team"},
+          "@libre.graph.permissions.actions.allowedValues":[\(action)]}
+        """, url: imageGraphURL),
+    ]
+  }
+
+  private func imageHandle(
+    _ share: ReceivedShare, tag: String = #""old""#, mediaType: String = "image/jpeg"
+  ) async throws -> ReceivedShareImageFile? {
+    let transport = SearchFixtureTransport(
+      Array(imageReplies(tag: tag, mediaType: mediaType).prefix(4)))
+    let rows = try await client(transport).browseNavigableFolder(
+      share, credential: credential, requireCurrent: {})
+    return rows.first?.imagePreview
+  }
+
+  private func imageMetadata(
+    id: String? = nil, tag: String = #""current""#, status: Int = 200,
+    includeLength: Bool = true, url: URL? = nil, mediaType: String = "image/jpeg"
+  ) -> FileDownloadMetadata {
+    var headers = ["OC-FileId": id ?? imageID, "ETag": tag, "Content-Type": mediaType]
+    if includeLength { headers["Content-Length"] = "8" }
+    return FileDownloadMetadata(url: url ?? imageURL, status: status, headers: headers)
+  }
+
+  func testReceivedImageUsesFreshIdentityPermissionVersionAndBoundedMemoryRead() async throws {
+    let share = try await selection()
+    let issued = try await imageHandle(share)
+    let handle = try XCTUnwrap(issued)
+    let listing = SearchFixtureTransport(imageReplies(tag: #""current""#))
+    let download = ReceivedImageDownloadFixture(metadata: imageMetadata())
+    let received = ReceivedSharesClient(
+      account: account, transport: listing, downloadTransport: download)
+    let bytes = try await received.previewImage(
+      handle, in: share, parent: nil, credential: credential, requireCurrent: {})
+    XCTAssertEqual(bytes, Data([0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]))
+    let requests = await listing.recorded()
+    XCTAssertEqual(requests.map(\.url), [shares, graph, folder, folder, imageGraphURL])
+    let sentRequest = await download.request
+    let request = try XCTUnwrap(sentRequest)
+    XCTAssertEqual(request.url, imageURL)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), #""current""#)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "image/jpeg, image/png")
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+    XCTAssertFalse(request.httpShouldHandleCookies)
+  }
+
+  func testReceivedImageRejectsOtherGrantReplacedChildAndMissingContentPermission() async throws {
+    let share = try await selection()
+    let other = try await selection(shareID: "other-grant")
+    let issued = try await imageHandle(share)
+    let handle = try XCTUnwrap(issued)
+    for (chosen, replies, count, expected) in [
+      (other, [HTTPResponse](), 0, CloudError.http(404)),
+      (share, imageReplies(tag: #""current""#, fileID: "storage$team!replacement"), 4, .http(404)),
+      (share, imageReplies(tag: #""current""#, contentAllowed: false), 5, .http(403)),
+    ] {
+      let listing = SearchFixtureTransport(replies)
+      let download = ReceivedImageDownloadFixture(metadata: imageMetadata())
+      do {
+        _ = try await ReceivedSharesClient(
+          account: account, transport: listing, downloadTransport: download
+        ).previewImage(handle, in: chosen, parent: nil, credential: credential, requireCurrent: {})
+        XCTFail("A denied received image returned bytes")
+      } catch { XCTAssertEqual(error as? CloudError, expected) }
+      let recorded = await listing.recorded()
+      let bodyRequest = await download.request
+      XCTAssertEqual(recorded.count, count)
+      XCTAssertNil(bodyRequest)
+    }
+  }
+
+  func testReceivedImageRequiresFreshStrongVersionExactResponseAndCompleteBody() async throws {
+    let share = try await selection()
+    let weak = try await imageHandle(share, tag: #"W/"old""#)
+    let heic = try await imageHandle(share, mediaType: "image/heic")
+    XCTAssertNil(weak)
+    XCTAssertNil(heic)
+    let issued = try await imageHandle(share)
+    let handle = try XCTUnwrap(issued)
+    for (metadata, bytes, reachesBody) in [
+      (imageMetadata(id: "storage$team!replacement"), Data("12345678".utf8), false),
+      (imageMetadata(tag: #""new""#), Data("12345678".utf8), false),
+      (imageMetadata(includeLength: false), Data("12345678".utf8), false),
+      (imageMetadata(mediaType: "image/png"), Data("12345678".utf8), false),
+      (imageMetadata(), Data("12345678".utf8), true),
+      (imageMetadata(), Data("short".utf8), true),
+      (imageMetadata(), Data("123456789".utf8), true),
+    ] {
+      let listing = SearchFixtureTransport(imageReplies(tag: #""current""#))
+      let download = ReceivedImageDownloadFixture(metadata: metadata, bytes: bytes)
+      do {
+        _ = try await ReceivedSharesClient(
+          account: account, transport: listing, downloadTransport: download
+        ).previewImage(handle, in: share, parent: nil, credential: credential, requireCurrent: {})
+        XCTFail("An invalid received image response returned bytes")
+      } catch { XCTAssertTrue(error is FileDownloadError || error is CloudError) }
+      let didReachBody = await download.reachedBody
+      XCTAssertEqual(didReachBody, reachesBody)
+    }
+  }
+}
+
+private actor ReceivedImageDownloadFixture: FileDownloadTransport {
+  let metadata: FileDownloadMetadata
+  let bytes: Data
+  private(set) var request: URLRequest?
+  private(set) var reachedBody = false
+
+  init(
+    metadata: FileDownloadMetadata,
+    bytes: Data = Data([0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9])
+  ) {
+    self.metadata = metadata
+    self.bytes = bytes
+  }
+
+  func receive(
+    _ request: URLRequest, validate: @Sendable (FileDownloadMetadata) async throws -> Void,
+    consume: @Sendable (Data) async throws -> Void
+  ) async throws {
+    self.request = request
+    try await validate(metadata)
+    reachedBody = true
+    try await consume(bytes)
   }
 }
 

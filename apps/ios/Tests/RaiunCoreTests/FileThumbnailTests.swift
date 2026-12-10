@@ -81,6 +81,16 @@ final class FileThumbnailTests: XCTestCase {
     XCTAssertNil(FileThumbnailImage.decode(Data()))
   }
 
+  func testSharedStillImageCanDownsampleWithoutChangingThumbnailAdmission() throws {
+    let original = try png(width: 1_400, height: 1_000)
+    XCTAssertNil(FileThumbnailImage.decode(original))
+    let shared = try XCTUnwrap(FileThumbnailImage.decodeSharedStillImage(original))
+    XCTAssertEqual(shared.width, FileThumbnailClient.maximumDimension)
+    XCTAssertGreaterThan(shared.height, 0)
+    XCTAssertLessThan(shared.height, shared.width)
+    XCTAssertNil(FileThumbnailImage.decodeSharedStillImage(Data("unrelated server content".utf8)))
+  }
+
   private func makeClient(_ transport: SearchFixtureTransport) -> FileThumbnailClient {
     FileThumbnailClient(account: FileVersionsFixtures.account, transport: transport)
   }
