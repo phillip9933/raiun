@@ -222,7 +222,6 @@ jobs:
             -only-testing:RaiunAppTests/OrdinaryFileBatchDownloadAdmissionTests \
             -only-testing:RaiunAppTests/OrdinaryFileFavoriteBatchTests \
             -only-testing:RaiunAppTests/OrdinaryFileFavoriteBatchRunnerTests \
-            -only-testing:RaiunAppTests/OrdinaryCopyBatchResultTests \
             -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests \
             -only-testing:RaiunAppTests/AccountAccentRenderingTests \
             -only-testing:RaiunAppTests/FolderQuickFilterTests \

@@ -25,7 +25,6 @@ struct BrowserView: View {
   @State private var fileBatch: BrowserFileBatch?
   @State private var batchRunning = false
   @State private var favoriteBatch: BrowserFavoriteBatch?
-  @State private var copyBatch: OrdinaryCopyBatchScope?
   @State private var pendingLocalRemoval: BrowserLocalRemoval?
   @State private var localRemovalResult: OfflineDownloadRemovalResult?
   @State private var newFolder = false
@@ -364,7 +363,6 @@ struct BrowserView: View {
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.contextGeneration) { _, _ in
         accountInformation = nil
-        copyBatch = nil
         fileCopyShare.invalidate()
         thumbnails.invalidate()
         notificationShares = nil
@@ -379,7 +377,6 @@ struct BrowserView: View {
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
           accountInformation = nil
-          copyBatch = nil
           searchFocused = false
           toolbarPresentation = nil
           fileCopyShare.invalidate()
@@ -485,7 +482,6 @@ struct BrowserView: View {
       }
       .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
       .sheet(item: $relocation) { RelocateItemView(target: $0) }
-      .sheet(item: $copyBatch) { OrdinaryCopyBatchView(scope: $0) }
       #if RAIUN_VAULT_LINKED
         .sheet(item: $vaultBrowser) { presentation in
           EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: presentation)
@@ -769,14 +765,6 @@ struct BrowserView: View {
 
   private var fileBatchIsRunning: Bool { batchRunning || favoriteBatch?.task != nil }
 
-  private func copyFileSelection() {
-    guard isSelectingFiles, let sceneID, !fileBatchIsRunning, copyBatch == nil,
-      selectedFiles.allSatisfy({ $0.isCurrent(in: store) })
-    else { return }
-    copyBatch = try? store.captureOrdinaryCopyBatch(
-      selectedFiles.map(\.item), ownerScene: sceneID)
-  }
-
   private func favoriteFileSelection() {
     guard isSelectingFiles, let selectionScope, let sceneID, !fileBatchIsRunning,
       selectedFiles.allSatisfy({ $0.isCurrent(in: store) }),
@@ -900,11 +888,6 @@ struct BrowserView: View {
           .accessibilityIdentifier("files.selection.keep-offline")
       }
       actionLayout {
-        Button(action: copyFileSelection) {
-          Label("Copy", systemImage: "doc.on.doc")
-            .frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("files.selection.copy")
         Button(action: favoriteFileSelection) {
           Label("Add to Favorites", systemImage: "star")
             .frame(minHeight: 44).contentShape(Rectangle())

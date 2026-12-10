@@ -139,15 +139,18 @@ covers Welcome. The matching iPhone screen states still need fresh captures.
 | Vault, backup and platform integrations | Native vault unlock and ordinary foreground backup remain available. | Broader vault and backup capability, incoming Share extension, Files provider and durable background transfers. |
 
 The Files action menu can enter selection for ordinary files. The
-selection header shows a count and offers **Keep offline**, **Add to
-Favorites** and **Copy**. Each file must still match its listed identity, version,
+selection header shows a count and offers **Keep offline** and **Add to
+Favorites**. Each file must still match its listed identity, version,
 parent folder and owner scene before starting. The actions process one
-file at a time and report confirmed results. Copy shows one reviewed
-ordinary destination for the selection, stops after the first failure
-and distinguishes confirmed copies from uncertain or unattempted files.
+file at a time and report confirmed results.
 **Clear local** removes reviewed downloads for those same item identities
 from this device, including earlier saved revisions. Folder selection,
-bulk move and deletion, and iPhone acceptance remain open.
+bulk placement and deletion, and iPhone acceptance remain open.
+
+Bulk Copy and Move require a server that checks source version and
+destination availability during the write. The reviewed OpenCloud 9
+implementation checks the destination earlier in the request, so the
+bulk actions remain unavailable.
 
 The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file

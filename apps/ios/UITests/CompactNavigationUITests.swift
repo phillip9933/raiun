@@ -74,12 +74,10 @@ final class CompactNavigationUITests: XCTestCase {
     let clear = app.buttons["files.selection.clear"]
     let keep = app.buttons["files.selection.keep-offline"]
     let favorite = app.buttons["files.selection.favorite"]
-    let copy = app.buttons["files.selection.copy"]
     XCTAssertTrue(clear.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["files.search.toggle"].exists)
     XCTAssertFalse(keep.isEnabled)
     XCTAssertFalse(favorite.isEnabled)
-    XCTAssertFalse(copy.isEnabled)
     XCTAssertTrue(app.staticTexts["0 selected"].exists)
 
     let document = app.buttons["files.item.project-plan"]
@@ -90,7 +88,6 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["1 selected"].exists)
     XCTAssertFalse(keep.isEnabled)
     XCTAssertFalse(favorite.isEnabled)
-    XCTAssertFalse(copy.isEnabled)
     capture(app, name: "storm-files-offline-selection")
     document.tap()
     XCTAssertTrue(app.staticTexts["0 selected"].exists)
