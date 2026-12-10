@@ -155,8 +155,10 @@ The test then checks cleanup and keeps the original visibility failure.
 ## Stock document picker visibility
 
 The [files-fixture-document-picker] marker selects a separate test on a
-fresh disposable iOS 26.5 simulator. It uses the existing signed control
-and the same exact public Edit/Done enablement. The host presents the
+fresh disposable iPhone SE simulator. It defaults to iOS 27.2. Include the
+[files-fixture-ios26-fallback] marker to repeat the iOS 26.5 control.
+It uses the existing signed control and the same public Edit/Done
+enablement. The host presents the
 system document picker. The test proves Locations and the fixture root
 before waiting up to 25 seconds for the exact Sample Folder and root
 sentinel. It does not select or import any item. If the public controls
