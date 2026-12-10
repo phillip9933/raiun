@@ -387,7 +387,7 @@ struct AppNavigation: View {
 
   private func openCurrentFolderAdd() {
     guard selection == .tab(.transfers), !showsSettings, scenePhase == .active,
-      let scene = admittedScene(), scene == sceneID,
+      admittedScene() != nil, let scene = sceneID,
       let revision = store.appLock.ownerSceneRevision(scene),
       store.contentIsReady, !store.loading, !store.recoveryRequired,
       !store.recoveryInProgress, let destination = store.folderDestination(),
