@@ -157,7 +157,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     capture(app, stage: "sharing-unchanged-after-cancel")
     app.buttons["sharing.close"].tap()
     waitAbsent(app.buttons["sharing.close"])
-    try selectTransfers(app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "cancel-transfers-empty")
   }
@@ -246,7 +246,7 @@ final class PublicLinksJourneyTests: XCTestCase {
     waitAbsent(app.buttons["sharing.close"])
     XCTAssertEqual(fileLabels(app), original)
     XCTAssertTrue(app.navigationBars["Personal"].exists)
-    try selectTransfers(app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: stage)
   }
@@ -403,29 +403,6 @@ final class PublicLinksJourneyTests: XCTestCase {
     }
     capture(app, stage: "internal-recipient-query-obscured")
     XCTFail("The recipient search field must be visible between navigation and persistent actions.")
-  }
-
-  @MainActor
-  private func selectTransfers(_ app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let state = XCTWaiter.wait(for: [ready], timeout: 5)
-    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      capture(app, stage: "transfers-navigation-unavailable")
-      XCTFail("No unique hittable Transfers destination.")
-      throw NavigationError.unavailableOrAmbiguous
-    }
-    selected.tap()
   }
 
   @MainActor

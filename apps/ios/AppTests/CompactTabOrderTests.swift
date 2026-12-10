@@ -45,7 +45,8 @@ final class CompactTabOrderTests: XCTestCase {
     XCTAssertEqual(CompactTabOrder.minCount, 3)
     XCTAssertEqual(CompactTabOrder.maxCount, 5)
     XCTAssertEqual(
-      CompactTabOrder.normalize([.offline, .offline, .transfers, .personal, .spaces, .shares, .recents]),
+      CompactTabOrder.normalize(
+        [.offline, .offline, .transfers, .personal, .spaces, .shares, .recents]),
       [.offline, .transfers, .personal, .spaces, .shares])
     let order: [CompactTabDestination] = [.spaces, .offline, .transfers]
     XCTAssertEqual(CompactTabOrder.encode(order), "spaces,offline,transfers")
@@ -75,6 +76,7 @@ final class CompactTabOrderTests: XCTestCase {
       CompactTabOrder.toggling(.offline, in: CompactTabOrder.defaults), CompactTabOrder.defaults)
     let reduced = CompactTabOrder.toggling(.personal, in: CompactTabOrder.defaults)
     XCTAssertEqual(
-      CompactTabOrder.toggling(.offline, in: reduced), [.recents, .favorites, .shares, .spaces, .offline])
+      CompactTabOrder.toggling(.offline, in: reduced),
+      [.recents, .favorites, .shares, .spaces, .offline])
   }
 }

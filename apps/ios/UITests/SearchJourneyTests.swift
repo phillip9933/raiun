@@ -40,7 +40,7 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["files.list"].exists)
     capture(app, stage: "verified-personal-restored")
     audit(app, stage: "verified-personal-restored")
-    try selectTransfers(app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
   }
@@ -151,7 +151,7 @@ final class SearchJourneyTests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: matchingQuery)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
-    try selectTransfers(app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
   }
 
@@ -257,29 +257,6 @@ final class SearchJourneyTests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
-  }
-
-  @MainActor
-  private func selectTransfers(_ app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let state = XCTWaiter.wait(for: [ready], timeout: 5)
-    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      capture(app, stage: "transfers-navigation-unavailable")
-      XCTFail("No unique hittable Transfers destination.")
-      throw NavigationError.unavailableOrAmbiguous
-    }
-    selected.tap()
   }
 
   @MainActor

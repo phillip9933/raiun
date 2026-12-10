@@ -56,32 +56,9 @@ final class SharingJourneyTests: XCTestCase {
     XCTAssertEqual(app.textFields["files.search"].value as? String, originalFilter)
     capture(app, stage: "personal-unchanged-after-close")
 
-    try selectTransfers(app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
-  }
-
-  @MainActor
-  private func selectTransfers(_ app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.transfers", XCUIElement.ElementType.button.rawValue, "Transfers"))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let state = XCTWaiter.wait(for: [ready], timeout: 5)
-    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      capture(app, stage: "transfers-navigation-unavailable")
-      XCTFail("No unique hittable Transfers destination.")
-      throw NavigationError.unavailableOrAmbiguous
-    }
-    selected.tap()
   }
 
   @MainActor

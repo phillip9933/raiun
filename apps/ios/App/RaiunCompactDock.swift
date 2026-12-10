@@ -25,7 +25,8 @@ enum RaiunDockAppearance: String, CaseIterable {
 }
 
 struct RaiunDockAppearanceSettings: View {
-  @AppStorage(RaiunDockAppearance.storageKey) private var stored = RaiunDockAppearance.opaque.rawValue
+  @AppStorage(RaiunDockAppearance.storageKey)
+  private var stored = RaiunDockAppearance.opaque.rawValue
 
   var body: some View {
     List {

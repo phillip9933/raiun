@@ -63,10 +63,10 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)
     XCTAssertEqual(app.textFields["files.search"].value as? String, filter)
     capture(app, stage: "details-closed-files-unchanged")
-    try select("Offline", identifier: "navigation.offline", in: app)
+    try NavigationJourney.open("offline", in: app)
     XCTAssertTrue(app.staticTexts["No files saved offline"].waitForExistence(timeout: 5))
     capture(app, stage: "offline-remains-empty")
-    try select("Transfers", identifier: "navigation.transfers", in: app)
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
   }
@@ -96,29 +96,6 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     capture(app, stage: stage + "-viewport-restore-failed")
     XCTFail("Documents and folder search did not return within four bounded scrolls.")
     throw NavigationError.firstRowUnavailable
-  }
-
-  @MainActor
-  private func select(_ label: String, identifier: String, in app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailableOrAmbiguous }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        identifier, XCUIElement.ElementType.button.rawValue, label))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let result = XCTWaiter.wait(for: [ready], timeout: 5)
-    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard result == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      capture(app, stage: "navigation-unavailable")
-      XCTFail("No unique hittable \(label) destination.")
-      throw NavigationError.unavailableOrAmbiguous
-    }
-    selected.tap()
   }
 
   @MainActor

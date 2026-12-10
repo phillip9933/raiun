@@ -107,7 +107,7 @@ final class CompactNavigationUITests: XCTestCase {
 
   @MainActor
   private func openAppearance(in app: XCUIApplication) throws {
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     let row = app.buttons["settings.appearance-link"]
     XCTAssertTrue(row.waitForExistence(timeout: 5))
     XCTAssertTrue(row.isHittable)

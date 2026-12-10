@@ -26,45 +26,57 @@ enum FilesToolbarNavigation {
   }
 }
 
-/// Opens Settings through a visible native tab/sidebar or the explicit navigation menu.
-enum SettingsNavigation {
+/// Routes through the visible dock/sidebar or, for an unpinned item, the Menu sheet.
+enum NavigationJourney {
+  private enum Unavailable: Error { case missing, ambiguous }
+
   @MainActor
-  static func open(in app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailable, ambiguous }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.settings", XCUIElement.ElementType.button.rawValue, "Settings"))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-          || (app.buttons["navigation.menu"].exists && app.buttons["navigation.menu"].isHittable)
-      }, object: nil)
-    guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
-      XCTFail("Settings navigation did not become available.")
-      throw NavigationError.unavailable
-    }
-    var controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    if controls.isEmpty {
-      let menu = app.buttons["navigation.menu"]
-      guard menu.waitForExistence(timeout: 5), menu.isHittable else {
-        XCTFail("No visible Settings destination or navigation menu.")
-        throw NavigationError.unavailable
-      }
-      menu.tap()
-      let settings = app.buttons["navigation.settings"]
-      guard settings.waitForExistence(timeout: 5), settings.isHittable else {
-        XCTFail("The navigation menu did not expose Settings.")
-        throw NavigationError.unavailable
-      }
-      controls = [settings]
-    }
-    guard let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
+  static func requirePinned(_ key: String, in app: XCUIApplication) throws {
+    let matches = app.descendants(matching: .any).matching(identifier: "navigation.\(key)")
+    guard matches.firstMatch.waitForExistence(timeout: 10),
+      try visibleControl(in: matches) != nil
     else {
-      XCTFail("Distinct Settings destinations are ambiguous.")
-      throw NavigationError.ambiguous
+      XCTFail("No visible pinned destination for \(key).")
+      throw Unavailable.missing
     }
-    selected.tap()
+  }
+
+  @MainActor
+  static func open(_ key: String, in app: XCUIApplication) throws {
+    let direct = app.descendants(matching: .any).matching(identifier: "navigation.\(key)")
+    let menu = app.buttons["navigation.menu"]
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in direct.firstMatch.exists || menu.exists }, object: nil)
+    guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+      XCTFail("Neither the destination nor the navigation menu appeared.")
+      throw Unavailable.missing
+    }
+    if let button = try visibleControl(in: direct) {
+      button.tap()
+      return
+    }
+    guard menu.exists, menu.isHittable else {
+      XCTFail("The navigation menu must be hittable.")
+      throw Unavailable.missing
+    }
+    menu.tap()
+    let id = key == "settings" ? "navigation.settings" : "navigation.menu.\(key)"
+    let item = app.buttons[id]
+    guard item.waitForExistence(timeout: 5), item.isHittable else {
+      XCTFail("The menu did not expose a hittable destination for \(key).")
+      throw Unavailable.missing
+    }
+    item.tap()
+  }
+
+  @MainActor
+  private static func visibleControl(in matches: XCUIElementQuery) throws -> XCUIElement? {
+    let hittable = matches.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+    guard let control = hittable.last else { return nil }
+    guard hittable.allSatisfy({ $0.frame == control.frame }) else {
+      XCTFail("Distinct navigation controls share one identifier.")
+      throw Unavailable.ambiguous
+    }
+    return control
   }
 }

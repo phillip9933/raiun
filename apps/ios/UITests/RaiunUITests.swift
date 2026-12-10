@@ -14,7 +14,7 @@ final class RaiunUITests: XCTestCase {
     let signInFrame = signIn.frame
     XCTAssertFalse(signInFrame.isEmpty)
     XCTAssertTrue(app.frame.contains(signInFrame), "Sign-in should fit without scrolling.")
-    XCTAssertFalse(app.buttons["Files"].exists)
+    XCTAssertFalse(app.buttons["navigation.personal"].exists)
     capture(app, name: "light-sign-in-default")
   }
 
@@ -337,7 +337,7 @@ final class RaiunUITests: XCTestCase {
 
   @MainActor
   private func openFileOpeningSettings(in app: XCUIApplication) throws {
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     let settings = app.collectionViews["screen.settings"]
     let destination = app.buttons["settings.opening-files-link"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
@@ -381,13 +381,13 @@ final class RaiunUITests: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
     // Clear the filter before checking the separate tab destinations.
     app.buttons["Clear search"].tap()
-    try navigationButton("Offline", in: app).tap()
+    try NavigationJourney.open("offline", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.offline"].waitForExistence(timeout: 5))
     capture(app, name: "light-offline-synthetic")
-    try navigationButton("Transfers", in: app).tap()
+    try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
     capture(app, name: "light-transfers-synthetic")
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-settings-synthetic")
     try auditSynthetic(app)
@@ -609,7 +609,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(plan.waitForExistence(timeout: 10))
     capture(app, name: "storm-dark-files-dividers-on-synthetic")
 
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     let settings = app.collectionViews["screen.settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
     let appearance = app.buttons["settings.appearance-link"]
@@ -628,10 +628,10 @@ final class RaiunUITests: XCTestCase {
     tapStormDividerSwitch(dividers, expected: "0", in: app)
     let closeSettings = app.buttons["settings.close"]
     if closeSettings.exists && closeSettings.isHittable { closeSettings.tap() }
-    try navigationButton("Files", in: app).tap()
+    try NavigationJourney.open("personal", in: app)
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     if !app.navigationBars["File list display"].exists {
       XCTAssertTrue(settings.waitForExistence(timeout: 5))
       for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
@@ -669,7 +669,7 @@ final class RaiunUITests: XCTestCase {
     let app = try launchFixture(theme: "dark")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     capture(app, name: "dark-files-synthetic")
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "dark-settings-synthetic")
   }
@@ -691,13 +691,9 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
     capture(app, name: "light-accessibility-text-files-synthetic")
     try auditSynthetic(app)
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-accessibility-text-settings-synthetic")
-  }
-
-  private enum NavigationSelectionError: Error {
-    case unavailable, ambiguous
   }
 
   @MainActor
@@ -705,36 +701,9 @@ final class RaiunUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme]
     app.launch()
-    _ = try navigationButton("Files", in: app)
+    try NavigationJourney.requirePinned("personal", in: app)
     captureSyntheticState(app, name: "\(theme)-fixture-launch")
     return app
-  }
-
-  @MainActor
-  private func navigationButton(_ label: String, in app: XCUIApplication) throws -> XCUIElement {
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.\(label.lowercased())", XCUIElement.ElementType.button.rawValue, label))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let result = XCTWaiter.wait(for: [ready], timeout: 10)
-    let hittable = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard result == .completed, let control = hittable.last else {
-      captureSyntheticState(app, name: "navigation-\(label)-unavailable")
-      XCTFail("No hittable navigation button labelled \(label).")
-      throw NavigationSelectionError.unavailable
-    }
-    guard hittable.allSatisfy({ $0.frame == control.frame }) else {
-      captureSyntheticState(app, name: "navigation-\(label)-ambiguous")
-      XCTFail("Distinct hittable navigation controls have the same label: \(label).")
-      throw NavigationSelectionError.ambiguous
-    }
-    // iPadOS 18 exposes a wrapper and nested tab button with the same label/frame.
-    // Prefer its inner hittable element only after excluding distinct control frames.
-    return control
   }
 
   @MainActor

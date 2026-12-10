@@ -205,7 +205,7 @@ final class SettingsJourneyTests: XCTestCase {
 
   @MainActor
   private func selectSettings(_ app: XCUIApplication) throws {
-    try SettingsNavigation.open(in: app)
+    try NavigationJourney.open("settings", in: app)
   }
 
   @MainActor
