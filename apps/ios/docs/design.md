@@ -122,6 +122,11 @@ since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
 
+The text field in the file editor and in a local text draft uses an outline
+and the Storm surface color. The empty field shows **Start writing**. Both
+fields use the native iOS keyboard, cursor and text selection. Light and
+dark captures at standard and large text sizes are pending.
+
 For an existing `.txt` or `.md` file, Save as opens a form with the original
 account, server, Space and folder. Enter a different name. The form shows the
 full name with its extension before it enables Save a copy. It shows the result

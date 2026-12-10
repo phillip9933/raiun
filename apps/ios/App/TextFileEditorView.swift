@@ -90,7 +90,7 @@ struct TextFileEditorView: View {
                 .disabled(needsDraftReview)
                 .accessibilityLabel("File text")
                 .accessibilityIdentifier("text-editor.body")
-                .writingPrompt(visible: textBytes.isEmpty && !needsDraftReview)
+                .raiunTextEditorSurface(showPrompt: textBytes.isEmpty && !needsDraftReview)
             } else if failure == nil {
               ProgressView("Opening text file…")
             }
@@ -99,6 +99,7 @@ struct TextFileEditorView: View {
         }
       }
       .padding()
+      .background(RaiunTheme.canvas.ignoresSafeArea())
       .navigationTitle("Edit text")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
