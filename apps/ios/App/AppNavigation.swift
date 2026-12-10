@@ -191,13 +191,18 @@ struct AppNavigation: View {
   private var compactNavigation: some View {
     GeometryReader { _ in
       ZStack(alignment: .leading) {
-        destinationView(compact: true)
-          .environment(\.raiunCompactDrawerIsOpen, showsMenu)
-          .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !filesReservesCompactDock { compactDock }
+        VStack(spacing: 0) {
+          destinationView(compact: true)
+            .environment(\.raiunCompactDrawerIsOpen, showsMenu)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          VStack(spacing: 0) {
+            if isCompactFilesDestination { activeTransferSummary }
+            compactDock
           }
-          .allowsHitTesting(!showsMenu)
-          .accessibilityHidden(showsMenu)
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .allowsHitTesting(!showsMenu)
+        .accessibilityHidden(showsMenu)
         if showsMenu {
           Button(action: closeMenu) {
             Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
@@ -226,7 +231,7 @@ struct AppNavigation: View {
     #endif
   }
 
-  private var filesReservesCompactDock: Bool {
+  private var isCompactFilesDestination: Bool {
     #if DEBUG
       if referenceContent != nil { return false }
     #endif
@@ -329,10 +334,7 @@ struct AppNavigation: View {
         )
         .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          VStack(spacing: 0) {
-            activeTransferSummary
-            if compact { compactDock }
-          }
+          if !compact { activeTransferSummary }
         }
       }
     case .tab(.offline):

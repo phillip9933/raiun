@@ -207,16 +207,17 @@ struct BrowserView: View {
     let visibleToolbar = toolbarPresentation.flatMap { presentation in
       currentToolbarScope == presentation.scope ? presentation : nil
     }
-    return ZStack {
-      browserContent.scrollDismissesKeyboard(.interactively)
-        .opacity(visibleToolbar == nil ? 1 : 0)
-        .allowsHitTesting(visibleToolbar == nil)
-        .accessibilityHidden(visibleToolbar != nil)
-      if let visibleToolbar {
-        toolbarPanel(visibleToolbar)
+    return VStack(spacing: 0) {
+      ZStack {
+        browserContent.scrollDismissesKeyboard(.interactively)
+          .opacity(visibleToolbar == nil ? 1 : 0)
+          .allowsHitTesting(visibleToolbar == nil)
+          .accessibilityHidden(visibleToolbar != nil)
+        if let visibleToolbar {
+          toolbarPanel(visibleToolbar)
+        }
       }
-    }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       if usesCompactAdd && !searchFocused {
         compactAddButton
       }
