@@ -208,6 +208,7 @@ jobs:
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
+            -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \

@@ -84,6 +84,12 @@ struct SettingsAppearanceSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-row-dividers")
+      NavigationLink {
+        BrowserFileDisplaySettings()
+      } label: {
+        Text("File list display").fixedSize(horizontal: false, vertical: true)
+      }
+      .accessibilityIdentifier("settings.file-display")
     } header: {
       Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
     }

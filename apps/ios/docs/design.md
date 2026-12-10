@@ -677,8 +677,16 @@ The in-app crest follows Android's rendered vector geometry and uses the
 same teal roles in light and dark. The teal controls, off-white light
 canvas and deep navy dark canvas carry through Welcome, Files and
 Transfers. File row dividers are quiet and visible by default. Users can
-turn them off in Settings under Appearance. While the selected account
-has active transfers, Files reserves space for a neutral status summary.
+turn them off in Settings under Appearance. The same section opens File
+list display. By default, Files shows sizes, modification dates and
+extensions, and hides names that start with a dot. The switches apply to
+folder browsing on this device. Size and date appear in the list layout.
+The grid uses the same name and visibility settings. Search and file
+actions use the full name. Native visual and accessibility checks for
+these controls are pending.
+
+While the selected account has active transfers, Files reserves space
+for a neutral status summary.
 It shows known progress for a single transfer and opens the existing
 Transfers destination.
 

@@ -46,6 +46,7 @@ struct BrowserView: View {
   @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
   @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
   @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
+  private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var detail: CloudItem?
@@ -79,8 +80,15 @@ struct BrowserView: View {
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
+  private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
+
+  private var emptyFolderTitle: LocalizedStringKey {
+    search.isEmpty && store.items.isEmpty ? "This folder is empty" : "No matching files"
+  }
+
   private var visibleItems: [CloudItem] {
-    store.items.filter { search.isEmpty || $0.name.localizedStandardContains(search) }
+    let display = fileDisplay
+    return store.items.filter { display.includes($0, matching: search) }
       .sorted { lhs, rhs in
         lhs.isFolder != rhs.isFolder
           ? lhs.isFolder : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -574,8 +582,7 @@ struct BrowserView: View {
         }
       }
     } else if grid && visibleItems.isEmpty && !store.loading {
-      ContentUnavailableView(
-        search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder")
+      ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
     } else if grid {
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
@@ -588,18 +595,8 @@ struct BrowserView: View {
               .id(Data(item.id.utf8))
             } else {
               VStack(spacing: 0) {
-                Button {
-                  activate(item)
-                } label: {
-                  VStack(spacing: 10) {
-                    gridGlyph(item)
-                    Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
-                  }.frame(maxWidth: .infinity, minHeight: 140)
-                    .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("files.item.\(item.id)")
-                .contextMenu { itemActions(item) }
+                gridButton(item)
+                  .contextMenu { itemActions(item) }
                 itemActionsButton(item)
               }
             }
@@ -616,10 +613,8 @@ struct BrowserView: View {
           .listRowSeparator(.hidden)
         // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
-          ContentUnavailableView(
-            search.isEmpty ? "This folder is empty" : "No matching files", systemImage: "folder"
-          )
-          .listRowSeparator(.hidden)
+          ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
+            .listRowSeparator(.hidden)
         }
         ForEach(visibleItems) { item in
           if usesInlineActions {
@@ -634,7 +629,8 @@ struct BrowserView: View {
               Button {
                 activate(item)
               } label: {
-                FileRow(item: item, thumbnails: store.isUITest ? nil : thumbnails)
+                FileRow(
+                  item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay)
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .contentShape(Rectangle())
               }
@@ -662,7 +658,9 @@ struct BrowserView: View {
     } label: {
       VStack(spacing: 10) {
         gridGlyph(item)
-        Text(item.name).font(.callout).foregroundStyle(.primary).lineLimit(3)
+        Text(verbatim: fileDisplay.name(for: item))
+          .font(.callout).foregroundStyle(.primary).lineLimit(3)
+          .accessibilityLabel(Text(verbatim: item.name))
       }.frame(maxWidth: .infinity, minHeight: 140)
         .background(RaiunTheme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
@@ -692,7 +690,8 @@ struct BrowserView: View {
           Button {
             activate(item)
           } label: {
-            FileRow(item: item, thumbnails: store.isUITest ? nil : thumbnails)
+            FileRow(
+              item: item, thumbnails: store.isUITest ? nil : thumbnails, display: fileDisplay)
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
               .contentShape(Rectangle())
           }
@@ -1194,6 +1193,7 @@ private struct RenameItemView: View {
 struct FileRow: View {
   let item: CloudItem
   var thumbnails: BrowserThumbnails? = nil
+  var display: BrowserFileDisplay? = nil
   var body: some View {
     HStack(spacing: 14) {
       if let thumbnails, FileThumbnailClient.supports(item) {
@@ -1202,8 +1202,21 @@ struct FileRow: View {
         glyph
       }
       VStack(alignment: .leading, spacing: 4) {
-        Text(item.name).font(.body).foregroundStyle(.primary)
-        kindLabel.font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        Text(verbatim: display?.name(for: item) ?? item.name)
+          .font(.body).foregroundStyle(.primary)
+          .accessibilityLabel(Text(verbatim: item.name))
+        if display?.showSize != false || item.isFolder || item.size == nil {
+          kindLabel.font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        }
+        if display?.showModified == true, let modified = item.modifiedAt,
+          modified.timeIntervalSince1970 > 0
+        {
+          let age = Date.now.timeIntervalSince(modified)
+          let format: Date.FormatStyle =
+            (0..<86_400).contains(age) ? .dateTime.hour().minute() : .dateTime.year().month().day()
+          Text(modified, format: format)
+            .font(.caption).foregroundStyle(RaiunTheme.mutedText)
+        }
       }
       Spacer(minLength: 4)
       if item.isFolder {

@@ -4,6 +4,43 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ## Current iOS validation
 
+Android 1.7.1 is the released feature baseline. The Android 2.0 beta design
+handoff adds the balanced Storm mark, light and dark teal roles, horizontal
+breadcrumbs, quiet file row dividers and a compact transfer summary.
+iOS uses the matching artwork and palette with native toolbar, tab and
+sidebar controls.
+
+A development-signed USB smoke build at `3ad8435` installed and opened on
+an iPhone SE running iOS 27.2.1. The dark Welcome screen rendered the
+shared mark and the browser sign-in action fit without scrolling. The
+installed 120-pixel launcher icon was checked against the Android-derived
+source. The smoke package omitted the Share extension. Complete Share
+signing, real-server sign-in and physical browser, transfer and vault
+acceptance are still pending.
+[Device build](https://github.com/phillip9933/raiun/actions/runs/48503980333)
+
+The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
+189 tests at `f995eda`, with one physical-only skip per lane.
+The native All spaces and Save as journeys passed on all three.
+The iPhone SE App Lock return-from-background journey also passed.
+The separate large-text Settings phase retained issues on iOS 18.5 and SE.
+Native compilation after the hosted-fixture concurrency correction
+passed on all three simulator runners at `5d93498`. The newer iOS design
+and transfer summary require their focused native runs.
+[Navigation and Settings evidence](https://github.com/phillip9933/raiun/actions/runs/48489817388)
+· [Revised native matrix](https://github.com/phillip9933/raiun/actions/runs/48503980473)
+
+The native background transport rehearsal verified a fixed 4,096-byte
+HTTPS object through foreground and background URLSession configurations
+on active iOS 18.5 and 27.2 simulators. Suspension, relaunch and a production
+endpoint suitable for daemon custody remain open. A separate Files
+rehearsal confirmed the synthetic domain root, while the child URL lookup
+returned a permission error and the Files view showed an empty location.
+The app's File Provider remains in development.
+[iOS 18.5 HTTPS control](https://github.com/phillip9933/raiun/actions/runs/48502266905)
+· [iOS 27.2 HTTPS control](https://github.com/phillip9933/raiun/actions/runs/48497097173)
+· [Files metadata check](https://github.com/phillip9933/raiun/actions/runs/48499821440)
+
 At `8521b02`, iOS 18.5, iOS 26.5 and iOS 27.2 iPhone SE each passed 695 core
 and 187 selected native tests. Each simulator reported one physical-only
 skip. The SE passed the separate App Lock journey from file Details. The two
@@ -12,7 +49,7 @@ text size and failed on iOS 18.5 and SE. The iOS 18.5 audits reported contrast,
 Dynamic Type and clipping findings. On SE, each check reported one contrast
 finding, including Theme under the tab bar in the Lower case. Unsigned iPhone
 Release compilation and inspection passed on all three SDKs. The SE job ended
-during archive creation. A signed iPhone build remains pending.
+during archive creation. Physical acceptance for that candidate remained pending.
 [Combined simulator run](https://github.com/phillip9933/raiun/actions/runs/48449585410)
 
 At `0bc657c`, iOS 18.5 and iOS 27.2 SE each passed 623 core tests and
@@ -48,8 +85,7 @@ physical entry, keyboard behavior and the full vault journey still open.
 
 Later candidates add Keep Both, file shortcuts, Markdown preview, and small
 received text previews and folder visibility controls. Their checks are in
-GitHub. The device archive still needs signing before the phone can install a
-candidate. [Candidate branch](https://github.com/phillip9933/raiun/tree/work/ios-vault-combined-20261204)
+GitHub. The current USB smoke scope is described above. [Candidate branch](https://github.com/phillip9933/raiun/tree/work/ios-vault-combined-20261204)
 
 The local text draft candidate verifies the selected ordinary Space and folder
 before opening the editor. An explicit save survives offline relaunch and can
@@ -172,6 +208,7 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | OpenCloud sign-in, browser-based OIDC/PKCE, saved accounts and account switching | `feature/auth`, `feature/account`; `docs/AUTHENTICATION.md` | Partial source: app-password connection, account storage and AppAuth/PKCE flow. Hosted auth/session cases are included in the 158 passes per completed lane at 98009d5; live sign-in and Keychain acceptance remain pending. |
 | Wi-Fi-specific server routing and scoped TLS client certificates | `feature/settings`; `docs/SERVER-CONNECTIONS.md` | Pending — preserve certificate validation, canonical host identity, origin allowlists, and explicit failure behavior. No OAuth certificate-bound tokens are supported by the Android baseline. |
 | Account identity and per-account color; app lock; appearance, language and file-opening preferences | `feature/account`, `feature/settings`, `core/security`; `docs/SHARED-DESIGN.md` | iOS has account colors, light/dark/system appearance and native app-language settings. The focused App Lock source passed five SE simulator journeys. The local combined source adds the Settings activation and delay controls through device authentication. Combined native and physical acceptance, file-opening preferences and the remaining translations are pending. |
+| Ordinary folder file display | `feature/settings`, `feature/files`, `core/ui` | iOS has local switches for size, modification date, extensions and dot-prefixed names in Files. The size and date controls apply to the list. Name and visibility controls apply to list and grid. Native acceptance is pending. |
 | Personal files and Spaces browsing, including encrypted Spaces | `feature/files`, `feature/spaces`; `app` route composition | Graph Space discovery and ordinary DAV browsing are present. The Spaces list can create one ordinary project Space when Graph confirms create permission. The app sends a reviewed name once. It stores the operation before sending and checks the returned ID in the current account’s Spaces list before it shows success. The focused macOS checks passed for the Graph client and the operation journal in [run 48168476120](https://github.com/phillip9933/raiun/actions/runs/48168476120). Native creation, live server and phone checks remain pending. The linked vault supports password-gated encrypted Space navigation. |
 | Search, favorites, recents and offline inventories | `feature/search`, `feature/files` | Partial source: current-folder search, account-wide REPORT search, Favorites, protected per-account Recents, and the Offline catalog are implemented. Maximum Files and Maximum Search passed on the iOS 18.5 phone and SE in run 47141598337, attempt 2. Earlier tablet and ordinary UI findings remain open. Physical acceptance remains pending. |
 | Upload, download, copy, move, conflict handling, cancellation and transfer history | `feature/files`, `feature/transfers`, `core/sync` | Partial source: foreground ordinary-file downloads use protected staging and ETag/size checks before offline publication. Uploads use conditional PUT, create-only HEAD preflight, bounded responses and private staging. Picker receipts, per-account preparation/upload history, cancellation and local-cleanup retry are connected. In the run above, all 10 upload queue/recovery cases and 14 picker boundary cases passed per device; one picker and one staging physical-protection observation were skipped per device. System-picker open/cancel/reopen passed on iOS 18.5 phone/tablet and iOS 26.5 phone; the SE journey is incomplete after its individual allowance. Copy/move has a native destination browser and confirmation, cross-Space placement, strong source conditions, no overwrite and bounded encrypted-descendant refusal. All nine core placement and seven hosted relocation cases passed per runner. Synthetic rename and copy/move edit/cancel UI cases passed in all four configurations. These tests do not prove live mutation or physical protection. Interrupted transfers are marked on restore and do not resume. Measured byte progress is integrated; three core and two hosted progress cases passed per lane, without proving real-network delegate callbacks or live server success. Local source adds confirmed cancellation of the selected account’s active uploads and downloads while keeping transfer history. The hosted regression and native interface checks remain unrun. A separate confirmed clear waits for captured work and removes completed, already-present and cancelled-download history. A new local confirmation marks only captured, settled, confirmed preflight conflicts as cancelled. Clear can then remove their history. Uncertain uploads and recovery cases stay visible. The three new hosted conflict cases passed on iOS 18.5; native interface checks remain pending. Picker PUTs can request a short iOS continuation period when App Lock is off. The app must be active when it submits the PUT. Native and physical validation of the continuation remains pending. The picker upload form now offers one alternate name after confirming the original name is occupied. It checks the destination again and stops if the alternate is also occupied. You can enter another name from the review without choosing the file again. Native and live verification, recovery after an uncertain upload, and scheduled or durable background transfers remain pending. |
