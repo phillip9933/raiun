@@ -94,12 +94,14 @@ final class FilesFixtureOptInTests: XCTestCase {
     guard waitForTerminal(status, timeout: 55) else {
       throw FixtureTestError.terminalReceiptMissing
     }
-    cleanupObserved = status.label == "completed-and-removed"
+    cleanupObserved =
+      status.label == "completed-and-removed"
       || status.label == "request-failed-domain-absent"
     let receipt = fixture.staticTexts["fixture-opt-in-request-receipt"]
     if receipt.exists {
       let label = receipt.label
-      let pattern = #"^(completed|request-timeout|unrecognized|failed (NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|other) -?[0-9]+)$"#
+      let pattern =
+        #"^(completed|request-timeout|unrecognized|failed (NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|other) -?[0-9]+)$"#
       if label.range(of: pattern, options: .regularExpression) != nil {
         recordObservation("FILES_OPT_IN_MANAGER_V1 \(label)")
       }
@@ -187,893 +189,924 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   #if RAIUN_FIXTURE_ROOT_SENTINEL
-  @MainActor
-  func testObserveRootSentinel() throws {
-    continueAfterFailure = false
-    executionTimeAllowance = 360
-    let fixture = XCUIApplication()
-    fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
-      "83efc813-88af-412c-be90-798e0bcb8109",
-    ]
-    fixture.launch()
-    let status = fixture.staticTexts["fixture-opt-in-status"]
-    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-    var cleanupAttempted = false
-    defer {
-      if !cleanupAttempted { _ = cancelObservation(fixture, status: status) }
-    }
-    let registered = waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15)
-    recordObservation("FILES_ROOT_SENTINEL_V1 registration-ready=\(registered)")
-    guard registered else { throw FixtureTestError.fixtureNotRegistered }
-
-    files.activate()
-    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
-    if !browse.isSelected { browse.tap() }
-    try reachBrowseLocationsRoot(in: files, browse: browse)
-    try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
-    recordObservation("FILES_ROOT_SENTINEL_V1 opened-fixture-location")
-
-    let folderLabels = ["Sample Folder"]
-    let initialFolder = try? visibleFixtureRow(folderLabels, in: files, timeout: 25)
-    let sentinel = try? visibleFixtureRow(
-      ["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: files, timeout: 5)
-    let folder = initialFolder ?? (try? visibleFixtureRow(folderLabels, in: files, timeout: 1))
-    recordObservation(
-      "FILES_ROOT_SENTINEL_V1 root-sentinel-visible=\(sentinel != nil) sample-folder-visible=\(folder != nil)")
-
-    var childVisible = false
-    var exactPreview = false
-    if let folder {
-      folder.tap()
-      recordObservation("FILES_ROOT_SENTINEL_V1 opened-sample-folder")
-      if let child = try? visibleFixtureRow(["Synthetic.txt", "Synthetic"], in: files) {
-        childVisible = true
-        child.tap()
-        let payload = "Raiun File Provider synthetic rehearsal."
-        let spellings = [payload, payload + "\n"]
-        let text = files.descendants(matching: .any).matching(
-          NSPredicate(format: "label IN %@ OR value IN %@", spellings, spellings))
-        exactPreview = text.firstMatch.waitForExistence(timeout: 25)
+    @MainActor
+    func testObserveRootSentinel() throws {
+      continueAfterFailure = false
+      executionTimeAllowance = 360
+      let fixture = XCUIApplication()
+      fixture.launchArguments = [
+        "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
+        "83efc813-88af-412c-be90-798e0bcb8109",
+      ]
+      fixture.launch()
+      let status = fixture.staticTexts["fixture-opt-in-status"]
+      let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+      var cleanupAttempted = false
+      defer {
+        if !cleanupAttempted { _ = cancelObservation(fixture, status: status) }
       }
-    }
-    recordObservation(
-      "FILES_ROOT_SENTINEL_V1 nested-document-visible=\(childVisible) exact-nested-preview=\(exactPreview)")
+      let registered = waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15)
+      recordObservation("FILES_ROOT_SENTINEL_V1 registration-ready=\(registered)")
+      guard registered else { throw FixtureTestError.fixtureNotRegistered }
 
-    cleanupAttempted = true
-    let removed = cancelObservation(fixture, status: status, probeMetadata: folder == nil)
-    recordObservation("FILES_ROOT_SENTINEL_V1 exact-domain-absent=\(removed)")
-    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
-    XCTAssertNotNil(sentinel, "Files did not show the exact synthetic root sentinel.")
-    XCTAssertNotNil(folder, "Files did not show the exact sample folder.")
-    XCTAssertTrue(childVisible, "Files did not show the exact nested synthetic document.")
-    XCTAssertTrue(exactPreview, "Files did not show the exact nested synthetic text.")
-  }
+      files.activate()
+      let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+      if !browse.isSelected { browse.tap() }
+      try reachBrowseLocationsRoot(in: files, browse: browse)
+      try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
+      recordObservation("FILES_ROOT_SENTINEL_V1 opened-fixture-location")
+
+      let folderLabels = ["Sample Folder"]
+      let initialFolder = try? visibleFixtureRow(folderLabels, in: files, timeout: 25)
+      let sentinel = try? visibleFixtureRow(
+        ["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: files, timeout: 5)
+      let folder = initialFolder ?? (try? visibleFixtureRow(folderLabels, in: files, timeout: 1))
+      recordObservation(
+        "FILES_ROOT_SENTINEL_V1 root-sentinel-visible=\(sentinel != nil) sample-folder-visible=\(folder != nil)"
+      )
+
+      var childVisible = false
+      var exactPreview = false
+      if let folder {
+        folder.tap()
+        recordObservation("FILES_ROOT_SENTINEL_V1 opened-sample-folder")
+        if let child = try? visibleFixtureRow(["Synthetic.txt", "Synthetic"], in: files) {
+          childVisible = true
+          child.tap()
+          let payload = "Raiun File Provider synthetic rehearsal."
+          let spellings = [payload, payload + "\n"]
+          let text = files.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN %@ OR value IN %@", spellings, spellings))
+          exactPreview = text.firstMatch.waitForExistence(timeout: 25)
+        }
+      }
+      recordObservation(
+        "FILES_ROOT_SENTINEL_V1 nested-document-visible=\(childVisible) exact-nested-preview=\(exactPreview)"
+      )
+
+      cleanupAttempted = true
+      let removed = cancelObservation(fixture, status: status, probeMetadata: folder == nil)
+      recordObservation("FILES_ROOT_SENTINEL_V1 exact-domain-absent=\(removed)")
+      XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+      XCTAssertNotNil(sentinel, "Files did not show the exact synthetic root sentinel.")
+      XCTAssertNotNil(folder, "Files did not show the exact sample folder.")
+      XCTAssertTrue(childVisible, "Files did not show the exact nested synthetic document.")
+      XCTAssertTrue(exactPreview, "Files did not show the exact nested synthetic text.")
+    }
   #endif
 
   #if RAIUN_FIXTURE_ROOT_SENTINEL
-  private enum EnablementError: Error {
-    case editStateUnverified, domainStateUnverified, switchMissingOrAmbiguous, switchNotOff
-    case switchDidNotTurnOff, switchDidNotTurnOn, domainNotEnabledAfterDone
-  }
-
-  @MainActor
-  func testObserveDomainEnablement() throws {
-    continueAfterFailure = false
-    executionTimeAllowance = 360
-    let fixture = XCUIApplication()
-    fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
-      "--raiun-files-fixture-sentinel-metadata", "--raiun-files-fixture-final-domain",
-      "83efc813-88af-412c-be90-798e0bcb8109",
-    ]
-    fixture.launch()
-    let status = fixture.staticTexts["fixture-opt-in-status"]
-    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-    var cleanupAttempted = false
-    defer {
-      if !cleanupAttempted {
-        let removed = cancelObservation(fixture, status: status)
-        recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
-      }
-    }
-    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
-      throw FixtureTestError.fixtureNotRegistered
-    }
-    let browse = try enableFixtureThroughFiles(fixture, files: files)
-
-    var rootChildVisible = false
-    var visibilityError: (any Error)?
-    do {
-      try reachBrowseLocationsRoot(in: files, browse: browse)
-      try visibleFixtureRow(Self.enablementLabels, in: files).tap()
-      recordObservation("FILES_ENABLEMENT_V1 opened-fixture-location")
-      rootChildVisible = (try? visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)) != nil
-    } catch {
-      visibilityError = error
-    }
-    recordObservation("FILES_ENABLEMENT_V1 root-child-visible=\(rootChildVisible)")
-    _ = captureFilesIfForeground(files, named: "FilesFixtureDocument")
-    cleanupAttempted = true
-    let removed = cancelObservation(
-      fixture, status: status, probeMetadata: !rootChildVisible, includeSentinel: !rootChildVisible,
-      finishDomainObservation: true)
-    let state = finalDomainState(in: fixture)
-    recordObservation("FILES_ENABLEMENT_V1 stage=after-done domain=\(state)")
-    recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
-    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
-    if let visibilityError { throw visibilityError }
-    XCTAssertTrue(rootChildVisible, "The enabled fixture did not show the exact Sample Folder.")
-    guard state == "enabled" else { throw EnablementError.domainNotEnabledAfterDone }
-  }
-
-  @MainActor
-  private func enableFixtureThroughFiles(_ fixture: XCUIApplication, files: XCUIApplication) throws
-    -> XCUIElement
-  {
-    _ = readEnablement(fixture, stage: "before-files")
-
-    files.activate()
-    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
-    if !browse.isSelected { browse.tap() }
-    try reachBrowseLocationsRoot(in: files, browse: browse)
-    let priorEditButtons = files.buttons.matching(Self.editLabel).count
-    try locationsRootMore(in: files, browse: browse).tap()
-    try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
-    _ = try enablementDoneButton(in: files)
-    _ = captureFilesIfForeground(files, named: "FilesLocationsEdit")
-
-    guard let enabledInEdit = readEnablement(fixture, stage: "in-edit") else {
-      throw EnablementError.domainStateUnverified
-    }
-    files.activate()
-    _ = try enablementDoneButton(in: files)
-    if enabledInEdit {
-      recordObservation("FILES_ENABLEMENT_V1 action=already-enabled")
-    } else {
-      try enableExactFixtureSwitch(in: files)
+    private enum EnablementError: Error {
+      case editStateUnverified, domainStateUnverified, switchMissingOrAmbiguous, switchNotOff
+      case switchDidNotTurnOff, switchDidNotTurnOn, domainNotEnabledAfterDone
     }
 
-    try enablementDoneButton(in: files).tap()
-    return browse
-  }
-
-  @MainActor
-  func testObserveDocumentPickerVisibility() throws {
-    try observeDocumentPicker(exactRoot: false)
-  }
-
-  @MainActor
-  func testObserveExactRootDocumentPickerVisibility() throws {
-    try observeDocumentPicker(exactRoot: true)
-  }
-
-  @MainActor
-  func testObserveFocusedExactRootPickerWithRegisteredDomain() throws {
-    continueAfterFailure = false
-    executionTimeAllowance = 360
-    let fixture = XCUIApplication()
-    fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-document-picker-root",
-      "83efc813-88af-412c-be90-798e0bcb8109",
-    ]
-    fixture.launch()
-    let status = fixture.staticTexts["fixture-opt-in-status"]
-    var pickerRequested = false
-    var cleanupAttempted = false
-    defer {
-      if !cleanupAttempted {
-        if pickerRequested {
-          let dismissed = dismissFocusedObservedPicker(in: fixture, timeout: 5)
-          recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-picker-dismissed=\(dismissed)")
+    @MainActor
+    func testObserveDomainEnablement() throws {
+      continueAfterFailure = false
+      executionTimeAllowance = 360
+      let fixture = XCUIApplication()
+      fixture.launchArguments = [
+        "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
+        "--raiun-files-fixture-sentinel-metadata", "--raiun-files-fixture-final-domain",
+        "83efc813-88af-412c-be90-798e0bcb8109",
+      ]
+      fixture.launch()
+      let status = fixture.staticTexts["fixture-opt-in-status"]
+      let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+      var cleanupAttempted = false
+      defer {
+        if !cleanupAttempted {
+          let removed = cancelObservation(fixture, status: status)
+          recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
         }
-        let removed = finishFocusedPickerObservation(fixture, status: status)
-        recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
       }
-    }
-    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
-      throw FixtureTestError.fixtureNotRegistered
-    }
-
-    guard readEnablement(fixture, stage: "focused-picker-preflight") == true else {
-      recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=unverified-or-disabled")
-      throw EnablementError.domainNotEnabledAfterDone
-    }
-    recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=true")
-    try verifyPickerRoot(in: fixture)
-    let open = try unique(
-      fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
-    guard fixture.state == .runningForeground, open.isHittable, open.isEnabled else {
-      throw PickerObservationError.sheetUnverified
-    }
-    pickerRequested = true
-    open.tap()
-    recordObservation(
-      "FILES_PICKER_FOCUSED_V1 picker-request-returned foreground=\(fixture.state == .runningForeground)")
-
-    let cancel: XCUIElement
-    do {
-      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 36)
-    } catch {
-      let captured = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
-      recordObservation("FILES_PICKER_FOCUSED_V1 failure-screenshot=\(captured)")
-      recordFocusedPickerFailureState(in: fixture)
-      throw error
-    }
-    recordFocusedPickerState(in: fixture, cancel: cancel)
-    try recoverExactPickerRootIfLocal(in: fixture, captureLocalEvidence: true)
-    try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
-
-    let folder = pickerMatches(["Sample Folder"], in: fixture)
-    let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
-    let exists = NSPredicate(format: "exists == true")
-    let rowExpectations = [folder, sentinel].map {
-      XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
-    }
-    _ = XCTWaiter.wait(for: rowExpectations, timeout: 25)
-    try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
-    let folderVisible = folder.count == 1 && folder.firstMatch.isHittable
-    let sentinelVisible = sentinel.count == 1 && sentinel.firstMatch.isHittable
-    recordObservation(
-      "FILES_PICKER_FOCUSED_V1 actual-root=exact-provider folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)")
-    _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
-    guard folderVisible, sentinelVisible else { throw PickerObservationError.rootUnverified }
-
-    let dismissed = dismissObservedPicker(in: fixture)
-    pickerRequested = !dismissed
-    recordObservation("FILES_PICKER_FOCUSED_V1 dismissed=\(dismissed)")
-    cleanupAttempted = true
-    let removed = finishFocusedPickerObservation(fixture, status: status)
-    recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
-    XCTAssertTrue(dismissed, "The synthetic picker did not close.")
-    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
-  }
-
-  @MainActor
-  private func recordFocusedPickerFailureState(in fixture: XCUIApplication) {
-    let cancel = fixture.navigationBars.buttons.matching(identifier: "Cancel")
-    let root = fixture.navigationBars.matching(
-      NSPredicate(format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
-    let local = fixture.navigationBars.matching(
-      NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
-    recordObservation(
-      "FILES_PICKER_FOCUSED_V1 readiness-failure foreground=\(fixture.state == .runningForeground) cancel-count=\(min(cancel.count, 9)) cancel-hittable=\(cancel.count == 1 && cancel.firstMatch.isHittable) provider-root-bars=\(min(root.count, 9)) local-root-bars=\(min(local.count, 9))")
-  }
-
-  @MainActor
-  private func finishFocusedPickerObservation(
-    _ fixture: XCUIApplication, status: XCUIElement
-  ) -> Bool {
-    guard fixtureIsRunning(fixture) else {
-      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=fixture-not-running")
-      return false
-    }
-    fixture.activate()
-    let cancel = fixture.buttons.matching(identifier: "fixture-opt-in-cancel")
-    guard cancel.count == 1, cancel.firstMatch.isHittable, cancel.firstMatch.isEnabled else {
-      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=cancel-control-unverified")
-      return false
-    }
-    cancel.firstMatch.tap()
-    let terminal = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "label IN %@", ["request-failed-domain-absent", "cleanup-failed"]),
-      object: status)
-    let completed = XCTWaiter.wait(for: [terminal], timeout: 20) == .completed
-    recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status-terminal=\(completed)")
-    let receipt = readFocusedDomainState(fixture)
-    recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-domain-readback=\(receipt)")
-    return receipt == "domain-absent"
-  }
-
-  @MainActor
-  private func readFocusedDomainState(_ fixture: XCUIApplication) -> String {
-    fixture.activate()
-    let button = fixture.buttons.matching(identifier: "fixture-opt-in-read-domain")
-    let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-domain-receipt")
-    guard fixture.state == .runningForeground, button.count == 1, button.firstMatch.isHittable,
-      button.firstMatch.isEnabled, receipt.count == 1,
-      let prior = (receipt.firstMatch.value as? String).flatMap(Int.init), (0..<10).contains(prior)
-    else { return "unverified" }
-    button.firstMatch.tap()
-    let refreshed = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
-      object: receipt.firstMatch)
-    guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return "unverified" }
-    let label = receipt.firstMatch.label
-    return ["domain-absent", "domain-query-failed",
-      "domain-present enabled=true expectedName=true",
-      "domain-present enabled=false expectedName=true"].contains(label) ? label : "unverified"
-  }
-
-  @MainActor
-  private func recordFocusedPickerState(in fixture: XCUIApplication, cancel: XCUIElement) {
-    let rootTitles = fixture.navigationBars.matching(
-      NSPredicate(format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
-    let headerRoot = pickerHeaderTitle(Self.enablementLabels, in: fixture, cancel: cancel)
-    let locations = pickerMatches(["Locations"], in: fixture).count
-    let local = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
-    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture).count
-    let folder = pickerMatches(["Sample Folder"], in: fixture)
-    let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
-    let state = fixture.state == .runningForeground && cancel.isHittable && cancel.isEnabled
-      ? "foreground" : "unverified"
-    recordObservation(
-      "FILES_PICKER_FOCUSED_V1 presented-state=\(state) named-root-bars=\(min(rootTitles.count, 9)) root-header=\(headerRoot) locations=\(min(locations, 9)) local-header=\(local) local-empty=\(min(localEmpty, 9)) folder-rows=\(min(folder.count, 9)) sentinel-rows=\(min(sentinel.count, 9))")
-  }
-
-  @MainActor
-  private func observeDocumentPicker(exactRoot: Bool) throws {
-    continueAfterFailure = false
-    executionTimeAllowance = 360
-    let fixture = XCUIApplication()
-    fixture.launchArguments = [
-      "--raiun-files-fixture-ui-enable",
-      exactRoot ? "--raiun-files-fixture-document-picker-root"
-        : "--raiun-files-fixture-document-picker",
-      "83efc813-88af-412c-be90-798e0bcb8109",
-    ]
-    fixture.launch()
-    let status = fixture.staticTexts["fixture-opt-in-status"]
-    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-    var cleanupAttempted = false
-    var pickerRequested = false
-    defer {
-      if !cleanupAttempted {
-        if pickerRequested { _ = dismissObservedPicker(in: fixture) }
-        let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
-        recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
+      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+        throw FixtureTestError.fixtureNotRegistered
       }
-    }
-    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
-      throw FixtureTestError.fixtureNotRegistered
-    }
-    _ = try enableFixtureThroughFiles(fixture, files: files)
-    guard readEnablement(fixture, stage: "picker-before-open") == true else {
-      throw EnablementError.domainNotEnabledAfterDone
+      let browse = try enableFixtureThroughFiles(fixture, files: files)
+
+      var rootChildVisible = false
+      var visibilityError: (any Error)?
+      do {
+        try reachBrowseLocationsRoot(in: files, browse: browse)
+        try visibleFixtureRow(Self.enablementLabels, in: files).tap()
+        recordObservation("FILES_ENABLEMENT_V1 opened-fixture-location")
+        rootChildVisible =
+          (try? visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)) != nil
+      } catch {
+        visibilityError = error
+      }
+      recordObservation("FILES_ENABLEMENT_V1 root-child-visible=\(rootChildVisible)")
+      _ = captureFilesIfForeground(files, named: "FilesFixtureDocument")
+      cleanupAttempted = true
+      let removed = cancelObservation(
+        fixture, status: status, probeMetadata: !rootChildVisible,
+        includeSentinel: !rootChildVisible,
+        finishDomainObservation: true)
+      let state = finalDomainState(in: fixture)
+      recordObservation("FILES_ENABLEMENT_V1 stage=after-done domain=\(state)")
+      recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
+      XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+      if let visibilityError { throw visibilityError }
+      XCTAssertTrue(rootChildVisible, "The enabled fixture did not show the exact Sample Folder.")
+      guard state == "enabled" else { throw EnablementError.domainNotEnabledAfterDone }
     }
 
-    if exactRoot { try verifyPickerRoot(in: fixture) }
-    let open = try unique(
-      fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
-    guard open.isHittable, open.isEnabled else { throw PickerObservationError.sheetUnverified }
-    pickerRequested = true
-    open.tap()
-    do {
-      if exactRoot {
-        // A directoryURL hint can fall back to the stock local view.
-        _ = try pickerCancel(in: fixture, timeout: 8)
-        try recoverExactPickerRootIfLocal(in: fixture)
+    @MainActor
+    private func enableFixtureThroughFiles(_ fixture: XCUIApplication, files: XCUIApplication)
+      throws
+      -> XCUIElement
+    {
+      _ = readEnablement(fixture, stage: "before-files")
+
+      files.activate()
+      let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+      if !browse.isSelected { browse.tap() }
+      try reachBrowseLocationsRoot(in: files, browse: browse)
+      let priorEditButtons = files.buttons.matching(Self.editLabel).count
+      try locationsRootMore(in: files, browse: browse).tap()
+      try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
+      _ = try enablementDoneButton(in: files)
+      _ = captureFilesIfForeground(files, named: "FilesLocationsEdit")
+
+      guard let enabledInEdit = readEnablement(fixture, stage: "in-edit") else {
+        throw EnablementError.domainStateUnverified
+      }
+      files.activate()
+      _ = try enablementDoneButton(in: files)
+      if enabledInEdit {
+        recordObservation("FILES_ENABLEMENT_V1 action=already-enabled")
       } else {
-        try reachPickerLocations(in: fixture)
-        recordObservation("FILES_PICKER_V1 locations-proved")
-        _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
-        try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
-        recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+        try enableExactFixtureSwitch(in: files)
       }
-      try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
-      recordObservation("FILES_PICKER_V1 fixture-root-proved")
-    } catch {
-      _ = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
-      throw error
+
+      try enablementDoneButton(in: files).tap()
+      return browse
     }
 
-    let folder = pickerMatches(["Sample Folder"], in: fixture)
-    let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
-    let exists = NSPredicate(format: "exists == true")
-    let rows = [folder, sentinel].map {
-      XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
+    @MainActor
+    func testObserveDocumentPickerVisibility() throws {
+      try observeDocumentPicker(exactRoot: false)
     }
-    _ = XCTWaiter.wait(for: rows, timeout: 25)
-    try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
-    let folderVisible = folder.count == 1
-    let sentinelVisible = sentinel.count == 1
-    recordObservation(
-      "FILES_PICKER_V1 folder-exact=\(min(folder.count, 9)) sentinel-exact=\(min(sentinel.count, 9))")
-    _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
-    let dismissed = dismissObservedPicker(in: fixture)
-    pickerRequested = !dismissed
-    recordObservation("FILES_PICKER_V1 dismissed=\(dismissed)")
-    cleanupAttempted = true
-    let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
-    recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
-    XCTAssertTrue(dismissed, "The synthetic picker did not close.")
-    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
-    XCTAssertTrue(folderVisible, "The picker did not show the exact Sample Folder.")
-    XCTAssertTrue(sentinelVisible, "The picker did not show the exact root sentinel.")
-  }
 
-  @MainActor
-  private func verifyPickerRoot(in fixture: XCUIApplication) throws {
-    let prepare = try unique(
-      fixture.buttons.matching(identifier: "fixture-opt-in-verify-picker-root"), timeout: 4)
-    guard prepare.isEnabled, prepare.isHittable else {
-      throw PickerObservationError.rootUnverified
+    @MainActor
+    func testObserveExactRootDocumentPickerVisibility() throws {
+      try observeDocumentPicker(exactRoot: true)
     }
-    prepare.tap()
-    let receipt = fixture.staticTexts["fixture-opt-in-picker-root-receipt"]
-    let verified = receipt.waitForExistence(timeout: 10) && receipt.label == "exact-root"
-    recordObservation("FILES_PICKER_V1 manager-root-verified=\(verified)")
-    guard verified else { throw PickerObservationError.rootUnverified }
-  }
 
-  private enum PickerObservationError: Error {
-    case sheetUnverified, locationsUnverified, rootUnverified
-  }
-
-  @MainActor
-  private func pickerMatches(_ labels: [String], in fixture: XCUIApplication) -> XCUIElementQuery {
-    fixture.staticTexts.matching(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels))
-  }
-
-  @MainActor
-  private func reachPickerLocations(in fixture: XCUIApplication) throws {
-    _ = try pickerCancel(in: fixture, timeout: 8)
-    let locations = pickerMatches(["Locations"], in: fixture)
-    let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
-    if locations.count != 1 || stockLocal.count != 1 {
-      // Some picker versions start in Recents. Only the exact public Browse control is allowed.
-      let tab = fixture.tabBars.buttons.matching(identifier: "Browse")
-      let query = tab.count == 0 ? fixture.buttons.matching(identifier: "Browse") : tab
-      let browse = try unique(query, timeout: 4)
-      guard browse.isHittable, browse.isEnabled else {
-        throw PickerObservationError.locationsUnverified
+    @MainActor
+    func testObserveFocusedExactRootPickerWithRegisteredDomain() throws {
+      continueAfterFailure = false
+      executionTimeAllowance = 360
+      let fixture = XCUIApplication()
+      fixture.launchArguments = [
+        "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-document-picker-root",
+        "83efc813-88af-412c-be90-798e0bcb8109",
+      ]
+      fixture.launch()
+      let status = fixture.staticTexts["fixture-opt-in-status"]
+      var pickerRequested = false
+      var cleanupAttempted = false
+      defer {
+        if !cleanupAttempted {
+          if pickerRequested {
+            let dismissed = dismissFocusedObservedPicker(in: fixture, timeout: 5)
+            recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-picker-dismissed=\(dismissed)")
+          }
+          let removed = finishFocusedPickerObservation(fixture, status: status)
+          recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
+        }
       }
-      browse.tap()
-      retapBrowseFromPickerLocalStorage(in: fixture, locations: locations)
-    }
-    guard locations.firstMatch.waitForExistence(timeout: 5), locations.count == 1,
-      stockLocal.count == 1
-    else { throw PickerObservationError.locationsUnverified }
-    _ = try pickerCancel(in: fixture, timeout: 0)
-  }
-
-  @MainActor
-  private func retapBrowseFromPickerLocalStorage(
-    in fixture: XCUIApplication, locations: XCUIElementQuery
-  ) {
-    guard fixture.state == .runningForeground, locations.count == 0 else { return }
-    let local = fixture.navigationBars.matching(
-      NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
-    guard local.count == 1 else { return }
-    let modalCancel = local.firstMatch.buttons.matching(identifier: "Cancel")
-    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
-    guard modalCancel.count == 1, modalCancel.firstMatch.isHittable, browse.count == 1 else {
-      return
-    }
-    let selected = browse.firstMatch
-    guard selected.isSelected, selected.isHittable, selected.isEnabled else { return }
-    recordObservation("FILES_PICKER_V1 browse-retap-from-on-my-iphone")
-    selected.tap()
-  }
-
-  @MainActor
-  private func recoverExactPickerRootIfLocal(
-    in fixture: XCUIApplication, captureLocalEvidence: Bool = false
-  ) throws {
-    let cancel = try verifiedPickerCancel(in: fixture)
-    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
-    let appFrame = fixture.frame
-    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
-    let emptyVisible = localEmpty.count == 1 && localEmpty.firstMatch.isHittable
-    let locations = pickerMatches(["Locations"], in: fixture)
-    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
-    let selectedBrowse = browse.count == 1 && browse.firstMatch.isSelected
-      && browse.firstMatch.isHittable
-    recordObservation(
-      "FILES_PICKER_V1 local-title=\(localTitle) local-empty=\(emptyVisible) browse-selected=\(selectedBrowse) locations=\(min(locations.count, 9))")
-    guard localTitle, emptyVisible, selectedBrowse, locations.count == 0 else { return }
-    if captureLocalEvidence {
-      let captured = captureFilesIfForeground(fixture, named: "FilesPickerLocalHeader")
-      recordObservation("FILES_PICKER_FOCUSED_V1 local-header-screenshot=\(captured)")
-      guard captured else { throw PickerObservationError.rootUnverified }
-    }
-    try tapVerifiedPickerBack(in: fixture)
-
-    let locationsAfterBack = pickerMatches(["Locations"], in: fixture)
-    let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
-    var reachedLocations = locationsAfterBack.firstMatch.waitForExistence(timeout: 5)
-    if !reachedLocations, captureLocalEvidence {
-      let captured = captureFilesIfForeground(fixture, named: "FilesPickerAfterLocalBack")
-      recordObservation("FILES_PICKER_FOCUSED_V1 post-back-screenshot=\(captured)")
-      for label in ["Locations", "On My iPhone", "On My iPhone is Empty", "Recents", "Shared"] {
-        let count = min(pickerMatches([label], in: fixture).count, 9)
-        recordObservation("FILES_PICKER_FOCUSED_V1 post-back-label=\(label) count=\(count)")
+      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+        throw FixtureTestError.fixtureNotRegistered
       }
-      try tapBrowseFromExactPickerLocalPage(in: fixture)
-      reachedLocations = locationsAfterBack.firstMatch.waitForExistence(timeout: 5)
-    }
-    guard reachedLocations,
-      locationsAfterBack.count == 1,
-      stockLocal.count == 1, pickerMatches(["On My iPhone is Empty"], in: fixture).count == 0
-    else {
-      throw PickerObservationError.locationsUnverified
-    }
-    _ = try verifiedPickerCancel(in: fixture)
-    recordObservation("FILES_PICKER_V1 locations-proved-after-local-navigation")
-    _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
-    let providerRow = try visibleFixtureRow(Self.enablementLabels, in: fixture)
-    _ = try verifiedPickerCancel(in: fixture)
-    guard fixture.state == .runningForeground, locationsAfterBack.count == 1,
-      providerRow.isHittable, providerRow.isEnabled
-    else { throw PickerObservationError.rootUnverified }
-    providerRow.tap()
-    recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
-  }
 
-  @MainActor
-  private func tapBrowseFromExactPickerLocalPage(in fixture: XCUIApplication) throws {
-    // On iOS 27, tapping the selected Browse tab again can reveal Browse when
-    // the picker is inside a location. Require the exact unchanged local page
-    // and its selected tab before this single synthetic-fixture recovery tap.
-    let cancel = try verifiedPickerCancel(in: fixture)
-    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
-    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
-    let locations = pickerMatches(["Locations"], in: fixture)
-    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
-    let appFrame = fixture.frame
-    let browseFrame = browse.count == 1 ? browse.firstMatch.frame : .zero
-    let geometryValid = !appFrame.isEmpty && !browseFrame.isEmpty
-      && appFrame.contains(browseFrame)
-      && browseFrame.width >= 44 && browseFrame.height >= 44
-      && browseFrame.midY > appFrame.midY
-      && browseFrame.maxY >= appFrame.minY + appFrame.height * 0.85
-      && browseFrame.midY > cancel.frame.maxY
-    guard fixture.state == .runningForeground, localTitle,
-      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
-      locations.count == 0, browse.count == 1,
-      browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
-      geometryValid
-    else {
-      recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=exact-local-state-unverified")
-      throw PickerObservationError.locationsUnverified
-    }
-
-    // Recheck the exact guards immediately before the sole action.
-    let freshCancel = try verifiedPickerCancel(in: fixture)
-    let freshBrowseFrame = browse.firstMatch.frame
-    guard fixture.state == .runningForeground,
-      pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel),
-      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
-      locations.count == 0, browse.count == 1,
-      browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
-      appFrame.contains(freshBrowseFrame), freshBrowseFrame.width >= 44,
-      freshBrowseFrame.height >= 44, freshBrowseFrame.midY > freshCancel.frame.maxY
-    else {
-      recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=pre-action-recheck-failed")
-      throw PickerObservationError.locationsUnverified
-    }
-    recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=verified-selected-tab")
-    browse.firstMatch.tap()
-  }
-
-  @MainActor
-  private func tapVerifiedPickerBack(in fixture: XCUIApplication) throws {
-    let names = ["Back", "Browse", "Locations"]
-    let exactLabels = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
-    let headerButtons = fixture.navigationBars.buttons.matching(exactLabels)
-    let matchCount = headerButtons.count
-    guard matchCount <= 1 else { throw PickerObservationError.rootUnverified }
-
-    let appFrame = fixture.frame
-    let currentCancel = try verifiedPickerCancel(in: fixture)
-    let cancelFrame = currentCancel.frame
-    guard !appFrame.isEmpty, !cancelFrame.isEmpty,
-      appFrame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
-      cancelFrame.midX >= appFrame.midX, cancelFrame.midY <= appFrame.midY
-    else { throw PickerObservationError.rootUnverified }
-    let topLeft = CGRect(
-      x: appFrame.minX + appFrame.width * 0.03, y: cancelFrame.midY - 18,
-      width: appFrame.width * 0.17, height: 36)
-    guard !topLeft.isEmpty, appFrame.contains(topLeft) else {
-      throw PickerObservationError.rootUnverified
-    }
-
-    if matchCount == 1 {
-      let back = headerButtons.firstMatch
-      let frame = back.frame
-      guard names.contains(back.label) || names.contains(back.identifier),
-        !frame.isEmpty, topLeft.contains(CGPoint(x: frame.midX, y: frame.midY)),
-        back.isEnabled, back.isHittable, fixture.state == .runningForeground
-      else {
-        recordObservation("FILES_PICKER_V1 local-back=exact-selector-unverified")
-        throw PickerObservationError.rootUnverified
+      guard readEnablement(fixture, stage: "focused-picker-preflight") == true else {
+        recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=unverified-or-disabled")
+        throw EnablementError.domainNotEnabledAfterDone
       }
-      _ = try verifiedPickerCancel(in: fixture)
-      guard fixture.state == .runningForeground, headerButtons.count == 1,
-        names.contains(back.label) || names.contains(back.identifier),
-        back.isEnabled, back.isHittable
-      else { throw PickerObservationError.rootUnverified }
-      recordObservation("FILES_PICKER_V1 local-back=exact-accessibility")
-      back.tap()
-      return
-    }
-
-    // The compact coordinate fallback is allowed only after fresh local-root proof.
-    let freshCancel = try verifiedPickerCancel(in: fixture)
-    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
-    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel)
-    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
-    let locations = pickerMatches(["Locations"], in: fixture)
-    guard fixture.state == .runningForeground, localTitle,
-      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
-      browse.count == 1, browse.firstMatch.isSelected, browse.firstMatch.isHittable,
-      locations.count == 0
-    else {
-      recordObservation("FILES_PICKER_V1 local-back=geometry-unverified")
-      throw PickerObservationError.rootUnverified
-    }
-
-    // Preserve the observed compact portrait geometry only with that exact local state.
-    let frame = fixture.frame
-    let freshCancelFrame = freshCancel.frame
-    let cancelX = (freshCancelFrame.midX - frame.minX) / frame.width
-    let cancelY = (freshCancelFrame.midY - frame.minY) / frame.height
-    guard (320...430).contains(frame.width),
-      (560...950).contains(frame.height), frame.width < frame.height,
-      frame.contains(topLeft),
-      (0.65...0.88).contains(cancelX), (0.08...0.18).contains(cancelY),
-      (22...72).contains(freshCancelFrame.width),
-      (22...72).contains(freshCancelFrame.height),
-      freshCancel.isEnabled, freshCancel.isHittable, fixture.state == .runningForeground
-    else {
-      recordObservation("FILES_PICKER_V1 local-back=unverified")
-      throw PickerObservationError.rootUnverified
-    }
-    recordObservation("FILES_PICKER_V1 local-back=bounded-geometry")
-    fixture.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: cancelY)).tap()
-  }
-
-  @MainActor
-  private func verifiedPickerCancel(in fixture: XCUIApplication) throws -> XCUIElement {
-    guard fixture.state == .runningForeground else {
-      throw PickerObservationError.rootUnverified
-    }
-    let cancel = try pickerCancel(in: fixture, timeout: 0)
-    let frame = fixture.frame
-    let cancelFrame = cancel.frame
-    guard !frame.isEmpty, !cancelFrame.isEmpty,
-      frame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
-      cancel.isEnabled, cancel.isHittable
-    else { throw PickerObservationError.rootUnverified }
-    return cancel
-  }
-
-  @MainActor
-  private func pickerHeaderTitle(
-    _ labels: [String], in fixture: XCUIApplication, cancel: XCUIElement
-  ) -> Bool {
-    let title = pickerMatches(labels, in: fixture)
-    guard title.count == 1 else { return false }
-    let heading = title.firstMatch.frame
-    let cancelFrame = cancel.frame
-    return !heading.isEmpty && heading.maxX < cancelFrame.midX
-      && abs(heading.midY - cancelFrame.midY) <= cancelFrame.height / 2
-  }
-
-  @MainActor
-  private func provePickerRoot(
-    in fixture: XCUIApplication, allowExactHeaderTitle: Bool = false
-  ) throws {
-    let cancel = try pickerCancel(in: fixture, timeout: 0)
-    let names = Self.enablementLabels
-    let title = fixture.navigationBars.matching(
-      NSPredicate(format: "label IN %@ OR identifier IN %@", names, names))
-    let namedBar = title.firstMatch.waitForExistence(timeout: 5) && title.count == 1
-    let namedHeader = allowExactHeaderTitle && title.count == 0
-      && pickerHeaderTitle(names, in: fixture, cancel: cancel)
-    guard namedBar || namedHeader, pickerMatches(["Locations"], in: fixture).count == 0
-    else { throw PickerObservationError.rootUnverified }
-  }
-
-  @MainActor
-  private func pickerCancel(in fixture: XCUIApplication, timeout: TimeInterval) throws
-    -> XCUIElement
-  {
-    let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
-    let cancel = try unique(query, timeout: timeout)
-    guard fixture.state == .runningForeground, cancel.isHittable, cancel.isEnabled else {
-      throw PickerObservationError.sheetUnverified
-    }
-    return cancel
-  }
-
-  @MainActor
-  private func waitForFocusedPickerCancel(in fixture: XCUIApplication, timeout: TimeInterval) throws
-    -> XCUIElement
-  {
-    let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
-    let started = Date()
-    let deadline = Date().addingTimeInterval(timeout)
-    var nextCheckpoint = started.addingTimeInterval(5)
-    while true {
-      guard fixture.state == .runningForeground else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 preenabled-domain=true")
+      try verifyPickerRoot(in: fixture)
+      let open = try unique(
+        fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
+      guard fixture.state == .runningForeground, open.isHittable, open.isEnabled else {
         throw PickerObservationError.sheetUnverified
       }
-      let count = query.count
-      guard count <= 1 else { throw FixtureTestError.nonUniqueControl(count) }
-      if count == 1 {
-        let cancel = query.firstMatch
-        let visible = cancel.isHittable
-        let enabled = cancel.isEnabled
-        if visible && enabled {
-          recordObservation(
-            "FILES_PICKER_FOCUSED_V1 picker-ready elapsed-seconds=\(Int(Date().timeIntervalSince(started))) cancel-count=1 cancel-visible=true cancel-enabled=true")
-          return cancel
+      pickerRequested = true
+      open.tap()
+      recordObservation(
+        "FILES_PICKER_FOCUSED_V1 picker-request-returned foreground=\(fixture.state == .runningForeground)"
+      )
+
+      let cancel: XCUIElement
+      do {
+        cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 36)
+      } catch {
+        let captured = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
+        recordObservation("FILES_PICKER_FOCUSED_V1 failure-screenshot=\(captured)")
+        recordFocusedPickerFailureState(in: fixture)
+        throw error
+      }
+      recordFocusedPickerState(in: fixture, cancel: cancel)
+      try recoverExactPickerRootIfLocal(in: fixture, captureLocalEvidence: true)
+      try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+
+      let folder = pickerMatches(["Sample Folder"], in: fixture)
+      let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+      let exists = NSPredicate(format: "exists == true")
+      let rowExpectations = [folder, sentinel].map {
+        XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
+      }
+      _ = XCTWaiter.wait(for: rowExpectations, timeout: 25)
+      try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+      let folderVisible = folder.count == 1 && folder.firstMatch.isHittable
+      let sentinelVisible = sentinel.count == 1 && sentinel.firstMatch.isHittable
+      recordObservation(
+        "FILES_PICKER_FOCUSED_V1 actual-root=exact-provider folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)"
+      )
+      _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
+      guard folderVisible, sentinelVisible else { throw PickerObservationError.rootUnverified }
+
+      let dismissed = dismissObservedPicker(in: fixture)
+      pickerRequested = !dismissed
+      recordObservation("FILES_PICKER_FOCUSED_V1 dismissed=\(dismissed)")
+      cleanupAttempted = true
+      let removed = finishFocusedPickerObservation(fixture, status: status)
+      recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
+      XCTAssertTrue(dismissed, "The synthetic picker did not close.")
+      XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+    }
+
+    @MainActor
+    private func recordFocusedPickerFailureState(in fixture: XCUIApplication) {
+      let cancel = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+      let root = fixture.navigationBars.matching(
+        NSPredicate(
+          format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
+      let local = fixture.navigationBars.matching(
+        NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
+      recordObservation(
+        "FILES_PICKER_FOCUSED_V1 readiness-failure foreground=\(fixture.state == .runningForeground) cancel-count=\(min(cancel.count, 9)) cancel-hittable=\(cancel.count == 1 && cancel.firstMatch.isHittable) provider-root-bars=\(min(root.count, 9)) local-root-bars=\(min(local.count, 9))"
+      )
+    }
+
+    @MainActor
+    private func finishFocusedPickerObservation(
+      _ fixture: XCUIApplication, status: XCUIElement
+    ) -> Bool {
+      guard fixtureIsRunning(fixture) else {
+        recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=fixture-not-running")
+        return false
+      }
+      fixture.activate()
+      let cancel = fixture.buttons.matching(identifier: "fixture-opt-in-cancel")
+      guard cancel.count == 1, cancel.firstMatch.isHittable, cancel.firstMatch.isEnabled else {
+        recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status=cancel-control-unverified")
+        return false
+      }
+      cancel.firstMatch.tap()
+      let terminal = XCTNSPredicateExpectation(
+        predicate: NSPredicate(
+          format: "label IN %@", ["request-failed-domain-absent", "cleanup-failed"]),
+        object: status)
+      let completed = XCTWaiter.wait(for: [terminal], timeout: 20) == .completed
+      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status-terminal=\(completed)")
+      let receipt = readFocusedDomainState(fixture)
+      recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-domain-readback=\(receipt)")
+      return receipt == "domain-absent"
+    }
+
+    @MainActor
+    private func readFocusedDomainState(_ fixture: XCUIApplication) -> String {
+      fixture.activate()
+      let button = fixture.buttons.matching(identifier: "fixture-opt-in-read-domain")
+      let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-domain-receipt")
+      guard fixture.state == .runningForeground, button.count == 1, button.firstMatch.isHittable,
+        button.firstMatch.isEnabled, receipt.count == 1,
+        let prior = (receipt.firstMatch.value as? String).flatMap(Int.init),
+        (0..<10).contains(prior)
+      else { return "unverified" }
+      button.firstMatch.tap()
+      let refreshed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
+        object: receipt.firstMatch)
+      guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return "unverified" }
+      let label = receipt.firstMatch.label
+      return [
+        "domain-absent", "domain-query-failed",
+        "domain-present enabled=true expectedName=true",
+        "domain-present enabled=false expectedName=true",
+      ].contains(label) ? label : "unverified"
+    }
+
+    @MainActor
+    private func recordFocusedPickerState(in fixture: XCUIApplication, cancel: XCUIElement) {
+      let rootTitles = fixture.navigationBars.matching(
+        NSPredicate(
+          format: "label IN %@ OR identifier IN %@", Self.enablementLabels, Self.enablementLabels))
+      let headerRoot = pickerHeaderTitle(Self.enablementLabels, in: fixture, cancel: cancel)
+      let locations = pickerMatches(["Locations"], in: fixture).count
+      let local = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+      let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture).count
+      let folder = pickerMatches(["Sample Folder"], in: fixture)
+      let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+      let state =
+        fixture.state == .runningForeground && cancel.isHittable && cancel.isEnabled
+        ? "foreground" : "unverified"
+      recordObservation(
+        "FILES_PICKER_FOCUSED_V1 presented-state=\(state) named-root-bars=\(min(rootTitles.count, 9)) root-header=\(headerRoot) locations=\(min(locations, 9)) local-header=\(local) local-empty=\(min(localEmpty, 9)) folder-rows=\(min(folder.count, 9)) sentinel-rows=\(min(sentinel.count, 9))"
+      )
+    }
+
+    @MainActor
+    private func observeDocumentPicker(exactRoot: Bool) throws {
+      continueAfterFailure = false
+      executionTimeAllowance = 360
+      let fixture = XCUIApplication()
+      fixture.launchArguments = [
+        "--raiun-files-fixture-ui-enable",
+        exactRoot
+          ? "--raiun-files-fixture-document-picker-root"
+          : "--raiun-files-fixture-document-picker",
+        "83efc813-88af-412c-be90-798e0bcb8109",
+      ]
+      fixture.launch()
+      let status = fixture.staticTexts["fixture-opt-in-status"]
+      let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+      var cleanupAttempted = false
+      var pickerRequested = false
+      defer {
+        if !cleanupAttempted {
+          if pickerRequested { _ = dismissObservedPicker(in: fixture) }
+          let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+          recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
         }
       }
-      if timeout == 0 || Date() >= deadline { break }
-      let now = Date()
-      if now >= nextCheckpoint {
-        let bars = fixture.navigationBars.count
-        let sheets = fixture.sheets.count
-        let visible = count == 1 && query.firstMatch.isHittable
-        recordObservation(
-          "FILES_PICKER_FOCUSED_V1 readiness-checkpoint elapsed-seconds=\(Int(now.timeIntervalSince(started))) foreground=true navigation-bars=\(min(bars, 9)) sheets=\(min(sheets, 9)) cancel-count=\(count) cancel-visible=\(visible)")
-        nextCheckpoint = now.addingTimeInterval(5)
+      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+        throw FixtureTestError.fixtureNotRegistered
       }
-      RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.7)))
+      _ = try enableFixtureThroughFiles(fixture, files: files)
+      guard readEnablement(fixture, stage: "picker-before-open") == true else {
+        throw EnablementError.domainNotEnabledAfterDone
+      }
+
+      if exactRoot { try verifyPickerRoot(in: fixture) }
+      let open = try unique(
+        fixture.buttons.matching(identifier: "fixture-opt-in-open-picker"), timeout: 4)
+      guard open.isHittable, open.isEnabled else { throw PickerObservationError.sheetUnverified }
+      pickerRequested = true
+      open.tap()
+      do {
+        if exactRoot {
+          // A directoryURL hint can fall back to the stock local view.
+          _ = try pickerCancel(in: fixture, timeout: 8)
+          try recoverExactPickerRootIfLocal(in: fixture)
+        } else {
+          try reachPickerLocations(in: fixture)
+          recordObservation("FILES_PICKER_V1 locations-proved")
+          _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
+          try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
+          recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+        }
+        try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
+        recordObservation("FILES_PICKER_V1 fixture-root-proved")
+      } catch {
+        _ = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
+        throw error
+      }
+
+      let folder = pickerMatches(["Sample Folder"], in: fixture)
+      let sentinel = pickerMatches(["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+      let exists = NSPredicate(format: "exists == true")
+      let rows = [folder, sentinel].map {
+        XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
+      }
+      _ = XCTWaiter.wait(for: rows, timeout: 25)
+      try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
+      let folderVisible = folder.count == 1
+      let sentinelVisible = sentinel.count == 1
+      recordObservation(
+        "FILES_PICKER_V1 folder-exact=\(min(folder.count, 9)) sentinel-exact=\(min(sentinel.count, 9))"
+      )
+      _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
+      let dismissed = dismissObservedPicker(in: fixture)
+      pickerRequested = !dismissed
+      recordObservation("FILES_PICKER_V1 dismissed=\(dismissed)")
+      cleanupAttempted = true
+      let removed = cancelObservation(fixture, status: status, requireHittableCancel: true)
+      recordObservation("FILES_PICKER_V1 exact-domain-absent=\(removed)")
+      XCTAssertTrue(dismissed, "The synthetic picker did not close.")
+      XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+      XCTAssertTrue(folderVisible, "The picker did not show the exact Sample Folder.")
+      XCTAssertTrue(sentinelVisible, "The picker did not show the exact root sentinel.")
     }
-    throw PickerObservationError.sheetUnverified
-  }
 
-  @MainActor
-  private func dismissFocusedObservedPicker(in fixture: XCUIApplication, timeout: TimeInterval)
-    -> Bool
-  {
-    guard fixture.state == .runningForeground,
-      let cancel = try? waitForFocusedPickerCancel(in: fixture, timeout: timeout)
-    else { return false }
-    cancel.tap()
-    let dismissed = fixture.buttons["fixture-opt-in-open-picker"].waitForExistence(timeout: 8)
-    recordObservation("FILES_PICKER_FOCUSED_V1 delayed-picker-dismissal-visible=\(dismissed)")
-    return dismissed
-  }
+    @MainActor
+    private func verifyPickerRoot(in fixture: XCUIApplication) throws {
+      let prepare = try unique(
+        fixture.buttons.matching(identifier: "fixture-opt-in-verify-picker-root"), timeout: 4)
+      guard prepare.isEnabled, prepare.isHittable else {
+        throw PickerObservationError.rootUnverified
+      }
+      prepare.tap()
+      let receipt = fixture.staticTexts["fixture-opt-in-picker-root-receipt"]
+      let verified = receipt.waitForExistence(timeout: 10) && receipt.label == "exact-root"
+      recordObservation("FILES_PICKER_V1 manager-root-verified=\(verified)")
+      guard verified else { throw PickerObservationError.rootUnverified }
+    }
 
-  @MainActor
-  private func dismissObservedPicker(in fixture: XCUIApplication) -> Bool {
-    guard let cancel = try? pickerCancel(in: fixture, timeout: 0) else { return false }
-    cancel.tap()
-    return fixture.buttons["fixture-opt-in-open-picker"].waitForExistence(timeout: 5)
-  }
+    private enum PickerObservationError: Error {
+      case sheetUnverified, locationsUnverified, rootUnverified
+    }
 
-  private static let enablementLabels = ["FilesFixture", "Raiun Files Rehearsal"]
+    @MainActor
+    private func pickerMatches(_ labels: [String], in fixture: XCUIApplication) -> XCUIElementQuery
+    {
+      fixture.staticTexts.matching(
+        NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels))
+    }
 
-  @MainActor
-  private func finalDomainState(in fixture: XCUIApplication) -> String {
-    guard fixture.state == .runningForeground else { return "unverified" }
-    let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-final-domain-receipt")
-    guard receipt.count == 1 else { return "unverified" }
-    let value = receipt.firstMatch.label
-    return ["enabled", "disabled", "absent", "name-mismatch", "ambiguous", "query-failed", "timeout"]
+    @MainActor
+    private func reachPickerLocations(in fixture: XCUIApplication) throws {
+      _ = try pickerCancel(in: fixture, timeout: 8)
+      let locations = pickerMatches(["Locations"], in: fixture)
+      let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
+      if locations.count != 1 || stockLocal.count != 1 {
+        // Some picker versions start in Recents. Only the exact public Browse control is allowed.
+        let tab = fixture.tabBars.buttons.matching(identifier: "Browse")
+        let query = tab.count == 0 ? fixture.buttons.matching(identifier: "Browse") : tab
+        let browse = try unique(query, timeout: 4)
+        guard browse.isHittable, browse.isEnabled else {
+          throw PickerObservationError.locationsUnverified
+        }
+        browse.tap()
+        retapBrowseFromPickerLocalStorage(in: fixture, locations: locations)
+      }
+      guard locations.firstMatch.waitForExistence(timeout: 5), locations.count == 1,
+        stockLocal.count == 1
+      else { throw PickerObservationError.locationsUnverified }
+      _ = try pickerCancel(in: fixture, timeout: 0)
+    }
+
+    @MainActor
+    private func retapBrowseFromPickerLocalStorage(
+      in fixture: XCUIApplication, locations: XCUIElementQuery
+    ) {
+      guard fixture.state == .runningForeground, locations.count == 0 else { return }
+      let local = fixture.navigationBars.matching(
+        NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
+      guard local.count == 1 else { return }
+      let modalCancel = local.firstMatch.buttons.matching(identifier: "Cancel")
+      let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+      guard modalCancel.count == 1, modalCancel.firstMatch.isHittable, browse.count == 1 else {
+        return
+      }
+      let selected = browse.firstMatch
+      guard selected.isSelected, selected.isHittable, selected.isEnabled else { return }
+      recordObservation("FILES_PICKER_V1 browse-retap-from-on-my-iphone")
+      selected.tap()
+    }
+
+    @MainActor
+    private func recoverExactPickerRootIfLocal(
+      in fixture: XCUIApplication, captureLocalEvidence: Bool = false
+    ) throws {
+      let cancel = try verifiedPickerCancel(in: fixture)
+      let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+      let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+      let emptyVisible = localEmpty.count == 1 && localEmpty.firstMatch.isHittable
+      let locations = pickerMatches(["Locations"], in: fixture)
+      let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+      let selectedBrowse =
+        browse.count == 1 && browse.firstMatch.isSelected
+        && browse.firstMatch.isHittable
+      recordObservation(
+        "FILES_PICKER_V1 local-title=\(localTitle) local-empty=\(emptyVisible) browse-selected=\(selectedBrowse) locations=\(min(locations.count, 9))"
+      )
+      guard localTitle, emptyVisible, selectedBrowse, locations.count == 0 else { return }
+      if captureLocalEvidence {
+        let captured = captureFilesIfForeground(fixture, named: "FilesPickerLocalHeader")
+        recordObservation("FILES_PICKER_FOCUSED_V1 local-header-screenshot=\(captured)")
+        guard captured else { throw PickerObservationError.rootUnverified }
+        // On iOS 27 the history Back button returned to Recents. Try the
+        // selected Browse control while the exact stock local page is visible.
+        try tapBrowseFromExactPickerLocalPage(in: fixture)
+      } else {
+        try tapVerifiedPickerBack(in: fixture)
+      }
+
+      let locationsAfterNavigation = pickerMatches(["Locations"], in: fixture)
+      let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
+      let reachedLocations = locationsAfterNavigation.firstMatch.waitForExistence(timeout: 5)
+      if captureLocalEvidence {
+        let captured = captureFilesIfForeground(fixture, named: "FilesPickerAfterBrowseRetap")
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-browse-screenshot=\(captured)")
+        for label in ["Locations", "On My iPhone", "On My iPhone is Empty", "Recents", "Shared"] {
+          let count = min(pickerMatches([label], in: fixture).count, 9)
+          recordObservation("FILES_PICKER_FOCUSED_V1 post-browse-label=\(label) count=\(count)")
+        }
+      }
+      guard reachedLocations,
+        locationsAfterNavigation.count == 1,
+        stockLocal.count == 1, pickerMatches(["On My iPhone is Empty"], in: fixture).count == 0
+      else {
+        throw PickerObservationError.locationsUnverified
+      }
+      _ = try verifiedPickerCancel(in: fixture)
+      recordObservation("FILES_PICKER_V1 locations-proved-after-local-navigation")
+      _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
+      let providerRow = try visibleFixtureRow(Self.enablementLabels, in: fixture)
+      _ = try verifiedPickerCancel(in: fixture)
+      guard fixture.state == .runningForeground, locationsAfterNavigation.count == 1,
+        providerRow.isHittable, providerRow.isEnabled
+      else { throw PickerObservationError.rootUnverified }
+      providerRow.tap()
+      recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+    }
+
+    @MainActor
+    private func tapBrowseFromExactPickerLocalPage(in fixture: XCUIApplication) throws {
+      // On iOS 27, tapping the selected Browse tab again can reveal Browse when
+      // the picker is inside a location. Require the exact unchanged local page
+      // and its selected tab before this single synthetic-fixture recovery tap.
+      let cancel = try verifiedPickerCancel(in: fixture)
+      let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+      let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+      let locations = pickerMatches(["Locations"], in: fixture)
+      let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+      let appFrame = fixture.frame
+      let browseFrame = browse.count == 1 ? browse.firstMatch.frame : .zero
+      let geometryValid =
+        !appFrame.isEmpty && !browseFrame.isEmpty
+        && appFrame.contains(browseFrame)
+        && browseFrame.width >= 44 && browseFrame.height >= 44
+        && browseFrame.midY > appFrame.midY
+        && browseFrame.maxY >= appFrame.minY + appFrame.height * 0.85
+        && browseFrame.midY > cancel.frame.maxY
+      guard fixture.state == .runningForeground, localTitle,
+        localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+        locations.count == 0, browse.count == 1,
+        browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
+        geometryValid
+      else {
+        recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=exact-local-state-unverified")
+        throw PickerObservationError.locationsUnverified
+      }
+
+      // Recheck the exact guards immediately before the sole action.
+      let freshCancel = try verifiedPickerCancel(in: fixture)
+      let freshBrowseFrame = browse.firstMatch.frame
+      guard fixture.state == .runningForeground,
+        pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel),
+        localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+        locations.count == 0, browse.count == 1,
+        browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
+        appFrame.contains(freshBrowseFrame), freshBrowseFrame.width >= 44,
+        freshBrowseFrame.height >= 44, freshBrowseFrame.midY > freshCancel.frame.maxY
+      else {
+        recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=pre-action-recheck-failed")
+        throw PickerObservationError.locationsUnverified
+      }
+      recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=verified-selected-tab")
+      browse.firstMatch.tap()
+    }
+
+    @MainActor
+    private func tapVerifiedPickerBack(in fixture: XCUIApplication) throws {
+      let names = ["Back", "Browse", "Locations"]
+      let exactLabels = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
+      let headerButtons = fixture.navigationBars.buttons.matching(exactLabels)
+      let matchCount = headerButtons.count
+      guard matchCount <= 1 else { throw PickerObservationError.rootUnverified }
+
+      let appFrame = fixture.frame
+      let currentCancel = try verifiedPickerCancel(in: fixture)
+      let cancelFrame = currentCancel.frame
+      guard !appFrame.isEmpty, !cancelFrame.isEmpty,
+        appFrame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
+        cancelFrame.midX >= appFrame.midX, cancelFrame.midY <= appFrame.midY
+      else { throw PickerObservationError.rootUnverified }
+      let topLeft = CGRect(
+        x: appFrame.minX + appFrame.width * 0.03, y: cancelFrame.midY - 18,
+        width: appFrame.width * 0.17, height: 36)
+      guard !topLeft.isEmpty, appFrame.contains(topLeft) else {
+        throw PickerObservationError.rootUnverified
+      }
+
+      if matchCount == 1 {
+        let back = headerButtons.firstMatch
+        let frame = back.frame
+        guard names.contains(back.label) || names.contains(back.identifier),
+          !frame.isEmpty, topLeft.contains(CGPoint(x: frame.midX, y: frame.midY)),
+          back.isEnabled, back.isHittable, fixture.state == .runningForeground
+        else {
+          recordObservation("FILES_PICKER_V1 local-back=exact-selector-unverified")
+          throw PickerObservationError.rootUnverified
+        }
+        _ = try verifiedPickerCancel(in: fixture)
+        guard fixture.state == .runningForeground, headerButtons.count == 1,
+          names.contains(back.label) || names.contains(back.identifier),
+          back.isEnabled, back.isHittable
+        else { throw PickerObservationError.rootUnverified }
+        recordObservation("FILES_PICKER_V1 local-back=exact-accessibility")
+        back.tap()
+        return
+      }
+
+      // The compact coordinate fallback is allowed only after fresh local-root proof.
+      let freshCancel = try verifiedPickerCancel(in: fixture)
+      let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+      let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel)
+      let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+      let locations = pickerMatches(["Locations"], in: fixture)
+      guard fixture.state == .runningForeground, localTitle,
+        localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+        browse.count == 1, browse.firstMatch.isSelected, browse.firstMatch.isHittable,
+        locations.count == 0
+      else {
+        recordObservation("FILES_PICKER_V1 local-back=geometry-unverified")
+        throw PickerObservationError.rootUnverified
+      }
+
+      // Preserve the observed compact portrait geometry only with that exact local state.
+      let frame = fixture.frame
+      let freshCancelFrame = freshCancel.frame
+      let cancelX = (freshCancelFrame.midX - frame.minX) / frame.width
+      let cancelY = (freshCancelFrame.midY - frame.minY) / frame.height
+      guard (320...430).contains(frame.width),
+        (560...950).contains(frame.height), frame.width < frame.height,
+        frame.contains(topLeft),
+        (0.65...0.88).contains(cancelX), (0.08...0.18).contains(cancelY),
+        (22...72).contains(freshCancelFrame.width),
+        (22...72).contains(freshCancelFrame.height),
+        freshCancel.isEnabled, freshCancel.isHittable, fixture.state == .runningForeground
+      else {
+        recordObservation("FILES_PICKER_V1 local-back=unverified")
+        throw PickerObservationError.rootUnverified
+      }
+      recordObservation("FILES_PICKER_V1 local-back=bounded-geometry")
+      fixture.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: cancelY)).tap()
+    }
+
+    @MainActor
+    private func verifiedPickerCancel(in fixture: XCUIApplication) throws -> XCUIElement {
+      guard fixture.state == .runningForeground else {
+        throw PickerObservationError.rootUnverified
+      }
+      let cancel = try pickerCancel(in: fixture, timeout: 0)
+      let frame = fixture.frame
+      let cancelFrame = cancel.frame
+      guard !frame.isEmpty, !cancelFrame.isEmpty,
+        frame.contains(CGPoint(x: cancelFrame.midX, y: cancelFrame.midY)),
+        cancel.isEnabled, cancel.isHittable
+      else { throw PickerObservationError.rootUnverified }
+      return cancel
+    }
+
+    @MainActor
+    private func pickerHeaderTitle(
+      _ labels: [String], in fixture: XCUIApplication, cancel: XCUIElement
+    ) -> Bool {
+      let title = pickerMatches(labels, in: fixture)
+      guard title.count == 1 else { return false }
+      let heading = title.firstMatch.frame
+      let cancelFrame = cancel.frame
+      return !heading.isEmpty && heading.maxX < cancelFrame.midX
+        && abs(heading.midY - cancelFrame.midY) <= cancelFrame.height / 2
+    }
+
+    @MainActor
+    private func provePickerRoot(
+      in fixture: XCUIApplication, allowExactHeaderTitle: Bool = false
+    ) throws {
+      let cancel = try pickerCancel(in: fixture, timeout: 0)
+      let names = Self.enablementLabels
+      let title = fixture.navigationBars.matching(
+        NSPredicate(format: "label IN %@ OR identifier IN %@", names, names))
+      let namedBar = title.firstMatch.waitForExistence(timeout: 5) && title.count == 1
+      let namedHeader =
+        allowExactHeaderTitle && title.count == 0
+        && pickerHeaderTitle(names, in: fixture, cancel: cancel)
+      guard namedBar || namedHeader, pickerMatches(["Locations"], in: fixture).count == 0
+      else { throw PickerObservationError.rootUnverified }
+    }
+
+    @MainActor
+    private func pickerCancel(in fixture: XCUIApplication, timeout: TimeInterval) throws
+      -> XCUIElement
+    {
+      let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+      let cancel = try unique(query, timeout: timeout)
+      guard fixture.state == .runningForeground, cancel.isHittable, cancel.isEnabled else {
+        throw PickerObservationError.sheetUnverified
+      }
+      return cancel
+    }
+
+    @MainActor
+    private func waitForFocusedPickerCancel(in fixture: XCUIApplication, timeout: TimeInterval)
+      throws
+      -> XCUIElement
+    {
+      let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+      let started = Date()
+      let deadline = Date().addingTimeInterval(timeout)
+      var nextCheckpoint = started.addingTimeInterval(5)
+      while true {
+        guard fixture.state == .runningForeground else {
+          throw PickerObservationError.sheetUnverified
+        }
+        let count = query.count
+        guard count <= 1 else { throw FixtureTestError.nonUniqueControl(count) }
+        if count == 1 {
+          let cancel = query.firstMatch
+          let visible = cancel.isHittable
+          let enabled = cancel.isEnabled
+          if visible && enabled {
+            recordObservation(
+              "FILES_PICKER_FOCUSED_V1 picker-ready elapsed-seconds=\(Int(Date().timeIntervalSince(started))) cancel-count=1 cancel-visible=true cancel-enabled=true"
+            )
+            return cancel
+          }
+        }
+        if timeout == 0 || Date() >= deadline { break }
+        let now = Date()
+        if now >= nextCheckpoint {
+          let bars = fixture.navigationBars.count
+          let sheets = fixture.sheets.count
+          let visible = count == 1 && query.firstMatch.isHittable
+          recordObservation(
+            "FILES_PICKER_FOCUSED_V1 readiness-checkpoint elapsed-seconds=\(Int(now.timeIntervalSince(started))) foreground=true navigation-bars=\(min(bars, 9)) sheets=\(min(sheets, 9)) cancel-count=\(count) cancel-visible=\(visible)"
+          )
+          nextCheckpoint = now.addingTimeInterval(5)
+        }
+        RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.7)))
+      }
+      throw PickerObservationError.sheetUnverified
+    }
+
+    @MainActor
+    private func dismissFocusedObservedPicker(in fixture: XCUIApplication, timeout: TimeInterval)
+      -> Bool
+    {
+      guard fixture.state == .runningForeground,
+        let cancel = try? waitForFocusedPickerCancel(in: fixture, timeout: timeout)
+      else { return false }
+      cancel.tap()
+      let dismissed = fixture.buttons["fixture-opt-in-open-picker"].waitForExistence(timeout: 8)
+      recordObservation("FILES_PICKER_FOCUSED_V1 delayed-picker-dismissal-visible=\(dismissed)")
+      return dismissed
+    }
+
+    @MainActor
+    private func dismissObservedPicker(in fixture: XCUIApplication) -> Bool {
+      guard let cancel = try? pickerCancel(in: fixture, timeout: 0) else { return false }
+      cancel.tap()
+      return fixture.buttons["fixture-opt-in-open-picker"].waitForExistence(timeout: 5)
+    }
+
+    private static let enablementLabels = ["FilesFixture", "Raiun Files Rehearsal"]
+
+    @MainActor
+    private func finalDomainState(in fixture: XCUIApplication) -> String {
+      guard fixture.state == .runningForeground else { return "unverified" }
+      let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-final-domain-receipt")
+      guard receipt.count == 1 else { return "unverified" }
+      let value = receipt.firstMatch.label
+      return [
+        "enabled", "disabled", "absent", "name-mismatch", "ambiguous", "query-failed", "timeout",
+      ]
       .contains(value) ? value : "unverified"
-  }
-
-  @MainActor
-  private func readEnablement(_ fixture: XCUIApplication, stage: String) -> Bool? {
-    fixture.activate()
-    let receipt = fixture.staticTexts["fixture-opt-in-domain-receipt"]
-    let button = fixture.buttons["fixture-opt-in-read-domain"]
-    var observed: Bool?
-    defer {
-      let value = observed.map { $0 ? "enabled" : "disabled" } ?? "unverified"
-      recordObservation("FILES_ENABLEMENT_V1 stage=\(stage) domain=\(value)")
     }
-    let prior = receipt.exists ? (receipt.value as? String).flatMap { Int($0) } : 0
-    guard let prior, (0..<10).contains(prior),
-      button.waitForExistence(timeout: 4), button.isHittable, button.isEnabled
-    else { return nil }
-    button.tap()
-    // A fresh sequence distinguishes a new read from a stale label with the same state.
-    let refreshed = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
-      object: receipt)
-    guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return nil }
-    switch receipt.label {
-    case "domain-present enabled=true expectedName=true": observed = true
-    case "domain-present enabled=false expectedName=true": observed = false
-    default: break
-    }
-    return observed
-  }
 
-  @MainActor
-  private func enablementDoneButton(in files: XCUIApplication) throws -> XCUIElement {
-    let done = try unique(files.buttons.matching(identifier: "Done"), timeout: 4)
-    let locations = files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations"))
-    guard files.state == .runningForeground, done.isHittable, done.isEnabled,
-      locations.count == 1
-    else { throw EnablementError.editStateUnverified }
-    return done
-  }
-
-  @MainActor
-  private func enableExactFixtureSwitch(in files: XCUIApplication) throws {
-    let initial = try exactFixtureSwitch(in: files)
-    switch initial.toggle.value as? String {
-    case "1" where initial.hasExactRow:
-      recordObservation("FILES_ENABLEMENT_V1 initial-switch=on")
-      initial.toggle.tap()
-      let off = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "value == %@", "0"), object: initial.toggle)
-      guard XCTWaiter.wait(for: [off], timeout: 5) == .completed else {
-        throw EnablementError.switchDidNotTurnOff
+    @MainActor
+    private func readEnablement(_ fixture: XCUIApplication, stage: String) -> Bool? {
+      fixture.activate()
+      let receipt = fixture.staticTexts["fixture-opt-in-domain-receipt"]
+      let button = fixture.buttons["fixture-opt-in-read-domain"]
+      var observed: Bool?
+      defer {
+        let value = observed.map { $0 ? "enabled" : "disabled" } ?? "unverified"
+        recordObservation("FILES_ENABLEMENT_V1 stage=\(stage) domain=\(value)")
       }
-    case "0":
-      recordObservation("FILES_ENABLEMENT_V1 initial-switch=off")
-    default:
-      recordObservation("FILES_ENABLEMENT_V1 action=initial-switch-unverified")
-      throw EnablementError.switchNotOff
+      let prior = receipt.exists ? (receipt.value as? String).flatMap { Int($0) } : 0
+      guard let prior, (0..<10).contains(prior),
+        button.waitForExistence(timeout: 4), button.isHittable, button.isEnabled
+      else { return nil }
+      button.tap()
+      // A fresh sequence distinguishes a new read from a stale label with the same state.
+      let refreshed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
+        object: receipt)
+      guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return nil }
+      switch receipt.label {
+      case "domain-present enabled=true expectedName=true": observed = true
+      case "domain-present enabled=false expectedName=true": observed = false
+      default: break
+      }
+      return observed
     }
 
-    // Re-resolve the exact fixture control after the optional baseline transition.
-    _ = try enablementDoneButton(in: files)
-    let measured = try exactFixtureSwitch(in: files)
-    guard measured.toggle.value as? String == "0",
-      !initial.hasExactRow || measured.hasExactRow
-    else { throw EnablementError.switchNotOff }
-    recordObservation("FILES_ENABLEMENT_V1 baseline-switch-off=true")
-    let toggle = measured.toggle
-    toggle.tap()
-    recordObservation("FILES_ENABLEMENT_V1 action=exact-switch-tap-returned")
-    let on = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
-    guard XCTWaiter.wait(for: [on], timeout: 5) == .completed else {
-      throw EnablementError.switchDidNotTurnOn
+    @MainActor
+    private func enablementDoneButton(in files: XCUIApplication) throws -> XCUIElement {
+      let done = try unique(files.buttons.matching(identifier: "Done"), timeout: 4)
+      let locations = files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations"))
+      guard files.state == .runningForeground, done.isHittable, done.isEnabled,
+        locations.count == 1
+      else { throw EnablementError.editStateUnverified }
+      return done
     }
-    recordObservation("FILES_ENABLEMENT_V1 switch-on=true")
-  }
 
-  @MainActor
-  private func exactFixtureSwitch(in files: XCUIApplication) throws
-    -> (toggle: XCUIElement, hasExactRow: Bool)
-  {
-    let names = Self.enablementLabels
-    let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
-    let rowID = NSPredicate(format: "identifier == %@", "DOC.sidebar.item.FilesFixture")
-    let namedRows = files.cells.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
-      exact, rowID,
-    ]))
-    let rows: XCUIElementQuery
-    if namedRows.count == 0 {
-      let bundleRows = files.cells.containing(.staticText, identifier: names[0])
-      let domainRows = files.cells.containing(.staticText, identifier: names[1])
-      let bundleCount = bundleRows.count
-      guard bundleCount == 0 || domainRows.count == 0 else {
+    @MainActor
+    private func enableExactFixtureSwitch(in files: XCUIApplication) throws {
+      let initial = try exactFixtureSwitch(in: files)
+      switch initial.toggle.value as? String {
+      case "1" where initial.hasExactRow:
+        recordObservation("FILES_ENABLEMENT_V1 initial-switch=on")
+        initial.toggle.tap()
+        let off = XCTNSPredicateExpectation(
+          predicate: NSPredicate(format: "value == %@", "0"), object: initial.toggle)
+        guard XCTWaiter.wait(for: [off], timeout: 5) == .completed else {
+          throw EnablementError.switchDidNotTurnOff
+        }
+      case "0":
+        recordObservation("FILES_ENABLEMENT_V1 initial-switch=off")
+      default:
+        recordObservation("FILES_ENABLEMENT_V1 action=initial-switch-unverified")
+        throw EnablementError.switchNotOff
+      }
+
+      // Re-resolve the exact fixture control after the optional baseline transition.
+      _ = try enablementDoneButton(in: files)
+      let measured = try exactFixtureSwitch(in: files)
+      guard measured.toggle.value as? String == "0",
+        !initial.hasExactRow || measured.hasExactRow
+      else { throw EnablementError.switchNotOff }
+      recordObservation("FILES_ENABLEMENT_V1 baseline-switch-off=true")
+      let toggle = measured.toggle
+      toggle.tap()
+      recordObservation("FILES_ENABLEMENT_V1 action=exact-switch-tap-returned")
+      let on = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+      guard XCTWaiter.wait(for: [on], timeout: 5) == .completed else {
+        throw EnablementError.switchDidNotTurnOn
+      }
+      recordObservation("FILES_ENABLEMENT_V1 switch-on=true")
+    }
+
+    @MainActor
+    private func exactFixtureSwitch(in files: XCUIApplication) throws
+      -> (toggle: XCUIElement, hasExactRow: Bool)
+    {
+      let names = Self.enablementLabels
+      let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
+      let rowID = NSPredicate(format: "identifier == %@", "DOC.sidebar.item.FilesFixture")
+      let namedRows = files.cells.matching(
+        NSCompoundPredicate(orPredicateWithSubpredicates: [
+          exact, rowID,
+        ]))
+      let rows: XCUIElementQuery
+      if namedRows.count == 0 {
+        let bundleRows = files.cells.containing(.staticText, identifier: names[0])
+        let domainRows = files.cells.containing(.staticText, identifier: names[1])
+        let bundleCount = bundleRows.count
+        guard bundleCount == 0 || domainRows.count == 0 else {
+          recordObservation("FILES_ENABLEMENT_V1 action=ambiguous-row")
+          throw EnablementError.switchMissingOrAmbiguous
+        }
+        rows = bundleCount == 0 ? domainRows : bundleRows
+      } else {
+        rows = namedRows
+      }
+      let rowCount = rows.count
+      guard rowCount <= 1 else {
         recordObservation("FILES_ENABLEMENT_V1 action=ambiguous-row")
         throw EnablementError.switchMissingOrAmbiguous
       }
-      rows = bundleCount == 0 ? domainRows : bundleRows
-    } else {
-      rows = namedRows
-    }
-    let rowCount = rows.count
-    guard rowCount <= 1 else {
-      recordObservation("FILES_ENABLEMENT_V1 action=ambiguous-row")
-      throw EnablementError.switchMissingOrAmbiguous
-    }
 
-    let directSwitches = files.switches.matching(exact)
-    let switches = rowCount == 1 ? rows.firstMatch.switches : directSwitches
-    let count = switches.count
-    let directCount = directSwitches.count
-    recordObservation(
-      "FILES_ENABLEMENT_V1 switch-candidates=\(min(count, 9)) exact-labelled=\(min(directCount, 9))")
-    // If both routes resolve a switch, verify they identify the same accessible control.
-    let toggle = switches.firstMatch
-    guard count == 1, directCount <= 1, toggle.isHittable, toggle.isEnabled,
-      rowCount == 0 || directCount == 0
-        || (toggle.frame == directSwitches.firstMatch.frame
-          && toggle.identifier == directSwitches.firstMatch.identifier)
-    else { throw EnablementError.switchMissingOrAmbiguous }
-    return (toggle: toggle, hasExactRow: rowCount == 1)
-  }
+      let directSwitches = files.switches.matching(exact)
+      let switches = rowCount == 1 ? rows.firstMatch.switches : directSwitches
+      let count = switches.count
+      let directCount = directSwitches.count
+      recordObservation(
+        "FILES_ENABLEMENT_V1 switch-candidates=\(min(count, 9)) exact-labelled=\(min(directCount, 9))"
+      )
+      // If both routes resolve a switch, verify they identify the same accessible control.
+      let toggle = switches.firstMatch
+      guard count == 1, directCount <= 1, toggle.isHittable, toggle.isEnabled,
+        rowCount == 0 || directCount == 0
+          || (toggle.frame == directSwitches.firstMatch.frame
+            && toggle.identifier == directSwitches.firstMatch.identifier)
+      else { throw EnablementError.switchMissingOrAmbiguous }
+      return (toggle: toggle, hasExactRow: rowCount == 1)
+    }
   #endif
 
   @MainActor
   private func visibleFixtureRow(
     _ labels: [String], in files: XCUIApplication, timeout: TimeInterval = 8
-  ) throws -> XCUIElement
-  {
+  ) throws -> XCUIElement {
     let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels)
     let primary = files.descendants(matching: .any).matching(exact)
     guard primary.firstMatch.waitForExistence(timeout: timeout), files.state == .runningForeground
@@ -1174,14 +1207,16 @@ final class FilesFixtureOptInTests: XCTestCase {
     guard files.state == .runningForeground, browse.isSelected else {
       throw FixtureTestError.unprovenBrowseLocationsRoot
     }
-    let selectedBrowse = files.tabBars.buttons.matching(NSPredicate(format: "label == %@", "Browse"))
+    let selectedBrowse = files.tabBars.buttons.matching(
+      NSPredicate(format: "label == %@", "Browse"))
     let matches = selectedBrowse.count
     print("FILES_BROWSE_RECOVERY_V1 selectedBrowseMatches=\(matches)")
     guard matches == 1, selectedBrowse.firstMatch.isSelected,
       selectedBrowse.firstMatch.isEnabled, selectedBrowse.firstMatch.isHittable
     else { throw FixtureTestError.unprovenBrowseLocationsRoot }
     selectedBrowse.firstMatch.tap()
-    guard proveBrowseRoot(files, browse: selectedBrowse.firstMatch, stage: "browse-tab-retap") else {
+    guard proveBrowseRoot(files, browse: selectedBrowse.firstMatch, stage: "browse-tab-retap")
+    else {
       throw FixtureTestError.unprovenBrowseLocationsRoot
     }
   }
@@ -1244,10 +1279,13 @@ final class FilesFixtureOptInTests: XCTestCase {
     files.activate()
     let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
     browse.tap()
-    let rootBeforeTap = browse.isSelected
+    let rootBeforeTap =
+      browse.isSelected
       && files.navigationBars.matching(identifier: "Browse").count == 1
-    let overflow = try unique(files.navigationBars.buttons.matching(NSPredicate(
-      format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
+    let overflow = try unique(
+      files.navigationBars.buttons.matching(
+        NSPredicate(
+          format: "identifier == %@", "TopOverflowBarButtonItem")), timeout: 5)
     overflowAttempted = true
     overflow.tap()
     screenshotCaptured = captureOverflowIfForeground(files)
@@ -1257,7 +1295,8 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     cleanupAttempted = true
     let domainAbsent = cancelObservation(fixture, status: status)
-    XCTAssertTrue(screenshotCaptured, "Files did not remain foreground for the overflow screenshot.")
+    XCTAssertTrue(
+      screenshotCaptured, "Files did not remain foreground for the overflow screenshot.")
     XCTAssertTrue(domainAbsent, "The exact fixture domain absence was not observed.")
   }
 
@@ -1353,14 +1392,17 @@ final class FilesFixtureOptInTests: XCTestCase {
       "request-failed-domain-absent", on: status, timeout: probing && !includeSentinel ? 35 : 20)
     if includeSentinel {
       let label = receipt.exists ? receipt.label : "unverified"
-      let step = #"(?:exact|reverse-mismatch|(?:forward|reverse)-(?:missing|timeout|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|other):-?[0-9]+))"#
+      let step =
+        #"(?:exact|reverse-mismatch|(?:forward|reverse)-(?:missing|timeout|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|other):-?[0-9]+))"#
       let pattern = "\\A(?:manager-unavailable|root=\(step) folder=\(step) sentinel=\(step))\\z"
       let verified = label.range(of: pattern, options: .regularExpression) != nil
       print("FILES_METADATA_ROUND_TRIP_V2 \(verified ? label : "unverified")")
     } else if probeMetadata {
       let label = receipt.exists ? receipt.label : "unverified"
       let pattern = #"^(unverified|manager-unavailable|root=[A-Za-z0-9:-]+ folder=[A-Za-z0-9:-]+)$"#
-      print("FILES_METADATA_ROUND_TRIP_V1 \(label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified")")
+      print(
+        "FILES_METADATA_ROUND_TRIP_V1 \(label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified")"
+      )
     }
     print("FILES_OVERFLOW_CLEANUP_V1 \(absent ? "exact-domain-absent" : "unverified")")
     return absent
@@ -1380,7 +1422,8 @@ final class FilesFixtureOptInTests: XCTestCase {
       return items.firstMatch
     }
     if menuItems > 1 {
-      recordMenuEvidence(in: files, reason: "ambiguous-menu-items", priorEditButtons: priorEditButtons)
+      recordMenuEvidence(
+        in: files, reason: "ambiguous-menu-items", priorEditButtons: priorEditButtons)
       throw FixtureTestError.unresolvedLocationsEdit
     }
 
@@ -1409,7 +1452,8 @@ final class FilesFixtureOptInTests: XCTestCase {
       }
     }
 
-    recordMenuEvidence(in: files, reason: "no-unique-exact-action", priorEditButtons: priorEditButtons)
+    recordMenuEvidence(
+      in: files, reason: "no-unique-exact-action", priorEditButtons: priorEditButtons)
     throw FixtureTestError.unresolvedLocationsEdit
   }
 
@@ -1465,7 +1509,8 @@ final class FilesFixtureOptInTests: XCTestCase {
   private func waitForTerminal(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
     let expectation = XCTNSPredicateExpectation(
       predicate: NSPredicate(
-        format: "label IN %@", ["completed-and-removed", "request-failed-domain-absent", "cleanup-failed"]),
+        format: "label IN %@",
+        ["completed-and-removed", "request-failed-domain-absent", "cleanup-failed"]),
       object: element)
     return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
   }
@@ -1473,7 +1518,8 @@ final class FilesFixtureOptInTests: XCTestCase {
   private enum FixtureTestError: Error {
     case nonUniqueControl(Int)
     case fixtureNotRegistered, unknownInitialSwitchState, fixtureSwitchDidNotEnable
-    case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit, unprovenBrowseLocationsRoot
+    case fixtureProcessEnded, terminalReceiptMissing, unresolvedLocationsEdit,
+      unprovenBrowseLocationsRoot
     case unresolvedLocationsMore
   }
 }
