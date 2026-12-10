@@ -21,11 +21,9 @@ final class RaiunUITests: XCTestCase {
     documents.tap()
     XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 5))
 
-    try FilesToolbarNavigation.openViewAndHistory(in: app)
-    let allSpaces = app.buttons.matching(
-      NSPredicate(format: "identifier == %@ OR label == %@", "files.all-spaces", "All spaces")
-    ).firstMatch
+    let allSpaces = app.buttons["files.all-spaces"]
     XCTAssertTrue(allSpaces.waitForExistence(timeout: 5))
+    XCTAssertTrue(allSpaces.isHittable)
     allSpaces.tap()
 
     XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 5))

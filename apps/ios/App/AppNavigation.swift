@@ -114,7 +114,6 @@ private struct SettingsTabBarBackground: ViewModifier {
     #if compiler(>=6.2)
       if #available(iOS 26, *), largeText {
         content
-          .scrollEdgeEffectHidden(true, for: .bottom)
           .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
           .toolbarBackgroundVisibility(.visible, for: .tabBar)
       } else {

@@ -3,6 +3,7 @@ import UIKit
 
 struct SettingsView: View {
   @EnvironmentObject private var store: AppStore
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.appLockSettingsActions) private var appLockSettingsActions
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
@@ -42,6 +43,7 @@ struct SettingsView: View {
         }
       }
     }
+    .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
     .settingsFullProbeGeometry(enabled: recordsSyntheticGeometry)
     .navigationTitle("Settings").accessibilityIdentifier("screen.settings")
     .opaqueNavigationBarOnModernIOS()
@@ -75,6 +77,23 @@ struct SettingsView: View {
         && store.accounts == [UITestFiles.account]
     #else
       false
+    #endif
+  }
+}
+
+private struct SettingsFormBottomScrollEffect: ViewModifier {
+  let largeText: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    #if compiler(>=6.2)
+      if #available(iOS 26, *), largeText {
+        content.scrollEdgeEffectHidden(true, for: .bottom)
+      } else {
+        content
+      }
+    #else
+      content
     #endif
   }
 }

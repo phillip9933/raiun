@@ -82,6 +82,7 @@ struct BrowserView: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      if store.selectedSpace != nil { allSpacesButton }
       if store.selectedSpace != nil && grid { folderSearch }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
       OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
@@ -167,16 +168,6 @@ struct BrowserView: View {
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
         Menu("View and history", systemImage: "ellipsis.circle") {
-          if store.selectedSpace != nil {
-            Button("All spaces", systemImage: "externaldrive.badge.icloud") {
-              guard scenePhase == .active else { return }
-              search = ""
-              searchFocused = false
-              store.showSpaceLocations()
-            }
-            .disabled(store.recoveryRequired || store.recoveryInProgress)
-            .accessibilityIdentifier("files.all-spaces")
-          }
           #if RAIUN_VAULT_LINKED
             if !store.isUITest {
               Button("Encrypted Spaces", systemImage: "lock") {
@@ -441,6 +432,23 @@ struct BrowserView: View {
     } else {
       content
     }
+  }
+
+  private var allSpacesButton: some View {
+    Button {
+      guard scenePhase == .active else { return }
+      search = ""
+      searchFocused = false
+      store.showSpaceLocations()
+    } label: {
+      Label("All spaces", systemImage: "externaldrive.badge.icloud")
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 44)
+    }
+    .disabled(store.recoveryRequired || store.recoveryInProgress)
+    .accessibilityIdentifier("files.all-spaces")
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal)
   }
 
   private var folderSearch: some View {

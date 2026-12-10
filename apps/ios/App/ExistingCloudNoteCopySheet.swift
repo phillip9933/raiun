@@ -99,13 +99,21 @@ struct ServerDocumentCopySheet: View {
     }
     .privacySensitive()
     .interactiveDismissDisabled(work != nil)
-    .onChange(of: current, initial: true) { _, isCurrent in
-      if !isCurrent {
-        work?.cancel()
-        dismiss()
-      }
+    .onChange(of: current) { _, isCurrent in
+      if !isCurrent { closeUnavailableCopy() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .background { closeUnavailableCopy() }
+    }
+    .task {
+      if scenePhase == .active && !isCurrent() { closeUnavailableCopy() }
     }
     .onDisappear { work?.cancel() }
+  }
+
+  private func closeUnavailableCopy() {
+    work?.cancel()
+    dismiss()
   }
 
   private func save(to destination: OrdinaryFolderDestination) {
@@ -169,7 +177,7 @@ struct ServerDocumentCopySheet: View {
       .sheet(isPresented: $presented) {
         ServerDocumentCopySheet(
           originalName: "Original.md", kind: .markdown, destination: destination,
-          accessibilityPrefix: "text-file-copy", isCurrent: { presented },
+          accessibilityPrefix: "text-file-copy", isCurrent: { true },
           saveCopy: { name, reviewedDestination in
             guard recordedName == nil, reviewedDestination.id == destination.id else {
               throw CancellationError()

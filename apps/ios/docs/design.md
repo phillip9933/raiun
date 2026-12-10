@@ -40,7 +40,7 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ### Return to all Spaces
 
-In Files, choose **All spaces** from **View and history** to open the Locations
+In an open Files folder, choose **All spaces** above the list to open the Locations
 list from any folder. The list keeps the current account. Use **Back** to
 return to the parent folder.
 
