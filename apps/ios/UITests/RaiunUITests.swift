@@ -13,6 +13,70 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testAllSpacesReturnsFromNestedFolderWithoutChangingAccount() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let documents = app.buttons["files.item.documents"]
+    XCTAssertTrue(documents.waitForExistence(timeout: 10))
+    documents.tap()
+    XCTAssertTrue(app.navigationBars["Documents"].waitForExistence(timeout: 5))
+
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    let allSpaces = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ OR label == %@", "files.all-spaces", "All spaces")
+    ).firstMatch
+    XCTAssertTrue(allSpaces.waitForExistence(timeout: 5))
+    allSpaces.tap()
+
+    XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["files.location.personal"].exists)
+    XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
+    XCTAssertFalse(app.navigationBars["Documents"].exists)
+    XCTAssertFalse(app.textFields["files.search"].exists)
+    capture(app, name: "light-spaces-from-folder-synthetic")
+  }
+
+  @MainActor
+  func testTextCopyReviewRejectsOriginalNameAndRequiresSubmit() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-text-copy-review-test", "--ui-theme", "light"]
+    app.launch()
+    let open = app.buttons["text-copy-fixture.open"]
+    let name = app.textFields["text-file-copy.name"]
+    let submit = app.buttons["text-file-copy.submit"]
+    let submission = app.staticTexts["text-copy-fixture.submission"]
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    open.tap()
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    name.tap()
+    name.typeText("original")
+    XCTAssertTrue(app.staticTexts["text-file-copy.invalid-name"].exists)
+    XCTAssertFalse(submit.isEnabled)
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(open.waitForExistence(timeout: 5))
+    XCTAssertFalse(submission.exists)
+
+    open.tap()
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
+    name.tap()
+    name.typeText("Meeting notes")
+    let filename = app.staticTexts["text-file-copy.filename"]
+    XCTAssertTrue(filename.waitForExistence(timeout: 5))
+    XCTAssertEqual(filename.label, "Meeting notes.md")
+    let keyboardDone = app.keyboards.buttons["Done"]
+    if keyboardDone.exists { keyboardDone.tap() }
+    capture(app, name: "text-copy-review-synthetic")
+    XCTAssertTrue(submit.isEnabled)
+    submit.tap()
+    XCTAssertTrue(app.staticTexts["text-file-copy.status"].waitForExistence(timeout: 5))
+    app.buttons["Close"].tap()
+    XCTAssertTrue(submission.waitForExistence(timeout: 5))
+    XCTAssertEqual(submission.label, "Meeting notes.md")
+  }
+
+  @MainActor
   func testTabsAndSearchWithSyntheticFiles() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")

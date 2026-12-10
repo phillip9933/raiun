@@ -147,6 +147,20 @@ extension AppStore {
     return try saveLocalDraft(baseName: baseName, body: body, in: session, revision: revision)
   }
 
+  func saveLocalTextCopy(
+    _ document: TextEditorDocument, basename: String, session: NewTextDraftSession
+  ) throws -> SavedNewTextDraft {
+    try Task.checkCancellation()
+    guard isLocalTextDraftSessionCurrent(session), session.draftID == nil,
+      session.kind == NewTextDraftKind(copyingTextNamed: document.item.name)
+    else { throw CancellationError() }
+    let saved = try localTextDraftDisk().createTextCopy(
+      account: session.access.cloudAccount, origin: session.origin, basename: basename,
+      document: document)
+    session.draftID = saved.summary.id
+    return saved
+  }
+
   private func saveLocalDraft(
     baseName: String, body: Data, in session: NewTextDraftSession, revision: UUID?
   ) throws -> SavedNewTextDraft {

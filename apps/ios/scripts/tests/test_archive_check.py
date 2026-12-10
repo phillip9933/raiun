@@ -173,6 +173,7 @@ class ArchiveCheckTests(unittest.TestCase):
             ("AppAuth_AppAuthCore.bundle/PrivacyInfo.xcprivacy", plistlib.dumps({})),
             ("THIRD_PARTY_NOTICES.md", b"changed"), ("AppAuth-LICENSE.txt", b"changed"),
             ("Raiun", b"synthetic --ui-accessibility-probe must not ship"),
+            ("Raiun", b"synthetic --ui-text-copy-review-test must not ship"),
         ]:
             with self.subTest(relative=relative):
                 path = self.app / relative

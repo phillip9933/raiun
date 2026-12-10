@@ -38,6 +38,12 @@ This screen map is an Android-derived inventory, not a claim that every screen b
 
 ## Main journeys and required states
 
+### Return to all Spaces
+
+In Files, choose **All spaces** from **View and history** to open the Locations
+list from any folder. The list keeps the current account. Use **Back** to
+return to the parent folder.
+
 ### Keep Both for a picker upload
 
 When the destination contains the chosen filename, **Upload file** shows one
@@ -107,6 +113,12 @@ A protected local draft records in-progress edits. If the server file changed
 since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
+
+For an existing `.txt` or `.md` file, Save as opens a form with the original
+account, server, Space and folder. Enter a different name. The form shows the
+full name with its extension before it enables Save a copy. It shows the result
+of the upload or directs the user to check the destination. The editor remains
+open with the source text.
 
 ### Share a copy
 

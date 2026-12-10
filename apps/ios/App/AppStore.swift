@@ -502,18 +502,24 @@ final class AppStore: ObservableObject {
     await refreshFolder()
   }
 
-  func goBack() async {
+  func showSpaceLocations() {
     guard contentIsReady else { return }
     favorites.cancel()
+    generation = UUID()
+    loading = false
+    selectedSpace = nil
+    folder = nil
+    breadcrumbs = []
+    items = []
+  }
+
+  func goBack() async {
+    guard contentIsReady else { return }
     guard breadcrumbs.count > 1 else {
-      generation = UUID()
-      loading = false
-      selectedSpace = nil
-      folder = nil
-      breadcrumbs = []
-      items = []
+      showSpaceLocations()
       return
     }
+    favorites.cancel()
     breadcrumbs.removeLast()
     folder = breadcrumbs.last?.url
     await refreshFolder()

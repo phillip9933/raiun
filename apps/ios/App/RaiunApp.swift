@@ -26,6 +26,8 @@ struct RaiunApp: App {
     #if DEBUG
       if ProjectSpaceCreationUITestFixture.enabled {
         ProjectSpaceCreationUITestFixture()
+      } else if TextCopyReviewUITestFixture.enabled {
+        TextCopyReviewUITestFixture()
       } else if let mode = AccessibilityProbeView.Mode.requested {
         AccessibilityProbeView(mode: mode)
       } else {

@@ -257,3 +257,11 @@ remain pending.
 - **Verification:** Run `ProjectSpaceCreationUITests` on an iPhone and iPad. Build Release and verify that the paired flags cannot open this route. This does not verify server permission, account changes, discovery, persistence or live creation.
 - **Tested build and result:** Scratch proposal only; Xcode execution and Release artifact checks are pending.
 - **Status:** open.
+
+## DEV-LIMIT(IOS-024) Synthetic text copy review
+
+- **Purpose:** Check the native Markdown Save as form, exact filename, original-name refusal and explicit confirmation.
+- **Control:** The Debug root requires both `--ui-testing` and `--ui-text-copy-review-test`.
+- **Data:** The form uses the built-in synthetic account and folder. It records the checked name in memory without access to credentials, drafts or the network.
+- **Release behaviour:** The fixture and its root route are excluded from Release. The archive check looks for the launch flag in the app binary.
+- **Status:** Native execution and Release inspection are pending.

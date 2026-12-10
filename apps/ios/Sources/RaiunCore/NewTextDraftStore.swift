@@ -6,6 +6,14 @@ public enum NewTextDraftKind: String, Codable, Equatable, Sendable {
   case markdown
   case openCloudNote
 
+  public init?(copyingTextNamed filename: String) {
+    switch (filename as NSString).pathExtension {
+    case "txt": self = .plainText
+    case "md": self = .markdown
+    default: return nil
+    }
+  }
+
   fileprivate var fileExtension: String {
     switch self {
     case .plainText: "txt"
@@ -107,14 +115,32 @@ public final class NewTextDraftStore {
   public static func noteCopyFilename(_ basename: String, differentFrom original: String) throws
     -> String
   {
-    try validateBasename(basename, kind: .openCloudNote)
-    let filename = basename + "." + NewTextDraftKind.openCloudNote.fileExtension
+    try copyFilename(basename, kind: .openCloudNote, differentFrom: original)
+  }
+
+  public static func copyFilename(
+    _ basename: String, kind: NewTextDraftKind, differentFrom original: String
+  ) throws -> String {
+    try validateBasename(basename, kind: kind)
+    let filename = basename + "." + kind.fileExtension
     let locale = Locale(identifier: "en_US_POSIX")
     let candidate = filename.precomposedStringWithCanonicalMapping
     let existing = original.precomposedStringWithCanonicalMapping
     guard candidate.compare(existing, options: .caseInsensitive, locale: locale) != .orderedSame
     else { throw NewTextDraftError.invalidFilename }
     return filename
+  }
+
+  public func createTextCopy(
+    account: CloudAccount, origin: NewTextDraftOrigin, basename: String,
+    document: TextEditorDocument
+  ) throws -> SavedNewTextDraft {
+    guard let kind = NewTextDraftKind(copyingTextNamed: document.item.name) else {
+      throw TextEditorError.notEditable
+    }
+    _ = try Self.copyFilename(basename, kind: kind, differentFrom: document.item.name)
+    return try create(
+      account: account, origin: origin, basename: basename, body: document.encodedBytes, kind: kind)
   }
 
   public func list(account: CloudAccount) throws -> NewTextDraftInventory {

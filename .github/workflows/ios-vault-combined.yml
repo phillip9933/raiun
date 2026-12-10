@@ -31,12 +31,14 @@ jobs:
             xcode: '27.2'
             device: iPhone SE (3rd generation)
             ios: '27.2'
-    timeout-minutes: ${{ matrix.ios == '27.2' && 55 || 40 }}
+    # Reserve the documented runner headroom for separate native phases and evidence.
+    timeout-minutes: ${{ matrix.ios == '27.2' && 90 || 60 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
       RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-vault-combined-evidence
       RAIUN_VAULT_DEVICE: ${{ matrix.device }}
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
+      RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
     defaults:
       run:
         working-directory: apps/ios
@@ -226,6 +228,8 @@ jobs:
             -only-testing:RaiunAppTests/AppLockSceneTests \
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
             -only-testing:RaiunUITests/ProjectSpaceCreationUITests \
+            -only-testing:RaiunUITests/RaiunUITests/testTextCopyReviewRejectsOriginalNameAndRequiresSubmit \
+            -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
             -only-testing:RaiunAppTests/ScanEncoderTests \
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
@@ -311,6 +315,41 @@ jobs:
             done
             if [[ "$test_status" == 0 ]]; then test_status="$settings_status"; fi
           fi
+          if [[ "$RAIUN_VAULT_IOS" == "18.5" && "$RAIUN_SETTINGS_CONTROLS" == "true" ]]; then
+            controls_status=0
+            control_evidence="$RAIUN_VAULT_EVIDENCE/settings-section-controls"
+            for section in About Appearance; do
+              section_evidence="$control_evidence/$section"
+              mkdir -p "$section_evidence"
+              size_receipt="$section_evidence/size.txt"
+              if ! start_simulator "Settings control $section" >> "$phase_log" 2>&1 \
+                || ! xcrun simctl ui "$simulator" appearance light >> "$phase_log" 2>&1 \
+                || ! xcrun simctl ui "$simulator" content_size accessibility-extra-large >> "$phase_log" 2>&1 \
+                || ! xcrun simctl ui "$simulator" content_size > "$size_receipt" 2>> "$phase_log" \
+                || ! grep -qx 'accessibility-extra-large' "$size_receipt"; then
+                printf 'Settings control %s Simulator setup failed.\n' "$section" | tee "$section_evidence/test.log"
+                controls_status=1
+                continue
+              fi
+              probe_result="$RUNNER_TEMP/RaiunSettingsSection${section}.xcresult"
+              probe_status=0
+              xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                "-only-testing:RaiunUITests/AccessibilityProbeTests/testActualSettings${section}SectionAccessibility" \
+                -resultBundlePath "$probe_result" test-without-building \
+                2>&1 | tee "$section_evidence/test.log" || probe_status=$?
+              if [[ -d "$probe_result" ]]; then
+                xcrun xcresulttool get test-results tests --path "$probe_result" \
+                  > "$section_evidence/tests.json" || probe_status=1
+                xcrun xcresulttool export attachments --path "$probe_result" \
+                  --output-path "$section_evidence/attachments" || probe_status=1
+              else
+                probe_status=1
+              fi
+              printf '%s\n' "$probe_status" > "$section_evidence/result-code.txt"
+              if [[ "$probe_status" != 0 ]]; then controls_status=1; fi
+            done
+            if [[ "$test_status" == 0 ]]; then test_status="$controls_status"; fi
+          fi
           exit "$test_status"
       - name: Publish Simulator diagnostics before device builds
         if: "!cancelled() && steps.resolve.outcome == 'success'"
@@ -330,6 +369,12 @@ jobs:
             ios-vault-combined-evidence/app-lock-se-tests.json
             ios-vault-combined-evidence/simulator-phases.log
             ios-vault-combined-evidence/settings-text-size-*.txt
+            ios-vault-combined-evidence/settings-large-text-attachments/*/manifest.json
+            ios-vault-combined-evidence/settings-large-text-attachments/*/*.txt
+            ios-vault-combined-evidence/app-lock-se-attachments/manifest.json
+            ios-vault-combined-evidence/app-lock-se-attachments/*.txt
+            ios-vault-combined-evidence/settings-section-controls/**/*
+            !ios-vault-combined-evidence/settings-section-controls/**/*.mp4
           if-no-files-found: error
           retention-days: 7
       - name: Build and inspect an unsigned Vault-linked iPhone Release

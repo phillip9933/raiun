@@ -167,6 +167,16 @@ struct BrowserView: View {
       }
       ToolbarItemGroup(placement: .topBarTrailing) {
         Menu("View and history", systemImage: "ellipsis.circle") {
+          if store.selectedSpace != nil {
+            Button("All spaces", systemImage: "externaldrive.badge.icloud") {
+              guard scenePhase == .active else { return }
+              search = ""
+              searchFocused = false
+              store.showSpaceLocations()
+            }
+            .disabled(store.recoveryRequired || store.recoveryInProgress)
+            .accessibilityIdentifier("files.all-spaces")
+          }
           #if RAIUN_VAULT_LINKED
             if !store.isUITest {
               Button("Encrypted Spaces", systemImage: "lock") {
@@ -493,6 +503,7 @@ struct BrowserView: View {
             } label: {
               Label(space.name, systemImage: "externaldrive.badge.icloud").foregroundStyle(.primary)
             }
+            .accessibilityIdentifier("files.location.\(space.id)")
           }
         }
       }
