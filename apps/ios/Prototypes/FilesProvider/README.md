@@ -61,3 +61,7 @@ folder. An empty list inside a verified window means that the stream
 captured no matching callback. An incomplete stream or missing boundary
 leaves the observation unverified. The artifact stores only timestamps
 and fixed stage names.
+
+The direct preview trace also records enumerator invalidation, sync-anchor
+availability, and change enumeration. These events distinguish a requested
+root enumerator from actual item or change delivery.
