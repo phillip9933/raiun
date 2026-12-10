@@ -209,6 +209,7 @@ jobs:
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
+            -only-testing:RaiunAppTests/FolderQuickFilterTests \
             -only-testing:RaiunAppTests/FileCopyShareDataProviderTests \
             -only-testing:RaiunAppTests/FileLibraryUploadTests \
             -only-testing:RaiunAppTests/ActiveTransferContinuationTests \
@@ -239,6 +240,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testNoteCopyReviewsChosenFolderAndOnlySubmitsAfterConfirmation \
             -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount \
             -only-testing:RaiunUITests/RaiunUITests/testFolderBreadcrumbJumpsToPersonalAndClearsSearch \
+            -only-testing:RaiunUITests/RaiunUITests/testFolderQuickFilterSuspendsDuringNameSearch \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
             -only-testing:RaiunAppTests/ScanEncoderTests \

@@ -84,6 +84,27 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Depth"), "1")
   }
 
+  func testFolderTypeHintComesFromDAVWithoutChangingItemIdentityOrEncoding() throws {
+    let base = response(href: "/dav/spaces/space/report.jpg", id: "file", folder: false)
+    let serverPDF = base.replacingOccurrences(
+      of: "<d:getcontenttype>text/plain</d:getcontenttype>",
+      with: "<d:getcontenttype> Application/PDF ; charset=utf-8 </d:getcontenttype>")
+    let rootRow = response(href: "/dav/spaces/space/", id: "root", folder: true)
+    let unknown = try XCTUnwrap(parse(multistatus([rootRow, base])).first)
+    let typed = try XCTUnwrap(parse(multistatus([rootRow, serverPDF])).first)
+    XCTAssertNil(unknown.listedFileType)
+    XCTAssertEqual(typed.listedFileType, .pdf)
+    XCTAssertEqual(typed, unknown)
+    XCTAssertEqual(Set([typed, unknown]).count, 1)
+
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    XCTAssertEqual(try encoder.encode(typed), try encoder.encode(unknown))
+    let decoded = try JSONDecoder().decode(CloudItem.self, from: encoder.encode(typed))
+    XCTAssertEqual(decoded, typed)
+    XCTAssertNil(decoded.listedFileType)
+  }
+
   func testOrdinarySpaceRootAcceptsOnlyTheDAVRepeatOfItsGraphRootID() async throws {
     let graphID = "storage$space"
     let davID = "storage$space!space"

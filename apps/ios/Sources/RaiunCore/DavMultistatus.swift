@@ -152,8 +152,9 @@ enum DavMultistatus {
         ?? optional(properties, "id", "http://owncloud.org/ns")
       guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
       let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
+      let contentType = optional(properties, "getcontenttype")
       let encrypted =
-        optional(properties, "getcontenttype")?.caseInsensitiveCompare(
+        contentType?.caseInsensitiveCompare(
           "application/vnd.opencloud.vault") == .orderedSame
         || !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty
         || name.lowercased().hasSuffix(".vault")
@@ -196,7 +197,9 @@ enum DavMultistatus {
         id: id, name: name, url: url, isFolder: folder, size: folder ? nil : size,
         modifiedAt: optional(properties, "getlastmodified").flatMap(httpDate),
         etag: optional(properties, "getetag"),
-        permissions: optional(properties, "permissions", "http://owncloud.org/ns"))
+        permissions: optional(properties, "permissions", "http://owncloud.org/ns"),
+        listedFileType: folder
+          ? nil : contentType.flatMap(CloudItem.ListedFileType.init(davContentType:)))
       if !children || !isSelf { result.append(item) }
     }
     guard foundSelf else { throw CloudError.invalidResponse }

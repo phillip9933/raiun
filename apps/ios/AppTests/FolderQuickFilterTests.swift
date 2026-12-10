@@ -1,0 +1,40 @@
+import Foundation
+import RaiunCore
+import XCTest
+
+@testable import Raiun
+
+final class FolderQuickFilterTests: XCTestCase {
+  private let now = Date(timeIntervalSince1970: 2_000_000_000)
+
+  func testTypeAndDateMustBothMatchAndOnlyOrdinaryFilesQualify() {
+    let filter = FolderQuickFilter(type: .image, modified: .week)
+    XCTAssertTrue(filter.includes(item(type: .image, age: 0), at: now))
+    XCTAssertTrue(filter.includes(item(type: .image, age: 7 * 86_400), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 7 * 86_400 + 1), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: -1), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image), at: now))
+    XCTAssertFalse(filter.includes(item(type: .video, age: 0), at: now))
+    XCTAssertFalse(filter.includes(item(age: 0), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 0, folder: true), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 0, encrypted: true), at: now))
+  }
+
+  func testDateOnlyIgnoresMIMEAndAnyRetainsFolders() {
+    let filter = FolderQuickFilter(modified: .month)
+    XCTAssertTrue(filter.includes(item(age: 30 * 86_400), at: now))
+    XCTAssertFalse(filter.includes(item(age: 30 * 86_400 + 1), at: now))
+    XCTAssertFalse(filter.includes(item(age: 0, folder: true), at: now))
+    XCTAssertTrue(FolderQuickFilter().includes(item(folder: true), at: now))
+  }
+
+  private func item(
+    type: CloudItem.ListedFileType? = nil, age: TimeInterval? = nil, folder: Bool = false,
+    encrypted: Bool = false
+  ) -> CloudItem {
+    CloudItem(
+      id: "fixed", name: "Document.txt", url: URL(string: "https://cloud.example.invalid/file")!,
+      isFolder: folder, size: nil, modifiedAt: age.map { now.addingTimeInterval(-$0) },
+      etag: nil, isEncryptedBoundary: encrypted, listedFileType: type)
+  }
+}

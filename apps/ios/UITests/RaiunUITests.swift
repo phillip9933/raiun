@@ -69,6 +69,36 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testFolderQuickFilterSuspendsDuringNameSearch() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    let type = app.buttons["files.filter.type"]
+    let photo = app.staticTexts["Autumn in Kyoto.jpg"]
+    let plan = app.staticTexts["Project plan.pdf"]
+    XCTAssertTrue(type.waitForExistence(timeout: 10))
+    type.tap()
+    let pdf = app.buttons["PDF"]
+    XCTAssertTrue(pdf.waitForExistence(timeout: 5))
+    pdf.tap()
+    XCTAssertEqual(type.value as? String, "PDF")
+    XCTAssertTrue(plan.exists)
+    XCTAssertFalse(photo.exists)
+    capture(app, name: "light-files-pdf-quick-filter-synthetic")
+
+    let query = app.textFields["files.search"]
+    query.tap()
+    query.typeText("Autumn")
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    XCTAssertFalse(plan.exists)
+    XCTAssertFalse(type.exists)
+    query.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Autumn".count))
+    XCTAssertTrue(type.waitForExistence(timeout: 5))
+    XCTAssertEqual(type.value as? String, "PDF")
+    XCTAssertTrue(plan.exists)
+    XCTAssertFalse(photo.exists)
+  }
+
+  @MainActor
   func testTextCopyReviewRejectsOriginalNameAndRequiresSubmit() {
     continueAfterFailure = false
     let app = XCUIApplication()

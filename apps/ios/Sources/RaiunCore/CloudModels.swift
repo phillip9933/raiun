@@ -33,6 +33,22 @@ public struct CloudSpace: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
+  public enum ListedFileType: CaseIterable, Hashable, Sendable {
+    case image, video, audio, pdf
+
+    init?(davContentType: String) {
+      let mediaType = davContentType.prefix { $0 != ";" }
+        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      switch mediaType {
+      case _ where mediaType.hasPrefix("image/"): self = .image
+      case _ where mediaType.hasPrefix("video/"): self = .video
+      case _ where mediaType.hasPrefix("audio/"): self = .audio
+      case "application/pdf": self = .pdf
+      default: return nil
+      }
+    }
+  }
+
   public let id: String
   public let name: String
   public let url: URL
@@ -42,10 +58,13 @@ public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
   public let etag: String?
   public let permissions: String?
   public let isEncryptedBoundary: Bool
+  /// Transient server hint for folder filtering. It does not enter admission or persisted records.
+  public private(set) var listedFileType: ListedFileType? = nil
 
   public init(
     id: String, name: String, url: URL, isFolder: Bool, size: Int64?,
-    modifiedAt: Date?, etag: String?, permissions: String? = nil, isEncryptedBoundary: Bool = false
+    modifiedAt: Date?, etag: String?, permissions: String? = nil, isEncryptedBoundary: Bool = false,
+    listedFileType: ListedFileType? = nil
   ) {
     self.id = id
     self.name = name
@@ -56,6 +75,29 @@ public struct CloudItem: Identifiable, Codable, Hashable, Sendable {
     self.etag = etag
     self.permissions = permissions
     self.isEncryptedBoundary = isEncryptedBoundary
+    self.listedFileType = listedFileType
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, name, url, isFolder, size, modifiedAt, etag, permissions, isEncryptedBoundary
+  }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && lhs.name == rhs.name && lhs.url == rhs.url && lhs.isFolder == rhs.isFolder
+      && lhs.size == rhs.size && lhs.modifiedAt == rhs.modifiedAt && lhs.etag == rhs.etag
+      && lhs.permissions == rhs.permissions && lhs.isEncryptedBoundary == rhs.isEncryptedBoundary
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(id)
+    hasher.combine(name)
+    hasher.combine(url)
+    hasher.combine(isFolder)
+    hasher.combine(size)
+    hasher.combine(modifiedAt)
+    hasher.combine(etag)
+    hasher.combine(permissions)
+    hasher.combine(isEncryptedBoundary)
   }
 }
 

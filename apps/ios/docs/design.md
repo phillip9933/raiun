@@ -685,6 +685,15 @@ The grid uses the same name and visibility settings. Search and file
 actions use the full name. Native visual and accessibility checks for
 these controls are pending.
 
+Use File type or Date modified to filter the ordinary files in the current
+folder. The choices use the file type and modification time from the
+server's directory response. Choose an image, video, audio, or PDF type,
+or select the past 7 or 30 days. Both choices apply when set. Selecting
+Any clears that choice. While you search by name, Files suspends the
+filters. Clearing the query restores them for the same folder view.
+Folders and vaults do not appear when a filter is active. Native checks
+are pending.
+
 While the selected account has active transfers, Files reserves space
 for a neutral status summary.
 It shows known progress for a single transfer and opens the existing

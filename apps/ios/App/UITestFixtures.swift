@@ -22,11 +22,11 @@
       CloudItem(
         id: "project-plan", name: "Project plan.pdf",
         url: root.appendingPathComponent("Project plan.pdf"), isFolder: false,
-        size: 2_400_000, modifiedAt: nil, etag: "\"fixture-1\""),
+        size: 2_400_000, modifiedAt: nil, etag: "\"fixture-1\"", listedFileType: .pdf),
       CloudItem(
         id: "travel-photo", name: "Autumn in Kyoto.jpg",
         url: root.appendingPathComponent("Autumn in Kyoto.jpg"), isFolder: false,
-        size: 5_100_000, modifiedAt: nil, etag: "\"fixture-2\""),
+        size: 5_100_000, modifiedAt: nil, etag: "\"fixture-2\"", listedFileType: .image),
       CloudItem(
         id: "notes", name: "Meeting notes – November.txt",
         url: root.appendingPathComponent("Meeting notes.txt"), isFolder: false,

@@ -8,6 +8,7 @@ struct BrowserView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
+  @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var newFolder = false
   @State private var folderName = ""
   @State private var pendingDelete: CloudItem?
@@ -82,13 +83,39 @@ struct BrowserView: View {
 
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
 
+  private var folderQuery: String {
+    search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : search
+  }
+
+  private var currentFilterScope: FolderQuickFilterScope? {
+    guard store.contentIsReady, let account = store.selectedAccount, let space = store.selectedSpace,
+      let folder = store.folder
+    else { return nil }
+    return FolderQuickFilterScope(
+      accessEpoch: store.appLock.presentationIdentity, accountID: account.id, spaceID: space.id,
+      folder: Data(folder.absoluteString.utf8))
+  }
+
+  private var activeFolderFilter: FolderQuickFilter {
+    if folderQuery.isEmpty, currentFilterScope == folderFilter?.scope, let folderFilter {
+      return folderFilter.selection
+    }
+    return FolderQuickFilter()
+  }
+
   private var emptyFolderTitle: LocalizedStringKey {
-    search.isEmpty && store.items.isEmpty ? "This folder is empty" : "No matching files"
+    folderQuery.isEmpty && !activeFolderFilter.isActive && store.items.isEmpty
+      ? "This folder is empty" : "No matching files"
   }
 
   private var visibleItems: [CloudItem] {
     let display = fileDisplay
-    return store.items.filter { display.includes($0, matching: search) }
+    let filter = activeFolderFilter
+    let query = folderQuery
+    let now = Date.now
+    return store.items.filter {
+      display.includes($0, matching: query) && filter.includes($0, at: now)
+    }
       .sorted { lhs, rhs in
         lhs.isFolder != rhs.isFolder
           ? lhs.isFolder : lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -136,6 +163,9 @@ struct BrowserView: View {
     }
     .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
     .onChange(of: search) { _, _ in inlineActions.clear() }
+    .onChange(of: currentFilterScope) { _, scope in
+      if folderFilter?.scope != scope { folderFilter = nil }
+    }
     .onChange(of: grid) { _, _ in inlineActions.clear() }
     .onChange(of: store.contextGeneration) { _, _ in
       fileCopyShare.invalidate()
@@ -512,6 +542,26 @@ struct BrowserView: View {
     }
   }
 
+  @ViewBuilder private var folderFilterControls: some View {
+    if folderQuery.isEmpty, let scope = currentFilterScope {
+      let generation = store.contextGeneration
+      FolderQuickFilterControls(
+        filter: Binding(
+          get: { activeFolderFilter },
+          set: { selection in
+            guard currentFilterScope == scope, store.contextGeneration == generation,
+              folderQuery.isEmpty, scenePhase == .active, !store.loading,
+              !store.recoveryRequired, !store.recoveryInProgress,
+              selection != activeFolderFilter
+            else { return }
+            folderFilter = ScopedFolderQuickFilter(scope: scope, selection: selection)
+            actions.dismiss()
+            inlineActions.clear()
+          }))
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+    }
+  }
+
   private var folderSearch: some View {
     VStack(spacing: 0) {
       Text("Search this folder")
@@ -581,10 +631,12 @@ struct BrowserView: View {
           ContentUnavailableView("No Spaces available", systemImage: "externaldrive")
         }
       }
-    } else if grid && visibleItems.isEmpty && !store.loading {
-      ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
     } else if grid {
       ScrollView {
+        folderFilterControls
+        if visibleItems.isEmpty && !store.loading {
+          ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
+        }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
           ForEach(visibleItems) { item in
             if usesInlineActions {
@@ -607,10 +659,13 @@ struct BrowserView: View {
         .accessibilityIdentifier("files.grid")
     } else {
       List {
-        folderSearch
-          .listRowInsets(EdgeInsets())
-          .listRowBackground(RaiunTheme.canvas)
-          .listRowSeparator(.hidden)
+        VStack(spacing: 0) {
+          folderSearch
+          folderFilterControls
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(RaiunTheme.canvas)
+        .listRowSeparator(.hidden)
         // Keep the query row mounted when filtering removes the last match.
         if visibleItems.isEmpty && !store.loading {
           ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
