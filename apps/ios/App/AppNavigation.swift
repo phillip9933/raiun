@@ -210,11 +210,12 @@ struct AppNavigation: View {
           destinationView(compact: true)
             .environment(\.raiunCompactDrawerIsOpen, showsMenu)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-          VStack(spacing: 0) {
-            if showsCompactTransferSummary { activeTransferSummary }
-            compactDock
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              if filesCanScrollUnderDock { compactBottomChrome }
+            }
+          if !filesCanScrollUnderDock {
+            compactBottomChrome
           }
-          .fixedSize(horizontal: false, vertical: true)
         }
         .allowsHitTesting(!showsMenu && !showsSettings)
         .accessibilityHidden(showsMenu || showsSettings)
@@ -256,6 +257,29 @@ struct AppNavigation: View {
     #endif
     guard let tab = selection.tab else { return false }
     return tab != .transfers
+  }
+
+  private var filesCanScrollUnderDock: Bool {
+    guard !reduceTransparency, store.selectedSpace != nil,
+      (RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque) != .opaque
+    else { return false }
+    return selection == .tab(.personal) || selection == .tab(.spaces)
+  }
+
+  private var compactBottomChrome: some View {
+    VStack(spacing: 0) {
+      if showsCompactTransferSummary { activeTransferSummary }
+      compactDock
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .background {
+      // The dock's rounded corners and button gaps must not open a covered file.
+      if filesCanScrollUnderDock {
+        Color.clear.contentShape(Rectangle())
+          .onTapGesture {}
+          .accessibilityHidden(true)
+      }
+    }
   }
 
   private var compactDock: some View {
