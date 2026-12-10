@@ -322,7 +322,7 @@ extension AppStore {
     spaceID: String, access: DisabledProjectSpacesAccess,
     targetIsCurrent: @escaping @MainActor @Sendable () -> Bool = { true },
     perform: @escaping @Sendable (
-      DisabledProjectSpaceClient, AccessCredential, @Sendable () async throws -> Void
+      DisabledProjectSpaceClient, AccessCredential, @escaping @Sendable () async throws -> Void
     ) async throws -> Void
   ) async throws {
     let requireCurrent: @MainActor @Sendable () throws -> Void = {

@@ -2345,7 +2345,7 @@ private struct ItemDetailsView: View {
     let valueText = Text(verbatim: value)
       .foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
-    LabeledContent(label) {
+    return LabeledContent(label) {
       if let identifier {
         valueText.accessibilityIdentifier(identifier)
       } else {
