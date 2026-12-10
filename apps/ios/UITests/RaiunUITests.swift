@@ -80,22 +80,21 @@ final class RaiunUITests: XCTestCase {
     let pdf = app.buttons["PDF"]
     XCTAssertTrue(pdf.waitForExistence(timeout: 5))
     pdf.tap()
-    XCTAssertEqual(type.value as? String, "PDF")
-    XCTAssertTrue(plan.exists)
-    XCTAssertFalse(photo.exists)
+    waitForTransition("Apply the PDF filter") {
+      type.value as? String == "PDF" && plan.exists && !photo.exists
+    }
     capture(app, name: "light-files-pdf-quick-filter-synthetic")
 
     let query = app.textFields["files.search"]
     query.tap()
     query.typeText("Autumn")
-    XCTAssertTrue(photo.waitForExistence(timeout: 5))
-    XCTAssertFalse(plan.exists)
-    XCTAssertFalse(type.exists)
+    waitForTransition("Suspend the PDF filter during search") {
+      photo.exists && !plan.exists && !type.exists
+    }
     query.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Autumn".count))
-    XCTAssertTrue(type.waitForExistence(timeout: 5))
-    XCTAssertEqual(type.value as? String, "PDF")
-    XCTAssertTrue(plan.exists)
-    XCTAssertFalse(photo.exists)
+    waitForTransition("Restore the PDF filter after clearing search") {
+      type.exists && type.value as? String == "PDF" && plan.exists && !photo.exists
+    }
   }
 
   @MainActor
@@ -118,17 +117,18 @@ final class RaiunUITests: XCTestCase {
     menu.tap()
     XCTAssertTrue(size.waitForExistence(timeout: 5))
     size.tap()
-    XCTAssertTrue(notes.waitForExistence(timeout: 5))
-    XCTAssertLessThan(folder.frame.minY, notes.frame.minY)
-    XCTAssertLessThan(notes.frame.minY, photo.frame.minY)
+    waitForTransition("Sort files from smallest to largest after folders") {
+      !size.exists && Self.orderedVertically(folder, notes, photo)
+    }
 
     toolbar.tap()
+    waitForTransition("Reopen the Sort menu") { menu.exists && menu.isHittable }
     menu.tap()
     XCTAssertTrue(size.waitForExistence(timeout: 5))
     size.tap()
-    XCTAssertTrue(photo.waitForExistence(timeout: 5))
-    XCTAssertLessThan(folder.frame.minY, photo.frame.minY)
-    XCTAssertLessThan(photo.frame.minY, notes.frame.minY)
+    waitForTransition("Sort files from largest to smallest after folders") {
+      !size.exists && Self.orderedVertically(folder, photo, notes)
+    }
   }
 
   @MainActor
@@ -235,7 +235,9 @@ final class RaiunUITests: XCTestCase {
     let ask = app.buttons["Ask before sharing"]
     XCTAssertTrue(ask.waitForExistence(timeout: 5))
     ask.tap()
-    XCTAssertEqual(text.value as? String, "Ask before sharing")
+    waitForTransition("Apply the text opening preference") {
+      text.value as? String == "Ask before sharing"
+    }
     capture(app, name: "light-opening-files-preferences-synthetic")
     app.terminate()
     app.launch()
@@ -248,7 +250,24 @@ final class RaiunUITests: XCTestCase {
     let preview = app.buttons["Preview"]
     XCTAssertTrue(preview.waitForExistence(timeout: 5))
     preview.tap()
-    XCTAssertEqual(text.value as? String, "Preview")
+    waitForTransition("Restore Preview for text files") { text.value as? String == "Preview" }
+  }
+
+  @MainActor
+  private func waitForTransition(_ description: String, _ complete: @escaping () -> Bool) {
+    let condition = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in complete() }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 5), .completed, description)
+  }
+
+  @MainActor
+  private static func orderedVertically(
+    _ first: XCUIElement, _ second: XCUIElement, _ third: XCUIElement
+  ) -> Bool {
+    guard first.exists, second.exists, third.exists else { return false }
+    let frames = [first.frame, second.frame, third.frame]
+    return frames.allSatisfy { !$0.isEmpty }
+      && frames[0].minY < frames[1].minY && frames[1].minY < frames[2].minY
   }
 
   @MainActor

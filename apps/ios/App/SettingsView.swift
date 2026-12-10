@@ -96,13 +96,20 @@ struct SettingsView: View {
 }
 
 private struct SettingsFormBottomScrollEffect: ViewModifier {
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   let largeText: Bool
 
   @ViewBuilder
   func body(content: Content) -> some View {
     #if compiler(>=6.2)
       if #available(iOS 26, *), largeText {
-        content.scrollEdgeEffectHidden(true, for: .bottom)
+        let form = content.scrollEdgeEffectHidden(true, for: .bottom)
+        if horizontalSizeClass == .compact {
+          // Leave scrollable space for the floating tab bar below the last Settings row.
+          form.contentMargins(.bottom, 84, for: .scrollContent)
+        } else {
+          form
+        }
       } else {
         content
       }
