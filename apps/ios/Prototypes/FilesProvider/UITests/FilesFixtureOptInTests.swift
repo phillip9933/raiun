@@ -387,8 +387,9 @@ final class FilesFixtureOptInTests: XCTestCase {
     open.tap()
     do {
       if exactRoot {
-        // A directoryURL hint can fall back. Verify the modal and actual navigation title.
-        _ = try pickerCancel(in: fixture, timeout: 8)
+        // A directoryURL hint can fall back to the stock local view.
+        let cancel = try pickerCancel(in: fixture, timeout: 8)
+        try recoverExactPickerRootIfLocal(in: fixture, cancel: cancel)
       } else {
         try reachPickerLocations(in: fixture)
         recordObservation("FILES_PICKER_V1 locations-proved")
@@ -396,7 +397,7 @@ final class FilesFixtureOptInTests: XCTestCase {
         try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
         recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
       }
-      try provePickerRoot(in: fixture)
+      try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
       recordObservation("FILES_PICKER_V1 fixture-root-proved")
     } catch {
       _ = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
@@ -410,7 +411,7 @@ final class FilesFixtureOptInTests: XCTestCase {
       XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
     }
     _ = XCTWaiter.wait(for: rows, timeout: 25)
-    try provePickerRoot(in: fixture)
+    try provePickerRoot(in: fixture, allowExactHeaderTitle: exactRoot)
     let folderVisible = folder.count == 1
     let sentinelVisible = sentinel.count == 1
     recordObservation(
@@ -493,13 +494,99 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
 
   @MainActor
-  private func provePickerRoot(in fixture: XCUIApplication) throws {
+  private func recoverExactPickerRootIfLocal(in fixture: XCUIApplication, cancel: XCUIElement) throws {
+    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+    let appFrame = fixture.frame
+    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+    let emptyVisible = localEmpty.count == 1 && localEmpty.firstMatch.isHittable
+    let locations = pickerMatches(["Locations"], in: fixture)
+    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+    let selectedBrowse = browse.count == 1 && browse.firstMatch.isSelected
+      && browse.firstMatch.isHittable
+    recordObservation(
+      "FILES_PICKER_V1 local-title=\(localTitle) local-empty=\(emptyVisible) browse-selected=\(selectedBrowse) locations=\(min(locations.count, 9))")
+    guard (localTitle || emptyVisible), selectedBrowse, locations.count == 0 else { return }
+    // Only the positively verified iPhone picker header admits a top-left Back action.
+    guard appFrame.width > 0, appFrame.height > 0 else { throw PickerObservationError.rootUnverified }
+    let headerY = cancel.frame.midY
+    let topLeft = CGRect(
+      x: appFrame.minX + appFrame.width * 0.03, y: headerY - 18,
+      width: appFrame.width * 0.17, height: 36)
+    try tapVerifiedPickerBack(in: fixture, cancel: cancel, topLeft: topLeft)
+
+    let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
+    guard locations.firstMatch.waitForExistence(timeout: 5), locations.count == 1,
+      stockLocal.count == 1, localEmpty.count == 0
+    else { throw PickerObservationError.locationsUnverified }
     _ = try pickerCancel(in: fixture, timeout: 0)
+    recordObservation("FILES_PICKER_V1 locations-proved-after-local-back")
+    _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
+    try visibleFixtureRow(Self.enablementLabels, in: fixture).tap()
+    recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+  }
+
+  @MainActor
+  private func tapVerifiedPickerBack(
+    in fixture: XCUIApplication, cancel: XCUIElement, topLeft: CGRect
+  ) throws {
+    let buttons = fixture.buttons
+    guard buttons.count <= 40 else { throw PickerObservationError.rootUnverified }
+    let inHeader = buttons.allElementsBoundByIndex.filter { button in
+      let frame = button.frame
+      return topLeft.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+    let names = ["Back", "Browse", "Locations"]
+    if inHeader.count == 1, let back = inHeader.first,
+      names.contains(back.label) || names.contains(back.identifier),
+      back.isEnabled, back.isHittable
+    {
+      recordObservation("FILES_PICKER_V1 local-back=exact-accessibility")
+      back.tap()
+      return
+    }
+
+    // Use the observed compact portrait geometry only when the header has no AX button.
+    let frame = fixture.frame
+    let cancelFrame = cancel.frame
+    let cancelX = (cancelFrame.midX - frame.minX) / frame.width
+    let cancelY = (cancelFrame.midY - frame.minY) / frame.height
+    guard inHeader.isEmpty, (320...430).contains(frame.width),
+      (560...950).contains(frame.height), frame.width < frame.height,
+      (0.65...0.88).contains(cancelX), (0.08...0.18).contains(cancelY),
+      (22...72).contains(cancelFrame.width), (22...72).contains(cancelFrame.height),
+      cancel.isEnabled, cancel.isHittable
+    else {
+      recordObservation("FILES_PICKER_V1 local-back=unverified")
+      throw PickerObservationError.rootUnverified
+    }
+    recordObservation("FILES_PICKER_V1 local-back=bounded-geometry")
+    fixture.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: cancelY)).tap()
+  }
+
+  @MainActor
+  private func pickerHeaderTitle(
+    _ labels: [String], in fixture: XCUIApplication, cancel: XCUIElement
+  ) -> Bool {
+    let title = pickerMatches(labels, in: fixture)
+    guard title.count == 1 else { return false }
+    let heading = title.firstMatch.frame
+    let cancelFrame = cancel.frame
+    return !heading.isEmpty && heading.maxX < cancelFrame.midX
+      && abs(heading.midY - cancelFrame.midY) <= cancelFrame.height / 2
+  }
+
+  @MainActor
+  private func provePickerRoot(
+    in fixture: XCUIApplication, allowExactHeaderTitle: Bool = false
+  ) throws {
+    let cancel = try pickerCancel(in: fixture, timeout: 0)
     let names = Self.enablementLabels
     let title = fixture.navigationBars.matching(
       NSPredicate(format: "label IN %@ OR identifier IN %@", names, names))
-    guard title.firstMatch.waitForExistence(timeout: 5), title.count == 1,
-      pickerMatches(["Locations"], in: fixture).count == 0
+    let namedBar = title.firstMatch.waitForExistence(timeout: 5) && title.count == 1
+    let namedHeader = allowExactHeaderTitle && title.count == 0
+      && pickerHeaderTitle(names, in: fixture, cancel: cancel)
+    guard (namedBar || namedHeader), pickerMatches(["Locations"], in: fixture).count == 0
     else { throw PickerObservationError.rootUnverified }
   }
 
