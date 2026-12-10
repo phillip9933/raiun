@@ -251,6 +251,170 @@ final class FilesFixtureOptInTests: XCTestCase {
   }
   #endif
 
+  #if RAIUN_FIXTURE_ROOT_SENTINEL
+  private enum EnablementError: Error {
+    case editStateUnverified, domainStateUnverified, switchMissingOrAmbiguous, switchNotOff
+    case switchDidNotTurnOn, domainNotEnabledAfterDone
+  }
+
+  @MainActor
+  func testObserveDomainEnablement() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 360
+    let fixture = XCUIApplication()
+    fixture.launchArguments = [
+      "--raiun-files-fixture-ui-enable", "83efc813-88af-412c-be90-798e0bcb8109",
+    ]
+    fixture.launch()
+    let status = fixture.staticTexts["fixture-opt-in-status"]
+    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+    var cleanupAttempted = false
+    defer {
+      if !cleanupAttempted {
+        let removed = cancelObservation(fixture, status: status)
+        recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
+      }
+    }
+    guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+      throw FixtureTestError.fixtureNotRegistered
+    }
+    _ = readEnablement(fixture, stage: "before-files")
+
+    files.activate()
+    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+    if !browse.isSelected { browse.tap() }
+    try reachBrowseLocationsRoot(in: files, browse: browse)
+    let priorEditButtons = files.buttons.matching(Self.editLabel).count
+    try locationsRootMore(in: files, browse: browse).tap()
+    try selectLocationsEdit(in: files, priorEditButtons: priorEditButtons).tap()
+    _ = try enablementDoneButton(in: files)
+    _ = captureFilesIfForeground(files, named: "FilesLocationsEdit")
+
+    guard let enabledInEdit = readEnablement(fixture, stage: "in-edit") else {
+      throw EnablementError.domainStateUnverified
+    }
+    files.activate()
+    _ = try enablementDoneButton(in: files)
+    if enabledInEdit {
+      recordObservation("FILES_ENABLEMENT_V1 action=already-enabled")
+    } else {
+      try enableExactFixtureSwitch(in: files)
+    }
+
+    try enablementDoneButton(in: files).tap()
+    guard readEnablement(fixture, stage: "after-done") == true else {
+      throw EnablementError.domainNotEnabledAfterDone
+    }
+
+    files.activate()
+    try reachBrowseLocationsRoot(in: files, browse: browse)
+    try visibleFixtureRow(Self.enablementLabels, in: files).tap()
+    recordObservation("FILES_ENABLEMENT_V1 opened-fixture-location")
+    let rootChildVisible = (try? visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)) != nil
+    recordObservation("FILES_ENABLEMENT_V1 root-child-visible=\(rootChildVisible)")
+    _ = captureFilesIfForeground(files, named: "FilesFixtureDocument")
+    cleanupAttempted = true
+    let removed = cancelObservation(fixture, status: status)
+    recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
+    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+    XCTAssertTrue(rootChildVisible, "The enabled fixture did not show the exact Sample Folder.")
+  }
+
+  private static let enablementLabels = ["FilesFixture", "Raiun Files Rehearsal"]
+
+  @MainActor
+  private func readEnablement(_ fixture: XCUIApplication, stage: String) -> Bool? {
+    fixture.activate()
+    let receipt = fixture.staticTexts["fixture-opt-in-domain-receipt"]
+    let button = fixture.buttons["fixture-opt-in-read-domain"]
+    var observed: Bool?
+    defer {
+      let value = observed.map { $0 ? "enabled" : "disabled" } ?? "unverified"
+      recordObservation("FILES_ENABLEMENT_V1 stage=\(stage) domain=\(value)")
+    }
+    let prior = receipt.exists ? (receipt.value as? String).flatMap { Int($0) } : 0
+    guard let prior, (0..<10).contains(prior),
+      button.waitForExistence(timeout: 4), button.isHittable, button.isEnabled
+    else { return nil }
+    button.tap()
+    // A fresh sequence distinguishes a new read from a stale label with the same state.
+    let refreshed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND value == %@", String(prior + 1)),
+      object: receipt)
+    guard XCTWaiter.wait(for: [refreshed], timeout: 8) == .completed else { return nil }
+    switch receipt.label {
+    case "domain-present enabled=true expectedName=true": observed = true
+    case "domain-present enabled=false expectedName=true": observed = false
+    default: break
+    }
+    return observed
+  }
+
+  @MainActor
+  private func enablementDoneButton(in files: XCUIApplication) throws -> XCUIElement {
+    let done = try unique(files.buttons.matching(identifier: "Done"), timeout: 4)
+    let locations = files.staticTexts.matching(NSPredicate(format: "label == %@", "Locations"))
+    guard files.state == .runningForeground, done.isHittable, done.isEnabled,
+      locations.count == 1
+    else { throw EnablementError.editStateUnverified }
+    return done
+  }
+
+  @MainActor
+  private func enableExactFixtureSwitch(in files: XCUIApplication) throws {
+    let names = Self.enablementLabels
+    let exact = NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)
+    let rowID = NSPredicate(format: "identifier == %@", "DOC.sidebar.item.FilesFixture")
+    let namedRows = files.cells.matching(NSCompoundPredicate(orPredicateWithSubpredicates: [
+      exact, rowID,
+    ]))
+    let rows: XCUIElementQuery
+    if namedRows.count == 0 {
+      let bundleRows = files.cells.containing(.staticText, identifier: names[0])
+      let domainRows = files.cells.containing(.staticText, identifier: names[1])
+      let bundleCount = bundleRows.count
+      guard bundleCount == 0 || domainRows.count == 0 else {
+        recordObservation("FILES_ENABLEMENT_V1 action=ambiguous-row")
+        throw EnablementError.switchMissingOrAmbiguous
+      }
+      rows = bundleCount == 0 ? domainRows : bundleRows
+    } else {
+      rows = namedRows
+    }
+    let rowCount = rows.count
+    guard rowCount <= 1 else {
+      recordObservation("FILES_ENABLEMENT_V1 action=ambiguous-row")
+      throw EnablementError.switchMissingOrAmbiguous
+    }
+
+    let directSwitches = files.switches.matching(exact)
+    let switches = rowCount == 1 ? rows.firstMatch.switches : directSwitches
+    let count = switches.count
+    let directCount = directSwitches.count
+    recordObservation(
+      "FILES_ENABLEMENT_V1 switch-candidates=\(min(count, 9)) exact-labelled=\(min(directCount, 9))")
+    // If both routes resolve a switch, verify they identify the same accessible control.
+    let toggle = switches.firstMatch
+    guard count == 1, directCount <= 1, toggle.isHittable, toggle.isEnabled,
+      rowCount == 0 || directCount == 0
+        || (toggle.frame == directSwitches.firstMatch.frame
+          && toggle.identifier == directSwitches.firstMatch.identifier)
+    else { throw EnablementError.switchMissingOrAmbiguous }
+    guard toggle.value as? String == "0" else {
+      recordObservation("FILES_ENABLEMENT_V1 action=switch-not-explicitly-off")
+      throw EnablementError.switchNotOff
+    }
+    toggle.tap()
+    recordObservation("FILES_ENABLEMENT_V1 action=exact-switch-tap-returned")
+    let on = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+    guard XCTWaiter.wait(for: [on], timeout: 5) == .completed else {
+      throw EnablementError.switchDidNotTurnOn
+    }
+    recordObservation("FILES_ENABLEMENT_V1 switch-on=true")
+  }
+  #endif
+
   @MainActor
   private func visibleFixtureRow(
     _ labels: [String], in files: XCUIApplication, timeout: TimeInterval = 8

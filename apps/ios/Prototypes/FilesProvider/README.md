@@ -93,3 +93,16 @@ neither item appears and the provider submitted both, inspect root
 publication and Files routing. If the folder appears, the test still
 requires its child enumeration and exact nested preview. The test keeps
 the existing post-failure metadata check when the folder is absent.
+
+## Public Files domain enablement
+
+The [files-fixture-domain-enablement] marker runs the existing signed
+Simulator fixture on a new disposable device. The test reads the exact
+domain before Files, in Browse → Locations → Edit, and after Done. It taps
+once only when the domain reports disabled and a unique accessible switch
+for the fixture explicitly reports off. It leaves an already enabled domain
+alone. If the exact domain reports enabled after Done, the test opens the
+location and waits up to 25 seconds for **Sample Folder**. It cancels the
+fixture and checks exact-domain removal without requesting a download.
+The receipts distinguish domain state, Files visibility, callback collection,
+and cleanup.

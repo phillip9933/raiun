@@ -136,6 +136,7 @@ private struct FixtureOptInView: View {
   @State private var confirmed = false
   @State private var cancelled = false
   @State private var domainReceipt = ""
+  @State private var domainReceiptSequence = 0
   @State private var requestReceipt = ""
   @State private var metadataRequested = false
   @State private var metadataReceipt = ""
@@ -147,11 +148,16 @@ private struct FixtureOptInView: View {
         .accessibilityIdentifier("fixture-opt-in-continue")
         .disabled(status != "waiting-for-files-opt-in" || confirmed)
       Button("Read synthetic domain") {
-        Task { domainReceipt = await FixtureHydrationProbe.readDomainReceipt() }
+        Task {
+          domainReceipt = await FixtureHydrationProbe.readDomainReceipt()
+          domainReceiptSequence += 1
+        }
       }
       .accessibilityIdentifier("fixture-opt-in-read-domain")
       if !domainReceipt.isEmpty {
-        Text(verbatim: domainReceipt).accessibilityIdentifier("fixture-opt-in-domain-receipt")
+        Text(verbatim: domainReceipt)
+          .accessibilityIdentifier("fixture-opt-in-domain-receipt")
+          .accessibilityValue(Text(String(domainReceiptSequence)))
       }
       if !requestReceipt.isEmpty {
         Text(verbatim: requestReceipt).accessibilityIdentifier("fixture-opt-in-request-receipt")

@@ -179,9 +179,9 @@ jobs:
 
   files-opt-in:
     name: Files opt-in on iPhone SE / iOS 27.2
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') }}
     runs-on: xcode-27
-    timeout-minutes: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') && 45 || 37 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]')) && 45 || 37 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -212,7 +212,7 @@ jobs:
         id: opt-in-probe
         if: ${{ steps.opt-in-device.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: ${{ contains(github.event.head_commit.message, '[files-fixture-edit-observation]') && 20 || 12 }}
+        timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]')) && 20 || 12 }}
         shell: bash
         env:
           DEVICE: ${{ steps.opt-in-device.outputs.udid }}
@@ -222,9 +222,10 @@ jobs:
           SIGNED_CONTROL: ${{ contains(github.event.head_commit.message, '[files-fixture-signed-control]') }}
           DOCUMENT_GROUP: ${{ contains(github.event.head_commit.message, '[files-fixture-document-group]') }}
           ROOT_SENTINEL: ${{ contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') }}
+          DOMAIN_ENABLEMENT: ${{ contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') }}
         run: |
-          if [[ "$ROOT_SENTINEL" == true && "$DOCUMENT_GROUP" == true ]]; then
-            echo 'The root sentinel requires the existing ungrouped signed control.' >&2
+          if [[ ("$ROOT_SENTINEL" == true || "$DOMAIN_ENABLEMENT" == true) && "$DOCUMENT_GROUP" == true ]]; then
+            echo 'Select the existing ungrouped signed control for the root sentinel or domain enablement.' >&2
             exit 2
           fi
           if [[ "$SIGNED_CONTROL" == true && "$DOCUMENT_GROUP" == true ]]; then
@@ -236,7 +237,11 @@ jobs:
           elif [[ "$SIGNED_CONTROL" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
           fi
-          if [[ "$ROOT_SENTINEL" == true ]]; then
+          if [[ "$DOMAIN_ENABLEMENT" == true ]]; then
+            export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-domain-enablement
+          elif [[ "$ROOT_SENTINEL" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
             apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
               "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-root-sentinel
