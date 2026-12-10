@@ -88,7 +88,7 @@ struct FavoritesFileActions: View {
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
-    if !item.isFolder, !item.isEncryptedBoundary,
+    if !item.isEncryptedBoundary,
       let account = store.selectedAccount, let space = store.selectedSpace
     {
       let membership = model.membership(item: item, space: space, account: account)

@@ -80,20 +80,23 @@
       XCTAssertNil(h.store.favorites.listing)
     }
 
-    func testFolderFavoriteCanBeLocatedButCannotSendRemoveAction() async throws {
+    func testFolderFavoriteCanBeLocatedAndRemoved() async throws {
       let data = FavoritesHostData(folder: true)
       let h = try FavoritesHarness(test: self, data: data)
       h.install(snapshot: { try await data.snapshot() })
       let context = try h.context()
       await h.store.loadFavorites(context: context)
       let locator = try XCTUnwrap(h.store.favorites.listing?.rows.first?.locator)
-      await h.store.removeFavorite(locator, context: context)
-      XCTAssertEqual(h.store.favorites.failure, FavoritesError.unsupportedItem.localizedDescription)
-      let actions = await h.effects.actions
-      XCTAssertTrue(actions.isEmpty)
       let shown = await h.store.showFavorite(locator, context: context)
       XCTAssertTrue(shown)
       XCTAssertEqual(h.store.items.first?.isFolder, true)
+      let newContext = try h.context()
+      h.install(snapshot: { try await data.snapshot(empty: true) })
+      await h.store.removeFavorite(locator, context: newContext)
+      let actions = await h.effects.actions
+      XCTAssertEqual(actions, [false])
+      XCTAssertEqual(h.store.favorites.provenance, .checked)
+      XCTAssertTrue(h.store.favorites.listing?.rows.isEmpty == true)
     }
 
     func testRemovalDrainsLateRefreshWithoutTombstoningBeforeDurableJournalIntent() async throws {

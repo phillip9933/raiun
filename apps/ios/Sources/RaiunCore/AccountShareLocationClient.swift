@@ -71,6 +71,55 @@ extension ItemSharingClient {
     return location
   }
 
+  /// Revokes one reviewed public link only after locating its exact ordinary
+  /// resource, then confirms the acknowledged share ID is absent from a fresh
+  /// complete account inventory.
+  public func revokePublicLinkResource(
+    _ reviewed: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void = {}
+  ) async throws -> AccountShareInventory {
+    guard reviewed.canRevokePublicLink, let identity = reviewed.grantIdentity,
+      let shareID = String(data: identity.shareID, encoding: .utf8)
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let scoped = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
+    let location = try await ItemSharingClient(account: account, transport: scoped)
+      .locatePublicLinkResource(
+        reviewed, in: inventory, credential: credential, requireCurrent: requireCurrent)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard Data(location.item.id.utf8) == identity.resourceID,
+      location.item.isFolder == identity.isFolder,
+      !location.item.isEncryptedBoundary
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let actionBase = actionTransport ?? PublicLinkActionTransport(server: account.server)
+    let scopedAction = ScopedReadTransport(base: actionBase, requireCurrent: requireCurrent)
+    let acknowledgement = try await PublicLinksClient(
+      account: account, metadataTransport: scoped, actionTransport: scopedAction
+    ).revoke(shareID: shareID, for: location.item, in: location.space, credential: credential)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard Data(acknowledgement.shareID.utf8) == identity.shareID else {
+      throw PublicLinkError.outcomeUncertain
+    }
+
+    let refreshed: AccountShareInventory
+    do {
+      refreshed = try await ItemSharingClient(account: account, transport: scoped)
+        .accountInventory(credential: credential, requireCurrent: requireCurrent)
+      try await requireCurrent()
+    } catch {
+      throw PublicLinkError.outcomeUncertain
+    }
+    guard Data(refreshed.accountID.utf8) == identity.accountID,
+      Data(refreshed.server.absoluteString.utf8) == identity.server,
+      !refreshed.rows.contains(where: { $0.wireShareID == identity.shareID })
+    else { throw PublicLinkError.outcomeUncertain }
+    return refreshed
+  }
+
   private static func sameInventoryValue(_ lhs: String?, _ rhs: String?) -> Bool {
     switch (lhs, rhs) {
     case (nil, nil): true

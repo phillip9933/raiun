@@ -29,6 +29,21 @@ final class FavoritesClientTests: XCTestCase {
     }
   }
 
+  func testOrdinaryFolderCanBeFollowedAndUnfollowedAfterExactVerification() async throws {
+    let folder = fixture.item(
+      url: fixture.space.davRoot.appendingPathComponent("Folder", isDirectory: true), folder: true)
+    for favorite in [true, false] {
+      let metadata = FavoritesFixtureTransport(fixture.metadata(for: folder))
+      let action = FavoritesFixtureTransport([HTTPResponse(status: 204, body: Data())])
+      try await client(metadata, action).setFavorite(
+        favorite, for: folder, in: fixture.space, credential: fixture.credential)
+      let reads = await metadata.recorded()
+      XCTAssertEqual(reads.map(\.httpMethod), ["GET", "PROPFIND"])
+      let requests = await action.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), [favorite ? "POST" : "DELETE"])
+    }
+  }
+
   func testAuthorityIsCheckedBeforeReadsImmediatelyBeforeMutationAndAfterAcknowledgement()
     async throws
   {
@@ -51,7 +66,8 @@ final class FavoritesClientTests: XCTestCase {
 
   func testUnadmittedAndUnsupportedItemsMakeNoRequest() async throws {
     let targets = [
-      fixture.item(folder: true), fixture.item(encrypted: true), fixture.item(etag: nil),
+      fixture.item(folder: true, encrypted: true), fixture.item(encrypted: true),
+      fixture.item(etag: nil),
       fixture.item(etag: "W/\"v1\""), fixture.item(url: fixture.space.davRoot),
       fixture.item(url: URL(string: "https://foreign.example.test/dav/spaces/storage/Plan.txt")!),
       fixture.item(url: fixture.server.appendingPathComponent("dav/spaces/other/Plan.txt")),
@@ -64,13 +80,7 @@ final class FavoritesClientTests: XCTestCase {
         try await client(metadata, action).setFavorite(
           true, for: target, in: fixture.space, credential: fixture.credential)
         XCTFail("Unsupported item reached the action")
-      } catch {
-        if target.isFolder {
-          XCTAssertEqual(error as? FavoritesError, .unsupportedItem)
-        } else {
-          XCTAssertTrue(error is CloudError)
-        }
-      }
+      } catch { XCTAssertTrue(error is CloudError) }
       let reads = await metadata.recorded()
       let writes = await action.recorded()
       XCTAssertTrue(reads.isEmpty)

@@ -135,9 +135,112 @@ final class AccountShareLocationClientTests: XCTestCase {
     XCTAssertEqual(withdrawnRequests.count, 5)
   }
 
+  func testPublicLinkRevocationLocatesExactResourceThenConfirmsFreshAbsence() async throws {
+    let metadata = SearchFixtureTransport([
+      sharingCapabilities(), inventory(),
+      sharingCapabilities(),
+      SearchFixtures.spaces(),
+      SearchFixtures.report([SearchFixtures.row(targetURL.absoluteString, id: targetID)]),
+      SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]), itemShares(), sharingCapabilities(), emptyInventory(),
+    ])
+    let actions = SearchFixtureTransport([ocs(NSNull())])
+    let (snapshot, review) = reviewFixture()
+
+    let remaining = try await ItemSharingClient(
+      account: account, transport: metadata, actionTransport: actions
+    ).revokePublicLinkResource(review, in: snapshot, credential: credential)
+
+    XCTAssertTrue(remaining.rows.isEmpty)
+    let writes = await actions.recorded()
+    XCTAssertEqual(writes.count, 1)
+    XCTAssertEqual(writes[0].httpMethod, "DELETE")
+    XCTAssertEqual(
+      writes[0].url?.absoluteString,
+      "https://cloud.example.test/ocs/v2.php/apps/files_sharing/api/v1/shares/\(shareID)?format=json"
+    )
+    let reads = await metadata.recorded()
+    XCTAssertEqual(reads.filter { $0.httpMethod == "REPORT" }.count, 1)
+    XCTAssertEqual(reads.filter { $0.httpMethod == "PROPFIND" }.count, 2)
+    XCTAssertEqual(reads.last?.url?.query, "format=json")
+  }
+
+  func testAmbiguousPublicLinkLocationCannotDispatchRevoke() async throws {
+    let secondURL = SearchFixtures.otherSpace.davRoot.appendingPathComponent("Plan.txt")
+    let metadata = SearchFixtureTransport([
+      sharingCapabilities(), inventory(), sharingCapabilities(),
+      SearchFixtures.spaces([SearchFixtures.space, SearchFixtures.otherSpace]),
+      SearchFixtures.report([
+        SearchFixtures.row(targetURL.absoluteString, id: targetID),
+        SearchFixtures.row(secondURL.absoluteString, id: targetID),
+      ]),
+    ])
+    let actions = SearchFixtureTransport([])
+    let (snapshot, review) = reviewFixture()
+
+    do {
+      _ = try await ItemSharingClient(
+        account: account, transport: metadata, actionTransport: actions
+      ).revokePublicLinkResource(review, in: snapshot, credential: credential)
+      XCTFail("An ambiguous resource location must not reach link revocation.")
+    } catch let error as ItemSharingError {
+      XCTAssertEqual(error, .inventoryRowUnavailable)
+    } catch {
+      XCTFail("Unexpected location failure: \(error)")
+    }
+    let writes = await actions.recorded()
+    let requests = await metadata.recorded()
+    XCTAssertTrue(writes.isEmpty)
+    XCTAssertEqual(requests.count, 5)
+  }
+
+  func testAcknowledgedPublicLinkRevokeStillRequiresFreshInventoryAbsence() async throws {
+    let metadata = SearchFixtureTransport([
+      sharingCapabilities(), inventory(),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      SearchFixtures.report([SearchFixtures.row(targetURL.absoluteString, id: targetID)]),
+      SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID),
+      ]),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID),
+      ]), itemShares(), sharingCapabilities(), inventory(),
+    ])
+    let actions = SearchFixtureTransport([ocs(NSNull())])
+    let (snapshot, review) = reviewFixture()
+
+    do {
+      _ = try await ItemSharingClient(
+        account: account, transport: metadata, actionTransport: actions
+      ).revokePublicLinkResource(review, in: snapshot, credential: credential)
+      XCTFail("An acknowledged revoke still present in fresh inventory is uncertain.")
+    } catch let error as PublicLinkError {
+      XCTAssertEqual(error, .outcomeUncertain)
+    } catch {
+      XCTFail("Unexpected revocation failure: \(error)")
+    }
+
+    let writes = await actions.recorded()
+    XCTAssertEqual(writes.count, 1)
+    XCTAssertEqual(writes.first?.httpMethod, "DELETE")
+  }
+
   func testReviewEligibilityRequiresPublicTypeKnownKindAndSafeNameSeed() {
     let (snapshot, review) = reviewFixture()
     XCTAssertTrue(review.canLocatePublicLinkResource)
+    XCTAssertTrue(review.canRevokePublicLink)
     XCTAssertTrue(snapshot.rows[0].canOpenDetails)
 
     let unknownKind = details(
@@ -146,8 +249,10 @@ final class AccountShareLocationClientTests: XCTestCase {
         shareID: Data(shareID.utf8), resourceID: Data(targetID.utf8), kind: .publicLink,
         recipientID: nil, ordinaryRecipient: false, isFolder: nil), path: "/Plan.txt")
     XCTAssertFalse(unknownKind.canLocatePublicLinkResource)
+    XCTAssertFalse(unknownKind.canRevokePublicLink)
     let unsafeName = details(identity: identity(), path: "https://example.test/Plan.txt")
     XCTAssertFalse(unsafeName.canLocatePublicLinkResource)
+    XCTAssertFalse(unsafeName.canRevokePublicLink)
   }
 
   private func assertUnlocatable(
@@ -208,6 +313,34 @@ final class AccountShareLocationClientTests: XCTestCase {
       """
       {"ocs":{"meta":{"status": "ok", "statuscode": 100, "message": "OK", "totalitems": "1"},"data":[{"id":"\(shareID)","share_type":3,"item_source":"\(source)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"name":"Reviewed link"}]}}
       """)
+  }
+
+  private func emptyInventory() -> HTTPResponse {
+    SearchFixtures.json(
+      """
+      {"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK","totalitems":"0"},"data":[]}}
+      """)
+  }
+
+  private func itemShares() -> HTTPResponse {
+    SearchFixtures.json(
+      """
+      {"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK","totalitems":"1"},"data":[{"id":"\(shareID)","share_type":3,"item_source":"\(targetID)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"name":"Reviewed link"}]}}
+      """)
+  }
+
+  private func sharingCapabilities() -> HTTPResponse {
+    SearchFixtures.json(
+      """
+      {"ocs":{"meta":{"statuscode":100},"data":{"capabilities":{"dav":{"reports":["search-files"]},"files_sharing":{"api_enabled":true,"public":{"enabled":true,"password":{"enforced":false},"expire_date":{"enabled":true,"enforced":false}}}}}}}
+      """)
+  }
+
+  private func ocs(_ data: Any) -> HTTPResponse {
+    let body = try! JSONSerialization.data(withJSONObject: [
+      "ocs": ["meta": ["status": "ok", "statuscode": 100, "message": "OK"], "data": data]
+    ])
+    return HTTPResponse(status: 200, body: body)
   }
 
   private func listing(_ rows: [String]) -> HTTPResponse {

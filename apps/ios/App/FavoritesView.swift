@@ -127,11 +127,6 @@ private struct FavoritesContent: View {
                 visibleCount += 200
               }
             }
-          } footer: {
-            Text(
-              "Adding and removing Favorites currently supports files. Folders can be shown in their location."
-            )
-            .foregroundStyle(theme.mutedText)
           }
         }
       }

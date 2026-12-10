@@ -202,6 +202,11 @@ private struct AccountShareInventoryList: View {
         },
         revoke: { review in
           guard detailsAreCurrent(detail) else { throw CancellationError() }
+          if review.canRevokePublicLink {
+            return try await store.revokePublicInventoryLink(
+              review, in: detail.snapshot, context: context, scene: scope.scene,
+              sceneRevision: scope.revision)
+          }
           return try await store.revokeAccountInventoryShare(
             review, context: context, scene: scope.scene, sceneRevision: scope.revision)
         },

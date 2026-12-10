@@ -65,7 +65,6 @@ extension AppStore {
         guard location.accountID.utf8.elementsEqual(context.account.id.utf8) else {
           throw CloudError.invalidResponse
         }
-        guard !location.item.isFolder else { throw FavoritesError.unsupportedItem }
         guard !location.item.isEncryptedBoundary else { throw CloudError.vaultUnsupported }
         self.favorites.markSaved()
         try await services.action(false, location.item, location.space, authorization) {
@@ -79,7 +78,7 @@ extension AppStore {
   }
 
   func setFavorite(_ desired: Bool, item: CloudItem, context: AccountSearchContext) async {
-    guard !item.isFolder, !item.isEncryptedBoundary, items.contains(item),
+    guard !item.isEncryptedBoundary, items.contains(item),
       let space = selectedSpace, searchContextIsCurrent(context)
     else { return }
     let succeeded = await favorites.run(
@@ -94,7 +93,7 @@ extension AppStore {
         }
         self.favorites.markSaved()
         try await services.action(desired, item, space, authorization) {
-          try await self.requireFavorites(context, ticket: ticket)
+          try await self.requireFavoriteItem(item, in: space, context: context, ticket: ticket)
         }
         try self.requireFavorites(context, ticket: ticket)
         try await self.refreshAfterFavoriteChange(
@@ -107,6 +106,15 @@ extension AppStore {
       } else if succeeded {
         message = desired ? "Added to Favorites." : "Removed from Favorites."
       }
+    }
+  }
+
+  private func requireFavoriteItem(
+    _ item: CloudItem, in space: CloudSpace, context: AccountSearchContext, ticket: UUID
+  ) throws {
+    try requireFavorites(context, ticket: ticket)
+    guard selectedSpace == space, items.contains(item) else {
+      throw AccountFavoritesError.unavailable
     }
   }
 

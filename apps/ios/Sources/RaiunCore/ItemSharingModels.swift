@@ -114,6 +114,17 @@ public struct AccountShareInventoryDetails: Sendable {
     return true
   }
 
+  /// Public links need a freshly located ordinary resource before the scoped
+  /// PublicLinksClient can perform its exact direct-link preflight.
+  public var canRevokePublicLink: Bool {
+    guard row.kind == .publicLink, let identity = grantIdentity, identity.kind == .publicLink,
+      publicLinkLocatePattern != nil,
+      let shareID = String(data: identity.shareID, encoding: .utf8),
+      (try? PublicLinkPolicy.encodedID(shareID)) != nil
+    else { return false }
+    return true
+  }
+
   /// Whether this exact reviewed row has the minimum metadata for a fresh, exact-ID locate.
   public var canLocatePublicLinkResource: Bool { publicLinkLocatePattern != nil }
 

@@ -4,7 +4,7 @@ import Foundation
 public struct ItemSharingClient: Sendable {
   let account: CloudAccount
   let transport: any HTTPTransport
-  private let actionTransport: (any HTTPTransport)?
+  let actionTransport: (any HTTPTransport)?
   static let maximumCapabilityBytes = 1_024 * 1_024
   static let maximumShareBytes = 4 * 1_024 * 1_024
   private static let sharesPath = "ocs/v2.php/apps/files_sharing/api/v1/shares"

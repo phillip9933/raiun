@@ -40,6 +40,18 @@ extension AppStore {
     }
   }
 
+  func revokePublicInventoryLink(
+    _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID
+  ) async throws -> AccountShareInventory {
+    try await withAccountShareInventoryClient(
+      context, in: scene, sceneRevision: sceneRevision, mutating: true
+    ) { client, authorization, requireCurrent in
+      try await client.revokePublicLinkResource(
+        review, in: inventory, credential: authorization, requireCurrent: requireCurrent)
+    }
+  }
+
   func locatePublicInventoryResource(
     _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
     context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID

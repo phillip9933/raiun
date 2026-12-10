@@ -620,10 +620,16 @@ refreshes the inventory to verify that the grant is gone. If the
 outcome is uncertain, the detail screen offers a fresh check.
 An eligible public link offers **Locate shared item**. Raiun rechecks the
 reviewed share, looks for one exact resource identity in search, and verifies
-the containing folder before opening it in Files. Existing file sharing
-controls are available from the verified file row. Inventory editing and
-public-link revocation directly from inventory remain open, along with
-native and live acceptance.
+the containing folder before opening it in Files. **Revoke share** uses the
+same location check, then verifies the exact link and reloads the public
+links list to confirm its removal. Inventory editing, native testing and live
+acceptance remain open.
+
+Ordinary folders can be added to and removed from Favorites. Raiun checks
+the folder's identity, type and version before submitting the change. The
+account-level Favorites list reloads after acknowledgment. The separate file
+selection batch still applies to ordinary files. Native and live checks are
+pending. [OpenCloud Favorites](https://docs.opencloud.eu/docs/user/files-and-folders/organize/favorites/)
 
 ## Parity status rules
 

@@ -51,8 +51,12 @@ struct AccountShareDetailsView: View {
         Button("Revoke share", role: .destructive) { revokeReviewedShare() }
           .accessibilityIdentifier("shares.inventory.detail.confirm-revoke")
       } message: {
-        if current, case .loaded(let details) = state, let recipient = details.row.recipientName {
-          Text(verbatim: recipient)
+        if current, case .loaded(let details) = state {
+          if details.row.kind == .publicLink {
+            Text(verbatim: details.row.path ?? String(localized: "Name unavailable"))
+          } else if let recipient = details.row.recipientName {
+            Text(verbatim: recipient)
+          }
         }
       }
     }
@@ -160,7 +164,9 @@ struct AccountShareDetailsView: View {
   }
 
   private func allowsRevocation(_ details: AccountShareInventoryDetails) -> Bool {
-    details.canRevoke && details.row.path != nil && details.row.recipientName != nil
+    guard details.row.path != nil else { return false }
+    if details.canRevokePublicLink { return true }
+    return details.canRevoke && details.row.recipientName != nil
   }
 
   private func locateReviewedItem(_ review: AccountShareInventoryDetails) {
