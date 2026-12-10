@@ -7,6 +7,9 @@ public struct EncryptedSpaceRootProof: Sendable {
   /// Exact Base64 UTF-8 property bytes. The future vault owner must authenticate them.
   public let opaqueProof: Data
 
+  /// The same-origin DAV root bound to this wire-validated proof.
+  public var verifiedRootURL: URL { locator.advertisedRoot }
+
   fileprivate init(locator: EncryptedSpaceLocator, davRootID: String, opaqueProof: Data) {
     self.locator = locator
     self.davRootID = davRootID

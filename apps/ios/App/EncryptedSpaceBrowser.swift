@@ -301,7 +301,7 @@
         }
         return UnlockProof(
           locator: locator, name: current.locator.name, spaceID: current.locator.id,
-          rootID: current.locator.rootItemID, rootURL: current.locator.advertisedRoot,
+          rootID: current.locator.rootItemID, rootURL: current.verifiedRootURL,
           opaqueProof: current.opaqueProof, directory: EncryptedDirectory(root: current))
       case .folder(let selected):
         let current = try await store.encryptedFolderProof(selected, context: permit.context) {
