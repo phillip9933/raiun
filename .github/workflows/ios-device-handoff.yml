@@ -1,0 +1,148 @@
+name: Raiun iPhone development handoff
+
+on:
+  push:
+    branches: [work/ios-vault-combined-20261204]
+    paths:
+      - .github/workflows/ios-device-handoff.yml
+
+permissions:
+  contents: read
+
+jobs:
+  device:
+    if: contains(github.event.head_commit.message, '[iphone-development-handoff]')
+    name: Build and encrypt the unsigned arm64 iPhone app
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      RAIUN_VAULT_EVIDENCE: ${{ github.workspace }}/ios-device-handoff-evidence
+    defaults:
+      run:
+        working-directory: apps/ios
+        shell: bash
+    steps:
+      - name: Check out source without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve the locked Rust build inputs
+        run: |
+          mkdir -p "$RAIUN_VAULT_EVIDENCE"
+          git rev-parse HEAD HEAD:apps/ios > "$RAIUN_VAULT_EVIDENCE/source.txt"
+          xcodebuild -version > "$RAIUN_VAULT_EVIDENCE/toolchain.txt"
+          printf 'RAIUN_VAULT_SDK_DIR=%s\n' "$RUNNER_TEMP/RaiunVaultBridgeSDK" >> "$GITHUB_ENV"
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup target add --toolchain 1.100.0 \
+            aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          cargo +1.100.0 fetch --locked --manifest-path VaultBridge/Cargo.toml
+      - name: Prepare and verify the static Apple SDK and notices
+        run: |
+          python3 scripts/check_vault_bridge_apple.py --output "$RAIUN_VAULT_SDK_DIR" \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/vault-sdk.log"
+          cp "$RAIUN_VAULT_SDK_DIR/manifest.json" "$RAIUN_VAULT_EVIDENCE/vault-sdk-manifest.json"
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" > "$RUNNER_TEMP/vault-libraries.txt"
+          mkdir -p VaultBridge/Generated
+          test ! -e VaultBridge/Generated/VaultBridgeNotices
+          /usr/bin/ditto "$RAIUN_VAULT_SDK_DIR/Notices-v1" VaultBridge/Generated/VaultBridgeNotices
+          {
+            IFS= read -r device
+            IFS= read -r simulator
+          } < "$RUNNER_TEMP/vault-libraries.txt"
+          {
+            printf 'RAIUN_VAULT_DEVICE_LIBRARY=%s\n' "$device"
+            printf 'RAIUN_VAULT_SIMULATOR_LIBRARY=%s\n' "$simulator"
+          } >> "$GITHUB_ENV"
+      - name: Resolve the committed AppAuth package
+        id: resolve
+        run: |
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -resolvePackageDependencies \
+            2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
+      - name: Build and inspect an unsigned Vault-linked iPhone Release
+        id: device
+        if: '!cancelled() && steps.resolve.outcome == ''success'''
+        run: |
+          git diff --exit-code HEAD -- Config/App.entitlements
+          xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Release \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+            -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunDevice" \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            "RAIUN_VAULT_DEVICE_LIBRARY=$RAIUN_VAULT_DEVICE_LIBRARY" \
+            build 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/iphone-release.log"
+          link_map=$(find "$RUNNER_TEMP/RaiunDevice" -type f -name 'Raiun-LinkMap-arm64.txt' -print)
+          export RAIUN_VAULT_APP="$RUNNER_TEMP/RaiunDevice/Build/Products/Release-iphoneos/Raiun.app"
+          python3 scripts/verify_linked_vault.py --sdk "$RAIUN_VAULT_SDK_DIR" \
+            --bundle "$RAIUN_VAULT_APP" --platform device --link-map "$link_map" \
+            > "$RAIUN_VAULT_EVIDENCE/iphone-link.json"
+          python3 - <<'PY' > "$RAIUN_VAULT_EVIDENCE/iphone-bundle.json"
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, "scripts")
+          from ci import inspect_bundle
+
+          app = Path(os.environ["RAIUN_VAULT_APP"])
+          checkout = Path(os.environ["RUNNER_TEMP"], "RaiunPackages/checkouts/AppAuth-iOS")
+          print(json.dumps(inspect_bundle(app, checkout)))
+          PY
+      - name: Wrap the app for local development signing
+        run: |
+          set -euo pipefail
+          openssl="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$openssl"
+          handoff=$(mktemp -d "$RUNNER_TEMP/RaiunHandoff.XXXXXX")
+          trap 'rm -rf "$handoff"' EXIT
+          app="$RUNNER_TEMP/RaiunDevice/Build/Products/Release-iphoneos/Raiun.app"
+          test -d "$app/PlugIns/RaiunShareExtension.appex"
+          xcrun vtool -show-build "$app/Raiun" > "$RAIUN_VAULT_EVIDENCE/iphone-platform.log"
+          /usr/bin/ditto -c -k --keepParent "$app" "$handoff/Raiun.app.zip"
+          # This public recipient certificate is specific to the one-time local handoff.
+          # GitHub receives neither a signing credential nor the decryption key.
+          cat > "$handoff/recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEHTCCAoWgAwIBAgIUIMoFObPdyO3E4ZlW8vXLsvYJNREwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdUmFpdW4gVVNCIGNhbmRpZGF0ZSB0cmFuc3BvcnQwHhcN
+          MjYxMjEwMDcyMzAxWhcNMjYxMjE3MDcyMzAxWjAoMSYwJAYDVQQDDB1SYWl1biBV
+          U0IgY2FuZGlkYXRlIHRyYW5zcG9ydDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAJp8BO4nspMV9zE2tYyMwfH9OpupeMjYOELT8CiDnU2FnfvuAsx4r/Fk
+          fb9z8IbxIxqbJUPEgUBqKKAzsGRSaAf52wP7VWYxD+ojrV/XC8/SxgIg+Oyc0ITS
+          rH3BNPsY15eSO+yLYRiJHSoRBpaILU59D7mQrBwDAzmbckLSOcGXBTsTI/q39cio
+          wYYcxB1lYZnSA323N7aVjpDBQKFZnHcmPFFu0SattR1oLzJVG2DBT3sjrZoCWB7Y
+          X2ws3cHtT8BTNi9nm/R9fI1YIxg110sjQmQR0b0UupYhBdAQZ9TXdvzVu1/s8YZ/
+          JnI04Ngx+bvh5rj5Fdz28GujJzZGotZ0bwVlHZDXGFeoh6u0aROr+lTNMiCLzReK
+          EwRso5ZauUQHGYSamsIBRfIRa6ndaQzh2vW3x06OVdMHX1puWDBjkh30ykQdHTg9
+          pVA9Yu58kVHWjJKxNYTZQn0m54SVBSrsqEAzXL4z/9let64gIWKwJMbEv1le1M6F
+          We8C243CKwIDAQABoz8wPTAdBgNVHQ4EFgQU3MA6SKIwD9zmS5HvNf/jmNmeubYw
+          DgYDVR0PAQH/BAQDAgUgMAwGA1UdEwEB/wQCMAAwDQYJKoZIhvcNAQELBQADggGB
+          ACMn91bRQ6ZAJb/LfmaOjF20FxtQMxZANbyaU2OvtvbGcHPB7lwxDjfww3qAvozE
+          uOXToqRFAg3SmivspkzGNY1Ca3uB36x0ugtY8Ugq/Uqy19jfirg2Q32FmirfRLmJ
+          +HuALtvAnxUECK91qZKt9rByNMI/FvE0GkNbhUjWrctiAdy0LaVCUnvMbjSJH074
+          2CUDRNAccas+SmEW7imUutDNnLK0VAIeVbJyG8T52Ys3unlay3e/dVQYo4sxwsN2
+          pyx+ZYzCLUnuXTG9dAU5Y81RsMW7yCyccA+XltIyw2QSeYDhjl73cAIB89ZLyrfq
+          Rih653+YvMVxm0Htq+8SNDVaOYycJW0EMfRokchv1TYelIAKVKz7uUn+TPrfnZve
+          FZnaNCsU0y+9Mb9SzKU+cPlfzx8MazJGNgFgsjUGgANrsUd1RlpgSuSn6yM/QbN/
+          NOD+PPZ9QBEhjMmjM4zouqFpZBD4iB3IxrgdfOW3sEQsf+bv3bP0+8JufXbvCjZu
+          IQ==
+          -----END CERTIFICATE-----
+          PEM
+          "$openssl" cms -encrypt -binary -aes-256-gcm -outform DER \
+            -in "$handoff/Raiun.app.zip" -out "$RAIUN_VAULT_EVIDENCE/Raiun.app.zip.cms" \
+            "$handoff/recipient.pem"
+          (
+            cd "$RAIUN_VAULT_EVIDENCE"
+            shasum -a 256 Raiun.app.zip.cms > SHA256SUMS
+          )
+      - name: Upload encrypted candidate and build evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-encrypted-device-handoff-${{ github.sha }}
+          path: ios-device-handoff-evidence/
+          if-no-files-found: error
+          retention-days: 3
