@@ -17,6 +17,14 @@ RUN = "83efc813-88af-412c-be90-798e0bcb8109"
 BEGIN = f"FILES_ACTIVATION_BEGIN_V1 {RUN}"
 END = f"FILES_ACTIVATION_END_V1 {RUN}"
 HOST_EVENTS = {BEGIN, END}
+HOST_SENTINEL_EVENTS = {
+    f"FILES_ROOT_SENTINEL_HOST_V1 {stage}": f"root-sentinel-{stage}"
+    for stage in (
+        "add-entered", "add-returned", "exact-domain-readback",
+        "domain-enabled-connected", "domain-enabled-disconnected",
+        "domain-disabled-connected", "domain-disabled-disconnected",
+    )
+}
 HOST_GROUP_EVENTS = {
     "FILES_DOCUMENT_GROUP_HOST_V1 available": "document-group-host-available",
     "FILES_DOCUMENT_GROUP_HOST_V1 unavailable": "document-group-host-unavailable",
@@ -28,6 +36,7 @@ PROVIDER_EVENTS = {
         "init-fixture-domain", "init-other-domain", "invalidated", "root-item-requested",
         "root-item-returned", "root-item-rejected",
         "document-group-provider-available", "document-group-provider-unavailable",
+        "root-sentinel-and-sample-folder-submitted",
     )
 } | {
     f"{PREFIX}{stage}-{scope}"
@@ -40,7 +49,10 @@ PROVIDER_EVENTS = {
     )
 } | {
     f"{PREFIX}items-batch-{scope}-{count}"
-    for scope, count in (("root", 1), ("sample-folder", 1), ("working-set", 2), ("trash", 0))
+    for scope, count in (
+        ("root", 1), ("root", 2), ("sample-folder", 1), ("working-set", 2),
+        ("working-set", 3), ("trash", 0),
+    )
 }
 HYDRATION_EVENTS = {"FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1"}
 MAXIMUM_BYTES = 256 * 1024
@@ -50,9 +62,10 @@ STREAM_TIMEOUT = 11 * 60
 STARTUP_GRACE = 0.5
 DRAIN_GRACE = 3
 
+HOST_DIAGNOSTICS = HOST_GROUP_EVENTS | HOST_SENTINEL_EVENTS
 CATEGORY_EVENTS = {
     "synthetic-activation": PROVIDER_EVENTS,
-    "synthetic-hydration": HOST_EVENTS | HOST_GROUP_EVENTS.keys() | HYDRATION_EVENTS,
+    "synthetic-hydration": HOST_EVENTS | HOST_DIAGNOSTICS.keys() | HYDRATION_EVENTS,
 }
 BOUNDARY_NAMES = {BEGIN: "registration-begin", END: "registration-end"}
 
@@ -64,7 +77,7 @@ def log_predicate():
             f'{{{", ".join(json.dumps(message) for message in sorted(messages))}}})'
         )
 
-    host = match("FilesFixture", "synthetic-hydration", HOST_EVENTS | HOST_GROUP_EVENTS.keys())
+    host = match("FilesFixture", "synthetic-hydration", HOST_EVENTS | HOST_DIAGNOSTICS.keys())
     provider = match("FilesFixtureProvider", "synthetic-activation", PROVIDER_EVENTS)
     hydration = match("FilesFixtureProvider", "synthetic-hydration", HYDRATION_EVENTS)
     return f'subsystem == "{SUBSYSTEM}" AND ({host} OR {provider} OR {hydration})'
@@ -95,9 +108,9 @@ def report_for(state, matches):
     verified = state == "drained" and len(starts) == len(ends) == 1 and starts[0] < ends[0]
     ordered = sorted(matches, key=lambda match: match[0])
     def event_name(event):
-        return HOST_GROUP_EVENTS.get(event, BOUNDARY_NAMES.get(event, event.removeprefix(PREFIX)))
+        return HOST_DIAGNOSTICS.get(event, BOUNDARY_NAMES.get(event, event.removeprefix(PREFIX)))
 
-    observations = PROVIDER_EVENTS | HYDRATION_EVENTS | HOST_GROUP_EVENTS.keys()
+    observations = PROVIDER_EVENTS | HYDRATION_EVENTS | HOST_DIAGNOSTICS.keys()
     events = [
         {"elapsedSeconds": round((at - starts[0]).total_seconds(), 6), "event": event_name(event)}
         for at, event in ordered
@@ -202,11 +215,43 @@ def collect(device, evidence):
     return report_for(state, matches)
 
 
+def verify_root_sentinel(evidence):
+    try:
+        report = json.loads((evidence / "files-activation-events.json").read_text())
+    except (OSError, ValueError):
+        report = {}
+    complete = report.get("collection") == "complete"
+    events = {entry["event"] for entry in report.get("events", [])}
+    checks = {
+        "window-complete": complete,
+        "registration-add-returned": complete and "root-sentinel-add-returned" in events,
+        "registration-exact-domain": complete and "root-sentinel-exact-domain-readback" in events,
+        "root-two-items-submitted": complete and {
+            "items-batch-root-2", "root-sentinel-and-sample-folder-submitted",
+        } <= events,
+        "sample-folder-one-item-submitted": complete and {
+            "items-entered-sample-folder", "items-batch-sample-folder-1", "items-finished-sample-folder",
+        } <= events,
+    }
+    (evidence / "files-root-sentinel-callbacks.txt").write_text(
+        "".join(f"{check}={str(observed).lower()}\n" for check, observed in checks.items()),
+        encoding="utf-8",
+    )
+    return all(checks.values())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("device", type=UUID)
-    parser.add_argument("evidence", type=Path)
+    parser.add_argument("device", type=UUID, nargs="?")
+    parser.add_argument("evidence", type=Path, nargs="?")
+    parser.add_argument("--verify-root-sentinel", type=Path)
     arguments = parser.parse_args()
+    if arguments.verify_root_sentinel is not None:
+        if arguments.device is not None or arguments.evidence is not None:
+            parser.error("use either DEVICE EVIDENCE or --verify-root-sentinel EVIDENCE")
+        raise SystemExit(not verify_root_sentinel(arguments.verify_root_sentinel))
+    if arguments.device is None or arguments.evidence is None:
+        parser.error("expected DEVICE EVIDENCE")
     report = collect(arguments.device, arguments.evidence)
     (arguments.evidence / "files-activation-events.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8",

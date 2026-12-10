@@ -6,6 +6,9 @@ enum FixtureNode: CaseIterable, Equatable {
   case root
   case folder
   case document
+  #if RAIUN_FIXTURE_ROOT_SENTINEL
+  case rootSentinel
+  #endif
 
   static let payload = Data("Raiun File Provider synthetic rehearsal.\n".utf8)
   static let date = Date(timeIntervalSince1970: 1_796_774_400)
@@ -15,6 +18,9 @@ enum FixtureNode: CaseIterable, Equatable {
     case .root: .rootContainer
     case .folder: NSFileProviderItemIdentifier("fixture-folder-v1")
     case .document: FixtureDomain.documentIdentifier
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    case .rootSentinel: NSFileProviderItemIdentifier("fixture-root-sentinel-v1")
+    #endif
     }
   }
 
@@ -27,14 +33,40 @@ enum FixtureNode: CaseIterable, Equatable {
     case .root: FixtureDomain.displayName
     case .folder: "Sample Folder"
     case .document: "Synthetic.txt"
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    case .rootSentinel: "Raiun Root Sentinel.txt"
+    #endif
     }
   }
 
   var children: [Self] {
     switch self {
-    case .root: [.folder]
+    case .root: Self.rootChildren
     case .folder: [.document]
     case .document: []
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    case .rootSentinel: []
+    #endif
+    }
+  }
+
+  private static var rootChildren: [Self] {
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    [.folder, .rootSentinel]
+    #else
+    [.folder]
+    #endif
+  }
+
+  var isFolder: Bool { self == .root || self == .folder }
+
+  var filePayload: Data? {
+    switch self {
+    case .document: Self.payload
+    case .root, .folder: nil
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    case .rootSentinel: Data("Raiun synthetic root sentinel.\n".utf8)
+    #endif
     }
   }
 
@@ -53,18 +85,18 @@ final class FixtureItem: NSObject, NSFileProviderItemProtocol {
   var itemIdentifier: NSFileProviderItemIdentifier { node.identifier }
   var parentItemIdentifier: NSFileProviderItemIdentifier { node.parentIdentifier }
   var filename: String { node.name }
-  var contentType: UTType { node == .document ? .utf8PlainText : .folder }
+  var contentType: UTType { node.isFolder ? .folder : .utf8PlainText }
   var capabilities: NSFileProviderItemCapabilities {
-    node == .document ? [.allowsReading] : [.allowsReading, .allowsContentEnumerating]
+    node.isFolder ? [.allowsReading, .allowsContentEnumerating] : [.allowsReading]
   }
   var fileSystemFlags: NSFileProviderFileSystemFlags {
-    node == .document ? [.userReadable] : [.userReadable, .userExecutable]
+    node.isFolder ? [.userReadable, .userExecutable] : [.userReadable]
   }
   var documentSize: NSNumber? {
-    node == .document ? NSNumber(value: FixtureNode.payload.count) : nil
+    node.filePayload.map { NSNumber(value: $0.count) }
   }
   var childItemCount: NSNumber? {
-    node == .document ? nil : NSNumber(value: node.children.count)
+    node.isFolder ? NSNumber(value: node.children.count) : nil
   }
   var contentModificationDate: Date? { FixtureNode.date }
   var itemVersion: NSFileProviderItemVersion {

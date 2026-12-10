@@ -2,7 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit && "${3:-}" != --preview-document) ]]; then
+if [[ $# -ne 2 && ($# -ne 3 || "${3:-}" != --observe-overflow && "${3:-}" != --observe-edit && "${3:-}" != --preview-document && "${3:-}" != --observe-root-sentinel) ]]; then
   echo 'Pass a fresh disposable booted simulator UUID and a new absolute evidence directory.' >&2
   exit 2
 fi
@@ -10,10 +10,14 @@ device="$1"
 evidence="$2"
 mode="${3:-}"
 signing_mode="${RAIUN_FILES_SIMULATOR_SIGNING:-unsigned}"
+if [[ "$mode" == --observe-root-sentinel && "$signing_mode" != signed-control ]]; then
+  echo 'The root sentinel requires the existing ungrouped signed control.' >&2
+  exit 2
+fi
 case "$signing_mode" in
   unsigned) ;;
   signed-control|document-group)
-    if [[ "$mode" != --preview-document ]]; then
+    if [[ "$mode" != --preview-document && "$mode" != --observe-root-sentinel ]]; then
       echo 'Local simulator signing is only available for direct preview.' >&2
       exit 2
     fi
@@ -27,6 +31,8 @@ if [[ "$mode" == --observe-overflow ]]; then
 fi
 if [[ "$mode" == --preview-document ]]; then
   test_name=testPreviewSyntheticDocumentFromFiles
+elif [[ "$mode" == --observe-root-sentinel ]]; then
+  test_name=testObserveRootSentinel
 fi
 if [[ "$mode" == --observe-edit ]]; then
   test_name=testObserveFilesAfterEdit
@@ -58,6 +64,9 @@ if [[ "$signing_mode" != unsigned ]]; then
     )
   fi
 fi
+if [[ "$mode" == --observe-root-sentinel ]]; then
+  signing_settings+=(RAIUN_FIXTURE_ROOT_SENTINEL=RAIUN_FIXTURE_ROOT_SENTINEL)
+fi
 test_status=0
 capture_pid=""
 if [[ "$mode" == --observe-edit ]]; then
@@ -65,7 +74,7 @@ if [[ "$mode" == --observe-edit ]]; then
   capture_pid=$!
 fi
 activation_pid=""
-if [[ "$mode" == --preview-document ]]; then
+if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel ]]; then
   stop_activation_collector() {
     if [[ -n "$activation_pid" ]]; then
       kill -TERM "$activation_pid" 2>/dev/null || true
@@ -100,7 +109,7 @@ if [[ -n "$capture_pid" ]]; then
   touch "$evidence/post-edit-xcodebuild-finished"
   wait "$capture_pid"
 fi
-if [[ "$mode" == --preview-document ]]; then
+if [[ "$mode" == --preview-document || "$mode" == --observe-root-sentinel ]]; then
   observation_status=0
   touch "$evidence/.activation-xcodebuild-finished"
   wait "$activation_pid" || observation_status=$?
@@ -113,11 +122,21 @@ if [[ "$mode" == --preview-document ]]; then
   fi
   grep -m 1 '^FILES_METADATA_ROUND_TRIP_V1 ' "$evidence/opt-in-xcodebuild.log" \
     > "$evidence/files-metadata-round-trip.txt" || true
+  sentinel_status=0
+  if [[ "$mode" == --observe-root-sentinel ]]; then
+    grep '^FILES_ROOT_SENTINEL_V1 ' "$evidence/opt-in-xcodebuild.log" \
+      > "$evidence/files-root-sentinel-visibility.txt" || true
+    python3 observe-files-activation.py --verify-root-sentinel "$evidence" || sentinel_status=$?
+    printf '%s\n' "$sentinel_status" > "$evidence/files-root-sentinel-verification-exit-code.txt"
+  fi
   printf 'XCUI result: %s\nActivation log result: %s\n' "$test_status" "$observation_status"
   if [[ "$test_status" != 0 ]]; then
     exit "$test_status"
   fi
-  exit "$observation_status"
+  if [[ "$observation_status" != 0 ]]; then
+    exit "$observation_status"
+  fi
+  exit "$sentinel_status"
 fi
 if [[ "$mode" == --observe-overflow || "$mode" == --observe-edit ]]; then
   printf 'Files %s observation XCTest result: %s\n' "$mode" "$test_status"

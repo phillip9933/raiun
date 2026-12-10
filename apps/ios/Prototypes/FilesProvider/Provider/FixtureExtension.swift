@@ -57,10 +57,10 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
       try requireDomain()
       let nodes: [FixtureNode]
       if container == .workingSet {
-        nodes = [.folder, .document]
+        nodes = FixtureNode.root.children + [.document]
       } else if container == .trashContainer {
         nodes = []
-      } else if let node = FixtureNode.lookup(container), node != .document {
+      } else if let node = FixtureNode.lookup(container), node.isFolder {
         nodes = node.children
       } else {
         throw fixtureError(.noSuchItem)
@@ -80,16 +80,16 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
     request: NSFileProviderRequest,
     completionHandler: @escaping (URL?, NSFileProviderItem?, Error?) -> Void
   ) -> Progress {
-    let progress = Progress(totalUnitCount: Int64(FixtureNode.payload.count))
+    let node = FixtureNode.lookup(identifier)
+    let payload = node?.filePayload
+    let progress = Progress(totalUnitCount: Int64(payload?.count ?? FixtureNode.payload.count))
     DispatchQueue.global(qos: .userInitiated).async {
       var staged: URL?
       do {
         try self.requireDomain()
-        guard identifier == FixtureNode.document.identifier else {
-          throw fixtureError(.noSuchItem)
-        }
-        Self.hydrationLog.notice("FIXTURE_FETCH_ENTERED_V1")
-        let item = FixtureItem(.document)
+        guard let node, let payload else { throw fixtureError(.noSuchItem) }
+        if node == .document { Self.hydrationLog.notice("FIXTURE_FETCH_ENTERED_V1") }
+        let item = FixtureItem(node)
         if let version = requestedVersion {
           guard version.contentVersion == item.itemVersion.contentVersion,
                 version.metadataVersion == item.itemVersion.metadataVersion
@@ -104,11 +104,11 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
         let url = try manager.temporaryDirectoryURL()
           .appendingPathComponent("raiun-fixture-\(UUID().uuidString)")
         staged = url
-        try FixtureNode.payload.write(to: url, options: [.atomic, .completeFileProtection])
-        try Self.verifyStagedBytes(at: url)
+        try payload.write(to: url, options: [.atomic, .completeFileProtection])
+        try Self.verifyStagedBytes(at: url, expected: payload)
         try Self.requireProgress(progress)
         try self.requireDomain()
-        Self.hydrationLog.notice("FIXTURE_STAGED_BYTES_MATCHED_V1")
+        if node == .document { Self.hydrationLog.notice("FIXTURE_STAGED_BYTES_MATCHED_V1") }
         progress.completedUnitCount = progress.totalUnitCount
         // File Provider takes control of this copy on successful completion.
         completionHandler(url, item, nil)
@@ -159,10 +159,9 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
     }
   }
 
-  private static func verifyStagedBytes(at url: URL) throws {
+  private static func verifyStagedBytes(at url: URL, expected: Data) throws {
     let file = try FileHandle(forReadingFrom: url)
     defer { try? file.close() }
-    let expected = FixtureNode.payload
     var read = Data()
     while read.count <= expected.count {
       guard let bytes = try file.read(upToCount: expected.count + 1 - read.count), !bytes.isEmpty

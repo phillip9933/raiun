@@ -186,6 +186,71 @@ final class FilesFixtureOptInTests: XCTestCase {
     XCTAssertTrue(cleanupObserved, "The fixture did not confirm exact domain removal.")
   }
 
+  #if RAIUN_FIXTURE_ROOT_SENTINEL
+  @MainActor
+  func testObserveRootSentinel() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 360
+    let fixture = XCUIApplication()
+    fixture.launchArguments = [
+      "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
+      "83efc813-88af-412c-be90-798e0bcb8109",
+    ]
+    fixture.launch()
+    let status = fixture.staticTexts["fixture-opt-in-status"]
+    let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+    var cleanupAttempted = false
+    defer {
+      if !cleanupAttempted { _ = cancelObservation(fixture, status: status) }
+    }
+    let registered = waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15)
+    recordObservation("FILES_ROOT_SENTINEL_V1 registration-ready=\(registered)")
+    guard registered else { throw FixtureTestError.fixtureNotRegistered }
+
+    files.activate()
+    let browse = try unique(files.tabBars.buttons.matching(identifier: "Browse"), timeout: 8)
+    if !browse.isSelected { browse.tap() }
+    try reachBrowseLocationsRoot(in: files, browse: browse)
+    try visibleFixtureRow(["FilesFixture", "Raiun Files Rehearsal"], in: files).tap()
+    recordObservation("FILES_ROOT_SENTINEL_V1 opened-fixture-location")
+
+    let folderLabels = ["Sample Folder"]
+    let initialFolder = try? visibleFixtureRow(folderLabels, in: files, timeout: 25)
+    let sentinel = try? visibleFixtureRow(
+      ["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: files, timeout: 5)
+    let folder = initialFolder ?? (try? visibleFixtureRow(folderLabels, in: files, timeout: 1))
+    recordObservation(
+      "FILES_ROOT_SENTINEL_V1 root-sentinel-visible=\(sentinel != nil) sample-folder-visible=\(folder != nil)")
+
+    var childVisible = false
+    var exactPreview = false
+    if let folder {
+      folder.tap()
+      recordObservation("FILES_ROOT_SENTINEL_V1 opened-sample-folder")
+      if let child = try? visibleFixtureRow(["Synthetic.txt", "Synthetic"], in: files) {
+        childVisible = true
+        child.tap()
+        let payload = "Raiun File Provider synthetic rehearsal."
+        let spellings = [payload, payload + "\n"]
+        let text = files.descendants(matching: .any).matching(
+          NSPredicate(format: "label IN %@ OR value IN %@", spellings, spellings))
+        exactPreview = text.firstMatch.waitForExistence(timeout: 25)
+      }
+    }
+    recordObservation(
+      "FILES_ROOT_SENTINEL_V1 nested-document-visible=\(childVisible) exact-nested-preview=\(exactPreview)")
+
+    cleanupAttempted = true
+    let removed = cancelObservation(fixture, status: status, probeMetadata: folder == nil)
+    recordObservation("FILES_ROOT_SENTINEL_V1 exact-domain-absent=\(removed)")
+    XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+    XCTAssertNotNil(sentinel, "Files did not show the exact synthetic root sentinel.")
+    XCTAssertNotNil(folder, "Files did not show the exact sample folder.")
+    XCTAssertTrue(childVisible, "Files did not show the exact nested synthetic document.")
+    XCTAssertTrue(exactPreview, "Files did not show the exact nested synthetic text.")
+  }
+  #endif
+
   @MainActor
   private func visibleFixtureRow(
     _ labels: [String], in files: XCUIApplication, timeout: TimeInterval = 8

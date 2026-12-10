@@ -74,3 +74,22 @@ journey with the synthetic group on the fixture host and provider. Both
 runs keep the original Files result and exact-domain cleanup evidence.
 The separate document-group observation records whether each process
 could resolve its container on that disposable simulator.
+
+## Root sentinel observation
+
+Use the `[files-fixture-root-sentinel]` CI marker on a fresh disposable
+simulator. This uses the ungrouped signed control and adds one fixed
+plain-text file beside **Sample Folder**. The original nested
+**Synthetic.txt** stays in **Sample Folder**. This test records fixed
+registration stages, the item batches that the provider submits, exact
+root row visibility, the nested preview, and exact domain removal. It
+does not take screenshots. The test result, callback checks, and cleanup
+receipts are separate. A submitted batch shows that the provider called
+the observer. It gives no proof that Files displayed the items.
+
+The root file and folder checks use the same root view. If only the root
+file appears, investigate the folder metadata or its publication. If
+neither item appears and the provider submitted both, inspect root
+publication and Files routing. If the folder appears, the test still
+requires its child enumeration and exact nested preview. The test keeps
+the existing post-failure metadata check when the folder is absent.

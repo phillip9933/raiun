@@ -113,7 +113,7 @@
         MARKETING_VERSION = 1.0;
         PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09;
         PRODUCT_NAME = "$(TARGET_NAME)";
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(RAIUN_FIXTURE_GROUP_PROBE)";
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(RAIUN_FIXTURE_GROUP_PROBE) $(RAIUN_FIXTURE_ROOT_SENTINEL)";
       };
       name = Debug;
     };
@@ -129,7 +129,7 @@
         PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.provider;
         PRODUCT_NAME = "$(TARGET_NAME)";
         SKIP_INSTALL = YES;
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(RAIUN_FIXTURE_GROUP_PROBE)";
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(RAIUN_FIXTURE_GROUP_PROBE) $(RAIUN_FIXTURE_ROOT_SENTINEL)";
       };
       name = Debug;
     };
@@ -155,7 +155,7 @@
       productReference = F10000000000000000000040;
       productType = "com.apple.product-type.bundle.ui-testing";
     };
-    F10000000000000000000047 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = FilesFixture; }; name = Debug; };
+    F10000000000000000000047 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(RAIUN_FIXTURE_ROOT_SENTINEL)"; PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = FilesFixture; }; name = Debug; };
     F10000000000000000000048 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = local.raiun.rehearsal.files.dec09.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = FilesFixture; }; name = Release; };
     F10000000000000000000049 = {isa = XCConfigurationList; buildConfigurations = (F10000000000000000000047, F10000000000000000000048,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
     F1000000000000000000004A = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };

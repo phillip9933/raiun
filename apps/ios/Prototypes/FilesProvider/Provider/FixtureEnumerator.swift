@@ -64,6 +64,11 @@ final class FixtureEnumerator: NSObject, NSFileProviderEnumerator {
     FixtureActivation.record("items-batch-\(scope)-\(nodes.count)")
     observer.finishEnumerating(upTo: nil)
     FixtureActivation.record("items-finished-\(scope)")
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    if scope == "root", nodes == [.folder, .rootSentinel] {
+      FixtureActivation.record("root-sentinel-and-sample-folder-submitted")
+    }
+    #endif
   }
 
   func enumerateChanges(

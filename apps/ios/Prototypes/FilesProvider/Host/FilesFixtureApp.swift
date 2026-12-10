@@ -197,6 +197,9 @@ private enum FixtureHydrationProbe {
   }
 
   private static var started = false
+  #if RAIUN_FIXTURE_ROOT_SENTINEL
+  private static var observationEnded = false
+  #endif
 
   static func runCombined() async {
     guard !started, let run = runID else { return }
@@ -227,6 +230,10 @@ private enum FixtureHydrationProbe {
 
   static func recordFilesObservationEnd() {
     guard let run = runID else { return }
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    guard !observationEnded else { return }
+    observationEnded = true
+    #endif
     log.notice("FILES_ACTIVATION_END_V1 \(run, privacy: .public)")
   }
 
@@ -242,6 +249,9 @@ private enum FixtureHydrationProbe {
     started = true
     // Registration can activate the provider before Files opens its location.
     log.notice("FILES_ACTIVATION_BEGIN_V1 \(run, privacy: .public)")
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    defer { recordFilesObservationEnd() }
+    #endif
     #if RAIUN_FIXTURE_GROUP_PROBE
     let availability = FixtureDomain.documentGroupAvailability
     log.notice("FILES_DOCUMENT_GROUP_HOST_V1 \(availability, privacy: .public)")
@@ -301,8 +311,20 @@ private enum FixtureHydrationProbe {
       guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
       let pending = NSFileProviderDomain(
         identifier: FixtureDomain.identifier, displayName: FixtureDomain.displayName)
+      #if RAIUN_FIXTURE_ROOT_SENTINEL
+      log.notice("FILES_ROOT_SENTINEL_HOST_V1 add-entered")
+      #endif
       try await NSFileProviderManager.add(pending)
+      #if RAIUN_FIXTURE_ROOT_SENTINEL
+      log.notice("FILES_ROOT_SENTINEL_HOST_V1 add-returned")
+      #endif
       guard let registered = try await domain() else { throw CheckError.domainMissingAfterAdd }
+      #if RAIUN_FIXTURE_ROOT_SENTINEL
+      log.notice("FILES_ROOT_SENTINEL_HOST_V1 exact-domain-readback")
+      let enabled = registered.userEnabled ? "enabled" : "disabled"
+      let connection = registered.isDisconnected ? "disconnected" : "connected"
+      log.notice("FILES_ROOT_SENTINEL_HOST_V1 domain-\(enabled, privacy: .public)-\(connection, privacy: .public)")
+      #endif
       log.notice("FIXTURE_HYDRATION_BEGIN_V2 \(run, privacy: .public)")
       let admitted: NSFileProviderDomain
       if let beforeRequest {
