@@ -5,6 +5,7 @@ on:
     branches: [work/ios-vault-combined-20261204]
     paths:
       - .github/workflows/ios-device-handoff.yml
+      - 'apps/ios/**'
 
 permissions:
   contents: read
