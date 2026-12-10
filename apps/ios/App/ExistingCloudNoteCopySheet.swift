@@ -7,8 +7,31 @@ struct ExistingCloudNoteCopySheet: View {
   let snapshot: CloudNoteCopySnapshot
 
   @EnvironmentObject private var store: AppStore
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.raiunSceneID) private var sceneID
+
+  var body: some View {
+    ServerDocumentCopySheet(
+      originalName: session.selection.target.item.name, kind: .openCloudNote,
+      destination: store.folderDestination(), accessibilityPrefix: "cloud-note-copy",
+      isCurrent: { store.existingNoteEditorIsCurrent(session) },
+      saveCopy: { name, destination in
+        try await store.saveExistingNoteCopy(
+          snapshot, basename: name, destination: destination, ownerScene: sceneID, session: session)
+      })
+  }
+}
+
+@MainActor
+struct ServerDocumentCopySheet: View {
+  let originalName: String
+  let kind: NewTextDraftKind
+  let destination: OrdinaryFolderDestination?
+  let accessibilityPrefix: String
+  let isCurrent: @MainActor () -> Bool
+  let saveCopy: @MainActor (String, OrdinaryFolderDestination) async throws
+    -> ScanBatchUpload.Outcome
+
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var basename = ""
   @State private var attempted = false
@@ -17,18 +40,17 @@ struct ExistingCloudNoteCopySheet: View {
   @FocusState private var nameFocused: Bool
 
   private var current: Bool {
-    scenePhase == .active && store.existingNoteEditorIsCurrent(session)
+    scenePhase == .active && isCurrent()
   }
 
   private var filename: String? {
-    try? NewTextDraftStore.noteCopyFilename(
-      basename, differentFrom: session.selection.target.item.name)
+    try? NewTextDraftStore.copyFilename(basename, kind: kind, differentFrom: originalName)
   }
 
   var body: some View {
     NavigationStack {
       Form {
-        if current, let destination = store.folderDestination() {
+        if current, let destination {
           TextDraftOriginSection(
             account: destination.session.account.displayName,
             server: destination.session.account.server,
@@ -39,13 +61,13 @@ struct ExistingCloudNoteCopySheet: View {
               .autocorrectionDisabled()
               .focused($nameFocused)
               .disabled(attempted)
-              .accessibilityIdentifier("cloud-note-copy.name")
+              .accessibilityIdentifier("\(accessibilityPrefix).name")
             if let filename {
               Text(verbatim: filename)
-                .accessibilityIdentifier("cloud-note-copy.filename")
+                .accessibilityIdentifier("\(accessibilityPrefix).filename")
             } else if !basename.isEmpty {
               Text("Enter a different file name.")
-                .accessibilityIdentifier("cloud-note-copy.invalid-name")
+                .accessibilityIdentifier("\(accessibilityPrefix).invalid-name")
             }
           }
           Section {
@@ -54,11 +76,11 @@ struct ExistingCloudNoteCopySheet: View {
             } else if !attempted {
               Button("Save a copy") { save(to: destination) }
                 .disabled(filename == nil)
-                .accessibilityIdentifier("cloud-note-copy.submit")
+                .accessibilityIdentifier("\(accessibilityPrefix).submit")
             }
             if let message {
               Text(message).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("cloud-note-copy.status")
+                .accessibilityIdentifier("\(accessibilityPrefix).status")
             }
           }
         }
@@ -91,8 +113,7 @@ struct ExistingCloudNoteCopySheet: View {
     work = Task {
       defer { work = nil }
       do {
-        let result = try await store.saveExistingNoteCopy(
-          snapshot, basename: name, destination: destination, ownerScene: sceneID, session: session)
+        let result = try await saveCopy(name, destination)
         guard current else { return }
         switch result {
         case .uploaded:

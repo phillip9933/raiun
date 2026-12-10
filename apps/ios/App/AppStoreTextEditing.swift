@@ -9,6 +9,18 @@ struct TextEditingSession {
   let saved: SavedTextDraft?
 }
 
+struct TextFileCopyReview: Identifiable, Sendable {
+  let id = UUID()
+  let destination: OrdinaryFolderDestination
+  let kind: NewTextDraftKind
+  fileprivate let access: NewTextDraftAccess
+  fileprivate let target: FileActionsTarget
+  fileprivate let document: TextEditorDocument
+  fileprivate let ownerScene: AppLockSceneState.ID
+
+  var originalName: String { document.item.name }
+}
+
 enum TextEditingAdmissionError: LocalizedError {
   case unavailable, notQueued
 
@@ -100,6 +112,62 @@ extension AppStore {
         }
       })
     guard identifier != nil else { throw TextEditingAdmissionError.notQueued }
+  }
+
+  func reviewTextCopy(
+    _ document: TextEditorDocument, session: TextEditingSession, ownerScene: AppLockSceneState.ID?
+  ) throws -> TextFileCopyReview {
+    let target = session.target
+    try requireTextEditingTarget(target)
+    guard let ownerScene, let kind = NewTextDraftKind(copyingTextNamed: document.item.name),
+      target.matches(document.item),
+      document.baseETag.utf8.elementsEqual(session.document.baseETag.utf8),
+      let destination = folderDestination()
+    else { throw TextEditingAdmissionError.unavailable }
+    let review = TextFileCopyReview(
+      destination: destination, kind: kind, access: try openLocalTextDrafts(ownerScene: ownerScene),
+      target: target, document: document, ownerScene: ownerScene)
+    guard textCopyIsCurrent(review) else { throw UploadAdmissionError.destinationChanged }
+    return review
+  }
+
+  func textCopyIsCurrent(_ review: TextFileCopyReview) -> Bool {
+    let target = review.target
+    let destination = review.destination
+    guard let sourceFolder = target.folder else { return false }
+    return target.isCurrent(in: self) && isLocalTextDraftAccessCurrent(review.access)
+      && folderDestinationIsCurrent(destination)
+      && FileVersionsContext.sameURL(sourceFolder, destination.folder)
+      && FileVersionsContext.sameSpace(target.space, destination.space)
+  }
+
+  func saveTextCopy(_ review: TextFileCopyReview, basename: String) async throws
+    -> ScanBatchUpload.Outcome
+  {
+    let filename = try NewTextDraftStore.copyFilename(
+      basename, kind: review.kind, differentFrom: review.originalName)
+    let requireOrigin: @MainActor @Sendable () throws -> Void = {
+      try Task.checkCancellation()
+      guard self.textCopyIsCurrent(review) else { throw UploadAdmissionError.destinationChanged }
+    }
+    try requireOrigin()
+    let destination = review.destination
+    let url = try makeClient(destination.session.account).childURL(
+      name: filename, parent: destination.folder, in: destination.space)
+    guard !FileVersionsContext.sameURL(url, review.target.item.url) else {
+      throw NewTextDraftError.invalidFilename
+    }
+    let session = try await prepareNewTextDraft(
+      in: destination, ownerScene: review.ownerScene, kind: review.kind)
+    try requireOrigin()
+    let saved = try saveLocalTextCopy(review.document, basename: basename, session: session)
+    do {
+      let upload = try reviewDraftUpload(session, revision: saved.summary.revision)
+      return try await uploadDraft(upload, session: session, requireOrigin: requireOrigin)
+    } catch {
+      // The copy is already in protected storage and can be opened from Offline.
+      return .notSent
+    }
   }
 
   private func requireTextEditingTarget(_ target: FileActionsTarget) throws {

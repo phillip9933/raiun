@@ -310,6 +310,72 @@ final class NewTextDraftStoreTests: XCTestCase {
     }
   }
 
+  func testTextAndMarkdownCopiesKeepExactEditsAndLeaveOriginalDraftsIndependent() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let space = CloudSpace(
+      id: origin.spaceID, name: origin.spaceName, davRoot: origin.rootURL,
+      rootItemID: origin.rootID)
+    let originals = TextDraftStore(library: library)
+    let copies = NewTextDraftStore(library: library)
+    let seed = Data("\u{feff}Original\r\n".utf8)
+    let edits = "# cafe\u{301}\r\n"
+    let expected = Data(("\u{feff}" + edits).utf8)
+    let formats: [(String, NewTextDraftKind)] = [("txt", .plainText), ("md", .markdown)]
+
+    for (suffix, kind) in formats {
+      let name = "Café." + suffix
+      let item = CloudItem(
+        id: suffix, name: name, url: origin.folderURL.appendingPathComponent(name),
+        isFolder: false, size: Int64(seed.count), modifiedAt: nil, etag: "\"v1\"")
+      let original = try TextEditorDocument(item: item, bytes: seed, verifiedETag: "\"v1\"")
+      let scope = try TextDraftScope(account: owner, space: space, item: item)
+      let draft = try originals.save(
+        original.replacingText("Earlier saved edits"), in: scope, expectedRevision: nil)
+      let snapshot = try original.replacingText(edits)
+
+      for invalid in ["Cafe\u{301}", "CAFÉ", "../Copy", "Copy." + suffix] {
+        XCTAssertThrowsError(
+          try copies.createTextCopy(
+            account: owner, origin: origin, basename: invalid, document: snapshot)
+        ) { XCTAssertEqual($0 as? NewTextDraftError, .invalidFilename) }
+      }
+      let copy = try copies.createTextCopy(
+        account: owner, origin: origin, basename: "Review", document: snapshot)
+
+      XCTAssertEqual(copy.summary.filename, "Review." + suffix)
+      XCTAssertEqual(copy.summary.kind, kind)
+      XCTAssertEqual(copy.summary.origin.folderID, origin.folderID)
+      XCTAssertEqual(copy.summary.origin.folderURL, origin.folderURL)
+      XCTAssertEqual(copy.body, expected)
+      let reopened = NewTextDraftStore(library: library)
+      XCTAssertEqual(try reopened.load(copy.summary.id, account: owner, kind: kind)?.body, expected)
+      XCTAssertNil(try reopened.load(copy.summary.id, account: account(id: secondID), kind: kind))
+      XCTAssertEqual(try originals.load(scope)?.revision, draft.revision)
+      XCTAssertEqual(try originals.load(scope)?.text, "Earlier saved edits")
+    }
+    XCTAssertEqual(try copies.list(account: owner).drafts.count, formats.count)
+  }
+
+  func testTextCopyDoesNotSilentlyChangeUnsupportedSuffixes() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let store = NewTextDraftStore(library: library)
+    for name in ["Note.markdown", "Note.MD", "Note.json"] {
+      let item = CloudItem(
+        id: name, name: name, url: origin.folderURL.appendingPathComponent(name),
+        isFolder: false, size: 0, modifiedAt: nil, etag: "\"v1\"")
+      let document = try TextEditorDocument(item: item, bytes: Data(), verifiedETag: "\"v1\"")
+      XCTAssertThrowsError(
+        try store.createTextCopy(
+          account: owner, origin: origin, basename: "Copy", document: document)
+      ) { XCTAssertEqual($0 as? TextEditorError, .notEditable) }
+    }
+    XCTAssertTrue(try store.list(account: owner).drafts.isEmpty)
+  }
+
   func testNoteCopyRejectsEquivalentOriginalNameAndRetainsExactDistinctBytes() async throws {
     for name in ["Café", "CAFÉ", "Cafe\u{0301}", "Café.ocnote", "../Copy"] {
       XCTAssertThrowsError(

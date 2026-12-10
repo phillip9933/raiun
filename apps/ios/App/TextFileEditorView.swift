@@ -7,10 +7,12 @@ struct TextFileEditorView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var session: TextEditingSession?
   @State private var draft: SavedTextDraft?
   @State private var textBytes = Data()
   @State private var markdownPreview: [MarkdownPreviewBlock]?
+  @State private var copyReview: TextFileCopyReview?
   @State private var inputRevision = UUID()
   @State private var failure: String?
   @State private var pendingAction: Confirmation?
@@ -125,6 +127,13 @@ struct TextFileEditorView: View {
         }
       }
     }
+    .sheet(item: $copyReview) { review in
+      ServerDocumentCopySheet(
+        originalName: review.originalName, kind: review.kind, destination: review.destination,
+        accessibilityPrefix: "text-file-copy",
+        isCurrent: { ready && store.textCopyIsCurrent(review) },
+        saveCopy: { name, _ in try await store.saveTextCopy(review, basename: name) })
+    }
     .interactiveDismissDisabled(unsaved)
     .task(id: scenePhase) { await load() }
     .task(id: inputRevision) {
@@ -166,6 +175,11 @@ struct TextFileEditorView: View {
 
   @ViewBuilder
   private var editorFooter: some View {
+    if NewTextDraftKind(copyingTextNamed: target.item.name) != nil {
+      Button("Save as", action: openCopy)
+        .disabled(!ready || session == nil || needsDraftReview)
+        .accessibilityIdentifier("text-editor.save-as")
+    }
     if draft != nil {
       Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
     }
@@ -237,6 +251,16 @@ struct TextFileEditorView: View {
     return value
   }
 
+  private func openCopy() {
+    guard ready, !needsDraftReview, copyReview == nil, let session else { return }
+    do {
+      let snapshot = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
+      copyReview = try store.reviewTextCopy(snapshot, session: session, ownerScene: sceneID)
+    } catch {
+      failure = Self.userMessage(error)
+    }
+  }
+
   private func save() {
     guard canSave, let session else { return }
     do {
@@ -296,6 +320,7 @@ struct TextFileEditorView: View {
   }
 
   private func clear() {
+    copyReview = nil
     markdownPreview = nil
     textBytes = Data()
     draft = nil

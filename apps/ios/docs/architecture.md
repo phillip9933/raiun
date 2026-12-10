@@ -494,6 +494,15 @@ adopted ETag as the replacement condition. Only the acknowledged transfer
 can remove the exact submitted draft revision. Native and live acceptance
 remain pending.
 
+For an existing ordinary `.txt` or `.md` file, Save as captures the text
+shown in the editor and its encoding. It shows the original account, Space
+and folder, and requires a different name. After confirmation, the app checks
+the active scene and verifies the same ordinary folder. It stores the copy
+as a separate protected draft and uses the same create-only upload and
+attempt record as new text drafts. The source file and its draft have
+independent save controls. The separate draft stays in Offline → Drafts for
+recovery and can be removed there after the upload result is known.
+
 Files → Add can start a plain-text or Markdown draft after the app verifies
 its Personal or project Space, the exact folder and ordinary DAV ancestry.
 Markdown drafts use the existing local preview and keep the typed UTF-8

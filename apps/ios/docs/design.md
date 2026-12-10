@@ -108,6 +108,12 @@ since the draft began, the editor shows the latest copy and asks the user
 whether to use the older draft. Save queues a version-checked replacement
 through Transfers.
 
+For an existing `.txt` or `.md` file, Save as opens a form with the original
+account, server, Space and folder. Enter a different name. The form shows the
+full name with its extension before it enables Save a copy. It shows the result
+of the upload or directs the user to check the destination. The editor remains
+open with the source text.
+
 ### Share a copy
 
 Files actions offer Share a copy for eligible ordinary files. Raiun shows
