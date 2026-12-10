@@ -4,6 +4,31 @@ import XCTest
 /// sample preview is not positive download, Quick Look or live-server evidence.
 final class PreviewBoundaryJourneyTests: XCTestCase {
   @MainActor
+  func testFileDetailsShowsListedLocationAndType() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launch()
+    defer { app.terminate() }
+
+    let file = app.buttons["files.item.project-plan"]
+    let list = app.collectionViews["files.list"]
+    XCTAssertTrue(file.waitForExistence(timeout: 8))
+    XCTAssertTrue(FilesReachability.reveal(file, in: list, app: app))
+    file.press(forDuration: 1)
+    let details = app.buttons["Details"]
+    XCTAssertTrue(details.waitForExistence(timeout: 5))
+    XCTAssertTrue(details.isHittable)
+    details.tap()
+    let detailsBar = app.navigationBars["Details"]
+    XCTAssertTrue(detailsBar.waitForExistence(timeout: 5))
+    assertListedDetails(in: app)
+    detailsBar.buttons["Done"].tap()
+    XCTAssertTrue(detailsBar.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(file.exists)
+  }
+
+  @MainActor
   func testSamplePreviewExplainsServerRequirementWithoutSavingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -53,6 +78,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     details.tap()
     let detailsBar = app.navigationBars["Details"]
     XCTAssertTrue(detailsBar.waitForExistence(timeout: 5))
+    assertListedDetails(in: app)
     capture(app, stage: "details-remains-available")
     detailsBar.buttons["Done"].tap()
     let closed = XCTNSPredicateExpectation(
@@ -69,6 +95,16 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
+  }
+
+  @MainActor
+  private func assertListedDetails(in app: XCUIApplication) {
+    let location = app.staticTexts["files.details.location-value"]
+    let fileType = app.staticTexts["files.details.type-value"]
+    XCTAssertTrue(location.waitForExistence(timeout: 3))
+    XCTAssertTrue(fileType.waitForExistence(timeout: 3))
+    XCTAssertEqual(location.label, "Personal")
+    XCTAssertEqual(fileType.label, "application/pdf")
   }
 
   @MainActor

@@ -197,7 +197,17 @@ private struct SettingsChromeAppearanceLink: View {
 
 struct SettingsAppearanceSection: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   @Binding var appearance: String
+
+  private var currentLanguage: String {
+    let identifier =
+      Bundle.main.preferredLocalizations.first ?? Bundle.main.developmentLocalization
+      ?? "en"
+    let language = Locale(identifier: identifier)
+    return language.localizedString(forIdentifier: identifier)?.capitalized(with: language)
+      ?? identifier
+  }
 
   var body: some View {
     Section {
@@ -211,13 +221,29 @@ struct SettingsAppearanceSection: View {
       .settingsProbeGeometry("Theme")
       .raiunSettingsRowSurface()
       if let settings = URL(string: UIApplication.openSettingsURLString) {
+        let layout =
+          textSize >= .xxxLarge
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         Link(destination: settings) {
-          Text("Language")
-            .font(.body)
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
-            .settingsProbeGeometry("Language label")
+          layout {
+            Text("Language")
+              .font(.body)
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .settingsProbeGeometry("Language label")
+            Text(verbatim: currentLanguage)
+              .font(.subheadline)
+              .foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+              .layoutPriority(1)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
         }
+        .accessibilityLabel("Language")
+        .accessibilityValue(Text(verbatim: currentLanguage))
         .accessibilityIdentifier("settings.language")
         .settingsProbeGeometry("Language link")
         .raiunSettingsRowSurface()

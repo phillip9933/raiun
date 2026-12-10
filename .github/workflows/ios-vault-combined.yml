@@ -208,6 +208,8 @@ jobs:
               regression_selectors+=(
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesSignInFailureCanOpenAddAccountForTheSameServer
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
+                -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
                 -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime

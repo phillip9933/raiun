@@ -143,13 +143,12 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["files.search.toggle"].isHittable)
     XCTAssertFalse(app.staticTexts["files.list-count"].exists)
-    let appearanceControls = [
-      appearanceForm.buttons["settings.appearance"],
-      nativeLink("Language", in: app),
-    ]
+    let language = nativeLink("Language", in: app)
+    let appearanceControls = [appearanceForm.buttons["settings.appearance"], language]
     revealAbout(
       app, form: appearanceForm, anchors: appearanceControls, expectedSize: expectedSystemSize,
       stage: "appearance-language")
+    XCTAssertFalse((language.value as? String ?? "").isEmpty)
     capture(
       app, anchors: appearanceControls, expectedSize: expectedSystemSize,
       stage: "appearance-language-before-audit")

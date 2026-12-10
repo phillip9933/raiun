@@ -52,6 +52,7 @@ struct AppNavigation: View {
     @State private var drawerVault: EncryptedSpaceBrowser.Presentation?
   #endif
   @State private var clearQuery: UUID?
+  @State private var folderSort = BrowserFolderSort()
   @State private var personalRequest: UUID? = UUID()
   @State private var transferUploadRequest: TransferUploadRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -89,6 +90,7 @@ struct AppNavigation: View {
       .environmentObject(wallpaper)
       .environment(\.raiunWallpaper, visibleWallpaper)
       .onChange(of: filesRequest) { _, _ in showLocatedFile() }
+      .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
         drawerTrash = nil
@@ -366,7 +368,7 @@ struct AppNavigation: View {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
           clearQueryRequest: clearQuery, transferUploadRequest: transferUploadRequest,
-          consumeTransferUploadRequest: consumeTransferUploadRequest
+          consumeTransferUploadRequest: consumeTransferUploadRequest, sharedFolderSort: $folderSort
         )
         .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {

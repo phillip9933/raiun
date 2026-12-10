@@ -57,6 +57,39 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testFolderSortSurvivesVisitingSettings() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let sort = app.buttons["files.folder-sort"]
+    XCTAssertTrue(sort.waitForExistence(timeout: 5))
+    XCTAssertTrue(sort.isHittable)
+    XCTAssertEqual(sort.value as? String, "Name Ascending")
+    sort.tap()
+    let size = app.buttons["files.folder-sort.size"]
+    XCTAssertTrue(size.waitForExistence(timeout: 5))
+    XCTAssertTrue(size.isHittable)
+    size.tap()
+    XCTAssertTrue(size.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(sort.value as? String, "Size Ascending")
+
+    app.buttons["navigation.menu"].tap()
+    let settings = app.buttons["navigation.settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.isHittable)
+    settings.tap()
+    let close = app.navigationBars["Settings"].buttons["Close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    XCTAssertFalse(sort.exists)
+    close.tap()
+    XCTAssertTrue(sort.waitForExistence(timeout: 5))
+    XCTAssertTrue(sort.isHittable)
+    XCTAssertEqual(sort.value as? String, "Size Ascending")
+  }
+
+  @MainActor
   func testFolderSelectionReplacesSearchAndKeepsSampleFilesReadOnly() throws {
     continueAfterFailure = false
     let app = launch()

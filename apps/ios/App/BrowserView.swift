@@ -14,6 +14,7 @@ struct BrowserView: View {
   private let clearQueryRequest: UUID?
   private let transferUploadRequest: TransferUploadRequest?
   private let consumeTransferUploadRequest: (@MainActor (UUID) -> Void)?
+  private let sharedFolderSort: Binding<BrowserFolderSort>?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -24,7 +25,7 @@ struct BrowserView: View {
   @State private var searchExpanded = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var folderFilter: ScopedFolderQuickFilter?
-  @State private var folderSort = BrowserFolderSort()
+  @State private var localFolderSort = BrowserFolderSort()
   @State private var selectionScope: BrowserToolbarScope?
   @State private var selectedFiles: [FileActionsTarget] = []
   @State private var fileBatch: BrowserFileBatch?
@@ -75,7 +76,7 @@ struct BrowserView: View {
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
-  @State private var detail: CloudItem?
+  @State private var detail: ItemDetailsRequest?
   @State private var addAccount: AddAccountRequest?
   @State private var accountInformation: AccountSearchContext?
   @State private var actions = FileActionsPresentation()
@@ -87,6 +88,14 @@ struct BrowserView: View {
     var server: URL? = nil
     var prefersAppPassword = false
     var reauthorizing: SavedAccount? = nil
+  }
+
+  fileprivate struct ItemDetailsRequest: Identifiable {
+    let item: CloudItem
+    let location: String
+    let fileType: String
+
+    var id: String { item.id }
   }
 
   private struct BrowserFileBatch {
@@ -117,14 +126,18 @@ struct BrowserView: View {
     openNavigationMenu: (@MainActor () -> Void)? = nil,
     clearQueryRequest: UUID? = nil,
     transferUploadRequest: TransferUploadRequest? = nil,
-    consumeTransferUploadRequest: (@MainActor (UUID) -> Void)? = nil
+    consumeTransferUploadRequest: (@MainActor (UUID) -> Void)? = nil,
+    sharedFolderSort: Binding<BrowserFolderSort>? = nil
   ) {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
     self.clearQueryRequest = clearQueryRequest
     self.transferUploadRequest = transferUploadRequest
     self.consumeTransferUploadRequest = consumeTransferUploadRequest
+    self.sharedFolderSort = sharedFolderSort
   }
+
+  private var folderSort: Binding<BrowserFolderSort> { sharedFolderSort ?? $localFolderSort }
 
   private func showSharesFromNotification() {
     guard let context = notificationShares else { return }
@@ -183,7 +196,7 @@ struct BrowserView: View {
     let matching = store.items.filter {
       display.includes($0, matching: query) && filter.includes($0, at: now)
     }
-    return folderSort.sorted(matching) {
+    return folderSort.wrappedValue.sorted(matching) {
       .init(createdAt: $0.listedCreationDate, mimeType: $0.listedContentType)
     }
   }
@@ -392,7 +405,7 @@ struct BrowserView: View {
           search = ""
         }
         .onChange(of: fileLayout) { _, _ in inlineActions.clear() }
-        .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() })
+        .onChange(of: store.selectedAccount?.id) { _, _ in localFolderSort = BrowserFolderSort() })
     return AnyView(
       selection
         .onChange(of: store.contextGeneration) { _, _ in
@@ -505,7 +518,7 @@ struct BrowserView: View {
               }
           }
         }
-        .sheet(item: $detail) { ItemDetailsView(item: $0) }
+        .sheet(item: $detail) { ItemDetailsView(request: $0) }
         .sheet(item: $pendingRename) { target in
           RenameItemView(target: target) { search = "" }
         })
@@ -1045,8 +1058,8 @@ struct BrowserView: View {
         case .history: historyActions(presentation)
         case .add: addActions(presentation)
         case .sort:
-          FolderSortOptions(sort: folderSort) { selection in
-            performToolbarAction(presentation) { folderSort = selection }
+          FolderSortOptions(sort: folderSort.wrappedValue) { selection in
+            performToolbarAction(presentation) { folderSort.wrappedValue = selection }
           }
         }
         Button("Close") { toolbarPresentation = nil }
@@ -1253,20 +1266,21 @@ struct BrowserView: View {
 
   @ViewBuilder private var folderSortButton: some View {
     if currentFilterScope != nil {
+      let sort = folderSort.wrappedValue
       Button {
         toggleToolbar(.sort)
       } label: {
         Label(
-          folderSort.criterion.title,
-          systemImage: folderSort.ascending ? "arrow.up" : "arrow.down"
+          sort.criterion.title,
+          systemImage: sort.ascending ? "arrow.up" : "arrow.down"
         )
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: 44)
       }
       .accessibilityLabel("Sort")
       .accessibilityValue(
-        Text(folderSort.criterion.title) + Text(verbatim: " ")
-          + Text(folderSort.ascending ? "Ascending" : "Descending")
+        Text(sort.criterion.title) + Text(verbatim: " ")
+          + Text(sort.ascending ? "Ascending" : "Descending")
       )
       .accessibilityIdentifier("files.folder-sort")
       .accessibilityAddTraits(toolbarPresentation?.kind == .sort ? .isSelected : [])
@@ -1868,7 +1882,11 @@ struct BrowserView: View {
       title: "Details", systemImage: "info.circle", inline: fullWidth,
       dispatch: dispatch
     ) {
-      detail = item
+      let location = Self.boundedDetailsLocation(store.breadcrumbs.map(\.name))
+      detail = ItemDetailsRequest(
+        item: item, location: location,
+        fileType: item.listedContentType
+          ?? (item.isFolder ? String(localized: "Folder") : String(localized: "File")))
     }
     FileActionButton(
       title: "Rename", systemImage: "pencil", inline: fullWidth,
@@ -1912,6 +1930,14 @@ struct BrowserView: View {
         pendingDelete = item
       }
     }
+  }
+
+  private static func boundedDetailsLocation(_ names: [String]) -> String {
+    let visible = Array(names.suffix(8))
+    let prefix = names.count > visible.count ? ["…"] : []
+    let path = (prefix + visible).joined(separator: " / ")
+    guard path.count > 256 else { return path }
+    return "…/" + String(path.suffix(254))
   }
 
   private var accountMenu: some View {
@@ -2278,12 +2304,13 @@ private struct BrowserFileMetadata: View {
   }
 }
 
-struct ItemDetailsView: View {
+private struct ItemDetailsView: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunSceneID) private var sceneID
-  let item: CloudItem
+  let request: BrowserView.ItemDetailsRequest
   @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var store: AppStore
+  private var item: CloudItem { request.item }
   var body: some View {
     NavigationStack {
       Form {
@@ -2298,6 +2325,8 @@ struct ItemDetailsView: View {
         }
         Section {
           detail("Name", value: item.name)
+          detail("Location", value: request.location, identifier: "files.details.location-value")
+          detail("File type", value: request.fileType, identifier: "files.details.type-value")
           if let size = item.size {
             detail("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
           }
@@ -2310,11 +2339,18 @@ struct ItemDetailsView: View {
     }
   }
 
-  private func detail(_ label: LocalizedStringKey, value: String) -> some View {
+  private func detail(
+    _ label: LocalizedStringKey, value: String, identifier: String? = nil
+  ) -> some View {
+    let valueText = Text(verbatim: value)
+      .foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
     LabeledContent(label) {
-      Text(verbatim: value)
-        .foregroundStyle(theme.mutedText)
-        .fixedSize(horizontal: false, vertical: true)
+      if let identifier {
+        valueText.accessibilityIdentifier(identifier)
+      } else {
+        valueText
+      }
     }
   }
 }

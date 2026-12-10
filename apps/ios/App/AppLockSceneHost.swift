@@ -90,6 +90,10 @@ enum AppLockSceneHost {
       private var lastWindowDiagnostic: String?
     #endif
     private let originalAccessibility: Bool
+    #if DEBUG
+      private var partialSheetDiagnosticCount = 0
+      private var lastPartialSheetDiagnostic: String?
+    #endif
 
     private struct SafeState: Equatable {
       let phase: AppLockController.Phase
@@ -358,13 +362,20 @@ enum AppLockSceneHost {
         return current == nil || current?.completed == true
       case .partial:
         // A partial modal does not replace the admitted root's physical acknowledgement.
-        let acknowledged =
-          (current == nil || current?.completed == true)
+        let transitionComplete = current == nil || current?.completed == true
+        let hostAttached =
+          transitionComplete
           && attached(host, to: window, covering: window.bounds)
+        let hostVisible =
+          hostAttached
           && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
+        let acknowledged = transitionComplete && hostAttached && hostVisible
         #if DEBUG
           if !acknowledged {
             logWindowDiagnostic(.partialRoot)
+            logPartialSheetRejection(
+              host, transitionComplete: transitionComplete, hostAttached: hostAttached,
+              admissionVisible: hostVisible)
             observeCover(.partialRoot)
           }
         #endif
@@ -454,6 +465,54 @@ enum AppLockSceneHost {
         lastWindowDiagnostic = record
         windowDiagnosticCount += 1
         NSLog("RAIUN_UI_LOCK_WINDOW_DIAG %@", record)
+      }
+
+      /// Bounded geometry and ownership evidence for a denied partial-sheet admission.
+      private func logPartialSheetRejection(
+        _ host: HostingRoot, transitionComplete: Bool, hostAttached: Bool, admissionVisible: Bool
+      ) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--ui-testing"),
+          arguments.contains("--ui-lock-window-diagnostics"),
+          partialSheetDiagnosticCount < 8
+        else { return }
+
+        let view = host.viewIfLoaded
+        let frame = view.map { $0.convert($0.bounds, to: window) }
+        let frameFinite =
+          frame.map {
+            [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite)
+          } == true
+        let frameMatchesWindow = frame.map { $0 == window.bounds } == true
+        let viewVisible =
+          view.map { AppLockModalVisibility.hasVisibleAncestry($0, to: window) }
+          == true
+        let values = [
+          "stage=partial-sheet-admission",
+          "transition-complete=\(transitionComplete)",
+          "host-attached-admission=\(hostAttached)",
+          "host-visible-admission=\(admissionVisible)",
+          "host-parent-current=\(host.parent === container)",
+          "host-appeared=\(host.appeared)",
+          "host-view-loaded=\(view != nil)",
+          "host-visible-ancestry=\(viewVisible)",
+          "host-view-in-window=\(view?.window === window)",
+          "container-view-in-window=\(container.viewIfLoaded?.window === window)",
+          "container-view-bounds-nonempty=\(container.viewIfLoaded?.bounds.isEmpty == false)",
+          "host-bounds-match-container=\(host.viewIfLoaded?.bounds.size == container.viewIfLoaded?.bounds.size)",
+          "frame-finite=\(frameFinite)",
+          "frame-matches-window=\(frameMatchesWindow)",
+          "window-scene-current=\(window.windowScene === scene)",
+          "window-root-current=\(window.rootViewController === windowRoot)",
+          "scene-active=\(activation == .active)",
+          "scene-foreground=\(scene.activationState == .foregroundActive)",
+          "window-visible=\(!window.isHidden)",
+        ]
+        let record = values.joined(separator: " ")
+        guard record != lastPartialSheetDiagnostic else { return }
+        lastPartialSheetDiagnostic = record
+        partialSheetDiagnosticCount += 1
+        NSLog("RAIUN_UI_LOCK_PARTIAL_SHEET_V1 %@", record)
       }
 
       private func observeCover(

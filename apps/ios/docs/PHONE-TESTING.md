@@ -1,15 +1,19 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `39dec090` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
-launched to Files with the five default dock tabs. Dock, Top bar, and Menu
-appearance each opened and showed Opaque, Clear, Blurred, and Glass.
-Closing Settings returned to Personal with the saved choices intact.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48654204675)
+build at `6008ecc1` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
+launched to Files with the five default dock tabs. **Add account** opened
+the prefilled connection form. **Cancel** returned to Personal. The smoke
+check did not submit sign-in or change the saved account.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48659703901)
 
-Build `8661285b` introduced individual backup exclusion rows. Build `39dec090`
-also includes the Android date-folder presets. Editing a live backup profile
-still needs acceptance.
+The earlier build at `39dec090` opened Dock, Top bar, and Menu appearance.
+Each showed Opaque, Clear, Blurred, and Glass. Closing Settings returned to
+Personal with the saved choices intact. Build `8661285b` introduced
+individual backup exclusion rows. Build `39dec090` added Android's date-folder
+presets. The current build also allows changing the pattern later. Editing
+a live backup profile still needs acceptance.
+[Appearance archive](https://github.com/phillip9933/raiun/actions/runs/48654204675)
 
 The preceding build at `4a47e2be` opened Offline's storage summary and the
 empty Pinned folders screen. A real saved-copy refresh and pin or unpin with

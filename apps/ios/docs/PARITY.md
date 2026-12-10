@@ -129,9 +129,10 @@ foreground and requires explicit review before uploading. Native acceptance
 of the revised Appearance and Camera backup entry is pending.
 
 On compact screens, Settings occupies the active Raiun window. Raiun retains
-the account, folder and selected dock destination. Closing Settings recreates
-the visible controls for that destination. This removes the covered controls
-from the accessibility tree while Settings is open.
+the account, folder, file sort and selected dock destination. Closing Settings
+recreates the visible controls for that destination. This removes the covered
+controls from the accessibility tree while Settings is open. Appearance shows
+the language Raiun is currently using, with language changes in iOS Settings.
 
 The Files top bar finish now spans the search header, breadcrumbs and
 sort controls. The status area keeps a solid theme color. Unselected
@@ -208,6 +209,9 @@ change the outcome. Live permission and update checks are pending.
 Inside received shared folders, **Details** shows the name, type and available
 size from the existing folder listing. Changing the page or losing access
 dismisses the details.
+
+Ordinary file **Details** also shows the folder breadcrumb and the file type
+reported in the listing. Opening Details does not download file content.
 
 Folder Backup profiles can organize copies by year and month, by year,
 month and day, by one date folder, or by a custom pattern using date tokens.
