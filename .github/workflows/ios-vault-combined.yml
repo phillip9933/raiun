@@ -161,27 +161,46 @@ jobs:
           device=$(jq -er --arg device "$RAIUN_VAULT_DEVICE" \
             '.devicetypes[] | select(.name == $device) | .identifier' \
             "$RAIUN_VAULT_EVIDENCE/device-types.json")
-          simulator=$(xcrun simctl create "Raiun linked vault tests" "$device" "$runtime")
+          simulator=""
+          owned_simulators=()
+          phase_log="$RAIUN_VAULT_EVIDENCE/simulator-phases.log"
           cleanup() {
-            xcrun simctl shutdown "$simulator" 2>/dev/null || true
-            xcrun simctl delete "$simulator"
+            local status=$? owned
+            for owned in "${owned_simulators[@]}"; do
+              xcrun simctl shutdown "$owned" 2>/dev/null || true
+              if ! xcrun simctl delete "$owned" >> "$phase_log" 2>&1; then
+                printf 'Could not delete owned Simulator %s\n' "$owned" >> "$phase_log"
+                if [[ "$status" == 0 ]]; then status=1; fi
+              fi
+            done
+            exit "$status"
+          }
+          start_simulator() {
+            local phase="$1"
+            if [[ -n "$simulator" ]]; then
+              xcrun simctl shutdown "$simulator" 2>/dev/null || true
+            fi
+            simulator=$(xcrun simctl create "Raiun $phase" "$device" "$runtime") || return
+            [[ -n "$simulator" ]] || return 1
+            owned_simulators+=("$simulator")
+            printf 'Booting %s on %s\n' "$phase" "$simulator"
+            xcrun simctl boot "$simulator" || return
+            xcrun simctl bootstatus "$simulator" -b
           }
           trap cleanup EXIT
-          xcrun simctl boot "$simulator"
-          xcrun simctl bootstatus "$simulator" -b
+          start_simulator "Vault and transfers" >> "$phase_log" 2>&1
           result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
           test_arguments=(
             -project Raiun.xcodeproj -scheme Raiun -configuration Debug
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages"
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator"
-            -destination "platform=iOS Simulator,id=$simulator"
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY"
             -parallel-testing-enabled NO -test-timeouts-enabled YES
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          xcodebuild "${test_arguments[@]}" \
+          xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
             -only-testing:RaiunAppTests/LinkedVaultOwnerTests \
             -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests \
             -only-testing:RaiunAppTests/VaultUnlockRenderingTests \
@@ -216,23 +235,54 @@ jobs:
             xcrun xcresulttool export attachments --path "$result" \
               --output-path "$RAIUN_VAULT_EVIDENCE/vault-unlock-attachments"
           fi
+          if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+            lock_status=0
+            if start_simulator "App Lock" >> "$phase_log" 2>&1 \
+              && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1; then
+              lock_result="$RUNNER_TEMP/RaiunAppLockSE.xcresult"
+              xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                -only-testing:RaiunUITests/AppLockJourneyTests/testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal \
+                -resultBundlePath "$lock_result" test-without-building \
+                2>&1 | tee "$RAIUN_VAULT_EVIDENCE/app-lock-se.log" || lock_status=$?
+              if [[ -d "$lock_result" ]]; then
+                xcrun xcresulttool get test-results tests --path "$lock_result" \
+                  > "$RAIUN_VAULT_EVIDENCE/app-lock-se-tests.json" || lock_status=1
+                xcrun xcresulttool export attachments --path "$lock_result" \
+                  --output-path "$RAIUN_VAULT_EVIDENCE/app-lock-se-attachments" || lock_status=1
+              else
+                lock_status=1
+              fi
+            else
+              printf 'App Lock Simulator setup failed.\n' | tee "$RAIUN_VAULT_EVIDENCE/app-lock-se.log"
+              lock_status=1
+            fi
+            if [[ "$test_status" == 0 ]]; then test_status="$lock_status"; fi
+          fi
           if [[ "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ]]; then
-            xcrun simctl ui "$simulator" content_size accessibility-extra-large
-            xcrun simctl ui "$simulator" content_size | tee "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
-            grep -qx 'accessibility-extra-large' "$RAIUN_VAULT_EVIDENCE/settings-text-size.txt"
             settings_status=0
             for group in Upper Lower; do
+              size_receipt="$RAIUN_VAULT_EVIDENCE/settings-text-size-$group.txt"
+              if ! start_simulator "Settings $group" >> "$phase_log" 2>&1 \
+                || ! xcrun simctl ui "$simulator" content_size accessibility-extra-large >> "$phase_log" 2>&1 \
+                || ! xcrun simctl ui "$simulator" content_size > "$size_receipt" 2>> "$phase_log" \
+                || ! grep -qx 'accessibility-extra-large' "$size_receipt"; then
+                printf 'Settings %s Simulator setup failed.\n' "$group" | tee -a "$RAIUN_VAULT_EVIDENCE/settings-large-text.log"
+                settings_status=1
+                continue
+              fi
               settings_result="$RUNNER_TEMP/RaiunSettingsLargeText${group}.xcresult"
               began_ns=$(python3 -c 'import time; print(time.time_ns())')
               group_status=0
-              xcodebuild "${test_arguments[@]}" \
+              xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
                 "-only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAbout${group}AtAccessibilityTextSize" \
                 -resultBundlePath "$settings_result" test-without-building \
                 2>&1 | tee -a "$RAIUN_VAULT_EVIDENCE/settings-large-text.log" || group_status=$?
               if [[ -d "$settings_result" ]]; then
                 mkdir -p "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments"
                 xcrun xcresulttool export attachments --path "$settings_result" \
-                  --output-path "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments/$group"
+                  --output-path "$RAIUN_VAULT_EVIDENCE/settings-large-text-attachments/$group" || group_status=1
+              else
+                group_status=1
               fi
               if ! PYTHONPATH=scripts python3 - "$simulator" "$began_ns" "$group" <<'PYTHON' \
                 > "$RAIUN_VAULT_EVIDENCE/settings-large-text-geometry-${group}.json"; then
@@ -261,20 +311,6 @@ jobs:
             done
             if [[ "$test_status" == 0 ]]; then test_status="$settings_status"; fi
           fi
-          if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
-            xcrun simctl ui "$simulator" content_size large
-            lock_result="$RUNNER_TEMP/RaiunAppLockSE.xcresult"
-            lock_status=0
-            xcodebuild "${test_arguments[@]}" \
-              -only-testing:RaiunUITests/AppLockJourneyTests/testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal \
-              -resultBundlePath "$lock_result" test-without-building \
-              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/app-lock-se.log" || lock_status=$?
-            if [[ -d "$lock_result" ]]; then
-              xcrun xcresulttool export attachments --path "$lock_result" \
-                --output-path "$RAIUN_VAULT_EVIDENCE/app-lock-se-attachments"
-            fi
-            if [[ "$test_status" == 0 ]]; then test_status="$lock_status"; fi
-          fi
           exit "$test_status"
       - name: Publish Simulator diagnostics before device builds
         if: "!cancelled() && steps.resolve.outcome == 'success'"
@@ -291,6 +327,9 @@ jobs:
             ios-vault-combined-evidence/settings-large-text-geometry-*
             ios-vault-combined-evidence/settings-large-text-geometry-*/settingsFull.json
             ios-vault-combined-evidence/app-lock-se.log
+            ios-vault-combined-evidence/app-lock-se-tests.json
+            ios-vault-combined-evidence/simulator-phases.log
+            ios-vault-combined-evidence/settings-text-size-*.txt
           if-no-files-found: error
           retention-days: 7
       - name: Build and inspect an unsigned Vault-linked iPhone Release

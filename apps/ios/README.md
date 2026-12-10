@@ -19,8 +19,11 @@ For this Vault-linked checkout, [generate the Apple SDK and build the Simulator 
 The [linked validation workflow](../../.github/workflows/ios-vault-combined.yml)
 checks iOS 18.5, 26.5 and 27.2 with pinned Xcode versions. Hosted Keychain
 tests use a temporary logical identity in the disposable Simulator Debug
-app. The device Release and archive checks use unsigned builds. The archive
-check verifies the app, Share extension, VaultBridge symbols and notices.
+app. The dedicated App Lock and Settings checks each start a new Simulator
+with the same tested build. The workflow records Simulator setup failures
+and continues with the remaining checks. The device Release and archive
+checks use unsigned builds. The archive check verifies the app, Share
+extension, VaultBridge symbols and notices.
 
 ## Test and check
 
