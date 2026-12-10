@@ -222,6 +222,7 @@ jobs:
             fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuAppearanceEachOfferFourFinishes \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \

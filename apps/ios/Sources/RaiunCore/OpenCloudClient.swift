@@ -66,6 +66,26 @@ public struct OpenCloudClient: Sendable {
     return (spaces, description)
   }
 
+  func listSpacesWithRawProjectQuota(
+    _ captured: CloudSpace, credential: AccessCredential,
+    requireCurrent: (@Sendable () async throws -> Void)?
+  ) async throws -> (spaces: [CloudSpace], quota: SpaceMembersParser.RawQuota) {
+    let policy = try EndpointPolicy(server: account.server)
+    var quotas = [SpaceMembersParser.RawQuota]()
+    let spaces: [CloudSpace] = try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent,
+      inspectPage: { response in
+        if let quota = try SpaceMembersParser.projectQuotaIfPresent(
+          response, captured: captured, policy: policy)
+        {
+          quotas.append(quota)
+        }
+      },
+      project: { drive, policy in try Self.ordinarySpace(drive, policy: policy) })
+    guard quotas.count == 1, let quota = quotas.first else { throw CloudError.invalidResponse }
+    return (spaces, quota)
+  }
+
   func confirmOrdinaryVaultSpace(
     _ captured: CloudSpace, credential: AccessCredential
   ) async throws -> CloudSpace {

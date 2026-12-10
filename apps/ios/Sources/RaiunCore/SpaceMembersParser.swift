@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 enum SpaceMembersParser {
@@ -6,6 +7,11 @@ enum SpaceMembersParser {
     case value(String)
 
     var text: String { if case .value(let value) = self { value } else { "" } }
+  }
+
+  struct RawQuota: Equatable {
+    let total: Int64
+    let used: Int64
   }
 
   static let maximumBytes = 2 * 1_024 * 1_024
@@ -53,31 +59,63 @@ enum SpaceMembersParser {
   static func projectDescriptionIfPresent(
     _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy
   ) throws -> RawDescription? {
-    let root = try object(response, allowNextLink: true)
-    guard let rows = root["value"] as? [[String: Any]], rows.count <= 1_000 else {
-      throw CloudError.invalidResponse
+    guard let row = try projectRowIfPresent(response, captured: captured, policy: policy) else {
+      return nil
     }
-    var identities = Set<Data>()
-    var found = false
-    for row in rows {
-      guard let id = row["id"] as? String, validText(id, maximum: 4_096),
-        identities.insert(Data(id.utf8)).inserted
-      else { throw CloudError.invalidResponse }
-      if id.utf8.elementsEqual(captured.id.utf8) { found = true }
-    }
-    guard found else { return nil }
-    guard
-      let row = rows.first(where: {
-        guard let id = $0["id"] as? String else { return false }
-        return id.utf8.elementsEqual(captured.id.utf8)
-      })
-    else { throw CloudError.invalidResponse }
-    _ = try projectRow(row, captured: captured, policy: policy)
     guard let value = row["description"] else { return .missing }
     guard let text = value as? String, validDescription(text) else {
       throw CloudError.invalidResponse
     }
     return .value(text)
+  }
+
+  /// Reads quota counters as raw Graph integers. `used` may exceed `total` for an overused Space.
+  static func projectQuotaIfPresent(
+    _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy
+  ) throws -> RawQuota? {
+    guard let row = try projectRowIfPresent(response, captured: captured, policy: policy) else {
+      return nil
+    }
+    return try rawQuota(row["quota"])
+  }
+
+  private static func projectRowIfPresent(
+    _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy
+  ) throws -> [String: Any]? {
+    let root = try object(response, allowNextLink: true)
+    guard let rows = root["value"] as? [[String: Any]], rows.count <= 1_000 else {
+      throw CloudError.invalidResponse
+    }
+    var identities = Set<Data>()
+    var selected: [String: Any]?
+    for row in rows {
+      guard let id = row["id"] as? String, validText(id, maximum: 4_096),
+        identities.insert(Data(id.utf8)).inserted
+      else { throw CloudError.invalidResponse }
+      if id.utf8.elementsEqual(captured.id.utf8) { selected = row }
+    }
+    guard let selected else { return nil }
+    _ = try projectRow(selected, captured: captured, policy: policy)
+    return selected
+  }
+
+  static func nonnegativeInteger(_ value: Any?) -> Int64? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
+      return nil
+    }
+    let type = String(cString: number.objCType)
+    guard ["c", "s", "i", "l", "q", "C", "S", "I", "L", "Q"].contains(type),
+      let integer = Int64(number.stringValue), integer >= 0
+    else { return nil }
+    return integer
+  }
+
+  static func rawQuota(_ value: Any?) throws -> RawQuota {
+    guard let quota = value as? [String: Any],
+      let total = nonnegativeInteger(quota["total"]),
+      let used = nonnegativeInteger(quota["used"])
+    else { throw CloudError.invalidResponse }
+    return RawQuota(total: total, used: used)
   }
 
   static func validDescription(_ value: String) -> Bool {

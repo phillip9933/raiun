@@ -1,11 +1,15 @@
 # iPhone test candidates
 
-The second-generation iPhone SE running iOS 27.2.1 has run the development
-build at `4a47e2be` (`app.raiun.ios`, version `0.1.0`, build `1`). Files, the
-five default dock tabs, Offline's storage summary, and the empty Pinned
-folders screen opened on the phone. A real saved-copy refresh and pin or
-unpin with live data still need acceptance.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48650684522)
+The second-generation iPhone SE running iOS 27.2.1 runs the development
+build at `8661285b` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
+launched to Files with the five default dock tabs. It includes individual
+folder-backup exclusion rows. Editing a live profile still needs acceptance.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48652955805)
+
+The preceding build at `4a47e2be` opened Offline's storage summary and the
+empty Pinned folders screen. A real saved-copy refresh and pin or unpin with
+live data still need acceptance.
+[Offline folder-pin build](https://github.com/phillip9933/raiun/actions/runs/48650684522)
 
 The earlier build at `89c0fb34` verified the leading-edge drawer, Settings,
 Appearance and all seven navigation choices. Cancel returned from reorder

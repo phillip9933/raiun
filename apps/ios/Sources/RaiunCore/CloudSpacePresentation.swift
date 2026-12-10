@@ -6,6 +6,8 @@ public struct CloudSpacePresentation: Sendable {
   public let ownerName: String?
   public let totalBytes: Int64?
   public let usedBytes: Int64?
+  /// Server-reported usage, retained even when it is above the quota total.
+  public let reportedUsedBytes: Int64?
   public let remainingBytes: Int64?
 
   enum Keys: String, CodingKey {
@@ -23,6 +25,7 @@ public struct CloudSpacePresentation: Sendable {
     let used = Self.bytes(try? quota?.decode(Int64.self, forKey: .used))
     let remaining = Self.bytes(try? quota?.decode(Int64.self, forKey: .remaining))
     totalBytes = total
+    reportedUsedBytes = used
     // Inconsistent counts are unknown; never draw an invalid capacity indicator.
     usedBytes = used.flatMap { count in total.map { count <= $0 } == false ? nil : count }
     remainingBytes = remaining.flatMap { count in total.map { count <= $0 } == false ? nil : count }

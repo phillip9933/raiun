@@ -60,6 +60,45 @@ final class ProjectSpaceRenameClientTests: XCTestCase {
     )
   }
 
+  private func quotaGraphPage(
+    total: Int64, used: Int64, nextPage: Bool = false, name: String = "Old name"
+  ) throws -> String {
+    let row: [String: Any] = [
+      "id": "storage$project", "name": name, "driveType": "project",
+      "quota": [
+        "total": total, "used": used, "remaining": max(total - used, 0),
+        "state": used > total ? "exceeded" : "normal",
+      ],
+      "root": [
+        "id": "storage$project",
+        "webDavUrl": "https://example.test/install/dav/spaces/storage$project",
+      ],
+    ]
+    var response: [String: Any] = ["value": [row]]
+    if nextPage {
+      response["@odata.nextLink"] =
+        "https://example.test/install/graph/v1.0/me/drives?$skiptoken=quota-next"
+    }
+    let data = try JSONSerialization.data(withJSONObject: response)
+    return try XCTUnwrap(String(data: data, encoding: .utf8))
+  }
+
+  private func quotaPatchDrive(total: Int64, used: Int64) throws -> String {
+    let page = try quotaGraphPage(total: total, used: used)
+    let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(page.utf8)) as? [String: Any])
+    let row = try XCTUnwrap((root["value"] as? [[String: Any]])?.first)
+    let data = try JSONSerialization.data(withJSONObject: row)
+    return try XCTUnwrap(String(data: data, encoding: .utf8))
+  }
+
+  private func capturedQuota(total: Int64, used: Int64) async throws -> CloudSpace {
+    let page = try quotaGraphPage(total: total, used: used)
+    let transport = ProjectSpaceRenameTransport([Reply(200, page)])
+    let spaces = try await OpenCloudClient(account: Self.account, transport: transport)
+      .listSpaces(credential: Self.credential)
+    return try XCTUnwrap(spaces.first)
+  }
+
   private func captured(description: String) async throws -> CloudSpace {
     let transport = ProjectSpaceRenameTransport([Reply(200, described(description))])
     let spaces = try await OpenCloudClient(account: Self.account, transport: transport)
@@ -297,6 +336,148 @@ final class ProjectSpaceRenameClientTests: XCTestCase {
       ["description": ""])
   }
 
+  func testQuotaFromUnlimitedAcceptsStrictlyPositiveFiniteValue() async throws {
+    let captured = try await capturedQuota(total: 0, used: 12)
+    XCTAssertEqual(captured.presentation?.totalBytes, 0)
+    XCTAssertEqual(captured.presentation?.reportedUsedBytes, 12)
+    XCTAssertNil(captured.presentation?.usedBytes)
+    let transport = ProjectSpaceRenameTransport([
+      Reply(200, try quotaGraphPage(total: 0, used: 12)),
+      Reply(200, try quotaPatchDrive(total: 100, used: 12)),
+      Reply(200, try quotaGraphPage(total: 100, used: 12)),
+    ])
+    let updated = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+      .updateQuota(captured, to: 100, credential: Self.credential, requireCurrent: {})
+    XCTAssertEqual(updated.presentation?.totalBytes, 100)
+    XCTAssertEqual(updated.presentation?.usedBytes, 12)
+    XCTAssertEqual(updated.presentation?.reportedUsedBytes, 12)
+    let requests = await transport.requests
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PATCH", "GET"])
+    XCTAssertEqual(requests[1].url?.path, "/install/graph/v1.0/drives/storage$project")
+    XCTAssertEqual(
+      try JSONDecoder().decode(
+        [String: [String: Int64]].self, from: XCTUnwrap(requests[1].httpBody)),
+      ["quota": ["total": 100]])
+  }
+
+  func testQuotaRaisePreservesRawUsageWhenPreviouslyOverused() async throws {
+    let captured = try await capturedQuota(total: 10, used: 18)
+    XCTAssertNil(captured.presentation?.usedBytes)
+    XCTAssertEqual(captured.presentation?.reportedUsedBytes, 18)
+    let transport = ProjectSpaceRenameTransport([
+      Reply(200, try quotaGraphPage(total: 10, used: 18)),
+      Reply(200, try quotaPatchDrive(total: 20, used: 18)),
+      Reply(200, try quotaGraphPage(total: 20, used: 18)),
+    ])
+    let updated = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+      .updateQuota(captured, to: 20, credential: Self.credential, requireCurrent: {})
+    XCTAssertEqual(updated.presentation?.totalBytes, 20)
+    XCTAssertEqual(updated.presentation?.reportedUsedBytes, 18)
+    XCTAssertEqual(updated.presentation?.usedBytes, 18)
+  }
+
+  func testStaleOrMalformedQuotaPreflightNeverPatches() async throws {
+    let captured = try await capturedQuota(total: 10, used: 12)
+    let stale = try quotaGraphPage(total: 11, used: 12)
+    let malformed =
+      #"{"value":[{"id":"storage$project","name":"Old name","driveType":"project","quota":{"total":10,"used":true},"root":{"id":"storage$project","webDavUrl":"https://example.test/install/dav/spaces/storage$project"}}]}"#
+    for (body, isStale) in [(stale, true), (malformed, false)] {
+      let transport = ProjectSpaceRenameTransport([Reply(200, body)])
+      do {
+        _ = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+          .updateQuota(captured, to: 20, credential: Self.credential, requireCurrent: {})
+        XCTFail("Stale or malformed quota metadata must prevent mutation")
+      } catch {
+        if isStale {
+          XCTAssertEqual(error as? ProjectSpaceRenameError, .changed)
+        } else {
+          XCTAssertEqual(error as? CloudError, .invalidResponse)
+        }
+      }
+      let requests = await transport.requests
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+    }
+  }
+
+  func testInvalidQuotaAndRetiredAdmissionNeverPatch() async throws {
+    let captured = try await capturedQuota(total: 10, used: 12)
+    let untouched = ProjectSpaceRenameTransport([])
+    do {
+      _ = try await ProjectSpaceRenameClient(account: Self.account, transport: untouched)
+        .updateQuota(captured, to: 0, credential: Self.credential, requireCurrent: {})
+      XCTFail("Finite quota updates must be strictly positive")
+    } catch { XCTAssertEqual(error as? ProjectSpaceRenameError, .invalidQuota) }
+    let untouchedRequests = await untouched.requests
+    XCTAssertTrue(untouchedRequests.isEmpty)
+
+    let transport = ProjectSpaceRenameTransport([
+      Reply(200, try quotaGraphPage(total: 10, used: 12))
+    ])
+    let gate = QuotaAdmissionGate()
+    do {
+      _ = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+        .updateQuota(
+          captured, to: 20, credential: Self.credential,
+          requireCurrent: { try await gate.check() })
+      XCTFail("Retired owner admission must prevent quota PATCH")
+    } catch is CancellationError {}
+    let requests = await transport.requests
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+  }
+
+  func testQuotaPatchAndRefreshMismatchAreUncertainAndNotRetried() async throws {
+    let captured = try await capturedQuota(total: 10, used: 18)
+    let cases = [
+      [
+        Reply(200, try quotaGraphPage(total: 10, used: 18)),
+        Reply(200, try quotaPatchDrive(total: 19, used: 18)),
+      ],
+      [
+        Reply(200, try quotaGraphPage(total: 10, used: 18)),
+        Reply(200, try quotaPatchDrive(total: 20, used: 18)),
+        Reply(200, try quotaGraphPage(total: 19, used: 18)),
+      ],
+      [
+        Reply(200, try quotaGraphPage(total: 10, used: 18)),
+        Reply(200, try quotaPatchDrive(total: 20, used: 18)),
+        Reply(
+          200,
+          #"{"value":[{"id":"storage$project","name":"Old name","driveType":"project","quota":{"total":20},"root":{"id":"storage$project","webDavUrl":"https://example.test/install/dav/spaces/storage$project"}}]}"#
+        ),
+      ],
+    ]
+    for replies in cases {
+      let transport = ProjectSpaceRenameTransport(replies)
+      do {
+        _ = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+          .updateQuota(captured, to: 20, credential: Self.credential, requireCurrent: {})
+        XCTFail("A mismatched or incomplete quota acknowledgement is uncertain")
+      } catch {
+        XCTAssertEqual(error as? ProjectSpaceRenameError, .outcomeUncertain)
+      }
+      let requests = await transport.requests
+      XCTAssertEqual(
+        requests.map(\.httpMethod),
+        replies.count == 2 ? ["GET", "PATCH"] : ["GET", "PATCH", "GET"])
+    }
+  }
+
+  func testQuotaPreflightUsesSharedCompleteGraphPagination() async throws {
+    let captured = try await capturedQuota(total: 10, used: 12)
+    let firstPage =
+      #"{"value":[{"id":"storage$other","name":"Other","driveType":"project","quota":{"total":30,"used":5},"root":{"id":"storage$other","webDavUrl":"https://example.test/install/dav/spaces/storage$other"}}],"@odata.nextLink":"https://example.test/install/graph/v1.0/me/drives?$skiptoken=quota-next"}"#
+    let transport = ProjectSpaceRenameTransport([
+      Reply(200, firstPage), Reply(200, try quotaGraphPage(total: 10, used: 12)),
+      Reply(200, try quotaPatchDrive(total: 20, used: 12)),
+      Reply(200, try quotaGraphPage(total: 20, used: 12)),
+    ])
+    _ = try await ProjectSpaceRenameClient(account: Self.account, transport: transport)
+      .updateQuota(captured, to: 20, credential: Self.credential, requireCurrent: {})
+    let requests = await transport.requests
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PATCH", "GET"])
+    XCTAssertEqual(requests[1].url?.query, "$skiptoken=quota-next")
+  }
+
   func testDescriptionPatchOrFreshReadMismatchIsUncertain() async throws {
     let captured = try await captured(description: "Before")
     let missingPatchDescription = Self.drive
@@ -324,5 +505,14 @@ private actor RenameAdmissionGate {
   func check() throws {
     checks += 1
     if checks >= 3 { throw CancellationError() }
+  }
+}
+
+private actor QuotaAdmissionGate {
+  private var checks = 0
+
+  func check() throws {
+    checks += 1
+    if checks >= 4 { throw CancellationError() }
   }
 }

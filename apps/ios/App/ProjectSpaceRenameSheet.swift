@@ -20,7 +20,12 @@ struct ProjectSpaceEditSheet: View {
 
   init(access: ProjectSpaceEditAccess) {
     self.access = access
-    _value = State(initialValue: access.field.value(in: access.space))
+    if access.field == .quota {
+      let total = access.space.presentation?.totalBytes ?? 0
+      _value = State(initialValue: total > 0 ? Self.quotaNumber(total) : "")
+    } else {
+      _value = State(initialValue: access.field.value(in: access.space))
+    }
   }
 
   private var available: Bool {
@@ -29,17 +34,34 @@ struct ProjectSpaceEditSheet: View {
 
   private var editingDescription: Bool { access.field == .description }
 
-  private var title: LocalizedStringKey { editingDescription ? "Edit description" : "Rename Space" }
+  private var editingQuota: Bool { access.field == .quota }
+
+  private var title: LocalizedStringKey {
+    if editingQuota { return "Edit storage limit" }
+    return editingDescription ? "Edit description" : "Rename Space"
+  }
 
   private var confirmationTitle: LocalizedStringKey {
-    editingDescription ? "Update project Space description?" : "Rename project Space?"
+    if editingQuota { return "Change project Space storage limit?" }
+    return editingDescription ? "Update project Space description?" : "Rename project Space?"
   }
 
   private var controlPrefix: String {
-    editingDescription ? "project-space-description" : "project-space-rename"
+    if editingQuota { return "project-space-quota" }
+    return editingDescription ? "project-space-description" : "project-space-rename"
   }
 
-  private var normalizedValue: String? { try? access.field.normalized(value) }
+  private var normalizedValue: String? {
+    if editingQuota { return ProjectSpaceQuotaInput.bytes(from: value).map { String($0) } }
+    return try? access.field.normalized(value)
+  }
+
+  private var changedMessage: LocalizedStringKey {
+    if editingQuota { return "This Space changed. Refresh the list and reopen Edit storage limit." }
+    return editingDescription
+      ? "This Space changed. Refresh the list and reopen Edit description."
+      : "This Space changed. Refresh the list and reopen Rename."
+  }
 
   private var canReview: Bool {
     guard !isWorking, let normalizedValue else { return false }
@@ -103,14 +125,18 @@ struct ProjectSpaceEditSheet: View {
   @ViewBuilder private var formContent: some View {
     if completed {
       Section {
-        Text(editingDescription ? "Description updated." : "Space renamed.")
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityIdentifier("\(controlPrefix).success")
+        Text(
+          editingQuota
+            ? "Storage limit updated."
+            : editingDescription ? "Description updated." : "Space renamed."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("\(controlPrefix).success")
       }
     } else if uncertain {
       Section {
         Text(
-          editingDescription
+          editingDescription || editingQuota
             ? "Update result unknown. Refresh the Space list before trying again."
             : "Rename result unknown. Refresh the Space list before trying again."
         )
@@ -129,7 +155,9 @@ struct ProjectSpaceEditSheet: View {
           .fixedSize(horizontal: false, vertical: true)
         Text(verbatim: access.session.account.displayName)
           .fixedSize(horizontal: false, vertical: true)
-        if editingDescription {
+        if editingQuota {
+          quotaField
+        } else if editingDescription {
           TextField("Description", text: $value, axis: .vertical)
             .lineLimit(1...4)
             .disabled(isWorking)
@@ -150,15 +178,19 @@ struct ProjectSpaceEditSheet: View {
       }
       if isWorking {
         Section {
-          ProgressView(editingDescription ? "Updating description…" : "Renaming Space…")
-            .accessibilityIdentifier("\(controlPrefix).progress")
+          ProgressView(
+            editingQuota
+              ? "Updating storage limit…"
+              : editingDescription ? "Updating description…" : "Renaming Space…"
+          )
+          .accessibilityIdentifier("\(controlPrefix).progress")
         }
       }
     } else {
       Section {
         Text(
-          editingDescription
-            ? "This Space changed. Refresh the list and reopen Edit description."
+          editingDescription || editingQuota
+            ? changedMessage
             : "This project Space changed. Close this sheet, refresh the Space list, and open Rename again."
         )
         .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +199,42 @@ struct ProjectSpaceEditSheet: View {
     }
   }
 
+  @ViewBuilder private var quotaField: some View {
+    if let presentation = access.space.presentation, let total = presentation.totalBytes {
+      LabeledContent("Current storage limit", value: Self.quotaLabel(total))
+      if let used = presentation.reportedUsedBytes {
+        LabeledContent(
+          "Storage used", value: ByteCountFormatter.string(fromByteCount: used, countStyle: .binary)
+        )
+      }
+    }
+    TextField("Storage limit (GiB)", text: $value)
+      .keyboardType(.decimalPad)
+      .disabled(isWorking)
+      .accessibilityIdentifier("\(controlPrefix).value")
+    if normalizedValue == nil {
+      Text("Enter a positive storage limit in GiB.")
+        .font(.footnote)
+        .foregroundStyle(theme.mutedText)
+    }
+    Text("Setting a limit below current usage can block writes.")
+      .font(.footnote)
+      .foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private static func quotaNumber(_ bytes: Int64) -> String {
+    ProjectSpaceQuotaInput.gibibytes(for: bytes)
+      .replacingOccurrences(of: ".", with: Locale.current.decimalSeparator ?? ".")
+  }
+
+  private static func quotaLabel(_ bytes: Int64) -> String {
+    guard bytes > 0 else { return String(localized: "No limit") }
+    return String(localized: "\(quotaNumber(bytes)) GiB")
+  }
+
   private func confirmationButton(for proposedValue: String) -> LocalizedStringKey {
+    if editingQuota { return "Save storage limit" }
     if !editingDescription { return "Rename Space" }
     return proposedValue.isEmpty ? "Clear description" : "Save description"
   }
@@ -175,6 +242,20 @@ struct ProjectSpaceEditSheet: View {
   private func confirmationMessage(for proposedValue: String) -> Text {
     let space = access.space.name
     let account = access.session.account.displayName
+    if editingQuota, let total = access.space.presentation?.totalBytes,
+      let bytes = Int64(proposedValue)
+    {
+      let current = Self.quotaLabel(total)
+      let newLimit = Self.quotaLabel(bytes)
+      let review = String(
+        localized:
+          "Change the storage limit of \(space) from \(current) to \(newLimit) for \(account)?")
+      if let used = access.space.presentation?.reportedUsedBytes, bytes < used {
+        let warning = String(localized: "Setting a limit below current usage can block writes.")
+        return Text(verbatim: review + "\n\n" + warning)
+      }
+      return Text(verbatim: review)
+    }
     if !editingDescription { return Text("Rename \(space) to \(proposedValue) for \(account)?") }
     if proposedValue.isEmpty { return Text("Clear the description of \(space) for \(account)?") }
     return Text("Set the description of \(space) to \(proposedValue) for \(account)?")
@@ -197,22 +278,22 @@ struct ProjectSpaceEditSheet: View {
         uncertain = true
       } catch let error as ProjectSpaceRenameError where error == .changed {
         guard !Task.isCancelled else { return }
-        message =
-          editingDescription
-          ? "This Space changed. Refresh the list and reopen Edit description."
-          : "This Space changed. Refresh the list and reopen Rename."
+        message = changedMessage
       } catch let error as ProjectSpaceRenameError where error == .invalidName {
         guard !Task.isCancelled else { return }
         message = "Enter a valid Space name."
       } catch let error as ProjectSpaceRenameError where error == .invalidDescription {
         guard !Task.isCancelled else { return }
         message = "Enter a description of up to 512 characters on one line."
+      } catch let error as ProjectSpaceRenameError where error == .invalidQuota {
+        guard !Task.isCancelled else { return }
+        message = "Enter a positive storage limit in GiB."
       } catch is CancellationError {
         return
       } catch {
         guard !Task.isCancelled else { return }
         message =
-          editingDescription
+          editingDescription || editingQuota
           ? "Update failed. Refresh the list and try again."
           : "Rename failed. Refresh the list and try again."
       }

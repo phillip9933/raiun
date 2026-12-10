@@ -302,16 +302,33 @@ private struct ReceivedShareFolderView: View {
   @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
   @State private var refreshID = UUID()
   @State private var status: Status = .loading
+  @State private var selectedDetails: DetailsSelection?
+  @State private var observedSceneRevision: UUID?
+  @State private var observedAppLockIdentity: UUID?
 
   private enum Status {
     case loading
-    case loaded([ReceivedShareNavigableEntry])
+    case loaded(Request, [ReceivedShareNavigableEntry])
     case failed
   }
 
   private struct Request: Equatable, Sendable {
     let refreshID: UUID
     let sceneID: AppLockSceneState.ID?
+    let sceneRevision: UUID?
+    let appLockIdentity: UUID
+  }
+
+  private struct DetailsSelection: Identifiable {
+    let id = UUID()
+    let refreshID: UUID
+    let sceneID: AppLockSceneState.ID
+    let sceneRevision: UUID
+    let entryID: String
+    let name: String
+    let isFolder: Bool
+    let size: Int64?
+    let appLockIdentity: UUID
   }
 
   private var currentScene: AppLockSceneState.ID? {
@@ -321,8 +338,15 @@ private struct ReceivedShareFolderView: View {
     return sceneID
   }
 
+  private var currentSceneRevision: UUID? {
+    guard let scene = currentScene else { return nil }
+    return store.appLock.activeSceneRevision(scene)
+  }
+
   var body: some View {
-    let request = Request(refreshID: refreshID, sceneID: currentScene)
+    let request = Request(
+      refreshID: refreshID, sceneID: currentScene, sceneRevision: observedSceneRevision,
+      appLockIdentity: observedAppLockIdentity ?? store.appLock.presentationIdentity)
     List {
       if request.sceneID == nil {
         Text("Shared items are unavailable.").fixedSize(horizontal: false, vertical: true)
@@ -332,48 +356,52 @@ private struct ReceivedShareFolderView: View {
           ProgressView("Checking shared folder…")
         case .failed:
           Text("Shared folder could not be opened.").fixedSize(horizontal: false, vertical: true)
-        case .loaded(let rows):
+        case .loaded(let loadedRequest, let rows) where loadedRequest == request:
           if rows.isEmpty {
             Text("The server returned no items in this folder.")
               .fixedSize(horizontal: false, vertical: true)
           }
           ReceivedShareItems(items: rows, layout: layout) { row in
-            if let child = row.descendant {
-              NavigationLink {
-                ReceivedShareFolderView(
-                  context: context, share: share,
-                  location: .descendant(child, parent: folderHandle, name: row.entry.name))
-              } label: {
-                ReceivedShareRow(name: row.entry.name, isFolder: true, layout: layout)
-              }
-            } else if let file = row.textPreview {
-              NavigationLink {
-                ReceivedShareTextPreviewView(
-                  context: context, share: share, parent: folderHandle, file: file,
-                  filename: row.entry.name)
-              } label: {
-                ReceivedShareRow(
-                  name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
-              }
-            } else if let file = row.imagePreview {
-              NavigationLink {
-                ReceivedShareImagePreviewView(
-                  context: context, share: share, parent: folderHandle, file: file,
-                  filename: row.entry.name)
-              } label: {
-                ReceivedShareRow(
-                  name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
-              }
-            } else {
-              ReceivedShareRow(
-                name: row.entry.name, isFolder: row.entry.isFolder, size: row.entry.size,
-                layout: layout)
-            }
+            childRow(row)
+              .contextMenu { detailsAction(for: row, request: request) }
           }
+        case .loaded:
+          ProgressView("Checking shared folder…")
         }
       }
     }
     .task(id: request) { await load(request) }
+    .sheet(item: $selectedDetails) { details in
+      if detailsAreCurrent(details) {
+        ReceivedShareDetailsView(
+          name: details.name, isFolder: details.isFolder, size: details.size)
+      } else {
+        Text("Shared items are unavailable.")
+          .fixedSize(horizontal: false, vertical: true)
+          .padding()
+          .privacySensitive()
+      }
+    }
+    .onChange(of: currentScene) { _, scene in
+      if scene == nil { selectedDetails = nil }
+      observedSceneRevision = currentSceneRevision
+      observedAppLockIdentity = store.appLock.presentationIdentity
+    }
+    .onChange(of: refreshID) { _, _ in selectedDetails = nil }
+    .onAppear {
+      observedSceneRevision = currentSceneRevision
+      observedAppLockIdentity = store.appLock.presentationIdentity
+    }
+    .onReceive(store.appLock.objectWillChange) { _ in
+      selectedDetails = nil
+      let revision = currentSceneRevision
+      let identity = store.appLock.presentationIdentity
+      guard observedSceneRevision != revision || observedAppLockIdentity != identity else { return }
+      observedSceneRevision = revision
+      observedAppLockIdentity = identity
+      status = .loading
+    }
+    .onDisappear { selectedDetails = nil }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
@@ -398,7 +426,10 @@ private struct ReceivedShareFolderView: View {
   private func load(_ request: Request) async {
     guard !Task.isCancelled, request.refreshID == refreshID else { return }
     status = .loading
-    guard let scene = request.sceneID else { return }
+    guard let scene = request.sceneID, request.sceneRevision != nil,
+      currentSceneRevision == request.sceneRevision,
+      request.appLockIdentity == store.appLock.presentationIdentity
+    else { return }
     do {
       let rows: [ReceivedShareNavigableEntry]
       switch location {
@@ -409,7 +440,7 @@ private struct ReceivedShareFolderView: View {
           share, parent: parent, opening: child, context: context, in: scene)
       }
       guard canPublish(request) else { return }
-      status = .loaded(rows)
+      status = .loaded(request, rows)
     } catch {
       guard canPublish(request) else { return }
       status = .failed
@@ -418,6 +449,77 @@ private struct ReceivedShareFolderView: View {
 
   private func canPublish(_ request: Request) -> Bool {
     !Task.isCancelled && request.refreshID == refreshID && currentScene == request.sceneID
+      && currentSceneRevision == request.sceneRevision
+      && store.appLock.presentationIdentity == request.appLockIdentity
+  }
+
+  @ViewBuilder private func childRow(_ row: ReceivedShareNavigableEntry) -> some View {
+    if let child = row.descendant {
+      NavigationLink {
+        ReceivedShareFolderView(
+          context: context, share: share,
+          location: .descendant(child, parent: folderHandle, name: row.entry.name))
+      } label: {
+        ReceivedShareRow(name: row.entry.name, isFolder: true, layout: layout)
+      }
+    } else if let file = row.textPreview {
+      NavigationLink {
+        ReceivedShareTextPreviewView(
+          context: context, share: share, parent: folderHandle, file: file,
+          filename: row.entry.name)
+      } label: {
+        ReceivedShareRow(
+          name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
+      }
+    } else if let file = row.imagePreview {
+      NavigationLink {
+        ReceivedShareImagePreviewView(
+          context: context, share: share, parent: folderHandle, file: file,
+          filename: row.entry.name)
+      } label: {
+        ReceivedShareRow(
+          name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
+      }
+    } else {
+      ReceivedShareRow(
+        name: row.entry.name, isFolder: row.entry.isFolder, size: row.entry.size,
+        layout: layout)
+    }
+  }
+
+  @ViewBuilder private func detailsAction(
+    for row: ReceivedShareNavigableEntry, request: Request
+  ) -> some View {
+    Button("Details", systemImage: "info.circle") { presentDetails(row, request: request) }
+  }
+
+  private func presentDetails(_ row: ReceivedShareNavigableEntry, request: Request) {
+    guard canPublish(request), let scene = request.sceneID,
+      let revision = request.sceneRevision,
+      case .loaded(let loadedRequest, let rows) = status,
+      loadedRequest == request
+    else { return }
+    let matchingRows = rows.filter { $0.entry.id.utf8.elementsEqual(row.entry.id.utf8) }
+    guard matchingRows.count == 1, let currentRow = matchingRows.first else { return }
+    selectedDetails = DetailsSelection(
+      refreshID: refreshID, sceneID: scene, sceneRevision: revision,
+      entryID: currentRow.entry.id, name: currentRow.entry.name,
+      isFolder: currentRow.entry.isFolder, size: currentRow.entry.size,
+      appLockIdentity: request.appLockIdentity)
+  }
+
+  private func detailsAreCurrent(_ details: DetailsSelection) -> Bool {
+    guard currentScene == details.sceneID,
+      refreshID == details.refreshID,
+      currentSceneRevision == details.sceneRevision,
+      store.appLock.presentationIdentity == details.appLockIdentity,
+      case .loaded(let loadedRequest, let rows) = status,
+      loadedRequest.refreshID == details.refreshID,
+      loadedRequest.sceneID == details.sceneID,
+      loadedRequest.sceneRevision == details.sceneRevision,
+      loadedRequest.appLockIdentity == details.appLockIdentity
+    else { return false }
+    return rows.filter { $0.entry.id.utf8.elementsEqual(details.entryID.utf8) }.count == 1
   }
 }
 

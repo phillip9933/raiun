@@ -317,6 +317,32 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testTopBarAndMenuAppearanceEachOfferFourFinishes() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+    try openAppearance(in: app)
+
+    for (key, title) in [("top-bar", "Top bar appearance"), ("menu", "Menu appearance")] {
+      let prefix = "settings.\(key)-appearance"
+      let row = app.buttons[prefix]
+      try revealAppearanceSetting(row, in: app)
+      row.tap()
+
+      let titleBar = app.navigationBars[title]
+      XCTAssertTrue(titleBar.waitForExistence(timeout: 5))
+      for finish in ["opaque", "clear", "blurred", "glass"] {
+        XCTAssertTrue(app.buttons["\(prefix).\(finish)"].isHittable)
+      }
+      capture(app, name: "storm-\(key)-appearance-options")
+      let back = titleBar.buttons["Appearance"]
+      XCTAssertTrue(back.isHittable)
+      back.tap()
+    }
+  }
+
+  @MainActor
   func testColorPaletteSavePersistsAndCancelKeepsTheSavedPalette() throws {
     continueAfterFailure = false
     let app = launch()

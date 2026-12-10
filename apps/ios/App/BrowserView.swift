@@ -1492,6 +1492,11 @@ struct BrowserView: View {
           Button("Edit description", systemImage: "text.alignleft") {
             openSpaceEdit(.description, for: space)
           }
+          if space.presentation?.totalBytes != nil {
+            Button("Edit storage limit", systemImage: "externaldrive") {
+              openSpaceEdit(.quota, for: space)
+            }
+          }
         } label: {
           Image(systemName: "ellipsis")
             .frame(minWidth: 44, minHeight: 44)

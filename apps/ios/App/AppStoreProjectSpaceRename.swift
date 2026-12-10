@@ -5,12 +5,13 @@ import UIKit
 enum ProjectSpaceEditAccessError: Error { case unavailable }
 
 enum ProjectSpaceEditField: Equatable, Sendable {
-  case name, description
+  case name, description, quota
 
   func value(in space: CloudSpace) -> String {
     switch self {
     case .name: space.name
     case .description: space.presentation?.description ?? ""
+    case .quota: space.presentation?.totalBytes.map { String($0) } ?? ""
     }
   }
 
@@ -21,6 +22,9 @@ enum ProjectSpaceEditField: Equatable, Sendable {
         throw ProjectSpaceRenameError.invalidName
       }
     case .description: return try ProjectSpaceRenameClient.normalizedDescription(value)
+    case .quota:
+      guard let bytes = Int64(value), bytes > 0 else { throw ProjectSpaceRenameError.invalidQuota }
+      return String(bytes)
     }
   }
 }
@@ -65,6 +69,7 @@ extension AppStore {
     for space: CloudSpace, field: ProjectSpaceEditField, in scene: AppLockSceneState.ID?
   ) -> ProjectSpaceEditAccess? {
     guard !isUITest, space.isProject == true, let scene,
+      field != .quota || space.presentation?.totalBytes != nil,
       let session = searchContext(),
       spaces.contains(where: { Self.sameEditableSpace($0, space, field: field) }),
       let sceneRevision = appLock.ownerSceneRevision(scene),
@@ -115,12 +120,19 @@ extension AppStore {
       {
         switch field {
         case .name:
-          try await client.rename(
+          return try await client.rename(
             space, to: expectedValue, credential: credential,
             requireCurrent: { try await requireCurrent() })
         case .description:
-          try await client.updateDescription(
+          return try await client.updateDescription(
             space, to: expectedValue, credential: credential,
+            requireCurrent: { try await requireCurrent() })
+        case .quota:
+          guard let quotaBytes = Int64(expectedValue) else {
+            throw ProjectSpaceRenameError.invalidQuota
+          }
+          return try await client.updateQuota(
+            space, to: quotaBytes, credential: credential,
             requireCurrent: { try await requireCurrent() })
         }
       }, onRetired: { _ in ProjectSpaceRenameError.outcomeUncertain })

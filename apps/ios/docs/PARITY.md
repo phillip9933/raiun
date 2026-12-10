@@ -195,6 +195,17 @@ description. Success follows a fresh Graph read. Another server update can
 occur between the check and the write. An uncertain result requires a
 fresh review. Native and live verification remain pending.
 
+For project Spaces that report a storage limit, **Edit storage limit** reviews
+the old and new limits and the account before submitting a positive GiB
+amount. The request updates only the quota. Raiun verifies the Space and quota
+again before reporting success. OpenCloud does not advertise a conditional
+quota write, so a concurrent server update between the check and write can
+change the outcome. Live permission and update checks are pending.
+
+Inside received shared folders, **Details** shows the name, type and available
+size from the existing folder listing. Changing the page or losing access
+dismisses the details.
+
 The plain-text and Markdown editor tools include **Undo** and **Redo** for
 typing and formatting changes. The editor keeps up to 20 changes in memory
 while its scene remains active, within a fixed byte budget. Undo and redo
