@@ -124,7 +124,16 @@ public struct FileDownloader: Sendable {
   public func download(
     request: URLRequest, expectedETag: String, expectedLength: Int64,
     destination: URL,
-    responseAccepted: @Sendable () async throws -> Void = {},
+    progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
+  ) async throws -> URL {
+    try await download(
+      request: request, expectedETag: expectedETag, expectedLength: expectedLength,
+      destination: destination, responseAccepted: {}, progress: progress)
+  }
+
+  public func download(
+    request: URLRequest, expectedETag: String, expectedLength: Int64,
+    destination: URL, responseAccepted: @Sendable () async throws -> Void,
     progress: @escaping @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> URL {
     let source = try Self.validateRequest(

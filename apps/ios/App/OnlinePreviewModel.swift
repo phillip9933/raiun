@@ -205,10 +205,10 @@ final class OnlinePreviewModel: ObservableObject {
       owned = .reserved(reservation)
       _ = try await dependency.downloader.download(
         request: request, expectedETag: target.item.etag!, expectedLength: reservation.length,
-        destination: reservation.destination
-      ) { [weak self] received, _ in
-        await self?.progress(received, ticket: target.id)
-      }
+        destination: reservation.destination,
+        progress: { [weak self] received, _ in
+          await self?.progress(received, ticket: target.id)
+        })
       try require(target, current: current)
       let prepared = try dependency.files.finish(reservation)
       owned = .prepared(prepared)
