@@ -486,7 +486,7 @@ struct TransfersView: View {
 
   private var transferList: some View {
     let filtered = filteredEntries
-    VStack(spacing: 0) {
+    return VStack(spacing: 0) {
       if entries.isEmpty {
         ContentUnavailableView(
           "No transfers", systemImage: "arrow.up.arrow.down",
