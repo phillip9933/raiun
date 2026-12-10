@@ -49,7 +49,7 @@ private struct AccountSharesContent: View {
   private var scope: AccountSharesScope? {
     guard scenePhase == .active, access.contentIsReady, let sceneID,
       store.receivedSharesAreCurrent(context, in: sceneID),
-      let revision = access.activeSceneRevision(sceneID)
+      let revision = access.ownerSceneRevision(sceneID)
     else { return nil }
     return AccountSharesScope(
       contextID: context.id, generation: context.generation, epoch: access.presentationIdentity,
@@ -132,6 +132,7 @@ private struct AccountShareInventoryList: View {
   @State private var attempt: UUID? = UUID()
   @State private var status: Status = .loading
   @State private var nameSearch: ShareNameSearchRequest?
+  @State private var details: DetailsRequest?
 
   private enum Status {
     case idle, loading, failed, unsupported
@@ -143,9 +144,16 @@ private struct AccountShareInventoryList: View {
     let current: Bool
   }
 
+  private struct DetailsRequest: Identifiable {
+    let id = UUID()
+    let attempt: UUID
+    let snapshot: AccountShareInventory
+    let row: AccountShareInventoryRow
+  }
+
   private var current: Bool {
     scenePhase == .active && access.contentIsReady && access.presentationIdentity == scope.epoch
-      && access.activeSceneRevision(scope.scene) == scope.revision
+      && access.ownerSceneRevision(scope.scene) == scope.revision
       && store.receivedSharesAreCurrent(context, in: scope.scene)
   }
 
@@ -183,16 +191,27 @@ private struct AccountShareInventoryList: View {
         canReturnAfterLocating: { returnIsCurrent },
         onLocated: onLocated)
     }
+    .sheet(item: $details) { detail in
+      AccountShareDetailsView(
+        kind: kindLabel(detail.row.kind), isCurrent: { detailsAreCurrent(detail) }
+      ) {
+        try await store.accountShareInventoryDetails(
+          for: detail.row, in: detail.snapshot, context: context, scene: scope.scene,
+          sceneRevision: scope.revision)
+      }
+    }
     .task(id: request) { await load(request) }
     .onChange(of: current) { _, valid in
       if !valid {
         nameSearch = nil
+        details = nil
         attempt = nil
         status = .idle
       }
     }
     .onDisappear {
       nameSearch = nil
+      details = nil
       attempt = nil
       status = .idle
     }
@@ -248,8 +267,16 @@ private struct AccountShareInventoryList: View {
       if let expiration = row.expiration {
         LabeledContent("Expiration") { Text(verbatim: expiration) }
       }
+      if row.canOpenDetails {
+        Button("Share details") { openDetails(row) }
+          .buttonStyle(.borderless)
+          .frame(minHeight: 44)
+          .disabled(!current)
+          .accessibilityIdentifier("shares.inventory.details.\(row.id.uuidString)")
+      }
       if ShareNameSearchRequest.pattern(from: row.path) != nil {
         Button("Search for this name") { searchForName(row) }
+          .buttonStyle(.borderless)
           .frame(minHeight: 44)
           .disabled(!current)
           .accessibilityIdentifier("shares.inventory.search-name.\(row.id.uuidString)")
@@ -261,7 +288,7 @@ private struct AccountShareInventoryList: View {
   private var returnIsCurrent: Bool {
     scenePhase == .active && store.contentIsReady && access.contentIsReady
       && access.presentationIdentity == scope.epoch
-      && access.activeSceneRevision(scope.scene) == scope.revision
+      && access.ownerSceneRevision(scope.scene) == scope.revision
       && !store.recoveryRequired && !store.recoveryInProgress
       && store.selectedAccount == context.account && store.accounts.contains(context.account)
       && store.selectedAccount?.id.utf8.elementsEqual(context.account.id.utf8) == true
@@ -279,12 +306,26 @@ private struct AccountShareInventoryList: View {
   }
 
   private func searchForName(_ row: AccountShareInventoryRow) {
-    guard current, let attempt, case .loaded(let snapshot) = status,
+    guard current, nameSearch == nil, details == nil, let attempt,
+      case .loaded(let snapshot) = status,
       snapshot.rows.contains(where: { $0.id == row.id }),
       category == .links ? row.kind == .publicLink : row.kind != .publicLink,
       let request = ShareNameSearchRequest(rowID: row.id, inventoryAttempt: attempt, path: row.path)
     else { return }
     nameSearch = request
+  }
+
+  private func openDetails(_ row: AccountShareInventoryRow) {
+    guard current, nameSearch == nil, details == nil, row.canOpenDetails, let attempt,
+      case .loaded(let snapshot) = status,
+      snapshot.rows.contains(where: { $0.id == row.id }),
+      category == .links ? row.kind == .publicLink : row.kind != .publicLink
+    else { return }
+    details = DetailsRequest(attempt: attempt, snapshot: snapshot, row: row)
+  }
+
+  private func detailsAreCurrent(_ detail: DetailsRequest) -> Bool {
+    current && details?.id == detail.id && attempt == detail.attempt
   }
 
   private func kindLabel(_ kind: ItemShareKind) -> LocalizedStringKey {
@@ -299,6 +340,7 @@ private struct AccountShareInventoryList: View {
   private func refresh() {
     guard current else { return }
     nameSearch = nil
+    details = nil
     status = .loading
     attempt = UUID()
   }

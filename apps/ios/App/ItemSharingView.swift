@@ -599,16 +599,6 @@ private struct ShareMetadataView: View {
   }
 
   private var permissionDescription: String {
-    switch row.permissions {
-    case .recognizedBits(let bits):
-      let labels = [
-        (1, "Can view"), (2, "Can edit"), (4, "Can add files"), (8, "Can delete"),
-        (16, "Can share"),
-      ]
-      .filter { bits & $0.0 != 0 }.map(\.1)
-      return labels.isEmpty ? "No permissions reported." : labels.joined(separator: ", ")
-    case .unsupportedBits: return "Permissions could not be interpreted."
-    case .unspecified: return "Permissions not provided."
-    }
+    row.permissions.displayDescription
   }
 }

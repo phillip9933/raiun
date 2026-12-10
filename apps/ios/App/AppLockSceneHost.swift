@@ -85,6 +85,10 @@ enum AppLockSceneHost {
     private var subscriptions: Set<AnyCancellable> = []
     private var safeState: SafeState?
     private let originalInteraction: Bool
+    #if DEBUG
+      private var windowDiagnosticCount = 0
+      private var lastWindowDiagnostic: String?
+    #endif
     private let originalAccessibility: Bool
 
     private struct SafeState: Equatable {
@@ -213,6 +217,9 @@ enum AppLockSceneHost {
       privacy.isHidden = false
       window.isUserInteractionEnabled = false
       window.accessibilityElementsHidden = true
+      #if DEBUG
+        logWindowDiagnostic(.covered)
+      #endif
     }
 
     func reconcile() {
@@ -308,6 +315,7 @@ enum AppLockSceneHost {
         privacy.isUserInteractionEnabled = false
         privacy.isHidden = true
         #if DEBUG
+          logWindowDiagnostic(.admitted)
           observeCover(.admitted)
         #endif
       } else {
@@ -384,6 +392,7 @@ enum AppLockSceneHost {
         )
         modalTransition = record
         #if DEBUG
+          logWindowDiagnostic(.modalPending)
           observeCover(.modalTransition)
         #endif
         // The real completion may run even if registration returns false. Never retry it.
@@ -393,6 +402,7 @@ enum AppLockSceneHost {
           else { return }
           record.completed = true
           #if DEBUG
+            self.logWindowDiagnostic(.modalCompleted)
             self.observeCover(.modalCompletion)
           #endif
           self.reconcile()
@@ -402,6 +412,34 @@ enum AppLockSceneHost {
     }
 
     #if DEBUG
+      private enum WindowDiagnosticEvent: String {
+        case covered, admitted, modalPending, modalCompleted
+      }
+
+      /// Synthetic UI-test diagnostics only. Record no account, view, or accessibility text.
+      private func logWindowDiagnostic(_ event: WindowDiagnosticEvent) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard observedAdmission, arguments.contains("--ui-testing"),
+          arguments.contains("--ui-lock-window-diagnostics"), windowDiagnosticCount < 32
+        else { return }
+        let values = [
+          event.rawValue,
+          window.isUserInteractionEnabled ? "1" : "0",
+          window.accessibilityElementsHidden ? "1" : "0",
+          privacy.isHidden ? "1" : "0",
+          privacy.isUserInteractionEnabled ? "1" : "0",
+          modalTransition == nil ? "0" : "1",
+          modalTransition?.completed == true ? "1" : "0",
+          activation == .active ? "1" : "0",
+          scene.activationState == .foregroundActive ? "1" : "0",
+        ]
+        let record = values.joined(separator: ",")
+        guard record != lastWindowDiagnostic else { return }
+        lastWindowDiagnostic = record
+        windowDiagnosticCount += 1
+        NSLog("RAIUN_UI_LOCK_WINDOW_DIAG %@", record)
+      }
+
       private func observeCover(
         _ reason: AppLockUITestFixture.CoverReason,
         stage: AppLockModalVisibility.RejectionStage? = nil

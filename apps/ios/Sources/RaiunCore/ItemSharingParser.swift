@@ -72,8 +72,10 @@ enum ItemSharingParser {
     }
   }
 
-  static func inventoryRows(_ response: HTTPResponse) throws -> [AccountShareInventoryRow] {
-    try shareRows(response) { row, _, kind in
+  static func inventoryRows(
+    _ response: HTTPResponse, accountID: String, server: URL
+  ) throws -> [AccountShareInventoryRow] {
+    try shareRows(response) { row, shareID, kind in
       let secretValues = ["url", "token", "password", "link"].compactMap { row[$0] as? String }
         .filter { !$0.isEmpty }
       func displayText(_ field: String, maximum: Int = 4_096) -> String? {
@@ -88,8 +90,47 @@ enum ItemSharingParser {
         recipientName: kind == .user || kind == .group
           ? displayText("share_with_displayname") : nil,
         label: kind == .publicLink ? displayText("name") : nil,
-        expiration: displayText("expiration", maximum: 128))
+        expiration: displayText("expiration", maximum: 128),
+        exactIdentity: inventoryIdentity(
+          row, shareID: shareID, kind: kind, accountID: accountID, server: server),
+        verifiedPermissions: inventoryPermissions(row["permissions"]))
     }
+  }
+
+  private static func inventoryIdentity(
+    _ row: [String: Any], shareID: String, kind: ItemShareKind, accountID: String, server: URL
+  ) -> AccountShareInventoryIdentity? {
+    guard kind == .user || kind == .group || kind == .publicLink,
+      let shareID = exactIdentifier(shareID), let accountID = exactIdentifier(accountID),
+      let itemSource = optionalExactIdentifier(row["item_source"]),
+      let fileSource = optionalExactIdentifier(row["file_source"]),
+      let resourceID = itemSource ?? fileSource,
+      itemSource == nil || fileSource == nil || itemSource == fileSource,
+      let server = exactIdentifier(server.absoluteString)
+    else { return nil }
+    return AccountShareInventoryIdentity(
+      accountID: Data(accountID.utf8), server: Data(server.utf8), shareID: Data(shareID.utf8),
+      resourceID: resourceID, kind: kind)
+  }
+
+  private static func optionalExactIdentifier(_ value: Any?) -> Data?? {
+    guard let value, !(value is NSNull) else { return .some(nil) }
+    guard let identifier = exactIdentifier(value) else { return nil }
+    return .some(Data(identifier.utf8))
+  }
+
+  private static func exactIdentifier(_ value: Any?) -> String? {
+    guard let identifier = try? text(value, required: true),
+      !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return identifier
+  }
+
+  private static func inventoryPermissions(_ value: Any?) -> ItemSharePermissions {
+    guard let bits = try? optionalInteger(value, maximum: Int32.max) else {
+      return .unspecified
+    }
+    return bits & ~31 == 0 ? .recognizedBits(bits) : .unsupportedBits(bits)
   }
 
   private static func shareRows<Row>(

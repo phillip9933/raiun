@@ -2,6 +2,13 @@ import RaiunCore
 import SwiftUI
 import UIKit
 
+struct TransferUploadRequest: Identifiable {
+  let id = UUID()
+  let destination: OrdinaryFolderDestination
+  let scene: AppLockSceneState.ID
+  let sceneRevision: UUID
+}
+
 /// Uses a configurable dock on compact screens and the native sidebar on iPad.
 struct AppNavigation: View {
   private enum Destination: Hashable {
@@ -45,6 +52,7 @@ struct AppNavigation: View {
   #endif
   @State private var clearQuery: UUID?
   @State private var personalRequest: UUID? = UUID()
+  @State private var transferUploadRequest: TransferUploadRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
@@ -83,16 +91,21 @@ struct AppNavigation: View {
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
         drawerTrash = nil
+        transferUploadRequest = nil
         if selection == .tab(.personal) { personalRequest = UUID() }
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
           closeMenu()
           clearDrawerPresentations()
+          transferUploadRequest = nil
           wallpaper.revoke()
         }
       }
-      .onChange(of: store.contextGeneration) { _, _ in clearDrawerPresentations() }
+      .onChange(of: store.contextGeneration) { _, _ in
+        clearDrawerPresentations()
+        transferUploadRequest = nil
+      }
       .task(id: loadsWallpaper) {
         if loadsWallpaper {
           await wallpaper.load()
@@ -269,7 +282,9 @@ struct AppNavigation: View {
         guard let change else { return }
         switch change {
         case .tab(let destination): select(destination)
-        case .settings: selection = .settings
+        case .settings:
+          transferUploadRequest = nil
+          selection = .settings
         }
       })
   }
@@ -279,6 +294,7 @@ struct AppNavigation: View {
       !store.recoveryRequired, !store.recoveryInProgress
     else { return }
     closeMenu()
+    transferUploadRequest = nil
     selection = .tab(destination)
     switch destination {
     case .personal:
@@ -296,6 +312,7 @@ struct AppNavigation: View {
   }
 
   private func showLocatedFile() {
+    transferUploadRequest = nil
     personalRequest = nil
     clearQuery = UUID()
     selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
@@ -332,7 +349,8 @@ struct AppNavigation: View {
       NavigationStack {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
-          clearQueryRequest: clearQuery
+          clearQueryRequest: clearQuery, transferUploadRequest: transferUploadRequest,
+          consumeTransferUploadRequest: consumeTransferUploadRequest
         )
         .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -347,7 +365,8 @@ struct AppNavigation: View {
       }
     case .tab(.transfers):
       NavigationStack {
-        TransfersView().toolbar { if compact { menuItem } }
+        TransfersView(openCurrentFolderAdd: openCurrentFolderAdd)
+          .toolbar { if compact { menuItem } }
           .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
@@ -366,6 +385,26 @@ struct AppNavigation: View {
     ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
   }
 
+  private func openCurrentFolderAdd() {
+    guard selection == .tab(.transfers), !showsSettings, scenePhase == .active,
+      let scene = admittedScene(), scene == sceneID,
+      let revision = store.appLock.ownerSceneRevision(scene),
+      store.contentIsReady, !store.loading, !store.recoveryRequired,
+      !store.recoveryInProgress, let destination = store.folderDestination(),
+      store.folderDestinationIsCurrent(destination)
+    else { return }
+    closeMenu()
+    personalRequest = nil
+    selection = .tab(destination.space.isPersonal == true ? .personal : .spaces)
+    transferUploadRequest = TransferUploadRequest(
+      destination: destination, scene: scene, sceneRevision: revision)
+  }
+
+  private func consumeTransferUploadRequest(_ id: UUID) {
+    guard transferUploadRequest?.id == id else { return }
+    transferUploadRequest = nil
+  }
+
   private func openMenu() {
     guard canOpenMenu else { return }
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = true }
@@ -378,6 +417,7 @@ struct AppNavigation: View {
   private func openSettings() {
     guard canOpenMenu else { return }
     closeMenu()
+    transferUploadRequest = nil
     showsSettings = true
   }
 

@@ -32,6 +32,7 @@ struct CompactTabOrderSettings: View {
   @AppStorage(CompactTabOrder.storageKey) private var storedOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyOrder = ""
   @State private var draft = CompactTabOrder.defaults
+  @State private var editMode: EditMode = .inactive
 
   var body: some View {
     List {
@@ -49,7 +50,16 @@ struct CompactTabOrderSettings: View {
             .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
             .textCase(nil)
-          Text("Pinned")
+          HStack {
+            Text("Pinned")
+            Spacer(minLength: 8)
+            Button(editMode.isEditing ? "Done" : "Reorder tabs") {
+              editMode = editMode.isEditing ? .inactive : .active
+            }
+            .textCase(nil)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("settings.tab-order.reorder")
+          }
         }
       }
       Section("Available") {
@@ -61,7 +71,7 @@ struct CompactTabOrderSettings: View {
     .accessibilityIdentifier("settings.tab-order.list")
     .scrollContentBackground(.hidden)
     .background(theme.canvas)
-    .environment(\.editMode, .constant(.active))
+    .environment(\.editMode, $editMode)
     .navigationTitle("Bottom navigation")
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(true)
@@ -78,30 +88,41 @@ struct CompactTabOrderSettings: View {
         .accessibilityIdentifier("settings.tab-order.save")
       }
     }
-    .onAppear { draft = CompactTabOrder.destinations(from: storedOrder, legacy: legacyOrder) }
+    .onAppear {
+      editMode = .inactive
+      draft = CompactTabOrder.destinations(from: storedOrder, legacy: legacyOrder)
+    }
   }
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
-    HStack {
-      Toggle(
-        isOn: Binding(
-          get: { draft.contains(destination) },
-          set: { isPinned in
-            guard isPinned != draft.contains(destination) else { return }
-            draft = CompactTabOrder.toggling(destination, in: draft)
-          })
-      ) {
-        Text(destination.title)
-          .font(.body)
-          .fixedSize(horizontal: false, vertical: true)
+    Group {
+      if editMode.isEditing {
+        destinationLabel(destination)
+      } else {
+        Toggle(
+          isOn: Binding(
+            get: { draft.contains(destination) },
+            set: { isPinned in
+              guard isPinned != draft.contains(destination) else { return }
+              draft = CompactTabOrder.toggling(destination, in: draft)
+            })
+        ) {
+          destinationLabel(destination)
+        }
+        .tint(theme.accent)
+        .disabled(
+          pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
+        )
+        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
       }
-      .tint(theme.accent)
-      .disabled(
-        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
-      )
-      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
     }
     .frame(minHeight: 44)
+  }
+
+  private func destinationLabel(_ destination: CompactTabDestination) -> some View {
+    Text(destination.title)
+      .font(.body)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func move(_ destination: CompactTabDestination, by offset: Int) {

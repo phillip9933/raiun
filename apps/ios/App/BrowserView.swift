@@ -9,6 +9,8 @@ struct BrowserView: View {
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
   private let clearQueryRequest: UUID?
+  private let transferUploadRequest: TransferUploadRequest?
+  private let consumeTransferUploadRequest: (@MainActor (UUID) -> Void)?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -108,11 +110,15 @@ struct BrowserView: View {
   init(
     showSavedItems: (@MainActor () -> Void)? = nil,
     openNavigationMenu: (@MainActor () -> Void)? = nil,
-    clearQueryRequest: UUID? = nil
+    clearQueryRequest: UUID? = nil,
+    transferUploadRequest: TransferUploadRequest? = nil,
+    consumeTransferUploadRequest: (@MainActor (UUID) -> Void)? = nil
   ) {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
     self.clearQueryRequest = clearQueryRequest
+    self.transferUploadRequest = transferUploadRequest
+    self.consumeTransferUploadRequest = consumeTransferUploadRequest
   }
 
   private func showSharesFromNotification() {
@@ -342,6 +348,9 @@ struct BrowserView: View {
         search = ""
         searchFocused = false
         toolbarPresentation = nil
+      }
+      .task(id: transferUploadRequest?.id) {
+        openTransferredAddMenu()
       }
       .onChange(of: currentToolbarScope) { _, scope in
         if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
@@ -949,6 +958,16 @@ struct BrowserView: View {
     toolbarPresentation = BrowserToolbarPresentation(kind: kind, scope: scope)
   }
 
+  private func openTransferredAddMenu() {
+    guard !Task.isCancelled, let request = transferUploadRequest else { return }
+    defer { consumeTransferUploadRequest?(request.id) }
+    guard scenePhase == .active, sceneID == request.scene,
+      store.appLock.ownerSceneRevision(request.scene) == request.sceneRevision,
+      store.folderDestinationIsCurrent(request.destination), toolbarPresentation?.kind != .add
+    else { return }
+    toggleToolbar(.add)
+  }
+
   private func performToolbarAction(
     _ presentation: BrowserToolbarPresentation, action: () -> Void
   ) {
@@ -1296,6 +1315,7 @@ struct BrowserView: View {
               Image(systemName: "person.crop.circle")
                 .foregroundStyle(selectedAccountAccent)
             }
+            .listRowBackground(theme.surface)
           }
         }
         Section("Locations") {
@@ -1310,10 +1330,13 @@ struct BrowserView: View {
             } label: {
               SpaceLocationLabel(space: space)
             }
+            .listRowBackground(theme.surface)
             .accessibilityIdentifier("files.location.\(space.id)")
           }
         }
       }
+      .scrollContentBackground(.hidden)
+      .background { RaiunWallpaperCanvas() }
     } else if fileLayout == .tiles {
       let listedItems = visibleItems
       ScrollView {

@@ -37,10 +37,47 @@ public struct ItemSharingClient: Sendable {
     guard capability.sharingEnabled else { throw ItemSharingError.unsupported }
     let request = try request(path: Self.sharesPath, query: [], credential: credential)
     let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
-    let rows = try ItemSharingParser.inventoryRows(response)
+    let rows = try ItemSharingParser.inventoryRows(
+      response, accountID: account.id, server: account.server)
     try await requireCurrent()
     try Task.checkCancellation()
     return AccountShareInventory(accountID: account.id, server: account.server, rows: rows)
+  }
+
+  /// Revalidates a selected row against one complete, current account inventory.
+  /// The opaque share and resource identifiers never leave RaiunCore.
+  public func accountInventoryDetails(
+    for row: AccountShareInventoryRow, in inventory: AccountShareInventory,
+    credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> AccountShareInventoryDetails {
+    guard let identity = row.exactIdentity,
+      Data(inventory.accountID.utf8) == identity.accountID,
+      Data(inventory.server.absoluteString.utf8) == identity.server,
+      Data(account.id.utf8) == identity.accountID,
+      Data(account.server.absoluteString.utf8) == identity.server,
+      inventory.rows.contains(where: { $0.id == row.id && $0.exactIdentity == identity })
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let refreshed = try await accountInventory(
+      credential: credential, requireCurrent: requireCurrent)
+    try await requireCurrent()
+    guard Data(refreshed.accountID.utf8) == identity.accountID,
+      Data(refreshed.server.absoluteString.utf8) == identity.server
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let matches = refreshed.rows.filter { $0.exactIdentity == identity }
+    guard matches.count == 1, let verified = matches.first else {
+      throw ItemSharingError.inventoryRowUnavailable
+    }
+    try Task.checkCancellation()
+    let displayRow = AccountShareInventoryRow(
+      id: verified.id, kind: verified.kind, path: verified.path,
+      recipientName: verified.recipientName, label: verified.label,
+      expiration: verified.expiration, exactIdentity: nil, verifiedPermissions: .unspecified)
+    return AccountShareInventoryDetails(row: displayRow, permissions: verified.verifiedPermissions)
   }
 
   public func inspect(_ item: CloudItem, in space: CloudSpace, credential: AccessCredential)

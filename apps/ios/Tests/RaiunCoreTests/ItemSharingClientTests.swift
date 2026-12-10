@@ -64,6 +64,7 @@ final class ItemSharingClientTests: XCTestCase {
       inventory.rows.map(\.recipientName), ["Synthetic User", "Synthetic Group", nil, nil])
     XCTAssertEqual(inventory.rows[2].label, "Read-only link")
     XCTAssertEqual(inventory.rows[2].expiration, "2027-02-01")
+    XCTAssertEqual(inventory.rows.map(\.canOpenDetails), [true, true, true, false])
     XCTAssertEqual(Set(inventory.rows.map(\.id)).count, 4)
     let description = String(reflecting: inventory)
     let privateValues = [
@@ -112,6 +113,119 @@ final class ItemSharingClientTests: XCTestCase {
       XCTAssertNil(row.label)
       XCTAssertNil(row.expiration)
     }
+  }
+
+  func testAccountInventoryDetailsRevalidatesExactIdentityAmongSameNameRows() async throws {
+    let selected = fixture.share(id: "share-selected", source: "resource-selected")
+    var sameName = fixture.share(id: "share-other", source: "resource-other")
+    sameName["path"] = "/Plan.txt"
+    let original = ItemSharingTransport([fixture.capability(), fixture.ocs([selected, sameName])])
+    let inventory = try await ItemSharingClient(account: fixture.account, transport: original)
+      .accountInventory(credential: fixture.credential)
+    let row = try XCTUnwrap(inventory.rows.first { $0.canOpenDetails })
+
+    var changed = fixture.share(id: "share-selected", source: "resource-selected")
+    changed["path"] = "/Renamed.txt"
+    changed["permissions"] = 3
+    let refreshed = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([sameName, changed]),
+    ])
+    let details = try await ItemSharingClient(account: fixture.account, transport: refreshed)
+      .accountInventoryDetails(for: row, in: inventory, credential: fixture.credential) {}
+
+    XCTAssertEqual(details.row.path, "/Renamed.txt")
+    XCTAssertEqual(details.row.recipientName, "Synthetic Person")
+    XCTAssertEqual(details.permissions, .recognizedBits(3))
+    XCTAssertFalse(details.row.canOpenDetails)
+    let description = String(reflecting: details)
+    for privateValue in [
+      "share-selected", "resource-selected", "private-public-token", "private-password",
+    ] {
+      XCTAssertFalse(description.contains(privateValue))
+    }
+    let requests = await refreshed.recorded()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+    XCTAssertTrue(requests.allSatisfy { $0.httpBody == nil })
+  }
+
+  func testAccountInventoryDetailsRejectsChangedOrRevokedIdentity() async throws {
+    let originalRow = fixture.share(id: "share-selected", source: "resource-selected")
+    let originalTransport = ItemSharingTransport([fixture.capability(), fixture.ocs([originalRow])])
+    let inventory = try await ItemSharingClient(
+      account: fixture.account, transport: originalTransport
+    )
+    .accountInventory(credential: fixture.credential)
+    let row = try XCTUnwrap(inventory.rows.first)
+
+    let changedResource = fixture.share(id: "share-selected", source: "resource-replaced")
+    let changedTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([changedResource]),
+    ])
+    do {
+      _ = try await ItemSharingClient(account: fixture.account, transport: changedTransport)
+        .accountInventoryDetails(for: row, in: inventory, credential: fixture.credential) {}
+      XCTFail("A reused share ID with a different resource was accepted.")
+    } catch {
+      XCTAssertEqual(error as? ItemSharingError, .inventoryRowUnavailable)
+    }
+
+    let revokedTransport = ItemSharingTransport([fixture.capability(), fixture.ocs([])])
+    do {
+      _ = try await ItemSharingClient(account: fixture.account, transport: revokedTransport)
+        .accountInventoryDetails(for: row, in: inventory, credential: fixture.credential) {}
+      XCTFail("A revoked share was accepted.")
+    } catch {
+      XCTAssertEqual(error as? ItemSharingError, .inventoryRowUnavailable)
+    }
+  }
+
+  func testAccountInventoryDetailsRequiresCapturedAccountAndCurrentScope() async throws {
+    let transport = ItemSharingTransport([fixture.capability(), fixture.ocs([fixture.share()])])
+    let client = ItemSharingClient(account: fixture.account, transport: transport)
+    let inventory = try await client.accountInventory(credential: fixture.credential)
+    let row = try XCTUnwrap(inventory.rows.first)
+    let otherAccountInventory = AccountShareInventory(
+      accountID: "other-account", server: inventory.server, rows: inventory.rows)
+    do {
+      _ = try await client.accountInventoryDetails(
+        for: row, in: otherAccountInventory, credential: fixture.credential
+      ) {}
+      XCTFail("A row escaped its captured account.")
+    } catch {
+      XCTAssertEqual(error as? ItemSharingError, .inventoryRowUnavailable)
+    }
+
+    let staleTransport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([fixture.share()]),
+    ])
+    do {
+      _ = try await ItemSharingClient(account: fixture.account, transport: staleTransport)
+        .accountInventoryDetails(for: row, in: inventory, credential: fixture.credential) {
+          throw CancellationError()
+        }
+      XCTFail("A lost account or scene scope reached the network lookup.")
+    } catch {
+      XCTAssertTrue(error is CancellationError)
+    }
+    let staleRequests = await staleTransport.recorded()
+    XCTAssertTrue(staleRequests.isEmpty)
+  }
+
+  func testAccountInventoryLeavesConflictingOrMalformedSourceDisplayOnly() async throws {
+    var conflict = fixture.share(id: "conflict", source: "source-a")
+    conflict["file_source"] = "source-b"
+    var malformed = fixture.share(id: "malformed", source: "source-a")
+    malformed["item_source"] = ["unexpected": "object"]
+    var differentBytes = fixture.share(id: "different-bytes", source: "caf\u{00e9}")
+    differentBytes["file_source"] = "cafe\u{0301}"
+    let noSource = fixture.share(id: "no-source", source: nil)
+    let transport = ItemSharingTransport([
+      fixture.capability(), fixture.ocs([conflict, malformed, differentBytes, noSource]),
+    ])
+    let inventory = try await ItemSharingClient(account: fixture.account, transport: transport)
+      .accountInventory(credential: fixture.credential)
+    XCTAssertEqual(inventory.rows.count, 4)
+    XCTAssertEqual(inventory.rows.map(\.canOpenDetails), [false, false, false, false])
   }
 
   func testAccountInventoryDistinguishesEmptyFromServerFailures() async throws {

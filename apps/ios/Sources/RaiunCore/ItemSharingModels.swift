@@ -66,13 +66,34 @@ public struct ItemSharingInspection: Sendable {
 
 /// Display metadata for one row in a server-returned account snapshot.
 public struct AccountShareInventoryRow: Identifiable, Sendable {
-  /// A local identity for this snapshot. The server's share and resource IDs stay private.
+  /// A local identity for this snapshot. Server identifiers stay behind the core API.
   public let id: UUID
   public let kind: ItemShareKind
   public let path: String?
   public let recipientName: String?
   public let label: String?
   public let expiration: String?
+  let exactIdentity: AccountShareInventoryIdentity?
+  let verifiedPermissions: ItemSharePermissions
+
+  /// Whether this row has enough exact server identity for a fresh read-only lookup.
+  public var canOpenDetails: Bool { exactIdentity != nil }
+}
+
+struct AccountShareInventoryIdentity: Equatable, Sendable, CustomReflectable {
+  let accountID: Data
+  let server: Data
+  let shareID: Data
+  let resourceID: Data
+  let kind: ItemShareKind
+
+  var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+
+/// Sanitized, freshly revalidated details for one exact outgoing share.
+public struct AccountShareInventoryDetails: Sendable {
+  public let row: AccountShareInventoryRow
+  public let permissions: ItemSharePermissions
 }
 
 /// The outgoing shares and links returned by the server for the selected account.
@@ -85,11 +106,13 @@ public struct AccountShareInventory: Sendable {
 public enum ItemSharingError: Error, Equatable, Sendable, LocalizedError {
   case unsupported
   case ocs(Int)
+  case inventoryRowUnavailable
 
   public var errorDescription: String? {
     switch self {
     case .unsupported: "This server does not advertise sharing support."
     case .ocs(let status): CloudError.http(status).localizedDescription
+    case .inventoryRowUnavailable: "This share is no longer available in the current account."
     }
   }
 }

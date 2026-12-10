@@ -378,6 +378,7 @@ struct OfflineView: View {
 }
 
 struct TransfersView: View {
+  private let openCurrentFolderAdd: (@MainActor () -> Void)?
   @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
@@ -397,6 +398,10 @@ struct TransfersView: View {
     let generation: UUID
   }
   @Environment(\.dynamicTypeSize) private var textSize
+
+  init(openCurrentFolderAdd: (@MainActor () -> Void)? = nil) {
+    self.openCurrentFolderAdd = openCurrentFolderAdd
+  }
 
   private enum BulkAction: Equatable {
     case cancel, cancelConflicts, clear
@@ -430,10 +435,23 @@ struct TransfersView: View {
   private var entries: [TransferEntry] {
     library.transfers.filter { $0.accountID == store.selectedAccount?.id }
   }
+
+  private var canOpenCurrentFolderAdd: Bool {
+    guard openCurrentFolderAdd != nil, scenePhase == .active, let sceneID,
+      store.appLock.ownerSceneRevision(sceneID) != nil,
+      let destination = store.folderDestination()
+    else { return false }
+    return store.folderDestinationIsCurrent(destination)
+  }
   var body: some View {
     transferContent
       .background(theme.canvas)
-      .safeAreaInset(edge: .bottom) { cleanupAction }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
+          cleanupAction
+          uploadShortcut
+        }
+      }
       .navigationTitle("Transfers")
       .accessibilityIdentifier("screen.transfers")
       .toolbar { transferToolbar }
@@ -542,6 +560,23 @@ struct TransfersView: View {
       .buttonStyle(.borderedProminent)
       .accessibilityIdentifier("transfers.retry-local-cleanup")
       .padding()
+    }
+  }
+
+  @ViewBuilder private var uploadShortcut: some View {
+    if canOpenCurrentFolderAdd, let openCurrentFolderAdd {
+      Button("Upload files", systemImage: "plus", action: openCurrentFolderAdd)
+        .labelStyle(.iconOnly)
+        .font(.system(size: 22, weight: .medium))
+        .foregroundStyle(theme.canvas)
+        .frame(width: 56, height: 56)
+        .background(theme.accent, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("transfers.upload-files")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
   }
 
