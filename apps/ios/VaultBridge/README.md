@@ -20,6 +20,21 @@ authenticated session establishes the retained key's relationship to the UUID
 proof, not authenticity, freshness or membership of each returned filename.
 The proof also does not establish server authority or an atomic snapshot.
 
+## Seal a verified key for later biometric enrollment
+
+The C bridge can seal a live verified session into an authenticated record
+using a caller-owned 32-byte wrapping key. It binds the record to a bounded,
+length-framed account, server, Space and root identity and the exact authenticated
+UUID token. Opening verifies the wrapping key, the identity and the freshly
+proved token before it returns a new opaque verified session. The vault key
+stays in Rust. The bridge wipes admitted wrapping-key inputs and protects the
+decrypted record in zeroizing storage.
+
+iOS still needs a device-only, biometric-protected Keychain item and the
+foreground admission flow that owns its use. This bridge alone does not enroll
+biometrics or authorize an unlock. The synthetic Apple owner smoke exercises
+the linked key-seal round trip and rejection of a different DAV root.
+
 ## Required ownership before Swift integration
 
 - Exactly one Swift actor must own each opaque pointer. Do not expose, copy,

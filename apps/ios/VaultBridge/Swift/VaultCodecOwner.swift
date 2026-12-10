@@ -7,9 +7,26 @@ struct VaultCodecScope: Equatable, Sendable {
   private let identity: [Data]
   private let epoch: UUID
 
-  init(accountID: String, server: URL, spaceID: String, rootID: String, epoch: UUID) {
-    identity = [accountID, server.absoluteString, spaceID, rootID].map { Data($0.utf8) }
+  init(
+    accountID: String, server: URL, spaceID: String, rootID: String, epoch: UUID,
+    rootURL: URL? = nil
+  ) {
+    identity = [accountID, server.absoluteString, spaceID, rootID, rootURL?.absoluteString ?? ""]
+      .map { Data($0.utf8) }
     self.epoch = epoch
+  }
+
+  var biometricBinding: Data? {
+    // The epoch remains in-process. The frame binds the saved record to the
+    // same account, server and freshly verified DAV root across launches.
+    guard identity.allSatisfy({ !$0.isEmpty && $0.count <= 4_096 }) else { return nil }
+    var frame = Data("raiun.vault.biometry.v1".utf8)
+    for component in identity {
+      var length = UInt32(component.count).bigEndian
+      withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+      frame.append(component)
+    }
+    return frame.count <= 4_096 ? frame : nil
   }
 }
 
@@ -53,6 +70,8 @@ struct VaultContentBytes: ~Copyable {
 /// One owner serves one admitted epoch. The app still owns server, vault-root
 /// and scene admission. It must revoke that admission before awaiting seal.
 actor VaultCodecOwner {
+  nonisolated static let biometricWrappingKeyBytes = 32
+  nonisolated static let biometricEnvelopeLimit = 4_487
   private let scope: VaultCodecScope
   private var handle: Handle?
   private var sealed = false
@@ -73,6 +92,69 @@ actor VaultCodecOwner {
         raiun_vault_unlock(
           buffer.baseAddress, UInt32(buffer.count),
           token.bindMemory(to: UInt8.self).baseAddress, UInt32(token.count), &pending.pointer)
+      }
+    }
+    try checkStatus(status)
+    guard pending.pointer != nil else { throw VaultCodecError.internalFailure }
+    try require(scope)
+    handle = pending
+  }
+
+  func sealBiometricKey(
+    wrappingKey: consuming [UInt8], proof: Data, scope: VaultCodecScope
+  ) throws -> Data {
+    var key = wrappingKey
+    defer { Self.wipe(&key) }
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard let binding = scope.biometricBinding, (1...256).contains(proof.count),
+      key.count == Self.biometricWrappingKeyBytes
+    else { throw VaultCodecError.invalidInput }
+    var envelope = [UInt8](repeating: 0, count: Self.biometricEnvelopeLimit)
+    var written: UInt32 = 0
+    let status = key.withUnsafeMutableBufferPointer { keyBytes in
+      binding.withUnsafeBytes { identity in
+        proof.withUnsafeBytes { token in
+          envelope.withUnsafeMutableBufferPointer { output in
+            raiun_vault_seal_biometric_key(
+              pointer, keyBytes.baseAddress, UInt32(keyBytes.count),
+              identity.bindMemory(to: UInt8.self).baseAddress, UInt32(identity.count),
+              token.bindMemory(to: UInt8.self).baseAddress, UInt32(token.count),
+              output.baseAddress, UInt32(output.count), &written)
+          }
+        }
+      }
+    }
+    try checkStatus(status)
+    try require(scope)
+    guard written > 0, Int(written) <= envelope.count else {
+      throw VaultCodecError.internalFailure
+    }
+    return Data(envelope.prefix(Int(written)))
+  }
+
+  func openBiometricKey(
+    _ envelope: Data, wrappingKey: consuming [UInt8], proof: Data, scope: VaultCodecScope
+  ) throws {
+    var key = wrappingKey
+    defer { Self.wipe(&key) }
+    try require(scope)
+    guard handle == nil, let binding = scope.biometricBinding,
+      (1...Self.biometricEnvelopeLimit).contains(envelope.count),
+      (1...256).contains(proof.count), key.count == Self.biometricWrappingKeyBytes
+    else { throw VaultCodecError.invalidInput }
+    let pending = Handle()
+    let status = key.withUnsafeMutableBufferPointer { keyBytes in
+      envelope.withUnsafeBytes { record in
+        binding.withUnsafeBytes { identity in
+          proof.withUnsafeBytes { token in
+            raiun_vault_open_biometric_key(
+              record.bindMemory(to: UInt8.self).baseAddress, UInt32(record.count),
+              keyBytes.baseAddress, UInt32(keyBytes.count),
+              identity.bindMemory(to: UInt8.self).baseAddress, UInt32(identity.count),
+              token.bindMemory(to: UInt8.self).baseAddress, UInt32(token.count), &pending.pointer)
+          }
+        }
       }
     }
     try checkStatus(status)

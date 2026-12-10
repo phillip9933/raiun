@@ -1,11 +1,16 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `6008ecc1` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
-launched to Files with the five default dock tabs. **Add account** opened
-the prefilled connection form. **Cancel** returned to Personal. The smoke
-check did not submit sign-in or change the saved account.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48659703901)
+build at `c7039e9d` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
+launched to Files with the five pinned tabs. The left-edge drawer opened
+Settings. Appearance showed all four choices for Dock, Top bar, and Menu.
+Closing Settings returned to Personal with preferences intact.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48662984944)
+
+On the earlier `6008ecc1`, **Add account** opened the prefilled connection
+form. **Cancel** returned to Personal. The smoke check did not submit
+sign-in or change the saved account.
+[Connection form build](https://github.com/phillip9933/raiun/actions/runs/48659703901)
 
 The earlier build at `39dec090` opened Dock, Top bar, and Menu appearance.
 Each showed Opaque, Clear, Blurred, and Glass. Closing Settings returned to

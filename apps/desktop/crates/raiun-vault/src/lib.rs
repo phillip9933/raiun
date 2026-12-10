@@ -39,6 +39,15 @@ const MAX_DECODED_NAME: usize = 2_048;
 const MAX_PATH: usize = 32_768;
 const MAX_PASSWORD_BYTES: usize = 4_096;
 const MAX_PORTABLE_PATH_COMPONENTS: usize = 1_024;
+const BIOMETRIC_ENVELOPE_MAGIC: &[u8; 8] = b"RAIUNVK\0";
+const BIOMETRIC_ENVELOPE_VERSION: u8 = 1;
+const BIOMETRIC_WRAPPING_KEY_BYTES: usize = 32;
+const MAX_BIOMETRIC_SCOPE_BYTES: usize = 4_096;
+const MAX_BIOMETRIC_TOKEN_BYTES: usize = 256;
+const MAX_BIOMETRIC_PLAINTEXT_BYTES: usize =
+    4 + MAX_BIOMETRIC_SCOPE_BYTES + 2 + MAX_BIOMETRIC_TOKEN_BYTES + 80;
+pub const MAX_BIOMETRIC_ENVELOPE_BYTES: usize =
+    8 + 1 + NONCE_LEN + MAX_BIOMETRIC_PLAINTEXT_BYTES + 16;
 
 /// Errors are deliberately generic and never include passwords or key bytes.
 #[derive(Debug)]
@@ -60,6 +69,46 @@ impl From<io::Error> for VaultError {
 
 fn invalid(message: &'static str) -> VaultError {
     VaultError(message.to_owned())
+}
+
+struct SliceWiper<'a>(&'a mut [u8]);
+
+impl Drop for SliceWiper<'_> {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, VaultError> {
+    let frame = take_frame(bytes, cursor, 4)?;
+    Ok(u32::from_be_bytes(
+        frame
+            .try_into()
+            .map_err(|_| invalid("invalid biometric vault frame"))?,
+    ))
+}
+
+fn read_u16(bytes: &[u8], cursor: &mut usize) -> Result<u16, VaultError> {
+    let frame = take_frame(bytes, cursor, 2)?;
+    Ok(u16::from_be_bytes(
+        frame
+            .try_into()
+            .map_err(|_| invalid("invalid biometric vault frame"))?,
+    ))
+}
+
+fn take_frame<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+    length: usize,
+) -> Result<&'a [u8], VaultError> {
+    let end = cursor
+        .checked_add(length)
+        .filter(|end| *end <= bytes.len())
+        .ok_or_else(|| invalid("invalid biometric vault frame"))?;
+    let frame = &bytes[*cursor..end];
+    *cursor = end;
+    Ok(frame)
 }
 
 /// Low-level, unverified codec. It can decode individually authenticated
@@ -538,6 +587,113 @@ impl VerifiedVaultSession {
     /// whether its authenticated UUID decrypts under the retained key.
     pub fn verify_integrity_token(&self, token: &str) -> bool {
         self.cipher.verify_integrity_token(token)
+    }
+
+    /// Seal this already-verified vault key for a device-protected biometric item.
+    /// The caller-owned wrapping key is wiped on every return. `scope` is an
+    /// opaque, length-bounded canonical identity frame supplied by the owner.
+    pub fn seal_biometric_key(
+        &self,
+        wrapping_key: &mut [u8],
+        scope: &[u8],
+        integrity_token: &str,
+    ) -> Result<Vec<u8>, VaultError> {
+        let wrapping_key = SliceWiper(wrapping_key);
+        if wrapping_key.0.len() != BIOMETRIC_WRAPPING_KEY_BYTES
+            || scope.is_empty()
+            || scope.len() > MAX_BIOMETRIC_SCOPE_BYTES
+            || integrity_token.is_empty()
+            || integrity_token.len() > MAX_BIOMETRIC_TOKEN_BYTES
+            || !integrity_token.is_ascii()
+        {
+            return Err(invalid("invalid biometric vault enrollment input"));
+        }
+        if !self.verify_integrity_token(integrity_token) {
+            return Err(invalid("biometric enrollment proof did not verify"));
+        }
+
+        let mut key = Zeroizing::new([0u8; BIOMETRIC_WRAPPING_KEY_BYTES]);
+        key.copy_from_slice(wrapping_key.0);
+        let cipher = XSalsa20Poly1305::new_from_slice(&*key)
+            .map_err(|_| invalid("invalid biometric wrapping key"))?;
+        let mut nonce = Zeroizing::new([0u8; NONCE_LEN]);
+        getrandom::fill(&mut *nonce).map_err(|_| invalid("OS randomness unavailable"))?;
+
+        let mut plaintext = Zeroizing::new(Vec::with_capacity(
+            4 + scope.len() + 2 + integrity_token.len() + self.cipher.keys.len(),
+        ));
+        plaintext.extend_from_slice(&(scope.len() as u32).to_be_bytes());
+        plaintext.extend_from_slice(scope);
+        plaintext.extend_from_slice(&(integrity_token.len() as u16).to_be_bytes());
+        plaintext.extend_from_slice(integrity_token.as_bytes());
+        plaintext.extend_from_slice(&self.cipher.keys[..]);
+        let ciphertext = cipher
+            .encrypt(crypto_secretbox::Nonce::from_slice(&*nonce), &plaintext[..])
+            .map_err(|_| invalid("biometric vault sealing failed"))?;
+
+        let mut envelope = Vec::with_capacity(8 + 1 + NONCE_LEN + ciphertext.len());
+        envelope.extend_from_slice(BIOMETRIC_ENVELOPE_MAGIC);
+        envelope.push(BIOMETRIC_ENVELOPE_VERSION);
+        envelope.extend_from_slice(&*nonce);
+        envelope.extend_from_slice(&ciphertext);
+        Ok(envelope)
+    }
+
+    /// Restore an opaque verified session from a sealed record. The wrapping
+    /// key is wiped on every return. Both the canonical scope frame and the
+    /// current server integrity token must exactly match the authenticated frame.
+    pub fn open_biometric_key(
+        envelope: &[u8],
+        wrapping_key: &mut [u8],
+        expected_scope: &[u8],
+        current_integrity_token: &str,
+    ) -> Result<Self, VaultError> {
+        let wrapping_key = SliceWiper(wrapping_key);
+        if wrapping_key.0.len() != BIOMETRIC_WRAPPING_KEY_BYTES
+            || expected_scope.is_empty()
+            || expected_scope.len() > MAX_BIOMETRIC_SCOPE_BYTES
+            || current_integrity_token.is_empty()
+            || current_integrity_token.len() > MAX_BIOMETRIC_TOKEN_BYTES
+            || !current_integrity_token.is_ascii()
+            || envelope.len() < 8 + 1 + NONCE_LEN + 16
+            || envelope.len() > MAX_BIOMETRIC_ENVELOPE_BYTES
+            || &envelope[..8] != BIOMETRIC_ENVELOPE_MAGIC
+            || envelope[8] != BIOMETRIC_ENVELOPE_VERSION
+        {
+            return Err(invalid("invalid biometric vault enrollment record"));
+        }
+
+        let mut key = Zeroizing::new([0u8; BIOMETRIC_WRAPPING_KEY_BYTES]);
+        key.copy_from_slice(wrapping_key.0);
+        let cipher = XSalsa20Poly1305::new_from_slice(&*key)
+            .map_err(|_| invalid("invalid biometric wrapping key"))?;
+        let nonce = crypto_secretbox::Nonce::from_slice(&envelope[9..9 + NONCE_LEN]);
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(nonce, &envelope[9 + NONCE_LEN..])
+                .map_err(|_| invalid("biometric vault record authentication failed"))?,
+        );
+        let mut cursor = 0usize;
+        let scope_len = read_u32(&plaintext, &mut cursor)? as usize;
+        if scope_len == 0 || scope_len > MAX_BIOMETRIC_SCOPE_BYTES {
+            return Err(invalid("invalid biometric vault scope frame"));
+        }
+        let stored_scope = take_frame(&plaintext, &mut cursor, scope_len)?;
+        let token_len = read_u16(&plaintext, &mut cursor)? as usize;
+        if token_len == 0 || token_len > MAX_BIOMETRIC_TOKEN_BYTES {
+            return Err(invalid("invalid biometric vault proof frame"));
+        }
+        let stored_token = take_frame(&plaintext, &mut cursor, token_len)?;
+        let material = take_frame(&plaintext, &mut cursor, 80)?;
+        if cursor != plaintext.len()
+            || stored_scope != expected_scope
+            || stored_token != current_integrity_token.as_bytes()
+        {
+            return Err(invalid("biometric vault scope or proof changed"));
+        }
+
+        let cipher = VaultCipher::from_key_material(material)?;
+        cipher.verify_and_unlock(current_integrity_token)
     }
 
     /// Decode one filename and reject names that are unsafe on Windows.
@@ -1221,5 +1377,128 @@ mod encryption_tests {
         let session: VerifiedVaultSession = raw.verify_and_unlock(token).unwrap();
         assert!(session.encrypt_path("../secret").is_err());
         assert!(session.encrypt_path("safe//name").is_err());
+    }
+}
+
+#[cfg(test)]
+mod biometric_key_tests {
+    use super::{VaultCipher, VerifiedVaultSession};
+
+    fn verified_session() -> (VerifiedVaultSession, String) {
+        let mut password = b"potato".to_vec();
+        let token = include_str!("../tests/fixtures/web-integrity-token.b64")
+            .trim()
+            .to_owned();
+        let session = VaultCipher::from_password(&mut password)
+            .unwrap()
+            .verify_and_unlock(&token)
+            .unwrap();
+        assert!(password.iter().all(|byte| *byte == 0));
+        (session, token)
+    }
+
+    fn other_token() -> String {
+        let mut password = b"other synthetic password".to_vec();
+        VaultCipher::from_password(&mut password)
+            .unwrap()
+            .initialize_new_vault()
+            .unwrap()
+            .integrity_token()
+            .to_owned()
+    }
+
+    #[test]
+    fn verified_session_seals_and_reopens_only_same_scope_and_proof() {
+        let (session, token) = verified_session();
+        let scope =
+            b"version=1\0account=fixture\0server=https://cloud.invalid\0space=drive\0root=vault";
+        let mut wrapping_key = [0x5a; 32];
+        let record = session
+            .seal_biometric_key(&mut wrapping_key, scope, &token)
+            .unwrap();
+        assert_eq!(wrapping_key, [0; 32]);
+        let mut second_wrapping_key = [0x5a; 32];
+        let second_record = session
+            .seal_biometric_key(&mut second_wrapping_key, scope, &token)
+            .unwrap();
+        assert_eq!(second_wrapping_key, [0; 32]);
+        assert_ne!(
+            record, second_record,
+            "each sealed record uses a fresh random nonce"
+        );
+
+        let mut unlock_key = [0x5a; 32];
+        let reopened =
+            VerifiedVaultSession::open_biometric_key(&record, &mut unlock_key, scope, &token)
+                .unwrap();
+        assert_eq!(unlock_key, [0; 32]);
+        assert!(reopened.verify_integrity_token(&token));
+        assert_eq!(
+            session.encrypt_name("synthetic.txt").unwrap(),
+            reopened.encrypt_name("synthetic.txt").unwrap()
+        );
+    }
+
+    #[test]
+    fn enrollment_refuses_unverified_proof_and_wipes_wrapping_key() {
+        let (session, _) = verified_session();
+        let mut wrapping_key = [0x33; 32];
+        assert!(
+            session
+                .seal_biometric_key(&mut wrapping_key, b"exact synthetic scope", "bad-proof")
+                .is_err()
+        );
+        assert_eq!(wrapping_key, [0; 32]);
+    }
+
+    #[test]
+    fn restore_rejects_wrong_key_tampering_scope_and_current_token() {
+        let (session, token) = verified_session();
+        let scope = b"account=fixture\0server=https://cloud.invalid\0space=drive\0root=vault";
+        let mut wrapping_key = [0x19; 32];
+        let mut record = session
+            .seal_biometric_key(&mut wrapping_key, scope, &token)
+            .unwrap();
+        assert_eq!(wrapping_key, [0; 32]);
+
+        let mut wrong_key = [0x18; 32];
+        assert!(
+            VerifiedVaultSession::open_biometric_key(&record, &mut wrong_key, scope, &token)
+                .is_err()
+        );
+        assert_eq!(wrong_key, [0; 32]);
+
+        let mut wrong_scope_key = [0x19; 32];
+        assert!(
+            VerifiedVaultSession::open_biometric_key(
+                &record,
+                &mut wrong_scope_key,
+                b"account=other-root",
+                &token
+            )
+            .is_err()
+        );
+        assert_eq!(wrong_scope_key, [0; 32]);
+
+        let mut stale_token_key = [0x19; 32];
+        assert!(
+            VerifiedVaultSession::open_biometric_key(
+                &record,
+                &mut stale_token_key,
+                scope,
+                &other_token()
+            )
+            .is_err()
+        );
+        assert_eq!(stale_token_key, [0; 32]);
+
+        let last = record.len() - 1;
+        record[last] ^= 1;
+        let mut tamper_key = [0x19; 32];
+        assert!(
+            VerifiedVaultSession::open_biometric_key(&record, &mut tamper_key, scope, &token)
+                .is_err()
+        );
+        assert_eq!(tamper_key, [0; 32]);
     }
 }

@@ -48,6 +48,165 @@ fn decode(session: &Owned, encrypted: &[u8], output: &mut [u8], written: &mut u3
     }
 }
 
+fn biometric_scope() -> &'static [u8] {
+    b"version=1\0account=synthetic\0server=https://cloud.invalid\0space=drive\0root=vault"
+}
+
+fn seal_biometric(session: &Owned, key: &mut [u8; 32], output: &mut [u8]) -> (i32, u32) {
+    let scope = biometric_scope();
+    let token = TOKEN.trim().as_bytes();
+    let mut written = 0;
+    // SAFETY: one live session and disjoint bounded synthetic test buffers; key/output are mutable.
+    let result = unsafe {
+        raiun_vault_seal_biometric_key(
+            session.0,
+            key.as_mut_ptr(),
+            key.len() as u32,
+            scope.as_ptr(),
+            scope.len() as u32,
+            token.as_ptr(),
+            token.len() as u32,
+            output.as_mut_ptr(),
+            output.len() as u32,
+            &mut written,
+        )
+    };
+    (result, written)
+}
+
+fn open_biometric(
+    envelope: &[u8],
+    key: &mut [u8; 32],
+    scope: &[u8],
+    token: &[u8],
+) -> (*mut RaiunVaultSession, i32) {
+    let mut opened = ptr::null_mut();
+    // SAFETY: test inputs are bounded, immutable, disjoint from the mutable key and NULL output slot.
+    let result = unsafe {
+        raiun_vault_open_biometric_key(
+            envelope.as_ptr(),
+            envelope.len() as u32,
+            key.as_mut_ptr(),
+            key.len() as u32,
+            scope.as_ptr(),
+            scope.len() as u32,
+            token.as_ptr(),
+            token.len() as u32,
+            &mut opened,
+        )
+    };
+    (opened, result)
+}
+
+#[test]
+fn biometric_seal_reopens_only_exact_scope_and_current_token() {
+    let session = unlocked();
+    let mut key = [0x4b; 32];
+    let mut output = [0; MAX_BIOMETRIC_ENVELOPE_BYTES];
+    let (result, written) = seal_biometric(&session, &mut key, &mut output);
+    assert_eq!(result, OK);
+    assert_eq!(key, [0; 32]);
+    assert!((1..=MAX_BIOMETRIC_ENVELOPE_BYTES as u32).contains(&written));
+    let envelope = &output[..written as usize];
+
+    let mut restore_key = [0x4b; 32];
+    let (opened, result) = open_biometric(
+        envelope,
+        &mut restore_key,
+        biometric_scope(),
+        TOKEN.trim().as_bytes(),
+    );
+    assert_eq!(result, OK);
+    assert_eq!(restore_key, [0; 32]);
+    assert!(!opened.is_null());
+    let reopened = Owned(opened);
+    let mut name = [0; 255];
+    let mut name_len = 0;
+    assert_eq!(
+        decode(
+            &session,
+            b"9cmn80lns8obm4t3koceogil20",
+            &mut name,
+            &mut name_len
+        ),
+        OK
+    );
+    assert_eq!(&name[..name_len as usize], b"1");
+    name.zeroize();
+    assert_eq!(
+        decode(
+            &reopened,
+            b"9cmn80lns8obm4t3koceogil20",
+            &mut name,
+            &mut name_len
+        ),
+        OK
+    );
+    assert_eq!(&name[..name_len as usize], b"1");
+    name.zeroize();
+    drop(reopened);
+    output.zeroize();
+}
+
+#[test]
+fn biometric_open_rejects_wrong_key_scope_token_and_tampered_record() {
+    let session = unlocked();
+    let mut key = [0x31; 32];
+    let mut output = [0; MAX_BIOMETRIC_ENVELOPE_BYTES];
+    let (result, written) = seal_biometric(&session, &mut key, &mut output);
+    assert_eq!(result, OK);
+    assert_eq!(key, [0; 32]);
+    let envelope = &output[..written as usize];
+
+    for (attempt_key, scope, token) in [
+        ([0x30; 32], biometric_scope(), TOKEN.trim().as_bytes()),
+        (
+            [0x31; 32],
+            b"another-root".as_slice(),
+            TOKEN.trim().as_bytes(),
+        ),
+        (
+            [0x31; 32],
+            biometric_scope(),
+            b"different-current-token".as_slice(),
+        ),
+    ] {
+        let mut attempt_key = attempt_key;
+        let (opened, result) = open_biometric(envelope, &mut attempt_key, scope, token);
+        assert_eq!(result, VERIFICATION_FAILED);
+        assert!(opened.is_null());
+        assert_eq!(attempt_key, [0; 32]);
+    }
+
+    let mut tampered = envelope.to_vec();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    let mut attempt_key = [0x31; 32];
+    let (opened, result) = open_biometric(
+        &tampered,
+        &mut attempt_key,
+        biometric_scope(),
+        TOKEN.trim().as_bytes(),
+    );
+    assert_eq!(result, VERIFICATION_FAILED);
+    assert!(opened.is_null());
+    assert_eq!(attempt_key, [0; 32]);
+    tampered.zeroize();
+    output.zeroize();
+}
+
+#[test]
+fn biometric_seal_wipes_key_even_when_output_is_too_small() {
+    let session = unlocked();
+    let mut key = [0x72; 32];
+    let mut output = [0xa5; 4];
+    let (result, written) = seal_biometric(&session, &mut key, &mut output);
+    assert_eq!(result, BUFFER_TOO_SMALL);
+    assert!(written > output.len() as u32);
+    assert_eq!(key, [0; 32]);
+    assert_eq!(output, [0xa5; 4]);
+}
+
 #[test]
 fn authenticated_web_session_decodes_pinned_names_into_caller_buffer() {
     let session = unlocked();
