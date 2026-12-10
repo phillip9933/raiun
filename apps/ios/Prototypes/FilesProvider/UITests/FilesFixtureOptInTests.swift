@@ -363,7 +363,10 @@ final class FilesFixtureOptInTests: XCTestCase {
     var cleanupAttempted = false
     defer {
       if !cleanupAttempted {
-        if pickerRequested { _ = dismissObservedPicker(in: fixture) }
+        if pickerRequested {
+          let dismissed = dismissFocusedObservedPicker(in: fixture, timeout: 5)
+          recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-picker-dismissed=\(dismissed)")
+        }
         let removed = finishFocusedPickerObservation(fixture, status: status)
         recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
       }
@@ -385,10 +388,12 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
     pickerRequested = true
     open.tap()
+    recordObservation(
+      "FILES_PICKER_FOCUSED_V1 picker-request-returned foreground=\(fixture.state == .runningForeground)")
 
     let cancel: XCUIElement
     do {
-      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 8)
+      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 25)
     } catch {
       let captured = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
       recordObservation("FILES_PICKER_FOCUSED_V1 failure-screenshot=\(captured)")
@@ -755,8 +760,10 @@ final class FilesFixtureOptInTests: XCTestCase {
     -> XCUIElement
   {
     let query = fixture.navigationBars.buttons.matching(identifier: "Cancel")
+    let started = Date()
     let deadline = Date().addingTimeInterval(timeout)
-    repeat {
+    var nextCheckpoint = started.addingTimeInterval(5)
+    while true {
       guard fixture.state == .runningForeground else {
         throw PickerObservationError.sheetUnverified
       }
@@ -764,12 +771,40 @@ final class FilesFixtureOptInTests: XCTestCase {
       guard count <= 1 else { throw FixtureTestError.nonUniqueControl(count) }
       if count == 1 {
         let cancel = query.firstMatch
-        if cancel.isHittable && cancel.isEnabled { return cancel }
+        let visible = cancel.isHittable
+        let enabled = cancel.isEnabled
+        if visible && enabled {
+          recordObservation(
+            "FILES_PICKER_FOCUSED_V1 picker-ready elapsed-seconds=\(Int(Date().timeIntervalSince(started))) cancel-count=1 cancel-visible=true cancel-enabled=true")
+          return cancel
+        }
       }
       if timeout == 0 || Date() >= deadline { break }
-      RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.2)))
-    } while Date() < deadline
+      let now = Date()
+      if now >= nextCheckpoint {
+        let bars = fixture.navigationBars.count
+        let sheets = fixture.sheets.count
+        let visible = count == 1 && query.firstMatch.isHittable
+        recordObservation(
+          "FILES_PICKER_FOCUSED_V1 readiness-checkpoint elapsed-seconds=\(Int(now.timeIntervalSince(started))) foreground=true navigation-bars=\(min(bars, 9)) sheets=\(min(sheets, 9)) cancel-count=\(count) cancel-visible=\(visible)")
+        nextCheckpoint = now.addingTimeInterval(5)
+      }
+      RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.7)))
+    }
     throw PickerObservationError.sheetUnverified
+  }
+
+  @MainActor
+  private func dismissFocusedObservedPicker(in fixture: XCUIApplication, timeout: TimeInterval)
+    -> Bool
+  {
+    guard fixture.state == .runningForeground,
+      let cancel = try? waitForFocusedPickerCancel(in: fixture, timeout: timeout)
+    else { return false }
+    cancel.tap()
+    let dismissed = fixture.buttons["fixture-opt-in-open-picker"].waitForExistence(timeout: 8)
+    recordObservation("FILES_PICKER_FOCUSED_V1 delayed-picker-dismissal-visible=\(dismissed)")
+    return dismissed
   }
 
   @MainActor
