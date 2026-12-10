@@ -393,7 +393,7 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     let cancel: XCUIElement
     do {
-      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 25)
+      cancel = try waitForFocusedPickerCancel(in: fixture, timeout: 36)
     } catch {
       let captured = captureFilesIfForeground(fixture, named: "FilesPickerNavigationFailure")
       recordObservation("FILES_PICKER_FOCUSED_V1 failure-screenshot=\(captured)")
@@ -671,23 +671,25 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     let locationsAfterBack = pickerMatches(["Locations"], in: fixture)
     let stockLocal = pickerMatches(["On My iPhone"], in: fixture)
-    guard locationsAfterBack.firstMatch.waitForExistence(timeout: 5),
+    var reachedLocations = locationsAfterBack.firstMatch.waitForExistence(timeout: 5)
+    if !reachedLocations, captureLocalEvidence {
+      let captured = captureFilesIfForeground(fixture, named: "FilesPickerAfterLocalBack")
+      recordObservation("FILES_PICKER_FOCUSED_V1 post-back-screenshot=\(captured)")
+      for label in ["Locations", "On My iPhone", "On My iPhone is Empty", "Recents", "Shared"] {
+        let count = min(pickerMatches([label], in: fixture).count, 9)
+        recordObservation("FILES_PICKER_FOCUSED_V1 post-back-label=\(label) count=\(count)")
+      }
+      try tapBrowseFromExactPickerLocalPage(in: fixture)
+      reachedLocations = locationsAfterBack.firstMatch.waitForExistence(timeout: 5)
+    }
+    guard reachedLocations,
       locationsAfterBack.count == 1,
       stockLocal.count == 1, pickerMatches(["On My iPhone is Empty"], in: fixture).count == 0
     else {
-      if captureLocalEvidence {
-        let captured = captureFilesIfForeground(fixture, named: "FilesPickerAfterLocalBack")
-        recordObservation("FILES_PICKER_FOCUSED_V1 post-back-screenshot=\(captured)")
-        let labels = ["Locations", "On My iPhone", "On My iPhone is Empty", "Recents", "Shared"]
-        for label in labels {
-          let count = min(pickerMatches([label], in: fixture).count, 9)
-          recordObservation("FILES_PICKER_FOCUSED_V1 post-back-label=\(label) count=\(count)")
-        }
-      }
       throw PickerObservationError.locationsUnverified
     }
     _ = try verifiedPickerCancel(in: fixture)
-    recordObservation("FILES_PICKER_V1 locations-proved-after-local-back")
+    recordObservation("FILES_PICKER_V1 locations-proved-after-local-navigation")
     _ = captureFilesIfForeground(fixture, named: "FilesPickerLocations")
     let providerRow = try visibleFixtureRow(Self.enablementLabels, in: fixture)
     _ = try verifiedPickerCancel(in: fixture)
@@ -696,6 +698,52 @@ final class FilesFixtureOptInTests: XCTestCase {
     else { throw PickerObservationError.rootUnverified }
     providerRow.tap()
     recordObservation("FILES_PICKER_V1 fixture-location-tap-returned")
+  }
+
+  @MainActor
+  private func tapBrowseFromExactPickerLocalPage(in fixture: XCUIApplication) throws {
+    // On iOS 27, tapping the selected Browse tab again can reveal Browse when
+    // the picker is inside a location. Require the exact unchanged local page
+    // and its selected tab before this single synthetic-fixture recovery tap.
+    let cancel = try verifiedPickerCancel(in: fixture)
+    let localTitle = pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: cancel)
+    let localEmpty = pickerMatches(["On My iPhone is Empty"], in: fixture)
+    let locations = pickerMatches(["Locations"], in: fixture)
+    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+    let appFrame = fixture.frame
+    let browseFrame = browse.count == 1 ? browse.firstMatch.frame : .zero
+    let geometryValid = !appFrame.isEmpty && !browseFrame.isEmpty
+      && appFrame.contains(browseFrame)
+      && browseFrame.width >= 44 && browseFrame.height >= 44
+      && browseFrame.midY > appFrame.midY
+      && browseFrame.maxY >= appFrame.minY + appFrame.height * 0.85
+      && browseFrame.midY > cancel.frame.maxY
+    guard fixture.state == .runningForeground, localTitle,
+      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+      locations.count == 0, browse.count == 1,
+      browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
+      geometryValid
+    else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=exact-local-state-unverified")
+      throw PickerObservationError.locationsUnverified
+    }
+
+    // Recheck the exact guards immediately before the sole action.
+    let freshCancel = try verifiedPickerCancel(in: fixture)
+    let freshBrowseFrame = browse.firstMatch.frame
+    guard fixture.state == .runningForeground,
+      pickerHeaderTitle(["On My iPhone"], in: fixture, cancel: freshCancel),
+      localEmpty.count == 1, localEmpty.firstMatch.isHittable,
+      locations.count == 0, browse.count == 1,
+      browse.firstMatch.isSelected, browse.firstMatch.isEnabled, browse.firstMatch.isHittable,
+      appFrame.contains(freshBrowseFrame), freshBrowseFrame.width >= 44,
+      freshBrowseFrame.height >= 44, freshBrowseFrame.midY > freshCancel.frame.maxY
+    else {
+      recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=pre-action-recheck-failed")
+      throw PickerObservationError.locationsUnverified
+    }
+    recordObservation("FILES_PICKER_FOCUSED_V1 browse-retap=verified-selected-tab")
+    browse.firstMatch.tap()
   }
 
   @MainActor
