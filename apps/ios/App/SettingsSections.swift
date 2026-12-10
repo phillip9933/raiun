@@ -122,7 +122,6 @@ struct SettingsAppearanceView: View {
     }
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
-    .modifier(RaiunSettingsSurfaces())
     .navigationTitle("Appearance")
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry, screen: .appearance)
     .accessibilityIdentifier("screen.appearance")

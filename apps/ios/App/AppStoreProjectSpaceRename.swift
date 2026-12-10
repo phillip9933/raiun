@@ -53,7 +53,7 @@ extension AppStore {
 
   func projectSpaceRenameIsCurrent(_ access: ProjectSpaceRenameAccess) -> Bool {
     let account = access.session.account
-    access.isOpen && !loading && searchContextIsCurrent(access.session)
+    return access.isOpen && !loading && searchContextIsCurrent(access.session)
       && selectedAccount.map({ Self.sameRenameAccount($0, account) }) == true
       && accounts.contains(where: { Self.sameRenameAccount($0, account) })
       && access.space.isProject == true
