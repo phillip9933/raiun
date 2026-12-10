@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import RaiunCore
 import UniformTypeIdentifiers
 import XCTest
 
