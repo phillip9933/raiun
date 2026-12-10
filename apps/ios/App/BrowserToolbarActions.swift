@@ -4,7 +4,7 @@ import SwiftUI
 struct BrowserToolbarScope: Equatable {
   let generation: UUID
   let accessEpoch: UUID
-  let scene: UUID?
+  let scene: AppLockSceneState.ID?
   let sceneRevision: UUID?
   let account: Data
   let server: Data
