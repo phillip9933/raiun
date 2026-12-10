@@ -716,6 +716,13 @@ foreground and background to the iOS square asset. The cloud and
 lightning cutouts remain legible at iPhone launcher sizes. Check the
 native Home Screen icon on device after installing the build.
 
+The iOS crest and launcher use the same single-outline Storm path as Android.
+The iOS palette and launcher placement are part of the generator. Run
+`python3 apps/ios/scripts/generate_app_icon.py --check` from the repository
+root to compare all three assets. Reproduce the recorded export with
+`rsvg-convert` 2.63.4 and Cairo 1.18.6.
+[Canonical outline](../scripts/storm-crest.svg)
+
 ### Appearance and bottom navigation
 
 Open **Menu**, **Settings**, then **Appearance**. Appearance contains the
