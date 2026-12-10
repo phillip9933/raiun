@@ -206,6 +206,50 @@ public struct OpenCloudClient: Sendable {
       credential: credential, includeCreationDate: true)
   }
 
+  /// Plans one explicit foreground download without reading file content or saving state.
+  /// The owner must keep its account, scene and lock admission current throughout.
+  public func reviewOrdinaryFolderOffline(
+    _ root: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> OrdinaryFolderOfflineReview {
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard root.isFolder, !root.isEncryptedBoundary, !root.id.isEmpty else {
+      throw OrdinaryPlacementError.unverifiedMetadata
+    }
+    let version = try Self.strongETag(root.etag)
+    let scoped = OpenCloudClient(
+      account: account,
+      transport: OrdinaryFolderReviewTransport(base: transport, requireCurrent: requireCurrent))
+    try await scoped.verifyNewTextDraftFolder(
+      root.url, expectedID: root.id, in: space, credential: credential)
+    let current = try await scoped.listing(
+      root.url, space: space, children: false, expectedID: root.id,
+      credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
+    guard current.count == 1, current[0].isFolder,
+      current[0].etag.map({ Data($0.utf8) }) == Data(version.utf8)
+    else { throw CloudError.preconditionRequired }
+    let review = try await OrdinaryFolderOfflineReview.collect(
+      accountID: account.id, space: space, root: root
+    ) { directory in
+      try await scoped.listing(
+        directory.url, space: space, children: true, expectedID: directory.id,
+        credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
+    }
+    // Recheck the selected folder after planning. This cannot attest an atomic
+    // subtree snapshot; each later content read still checks its own version.
+    let finalRoot = try await scoped.listing(
+      root.url, space: space, children: false, expectedID: root.id,
+      credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true)
+    guard finalRoot.count == 1, finalRoot[0].isFolder,
+      finalRoot[0].etag.map({ Data($0.utf8) }) == Data(version.utf8)
+    else { throw CloudError.preconditionRequired }
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return review
+  }
+
   /// Discover folder vaults separately from ordinary Files and write destinations.
   public func encryptedFolders(
     at parent: URL, parentID: String, in space: CloudSpace, credential: AccessCredential

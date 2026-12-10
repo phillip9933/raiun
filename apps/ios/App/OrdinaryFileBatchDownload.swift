@@ -107,14 +107,22 @@ final class OrdinaryFileBatchDownload: ObservableObject {
     try scope.requireCurrent(in: store)
     guard task == nil else { throw CancellationError() }
     try scope.consume()
-    let work = try start(
-      items: scope.targets.map(\.item), driver: store.batchDownloadDriver(scope), scopeID: scope.id)
+    return try startObserved(
+      items: scope.targets.map(\.item), driver: store.batchDownloadDriver(scope), scopeID: scope.id,
+      store: store)
+  }
+
+  @discardableResult
+  func startObserved(
+    items: [CloudItem], driver: Driver, scopeID: UUID, store: AppStore
+  ) throws -> Task<Result, Never> {
+    let work = try start(items: items, driver: driver, scopeID: scopeID)
     let identity = self.identity
     // Observe authority changes, never retain the store through a subscription.
     let changed: @MainActor () -> Void = { [weak self, weak store] in
       Task { @MainActor [weak self, weak store] in
-        guard let self, self.identity == identity, let store else { return }
-        if (try? scope.requireCurrent(in: store)) == nil { self.cancel() }
+        guard let self, self.identity == identity, store != nil else { return }
+        if (try? driver.requireCurrent()) == nil { self.cancel() }
       }
     }
     observers = [
@@ -231,31 +239,41 @@ extension AppStore {
         guard let target = scope.targets.first(where: { $0.matches(item) }) else {
           throw CancellationError()
         }
-        let client = self.makeClient(target.session.account)
-        let authorization = try await self.credential(target.session.account)
-        try scope.requireCurrent(in: self)
-        let request = try await self.network {
-          try await client.checkedDownloadRequest(
-            for: target.item, in: target.space, credential: authorization)
+        return try await self.enqueueCheckedOfflineDownload(
+          target.item, in: target.space, account: target.session.account
+        ) { [weak self] in
+          guard let self else { throw CancellationError() }
+          try scope.requireCurrent(in: self)
         }
-        try scope.requireCurrent(in: self)
-        let receipt = OrdinaryFileDownloadReceipt()
-        guard
-          let id = self.library.download(
-            item: target.item, space: target.space, account: target.session.account,
-            request: request,
-            requireCurrent: { [weak self] in
-              guard let self else { throw CancellationError() }
-              try scope.requireCurrent(in: self)
-            }, onSettled: { receipt.settle($0) })
-        else { return nil }
-        let library = self.library
-        return .init(
-          id: id,
-          wait: {
-            await library.waitForAccountTask(id)
-            return receipt.outcome
-          }, cancel: { library.cancel(id) })
       })
+  }
+
+  func enqueueCheckedOfflineDownload(
+    _ item: CloudItem, in space: CloudSpace, account: SavedAccount,
+    requireCurrent: @escaping @MainActor @Sendable () throws -> Void
+  ) async throws -> OrdinaryFileBatchDownload.Transfer? {
+    try requireCurrent()
+    let client = makeClient(account)
+    let authorization = try await credential(account)
+    try requireCurrent()
+    let request = try await network {
+      try await requireCurrent()
+      return try await client.checkedDownloadRequest(
+        for: item, in: space, credential: authorization)
+    }
+    try requireCurrent()
+    let receipt = OrdinaryFileDownloadReceipt()
+    guard
+      let id = library.download(
+        item: item, space: space, account: account, request: request,
+        requireCurrent: requireCurrent, onSettled: { receipt.settle($0) })
+    else { return nil }
+    let library = self.library
+    return .init(
+      id: id,
+      wait: {
+        await library.waitForAccountTask(id)
+        return receipt.outcome
+      }, cancel: { library.cancel(id) })
   }
 }

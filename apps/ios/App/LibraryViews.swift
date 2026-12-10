@@ -11,7 +11,9 @@ struct OfflineView: View {
   @State private var query = ""
   @State private var sort: OfflineFileSort = .name
   @State private var ascending = true
-  @State private var grid = false
+  private var fileDisplayPreferences = BrowserFileDisplayPreferences()
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var pendingRemoval: OfflineRecord?
   @State private var review: DownloadReview?
   @State private var pendingBatch: DownloadReview?
@@ -57,14 +59,17 @@ struct OfflineView: View {
             storageReview
               .listRowBackground(theme.canvas)
               .listRowSeparator(.hidden)
-            OfflineFileControls(query: $query, sort: $sort, ascending: $ascending, grid: $grid)
-              .listRowBackground(theme.canvas)
-              .listRowSeparator(.hidden)
+            OfflineFileControls(
+              query: $query, sort: $sort, ascending: $ascending,
+              layout: fileDisplayPreferences.$layout
+            )
+            .listRowBackground(theme.canvas)
+            .listRowSeparator(.hidden)
           }
           if records.isEmpty {
             ContentUnavailableView.search(text: query)
               .listRowBackground(theme.canvas)
-          } else if grid {
+          } else if fileDisplayPreferences.layout == .tiles {
             LazyVGrid(
               columns: textSize.isAccessibilitySize
                 ? [GridItem(.flexible())]
@@ -85,6 +90,7 @@ struct OfflineView: View {
             ForEach(records) { record in
               offlineButton(record)
                 .listRowBackground(theme.surface)
+                .listRowSeparator(showFileRowDividers ? .visible : .hidden)
                 .listRowSeparatorTint(theme.divider)
             }
           }
@@ -218,6 +224,13 @@ struct OfflineView: View {
       ascending: ascending)
   }
 
+  private var offlineDisplay: BrowserFileDisplay {
+    var display = fileDisplayPreferences.options
+    // Offline keeps every saved record visible regardless of the browser hidden-file filter.
+    display.showHidden = true
+    return display
+  }
+
   private func offlineButton(_ record: OfflineRecord) -> some View {
     Button {
       if var selection = review {
@@ -249,10 +262,14 @@ struct OfflineView: View {
           .foregroundStyle(theme.accent)
           .accessibilityHidden(true)
         }
-        FileRow(item: record.item, display: BrowserFileDisplay(showHidden: true))
-        Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
-          .font(.caption).foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
+        FileRow(
+          item: record.item, display: offlineDisplay,
+          condensed: fileDisplayPreferences.layout == .condensed)
+        if fileDisplayPreferences.layout != .condensed {
+          Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
+            .font(.caption).foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
     }
     .buttonStyle(.plain)

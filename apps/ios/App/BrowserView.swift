@@ -34,6 +34,7 @@ struct BrowserView: View {
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
+  @State private var folderOfflineDownload: FolderOfflineDownloadAccess?
   @State private var scanDestination: OrdinaryFolderDestination?
   @State private var draftDestination: DraftDestination?
   @State private var backupDestination: OrdinaryFolderDestination?
@@ -491,6 +492,9 @@ struct BrowserView: View {
     let transferPresentations = AnyView(
       itemPresentations
         .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+        .sheet(item: $folderOfflineDownload) { access in
+          FolderOfflineDownloadSheet(access: access, downloads: store.ordinaryFileDownloads)
+        }
         .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
         .sheet(item: $draftDestination) {
           PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
@@ -1694,6 +1698,18 @@ struct BrowserView: View {
         startFileSelection(item)
       }
       .accessibilityIdentifier("files.selection.item-start")
+    }
+    if item.isFolder, !item.isEncryptedBoundary, !store.isUITest, !fileBatchIsRunning {
+      FileActionButton(
+        title: "Download folder once", systemImage: "folder.badge.plus", inline: fullWidth,
+        dispatch: dispatch
+      ) {
+        guard current(), scenePhase == .active, let sceneID else { return }
+        folderOfflineDownload = try? FolderOfflineDownloadAccess(
+          item: item, store: store, scene: sceneID)
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.download-folder-once")
     }
     FileActionButton(
       title: "Sharing", systemImage: "person.2", inline: fullWidth,

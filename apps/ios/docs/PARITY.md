@@ -140,6 +140,16 @@ use the file display preferences for hidden files, filename extensions,
 and size. The displayed size is an estimate derived from the encrypted
 listing length. Native coverage of the new rows is pending.
 
+Offline uses Detailed list, Condensed list and Grid from the shared file
+display preference. Date created sorts on the metadata supplied with each
+saved file. Size, date, extension and row-divider settings carry through.
+
+An ordinary folder menu can review a one-time foreground offline download
+of up to 20 files. Raiun verifies the folder and completes its review before
+starting the first file. Each download checks the file version again. The
+review shows file count and size, and the result shows saved, failed,
+cancelled and pending files. Native and live-server acceptance are pending.
+
 ### Android redesign screen comparison
 
 The current comparison uses Android's rendered references from the

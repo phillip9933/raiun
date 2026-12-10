@@ -218,6 +218,7 @@ jobs:
             -only-testing:RaiunAppTests/OfflineDownloadReviewTests \
             -only-testing:RaiunAppTests/OfflineDownloadIdentityTests \
             -only-testing:RaiunAppTests/OfflineDownloadRemovalTests \
+            -only-testing:RaiunAppTests/OfflineFileSortTests \
             -only-testing:RaiunAppTests/ShareNameSearchRequestTests \
             -only-testing:RaiunAppTests/OrdinaryFileBatchDownloadTests \
             -only-testing:RaiunAppTests/OrdinaryFileBatchScopeTests \

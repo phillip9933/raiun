@@ -190,6 +190,32 @@ final class OrdinaryFileBatchDownloadTests: XCTestCase {
 #if DEBUG
   @MainActor
   final class OrdinaryFileBatchScopeTests: XCTestCase {
+    func testFolderOfflineReviewRejectsAChangedRootAndWithdrawnOwnerScene() throws {
+      let h = FileVersionsTestHarness()
+      h.store.library.admit(h.account.id)
+      let scene = h.store.appLock.registerScene(state: .active, at: 0)
+      let url = h.space.davRoot.appendingPathComponent("Ordinary", isDirectory: true)
+      let original = CloudItem(
+        id: "folder", name: "Ordinary", url: url, isFolder: true,
+        size: nil, modifiedAt: nil, etag: "\"original\"")
+      let changed = CloudItem(
+        id: "folder", name: "Ordinary", url: url, isFolder: true,
+        size: nil, modifiedAt: nil, etag: "\"changed\"")
+      h.store.publishRelocationItems([original], generation: h.store.contextGeneration)
+      let first = try FolderOfflineDownloadAccess(item: original, store: h.store, scene: scene)
+      XCTAssertNoThrow(try first.requireCurrent(in: h.store))
+      h.store.publishRelocationItems([changed], generation: h.store.contextGeneration)
+      XCTAssertThrowsError(try first.requireCurrent(in: h.store))
+
+      let second = try FolderOfflineDownloadAccess(item: changed, store: h.store, scene: scene)
+      _ = h.store.appLock.registerScene(state: .active, at: 0)
+      h.store.appLock.sceneChanged(scene, to: .inactive, at: 1)
+      XCTAssertThrowsError(try second.requireCurrent(in: h.store))
+      h.store.appLock.sceneChanged(scene, to: .active, at: 2)
+      XCTAssertThrowsError(try second.requireCurrent(in: h.store))
+      XCTAssertTrue(h.store.library.transfers.isEmpty)
+    }
+
     func testSceneRevisionAndReadmissionCannotReviveCapturedBatch() throws {
       let h = FileVersionsTestHarness()
       h.store.library.admit(h.account.id)

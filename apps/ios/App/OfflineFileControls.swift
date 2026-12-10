@@ -8,7 +8,7 @@ struct OfflineFileControls: View {
   @Binding var query: String
   @Binding var sort: OfflineFileSort
   @Binding var ascending: Bool
-  @Binding var grid: Bool
+  @Binding var layout: BrowserFileLayout
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -47,11 +47,15 @@ struct OfflineFileControls: View {
         .accessibilityIdentifier("offline.sort")
         Spacer(minLength: 8)
         Button {
-          grid.toggle()
+          layout = layout.next
         } label: {
-          Label(grid ? "List" : "Grid", systemImage: grid ? "list.bullet" : "square.grid.2x2")
+          Label(layout.next.title, systemImage: layout.next.image)
+            .labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityLabel(Text(layout.next.title))
+        .accessibilityValue(Text(layout.title))
         .accessibilityIdentifier("offline.layout")
       }
     }
@@ -62,12 +66,13 @@ struct OfflineFileControls: View {
 }
 
 enum OfflineFileSort: String, CaseIterable, Hashable {
-  case name, modified, saved, size, type
+  case name, modified, created, saved, size, type
 
   var label: LocalizedStringKey {
     switch self {
     case .name: "Name"
     case .modified: "Date modified"
+    case .created: "Date created"
     case .saved: "Date saved"
     case .size: "Size"
     case .type: "File type"
@@ -83,6 +88,10 @@ enum OfflineFileSort: String, CaseIterable, Hashable {
         order = compare(
           lhs.item.modifiedAt?.timeIntervalSince1970 ?? 0,
           rhs.item.modifiedAt?.timeIntervalSince1970 ?? 0)
+      case .created:
+        order = compare(
+          lhs.item.listedCreationDate?.timeIntervalSince1970 ?? 0,
+          rhs.item.listedCreationDate?.timeIntervalSince1970 ?? 0)
       case .saved: order = compare(lhs.savedAt, rhs.savedAt)
       case .size: order = compare(lhs.item.size ?? 0, rhs.item.size ?? 0)
       case .type:
