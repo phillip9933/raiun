@@ -228,6 +228,7 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testFilesSearchStaysAboveTheListUntilClosed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
@@ -236,6 +237,7 @@ jobs:
               -only-testing:RaiunAppTests/FavoritesMutationTests/testFolderFavoriteCanBeLocatedAndRemoved \
               -only-testing:RaiunAppTests/VaultBiometricPromptGateTests \
               -only-testing:RaiunAppTests/VaultBiometricKeychainTests \
+              -only-testing:RaiunAppTests/VaultPDFPageTests \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryPagesSliceFilteredRowsWithoutGapsAndClampIndex \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDirectoryEmptyPageHasNoNavigationRange \
               -only-testing:RaiunAppTests/EncryptedImageZoomStateTests \

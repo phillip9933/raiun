@@ -167,6 +167,15 @@ JPEG and PNG vault previews can pinch or use buttons to zoom from
 the magnification. The preview uses the existing memory and image
 size limits. Native gesture and accessibility checks are pending.
 
+The encrypted PDF preview candidate renders a single page at a time in
+memory. It offers page navigation and the same zoom controls as image
+previews. It accepts up to 128 KiB of authenticated PDF content and up to
+100 pages. Each displayed bitmap is limited to 2,048 pixels per edge and
+four million pixels total. Raiun keeps the encrypted snapshot for page
+changes and releases the decrypted input after rendering. Password-protected
+PDFs and larger documents are outside the current preview scope. Native
+Quartz tests and physical page navigation are pending.
+
 Offline uses Detailed list, Condensed list and Grid from the shared file
 display preference. Date created sorts on the metadata supplied with each
 saved file. Size, date, extension and row-divider settings carry through.

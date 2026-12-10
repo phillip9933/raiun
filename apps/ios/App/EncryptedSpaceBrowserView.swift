@@ -241,6 +241,12 @@
         } else {
           Text("Vault closed")
         }
+      case .pdfPreview(let name, let page):
+        if model.imageIsCurrent(presentation.id, ownerScene: sceneID, in: store) {
+          pdfPreview(name: name, page: page)
+        } else {
+          Text("Vault closed")
+        }
       case .preview(let name, let preview):
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 12) {
@@ -272,6 +278,66 @@
           .foregroundStyle(.secondary)
         }
       }
+    }
+
+    private func pdfPreview(name: String, page: VaultPDFPage?) -> some View {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
+          if let page {
+            EncryptedImagePreview(
+              image: VaultStillImage(bitmap: page.bitmap), label: "Encrypted PDF page",
+              viewportHeight: 350
+            )
+            .id(page.pageNumber)
+          } else {
+            Text("This encrypted PDF could not be previewed.")
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+      }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
+          if let page { pdfPager(page) }
+          backToFolder
+        }
+      }
+    }
+
+    private func pdfPager(_ page: VaultPDFPage) -> some View {
+      HStack {
+        Button {
+          model.showPDFPage(
+            page.pageNumber - 1, presentation: presentation.id, ownerScene: sceneID, in: store)
+        } label: {
+          Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Previous page")
+        .accessibilityIdentifier("vault.pdf.previous-page")
+        .disabled(page.pageNumber == 1 || model.pdfPageIsChanging)
+        Spacer(minLength: 4)
+        Text("Page \(page.pageNumber) of \(page.pageCount)")
+          .font(.subheadline.monospacedDigit())
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("vault.pdf.page-count")
+        Spacer(minLength: 4)
+        Button {
+          model.showPDFPage(
+            page.pageNumber + 1, presentation: presentation.id, ownerScene: sceneID, in: store)
+        } label: {
+          Image(systemName: "chevron.right").frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Next page")
+        .accessibilityIdentifier("vault.pdf.next-page")
+        .disabled(page.pageNumber == page.pageCount || model.pdfPageIsChanging)
+      }
+      .buttonStyle(.borderless)
+      .padding(.horizontal, 12)
+      .background(.bar)
     }
 
     private var backToFolder: some View {

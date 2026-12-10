@@ -103,6 +103,7 @@
       case directory([Row], nested: Bool)
       case preview(name: String, content: TextPreview?)
       case imagePreview(name: String, image: VaultStillImage?)
+      case pdfPreview(name: String, page: VaultPDFPage?)
       case unavailable
     }
 
@@ -190,6 +191,7 @@
     @Published private var phase: Phase = .closed
     @Published private var password = ""
     @Published private(set) var directoryPageIndex = 0
+    @Published private(set) var pdfPageIsChanging = false
     private var admission: Admission?
     private var locatorRows: [UUID: Locator] = [:]
     private var pendingPassword: VaultPasswordBuffer?
@@ -197,12 +199,18 @@
     private var session: Session?
     private var directories: [EncryptedDirectory] = []
     private var folderRows: [FolderRow] = []
+    private var pdfCiphertext: EncryptedFileCiphertext?
     private var operation: Task<Void, Never>?
     private var retirement: Task<Void, Never>?
 
     func state(for id: UUID, in store: AppStore) -> Phase {
       guard let permit = admitted(id, in: store) else { return .closed }
-      if case .imagePreview = phase, !canUseImage(permit, in: store) { return .closed }
+      switch phase {
+      case .imagePreview, .pdfPreview:
+        guard canUseImage(permit, in: store) else { return .closed }
+      default:
+        break
+      }
       return phase
     }
 
@@ -633,6 +641,14 @@
         let file = entry.file
       else { return }
       let name = entry.row.name
+      if Self.isVaultPDF(name) {
+        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+          let directory = directories.last
+        else { return }
+        previewPDF(
+          file, name: name, directory: directory, session: active, permit: permit, in: store)
+        return
+      }
       if let format = VaultStillImage.Format(fileName: name) {
         guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
           let directory = directories.last
@@ -692,10 +708,82 @@
       }
     }
 
+    private static func isVaultPDF(_ name: String) -> Bool {
+      (name as NSString).pathExtension.lowercased() == "pdf"
+    }
+
+    private func previewPDF(
+      _ file: EncryptedFile, name: String, directory: EncryptedDirectory, session: Session,
+      permit: Admission, in store: AppStore
+    ) {
+      phase = .loading
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let ciphertext = try await store.encryptedFileCiphertext(
+            file, in: directory, context: permit.context, sessionEpoch: permit.id
+          ) { try self.requireImage(permit, in: store) }
+          try requireImage(permit, in: store)
+          let firstPage = try await renderPDFPage(1, from: ciphertext, session: session)
+          try requireImage(permit, in: store)
+          pdfCiphertext = ciphertext
+          phase = .pdfPreview(name: name, page: firstPage)
+        } catch {
+          if canUseImage(permit, in: store) { phase = .pdfPreview(name: name, page: nil) }
+        }
+      }
+    }
+
+    func showPDFPage(
+      _ number: Int, presentation: UUID, ownerScene: AppLockSceneState.ID?, in store: AppStore
+    ) {
+      guard let permit = admitted(presentation, in: store),
+        imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+        operation == nil, let active = session, let ciphertext = pdfCiphertext,
+        case .pdfPreview(let name, let page?) = phase, number != page.pageNumber,
+        (1...page.pageCount).contains(number)
+      else { return }
+      pdfPageIsChanging = true
+      operation = Task { @MainActor in
+        defer {
+          if admission?.id == permit.id { pdfPageIsChanging = false }
+          finish(permit)
+        }
+        do {
+          try requireImage(permit, in: store)
+          let rendered = try await renderPDFPage(number, from: ciphertext, session: active)
+          try requireImage(permit, in: store)
+          guard rendered.pageCount == page.pageCount else { throw VaultCodecError.invalidContent }
+          phase = .pdfPreview(name: name, page: rendered)
+        } catch {
+          if canUseImage(permit, in: store) {
+            pdfCiphertext = nil
+            phase = .pdfPreview(name: name, page: nil)
+          }
+        }
+      }
+    }
+
+    private func renderPDFPage(
+      _ number: Int, from ciphertext: EncryptedFileCiphertext, session: Session
+    ) async throws -> VaultPDFPage {
+      try await session.owner.withDecodedContent(
+        ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
+        scope: session.scope
+      ) { (content: borrowing VaultContentBytes) in
+        try VaultPDFPage.render(content, pageNumber: number)
+      }
+    }
+
     func closePreview(_ id: UUID, in store: AppStore) {
       guard admitted(id, in: store) != nil else { return }
       switch phase {
-      case .preview, .imagePreview:
+      case .preview, .imagePreview, .pdfPreview:
+        if case .pdfPreview = phase {
+          pdfCiphertext = nil
+          pdfPageIsChanging = false
+          operation?.cancel()
+        }
         phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
       default:
         break
@@ -733,6 +821,8 @@
       clearPassword()
       locatorRows.removeAll()
       passwordProof = nil
+      pdfCiphertext = nil
+      pdfPageIsChanging = false
       directories.removeAll()
       folderRows.removeAll()
       directoryPageIndex = 0
@@ -784,7 +874,8 @@
         let canPreview =
           entry.file != nil
           && (TextPreview.supports(name: name)
-            || (canUseImage(permit, in: store) && VaultStillImage.Format(fileName: name) != nil))
+            || (canUseImage(permit, in: store)
+              && (VaultStillImage.Format(fileName: name) != nil || Self.isVaultPDF(name))))
         let row = Row(
           id: UUID(), name: name, isFolder: entry.folder != nil,
           estimatedBytes: Self.estimatedBytes(

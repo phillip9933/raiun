@@ -4,6 +4,8 @@
   struct EncryptedImagePreview: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let image: VaultStillImage
+    var label: LocalizedStringKey = "Encrypted image preview"
+    var viewportHeight: CGFloat = 280
     @State private var transform = EncryptedImageZoomState()
     @State private var dragStart: EncryptedImageZoomOffset?
     @State private var zoomStart: CGFloat?
@@ -42,7 +44,7 @@
           let fitted = fittedSize(in: geometry.size)
           let bounds = EncryptedImageZoomViewport(
             width: Double(fitted.width), height: Double(fitted.height))
-          Image(image.bitmap, scale: 1, label: Text("Encrypted image preview"))
+          Image(image.bitmap, scale: 1, label: Text(label))
             .resizable()
             .scaledToFit()
             .frame(width: fitted.width, height: fitted.height)
@@ -79,7 +81,7 @@
               transform.setOffset(transform.offset, within: bounds)
             }
         }
-        .frame(height: 280)
+        .frame(height: viewportHeight)
         .clipped()
       }
       .padding(.horizontal)

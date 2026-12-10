@@ -46,6 +46,17 @@ struct VaultContentBytes: ~Copyable {
   /// The consumer must synchronously render into independent bitmap storage.
   /// The CFData borrows the codec output until the consumer returns.
   func withBorrowedImageData(_ render: (CFData) -> CGImage?) -> CGImage? {
+    withBorrowedCoreGraphicsData(render)
+  }
+
+  /// The parser and provider must be destroyed inside the callback.
+  func withBorrowedPDFData(
+    _ render: (CFData) -> (bitmap: CGImage, pageCount: Int)?
+  ) -> (bitmap: CGImage, pageCount: Int)? {
+    withBorrowedCoreGraphicsData(render)
+  }
+
+  private func withBorrowedCoreGraphicsData<Output>(_ render: (CFData) -> Output?) -> Output? {
     guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { return nil }
     let length = bytes.count
     return autoreleasepool {

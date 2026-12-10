@@ -46,7 +46,19 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertLessThanOrEqual(add.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
     XCTAssertTrue(FilesReachability.reveal(last, in: list, app: app, above: add))
     XCTAssertLessThanOrEqual(last.frame.maxY, add.frame.minY)
+  }
 
+  @MainActor
+  func testFilesSearchStaysAboveTheListUntilClosed() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let list = app.collectionViews["files.list"]
+    let query = app.textFields["files.search"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    XCTAssertFalse(query.exists)
     let opened = try FilesToolbarNavigation.openFolderSearch(in: app)
     XCTAssertTrue(opened.isHittable)
     XCTAssertLessThanOrEqual(opened.frame.maxY, list.frame.minY)
