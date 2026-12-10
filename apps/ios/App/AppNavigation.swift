@@ -1,35 +1,62 @@
+import RaiunCore
 import SwiftUI
 import UIKit
 
-/// Keeps compact navigation native while giving regular-width iPads scaling sidebar rows.
+/// Uses a configurable dock on compact screens and the native sidebar on iPad.
 struct AppNavigation<
   FilesContent: View, OfflineContent: View, TransfersContent: View, SettingsContent: View
 >: View {
+  struct BrowserNavigation {
+    let menu: (@MainActor () -> Void)?
+    let clearQuery: UUID?
+  }
+
+  private enum Destination: Hashable {
+    case tab(CompactTabDestination), settings
+
+    var tab: CompactTabDestination? {
+      if case .tab(let tab) = self { return tab }
+      return nil
+    }
+  }
+
+  private struct PersonalLanding: Equatable {
+    let request: UUID
+    let scene: UUID
+    let account: SavedAccount
+    let space: CloudSpace
+  }
+
+  @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = CompactTabOrder.defaultValue
-  @State private var selection: Destination? = .files
+  @Environment(\.scenePhase) private var scenePhase
+  @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
+  @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
+  @AppStorage(RaiunDockAppearance.storageKey)
+  private var dockAppearance = RaiunDockAppearance.opaque.rawValue
+  @State private var selection = Destination.tab(.personal)
+  @State private var showsMenu = false
+  @State private var clearQuery: UUID?
+  @State private var personalRequest: UUID? = UUID()
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
-  private let admittedScene: (@MainActor () -> UUID?)?
-  private let files: FilesContent
+  private let admittedScene: @MainActor () -> UUID?
+  private let files: (BrowserNavigation) -> FilesContent
   private let offline: OfflineContent
   private let transfers: TransfersContent
   private let settings: SettingsContent
 
-  private typealias Destination = CompactTabDestination
-
   init(
     filesRequest: UUID? = nil,
-    admittedScene: (@MainActor () -> UUID?)? = nil,
-    @ViewBuilder files: () -> FilesContent,
+    admittedScene: @escaping @MainActor () -> UUID? = { nil },
+    @ViewBuilder files: @escaping (BrowserNavigation) -> FilesContent,
     @ViewBuilder offline: () -> OfflineContent,
     @ViewBuilder transfers: () -> TransfersContent,
     @ViewBuilder settings: () -> SettingsContent
   ) {
     self.filesRequest = filesRequest
     self.admittedScene = admittedScene
-    self.files = files()
+    self.files = files
     self.offline = offline()
     self.transfers = transfers()
     self.settings = settings()
@@ -37,25 +64,51 @@ struct AppNavigation<
 
   var body: some View {
     navigation
-      .onChange(of: filesRequest) { _, _ in selection = .files }
+      .onChange(of: filesRequest) { _, _ in showLocatedFile() }
+      .onChange(of: store.selectedAccount) { _, _ in
+        showsMenu = false
+        if selection == .tab(.personal) { personalRequest = UUID() }
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active { showsMenu = false }
+      }
+      .task(id: personalLanding) {
+        guard let landing = personalLanding, !Task.isCancelled,
+          store.selectedSpace?.id != landing.space.id
+        else { return }
+        await store.selectSpace(landing.space)
+        if personalLanding == landing { personalRequest = nil }
+      }
+  }
+
+  private var regularWidth: Bool {
+    UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+  }
+
+  private var pinned: [CompactTabDestination] {
+    CompactTabOrder.destinations(from: compactTabOrder, legacy: legacyTabOrder)
+  }
+
+  private var personalLanding: PersonalLanding? {
+    guard selection == .tab(.personal), let personalRequest, scenePhase == .active,
+      let scene = admittedScene(), store.contentIsReady, !store.recoveryRequired,
+      !store.recoveryInProgress, let account = store.selectedAccount
+    else { return nil }
+    let candidates = store.spaces.filter { $0.isPersonal == true }
+    guard candidates.count == 1, let space = candidates.first else { return nil }
+    return PersonalLanding(request: personalRequest, scene: scene, account: account, space: space)
   }
 
   @ViewBuilder private var navigation: some View {
-    if UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular {
+    if regularWidth {
       NavigationSplitView(columnVisibility: $columnVisibility) {
-        List(selection: $selection) {
-          NavigationLink(value: Destination.files) {
-            sidebarLabel("Files", systemImage: "folder")
+        List(selection: sidebarSelection) {
+          ForEach(CompactTabDestination.allCases, id: \.self) { destination in
+            NavigationLink(value: Destination.tab(destination)) {
+              sidebarLabel(destination.title, systemImage: destination.systemImage)
+            }
+            .accessibilityIdentifier("navigation.\(destination.rawValue)")
           }
-          .accessibilityIdentifier("navigation.files")
-          NavigationLink(value: Destination.offline) {
-            sidebarLabel("Offline", systemImage: "arrow.down.circle")
-          }
-          .accessibilityIdentifier("navigation.offline")
-          NavigationLink(value: Destination.transfers) {
-            sidebarLabel("Transfers", systemImage: "arrow.up.arrow.down")
-          }
-          .accessibilityIdentifier("navigation.transfers")
           NavigationLink(value: Destination.settings) {
             sidebarLabel("Settings", systemImage: "gearshape")
           }
@@ -64,58 +117,144 @@ struct AppNavigation<
         .listStyle(.sidebar)
         .navigationTitle("Raiun")
       } detail: {
-        NavigationStack { selectedContent }
-          .id(selection ?? .files)
+        destinationView(compact: false)
       }
       .navigationSplitViewStyle(.balanced)
     } else {
-      TabView(selection: $selection) {
-        ForEach(CompactTabOrder.destinations(from: compactTabOrder), id: \.self) { destination in
-          compactTab(destination)
-            .tag(Optional(destination))
-            .tabItem { Label(destination.title, systemImage: destination.systemImage) }
+      destinationView(compact: true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          RaiunCompactDock(
+            destinations: pinned, selected: selection.tab,
+            appearance: RaiunDockAppearance(rawValue: dockAppearance) ?? .opaque, select: select)
         }
-      }
+        .sheet(isPresented: $showsMenu) { navigationMenu }
     }
   }
 
-  @ViewBuilder private func compactTab(_ destination: Destination) -> some View {
+  private var sidebarSelection: Binding<Destination?> {
+    Binding(
+      get: { selection },
+      set: { change in
+        guard let change else { return }
+        switch change {
+        case .tab(let destination): select(destination)
+        case .settings: selection = .settings
+        }
+      })
+  }
+
+  private func select(_ destination: CompactTabDestination) {
+    guard scenePhase == .active, store.contentIsReady,
+      !store.recoveryRequired, !store.recoveryInProgress
+    else { return }
+    showsMenu = false
+    selection = .tab(destination)
     switch destination {
-    case .files: NavigationStack { filesContent }
-    case .offline: NavigationStack { offline }
-    case .transfers: NavigationStack { transfers }
+    case .personal:
+      personalRequest = UUID()
+    case .spaces:
+      personalRequest = nil
+      if store.selectedSpace != nil {
+        clearQuery = UUID()
+        store.showSpaceLocations()
+      }
+    default:
+      personalRequest = nil
+    }
+  }
+
+  private func showLocatedFile() {
+    personalRequest = nil
+    clearQuery = UUID()
+    selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
+  }
+
+  @ViewBuilder private func destinationView(compact: Bool) -> some View {
+    switch selection {
+    case .tab(.personal), .tab(.spaces):
+      NavigationStack {
+        files(BrowserNavigation(menu: compact ? openMenu : nil, clearQuery: clearQuery))
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
+          }
+      }
+    case .tab(.offline):
+      NavigationStack { offline.toolbar { if compact { menuItem } } }
+    case .tab(.transfers):
+      NavigationStack { transfers.toolbar { if compact { menuItem } } }
+    case .tab(.recents), .tab(.favorites), .tab(.shares):
+      if let tab = selection.tab {
+        AccountCompactDestinationView(destination: tab, onLocated: showLocatedFile)
+          .environment(\.raiunCompactNavigationMenu, compact ? openMenu : nil)
+          .id(tab)
+      }
     case .settings:
       NavigationStack { settings }
-        .modifier(SettingsTabBarBackground(largeText: dynamicTypeSize.isAccessibilitySize))
     }
   }
 
-  @ViewBuilder private var selectedContent: some View {
-    switch selection ?? .files {
-    case .files: filesContent
-    case .offline: offline
-    case .transfers: transfers
-    case .settings: settings
+  private func openMenu() {
+    guard scenePhase == .active, store.contentIsReady else { return }
+    showsMenu = true
+  }
+
+  private var menuItem: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) {
+      Button("Menu", systemImage: "line.3.horizontal", action: openMenu)
+        .accessibilityIdentifier("navigation.menu")
     }
   }
 
-  private var filesContent: some View {
-    files.safeAreaInset(edge: .bottom, spacing: 0) {
-      if selection == .files, let admittedScene {
-        ActiveTransferSummary(admittedScene: admittedScene) { selection = .transfers }
+  private var navigationMenu: some View {
+    NavigationStack {
+      List {
+        ForEach(CompactTabDestination.allCases.filter { !pinned.contains($0) }, id: \.self) { tab in
+          Button {
+            select(tab)
+          } label: {
+            sidebarLabel(tab.title, systemImage: tab.systemImage)
+          }
+          .accessibilityIdentifier("navigation.menu.\(tab.rawValue)")
+        }
+        NavigationLink {
+          settings.toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+              Button("Close") { showsMenu = false }
+                .accessibilityIdentifier("settings.close")
+            }
+          }
+        } label: {
+          sidebarLabel("Settings", systemImage: "gearshape")
+        }
+        .accessibilityIdentifier("navigation.settings")
+      }
+      .navigationTitle("Menu")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Close") { showsMenu = false }
+        }
       }
     }
   }
 
   private func sidebarLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
     HStack {
-      // The text names the navigation action; the icon adds no separate spoken content.
       Image(systemName: systemImage).accessibilityHidden(true)
-      Text(title)
-        .font(.body)
-        .fixedSize(horizontal: false, vertical: true)
+      Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
     }
     .font(.body)
+  }
+}
+
+private struct RaiunCompactNavigationMenuKey: EnvironmentKey {
+  static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+  var raiunCompactNavigationMenu: (@MainActor () -> Void)? {
+    get { self[RaiunCompactNavigationMenuKey.self] }
+    set { self[RaiunCompactNavigationMenuKey.self] = newValue }
   }
 }
 
@@ -283,24 +422,5 @@ private struct ActiveTransferSummaryCard: View {
     fraction.map {
       Text($0, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
     }
-  }
-}
-
-private struct SettingsTabBarBackground: ViewModifier {
-  let largeText: Bool
-
-  @ViewBuilder
-  func body(content: Content) -> some View {
-    #if compiler(>=6.2)
-      if #available(iOS 26, *), largeText {
-        content
-          .toolbarBackground(RaiunTheme.surface, for: .tabBar)
-          .toolbarBackgroundVisibility(.visible, for: .tabBar)
-      } else {
-        content
-      }
-    #else
-      content
-    #endif
   }
 }

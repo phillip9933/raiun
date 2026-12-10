@@ -363,6 +363,7 @@ def main():
         settings_large_text_tests = [
             "RaiunUITests/SettingsJourneyTests/testScrolledAboutUpperAtAccessibilityTextSize",
             "RaiunUITests/SettingsJourneyTests/testScrolledAboutLowerAtAccessibilityTextSize",
+            "RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtAccessibilityTextSize",
         ]
         search_maximum_text_test = "RaiunUITests/SearchJourneyTests/testSearchResultsAtSettledMaximumTextSize"
         files_maximum_text_test = "RaiunUITests/FileMaximumTextTests/testAllFiveFilesRemainReadableAtSettledMaximumTextSize"

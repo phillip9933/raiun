@@ -20,15 +20,19 @@ public struct CloudSpace: Identifiable, Codable, Hashable, Sendable {
   /// Discovery hint for read-only entry visibility, never permission to access a Space.
   /// Older decoded Spaces and unknown Graph types retain nil.
   public let isProject: Bool?
+  /// Explicit server discovery hint. Unknown and older decoded types retain nil.
+  public let isPersonal: Bool?
 
   public init(
-    id: String, name: String, davRoot: URL, rootItemID: String, isProject: Bool? = nil
+    id: String, name: String, davRoot: URL, rootItemID: String, isProject: Bool? = nil,
+    isPersonal: Bool? = nil
   ) {
     self.id = id
     self.name = name
     self.davRoot = davRoot
     self.rootItemID = rootItemID
     self.isProject = isProject
+    self.isPersonal = isPersonal
   }
 }
 

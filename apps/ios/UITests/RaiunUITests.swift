@@ -337,7 +337,7 @@ final class RaiunUITests: XCTestCase {
 
   @MainActor
   private func openFileOpeningSettings(in app: XCUIApplication) throws {
-    try navigationButton("Settings", in: app).tap()
+    try SettingsNavigation.open(in: app)
     let settings = app.collectionViews["screen.settings"]
     let destination = app.buttons["settings.opening-files-link"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
@@ -387,7 +387,7 @@ final class RaiunUITests: XCTestCase {
     try navigationButton("Transfers", in: app).tap()
     XCTAssertTrue(app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
     capture(app, name: "light-transfers-synthetic")
-    try navigationButton("Settings", in: app).tap()
+    try SettingsNavigation.open(in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-settings-synthetic")
     try auditSynthetic(app)
@@ -609,24 +609,39 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(plan.waitForExistence(timeout: 10))
     capture(app, name: "storm-dark-files-dividers-on-synthetic")
 
-    try navigationButton("Settings", in: app).tap()
+    try SettingsNavigation.open(in: app)
     let settings = app.collectionViews["screen.settings"]
-    let dividers = app.switches["settings.file-row-dividers"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
-    for _ in 0..<3 where !dividers.isHittable {
-      settings.swipeUp()
-    }
+    let appearance = app.buttons["settings.appearance-link"]
+    for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
+    XCTAssertTrue(appearance.isHittable)
+    appearance.tap()
+    let display = app.buttons["settings.file-display"]
+    XCTAssertTrue(display.waitForExistence(timeout: 5))
+    display.tap()
+    XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))
+    let dividers = app.switches["settings.file-row-dividers"]
+    XCTAssertTrue(dividers.waitForExistence(timeout: 5))
     XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "1")
     captureSyntheticState(app, name: "storm-divider-switch-before-disable")
     tapStormDividerSwitch(dividers, expected: "0", in: app)
+    let closeSettings = app.buttons["settings.close"]
+    if closeSettings.exists && closeSettings.isHittable { closeSettings.tap() }
     try navigationButton("Files", in: app).tap()
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
-    try navigationButton("Settings", in: app).tap()
-    for _ in 0..<3 where !dividers.isHittable {
-      settings.swipeUp()
+    try SettingsNavigation.open(in: app)
+    if !app.navigationBars["File list display"].exists {
+      XCTAssertTrue(settings.waitForExistence(timeout: 5))
+      for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
+      XCTAssertTrue(appearance.isHittable)
+      appearance.tap()
+      XCTAssertTrue(display.waitForExistence(timeout: 5))
+      display.tap()
     }
+    XCTAssertTrue(app.navigationBars["File list display"].waitForExistence(timeout: 5))
+    XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "0")
     tapStormDividerSwitch(dividers, expected: "1", in: app)
   }
@@ -654,7 +669,7 @@ final class RaiunUITests: XCTestCase {
     let app = try launchFixture(theme: "dark")
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].waitForExistence(timeout: 10))
     capture(app, name: "dark-files-synthetic")
-    try navigationButton("Settings", in: app).tap()
+    try SettingsNavigation.open(in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "dark-settings-synthetic")
   }
@@ -676,7 +691,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
     capture(app, name: "light-accessibility-text-files-synthetic")
     try auditSynthetic(app)
-    try navigationButton("Settings", in: app).tap()
+    try SettingsNavigation.open(in: app)
     XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
     capture(app, name: "light-accessibility-text-settings-synthetic")
   }

@@ -706,14 +706,31 @@ collapse it. Open Transfers selects the existing Transfers destination.
 The Files summary uses generic activity labels. Native checks for the
 expanded view are pending.
 
-The iPhone keeps its native tab bar, sheets, SF typography and Dynamic
-Type. iPad keeps its native sidebar. Account identities and the protected
+The iPhone uses native buttons in a bottom dock and keeps native sheets, SF
+typography and Dynamic Type. iPad keeps its native sidebar. Account identities and the protected
 editor, vault and transfer behavior follow their existing access rules.
 Compare native light and dark captures and compact and large text before
 calling the new theme complete. The launcher adapts Android's Storm
 foreground and background to the iOS square asset. The cloud and
 lightning cutouts remain legible at iPhone launcher sizes. Check the
 native Home Screen icon on device after installing the build.
+
+### Appearance and bottom navigation
+
+Open **Menu**, **Settings**, then **Appearance**. Appearance contains the
+theme, the iOS language link and file list display options. The file list
+display page contains the divider switch. On an iPhone, **Bottom navigation**
+shows pinned items first and available items below. Drag a pinned item's
+handle to reorder the dock. The same rows have VoiceOver move actions.
+Select **Save** to apply the draft or **Cancel** to retain the previous dock.
+
+Choose three to five of Recents, Favorites, Personal, Shares, Spaces, Offline
+and Transfers. The default dock has the first five. Unpinned items and
+Settings stay in **Menu**. The Shares destination opens incoming shares.
+Outgoing sharing actions stay with the files they share. **Dock appearance**
+offers **Opaque**, **Clear** and **Blurred**. Reduce Transparency uses an
+opaque surface. At accessibility text sizes, dock icons keep their spoken
+labels. Native compact, accessibility and physical checks are pending.
 
 ### Edit saved backup exclusions
 

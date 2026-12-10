@@ -160,13 +160,11 @@ final class FileMaximumTextTests: XCTestCase {
   @MainActor
   private func visibleViewport(list: XCUIElement, app: XCUIApplication) -> CGRect {
     var viewport = list.frame.intersection(app.frame)
-    // SwiftUI's CollectionView can extend behind the bottom tab bar. Exclude
+    // SwiftUI's CollectionView can extend behind bottom navigation. Exclude
     // that covered area instead of accepting geometrically hidden content.
-    for bar in app.tabBars.allElementsBoundByIndex where bar.exists {
-      let frame = bar.frame
-      if frame.intersects(viewport), frame.minY > viewport.minY {
-        viewport.size.height = min(viewport.maxY, frame.minY) - viewport.minY
-      }
+    let frame = NavigationObstructions.bottomFrame(in: app)
+    if !frame.isNull, frame.intersects(viewport), frame.minY > viewport.minY {
+      viewport.size.height = min(viewport.maxY, frame.minY) - viewport.minY
     }
     return viewport
   }

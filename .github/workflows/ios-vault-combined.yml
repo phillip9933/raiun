@@ -234,6 +234,8 @@ jobs:
             -only-testing:RaiunAppTests/AppStoreAppLockTests \
             -only-testing:RaiunAppTests/AppLockSceneTests \
             -only-testing:RaiunAppTests/UploadPickerCopyTests \
+            -only-testing:RaiunUITests/CompactNavigationUITests \
+            -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
             -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
             -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
@@ -331,7 +333,12 @@ jobs:
           fi
           if [[ "$RAIUN_VAULT_IOS" == "27.2" || "$RAIUN_VAULT_IOS" == "18.5" ]]; then
             settings_status=0
-            for group in Upper Lower; do
+            for group in Upper Lower Appearance; do
+              if [[ "$group" == "Appearance" ]]; then
+                settings_test=testAppearanceLanguageAtAccessibilityTextSize
+              else
+                settings_test="testScrolledAbout${group}AtAccessibilityTextSize"
+              fi
               size_receipt="$RAIUN_VAULT_EVIDENCE/settings-text-size-$group.txt"
               if ! start_simulator "Settings $group" >> "$phase_log" 2>&1 \
                 || ! xcrun simctl ui "$simulator" content_size accessibility-extra-large >> "$phase_log" 2>&1 \
@@ -345,7 +352,7 @@ jobs:
               began_ns=$(python3 -c 'import time; print(time.time_ns())')
               group_status=0
               xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-                "-only-testing:RaiunUITests/SettingsJourneyTests/testScrolledAbout${group}AtAccessibilityTextSize" \
+                "-only-testing:RaiunUITests/SettingsJourneyTests/$settings_test" \
                 -resultBundlePath "$settings_result" test-without-building \
                 2>&1 | tee -a "$RAIUN_VAULT_EVIDENCE/settings-large-text.log" || group_status=$?
               if [[ -d "$settings_result" ]]; then

@@ -17,7 +17,20 @@ struct SettingsView: View {
         isSampleAccount: store.isUITest,
         onEditAccent: { editingAccent = $0 },
         onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true })
-      SettingsAppearanceSection(appearance: $appearance)
+      Section {
+        NavigationLink {
+          SettingsAppearanceView(appearance: $appearance)
+        } label: {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Appearance")
+            Text("Theme, language and file list")
+              .font(.caption)
+              .foregroundStyle(RaiunTheme.mutedText)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.appearance-link")
+      }
       if let appLockSettingsActions, !store.isUITest {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
@@ -36,19 +49,6 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings.opening-files-link")
       }
       SettingsAboutSection()
-      if let settings = URL(string: UIApplication.openSettingsURLString) {
-        Section {
-          Link(destination: settings) {
-            Text("Language")
-              .font(.body)
-              .foregroundStyle(.primary)
-              .fixedSize(horizontal: false, vertical: true)
-              .settingsProbeGeometry("Language label")
-          }
-          .accessibilityIdentifier("settings.language")
-          .settingsProbeGeometry("Language link")
-        }
-      }
       if !store.isUITest {
         Section {
           Button("Folder backups", systemImage: "externaldrive") {
@@ -96,20 +96,13 @@ struct SettingsView: View {
 }
 
 private struct SettingsFormBottomScrollEffect: ViewModifier {
-  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   let largeText: Bool
 
   @ViewBuilder
   func body(content: Content) -> some View {
     #if compiler(>=6.2)
       if #available(iOS 26, *), largeText {
-        let form = content.scrollEdgeEffectHidden(true, for: .bottom)
-        if horizontalSizeClass == .compact {
-          // Leave scrollable space for the floating tab bar below the last Settings row.
-          form.contentMargins(.bottom, 84, for: .scrollContent)
-        } else {
-          form
-        }
+        content.scrollEdgeEffectHidden(true, for: .bottom)
       } else {
         content
       }

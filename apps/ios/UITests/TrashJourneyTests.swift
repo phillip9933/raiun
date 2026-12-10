@@ -190,12 +190,12 @@ final class TrashJourneyTests: XCTestCase {
     let list = app.collectionViews["files.list"]
     XCTAssertTrue(list.exists)
     let navigation = app.navigationBars["Personal"]
-    let tabs = app.tabBars.firstMatch
-    XCTAssertTrue(tabs.exists || app.descendants(matching: .any)["navigation.files"].exists)
+    let bottomBar = NavigationObstructions.bottomFrame(in: app)
+    XCTAssertTrue(!bottomBar.isNull || app.descendants(matching: .any)["navigation.personal"].exists)
     for attempt in 0...6 {
       let screen = list.frame.intersection(app.frame)
       let top = max(screen.minY, navigation.frame.maxY) + 8
-      let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
+      let bottom = (bottomBar.isNull ? screen.maxY : min(screen.maxY, bottomBar.minY)) - 8
       let usable = CGRect(
         x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
       guard usable.height > 40 else { break }

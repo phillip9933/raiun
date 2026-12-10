@@ -3,50 +3,60 @@ import SwiftUI
 extension CompactTabDestination {
   var title: LocalizedStringKey {
     switch self {
-    case .files: "Files"
+    case .recents: "Recents"
+    case .favorites: "Favorites"
+    case .personal: "Personal"
+    case .shares: "Shares"
+    case .spaces: "Spaces"
     case .offline: "Offline"
     case .transfers: "Transfers"
-    case .settings: "Settings"
     }
   }
 
   var systemImage: String {
     switch self {
-    case .files: "folder"
+    case .recents: "clock"
+    case .favorites: "star"
+    case .personal: "folder"
+    case .shares: "person.2"
+    case .spaces: "externaldrive.badge.icloud"
     case .offline: "arrow.down.circle"
     case .transfers: "arrow.up.arrow.down"
-    case .settings: "gearshape"
     }
   }
 }
 
 struct CompactTabOrderSettings: View {
   @Environment(\.dismiss) private var dismiss
-  @AppStorage(CompactTabOrder.storageKey) private var storedOrder = CompactTabOrder.defaultValue
-  @State private var draft = CompactTabDestination.allCases
+  @AppStorage(CompactTabOrder.storageKey) private var storedOrder = ""
+  @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyOrder = ""
+  @State private var draft = CompactTabOrder.defaults
 
   var body: some View {
     List {
-      ForEach(draft, id: \.self) { destination in
-        VStack(alignment: .leading, spacing: 8) {
-          Label(destination.title, systemImage: destination.systemImage)
-            .fixedSize(horizontal: false, vertical: true)
-          ViewThatFits(in: .horizontal) {
-            HStack {
-              moveButton(destination, offset: -1, title: "Move up", image: "arrow.up")
-              moveButton(destination, offset: 1, title: "Move down", image: "arrow.down")
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading) {
-              moveButton(destination, offset: -1, title: "Move up", image: "arrow.up")
-              moveButton(destination, offset: 1, title: "Move down", image: "arrow.down")
-            }
-          }
+      Section {
+        ForEach(draft, id: \.self) { destination in
+          row(destination, pinned: true)
+            .accessibilityAction(named: Text("Move up")) { move(destination, by: -1) }
+            .accessibilityAction(named: Text("Move down")) { move(destination, by: 1) }
         }
-        .padding(.vertical, 4)
+        .onMove { offsets, index in draft.move(fromOffsets: offsets, toOffset: index) }
+      } header: {
+        Text("Pinned")
+      } footer: {
+        Text("Choose 3 to 5 items. Other items stay in the menu.")
+      }
+      Section("Available") {
+        ForEach(CompactTabDestination.allCases.filter { !draft.contains($0) }, id: \.self) {
+          row($0, pinned: false)
+        }
       }
     }
-    .navigationTitle("Tab order")
+    .scrollContentBackground(.hidden)
+    .background(RaiunTheme.canvas)
+    .environment(\.editMode, .constant(.active))
+    .navigationTitle("Bottom navigation")
+    .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(true)
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
@@ -61,24 +71,33 @@ struct CompactTabOrderSettings: View {
         .accessibilityIdentifier("settings.tab-order.save")
       }
     }
-    .onAppear { draft = CompactTabOrder.destinations(from: storedOrder) }
+    .onAppear { draft = CompactTabOrder.destinations(from: storedOrder, legacy: legacyOrder) }
   }
 
-  private func moveButton(
-    _ destination: CompactTabDestination, offset: Int, title: LocalizedStringKey, image: String
-  ) -> some View {
-    Button {
-      draft = CompactTabOrder.moving(destination, by: offset, in: draft)
-    } label: {
-      Label(title, systemImage: image)
+  private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
+    HStack(spacing: 8) {
+      Label(destination.title, systemImage: destination.systemImage)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(minHeight: 44)
+        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue)")
+      Spacer(minLength: 0)
+      Button {
+        draft = CompactTabOrder.toggling(destination, in: draft)
+      } label: {
+        Image(systemName: pinned ? "minus.circle" : "plus.circle")
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless)
+      .disabled(
+        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount)
+      .accessibilityLabel(pinned ? Text("Unpin") : Text("Pin"))
+      .accessibilityValue(Text(destination.title))
+      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
     }
-    .buttonStyle(.bordered)
-    .disabled(offset < 0 ? draft.first == destination : draft.last == destination)
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(Text(destination.title))
-    .accessibilityIdentifier(
-      "settings.tab-order.\(destination.rawValue).\(offset < 0 ? "up" : "down")")
+    .frame(minHeight: 44)
+  }
+
+  private func move(_ destination: CompactTabDestination, by offset: Int) {
+    draft = CompactTabOrder.moving(destination, by: offset, in: draft)
   }
 }

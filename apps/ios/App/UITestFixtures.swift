@@ -10,7 +10,7 @@
       id: "11111111-1111-4111-8111-111111111111",
       server: server, username: "alex", displayName: "Alex Morgan")
     static let space = CloudSpace(
-      id: "personal", name: "Personal", davRoot: root, rootItemID: "root")
+      id: "personal", name: "Personal", davRoot: root, rootItemID: "root", isPersonal: true)
     static let items = [
       CloudItem(
         id: "documents", name: "Documents", url: root.appendingPathComponent("Documents/"),

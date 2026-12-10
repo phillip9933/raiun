@@ -66,11 +66,62 @@ enum FileListAppearance {
   static let dividersDefault = true
 }
 
-struct SettingsAppearanceSection: View {
+struct SettingsAppearanceView: View {
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Binding var appearance: String
-  @AppStorage(FileListAppearance.dividersKey)
-  private var showFileRowDividers = FileListAppearance.dividersDefault
+
+  var body: some View {
+    Form {
+      SettingsAppearanceSection(appearance: $appearance)
+      Section {
+        if let settings = URL(string: UIApplication.openSettingsURLString) {
+          Link(destination: settings) {
+            Text("Language")
+              .font(.body)
+              .foregroundStyle(.primary)
+              .fixedSize(horizontal: false, vertical: true)
+              .settingsProbeGeometry("Language label")
+          }
+          .accessibilityIdentifier("settings.language")
+          .settingsProbeGeometry("Language link")
+        }
+      } footer: {
+        Text("Change Raiun’s language in iOS Settings.")
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Section {
+        NavigationLink {
+          BrowserFileDisplaySettings()
+        } label: {
+          Text("File list display").fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.file-display")
+        NavigationLink {
+          RaiunDockAppearanceSettings()
+        } label: {
+          Text("Dock appearance").fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("settings.dock-appearance")
+        if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
+          NavigationLink {
+            CompactTabOrderSettings()
+          } label: {
+            Text("Bottom navigation").fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityIdentifier("settings.tab-order")
+        }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background(RaiunTheme.canvas)
+    .navigationTitle("Appearance")
+    .accessibilityIdentifier("screen.appearance")
+    .opaqueNavigationBarOnModernIOS()
+  }
+}
+
+struct SettingsAppearanceSection: View {
+  @Binding var appearance: String
 
   var body: some View {
     Section {
@@ -81,27 +132,6 @@ struct SettingsAppearanceSection: View {
       choice("System", value: "system", probe: "System")
       choice("Light", value: "light", probe: "Light")
       choice("Dark", value: "dark", probe: "Dark")
-      Toggle(isOn: $showFileRowDividers) {
-        Text("Show file row dividers")
-          .fixedSize(horizontal: false, vertical: true)
-          .settingsProbeGeometry("File row dividers label")
-      }
-      .accessibilityIdentifier("settings.file-row-dividers")
-      .settingsProbeGeometry("File row dividers switch")
-      NavigationLink {
-        BrowserFileDisplaySettings()
-      } label: {
-        Text("File list display").fixedSize(horizontal: false, vertical: true)
-      }
-      .accessibilityIdentifier("settings.file-display")
-      if UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular {
-        NavigationLink {
-          CompactTabOrderSettings()
-        } label: {
-          Text("Tab order").fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("settings.tab-order")
-      }
     } header: {
       Text("Appearance").foregroundStyle(RaiunTheme.mutedText).settingsProbeGeometry("Appearance")
     }

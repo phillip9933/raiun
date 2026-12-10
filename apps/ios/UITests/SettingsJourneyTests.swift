@@ -49,7 +49,6 @@ final class SettingsJourneyTests: XCTestCase {
       app.staticTexts["An independent OpenCloud client."],
       nativeLink("Source and support", in: app),
       app.staticTexts["Licensed under AGPL-3.0-only."],
-      nativeLink("Language", in: app),
     ]
     capture(app, anchors: anchors, expectedSize: expectedSystemSize, stage: "top-before-scroll")
     let groups = [
@@ -63,6 +62,46 @@ final class SettingsJourneyTests: XCTestCase {
       audit(app, expectedSize: expectedSystemSize, stage: stage)
       capture(app, anchors: group, expectedSize: expectedSystemSize, stage: stage + "-after-audit")
     }
+  }
+
+  @MainActor
+  func testAppearanceLanguageAtDefaultTextSize() throws {
+    try auditAppearanceLanguage(expectedSystemSize: "large")
+  }
+
+  @MainActor
+  func testAppearanceLanguageAtAccessibilityTextSize() throws {
+    try auditAppearanceLanguage(expectedSystemSize: "accessibility-extra-large")
+  }
+
+  @MainActor
+  private func auditAppearanceLanguage(expectedSystemSize: String) throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+    let form = app.collectionViews["screen.settings"]
+    XCTAssertTrue(form.waitForExistence(timeout: 10))
+    let appearance = app.buttons["settings.appearance-link"]
+    for _ in 0..<8 where !appearance.isHittable { form.swipeUp() }
+    XCTAssertTrue(appearance.isHittable)
+    appearance.tap()
+    XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+    let appearanceForm = app.collectionViews["screen.appearance"]
+    XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+    let language = [nativeLink("Language", in: app)]
+    revealAbout(
+      app, form: appearanceForm, anchors: language, expectedSize: expectedSystemSize,
+      stage: "appearance-language")
+    capture(
+      app, anchors: language, expectedSize: expectedSystemSize,
+      stage: "appearance-language-before-audit")
+    audit(app, expectedSize: expectedSystemSize, stage: "appearance-language")
+    capture(
+      app, anchors: language, expectedSize: expectedSystemSize,
+      stage: "appearance-language-after-audit")
   }
 
   @MainActor
@@ -142,11 +181,11 @@ final class SettingsJourneyTests: XCTestCase {
   @MainActor
   private func usableFrame(_ app: XCUIApplication, form: XCUIElement) -> CGRect {
     let screen = app.frame.intersection(form.frame)
-    let top = max(screen.minY, app.navigationBars["Settings"].frame.maxY)
+    let top = max(screen.minY, app.navigationBars.firstMatch.frame.maxY)
     var bottom = screen.maxY
-    for bar in app.tabBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(screen)
-    {
-      bottom = min(bottom, bar.frame.minY)
+    let bottomBar = NavigationObstructions.bottomFrame(in: app)
+    if !bottomBar.isNull, bottomBar.intersects(screen) {
+      bottom = min(bottom, bottomBar.minY)
     }
     // The native26 recording identifies this visual dimming region above the
     // floating tab bar. Use its observed frame when present, not a guessed inset.
@@ -166,24 +205,7 @@ final class SettingsJourneyTests: XCTestCase {
 
   @MainActor
   private func selectSettings(_ app: XCUIApplication) throws {
-    enum NavigationError: Error { case unavailable }
-    let query = app.descendants(matching: .any).matching(
-      NSPredicate(
-        format: "identifier == %@ OR (elementType == %d AND label == %@)",
-        "navigation.settings", XCUIElement.ElementType.button.rawValue, "Settings"))
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in
-        query.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
-      }, object: nil)
-    let state = XCTWaiter.wait(for: [ready], timeout: 10)
-    let controls = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-    guard state == .completed, let selected = controls.last,
-      controls.allSatisfy({ $0.frame == selected.frame })
-    else {
-      XCTFail("No unique hittable Settings destination.")
-      throw NavigationError.unavailable
-    }
-    selected.tap()
+    try SettingsNavigation.open(in: app)
   }
 
   @MainActor
@@ -204,7 +226,7 @@ final class SettingsJourneyTests: XCTestCase {
         Explicit synthetic --ui-testing light mode
         Expected external CI system category=\(expectedSize); see CI observed-category evidence
         Stage=\(stage)
-        Usable frame=\(usableFrame(app, form: app.collectionViews["screen.settings"]))
+        Usable frame=\(usableFrame(app, form: app.collectionViews.firstMatch))
         \(geometry)
         \(app.debugDescription)
         """)

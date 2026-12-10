@@ -40,7 +40,7 @@ public struct OpenCloudClient: Sendable {
       try policy.davRoot(root.webDavUrl)
       return CloudSpace(
         id: drive.id, name: drive.name, davRoot: root.webDavUrl, rootItemID: root.id,
-        isProject: drive.driveType?.isProject)
+        isProject: drive.driveType?.isProject, isPersonal: drive.driveType?.isPersonal)
     }
   }
 
@@ -685,14 +685,18 @@ private struct Drive: Decodable {
 // Unknown/malformed hints must not change ordinary listing or encrypted discovery admission.
 private struct DriveTypeHint: Decodable {
   let isProject: Bool?
+  let isPersonal: Bool?
   let isPersonalOrProject: Bool
   init(from decoder: any Decoder) throws {
     let value = try? decoder.singleValueContainer().decode(String.self)
     isPersonalOrProject = value == "personal" || value == "project"
     switch value {
-    case "project": isProject = true
-    case "personal", "virtual": isProject = false
-    default: isProject = nil
+    case "project", "personal", "virtual":
+      isProject = value == "project"
+      isPersonal = value == "personal"
+    default:
+      isProject = nil
+      isPersonal = nil
     }
   }
 }

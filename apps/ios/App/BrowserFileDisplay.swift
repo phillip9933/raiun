@@ -36,6 +36,8 @@ struct BrowserFileDisplayPreferences: DynamicProperty {
 
 struct BrowserFileDisplaySettings: View {
   private var preferences = BrowserFileDisplayPreferences()
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
 
   var body: some View {
     Form {
@@ -55,6 +57,13 @@ struct BrowserFileDisplaySettings: View {
         Text("Hidden files").fixedSize(horizontal: false, vertical: true)
       }
       .accessibilityIdentifier("settings.file-display.hidden")
+      Toggle(isOn: $showFileRowDividers) {
+        Text("File list dividers")
+          .fixedSize(horizontal: false, vertical: true)
+          .settingsProbeGeometry("File row dividers label")
+      }
+      .accessibilityIdentifier("settings.file-row-dividers")
+      .settingsProbeGeometry("File row dividers switch")
     }
     .scrollContentBackground(.hidden)
     .background(RaiunTheme.canvas)

@@ -238,7 +238,7 @@ final class FileVersionsJourneyTests: XCTestCase {
     let nativeCount = nativeButtons.count
     let nativeButton = nativeButtons.element(boundBy: 0)
     capture(app, stage: "visible-actions-before-hittability")
-    let tabFrame = app.tabBars.count == 1 ? app.tabBars.element.frame : .null
+    let tabFrame = NavigationObstructions.bottomFrame(in: app)
     let menuFrame = menu.frame
     let nativeFrame = nativeCount == 1 ? nativeButton.frame : .null
     let targetState = XCTAttachment(
@@ -371,8 +371,8 @@ final class FileVersionsJourneyTests: XCTestCase {
     for attempt in 0...6 {
       let screen = surface.frame.intersection(app.frame)
       let top = max(screen.minY, app.navigationBars["Personal"].frame.maxY) + 8
-      let tabs = app.tabBars.firstMatch
-      let bottom = (tabs.exists ? min(screen.maxY, tabs.frame.minY) : screen.maxY) - 8
+      let bottomBar = NavigationObstructions.bottomFrame(in: app)
+      let bottom = (bottomBar.isNull ? screen.maxY : min(screen.maxY, bottomBar.minY)) - 8
       let usable = CGRect(x: screen.minX, y: top, width: screen.width, height: max(0, bottom - top))
       if item.exists && (geometryOnly || item.isHittable) && usable.contains(item.frame) { return }
       guard attempt < 6, surface.exists else { break }

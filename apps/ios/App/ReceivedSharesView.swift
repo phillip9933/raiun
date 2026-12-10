@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ReceivedSharesView: View {
   let context: AccountSearchContext
+  let showsClose: Bool
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -13,6 +14,11 @@ struct ReceivedSharesView: View {
   @State private var pendingVisibility: VisibilityChange?
   @State private var activeVisibility: VisibilityChange?
   @State private var showHidden = false
+
+  init(context: AccountSearchContext, showsClose: Bool = true) {
+    self.context = context
+    self.showsClose = showsClose
+  }
 
   private enum Status {
     case loading
@@ -45,31 +51,67 @@ struct ReceivedSharesView: View {
 
   var body: some View {
     let request = Request(reloadID: reloadID, scene: currentScene)
-    NavigationStack {
-      List {
-        if request.scene != nil {
-          Section {
-            Text(verbatim: context.account.displayName).font(.headline)
-              .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: context.account.server.host ?? "")
-              .foregroundStyle(RaiunTheme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: context.account.username)
-              .foregroundStyle(RaiunTheme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityLabel("User: \(context.account.username)")
-          }
-          inventory
-        } else {
-          Text("Shared items are unavailable.")
-            .fixedSize(horizontal: false, vertical: true)
+    presentation
+      .task(id: request) { await load(request) }
+      .task(id: activeVisibility?.id) {
+        if let activeVisibility { await changeVisibility(activeVisibility) }
+      }
+      .alert(
+        "Change folder visibility?",
+        isPresented: Binding(
+          get: { pendingVisibility != nil }, set: { if !$0 { pendingVisibility = nil } }),
+        presenting: pendingVisibility
+      ) { change in
+        Button(visibilityLabel(for: change.row)) { confirmVisibility(change) }
+        Button("Cancel", role: .cancel) {}
+      } message: { change in
+        Text("Change visibility for \(change.row.name) on your account?")
+      }
+      .onChange(of: currentScene) { _, scene in
+        if scene == nil {
+          clearVisibility()
+          showHidden = false
+          status = .loading
         }
       }
-      .privacySensitive()
-      .opaqueNavigationBarOnModernIOS()
-      .navigationTitle("Shared with me")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
+      .onDisappear { clearVisibility() }
+  }
+
+  @ViewBuilder private var presentation: some View {
+    if showsClose {
+      NavigationStack { content }
+    } else {
+      content
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    let request = Request(reloadID: reloadID, scene: currentScene)
+    List {
+      if request.scene != nil {
+        Section {
+          Text(verbatim: context.account.displayName).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(verbatim: context.account.server.host ?? "")
+            .foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(verbatim: context.account.username)
+            .foregroundStyle(RaiunTheme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("User: \(context.account.username)")
+        }
+        inventory
+      } else {
+        Text("Shared items are unavailable.")
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .privacySensitive()
+    .opaqueNavigationBarOnModernIOS()
+    .navigationTitle("Shared with me")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if showsClose {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close") {
             reloadID = UUID()
@@ -78,39 +120,16 @@ struct ReceivedSharesView: View {
             dismiss()
           }
         }
-        ToolbarItem(placement: .primaryAction) {
-          Button("Refresh", systemImage: "arrow.clockwise") {
-            pendingVisibility = nil
-            status = .loading
-            reloadID = UUID()
-          }
-          .disabled(request.scene == nil || activeVisibility != nil)
+      }
+      ToolbarItem(placement: .primaryAction) {
+        Button("Refresh", systemImage: "arrow.clockwise") {
+          pendingVisibility = nil
+          status = .loading
+          reloadID = UUID()
         }
+        .disabled(request.scene == nil || activeVisibility != nil)
       }
     }
-    .task(id: request) { await load(request) }
-    .task(id: activeVisibility?.id) {
-      if let activeVisibility { await changeVisibility(activeVisibility) }
-    }
-    .alert(
-      "Change folder visibility?",
-      isPresented: Binding(
-        get: { pendingVisibility != nil }, set: { if !$0 { pendingVisibility = nil } }),
-      presenting: pendingVisibility
-    ) { change in
-      Button(visibilityLabel(for: change.row)) { confirmVisibility(change) }
-      Button("Cancel", role: .cancel) {}
-    } message: { change in
-      Text("Change visibility for \(change.row.name) on your account?")
-    }
-    .onChange(of: currentScene) { _, scene in
-      if scene == nil {
-        clearVisibility()
-        showHidden = false
-        status = .loading
-      }
-    }
-    .onDisappear { clearVisibility() }
   }
 
   @ViewBuilder private var inventory: some View {

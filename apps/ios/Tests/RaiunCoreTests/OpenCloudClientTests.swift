@@ -54,6 +54,19 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests.count, 1)
   }
 
+  func testPersonalSpaceRequiresTheExplicitGraphDriveType() async throws {
+    let types = [("personal", "Home"), ("virtual", "Personal"), ("project", "Team"), ("custom", "Old")]
+    let drives = types.enumerated().map { index, type in
+      #"{"id":"space\#(index)","name":"\#(type.1)","driveType":"\#(type.0)","root":{"id":"root\#(index)","webDavUrl":"https://cloud.example.test/dav/spaces/space\#(index)"}}"#
+    }
+    let transport = FixtureTransport([json("{\"value\":[\(drives.joined(separator: ","))]}")])
+    let spaces = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+      credential: credential)
+    XCTAssertEqual(spaces.filter { $0.isPersonal == true }.map(\.name), ["Home"])
+    XCTAssertEqual(spaces.first { $0.name == "Personal" }?.isPersonal, false)
+    XCTAssertNil(spaces.first { $0.name == "Old" }?.isPersonal)
+  }
+
   func testDuplicateSpacesFailEntireSnapshot() async throws {
     let drive =
       #"{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}"#

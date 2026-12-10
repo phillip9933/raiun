@@ -3,6 +3,8 @@ import SwiftUI
 
 struct BrowserView: View {
   private let showSavedItems: (@MainActor () -> Void)?
+  private let openNavigationMenu: (@MainActor () -> Void)?
+  private let clearQueryRequest: UUID?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
@@ -59,8 +61,14 @@ struct BrowserView: View {
   @State private var inlineActions = AppLockFileActions()
   @FocusState private var searchFocused: Bool
 
-  init(showSavedItems: (@MainActor () -> Void)? = nil) {
+  init(
+    showSavedItems: (@MainActor () -> Void)? = nil,
+    openNavigationMenu: (@MainActor () -> Void)? = nil,
+    clearQueryRequest: UUID? = nil
+  ) {
     self.showSavedItems = showSavedItems
+    self.openNavigationMenu = openNavigationMenu
+    self.clearQueryRequest = clearQueryRequest
   }
 
   private func showSharesFromNotification() {
@@ -206,6 +214,11 @@ struct BrowserView: View {
       }
       .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions))
       .onChange(of: search) { _, _ in inlineActions.clear() }
+      .onChange(of: clearQueryRequest) { _, _ in
+        search = ""
+        searchFocused = false
+        toolbarPresentation = nil
+      }
       .onChange(of: currentToolbarScope) { _, scope in
         if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
       }
@@ -262,7 +275,11 @@ struct BrowserView: View {
       Button("Done") { searchFocused = false }
         .accessibilityLabel("Dismiss search keyboard")
     }
-    ToolbarItem(placement: .topBarLeading) {
+    ToolbarItemGroup(placement: .topBarLeading) {
+      if let openNavigationMenu {
+        Button("Menu", systemImage: "line.3.horizontal", action: openNavigationMenu)
+          .accessibilityIdentifier("navigation.menu")
+      }
       if store.selectedSpace != nil {
         Button {
           search = ""
