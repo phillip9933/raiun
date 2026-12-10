@@ -212,14 +212,18 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     }
   }
 
-  private func logTransportError(_ failure: NSError, phase: String, level: String) {
-    let domain: String
-    switch failure.domain {
+  private func allowedErrorDomain(_ domain: String) -> String? {
+    switch domain {
     case NSURLErrorDomain, NSOSStatusErrorDomain, NSPOSIXErrorDomain, NSCocoaErrorDomain,
       "kCFErrorDomainCFNetwork", "NSBackgroundSessionErrorDomain":
-      domain = failure.domain
-    default: domain = "other"
+      return domain
+    default:
+      return nil
     }
+  }
+
+  private func logTransportError(_ failure: NSError, phase: String, level: String) {
+    let domain = allowedErrorDomain(failure.domain) ?? "other"
     logger.info(
       "Fixture transport \(phase, privacy: .public) \(level, privacy: .public): \(domain, privacy: .public) \(failure.code, privacy: .public)"
     )
@@ -285,9 +289,39 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
     durableTLSResult = active ? "Durable TLS transport: " + outcome : "Durable TLS transport: inactive"
   }
 
+  private enum StagingFailureKind: String {
+    case original, cleanup
+  }
+
+  private func logStagingFailure(
+    _ error: any Error, at step: Probe.StagingStep, kind: StagingFailureKind
+  ) {
+    let domain: String
+    let code: Int
+    switch error {
+    case let failure as Probe.PayloadError:
+      domain = "probe-payload"
+      code = failure.rawValue
+    case let failure as ProbeStorage.Failure:
+      domain = "probe-storage"
+      code = failure.rawValue
+    default:
+      let failure = error as NSError
+      let allowed = allowedErrorDomain(failure.domain)
+      domain = allowed ?? "other"
+      code = allowed == nil ? 0 : failure.code
+    }
+    logger.info(
+      "Fixture staging \(kind.rawValue, privacy: .public) step=\(step.rawValue, privacy: .public) domain=\(domain, privacy: .public) code=\(code, privacy: .public)"
+    )
+  }
+
   private func staged(_ task: URLSessionDownloadTask, at temporaryURL: URL) {
+    var step = Probe.StagingStep.openStorage
+    var originalLogged = false
     do {
       let store = try storage()
+      step = .loadReceipt
       var state = try store.load()
       guard var receipt = state.pending(taskID: task.taskIdentifier, token: task.taskDescription)
       else {
@@ -300,6 +334,7 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
       else {
         receipt.outcome = .denied
         state.receipt = receipt
+        step = .saveDeniedReceipt
         try store.save(state)
         report("Staging denied by the synthetic account gate.")
         return
@@ -314,46 +349,66 @@ final class DownloadProbe: NSObject, UIApplicationDelegate, ObservableObject {
       else {
         receipt.outcome = .failed
         state.receipt = receipt
+        step = .saveRejectedReceipt
         try store.save(state)
         report("Response URL, status or metadata refused.")
         return
       }
       do {
         // The daemon owns temporaryURL. Consume it before this delegate callback returns.
-        try store.stage(temporaryURL, for: receipt)
+        try store.stage(temporaryURL, for: receipt) { step = $0 }
         receipt.outcome = .staged
         state.receipt = receipt
+        step = .saveStagedReceipt
         try store.save(state)
       } catch {
+        logStagingFailure(error, at: step, kind: .original)
+        originalLogged = true
         receipt.outcome = .failed
         state.receipt = receipt
-        try store.discardStage(receipt)
-        try store.save(state)
+        step = .discardStage
+        do {
+          try store.discardStage(receipt)
+          step = .saveFailedReceipt
+          try store.save(state)
+        } catch {
+          logStagingFailure(error, at: step, kind: .cleanup)
+          throw error
+        }
         throw error
       }
       report("Verified and staged during the callback.")
       recordHeldEvent("staged")
     } catch ProbeStorage.Failure.locked {
+      if !originalLogged {
+        logStagingFailure(ProbeStorage.Failure.locked, at: step, kind: .original)
+      }
       report("Staging denied because protected data is unavailable.")
     } catch {
+      if !originalLogged { logStagingFailure(error, at: step, kind: .original) }
       report("Callback staging failed.")
     }
   }
 
   private func completed(_ task: URLSessionTask, failed: Bool) {
+    var step = Probe.StagingStep.openStorage
     do {
       let store = try storage()
+      step = .loadReceipt
       var state = try store.load()
       guard var receipt = state.receipt, receipt.taskID == task.taskIdentifier,
         receipt.token == task.taskDescription,
         receipt.outcome == .pending || (failed && receipt.outcome == .staged)
       else { return }
+      step = .discardStage
       try store.discardStage(receipt)
       receipt.outcome = .failed
       state.receipt = receipt
+      step = .saveFailedReceipt
       try store.save(state)
       report("The task completed without durable staging.")
     } catch {
+      logStagingFailure(error, at: step, kind: .cleanup)
       report("Completion could not settle protected storage.")
     }
   }

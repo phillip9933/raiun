@@ -1,8 +1,11 @@
 import Foundation
 
 struct ProbeStorage {
-  enum Failure: Error {
-    case locked, badRecord, wrongProtection
+  enum Failure: Int, Error {
+    case locked = 1
+    case badRecord = 2
+    case wrongProtection = 3
+    case protectionMetadataMissing = 4
   }
 
   private let root: URL
@@ -53,14 +56,18 @@ struct ProbeStorage {
     return root.appendingPathComponent(receipt.token + ".staged", isDirectory: false)
   }
 
-  func stage(_ temporaryURL: URL, for receipt: Probe.Receipt) throws {
-    let bytes = try Probe.payload(at: temporaryURL)
+  func stage(
+    _ temporaryURL: URL, for receipt: Probe.Receipt, recordStep: (Probe.StagingStep) -> Void
+  ) throws {
+    let bytes = try Probe.payload(at: temporaryURL, recordStep: recordStep)
+    recordStep(.resolveStagePath)
     let target = try stageURL(receipt)
+    recordStep(.writeProtectedStage)
     try bytes.write(to: target, options: [.completeFileProtection, .withoutOverwriting])
+    recordStep(.inspectStageProtection)
     let staged = try FileManager.default.attributesOfItem(atPath: target.path)
-    guard staged[.protectionKey] as? FileProtectionType == .complete else {
-      throw Failure.wrongProtection
-    }
+    guard let protection = staged[.protectionKey] else { throw Failure.protectionMetadataMissing }
+    guard protection as? FileProtectionType == .complete else { throw Failure.wrongProtection }
   }
 
   func discardStage(_ receipt: Probe.Receipt) throws {

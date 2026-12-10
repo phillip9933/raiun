@@ -65,20 +65,38 @@ enum Probe {
     return token.uuidString.lowercased().utf8.elementsEqual(string.utf8)
   }
 
-  enum PayloadError: Error {
-    case wrongTypeOrSize
+  enum StagingStep: String {
+    case openStorage, loadReceipt, saveDeniedReceipt, saveRejectedReceipt
+    case inspectTemporaryFile, openTemporaryFile, readTemporaryFile
+    case resolveStagePath, writeProtectedStage, inspectStageProtection, saveStagedReceipt
+    case discardStage, saveFailedReceipt
   }
 
-  static func payload(at file: URL) throws -> Data {
+  enum PayloadError: Int, Error {
+    case wrongTypeOrSize = 1
+    case notRegularFile = 2
+    case symlinkMetadataMissing = 3
+    case symbolicLink = 4
+    case wrongFileSize = 5
+    case wrongReadSize = 6
+  }
+
+  static func payload(at file: URL, recordStep: (StagingStep) -> Void = { _ in }) throws -> Data {
+    recordStep(.inspectTemporaryFile)
     let attributes = try file.resourceValues(
       forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-    guard attributes.isRegularFile == true, attributes.isSymbolicLink == false,
-      attributes.fileSize == size
-    else { throw PayloadError.wrongTypeOrSize }
+    guard attributes.isRegularFile == true else { throw PayloadError.notRegularFile }
+    guard let isSymbolicLink = attributes.isSymbolicLink else {
+      throw PayloadError.symlinkMetadataMissing
+    }
+    guard !isSymbolicLink else { throw PayloadError.symbolicLink }
+    guard attributes.fileSize == size else { throw PayloadError.wrongFileSize }
+    recordStep(.openTemporaryFile)
     let source = try FileHandle(forReadingFrom: file)
     defer { try? source.close() }
+    recordStep(.readTemporaryFile)
     guard let bytes = try source.read(upToCount: size + 1), bytes.count == size else {
-      throw PayloadError.wrongTypeOrSize
+      throw PayloadError.wrongReadSize
     }
     return bytes
   }
