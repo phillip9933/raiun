@@ -57,7 +57,8 @@ final class DisabledProjectSpaceClientTests: XCTestCase {
       spaces,
       [
         DisabledProjectSpace(
-          id: "disabled", name: "Space disabled", rootItemID: "root-placeholder",
+          accountID: "account", id: "disabled", name: "Space disabled",
+          rootItemID: "root-placeholder",
           davRoot: server.appendingPathComponent("dav/spaces/disabled"))
       ])
     let admissionChecks = await admission.checks
@@ -186,6 +187,120 @@ final class DisabledProjectSpaceClientTests: XCTestCase {
     } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
   }
 
+  func testRestoreUsesExactRequestAndRequiresFreshActiveGraphAcknowledgement() async throws {
+    let target = drive("disabled", deleted: ["state": "trashed"])
+    let transport = DisabledProjectSpaceFixtureTransport([
+      reply(page([target]), url: endpoint),
+      HTTPResponse(status: 200, body: Data("{}".utf8), url: driveEndpoint("disabled")),
+      reply(page([drive("disabled")]), url: endpoint),
+    ])
+    let client = client(transport)
+    let captured = disabledSpace("disabled")
+
+    try await client.restore(captured, credential: credential) {}
+
+    let requests = await transport.recordedRequests()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PATCH", "GET"])
+    let mutation = try XCTUnwrap(requests[1])
+    XCTAssertEqual(mutation.url, driveEndpoint("disabled"))
+    XCTAssertEqual(mutation.value(forHTTPHeaderField: "Restore"), "T")
+    XCTAssertEqual(mutation.value(forHTTPHeaderField: "Content-Type"), "text/plain")
+    XCTAssertEqual(mutation.httpBody, Data("{}".utf8))
+  }
+
+  func testRestoreRejectsChangedOrForeignCapturedRowsBeforeMutation() async throws {
+    let staleTransport = DisabledProjectSpaceFixtureTransport([
+      reply(
+        page([drive("disabled", deleted: ["state": "trashed"], name: "Other name")]), url: endpoint)
+    ])
+    let staleClient = client(staleTransport)
+    let captured = DisabledProjectSpace(
+      accountID: "account", id: "disabled", name: "Space disabled", rootItemID: "root-placeholder",
+      davRoot: server.appendingPathComponent("dav/spaces/disabled"))
+    do {
+      try await staleClient.restore(captured, credential: credential) {}
+      XCTFail("A renamed Space passed the fresh restore preflight")
+    } catch { XCTAssertEqual(error as? DisabledProjectSpaceRestoreError, .changed) }
+    let staleRequests = await staleTransport.recordedRequests()
+    XCTAssertEqual(staleRequests.map(\.httpMethod), ["GET"])
+
+    let foreignTransport = DisabledProjectSpaceFixtureTransport([])
+    let foreign = DisabledProjectSpace(
+      accountID: "another-account", id: "disabled", name: "Space disabled",
+      rootItemID: "root-placeholder", davRoot: server.appendingPathComponent("dav/spaces/disabled"))
+    do {
+      try await client(foreignTransport).restore(foreign, credential: credential) {}
+      XCTFail("A row from another account was accepted")
+    } catch { XCTAssertEqual(error as? DisabledProjectSpaceRestoreError, .changed) }
+    let foreignRequests = await foreignTransport.recordedRequests()
+    XCTAssertTrue(foreignRequests.isEmpty)
+  }
+
+  func testRestoreDoesNotRetryWhenFreshAcknowledgementStillShowsTrashed() async throws {
+    let trashed = drive("disabled", deleted: ["state": "trashed"])
+    let transport = DisabledProjectSpaceFixtureTransport([
+      reply(page([trashed]), url: endpoint),
+      HTTPResponse(status: 200, body: Data(), url: driveEndpoint("disabled")),
+      reply(page([trashed]), url: endpoint),
+    ])
+    let client = client(transport)
+    let captured = disabledSpace("disabled")
+    do {
+      try await client.restore(captured, credential: credential) {}
+      XCTFail("A still-trashed Space was reported restored")
+    } catch { XCTAssertEqual(error as? DisabledProjectSpaceRestoreError, .outcomeUncertain) }
+    let requests = await transport.recordedRequests()
+    XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+    XCTAssertEqual(requests.count, 3)
+  }
+
+  func testRestoreRejectsExplicitlyDifferentResponseIdentityEvenIfInventoryConverges() async throws
+  {
+    let transport = DisabledProjectSpaceFixtureTransport([
+      reply(page([drive("disabled", deleted: ["state": "trashed"])]), url: endpoint),
+      HTTPResponse(
+        status: 200, body: Data(#"{"id":"another-drive"}"#.utf8),
+        url: driveEndpoint("disabled")),
+      reply(page([drive("disabled")]), url: endpoint),
+    ])
+    let client = client(transport)
+    do {
+      try await client.restore(disabledSpace("disabled"), credential: credential) {}
+      XCTFail("A conflicting mutation response identity was ignored")
+    } catch { XCTAssertEqual(error as? DisabledProjectSpaceRestoreError, .outcomeUncertain) }
+    let requests = await transport.recordedRequests()
+    XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 1)
+    XCTAssertEqual(requests.count, 2)
+  }
+
+  func testMalformedNonemptyRestoreAcknowledgementRequiresReview() async throws {
+    let transport = DisabledProjectSpaceFixtureTransport([
+      reply(page([drive("disabled", deleted: ["state": "trashed"])]), url: endpoint),
+      HTTPResponse(status: 200, body: Data("not JSON".utf8), url: driveEndpoint("disabled")),
+    ])
+    do {
+      try await client(transport).restore(disabledSpace("disabled"), credential: credential) {}
+      XCTFail("Malformed restore acknowledgement was accepted")
+    } catch { XCTAssertEqual(error as? DisabledProjectSpaceRestoreError, .outcomeUncertain) }
+    let requests = await transport.recordedRequests()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PATCH"])
+  }
+
+  func testRestoreOwnerCancellationBeforeDispatchDoesNotSendMutation() async throws {
+    let transport = DisabledProjectSpaceFixtureTransport([
+      reply(page([drive("disabled", deleted: ["state": "trashed"])]), url: endpoint)
+    ])
+    let client = client(transport)
+    let captured = disabledSpace("disabled")
+    do {
+      try await client.restore(captured, credential: credential) { throw CancellationError() }
+      XCTFail("Restore proceeded after owner admission was revoked")
+    } catch is CancellationError {
+    } catch { XCTFail("Expected cancellation, got \(error)") }
+    let requests = await transport.recordedRequests()
+    XCTAssertEqual(requests.filter { $0.httpMethod == "PATCH" }.count, 0)
+  }
+
   func testContentRangeAndMalformedPaginationAreRejected() async throws {
     let ranged = DisabledProjectSpaceFixtureTransport([
       HTTPResponse(status: 200, body: page([]), contentRange: "items 0-0/2", url: endpoint)
@@ -207,8 +322,18 @@ final class DisabledProjectSpaceClientTests: XCTestCase {
     DisabledProjectSpaceClient(account: account, transport: transport)
   }
 
+  private func disabledSpace(_ id: String) -> DisabledProjectSpace {
+    DisabledProjectSpace(
+      accountID: account.id, id: id, name: "Space \(id)", rootItemID: "root-placeholder",
+      davRoot: server.appendingPathComponent("dav/spaces/\(id)"))
+  }
+
   private func reply(_ body: Data, url: URL) -> HTTPResponse {
     HTTPResponse(status: 200, body: body, url: url)
+  }
+
+  private func driveEndpoint(_ id: String) -> URL {
+    endpoint.appendingPathComponent(id)
   }
 
   private func page(
@@ -226,9 +351,9 @@ final class DisabledProjectSpaceClientTests: XCTestCase {
   private func drive(
     _ id: String, type: Any = "project", contentType: Any? = nil,
     deleted: Any? = nil, root: Any? = nil, rootID: Any = "root-placeholder",
-    davRoot: String? = nil
+    davRoot: String? = nil, name: String? = nil
   ) -> [String: Any] {
-    var row: [String: Any] = ["id": id, "name": "Space \(id)", "driveType": type]
+    var row: [String: Any] = ["id": id, "name": name ?? "Space \(id)", "driveType": type]
     if let contentType { row["@libre.graph.contentType"] = contentType }
     var rootObject: [String: Any] = [
       "id": rootID,

@@ -214,10 +214,11 @@ month and day, by one date folder, or by a custom pattern using date tokens.
 Existing profiles can change the pattern. A changed pattern clears the earlier
 file review and requires a fresh review before starting a manual backup.
 
-The Spaces screen offers a read-only **Disabled Spaces** list after account
-discovery. It shows ordinary project Spaces that the server marks disabled
-and lets the active account list. Live administrator verification and the
-restore action are pending.
+The Spaces screen offers **Disabled Spaces** after account discovery. It shows
+ordinary project Spaces that the server marks disabled and lets the active
+account list. **Enable Space** requires confirmation and verifies the exact
+Space before and after the restore request. Live administrator verification
+is pending. [OpenCloud Spaces API](https://docs.opencloud.eu/docs/dev/server/apis/http/graph/spaces/)
 
 **Test HTTPS connection** shows the HTTP status if the configured endpoint
 responds with a non-success code. Transport failures and invalid responses

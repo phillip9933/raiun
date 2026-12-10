@@ -3,10 +3,16 @@ import Foundation
 /// A verified disabled ordinary project Space from the management Graph inventory.
 /// This value does not represent permission to restore or otherwise modify the Space.
 public struct DisabledProjectSpace: Identifiable, Hashable, Sendable {
+  let accountID: String
   public let id: String
   public let name: String
   public let rootItemID: String
   public let davRoot: URL
+}
+
+public enum DisabledProjectSpaceRestoreError: Error, Equatable, Sendable {
+  case changed
+  case outcomeUncertain
 }
 
 /// Reads the server-authorized all-drive inventory and returns only explicitly trashed projects.
@@ -18,6 +24,7 @@ public struct DisabledProjectSpaceClient: Sendable {
   private static let maximumDrives = 10_000
   private static let maximumDrivesPerPage = 5_000
   private static let maximumTextBytes = 4_096
+  private static let maximumMutationBytes = 256 * 1_024
 
   private let account: CloudAccount
   private let transport: any HTTPTransport
@@ -32,13 +39,85 @@ public struct DisabledProjectSpaceClient: Sendable {
     credential: AccessCredential,
     requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> [DisabledProjectSpace] {
+    try await inventory(credential: credential, requireCurrent: requireCurrent)
+      .compactMap(\.disabledProject)
+  }
+
+  /// Restores only the exact disabled row captured from this account's inventory.
+  /// Any failure after dispatch is uncertain; callers must refresh before offering a new attempt.
+  public func restore(
+    _ captured: DisabledProjectSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    guard captured.accountID.utf8.elementsEqual(account.id.utf8) else {
+      throw DisabledProjectSpaceRestoreError.changed
+    }
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.davRoot(captured.davRoot)
+    guard Self.validText(captured.id), Self.validText(captured.name),
+      Self.validText(captured.rootItemID)
+    else {
+      throw DisabledProjectSpaceRestoreError.changed
+    }
+    try await requireCurrent()
+    try Task.checkCancellation()
+
+    let before = try await inventory(credential: credential, requireCurrent: requireCurrent)
+    guard let prior = exactRecord(before, id: captured.id),
+      Self.matches(prior, captured: captured), prior.deletedFieldPresent,
+      prior.deletedState?.utf8.elementsEqual("trashed".utf8) == true
+    else { throw DisabledProjectSpaceRestoreError.changed }
+
+    let endpoint = try Self.driveEndpoint(server: account.server, driveID: captured.id)
+    try policy.sameOrigin(endpoint)
+    var mutation = URLRequest(url: endpoint)
+    mutation.httpMethod = "PATCH"
+    mutation.httpShouldHandleCookies = false
+    let authorization = try credential.header()
+    mutation.setValue(authorization, forHTTPHeaderField: "Authorization")
+    mutation.setValue("application/json", forHTTPHeaderField: "Accept")
+    mutation.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    mutation.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+    mutation.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+    mutation.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
+    mutation.setValue("T", forHTTPHeaderField: "Restore")
+    mutation.httpBody = Data("{}".utf8)
+    try Self.validateRestoreRequest(
+      mutation, server: account.server, driveID: captured.id, authorization: authorization)
+
+    try await requireCurrent()
+    try Task.checkCancellation()
+    do {
+      let response = try await transport.send(
+        mutation, maximumResponseBytes: Self.maximumMutationBytes)
+      try await requireCurrent()
+      try Task.checkCancellation()
+      try Self.validateMutationResponse(response, for: mutation, captured: captured)
+
+      // The pinned server source (reference/opencloud-server/services/graph/pkg/service/v0/drives.go
+      // at 4dec1908) returns a formatted Drive, but provider projections can be partial. Accept
+      // omitted fields only when a complete fresh inventory confirms the exact restored identity.
+      // Any explicit conflicting identity is rejected.
+      let after = try await inventory(credential: credential, requireCurrent: requireCurrent)
+      guard let restored = exactRecord(after, id: captured.id),
+        Self.matches(restored, captured: captured), !restored.deletedFieldPresent
+      else { throw CloudError.invalidResponse }
+    } catch {
+      throw DisabledProjectSpaceRestoreError.outcomeUncertain
+    }
+  }
+
+  private func inventory(
+    credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> [DriveRecord] {
     let policy = try EndpointPolicy(server: account.server)
     let initial = account.server.appendingPathComponent("graph/v1.0/drives")
     let scopedTransport = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
     var next: URL? = initial
     var visited = Set<URL>()
     var driveIDs = Set<Data>()
-    var disabled = [DisabledProjectSpace]()
+    var records = [DriveRecord]()
     var totalBytes = 0
 
     while let url = next {
@@ -78,13 +157,13 @@ public struct DisabledProjectSpaceClient: Sendable {
       guard response.status == 200 else { throw CloudError.http(response.status) }
       totalBytes += response.body.count
 
-      let page = try Self.parsePage(response.body, policy: policy)
+      let page = try Self.parsePage(response.body, policy: policy, accountID: account.id)
       for drive in page.drives {
         try Task.checkCancellation()
         guard driveIDs.insert(Data(drive.id.utf8)).inserted,
           driveIDs.count <= Self.maximumDrives
         else { throw CloudError.invalidResponse }
-        if let item = drive.disabledProject { disabled.append(item) }
+        records.append(drive)
       }
 
       if let link = page.nextLink {
@@ -100,7 +179,103 @@ public struct DisabledProjectSpaceClient: Sendable {
 
     try Task.checkCancellation()
     try await requireCurrent()
-    return disabled
+    return records
+  }
+
+  private func exactRecord(_ records: [DriveRecord], id: String) -> DriveRecord? {
+    let matches = records.filter { $0.id.utf8.elementsEqual(id.utf8) }
+    return matches.count == 1 ? matches.first : nil
+  }
+
+  private static func matches(_ record: DriveRecord, captured: DisabledProjectSpace) -> Bool {
+    record.isOrdinaryProject
+      && record.name?.utf8.elementsEqual(captured.name.utf8) == true
+      && record.rootItemID?.utf8.elementsEqual(captured.rootItemID.utf8) == true
+      && record.davRoot?.absoluteString.utf8.elementsEqual(captured.davRoot.absoluteString.utf8)
+        == true
+  }
+
+  private static func driveEndpoint(server: URL, driveID: String) throws -> URL {
+    guard
+      var parts = URLComponents(
+        url: server.appendingPathComponent("graph/v1.0/drives"), resolvingAgainstBaseURL: false)
+    else { throw CloudError.invalidEndpoint }
+    parts.percentEncodedPath += "/" + (try SpaceMembersEndpoint.segment(driveID))
+    guard let endpoint = parts.url else { throw CloudError.invalidEndpoint }
+    return endpoint
+  }
+
+  private static func validateRestoreRequest(
+    _ request: URLRequest, server: URL, driveID: String, authorization: String
+  ) throws {
+    let expected = try driveEndpoint(server: server, driveID: driveID)
+    let headers = request.allHTTPHeaderFields ?? [:]
+    guard request.httpMethod == "PATCH", request.httpBodyStream == nil,
+      request.url?.absoluteString.utf8.elementsEqual(expected.absoluteString.utf8) == true,
+      request.url?.query == nil, request.url?.fragment == nil,
+      !request.httpShouldHandleCookies, request.httpBody == Data("{}".utf8),
+      request.value(forHTTPHeaderField: "Authorization") == authorization,
+      request.value(forHTTPHeaderField: "Content-Type") == "text/plain",
+      request.value(forHTTPHeaderField: "Restore") == "T",
+      request.value(forHTTPHeaderField: "Accept") == "application/json",
+      request.value(forHTTPHeaderField: "Cache-Control") == "no-store",
+      request.value(forHTTPHeaderField: "X-Requested-With") == "XMLHttpRequest",
+      UUID(uuidString: request.value(forHTTPHeaderField: "X-Request-ID") ?? "") != nil,
+      headers.keys.allSatisfy({
+        [
+          "authorization", "accept", "cache-control", "content-type", "restore", "x-requested-with",
+          "x-request-id",
+        ]
+        .contains($0.lowercased())
+      })
+    else { throw CloudError.invalidEndpoint }
+  }
+
+  private static func validateMutationResponse(
+    _ response: HTTPResponse, for request: URLRequest, captured: DisabledProjectSpace
+  ) throws {
+    guard let responseURL = response.url?.absoluteString,
+      let requestURL = request.url?.absoluteString
+    else { throw CloudError.invalidResponse }
+    guard response.status == 200, response.contentRange == nil,
+      response.body.count <= maximumMutationBytes,
+      responseURL.utf8.elementsEqual(requestURL.utf8)
+    else { throw CloudError.invalidResponse }
+    guard !response.body.isEmpty else { return }
+    try validateJSONComplexity(response.body)
+    guard let drive = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]
+    else { throw CloudError.invalidResponse }
+    if let rawID = drive["id"] {
+      guard let id = rawID as? String, id.utf8.elementsEqual(captured.id.utf8) else {
+        throw CloudError.invalidResponse
+      }
+    }
+    if let rawType = drive["driveType"] {
+      guard let type = rawType as? String, type == "project" else {
+        throw CloudError.invalidResponse
+      }
+    }
+    if drive["@libre.graph.contentType"] != nil {
+      throw CloudError.invalidResponse
+    }
+    if let rawName = drive["name"] {
+      guard let name = rawName as? String, name.utf8.elementsEqual(captured.name.utf8) else {
+        throw CloudError.invalidResponse
+      }
+    }
+    if let rawRoot = drive["root"] {
+      guard let root = rawRoot as? [String: Any] else { throw CloudError.invalidResponse }
+      if let rawRootID = root["id"] {
+        guard let rootID = rawRootID as? String,
+          rootID.utf8.elementsEqual(captured.rootItemID.utf8)
+        else { throw CloudError.invalidResponse }
+      }
+      if let rawDAVRoot = root["webDavUrl"] {
+        guard let davRoot = rawDAVRoot as? String,
+          davRoot.utf8.elementsEqual(captured.davRoot.absoluteString.utf8)
+        else { throw CloudError.invalidResponse }
+      }
+    }
   }
 
   private static func validatePageURL(_ url: URL, initial: URL, policy: EndpointPolicy) throws {
@@ -110,7 +285,9 @@ public struct DisabledProjectSpaceClient: Sendable {
     }
   }
 
-  private static func parsePage(_ data: Data, policy: EndpointPolicy) throws -> Page {
+  private static func parsePage(
+    _ data: Data, policy: EndpointPolicy, accountID: String
+  ) throws -> Page {
     guard data.count <= maximumPageBytes else { throw CloudError.responseTooLarge }
     try validateJSONComplexity(data)
     let object: [String: Any]
@@ -157,7 +334,10 @@ public struct DisabledProjectSpaceClient: Sendable {
       }
 
       guard type == "project", contentType == nil else {
-        drives.append(DriveRecord(id: id, disabledProject: nil))
+        drives.append(
+          DriveRecord(
+            id: id, isOrdinaryProject: false, name: nil, rootItemID: nil, davRoot: nil,
+            deletedFieldPresent: false, deletedState: nil, disabledProject: nil))
         continue
       }
 
@@ -169,6 +349,7 @@ public struct DisabledProjectSpaceClient: Sendable {
       try policy.davRoot(davRoot)
 
       let disabledState: String?
+      let deletedFieldPresent = root["deleted"] != nil
       if let rawDeleted = root["deleted"] {
         guard let deleted = rawDeleted as? [String: Any] else { throw CloudError.invalidResponse }
         if let rawState = deleted["state"] {
@@ -185,8 +366,13 @@ public struct DisabledProjectSpaceClient: Sendable {
 
       let item =
         disabledState == "trashed"
-        ? DisabledProjectSpace(id: id, name: name, rootItemID: rootID, davRoot: davRoot) : nil
-      drives.append(DriveRecord(id: id, disabledProject: item))
+        ? DisabledProjectSpace(
+          accountID: accountID, id: id, name: name, rootItemID: rootID, davRoot: davRoot) : nil
+      drives.append(
+        DriveRecord(
+          id: id, isOrdinaryProject: true, name: name, rootItemID: rootID, davRoot: davRoot,
+          deletedFieldPresent: deletedFieldPresent, deletedState: disabledState,
+          disabledProject: item))
     }
     return Page(drives: drives, nextLink: nextLink)
   }
@@ -231,6 +417,12 @@ public struct DisabledProjectSpaceClient: Sendable {
 
   private struct DriveRecord {
     let id: String
+    let isOrdinaryProject: Bool
+    let name: String?
+    let rootItemID: String?
+    let davRoot: URL?
+    let deletedFieldPresent: Bool
+    let deletedState: String?
     let disabledProject: DisabledProjectSpace?
   }
 }

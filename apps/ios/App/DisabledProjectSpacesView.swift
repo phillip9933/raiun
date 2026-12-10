@@ -7,6 +7,7 @@ struct DisabledProjectSpacesButton: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var access: DisabledProjectSpacesAccess?
+  @State private var restoredAccess: DisabledProjectSpacesAccess?
 
   var body: some View {
     Button("Disabled Spaces", systemImage: "archivebox") {
@@ -15,7 +16,18 @@ struct DisabledProjectSpacesButton: View {
     }
     .disabled(scenePhase != .active || store.loading)
     .accessibilityIdentifier("files.locations.disabled-spaces")
-    .sheet(item: $access) { DisabledProjectSpacesView(access: $0) }
+    .sheet(item: $access, onDismiss: refreshActiveSpaces) { access in
+      DisabledProjectSpacesView(access: access) { restoredAccess = access }
+    }
+  }
+
+  private func refreshActiveSpaces() {
+    guard let restoredAccess else { return }
+    self.restoredAccess = nil
+    Task {
+      guard store.disabledProjectSpacesIsCurrent(restoredAccess) else { return }
+      await store.refreshSpaces()
+    }
   }
 }
 
@@ -37,7 +49,12 @@ private struct DisabledProjectSpacesView: View {
   @State private var request = UUID()
   @State private var status: Status = .loading
   @State private var closed = false
+  @State private var restoreChoice: DisabledProjectSpace?
+  @State private var restoreTask: Task<Void, Never>?
+  @State private var restoreNotice: LocalizedStringKey?
+  @State private var restoreRequiresRefresh = false
   let access: DisabledProjectSpacesAccess
+  let didRestore: @MainActor () -> Void
 
   private enum Status {
     case loading
@@ -61,6 +78,10 @@ private struct DisabledProjectSpacesView: View {
               .foregroundStyle(theme.mutedText)
               .raiunSettingsRowSurface()
           }
+          if let restoreNotice {
+            Text(restoreNotice).fixedSize(horizontal: false, vertical: true)
+          }
+          if restoreTask != nil { ProgressView("Enabling Space…") }
           inventory
         }
       }
@@ -74,13 +95,24 @@ private struct DisabledProjectSpacesView: View {
         ToolbarItem(placement: .cancellationAction) { Button("Close") { withdraw() } }
         if current {
           ToolbarItem(placement: .confirmationAction) {
-            Button("Refresh", systemImage: "arrow.clockwise") {
-              status = .loading
-              request = UUID()
-            }
+            Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+              .disabled(restoreTask != nil)
           }
         }
       }
+    }
+    .confirmationDialog(
+      "Enable project Space?",
+      isPresented: Binding(
+        get: { restoreChoice != nil }, set: { if !$0 { restoreChoice = nil } }),
+      titleVisibility: .visible, presenting: restoreChoice
+    ) { project in
+      Button("Enable Space") { restore(project) }
+      Button("Cancel", role: .cancel) {}
+    } message: { project in
+      Text(
+        "Enable \(project.name) for \(access.context.account.displayName)? People who already have access can open it again."
+      )
     }
     .task(id: request) { await load(request) }
     .onChange(of: current, initial: true) { _, isCurrent in if !isCurrent { withdraw() } }
@@ -98,13 +130,8 @@ private struct DisabledProjectSpacesView: View {
           .listRowBackground(Color.clear)
       } else {
         Section {
-          ForEach(spaces, id: \.id) { space in
-            Label {
-              Text(verbatim: space.name).fixedSize(horizontal: false, vertical: true)
-            } icon: {
-              Image(systemName: "archivebox").accessibilityHidden(true)
-            }
-            .raiunSettingsRowSurface()
+          ForEach(spaces, id: \.listIdentifier) { space in
+            projectRow(space).raiunSettingsRowSurface()
           }
         }
       }
@@ -115,6 +142,72 @@ private struct DisabledProjectSpacesView: View {
       ContentUnavailableView("The server denied access to disabled Spaces", systemImage: "lock")
         .listRowBackground(Color.clear)
     }
+  }
+
+  private func projectRow(_ space: DisabledProjectSpace) -> some View {
+    HStack {
+      Label {
+        Text(verbatim: space.name).fixedSize(horizontal: false, vertical: true)
+      } icon: {
+        Image(systemName: "archivebox").accessibilityHidden(true)
+      }
+      Spacer(minLength: 8)
+      Menu {
+        Button("Enable Space", systemImage: "arrow.uturn.backward") {
+          guard canRestore(space) else { return }
+          restoreChoice = space
+        }
+      } label: {
+        Image(systemName: "ellipsis")
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel("Space actions")
+      .disabled(restoreTask != nil || restoreRequiresRefresh)
+    }
+  }
+
+  private func canRestore(_ space: DisabledProjectSpace) -> Bool {
+    guard current, restoreTask == nil, !restoreRequiresRefresh,
+      case .available(let spaces) = status
+    else { return false }
+    return spaces.contains { row in
+      row.id.utf8.elementsEqual(space.id.utf8)
+        && row.name.utf8.elementsEqual(space.name.utf8)
+        && row.rootItemID.utf8.elementsEqual(space.rootItemID.utf8)
+        && row.davRoot.absoluteString.utf8.elementsEqual(space.davRoot.absoluteString.utf8)
+    }
+  }
+
+  private func restore(_ space: DisabledProjectSpace) {
+    guard canRestore(space) else { return }
+    restoreChoice = nil
+    restoreNotice = nil
+    restoreTask = Task {
+      defer { restoreTask = nil }
+      do {
+        try await store.restoreDisabledProjectSpace(space, access: access)
+        guard current, !Task.isCancelled else { return }
+        didRestore()
+        restoreNotice = "Space enabled."
+        refresh()
+      } catch {
+        guard current, !Task.isCancelled else { return }
+        restoreRequiresRefresh = true
+        restoreNotice =
+          (error as? DisabledProjectSpaceRestoreError) == .outcomeUncertain
+          ? "Update result unknown. Refresh the Space list before trying again."
+          : "Couldn’t enable this Space. Refresh the list before trying again."
+      }
+    }
+  }
+
+  private func refresh() {
+    if restoreRequiresRefresh { restoreNotice = nil }
+    restoreRequiresRefresh = false
+    restoreChoice = nil
+    status = .loading
+    request = UUID()
   }
 
   private func load(_ expectedRequest: UUID) async {
@@ -137,8 +230,15 @@ private struct DisabledProjectSpacesView: View {
 
   private func clear() {
     closed = true
+    restoreChoice = nil
+    restoreNotice = nil
+    restoreTask?.cancel()
     status = .loading
   }
+}
+
+extension DisabledProjectSpace {
+  fileprivate var listIdentifier: Data { Data(id.utf8) }
 }
 
 extension AppStore {
@@ -184,5 +284,33 @@ extension AppStore {
     }
     try requireCurrent()
     return rows
+  }
+
+  func restoreDisabledProjectSpace(
+    _ space: DisabledProjectSpace, access: DisabledProjectSpacesAccess
+  ) async throws {
+    let requireCurrent: @MainActor @Sendable () throws -> Void = {
+      try Task.checkCancellation()
+      guard self.disabledProjectSpacesIsCurrent(access) else { throw CancellationError() }
+    }
+    try requireCurrent()
+    let account = access.context.account
+    let operationKey = [Data(account.id.utf8), Data(space.id.utf8)]
+    guard activeProjectSpaceEdits.insert(operationKey).inserted else {
+      throw ProjectSpaceEditAccessError.unavailable
+    }
+    defer { activeProjectSpaceEdits.remove(operationKey) }
+    let authorization = try await credential(account)
+    try requireCurrent()
+    let client = DisabledProjectSpaceClient(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName))
+    try await networkMutation(
+      {
+        try await client.restore(space, credential: authorization) { try await requireCurrent() }
+      }, onRetired: { _ in DisabledProjectSpaceRestoreError.outcomeUncertain })
+    guard disabledProjectSpacesIsCurrent(access) else {
+      throw DisabledProjectSpaceRestoreError.outcomeUncertain
+    }
   }
 }
