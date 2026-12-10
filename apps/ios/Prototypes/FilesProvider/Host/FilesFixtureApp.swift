@@ -140,10 +140,20 @@ private struct FixtureOptInView: View {
   @State private var requestReceipt = ""
   @State private var metadataRequested = false
   @State private var metadataReceipt = ""
+  @State private var finalDomainRequested = false
+  @State private var finalDomainReceipt = ""
+
+  private var observesFinalDomain: Bool {
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-final-domain")
+  }
 
   var body: some View {
     Form {
       Text(verbatim: status).accessibilityIdentifier("fixture-opt-in-status")
+      if observesFinalDomain && !finalDomainReceipt.isEmpty {
+        Text(verbatim: finalDomainReceipt)
+          .accessibilityIdentifier("fixture-opt-in-final-domain-receipt")
+      }
       Button("Continue after Files opt-in") { confirmed = true }
         .accessibilityIdentifier("fixture-opt-in-continue")
         .disabled(status != "waiting-for-files-opt-in" || confirmed)
@@ -166,6 +176,7 @@ private struct FixtureOptInView: View {
         Button("Check synthetic metadata and finish") {
           FixtureHydrationProbe.recordFilesObservationEnd()
           metadataRequested = true
+          finalDomainRequested = observesFinalDomain
           cancelled = true
         }
         .accessibilityIdentifier("fixture-post-failure-metadata")
@@ -174,6 +185,15 @@ private struct FixtureOptInView: View {
           Text(verbatim: metadataReceipt)
             .accessibilityIdentifier("fixture-post-failure-metadata-receipt")
         }
+      }
+      if observesFinalDomain {
+        Button("Finish synthetic Files observation") {
+          FixtureHydrationProbe.recordFilesObservationEnd()
+          finalDomainRequested = true
+          cancelled = true
+        }
+        .accessibilityIdentifier("fixture-opt-in-finish-files")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled)
       }
       Button("Cancel synthetic probe") {
         FixtureHydrationProbe.recordFilesObservationEnd()
@@ -186,7 +206,8 @@ private struct FixtureOptInView: View {
       await FixtureHydrationProbe.runOptIn(
         confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 },
         reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
-        reportMetadata: { metadataReceipt = $0 })
+        reportMetadata: { metadataReceipt = $0 }, finalDomainRequested: { finalDomainRequested },
+        reportFinalDomain: { finalDomainReceipt = $0 })
     }
   }
 }
@@ -249,7 +270,9 @@ private enum FixtureHydrationProbe {
     update: @escaping @MainActor (String) -> Void,
     reportRequest: @escaping @MainActor (String) -> Void,
     metadataRequested: @escaping @MainActor () -> Bool,
-    reportMetadata: @escaping @MainActor (String) -> Void
+    reportMetadata: @escaping @MainActor (String) -> Void,
+    finalDomainRequested: @escaping @MainActor () -> Bool,
+    reportFinalDomain: @escaping @MainActor (String) -> Void
   ) async {
     guard !started, let run = runID else { return }
     started = true
@@ -269,6 +292,9 @@ private enum FixtureHydrationProbe {
       while clock.now < deadline {
         try Task.checkCancellation()
         if cancelled() {
+          if finalDomainRequested() {
+            reportFinalDomain(await finalDomainReadback())
+          }
           if metadataRequested() {
             reportMetadata(await metadataReceipt(for: registered))
           }
@@ -344,6 +370,35 @@ private enum FixtureHydrationProbe {
     } catch {
       let failure = error as NSError
       return "failed \(failure.domain) \(failure.code)"
+    }
+  }
+
+  /// One bounded read of the exact registered domain before metadata and removal.
+  private static func finalDomainReadback() async -> String {
+    let result = await MetadataStep<String>().wait { finish in
+      Task { @MainActor in
+        do {
+          let exact = try await NSFileProviderManager.domains().filter {
+            $0.identifier == FixtureDomain.identifier
+          }
+          switch exact.count {
+          case 0: finish("absent", nil)
+          case 1:
+            guard let domain = exact.first, domain.displayName == FixtureDomain.displayName else {
+              finish("name-mismatch", nil)
+              return
+            }
+            finish(domain.userEnabled ? "enabled" : "disabled", nil)
+          default: finish("ambiguous", nil)
+          }
+        } catch {
+          finish("query-failed", nil)
+        }
+      }
+    }
+    switch result {
+    case .value(let state): return state
+    case .inconclusive(let reason): return reason == "timeout" ? "timeout" : "unverified"
     }
   }
 

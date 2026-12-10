@@ -264,7 +264,8 @@ final class FilesFixtureOptInTests: XCTestCase {
     let fixture = XCUIApplication()
     fixture.launchArguments = [
       "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-post-failure-metadata",
-      "--raiun-files-fixture-sentinel-metadata", "83efc813-88af-412c-be90-798e0bcb8109",
+      "--raiun-files-fixture-sentinel-metadata", "--raiun-files-fixture-final-domain",
+      "83efc813-88af-412c-be90-798e0bcb8109",
     ]
     fixture.launch()
     let status = fixture.staticTexts["fixture-opt-in-status"]
@@ -303,26 +304,43 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
 
     try enablementDoneButton(in: files).tap()
-    guard readEnablement(fixture, stage: "after-done") == true else {
-      throw EnablementError.domainNotEnabledAfterDone
-    }
 
-    files.activate()
-    try reachBrowseLocationsRoot(in: files, browse: browse)
-    try visibleFixtureRow(Self.enablementLabels, in: files).tap()
-    recordObservation("FILES_ENABLEMENT_V1 opened-fixture-location")
-    let rootChildVisible = (try? visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)) != nil
+    var rootChildVisible = false
+    var visibilityError: (any Error)?
+    do {
+      try reachBrowseLocationsRoot(in: files, browse: browse)
+      try visibleFixtureRow(Self.enablementLabels, in: files).tap()
+      recordObservation("FILES_ENABLEMENT_V1 opened-fixture-location")
+      rootChildVisible = (try? visibleFixtureRow(["Sample Folder"], in: files, timeout: 25)) != nil
+    } catch {
+      visibilityError = error
+    }
     recordObservation("FILES_ENABLEMENT_V1 root-child-visible=\(rootChildVisible)")
     _ = captureFilesIfForeground(files, named: "FilesFixtureDocument")
     cleanupAttempted = true
     let removed = cancelObservation(
-      fixture, status: status, probeMetadata: !rootChildVisible, includeSentinel: !rootChildVisible)
+      fixture, status: status, probeMetadata: !rootChildVisible, includeSentinel: !rootChildVisible,
+      finishDomainObservation: true)
+    let state = finalDomainState(in: fixture)
+    recordObservation("FILES_ENABLEMENT_V1 stage=after-done domain=\(state)")
     recordObservation("FILES_ENABLEMENT_V1 exact-domain-absent=\(removed)")
     XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+    if let visibilityError { throw visibilityError }
     XCTAssertTrue(rootChildVisible, "The enabled fixture did not show the exact Sample Folder.")
+    guard state == "enabled" else { throw EnablementError.domainNotEnabledAfterDone }
   }
 
   private static let enablementLabels = ["FilesFixture", "Raiun Files Rehearsal"]
+
+  @MainActor
+  private func finalDomainState(in fixture: XCUIApplication) -> String {
+    guard fixture.state == .runningForeground else { return "unverified" }
+    let receipt = fixture.staticTexts.matching(identifier: "fixture-opt-in-final-domain-receipt")
+    guard receipt.count == 1 else { return "unverified" }
+    let value = receipt.firstMatch.label
+    return ["enabled", "disabled", "absent", "name-mismatch", "ambiguous", "query-failed", "timeout"]
+      .contains(value) ? value : "unverified"
+  }
 
   @MainActor
   private func readEnablement(_ fixture: XCUIApplication, stage: String) -> Bool? {
@@ -688,7 +706,7 @@ final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
   private func cancelObservation(
     _ fixture: XCUIApplication, status: XCUIElement, probeMetadata: Bool = false,
-    includeSentinel: Bool = false
+    includeSentinel: Bool = false, finishDomainObservation: Bool = false
   ) -> Bool {
     guard fixtureIsRunning(fixture) else {
       if includeSentinel { print("FILES_METADATA_ROUND_TRIP_V2 unverified") }
@@ -698,7 +716,15 @@ final class FilesFixtureOptInTests: XCTestCase {
     fixture.activate()
     let metadata = fixture.buttons["fixture-post-failure-metadata"]
     let probing = probeMetadata && metadata.exists && metadata.isEnabled
-    let cancel = probing ? metadata : fixture.buttons["fixture-opt-in-cancel"]
+    let finish = fixture.buttons["fixture-opt-in-finish-files"]
+    let cancel: XCUIElement
+    if probing {
+      cancel = metadata
+    } else if finishDomainObservation && finish.exists && finish.isEnabled {
+      cancel = finish
+    } else {
+      cancel = fixture.buttons["fixture-opt-in-cancel"]
+    }
     if cancel.exists && cancel.isEnabled { cancel.tap() }
     let receipt = fixture.staticTexts["fixture-post-failure-metadata-receipt"]
     if probing && includeSentinel {
