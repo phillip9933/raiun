@@ -65,3 +65,12 @@ and fixed stage names.
 The direct preview trace also records enumerator invalidation, sync-anchor
 availability, and change enumeration. These events distinguish a requested
 root enumerator from actual item or change delivery.
+
+## Simulator document-group comparison
+
+Use `[files-fixture-signed-control]` for the ad-hoc signed fixture with no
+document group. Use `[files-fixture-document-group]` for the same native
+journey with the synthetic group on the fixture host and provider. Both
+runs keep the original Files result and exact-domain cleanup evidence.
+The separate document-group observation records whether each process
+could resolve its container on that disposable simulator.
