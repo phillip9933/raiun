@@ -37,6 +37,7 @@ jobs:
         env:
           NORMAL_ONLY: ${{ contains(github.event.head_commit.message, '[background-normal-diagnostics]') }}
           HTTPS_ONLY: ${{ contains(github.event.head_commit.message, '[background-https-control]') }}
+          SYNTHETIC_APP_ID: ${{ contains(github.event.head_commit.message, '[background-synthetic-app-id]') }}
         run: |
           set -euo pipefail
           fixture_pid=""
@@ -112,6 +113,39 @@ jobs:
           if policy != required:
               raise SystemExit("The installed synthetic probe lacks its exact loopback-only transport policy.")
           print(json.dumps({"fixed_loopback_only": True, "arbitrary_loads": False}))
+          PYTHON
+            fi
+            if [[ "$SYNTHETIC_APP_ID" == true ]]; then
+              test "$HTTPS_ONLY" == true
+              test "$RAIUN_PROBE_SIM_RUNTIME" = com.apple.CoreSimulator.SimRuntime.iOS-27-2
+              test "$route" = normal
+              identity="RAIUN00000.$bundle"
+              entitlements="$RUNNER_TEMP/raiun-synthetic-background.entitlements"
+              python3 - "$host/Info.plist" "$bundle" "$identity" "$entitlements" <<'PYTHON'
+          from pathlib import Path
+          import plistlib
+          import sys
+
+          info, bundle, identity, target = sys.argv[1:]
+          if plistlib.loads(Path(info).read_bytes()).get('CFBundleIdentifier') != bundle:
+              raise SystemExit('Unexpected disposable app bundle.')
+          Path(target).write_bytes(plistlib.dumps({'application-identifier': identity}))
+          PYTHON
+              /usr/bin/codesign --force --sign - --entitlements "$entitlements" "$host"
+              /usr/bin/codesign --verify --strict "$host"
+              /usr/bin/codesign -d --entitlements - "$host" > "$RUNNER_TEMP/raiun-verification.entitlements"
+              python3 - "$RUNNER_TEMP/raiun-verification.entitlements" "$identity" <<'PYTHON' \
+                > "$EVIDENCE/ad-hoc-simulator-identity.json"
+          import json
+          from pathlib import Path
+          import plistlib
+          import sys
+
+          entitlements, identity = sys.argv[1:]
+          actual = plistlib.loads(Path(entitlements).read_bytes().rstrip(b'\0'))
+          if actual != {'application-identifier': identity}:
+              raise SystemExit('Unexpected entitlements in the disposable app.')
+          print(json.dumps({'mode': 'ad-hoc-simulator-only', 'application_identifier_verified': True}))
           PYTHON
             fi
             xcrun simctl install "$simulator" "$host"
