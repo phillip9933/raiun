@@ -433,11 +433,31 @@ final class FilesFixtureOptInTests: XCTestCase {
         throw PickerObservationError.locationsUnverified
       }
       browse.tap()
+      retapBrowseFromPickerLocalStorage(in: fixture, locations: locations)
     }
     guard locations.firstMatch.waitForExistence(timeout: 5), locations.count == 1,
       stockLocal.count == 1
     else { throw PickerObservationError.locationsUnverified }
     _ = try pickerCancel(in: fixture, timeout: 0)
+  }
+
+  @MainActor
+  private func retapBrowseFromPickerLocalStorage(
+    in fixture: XCUIApplication, locations: XCUIElementQuery
+  ) {
+    guard fixture.state == .runningForeground, locations.count == 0 else { return }
+    let local = fixture.navigationBars.matching(
+      NSPredicate(format: "label == %@ OR identifier == %@", "On My iPhone", "On My iPhone"))
+    guard local.count == 1 else { return }
+    let modalCancel = local.firstMatch.buttons.matching(identifier: "Cancel")
+    let browse = fixture.tabBars.buttons.matching(identifier: "Browse")
+    guard modalCancel.count == 1, modalCancel.firstMatch.isHittable, browse.count == 1 else {
+      return
+    }
+    let selected = browse.firstMatch
+    guard selected.isSelected, selected.isHittable, selected.isEnabled else { return }
+    recordObservation("FILES_PICKER_V1 browse-retap-from-on-my-iphone")
+    selected.tap()
   }
 
   @MainActor
