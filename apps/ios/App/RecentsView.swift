@@ -109,217 +109,245 @@ private struct RecentsContent: View {
   }
 
   var body: some View {
-    List {
-      Section {
-        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
-          Text(context.account.displayName).font(.headline)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(context.account.server.host ?? "").font(.caption)
-            .foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("Server: \(context.account.server.host ?? "")")
-        }
-      } footer: {
-        if available && !model.entries.isEmpty {
-          Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
-            .font(.caption).foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("recents.removal-note")
+    scopedContent
+      .task(id: context.id) { await store.loadRecents(context: context) }
+      .refreshable {
+        if available && !model.busy { await store.loadRecents(context: context) }
+      }
+      .onChange(of: available) { _, current in
+        if !current {
+          clearSearch()
+          actionTask?.cancel()
+          revokeSavedCopyScope()
         }
       }
-      if !available {
-        Text("This account or folder changed. Close Recents and open it again.")
-      } else {
-        if model.busy { ProgressView("Opening Recents…") }
-        if let failure = model.failure {
-          Section {
-            HStack(alignment: .top) {
-              if !textSize.isAccessibilitySize {
-                Image(systemName: "exclamationmark.triangle")
-                  .padding(.top, 2)
-                  .accessibilityHidden(true)
-              }
-              PreferredSizeNotice(text: failure, identifier: "recents.error")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if model.canRetryFailure {
-              PreferredSizeActionButton(
-                title: String(localized: "Try again"), identifier: "recents.retry",
-                isEnabled: !model.busy, action: reload
-              )
-              .frame(maxWidth: .infinity, alignment: .leading)
-            }
-          }
-        }
-        if model.loaded && model.entries.isEmpty {
-          Section {
-            Text("No recent files").accessibilityIdentifier("recents.empty")
-            Text("Open a supported saved file to add it to Recents.")
-              .foregroundStyle(theme.mutedText)
-          }
-        }
-        let matchingEntries = sort.ordered(
-          visibleEntries, ascending: sortAscending, name: { $0.name })
-        if model.loaded && !model.entries.isEmpty && matchingEntries.isEmpty {
-          Section {
-            Text("No matching files")
-              .accessibilityIdentifier("recents.no-matches")
-          }
-        }
-        if fileDisplayPreferences.layout == .tiles && !matchingEntries.isEmpty {
-          Section {
-            LazyVGrid(
-              columns: textSize.isAccessibilitySize
-                ? [GridItem(.flexible())]
-                : [GridItem(.adaptive(minimum: 150), spacing: 12)],
-              spacing: 12
-            ) {
-              ForEach(matchingEntries, id: \.self) { entry in recentTile(entry) }
-            }
-            .padding(.vertical, 8)
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-          }
-        } else {
-          ForEach(matchingEntries, id: \.self) { entry in
-            VStack(alignment: .leading, spacing: 4) {
-              recentListRow(entry)
-              rowActionsPanel(entry)
-            }
-            .listRowBackground(theme.surface)
-            .listRowSeparator(showFileRowDividers ? .visible : .hidden)
-            .listRowSeparatorTint(theme.divider)
-          }
-        }
-      }
-    }
-    .scrollContentBackground(.hidden)
-    .background {
-      if available && scenePhase == .active {
-        RaiunWallpaperCanvas()
-      } else {
-        theme.canvas
-      }
-    }
-    .background {
-      if showsClose {
-        LocalPreviewAnchor(host: savedCopyHost)
-          .frame(width: 0, height: 0)
-          .accessibilityHidden(true)
-          .allowsHitTesting(false)
-      }
-    }
-    .navigationTitle("Recents")
-    .toolbar {
-      if available && model.loaded && !model.entries.isEmpty {
-        ToolbarItem(placement: .topBarTrailing) {
-          Menu {
-            Section("Date opened") {
-              sortOption(.dateOpened, ascending: false, label: "Newest first")
-              sortOption(.dateOpened, ascending: true, label: "Oldest first")
-            }
-            Section("Name") {
-              sortOption(.name, ascending: true, label: "Ascending")
-              sortOption(.name, ascending: false, label: "Descending")
-            }
-          } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
-          }
-          .accessibilityIdentifier("recents.sort")
-          .disabled(model.busy || scenePhase != .active)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-          let next = fileDisplayPreferences.layout.next
-          Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
-            .accessibilityValue(Text(fileDisplayPreferences.layout.title))
-            .accessibilityIdentifier("recents.view-toggle")
-            .disabled(model.busy)
-        }
-      }
-    }
-    .searchable(
-      text: $query, isPresented: $searchPresented,
-      placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
-    )
-    .onChange(of: query) { _, _ in shownActions = nil }
-    .onChange(of: searchPresented) { _, _ in shownActions = nil }
-    .onChange(of: fileDisplayPreferences.showHidden) { _, _ in shownActions = nil }
-    .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
-    .onChange(of: model.entries) { _, _ in shownActions = nil }
-    .onChange(of: canUseRowActions) { _, current in
-      if !current { shownActions = nil }
-    }
-    .onChange(of: context.id) { _, _ in
-      clearSearch()
-      sort = .dateOpened
-      sortAscending = false
-    }
-    .onChange(of: scenePhase) { _, phase in
-      if phase != .active {
-        clearSearch()
+      .onReceive(store.appLock.objectWillChange) { _ in
+        shownActions = nil
         revokeSavedCopyScope()
       }
-    }
-    .onChange(of: sceneID) { _, _ in
-      shownActions = nil
-      revokeSavedCopyScope()
-    }
-    .onChange(of: savedCopyScope.map(savedCopyScopeIsCurrent) == true) { _, current in
-      if !current { revokeSavedCopyScope() }
-    }
-    .safeAreaInset(edge: .bottom) {
-      if showsClose {
-        Button {
-          shownActions = nil
-          actionTask?.cancel()
-          dismiss()
-        } label: {
-          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .frame(maxWidth: .infinity, minHeight: 48)
+      .alert(
+        "Open saved copy",
+        isPresented: Binding(
+          get: { savedCopyFailure != nil },
+          set: { if !$0 { savedCopyFailure = nil } })
+      ) {
+        Button("OK", role: .cancel) { savedCopyFailure = nil }
+      } message: {
+        if savedCopyFailure == .unavailable {
+          Text("This saved copy is no longer available.")
+        } else {
+          Text("Couldn’t open the saved copy. Check it in Offline and try again.")
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Color(uiColor: .label))
-        .accessibilityIdentifier("recents.close")
-        .padding()
-        .background(.bar)
       }
-    }
-    .task(id: context.id) { await store.loadRecents(context: context) }
-    .refreshable {
-      if available && !model.busy { await store.loadRecents(context: context) }
-    }
-    .onChange(of: available) { _, current in
-      if !current {
+      .onDisappear {
         clearSearch()
         actionTask?.cancel()
         revokeSavedCopyScope()
       }
-    }
-    .onReceive(store.appLock.objectWillChange) { _ in
-      shownActions = nil
-      revokeSavedCopyScope()
-    }
-    .alert(
-      "Open saved copy",
-      isPresented: Binding(
-        get: { savedCopyFailure != nil },
-        set: { if !$0 { savedCopyFailure = nil } })
-    ) {
-      Button("OK", role: .cancel) { savedCopyFailure = nil }
-    } message: {
-      if savedCopyFailure == .unavailable {
-        Text("This saved copy is no longer available.")
-      } else {
-        Text("Couldn’t open the saved copy. Check it in Offline and try again.")
+  }
+
+  private var scopedContent: some View {
+    selectionContent
+      .onChange(of: context.id) { _, _ in
+        clearSearch()
+        sort = .dateOpened
+        sortAscending = false
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active {
+          clearSearch()
+          revokeSavedCopyScope()
+        }
+      }
+      .onChange(of: sceneID) { _, _ in
+        shownActions = nil
+        revokeSavedCopyScope()
+      }
+      .onChange(of: savedCopyScope.map(savedCopyScopeIsCurrent) == true) { _, current in
+        if !current { revokeSavedCopyScope() }
+      }
+      .safeAreaInset(edge: .bottom) {
+        if showsClose {
+          Button {
+            shownActions = nil
+            actionTask?.cancel()
+            dismiss()
+          } label: {
+            Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+              .foregroundStyle(Color(uiColor: .systemBackground))
+              .frame(maxWidth: .infinity, minHeight: 48)
+          }
+          .buttonStyle(.borderedProminent)
+          .tint(Color(uiColor: .label))
+          .accessibilityIdentifier("recents.close")
+          .padding()
+          .background(.bar)
+        }
+      }
+  }
+
+  private var selectionContent: some View {
+    navigationContent
+      .onChange(of: query) { _, _ in shownActions = nil }
+      .onChange(of: searchPresented) { _, _ in shownActions = nil }
+      .onChange(of: fileDisplayPreferences.showHidden) { _, _ in shownActions = nil }
+      .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
+      .onChange(of: model.entries) { _, _ in shownActions = nil }
+      .onChange(of: canUseRowActions) { _, current in
+        if !current { shownActions = nil }
+      }
+  }
+
+  private var navigationContent: some View {
+    collection
+      .scrollContentBackground(.hidden)
+      .background {
+        if available && scenePhase == .active {
+          RaiunWallpaperCanvas()
+        } else {
+          theme.canvas
+        }
+      }
+      .background {
+        if showsClose {
+          LocalPreviewAnchor(host: savedCopyHost)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+        }
+      }
+      .navigationTitle("Recents")
+      .toolbar { recentsToolbar }
+      .searchable(
+        text: $query, isPresented: $searchPresented,
+        placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
+      )
+  }
+
+  @ToolbarContentBuilder private var recentsToolbar: some ToolbarContent {
+    if available && model.loaded && !model.entries.isEmpty {
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          Section("Date opened") {
+            sortOption(.dateOpened, ascending: false, label: "Newest first")
+            sortOption(.dateOpened, ascending: true, label: "Oldest first")
+          }
+          Section("Name") {
+            sortOption(.name, ascending: true, label: "Ascending")
+            sortOption(.name, ascending: false, label: "Descending")
+          }
+        } label: {
+          Label("Sort", systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityIdentifier("recents.sort")
+        .disabled(model.busy || scenePhase != .active)
+      }
+      ToolbarItem(placement: .topBarTrailing) {
+        let next = fileDisplayPreferences.layout.next
+        Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
+          .accessibilityValue(Text(fileDisplayPreferences.layout.title))
+          .accessibilityIdentifier("recents.view-toggle")
+          .disabled(model.busy)
       }
     }
-    .onDisappear {
-      clearSearch()
-      actionTask?.cancel()
-      revokeSavedCopyScope()
+  }
+
+  private var collection: some View {
+    List {
+      accountSummary
+      if available {
+        if model.busy { ProgressView("Opening Recents…") }
+        if let failure = model.failure { failureSection(failure) }
+        results
+      } else {
+        Text("This account or folder changed. Close Recents and open it again.")
+      }
+    }
+  }
+
+  private var accountSummary: some View {
+    Section {
+      if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+        Text(context.account.displayName).font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Text(context.account.server.host ?? "").font(.caption)
+          .foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+      }
+    } footer: {
+      if available && !model.entries.isEmpty {
+        Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
+          .font(.caption).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("recents.removal-note")
+      }
+    }
+  }
+
+  private func failureSection(_ failure: String) -> some View {
+    Section {
+      HStack(alignment: .top) {
+        if !textSize.isAccessibilitySize {
+          Image(systemName: "exclamationmark.triangle")
+            .padding(.top, 2)
+            .accessibilityHidden(true)
+        }
+        PreferredSizeNotice(text: failure, identifier: "recents.error")
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if model.canRetryFailure {
+        PreferredSizeActionButton(
+          title: String(localized: "Try again"), identifier: "recents.retry",
+          isEnabled: !model.busy, action: reload
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  @ViewBuilder private var results: some View {
+    if model.loaded && model.entries.isEmpty {
+      Section {
+        Text("No recent files").accessibilityIdentifier("recents.empty")
+        Text("Open a supported saved file to add it to Recents.")
+          .foregroundStyle(theme.mutedText)
+      }
+    }
+    let matchingEntries = sort.ordered(
+      visibleEntries, ascending: sortAscending, name: { $0.name })
+    if model.loaded && !model.entries.isEmpty && matchingEntries.isEmpty {
+      Section {
+        Text("No matching files")
+          .accessibilityIdentifier("recents.no-matches")
+      }
+    }
+    if fileDisplayPreferences.layout == .tiles && !matchingEntries.isEmpty {
+      Section {
+        LazyVGrid(
+          columns: textSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 150), spacing: 12)],
+          spacing: 12
+        ) {
+          ForEach(matchingEntries, id: \.self) { entry in recentTile(entry) }
+        }
+        .padding(.vertical, 8)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+      }
+    } else {
+      ForEach(matchingEntries, id: \.self) { entry in
+        VStack(alignment: .leading, spacing: 4) {
+          recentListRow(entry)
+          rowActionsPanel(entry)
+        }
+        .listRowBackground(theme.surface)
+        .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+        .listRowSeparatorTint(theme.divider)
+      }
     }
   }
 

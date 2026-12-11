@@ -56,6 +56,7 @@ jobs:
       RAIUN_IOS_PARITY_CHECKPOINT: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') }}
       RAIUN_IOS_PICKER_OFFLINE_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-picker-offline-recheck]') }}
       RAIUN_IOS_VAULT_PREFS_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-vault-prefs-recheck]') }}
+      RAIUN_IOS_FAVORITES_ROW_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-favorites-row-recheck]') }}
       RAIUN_IOS_NAVIGATION_PARITY: ${{ contains(github.event.head_commit.message, '[ios-navigation-parity]') }}
       RAIUN_IOS_BACKUP_NETWORK: ${{ contains(github.event.head_commit.message, '[ios-backup-network]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') || contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]') }}
@@ -323,7 +324,12 @@ jobs:
               -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
               -only-testing:RaiunUITests/OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid
             )
-            if [[ "$RAIUN_IOS_VAULT_PREFS_RECHECK" == true ]]; then
+            if [[ "$RAIUN_IOS_FAVORITES_ROW_RECHECK" == true ]]; then
+              checkpoint_selectors=(
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
+              )
+            elif [[ "$RAIUN_IOS_VAULT_PREFS_RECHECK" == true ]]; then
               checkpoint_selectors=(
                 -only-testing:RaiunAppTests/VaultBiometricKeychainTests
                 -only-testing:RaiunUITests/AccessibilityProbeTests/testActualSettingsAccountsSectionAccessibility
@@ -831,7 +837,7 @@ jobs:
                                            "light-favorites-", "light-recents-",
                                            "storm-dark-files-dividers-", "storm-divider-switch-",
                                            "offline-synthetic-actions-", "recents-row-actions-",
-                                           "probe-settingsAccounts-")):
+                                           "probe-settingsAccounts-", "favorites-populated-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
