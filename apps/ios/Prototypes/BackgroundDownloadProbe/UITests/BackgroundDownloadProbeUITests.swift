@@ -31,6 +31,32 @@ final class BackgroundDownloadProbeUITests: XCTestCase {
   }
 
   @MainActor
+  func testUIKitGraceAfterHome() throws {
+    continueAfterFailure = false
+    executionTimeAllowance = 100
+    let app = XCUIApplication(bundleIdentifier: "app.raiun.scratch.background-download-probe")
+    app.launchArguments = ["--probe-uikit-grace"]
+    app.launch()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let button = app.buttons["uikit-grace.start"]
+    XCTAssertTrue(button.waitForExistence(timeout: 10))
+    button.tap()
+    let status = app.staticTexts["uikit-grace.status"]
+    let decision = expectation(
+      for: NSPredicate(format: "label == %@ OR label == %@", "armed", "refused"),
+      evaluatedWith: status)
+    wait(for: [decision], timeout: 5)
+    if status.label == "refused" { throw XCTSkip("UIKit returned an invalid assertion.") }
+    XCTAssertEqual(status.label, "armed")
+
+    XCUIDevice.shared.press(.home)
+    waitWithoutAppInteraction(seconds: 4)
+    app.activate()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    XCTAssertEqual(status.label, "completed")
+  }
+
+  @MainActor
   func testContinuedProcessingAfterHome() throws {
     continueAfterFailure = false
     executionTimeAllowance = 100

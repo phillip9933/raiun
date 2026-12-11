@@ -39,6 +39,7 @@ jobs:
           DURABLE_TLS_ONLY: ${{ contains(github.event.head_commit.message, '[background-durable-tls-normal]') }}
           LOCAL_TLS_ONLY: ${{ contains(github.event.head_commit.message, '[background-local-tls-control]') }}
           HELD_ONLY: ${{ contains(github.event.head_commit.message, '[background-held-https]') }}
+          UIKIT_GRACE_ONLY: ${{ contains(github.event.head_commit.message, '[background-uikit-grace]') }}
           CONTINUED_ONLY: ${{ contains(github.event.head_commit.message, '[background-continued-se]') }}
           HTTPS_ONLY: ${{ contains(github.event.head_commit.message, '[background-https-control]') }}
           SYNTHETIC_APP_ID: ${{ contains(github.event.head_commit.message, '[background-synthetic-app-id]') }}
@@ -50,7 +51,10 @@ jobs:
             test "$LOCAL_TLS_ONLY" != true || exit 1
             LOCAL_TLS_ONLY=true
           fi
-          if [[ "$CONTINUED_ONLY" == true ]]; then
+          if [[ "$UIKIT_GRACE_ONLY" == true ]]; then
+            test "$CONTINUED_ONLY" != true && test "$SYNTHETIC_APP_ID" != true || exit 1
+          fi
+          if [[ "$CONTINUED_ONLY" == true || "$UIKIT_GRACE_ONLY" == true ]]; then
             test "$NORMAL_ONLY" != true && test "$DURABLE_TLS_ONLY" != true \
               && test "$LOCAL_TLS_ONLY" != true && test "$HELD_ONLY" != true \
               && test "$HTTPS_ONLY" != true || exit 1
@@ -61,7 +65,7 @@ jobs:
             SYNTHETIC_APP_ID=true
             source ./held_simulator_tls.sh
           fi
-          if [[ "$CONTINUED_ONLY" != true && "$HTTPS_ONLY" != true \
+          if [[ "$CONTINUED_ONLY" != true && "$UIKIT_GRACE_ONLY" != true && "$HTTPS_ONLY" != true \
             && "$HELD_ONLY" != true && "$LOCAL_TLS_ONLY" != true ]]; then
             fixture_port=18765
             if lsof -nP -iTCP:"$fixture_port" -sTCP:LISTEN -t | grep -q .; then
@@ -128,7 +132,9 @@ jobs:
           host="$RUNNER_TEMP/RaiunBackgroundProbe/Build/Products/Debug-iphonesimulator/BackgroundDownloadProbe.app"
           status=0
           routes=(normal)
-          if [[ "$CONTINUED_ONLY" == true ]]; then
+          if [[ "$UIKIT_GRACE_ONLY" == true ]]; then
+            routes=(uikit-grace)
+          elif [[ "$CONTINUED_ONLY" == true ]]; then
             routes=(continued)
           elif [[ "$HELD_ONLY" == true ]]; then
             routes=(held)
@@ -247,6 +253,8 @@ jobs:
               method=testRetireSlowDownloadAndLeaveForeground
             elif [[ "$route" == continued ]]; then
               method=testContinuedProcessingAfterHome
+            elif [[ "$route" == uikit-grace ]]; then
+              method=testUIKitGraceAfterHome
             fi
             outcome=0
             xcodebuild "${args[@]}" \
@@ -311,7 +319,7 @@ jobs:
               container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
               python3 verify_local_tls.py "$container" \
                 > "$EVIDENCE/local-tls-receipt.json" || outcome=1
-            elif [[ "$route" == continued ]]; then
+            elif [[ "$route" == continued || "$route" == uikit-grace ]]; then
               # XCTest exports the typed in-memory receipt. The durable fixture must stay absent.
               test ! -e "$container/Library/Application Support/IsolatedBackgroundDownloadProbe" || outcome=1
             elif [[ "$outcome" == 0 ]]; then
@@ -342,6 +350,10 @@ jobs:
                     events, permission, ipc, transport, loopback
                 }' > "$EVIDENCE/$route-daemon-counts.txt"; then
               printf '%s\n' unavailable > "$EVIDENCE/$route-daemon-counts.txt"
+            fi
+            if [[ "$route" == uikit-grace ]]; then
+              python3 verify_uikit_grace.py "$EVIDENCE/$route-native.log" "$outcome" \
+                > "$EVIDENCE/uikit-grace-receipt.json" || outcome=1
             fi
             if [[ "$route" == held ]]; then
               python3 verify_held_delivery.py "$EVIDENCE" "$outcome" \

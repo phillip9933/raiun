@@ -18,6 +18,12 @@ struct BackgroundDownloadProbeApp: App {
 
 private struct ProbeView: View {
   @ObservedObject var probe: DownloadProbe
+  @StateObject private var grace = UIKitGraceProbe()
+  @Environment(\.scenePhase) private var graceScenePhase
+
+  private var graceOnly: Bool {
+    ProcessInfo.processInfo.arguments.contains("--probe-uikit-grace")
+  }
 #if RAIUN_BG_CONTINUED_PROCESSING_PROBE
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var continuedProbe = ContinuedProcessingProbe()
@@ -39,7 +45,13 @@ private struct ProbeView: View {
 
   var body: some View {
     Form {
-      if continuedProcessingOnly {
+      if graceOnly {
+        Button("Start synthetic UIKit grace") { grace.begin() }
+          .disabled(grace.status != .ready)
+          .accessibilityIdentifier("uikit-grace.start")
+        Text(verbatim: grace.status.rawValue)
+          .accessibilityIdentifier("uikit-grace.status")
+      } else if continuedProcessingOnly {
         continuedProcessingControls
       } else if ProcessInfo.processInfo.arguments.contains("--probe-local-tls-control") {
         Section("Synthetic local TLS control") {
@@ -57,6 +69,9 @@ private struct ProbeView: View {
       Section("Last callback") {
         Text(probe.durableTLSResult ?? probe.status)
       }
+    }
+    .onChange(of: graceScenePhase) { _, phase in
+      if graceOnly { grace.observe(phase) }
     }
 #if RAIUN_BG_CONTINUED_PROCESSING_PROBE
     .onChange(of: scenePhase) { _, phase in
@@ -112,6 +127,83 @@ private struct ProbeView: View {
       Button("Check foreground loopback") { Task { await probe.checkForegroundLoopback() } }
       Button("Queue one download") { probe.start(route) }
     }
+  }
+}
+
+@MainActor
+private final class UIKitGraceProbe: ObservableObject {
+  enum Status: String {
+    case ready, armed, refused, completed, expired, deadline, returnedEarly
+  }
+
+  @Published private(set) var status = Status.ready
+  private var assertion = UIBackgroundTaskIdentifier.invalid
+  private var expiredDuringBegin = false
+  private var backgroundObserved = false
+  private let logger = Logger(subsystem: Probe.sessionID, category: "uikit-grace")
+
+  func begin() {
+    guard status == .ready, UIApplication.shared.applicationState == .active else { return }
+    assertion = UIApplication.shared.beginBackgroundTask(withName: "Synthetic UIKit grace") {
+      [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        if self.assertion == .invalid {
+          if self.status == .ready { self.expiredDuringBegin = true }
+        } else {
+          self.finish(.expired)
+        }
+      }
+    }
+    guard assertion != .invalid else {
+      status = .refused
+      record("refused")
+      return
+    }
+    status = .armed
+    record("armed")
+    if expiredDuringBegin {
+      finish(.expired)
+      return
+    }
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(12))
+      self?.finish(.deadline)
+    }
+  }
+
+  func observe(_ phase: ScenePhase) {
+    guard status == .armed else { return }
+    if phase == .active, backgroundObserved {
+      finish(.returnedEarly)
+      return
+    }
+    guard phase == .background, !backgroundObserved else { return }
+    backgroundObserved = true
+    record("scene-background")
+    Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(400))
+      guard let self, self.status == .armed,
+        UIApplication.shared.applicationState == .background
+      else { return }
+      // The bounded work is one in-memory event while UIKit is in the background.
+      self.record("work-background")
+      self.finish(.completed)
+    }
+  }
+
+  private func finish(_ outcome: Status) {
+    guard assertion != .invalid else { return }
+    let ending = assertion
+    assertion = .invalid
+    UIApplication.shared.endBackgroundTask(ending)
+    status = outcome
+    record("end-" + outcome.rawValue)
+  }
+
+  private func record(_ event: String) {
+    let pid = ProcessInfo.processInfo.processIdentifier
+    logger.info("UIKit grace pid=\(pid, privacy: .public) event=\(event, privacy: .public)")
   }
 }
 
