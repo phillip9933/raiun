@@ -10,6 +10,14 @@ breadcrumbs, quiet file row dividers and a compact transfer summary.
 iOS uses the matching artwork and palette with native toolbar, tab and
 sidebar controls.
 
+The second-generation iPhone SE running iOS 27.2.1 now runs the development
+build at `9c76e64e`. Its in-place USB install launched Files and showed all five
+dock tabs. The saved sign-in problem was still visible. On the same source, the
+iOS 26.5 SE simulator passed pin customization, saved dock reordering across
+relaunch, and the combined Folder & camera backup entry from Settings.
+[Device archive](https://github.com/phillip9933/raiun/actions/runs/48703744466)
+· [Exact SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48703744639)
+
 A development-signed USB smoke build at `3264842` installed and opened on
 a second-generation iPhone SE running iOS 27.2.1. The dark Welcome screen
 matched the previously verified Storm capture. The 120-pixel launcher icon

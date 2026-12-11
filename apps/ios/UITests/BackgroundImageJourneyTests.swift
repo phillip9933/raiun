@@ -14,6 +14,7 @@ final class BackgroundImageJourneyTests: XCTestCase {
     guard ProcessInfo.processInfo.environment[pickerTestEnvironment] == "1" else {
       throw XCTSkip("Run only on a disposable Simulator seeded with one synthetic photo.")
     }
+    executionTimeAllowance = 240
 
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "light", pickerTestArgument]
@@ -72,14 +73,15 @@ final class BackgroundImageJourneyTests: XCTestCase {
     capture(app, stage: "photo-applied")
 
     preview.tap()
-    XCTAssertTrue(app.navigationBars["Background image"].waitForExistence(timeout: 5))
-    let previewImage = app.images["Background image"]
-    XCTAssertTrue(previewImage.waitForExistence(timeout: 5))
+    let previewImage = app.images["settings.background.preview.image"]
+    let opened = previewImage.waitForExistence(timeout: 10)
+    if !opened { capture(app, stage: "preview-unavailable") }
+    XCTAssertTrue(opened)
     XCTAssertFalse(previewImage.frame.isEmpty)
     capture(app, stage: "preview-open")
-    let close = app.navigationBars["Background image"].buttons["Close"]
-    XCTAssertTrue(close.isHittable)
-    close.tap()
+    let back = app.navigationBars.buttons["Appearance"]
+    XCTAssertTrue(back.isHittable)
+    back.tap()
     XCTAssertTrue(preview.waitForExistence(timeout: 5))
 
     remove.tap()

@@ -6,7 +6,6 @@ struct RaiunBackgroundSettings: View {
   @Environment(\.dynamicTypeSize) private var textSize
   @EnvironmentObject private var background: RaiunBackgroundImageStore
   @State private var selectedPhoto: PhotosPickerItem?
-  @State private var showingPreview = false
 
   var body: some View {
     let hasImage = background.image != nil
@@ -26,7 +25,8 @@ struct RaiunBackgroundSettings: View {
       .accessibilityIdentifier("settings.background.choose")
       .raiunSettingsRowSurface()
       if hasImage {
-        Button("Preview") { showingPreview = true }
+        NavigationLink("Preview") { RaiunBackgroundPreview() }
+          .disabled(!background.isReady || background.isBusy)
           .accessibilityIdentifier("settings.background.preview")
           .raiunSettingsRowSurface(.secondary)
         Button("Use default background") {
@@ -63,30 +63,32 @@ struct RaiunBackgroundSettings: View {
       }
       selectedPhoto = nil
     }
-    .sheet(isPresented: $showingPreview) {
-      NavigationStack {
-        Group {
-          if let image = background.image {
-            Image(uiImage: image)
-              .resizable()
-              .scaledToFit()
-              .accessibilityLabel("Background image")
-          }
-        }
-        .navigationTitle("Background image")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) {
-            Button("Close") { showingPreview = false }
-          }
-        }
+    .onChange(of: background.isReady) { _, ready in
+      if !ready { selectedPhoto = nil }
+    }
+  }
+}
+
+private struct RaiunBackgroundPreview: View {
+  @Environment(\.dismiss) private var dismiss
+  @EnvironmentObject private var background: RaiunBackgroundImageStore
+
+  var body: some View {
+    ZStack {
+      RaiunSettingsBackground()
+      if background.isReady, let image = background.image {
+        Image(uiImage: image)
+          .resizable()
+          .scaledToFit()
+          .accessibilityLabel("Background image")
+          .accessibilityIdentifier("settings.background.preview.image")
       }
     }
+    .navigationTitle("Background image")
+    .navigationBarTitleDisplayMode(.inline)
+    .opaqueNavigationBarOnModernIOS()
     .onChange(of: background.isReady) { _, ready in
-      if !ready {
-        selectedPhoto = nil
-        showingPreview = false
-      }
+      if !ready { dismiss() }
     }
   }
 }
