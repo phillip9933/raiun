@@ -329,15 +329,10 @@ struct AppNavigation: View {
     NavigationStack {
       SettingsView().toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button {
-            showsSettings = false
-          } label: {
-            Text("Close").font(.body.weight(.semibold))
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          .foregroundStyle(Color.primary)
-          .tint(Color.primary)
-          .accessibilityIdentifier("settings.close")
+          Button("Close") { showsSettings = false }
+            .foregroundStyle(Color.primary)
+            .tint(Color.primary)
+            .accessibilityIdentifier("settings.close")
         }
       }
     }

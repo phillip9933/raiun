@@ -60,7 +60,7 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
   func testSamplePreviewExplainsServerRequirementWithoutSavingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
     app.launch()
     defer { app.terminate() }
     let ids = ["documents", "photos", "project-plan", "travel-photo", "notes"]
@@ -82,9 +82,15 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     capture(app, stage: "file-tap-server-requirement")
 
     file.press(forDuration: 1)
-    let preview = app.buttons["files.preview"]
-    XCTAssertTrue(preview.waitForExistence(timeout: 5))
-    XCTAssertTrue(preview.isHittable)
+    let previewCandidates = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ OR label == %@", "files.preview", "Preview"))
+    let preview = previewCandidates.firstMatch
+    guard preview.waitForExistence(timeout: 5), previewCandidates.count == 1, preview.isHittable
+    else {
+      capture(app, stage: "context-preview-unavailable")
+      XCTFail("The file context menu must show one hittable Preview action.")
+      return
+    }
     capture(app, stage: "context-menu")
     preview.tap()
     XCTAssertTrue(error.waitForExistence(timeout: 5))
@@ -127,12 +133,19 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
 
   @MainActor
   private func assertListedDetails(in app: XCUIApplication) {
-    let location = app.staticTexts["files.details.location-value"]
-    let fileType = app.staticTexts["files.details.type-value"]
+    let elements = app.descendants(matching: .any)
+    let locations = elements.matching(identifier: "files.details.location-value")
+    let fileTypes = elements.matching(identifier: "files.details.type-value")
+    let location = locations.firstMatch
+    let fileType = fileTypes.firstMatch
     XCTAssertTrue(location.waitForExistence(timeout: 3))
     XCTAssertTrue(fileType.waitForExistence(timeout: 3))
-    XCTAssertEqual(location.label, "Personal")
-    XCTAssertEqual(fileType.label, "application/pdf")
+    XCTAssertEqual(locations.count, 1)
+    XCTAssertEqual(fileTypes.count, 1)
+    XCTAssertEqual(location.label, "Location")
+    XCTAssertEqual(location.value as? String, "Personal")
+    XCTAssertEqual(fileType.label, "File type")
+    XCTAssertEqual(fileType.value as? String, "application/pdf")
   }
 
   @MainActor

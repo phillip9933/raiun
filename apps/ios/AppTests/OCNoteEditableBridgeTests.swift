@@ -28,6 +28,15 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     }
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     guard mounted == .completed, status == .ready else {
+      let attachment = XCTAttachment(
+        string: """
+          Mounted result: \(mounted)
+          Bridge status: \(String(describing: status))
+          \(mountedState(owner, window: window))
+          """)
+      attachment.name = "ocnote-edit-initial-window-synthetic"
+      attachment.lifetime = .keepAlways
+      add(attachment)
       XCTFail("The cold-start Notes bridge did not become ready.")
       return
     }

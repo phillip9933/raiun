@@ -548,6 +548,51 @@ enum AppLockSceneHost {
         let viewVisible =
           view.map { AppLockModalVisibility.hasVisibleAncestry($0, to: window) }
           == true
+        func rectangle(_ rectangle: CGRect?) -> String {
+          guard let rectangle,
+            [rectangle.minX, rectangle.minY, rectangle.width, rectangle.height].allSatisfy(
+              \.isFinite)
+          else { return "unavailable" }
+          return String(
+            format: "%.1f,%.1f,%.1f,%.1f", locale: Locale(identifier: "en_US_POSIX"),
+            rectangle.minX, rectangle.minY, rectangle.width, rectangle.height)
+        }
+        func affine(_ transform: CGAffineTransform) -> String {
+          String(
+            format: "%.3f,%.3f,%.3f,%.3f,%.1f,%.1f", locale: Locale(identifier: "en_US_POSIX"),
+            transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty)
+        }
+        func layerTransform(_ transform: CATransform3D) -> String {
+          let values = [
+            transform.m11, transform.m12, transform.m13, transform.m14,
+            transform.m21, transform.m22, transform.m23, transform.m24,
+            transform.m31, transform.m32, transform.m33, transform.m34,
+            transform.m41, transform.m42, transform.m43, transform.m44,
+          ]
+          guard values.allSatisfy(\.isFinite) else { return "non-finite" }
+          return values.map {
+            String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), $0)
+          }
+          .joined(separator: ",")
+        }
+        var geometry: [String] = []
+        var ancestor = view
+        for index in 0..<8 {
+          guard let current = ancestor else { break }
+          let converted = current.convert(current.bounds, to: window)
+          let presentation = current.layer.presentation()?.transform
+          geometry.append(
+            "\(index):\(String(describing: type(of: current))):frame=\(rectangle(converted)):bounds=\(rectangle(current.bounds)):affine=\(affine(current.transform)):layer=\(layerTransform(current.layer.transform)):presentation=\(presentation.map(layerTransform) ?? "unavailable"):hidden=\(current.isHidden):alpha=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), current.alpha))"
+          )
+          ancestor = current.superview
+        }
+        var leaf = windowRoot
+        for _ in 0..<8 {
+          guard let presented = leaf?.presentedViewController else { break }
+          leaf = presented
+        }
+        let leafView = leaf?.viewIfLoaded
+        let sheet = leaf?.sheetPresentationController
         let values = [
           "stage=partial-sheet-admission",
           "transition-complete=\(transitionComplete)",
@@ -563,6 +608,21 @@ enum AppLockSceneHost {
           "host-bounds-match-container=\(host.viewIfLoaded?.bounds.size == container.viewIfLoaded?.bounds.size)",
           "frame-finite=\(frameFinite)",
           "frame-matches-window=\(frameMatchesWindow)",
+          "window-bounds=\(rectangle(window.bounds))",
+          "host-frame=\(rectangle(frame))",
+          "host-bounds=\(rectangle(view?.bounds))",
+          "host-view-transform=\(view.map { affine($0.transform) } ?? "unavailable")",
+          "host-layer-transform=\(view.map { layerTransform($0.layer.transform) } ?? "unavailable")",
+          "host-presentation-transform=\(view?.layer.presentation().map { layerTransform($0.transform) } ?? "unavailable")",
+          "container-bounds=\(rectangle(container.viewIfLoaded?.bounds))",
+          "container-frame=\(container.viewIfLoaded.map { rectangle($0.convert($0.bounds, to: window)) } ?? "unavailable")",
+          "modal-type=\(leaf.map { String(describing: type(of: $0)) } ?? "unavailable")",
+          "modal-style=\(leaf?.modalPresentationStyle.rawValue ?? -1)",
+          "modal-has-sheet-controller=\(sheet != nil)",
+          "modal-detent-count=\(sheet?.detents.count ?? -1)",
+          "modal-selected-detent=\(sheet?.selectedDetentIdentifier?.rawValue ?? "unavailable")",
+          "modal-frame=\(leafView.map { rectangle($0.convert($0.bounds, to: window)) } ?? "unavailable")",
+          "geometry-chain=\(geometry.joined(separator: ";"))",
           "window-scene-current=\(window.windowScene === scene)",
           "window-root-current=\(window.rootViewController === windowRoot)",
           "scene-active=\(activation == .active)",

@@ -23,7 +23,7 @@ struct SettingsAccountsSection: View {
             .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
             .accessibilityHidden(true)
           VStack(alignment: .leading) {
-            Text(account.displayName).font(.body)
+            Text(account.displayName)
               .fixedSize(horizontal: false, vertical: true)
               .settingsProbeGeometry("Account name")
             Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
@@ -284,7 +284,7 @@ struct RaiunAppearanceRowLabel: View {
           .frame(width: 22)
           .accessibilityHidden(true)
       }
-      Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
+      Text(title).fixedSize(horizontal: false, vertical: true)
     }
   }
 }
@@ -312,7 +312,6 @@ struct SettingsAboutSection: View {
 
       Link(destination: URL(string: "https://github.com/phillip9933/raiun")!) {
         Text("Source and support")
-          .font(.body)
           .underline()
           .foregroundStyle(.primary)
           .fixedSize(horizontal: false, vertical: true)

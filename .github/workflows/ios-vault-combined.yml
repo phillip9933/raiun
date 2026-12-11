@@ -88,7 +88,7 @@ jobs:
         if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Run encrypted offline envelope tests on macOS
-        if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true'
+        if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true' && env.RAIUN_IOS_COMPACT_REGRESSIONS != 'true'
         run: swift test --filter EncryptedFileContentTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Build the Vault-linked app and test targets for Simulator
         id: simulator
@@ -209,12 +209,24 @@ jobs:
           )
           test_status=0
           if [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
+            sheet_selectors=()
+            if [[ "$RAIUN_IOS_COMPACT_REGRESSIONS" == true ]]; then
+              sheet_selectors+=(
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests
+                -only-testing:RaiunUITests/FavoritesJourneyTests
+                -only-testing:RaiunUITests/RecentsJourneyTests
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize
+                -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
+              )
+            fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
               -only-testing:RaiunAppTests/OfflineVaultFileStoreTests \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
               -only-testing:RaiunUITests/CompactNavigationUITests/testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
+              "${sheet_selectors[@]}" \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then

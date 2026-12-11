@@ -2348,18 +2348,22 @@ private struct ItemDetailsView: View {
     }
   }
 
+  @ViewBuilder
   private func detail(
     _ label: LocalizedStringKey, value: String, identifier: String? = nil
   ) -> some View {
-    let valueText = Text(verbatim: value)
-      .foregroundStyle(theme.mutedText)
-      .fixedSize(horizontal: false, vertical: true)
-    return LabeledContent(label) {
-      if let identifier {
-        valueText.accessibilityIdentifier(identifier)
-      } else {
-        valueText
-      }
+    let field = LabeledContent(label) {
+      Text(verbatim: value)
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(label))
+    .accessibilityValue(Text(verbatim: value))
+    if let identifier {
+      field.accessibilityIdentifier(identifier)
+    } else {
+      field
     }
   }
 }

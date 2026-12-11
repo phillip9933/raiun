@@ -70,13 +70,13 @@ private struct FavoritesContent: View {
           Section {
             HStack(alignment: .firstTextBaseline) {
               Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-              Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+              Text(failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("favorites.error")
             }
             Button {
               refresh()
             } label: {
-              Text("Refresh Favorites").font(.body)
+              Text("Refresh Favorites")
                 .fixedSize(horizontal: false, vertical: true)
             }.disabled(model.busy)
           }

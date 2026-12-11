@@ -67,7 +67,7 @@ private struct RecentsContent: View {
           Section {
             HStack(alignment: .firstTextBaseline) {
               Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-              Text(failure).font(.body).fixedSize(horizontal: false, vertical: true)
+              Text(failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("recents.error")
             }
             if model.canRetryFailure {

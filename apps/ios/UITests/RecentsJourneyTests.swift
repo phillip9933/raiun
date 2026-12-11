@@ -7,7 +7,7 @@ final class RecentsJourneyTests: XCTestCase {
   func testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
     app.launch()
     defer { app.terminate() }
 
@@ -60,7 +60,8 @@ final class RecentsJourneyTests: XCTestCase {
 
   @MainActor
   private func capture(_ app: XCUIApplication, stage: String) {
-    XCTAssertEqual(app.launchArguments, ["--ui-testing", "--ui-theme", "light"])
+    XCTAssertEqual(
+      app.launchArguments, ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"])
     let provenance = XCTAttachment(
       string: """
         mode=ordinary Debug synthetic sample account; IOS-001
