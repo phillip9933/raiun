@@ -65,21 +65,28 @@ final class OfflineActionsUITests: XCTestCase {
       XCTAssertTrue(removeAction.isHittable)
       removeAction.tap()
 
-      let confirmation = panel.staticTexts["Remove downloaded file?"]
+      let confirmation = app.descendants(matching: .any)["offline.remove-download-confirmation"]
       XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-      XCTAssertTrue(panel.buttons["offline.confirm-remove-download"].exists)
-      let cancel = panel.buttons["Cancel"]
-      XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+      XCTAssertTrue(confirmation.staticTexts["Remove downloaded file?"].exists)
+      let confirm = confirmation.buttons["offline.confirm-remove-download"]
+      let cancel = confirmation.buttons["Cancel"]
       let removalScreenshot = XCTAttachment(screenshot: app.screenshot())
       removalScreenshot.name = "offline-synthetic-actions-\(layout)-confirmation"
       removalScreenshot.lifetime = .keepAlways
       add(removalScreenshot)
-      if !cancel.isHittable { list.swipeUp() }
+      XCTAssertTrue(confirm.isEnabled)
+      XCTAssertTrue(confirm.isHittable)
+      XCTAssertTrue(cancel.isEnabled)
       XCTAssertTrue(cancel.isHittable)
+      if dock.exists {
+        XCTAssertLessThanOrEqual(confirm.frame.maxY, dock.frame.minY)
+        XCTAssertLessThanOrEqual(cancel.frame.maxY, dock.frame.minY)
+      }
       cancel.tap()
       let closed = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "exists == false"), object: panel)
+        predicate: NSPredicate(format: "exists == false"), object: confirmation)
       XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+      XCTAssertFalse(panel.exists)
       XCTAssertTrue(actions.isHittable)
       app.terminate()
     }

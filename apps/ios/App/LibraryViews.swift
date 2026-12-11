@@ -114,6 +114,9 @@ struct OfflineView: View {
 
   private var libraryNavigation: some View {
     libraryContent
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        offlineRemovalConfirmation
+      }
       .background {
         if scenePhase == .active && store.contentIsReady && !store.recoveryRequired
           && !store.recoveryInProgress, let account = store.selectedAccount,
@@ -230,6 +233,12 @@ struct OfflineView: View {
         review?.selection.retainExisting(records)
         if let shownFileActions, !records.contains(shownFileActions) { closeFileActions() }
       }
+      .onChange(of: query) { _, _ in
+        if let shownFileActions, !visibleRecords.contains(shownFileActions) { closeFileActions() }
+      }
+      .onChange(of: canUseOfflineActions) { _, canUseActions in
+        if !canUseActions { closeFileActions() }
+      }
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
           offlineThumbnails.invalidate()
@@ -274,10 +283,10 @@ struct OfflineView: View {
     Binding(get: { pendingBatch != nil }, set: { if !$0 { pendingBatch = nil } })
   }
 
-  private func removeSingleDownload() {
-    guard let record = pendingRemoval else { return }
+  private func removeSingleDownload(_ record: OfflineRecord) {
+    guard pendingRemoval == record else { return }
     closeFileActions()
-    guard canUseOfflineActions, library.offline.contains(record) else { return }
+    guard canUseOfflineActions, visibleRecords.contains(record) else { return }
     library.removeOffline(record)
   }
 
@@ -382,19 +391,10 @@ struct OfflineView: View {
   }
 
   @ViewBuilder private func offlineActionsPanel(_ record: OfflineRecord) -> some View {
-    if shownFileActions == record && canUseOfflineActions {
+    if shownFileActions == record && pendingRemoval == nil && canUseOfflineActions {
       VStack(alignment: .leading, spacing: 4) {
-        if pendingRemoval == record {
-          Text("Remove downloaded file?").font(.headline)
-          Text("This removes the saved copy from this device. The server file stays available.")
-            .font(.caption).foregroundStyle(theme.mutedText)
-          Button("Remove download", role: .destructive) { removeSingleDownload() }
-            .accessibilityIdentifier("offline.confirm-remove-download")
-          Button("Cancel", role: .cancel, action: closeFileActions)
-        } else {
-          offlineActions(record)
-          Button("Close actions", action: closeFileActions)
-        }
+        offlineActions(record)
+        Button("Close actions", action: closeFileActions)
       }
       .buttonStyle(BrowserToolbarButtonStyle())
       .fixedSize(horizontal: false, vertical: true)
@@ -406,13 +406,55 @@ struct OfflineView: View {
     }
   }
 
+  @ViewBuilder private var offlineRemovalConfirmation: some View {
+    if canUseOfflineActions, let record = pendingRemoval, visibleRecords.contains(record) {
+      let buttonLayout =
+        textSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(spacing: 4))
+        : AnyLayout(HStackLayout(spacing: 8))
+      VStack(alignment: .leading, spacing: 4) {
+        Text("Remove downloaded file?")
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+        Text(verbatim: record.item.name)
+          .font(.subheadline)
+          .lineLimit(2)
+        Text("This removes the saved copy from this device. The server file stays available.")
+          .font(.caption)
+          .foregroundStyle(theme.mutedText)
+        buttonLayout {
+          Button(role: .cancel, action: closeFileActions) {
+            Text("Cancel").frame(maxWidth: .infinity, minHeight: 44)
+          }
+          Button(role: .destructive, action: { removeSingleDownload(record) }) {
+            Text("Remove download")
+              .multilineTextAlignment(.center)
+              .frame(maxWidth: .infinity, minHeight: 44)
+          }
+          .accessibilityIdentifier("offline.confirm-remove-download")
+        }
+        .buttonStyle(.bordered)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 16)
+      .padding(.vertical, 8)
+      .background(theme.surface)
+      .overlay(alignment: .top) {
+        Divider().overlay(theme.divider).allowsHitTesting(false)
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("offline.remove-download-confirmation")
+    }
+  }
+
   private var canUseOfflineActions: Bool {
     review == nil && scenePhase == .active && store.contentIsReady
       && !store.recoveryRequired && !store.recoveryInProgress
   }
 
   private func requestDownloadRemoval(_ record: OfflineRecord) {
-    guard canUseOfflineActions, library.offline.contains(record) else { return }
+    guard canUseOfflineActions, visibleRecords.contains(record) else { return }
     shownFileActions = record
     pendingRemoval = record
   }
