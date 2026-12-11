@@ -50,6 +50,27 @@ enum FileActionsPresentationStyle {
 }
 
 @MainActor
+struct CompactFileActivationStyle: PrimitiveButtonStyle {
+  let openActions: () -> Void
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .contentShape(Rectangle())
+      .gesture(
+        LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in
+          switch gesture {
+          case .first: openActions()
+          case .second: configuration.trigger()
+          }
+        }
+      )
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { configuration.trigger() }
+      .accessibilityAction(named: Text("Actions")) { openActions() }
+  }
+}
+
+@MainActor
 struct FileActionsSheet<Actions: View>: View {
   let itemName: String
   let cancel: () -> Void
@@ -114,6 +135,7 @@ struct FileActionsSheet<Actions: View>: View {
         Text("Actions")
           .font(.headline)
           .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("files.actions.panel-title")
           .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
         Button(role: .cancel, action: cancel) {

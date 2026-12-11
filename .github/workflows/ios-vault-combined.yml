@@ -317,6 +317,7 @@ jobs:
               -only-testing:RaiunAppTests/FileActionsPresentationTests \
               -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testCompactFileActionsCanPreviewAndCancelWithoutCoveringFiles \
               -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType \
+              -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_RECENT_COPY" == true ]]; then

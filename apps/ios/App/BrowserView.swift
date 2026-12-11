@@ -1552,7 +1552,7 @@ struct BrowserView: View {
           } else {
             fileRowContext(item) {
               HStack(spacing: 8) {
-                Button {
+                let primary = Button {
                   activate(item)
                 } label: {
                   FileRow(
@@ -1562,8 +1562,8 @@ struct BrowserView: View {
                   .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                   .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("files.item.\(item.id)")
+                filePrimaryButton(primary, item: item)
+                  .accessibilityIdentifier("files.item.\(item.id)")
                 itemActionsButton(item)
               }
             }
@@ -1619,7 +1619,7 @@ struct BrowserView: View {
   private func gridButton(_ item: CloudItem) -> some View {
     let selected = isSelectingFiles && fileIsSelected(item)
     let selectedContent = selected ? theme.onSelectedTile : nil
-    return Button {
+    let primary = Button {
       if isSelectingFiles { toggleSelectedFile(item) } else { activate(item) }
     } label: {
       VStack(alignment: .leading, spacing: 10) {
@@ -1643,10 +1643,10 @@ struct BrowserView: View {
         selectionBackground(for: item, tile: true).clipShape(.rect(cornerRadius: 14))
       }
     }
-    .buttonStyle(.plain)
-    .disabled(isSelectingFiles && !canSelectRow(item))
-    .accessibilityAddTraits(selected ? .isSelected : [])
-    .accessibilityIdentifier("files.item.\(item.id)")
+    return filePrimaryButton(primary, item: item)
+      .disabled(isSelectingFiles && !canSelectRow(item))
+      .accessibilityAddTraits(selected ? .isSelected : [])
+      .accessibilityIdentifier("files.item.\(item.id)")
   }
 
   private func fileIsSelected(_ item: CloudItem) -> Bool {
@@ -1828,9 +1828,19 @@ struct BrowserView: View {
     _ item: CloudItem, @ViewBuilder content: () -> Content
   ) -> some View {
     if usesFileActionsPanel {
-      content().onLongPressGesture { openFileActions(item) }
+      content()
     } else {
       content().contextMenu { itemActions(item) }
+    }
+  }
+
+  @ViewBuilder private func filePrimaryButton<Label: View>(
+    _ button: Button<Label>, item: CloudItem
+  ) -> some View {
+    if usesFileActionsPanel && !isSelectingFiles {
+      button.buttonStyle(CompactFileActivationStyle { openFileActions(item) })
+    } else {
+      button.buttonStyle(.plain)
     }
   }
 

@@ -25,19 +25,21 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
       return
     }
     rowActions.tap()
-    let actionsBar = app.navigationBars["Actions"]
     let actionList = app.scrollViews["files.actions.options"]
-    guard actionsBar.waitForExistence(timeout: 5),
-      app.navigationBars.matching(identifier: "Actions").count == 1,
-      actionList.waitForExistence(timeout: 5),
+    guard actionList.waitForExistence(timeout: 5),
       app.scrollViews.matching(identifier: "files.actions.options").count == 1
     else {
-      capture(app, stage: "details-actions-sheet-unavailable")
-      XCTFail("The file Actions sheet did not appear.")
+      capture(app, stage: "details-actions-unavailable")
+      XCTFail("The file Actions controls did not appear.")
       return
     }
-    let details = app.buttons["Details"]
-    guard app.buttons.matching(identifier: "Details").count == 1,
+    if app.descendants(matching: .any)["navigation.dock"].exists {
+      XCTAssertTrue(app.staticTexts["files.actions.panel-title"].exists)
+    } else {
+      XCTAssertEqual(app.navigationBars.matching(identifier: "Actions").count, 1)
+    }
+    let details = actionList.buttons["Details"]
+    guard actionList.buttons.matching(identifier: "Details").count == 1,
       details.waitForExistence(timeout: 5), details.isHittable
     else {
       capture(app, stage: "details-action-unavailable")
@@ -75,9 +77,13 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
 
     let panel = app.scrollViews["files.actions.options"]
     let cancel = app.buttons["files.actions.cancel"]
-    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    let opened = panel.waitForExistence(timeout: 5)
+    if !opened { capture(app, stage: "compact-long-press-panel-unavailable") }
+    XCTAssertTrue(opened)
     XCTAssertTrue(cancel.isHittable)
     XCTAssertFalse(file.isHittable)
+    XCTAssertFalse(
+      app.staticTexts["preview.error"].exists, "Long press must not activate the file.")
     XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
     let image = XCTAttachment(screenshot: app.screenshot())
     image.name = "compact-files-hit-test-compact-file-actions-panel"
