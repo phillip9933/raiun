@@ -82,9 +82,7 @@ struct SettingsAccountsSection: View {
 
   private func accountIdentity(_ account: SavedAccount) -> some View {
     VStack(alignment: .leading) {
-      Text(verbatim: account.displayName)
-        .font(.body)
-        .fixedSize(horizontal: false, vertical: true)
+      PreferredSizeNotice(text: account.displayName, identifier: "settings.account.display-name")
         .settingsProbeGeometry("Account name")
       Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
