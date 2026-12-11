@@ -548,7 +548,7 @@ final class RaiunUITests: XCTestCase {
     upload.tap()
     let choose = app.buttons["upload.choose"]
     let openedUpload = choose.waitForExistence(timeout: 5)
-    if !openedUpload { captureSyntheticState(app, name: "upload-form-unavailable") }
+    if !openedUpload { captureUploadState(app, name: "upload-form-unavailable") }
     XCTAssertTrue(openedUpload)
     XCTAssertFalse(addPanel.exists)
     XCTAssertTrue(choose.isEnabled)
@@ -578,7 +578,7 @@ final class RaiunUITests: XCTestCase {
         let name =
           documentPicker.exists
           ? "upload-picker-dismiss-control-unavailable" : "upload-picker-not-confirmed"
-        captureSyntheticState(app, name: name)
+        captureUploadState(app, name: name)
         return XCTFail("A unique native picker dismissal control was not confirmed.")
       }
       cancel.tap()
@@ -599,9 +599,22 @@ final class RaiunUITests: XCTestCase {
       object: originalFile)
     let returnResult = XCTWaiter.wait(for: [returnedToFiles], timeout: 5)
     if returnResult != .completed {
-      captureSyntheticState(app, name: "upload-review-return-unavailable")
+      captureUploadState(app, name: "upload-review-return-unavailable")
     }
     XCTAssertEqual(returnResult, .completed)
+  }
+
+  @MainActor
+  private func captureUploadState(_ app: XCUIApplication, name: String) {
+    XCTAssertTrue(app.launchArguments.contains("--ui-upload-picker-test"))
+    let state = app.state
+    let report = XCTAttachment(string: "App state after \(name): \(state.rawValue)")
+    report.name = "\(name)-app-state"
+    report.lifetime = .keepAlways
+    add(report)
+    if state == .runningForeground && app.exists {
+      captureSyntheticState(app, name: name)
+    }
   }
 
   @MainActor

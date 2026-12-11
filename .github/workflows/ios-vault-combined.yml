@@ -315,6 +315,7 @@ jobs:
           )
           test_status=0
           if [[ "$RAIUN_IOS_PARITY_CHECKPOINT" == true ]]; then
+            touch "$RUNNER_TEMP/RaiunFocusedTestsStarted"
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
@@ -645,7 +646,7 @@ jobs:
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           fi
           xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
-            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 "' \
+            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_UPLOAD_REVIEW "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
           xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
             --predicate 'eventMessage BEGINSWITH "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 "' \
@@ -690,6 +691,48 @@ jobs:
               if valid:
                   (evidence / f"dock-admission-{fixture}.json").write_text(json.dumps(events, indent=2) + "\n")
           (evidence / "dock-admission-observation.json").write_text(json.dumps(report, indent=2) + "\n")
+          PY
+          fi
+          if [[ "$RAIUN_IOS_PARITY_CHECKPOINT" == true ]]; then
+            python3 - "$simulator" <<'PY' || true
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          started = (Path(os.environ["RUNNER_TEMP"]) / "RaiunFocusedTestsStarted").stat().st_mtime
+          evidence = Path(os.environ["RAIUN_VAULT_EVIDENCE"])
+          logs = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+          device_logs = Path.home() / "Library" / "Developer" / "CoreSimulator" / "Devices"
+          device_logs = device_logs / sys.argv[1] / "data" / "Library" / "Logs" / "CrashReporter"
+          reports = []
+          for path in sorted({*logs.glob("Raiun-*.ips"), *device_logs.glob("Raiun-*.ips")}):
+              if len(reports) >= 8:
+                  break
+              try:
+                  if path.is_symlink() or not path.is_file():
+                      continue
+                  stat = path.stat()
+                  if stat.st_mtime < started or stat.st_size > 2_000_000:
+                      continue
+                  header_line, report_data = path.read_text().split("\n", 1)
+                  header, report = json.loads(header_line), json.loads(report_data)
+                  if header.get("bundleID") != "app.raiun.ios" or report.get("procName") != "Raiun":
+                      continue
+                  thread_index = report.get("faultingThread")
+                  threads = report.get("threads", [])
+                  frames = threads[thread_index].get("frames", []) if (
+                      isinstance(thread_index, int) and 0 <= thread_index < len(threads)) else []
+                  reports.append({
+                      "exception": report.get("exception", {}).get("type"),
+                      "signal": report.get("exception", {}).get("signal"),
+                      "terminationNamespace": report.get("termination", {}).get("namespace"),
+                      "terminationCode": report.get("termination", {}).get("code"),
+                      "faultSymbols": [str(frame.get("symbol", ""))[:240] for frame in frames[:20]],
+                  })
+              except (OSError, AttributeError, ValueError, TypeError):
+                  continue
+          (evidence / "focused-app-termination.json").write_text(json.dumps(reports, indent=2) + "\n")
           PY
           fi
           if [[ -d "$result" ]]; then
@@ -1029,6 +1072,7 @@ jobs:
             ios-vault-combined-evidence/simulator-test.log
             ios-vault-combined-evidence/simulator-tests.json
             ios-vault-combined-evidence/lock-window-lifecycle.log
+            ios-vault-combined-evidence/focused-app-termination.json
             ios-vault-combined-evidence/text-editor-surface-attachments/*
             ios-vault-combined-evidence/wallpaper-seed.sha256
             ios-vault-combined-evidence/wallpaper-picker*.log

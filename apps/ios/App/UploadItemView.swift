@@ -24,6 +24,12 @@ enum UploadPickerUITestMode {
       false
     #endif
   }
+
+  static func record(_ milestone: StaticString) {
+    #if DEBUG
+      if enabled { NSLog("RAIUN_UI_UPLOAD_REVIEW %@", String(describing: milestone)) }
+    #endif
+  }
 }
 
 struct UploadItemView: View {
@@ -190,6 +196,7 @@ struct UploadItemView: View {
       let reviewSelection = selection
       let library = store.library
       UploadReviewLifetime {
+        UploadPickerUITestMode.record("review-dismantled")
         if !reviewSelection.abandon() {
           library.message = UploadPickerError.cleanup.localizedDescription
         }
@@ -287,8 +294,10 @@ struct UploadItemView: View {
   }
 
   private func close() {
+    UploadPickerUITestMode.record("close-started")
     conflict = nil
     if selection.abandon() {
+      UploadPickerUITestMode.record("dismiss-requested")
       dismiss()
     } else {
       store.library.message = UploadPickerError.cleanup.localizedDescription
@@ -368,8 +377,11 @@ private final class UploadSelection: ObservableObject {
   }
 
   func abandon() -> Bool {
-    checking?.cancel()
-    closed = true
+    // The review lifetime also calls this during teardown after explicit Cancel.
+    if !closed {
+      checking?.cancel()
+      closed = true
+    }
     return releaseSelection()
   }
 }
