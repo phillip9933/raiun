@@ -716,11 +716,13 @@ final class CompactNavigationUITests: XCTestCase {
     enum Unavailable: Error { case setting }
     let form = app.collectionViews["screen.appearance"]
     guard form.waitForExistence(timeout: 5) else { throw Unavailable.setting }
-    for _ in 0..<4 where !row.isHittable { form.swipeUp() }
-    guard row.isHittable else {
-      XCTFail("The Appearance option must be hittable.")
-      throw Unavailable.setting
+    if row.isHittable { return }
+    for _ in 0..<4 {
+      form.swipeUp()
+      if row.isHittable { return }
     }
+    XCTFail("The Appearance option must be hittable.")
+    throw Unavailable.setting
   }
 
   @MainActor
@@ -753,8 +755,12 @@ final class CompactNavigationUITests: XCTestCase {
   private func revealTabSwitch(_ control: XCUIElement, in app: XCUIApplication) {
     let list = app.collectionViews["settings.tab-order.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 5))
-    for _ in 0..<3 where !control.isHittable { list.swipeUp() }
-    XCTAssertTrue(control.isHittable)
+    if control.isHittable { return }
+    for _ in 0..<3 {
+      list.swipeUp()
+      if control.isHittable { return }
+    }
+    XCTFail("The tab pin switch must be hittable.")
   }
 
   @MainActor
