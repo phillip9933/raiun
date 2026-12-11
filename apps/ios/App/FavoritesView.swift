@@ -330,7 +330,7 @@ private struct FavoritesContent: View {
 
   private var accountSummary: some View {
     Section {
-      if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+      if UIDevice.current.userInterfaceIdiom != .phone {
         Text(context.account.displayName).font(.headline)
         Text(context.account.server.host ?? "").font(.caption)
           .fixedSize(horizontal: false, vertical: true)

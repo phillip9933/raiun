@@ -31,6 +31,10 @@ final class FavoritesJourneyTests: XCTestCase {
     let error = app.staticTexts["favorites.error"]
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
+    if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertFalse(app.staticTexts["Alex Morgan"].exists)
+      XCTAssertFalse(app.staticTexts["Server: cloud.example.invalid"].exists)
+    }
     XCTAssertFalse(app.staticTexts["Favorites has not been checked yet."].exists)
     XCTAssertFalse(app.descendants(matching: .any)["favorites.empty"].exists)
     XCTAssertFalse(app.staticTexts["Show in folder"].exists)

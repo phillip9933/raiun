@@ -267,7 +267,7 @@ private struct RecentsContent: View {
 
   private var accountSummary: some View {
     Section {
-      if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+      if UIDevice.current.userInterfaceIdiom != .phone {
         Text(context.account.displayName).font(.headline)
           .fixedSize(horizontal: false, vertical: true)
         Text(context.account.server.host ?? "").font(.caption)

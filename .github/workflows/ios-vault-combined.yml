@@ -329,6 +329,7 @@ jobs:
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
+                -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
                 -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge
               )

@@ -207,6 +207,10 @@ final class RecentsJourneyTests: XCTestCase {
     let error = app.staticTexts["recents.error"]
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
+    if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertFalse(app.staticTexts["Alex Morgan"].exists)
+      XCTAssertFalse(app.staticTexts["Server: cloud.example.invalid"].exists)
+    }
     XCTAssertFalse(app.buttons["Try again"].exists)
     XCTAssertFalse(app.staticTexts["recents.removal-note"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["recents.empty"].exists)
