@@ -20,7 +20,9 @@ final class OfflineActionsUITests: XCTestCase {
 
       let actions = app.buttons["offline.item-actions.offline-project-plan"]
       XCTAssertTrue(actions.waitForExistence(timeout: 8))
-      let list = app.collectionViews["offline.file-list"]
+      let list = app.collectionViews.matching(
+        NSPredicate(format: "identifier IN %@", ["screen.offline", "offline.file-list"])
+      ).firstMatch
       let dock = app.descendants(matching: .any)["navigation.dock"]
       let hittable = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
       let ready = XCTNSPredicateExpectation(predicate: hittable, object: actions)
@@ -67,6 +69,11 @@ final class OfflineActionsUITests: XCTestCase {
       XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
       XCTAssertTrue(panel.buttons["offline.confirm-remove-download"].exists)
       let cancel = panel.buttons["Cancel"]
+      XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+      let removalScreenshot = XCTAttachment(screenshot: app.screenshot())
+      removalScreenshot.name = "offline-synthetic-actions-\(layout)-confirmation"
+      removalScreenshot.lifetime = .keepAlways
+      add(removalScreenshot)
       if !cancel.isHittable { list.swipeUp() }
       XCTAssertTrue(cancel.isHittable)
       cancel.tap()

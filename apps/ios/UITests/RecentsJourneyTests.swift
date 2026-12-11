@@ -104,6 +104,52 @@ final class RecentsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testRecentRowActionsStayAvailable() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+
+    for (layout, layoutLabel) in [("list", "Detailed list"), ("tiles", "Grid view")] {
+      app.launchArguments =
+        Self.sampleLaunchArguments + [
+          "--ui-recents-open-test", "-AppleLanguages", "(en)", "-browserFileLayout", layout,
+        ]
+      app.launch()
+      try NavigationJourney.open("recents", in: app)
+      let layoutButton = app.buttons["recents.view-toggle"]
+      XCTAssertTrue(layoutButton.waitForExistence(timeout: 8), layout)
+      XCTAssertEqual(layoutButton.value as? String, layoutLabel)
+      let row = app.buttons["recents.open-file"]
+      XCTAssertTrue(row.waitForExistence(timeout: 8), layout)
+      XCTAssertTrue(row.isHittable, layout)
+      XCTAssertTrue(row.label.contains("Project plan.pdf"), layout)
+
+      let actions = app.buttons["recents.row.actions"]
+      XCTAssertTrue(actions.waitForExistence(timeout: 5), layout)
+      XCTAssertTrue(actions.isHittable, layout)
+      actions.tap()
+
+      let showInFolder = app.buttons["Show in folder"]
+      let available = showInFolder.waitForExistence(timeout: 5) && showInFolder.isHittable
+      if !available {
+        let details = XCTAttachment(string: app.debugDescription)
+        details.name = "recents-row-actions-\(layout)-hierarchy"
+        details.lifetime = .keepAlways
+        add(details)
+      }
+      let screenshot = XCTAttachment(screenshot: app.screenshot())
+      screenshot.name = "recents-row-actions-\(layout)"
+      screenshot.lifetime = .keepAlways
+      add(screenshot)
+      XCTAssertTrue(available, layout)
+      let remove = app.buttons["Remove from Recents"]
+      XCTAssertTrue(remove.exists && remove.isHittable, layout)
+      XCTAssertFalse(app.staticTexts["Opening Raiun"].exists, layout)
+      app.terminate()
+    }
+  }
+
+  @MainActor
   private func assertRecentOpenReachesFilesPreview(in app: XCUIApplication) {
     let recent = app.buttons["recents.open-file"]
     XCTAssertTrue(recent.waitForExistence(timeout: 10))
