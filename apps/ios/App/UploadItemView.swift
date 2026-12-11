@@ -52,6 +52,11 @@ struct UploadItemView: View {
 
   private var checking: Task<Void, Never>? { selection.checking }
 
+  private var usesDirectPicker: Bool {
+    if #available(iOS 19, *) { return false }
+    return usesFullScreenPicker
+  }
+
   private var contextAvailable: Bool {
     store.contentIsReady && store.contextGeneration == destination.generation
       && !store.recoveryRequired && !store.recoveryInProgress
@@ -96,13 +101,10 @@ struct UploadItemView: View {
           Button(
             selection.copy == nil ? "Choose file" : "Choose another file",
             systemImage: "doc.badge.plus"
-          ) {
-            guard selection.releaseSelection() else { return }
-            pickerRequest = PickerRequest()
-          }
+          ) { openPicker() }
           .disabled(
             !contextAvailable || store.loading
-              || checking != nil || conflict != nil
+              || checking != nil || conflict != nil || pickerRequest != nil
               || (store.isUITest && !UploadPickerUITestMode.enabled) || selection.closed
           )
           .accessibilityIdentifier("upload.choose")
@@ -201,27 +203,106 @@ struct UploadItemView: View {
           library.message = UploadPickerError.cleanup.localizedDescription
         }
       }
+      if usesDirectPicker {
+        LocalPreviewAnchor(host: reviewSelection.pickerHost)
+          .frame(width: 0, height: 0)
+          .accessibilityHidden(true)
+          .allowsHitTesting(false)
+      }
     }
     // A partial picker sheet can leave the admitted root short of the window's bounds.
     .sheet(item: usesFullScreenPicker ? .constant(nil) : $pickerRequest, content: documentPicker)
     .fullScreenCover(
-      item: usesFullScreenPicker ? $pickerRequest : .constant(nil), content: documentPicker)
+      item: usesFullScreenPicker && !usesDirectPicker ? $pickerRequest : .constant(nil),
+      content: documentPicker)
+  }
+
+  private func openPicker() {
+    guard pickerRequest == nil, selection.releaseSelection() else { return }
+    let request = PickerRequest()
+    if usesDirectPicker {
+      presentDirectPicker(request)
+    } else {
+      pickerRequest = request
+    }
+  }
+
+  private func presentDirectPicker(_ request: PickerRequest) {
+    let reviewSelection = selection
+    let host = reviewSelection.pickerHost
+    guard scenePhase == .active, contextAvailable, !reviewSelection.closed,
+      let sceneID, let revision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission(),
+      let presenter = host.resolvedPresenter(), let anchor = host.controller,
+      let window = anchor.viewIfLoaded?.window, let scene = window.windowScene,
+      let root = window.rootViewController, scene.activationState == .foregroundActive,
+      !window.isHidden, window.isUserInteractionEnabled, presenter.presentedViewController == nil,
+      presenter.transitionCoordinator == nil
+    else {
+      reviewSelection.message = String(localized: "Could not open Files. Try again.")
+      return
+    }
+    // iOS 18 can attach a SwiftUI-hosted picker without showing its remote Files interface.
+    let picker = UploadNativeDocumentPicker(forOpeningContentTypes: [.data], asCopy: true)
+    picker.allowsMultipleSelection = false
+    picker.modalPresentationStyle = .fullScreen
+    let delegate = RaiunDocumentPicker.Coordinator {
+      [weak presenter, weak anchor, weak window, weak scene, weak root, weak picker] urls in
+      let ownerIsCurrent: Bool
+      if let presenter, let anchor, let window, let scene, let root, let picker {
+        ownerIsCurrent =
+          host.controller === anchor && window.windowScene === scene
+          && window.rootViewController === root && !window.isHidden
+          && scene.activationState == .foregroundActive
+          && presenter.presentingViewController != nil
+          && (presenter.presentedViewController == nil
+            || presenter.presentedViewController === picker)
+          && presenter.viewIfLoaded.map { anchor.viewIfLoaded?.isDescendant(of: $0) == true }
+            == true
+          && store.appLock.ownerSceneRevision(sceneID) == revision
+          && store.appLock.accepts(admission)
+      } else {
+        ownerIsCurrent = false
+      }
+      finishPicker(request, urls: urls, selection: reviewSelection, ownerIsCurrent: ownerIsCurrent)
+    } onCancel: {
+      if !reviewSelection.closed, pickerRequest?.id == request.id { pickerRequest = nil }
+    }
+    picker.retainedDelegate = delegate
+    picker.delegate = delegate
+    pickerRequest = request
+    UploadPickerUITestMode.record("direct-picker-present-requested")
+    presenter.present(picker, animated: true)
+    DispatchQueue.main.async { [weak presenter, weak picker] in
+      guard !reviewSelection.closed, pickerRequest?.id == request.id,
+        picker?.presentingViewController == nil,
+        picker == nil || presenter?.presentedViewController !== picker
+      else { return }
+      pickerRequest = nil
+      reviewSelection.message = String(localized: "Could not open Files. Try again.")
+    }
   }
 
   private func documentPicker(_ request: PickerRequest) -> RaiunDocumentPicker {
     RaiunDocumentPicker { urls in
-      let isCurrent = pickerRequest?.id == request.id
-      if isCurrent { pickerRequest = nil }
-      let admitted = isCurrent && !selection.closed && contextAvailable
-      selection.receive(urls, accountID: destination.account.id, admitted: admitted)
-      if admitted, let copy = selection.copy { name = copy.url.lastPathComponent }
-      if let message = selection.message,
-        selection.closed || !admitted || copies.failedCount > 0
-      {
-        store.library.message = message
-      }
+      finishPicker(request, urls: urls, selection: selection, ownerIsCurrent: true)
     } onCancel: {
       if pickerRequest?.id == request.id { pickerRequest = nil }
+    }
+  }
+
+  private func finishPicker(
+    _ request: PickerRequest, urls: [URL], selection: UploadSelection, ownerIsCurrent: Bool
+  ) {
+    let isCurrent = !selection.closed && pickerRequest?.id == request.id
+    if isCurrent { pickerRequest = nil }
+    let admitted = isCurrent && ownerIsCurrent && contextAvailable
+    selection.receive(urls, accountID: destination.account.id, admitted: admitted)
+    if admitted, let copy = selection.copy { name = copy.url.lastPathComponent }
+    if let message = selection.message,
+      selection.closed || !admitted || copies.failedCount > 0
+    {
+      store.library.message = message
     }
   }
 
@@ -329,6 +410,7 @@ private struct UploadReviewLifetime: UIViewControllerRepresentable {
 
 @MainActor
 private final class UploadSelection: ObservableObject {
+  let pickerHost = LocalPreviewPresentationHost()
   @Published var copy: UploadPickerCopy?
   @Published var message: String?
   @Published var closed = false
@@ -383,6 +465,16 @@ private final class UploadSelection: ObservableObject {
       closed = true
     }
     return releaseSelection()
+  }
+}
+
+private final class UploadNativeDocumentPicker: UIDocumentPickerViewController {
+  var retainedDelegate: RaiunDocumentPicker.Coordinator?
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    viewIfLoaded?.accessibilityIdentifier = "upload.document-picker"
+    UploadPickerUITestMode.record("direct-picker-appeared")
   }
 }
 

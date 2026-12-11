@@ -20,15 +20,42 @@ final class OfflineActionsUITests: XCTestCase {
 
       let actions = app.buttons["offline.item-actions.offline-project-plan"]
       XCTAssertTrue(actions.waitForExistence(timeout: 8))
-      XCTAssertTrue(actions.isHittable)
-      XCTAssertEqual(actions.label, "Actions for Project plan.pdf")
+      let list = app.collectionViews["offline.file-list"]
+      let dock = app.descendants(matching: .any)["navigation.dock"]
+      let hittable = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+      let ready = XCTNSPredicateExpectation(predicate: hittable, object: actions)
+      if XCTWaiter.wait(for: [ready], timeout: 3) != .completed, list.exists {
+        let bottom = dock.exists ? min(list.frame.maxY, dock.frame.minY) : list.frame.maxY
+        if actions.frame.maxY > bottom {
+          list.swipeUp()
+          let visible = XCTNSPredicateExpectation(predicate: hittable, object: actions)
+          _ = XCTWaiter.wait(for: [visible], timeout: 3)
+        }
+      }
+      if !actions.isHittable {
+        let listFrame = list.exists ? list.frame : .null
+        let dockFrame = dock.exists ? dock.frame : .null
+        let details = XCTAttachment(
+          string: """
+            Offline layout: \(layout)
+            Actions: \(actions.frame), enabled: \(actions.isEnabled)
+            Layout control: \(layoutButton.frame), hittable: \(layoutButton.isHittable)
+            List: \(listFrame), dock: \(dockFrame)
+            \(app.debugDescription)
+            """)
+        details.name = "offline-synthetic-actions-\(layout)-unavailable"
+        details.lifetime = .keepAlways
+        add(details)
+      }
       let screenshot = XCTAttachment(screenshot: app.screenshot())
       screenshot.name = "offline-synthetic-actions-\(layout)"
       screenshot.lifetime = .keepAlways
       add(screenshot)
+      XCTAssertTrue(actions.isHittable)
+      XCTAssertEqual(actions.label, "Actions for Project plan.pdf")
       actions.tap()
 
-      let removeAction = app.buttons["offline.remove-download"]
+      let removeAction = app.buttons["Remove download"]
       XCTAssertTrue(removeAction.waitForExistence(timeout: 5))
       removeAction.tap()
 

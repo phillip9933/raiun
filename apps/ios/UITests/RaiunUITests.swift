@@ -557,31 +557,35 @@ final class RaiunUITests: XCTestCase {
     for _ in 0..<2 {
       choose.tap()
       let documentPicker = app.descendants(matching: .any)["upload.document-picker"]
-      // Use the actual system picker, without selecting, injecting or capturing files.
-      // Some versions keep the native child view outside the app accessibility tree.
-      // Prove a unique new dismissal control and that the form can no longer be touched.
-      let controls = app.buttons.matching(
-        NSPredicate(
-          format: "label == %@ AND identifier != %@", "Cancel", "upload.cancel")
-      )
+      // Search the presented picker instead of the app's covered navigation bars.
+      let controls = documentPicker.buttons.matching(NSPredicate(format: "label == %@", "Cancel"))
+      let cancel = controls.firstMatch
       let presented = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
-        object: controls.firstMatch)
+        predicate: NSPredicate(format: "exists == true AND enabled == true"), object: cancel)
       let cancelResult = XCTWaiter.wait(for: [presented], timeout: 30)
-      let visibleControls = controls.allElementsBoundByIndex.filter {
-        $0.isHittable && $0.isEnabled
-      }
-      guard cancelResult == .completed, visibleControls.count == 1,
-        let cancel = visibleControls.first, !choose.isHittable
-      else {
-        XCTAssertTrue(app.launchArguments.contains("--ui-upload-picker-test"))
+      guard cancelResult == .completed, controls.count == 1, !choose.isHittable else {
         let name =
           documentPicker.exists
           ? "upload-picker-dismiss-control-unavailable" : "upload-picker-not-confirmed"
         captureUploadState(app, name: name)
         return XCTFail("A unique native picker dismissal control was not confirmed.")
       }
-      cancel.tap()
+      if cancel.isHittable {
+        cancel.tap()
+      } else {
+        // The remote Files view can expose a visible button inside a separate hit-test tree.
+        let frame = cancel.frame
+        let screen = app.frame
+        guard !frame.isEmpty, documentPicker.frame.contains(frame), screen.contains(frame),
+          documentPicker.buttons["Browse"].exists
+        else {
+          captureUploadState(app, name: "upload-picker-dismiss-control-unavailable")
+          return XCTFail("The native picker dismissal control was outside the picker.")
+        }
+        app.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: frame.midX - screen.minX, dy: frame.midY - screen.minY))
+          .tap()
+      }
       let returned = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
         object: choose)

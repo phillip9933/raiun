@@ -108,7 +108,8 @@
         library.installOfflineActionsFixture(
           OfflineRecord(
             id: "offline-project-plan", accountID: UITestFiles.account.id,
-            item: plan, spaceID: UITestFiles.space.id, savedAt: .distantPast))
+            item: plan, spaceID: UITestFiles.space.id,
+            savedAt: Date(timeIntervalSince1970: 1_767_225_600)))
       }
       if arguments.contains("--ui-recents-open-test"),
         let services = try? UITestFiles.recentOpenServices()

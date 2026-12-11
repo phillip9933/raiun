@@ -1,5 +1,6 @@
 import RaiunCore
 import SwiftUI
+import UIKit
 
 struct OfflineView: View {
   @EnvironmentObject private var store: AppStore
@@ -42,7 +43,9 @@ struct OfflineView: View {
 
   var body: some View {
     observedLibrary
-      .confirmationDialog("Remove downloaded file?", isPresented: showsSingleRemoval) {
+      .confirmationDialog(
+        "Remove downloaded file?", isPresented: showsSingleRemoval, titleVisibility: .visible
+      ) {
         Button("Remove download", role: .destructive) { removeSingleDownload() }
       } message: {
         Text("This removes the saved copy from this device. The server file stays available.")
@@ -108,6 +111,7 @@ struct OfflineView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .accessibilityIdentifier("offline.file-list")
       }
     }
   }
@@ -281,6 +285,7 @@ struct OfflineView: View {
   private func removeSingleDownload() {
     guard let record = pendingRemoval else { return }
     pendingRemoval = nil
+    guard canUseOfflineActions, library.offline.contains(record) else { return }
     library.removeOffline(record)
   }
 
@@ -362,20 +367,25 @@ struct OfflineView: View {
   }
 
   private func offlineActionsMenu(_ record: OfflineRecord) -> some View {
-    Menu {
-      offlineActions(record)
-    } label: {
-      Label("Actions", systemImage: "ellipsis.circle")
-        .labelStyle(.iconOnly)
-        .frame(width: itemActionsSize, height: itemActionsSize)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.borderless)
-    .accessibilityLabel(Text("Actions for \(record.item.name)"))
-    .accessibilityIdentifier("offline.item-actions.\(record.id)")
-    .disabled(
-      scenePhase != .active || !store.contentIsReady || store.recoveryRequired
-        || store.recoveryInProgress)
+    OfflineActionsMenuButton(
+      title: String(localized: "Actions for \(record.item.name)"),
+      identifier: "offline.item-actions.\(record.id)", tint: theme.accent,
+      canUse: canUseOfflineActions,
+      refresh: store.isUITest ? nil : { startSavedDownloadRefresh(record) },
+      canRefresh: refreshAccess == nil,
+      remove: { requestDownloadRemoval(record) }
+    )
+    .frame(width: itemActionsSize, height: itemActionsSize)
+  }
+
+  private var canUseOfflineActions: Bool {
+    review == nil && scenePhase == .active && store.contentIsReady
+      && !store.recoveryRequired && !store.recoveryInProgress
+  }
+
+  private func requestDownloadRemoval(_ record: OfflineRecord) {
+    guard canUseOfflineActions, library.offline.contains(record) else { return }
+    pendingRemoval = record
   }
 
   @ViewBuilder private func offlineActions(_ record: OfflineRecord) -> some View {
@@ -387,7 +397,7 @@ struct OfflineView: View {
       .accessibilityIdentifier("offline.refresh-saved-copy")
     }
     Button("Remove download", systemImage: "trash", role: .destructive) {
-      pendingRemoval = record
+      requestDownloadRemoval(record)
     }
     .accessibilityIdentifier("offline.remove-download")
   }
@@ -513,7 +523,7 @@ struct OfflineView: View {
   }
 
   private func startSavedDownloadRefresh(_ record: OfflineRecord) {
-    guard refreshAccess == nil, scenePhase == .active, let sceneID,
+    guard canUseOfflineActions, refreshAccess == nil, let sceneID,
       let request = try? SavedDownloadRefreshAccess(record: record, store: store, scene: sceneID)
     else { return }
     refreshOutcome = nil
@@ -607,6 +617,46 @@ struct OfflineView: View {
   private func clearTextDrafts() {
     showTextDraftError = false
     textDraftAccess = nil
+  }
+}
+
+private struct OfflineActionsMenuButton: UIViewRepresentable {
+  let title: String
+  let identifier: String
+  let tint: Color
+  let canUse: Bool
+  let refresh: (@MainActor () -> Void)?
+  let canRefresh: Bool
+  let remove: @MainActor () -> Void
+
+  func makeUIView(context: Context) -> UIButton {
+    let button = UIButton(type: .system)
+    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+    button.setImage(UIImage(systemName: "ellipsis.circle", withConfiguration: symbol), for: .normal)
+    button.showsMenuAsPrimaryAction = true
+    return button
+  }
+
+  func updateUIView(_ button: UIButton, context: Context) {
+    button.accessibilityLabel = title
+    button.accessibilityIdentifier = identifier
+    button.tintColor = UIColor(tint)
+    button.isEnabled = canUse
+    var actions: [UIAction] = []
+    if let refresh {
+      actions.append(
+        UIAction(
+          title: String(localized: "Refresh saved copy"),
+          image: UIImage(systemName: "arrow.clockwise"),
+          attributes: canRefresh ? [] : .disabled
+        ) { _ in refresh() })
+    }
+    actions.append(
+      UIAction(
+        title: String(localized: "Remove download"), image: UIImage(systemName: "trash"),
+        attributes: .destructive
+      ) { _ in remove() })
+    button.menu = UIMenu(children: actions)
   }
 }
 
