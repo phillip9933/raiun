@@ -129,7 +129,7 @@ final class SearchJourneyTests: XCTestCase {
     let listIndex = try XCTUnwrap(candidates.first?.offset)
     let list = app.collectionViews.element(boundBy: listIndex)
     XCTAssertTrue(list.waitForExistence(timeout: 5))
-    let showsInlineSearch = app.collectionViews["files.account-search-inline"].exists
+    let showsInlineSearch = app.descendants(matching: .any)["files.top-search-bar"].exists
     let accountDetails = [
       list.staticTexts["Alex Morgan"], list.staticTexts["Server: cloud.example.invalid"],
     ]
@@ -183,7 +183,7 @@ final class SearchJourneyTests: XCTestCase {
     let maximumDrags = 8
     for attempt in 0...maximumDrags {
       let screen = app.frame
-      let inline = app.collectionViews["files.account-search-inline"].exists
+      let inline = app.descendants(matching: .any)["files.top-search-bar"].exists
       let header =
         inline
         ? app.descendants(matching: .any)["files.top-search-bar"] : app.navigationBars["Search"]

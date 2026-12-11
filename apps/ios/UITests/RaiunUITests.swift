@@ -425,7 +425,7 @@ final class RaiunUITests: XCTestCase {
     ).firstMatch
     XCTAssertTrue(query.waitForExistence(timeout: 5))
     if compact {
-      XCTAssertTrue(app.collectionViews["files.account-search-inline"].exists)
+      XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
       XCTAssertFalse(app.navigationBars["Search"].exists)
     }
     query.tap()

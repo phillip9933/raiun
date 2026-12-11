@@ -62,7 +62,7 @@ struct SearchView: View {
 
   var body: some View {
     if inline {
-      searchList.accessibilityIdentifier("files.account-search-inline")
+      searchList
     } else {
       NavigationStack {
         searchList.navigationTitle("Search").opaqueNavigationBarOnModernIOS()
