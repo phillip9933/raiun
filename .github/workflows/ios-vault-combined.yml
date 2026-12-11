@@ -43,6 +43,7 @@ jobs:
       RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
       RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
+      RAIUN_IOS_NESTED_QUICK_LOOK: ${{ contains(github.event.head_commit.message, '[ios-nested-quick-look]') }}
       RAIUN_IOS_COLLECTIONS_A11Y: ${{ contains(github.event.head_commit.message, '[ios-collections-a11y]') }}
       RAIUN_IOS_ACCOUNT_PUBLIC_LINK: ${{ contains(github.event.head_commit.message, '[ios-account-public-link]') }}
       RAIUN_IOS_SHEET_GEOMETRY: ${{ contains(github.event.head_commit.message, '[ios-sheet-geometry]') }}
@@ -371,6 +372,20 @@ jobs:
               -only-testing:RaiunAppTests/PhotoBackupMetadataReaderTests \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_NESTED_QUICK_LOOK" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+            if [[ -d "$result" ]]; then
+              xcrun xcresulttool get test-results tests --path "$result" \
+                > "$RAIUN_VAULT_EVIDENCE/nested-quick-look-tests.json" || test_status=1
+              jq -e '[.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier, .result]]
+                == [["LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet()", "Passed"]]' \
+                "$RAIUN_VAULT_EVIDENCE/nested-quick-look-tests.json" > /dev/null || test_status=1
+            else
+              test_status=1
+            fi
           elif [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
             sheet_selectors=()
             if [[ "$RAIUN_IOS_COMPACT_REGRESSIONS" == true || "$RAIUN_VAULT_IOS" == 26.5 ]]; then
@@ -941,6 +956,7 @@ jobs:
             ios-vault-combined-evidence/wallpaper-picker-attachments/*.txt
             ios-vault-combined-evidence/compact-files-attachments/*
             ios-vault-combined-evidence/account-public-link-tests.log
+            ios-vault-combined-evidence/nested-quick-look-tests.json
             ios-vault-combined-evidence/collections-maximum-content-size.txt
             ios-vault-combined-evidence/collections-maximum-text.log
             ios-vault-combined-evidence/collections-maximum-tests.json
