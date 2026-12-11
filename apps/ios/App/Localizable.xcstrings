@@ -14712,37 +14712,37 @@
         }
       }
     },
-    "Set up a folder backup from the Add menu in Files.": {
+    "No folder backups yet.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Richte im Menü „Hinzufügen“ unter „Dateien“ eine Ordnersicherung ein."
+            "value": "Noch keine Ordnersicherungen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configura una copia de seguridad de carpeta desde el menú Añadir de Archivos."
+            "value": "Aún no hay copias de seguridad de carpetas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configurez la sauvegarde d’un dossier depuis le menu Ajouter dans Fichiers."
+            "value": "Aucune sauvegarde de dossier pour le moment."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「ファイル」の「追加」メニューでフォルダーのバックアップを設定してください。"
+            "value": "フォルダーのバックアップはまだありません。"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "Configure uma cópia de segurança de pasta no menu Adicionar em Ficheiros."
+            "value": "Ainda não existem cópias de segurança de pastas."
           }
         }
       }

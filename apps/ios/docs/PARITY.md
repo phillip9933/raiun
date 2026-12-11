@@ -325,6 +325,11 @@ the selected folder again when saving the profile. If the creation outcome
 is uncertain, refresh the location before trying again. Shared destinations
 and live backup acceptance remain open.
 
+Folder backups in Settings has a floating Add button. It opens the same
+setup form and asks for a verified destination before enabling the local
+source picker. The Profiles list refreshes after saving. Native and
+signed-in verification of the Settings entry remain pending.
+
 The Spaces screen offers **Disabled Spaces** after account discovery. It shows
 ordinary project Spaces that the server marks disabled and lets the active
 account list. **Enable Space** and **Disable Space** each ask for confirmation

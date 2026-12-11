@@ -83,7 +83,35 @@ extension AppStore {
     if let choice, choice.scope.origin?.id != destination.id {
       throw FolderBackupProfileError.changed
     }
-    let target = choice?.target ?? destination
+    try await saveVerifiedFolderBackup(
+      source, name: name, exclusions: exclusions, dateOrganization: dateOrganization,
+      timeZoneIdentifier: timeZoneIdentifier, target: choice?.target ?? destination,
+      choice: choice, mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+  }
+
+  func saveFolderBackup(
+    _ source: FolderBackupSource, name: String, exclusions: String,
+    dateOrganization: String, timeZoneIdentifier: String, settingsScope: ScanDestinationScope,
+    choice: ChosenScanDestination, mediaType: FolderBackupMediaType = .allFiles,
+    unmeteredOnly: Bool = false
+  ) async throws {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    guard choice.scope.id == settingsScope.id,
+      choice.target.session.id == settingsScope.session.id,
+      folderBackupDestinationScopeIsCurrent(settingsScope)
+    else { throw FolderBackupProfileError.changed }
+    try await saveVerifiedFolderBackup(
+      source, name: name, exclusions: exclusions, dateOrganization: dateOrganization,
+      timeZoneIdentifier: timeZoneIdentifier, target: choice.target, choice: choice,
+      mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+  }
+
+  private func saveVerifiedFolderBackup(
+    _ source: FolderBackupSource, name: String, exclusions: String,
+    dateOrganization: String, timeZoneIdentifier: String, target: OrdinaryFolderDestination,
+    choice: ChosenScanDestination?, mediaType: FolderBackupMediaType, unmeteredOnly: Bool
+  ) async throws {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     try requireBackupDestination(target, choice: choice)
     let saved = target.session.account
     let account = CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName)
@@ -96,7 +124,7 @@ extension AppStore {
       _ = try await scanDestinationCredential(for: choice, client: client)
     } else {
       let authorization = try await credential(saved)
-      try requireBackupDestination(destination)
+      try requireBackupDestination(target)
       try await network {
         try await client.checkOrdinaryUploadFolder(
           folder, expectedID: itemID, in: space, credential: authorization)

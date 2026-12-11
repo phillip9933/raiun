@@ -3,8 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FolderBackupSetupView: View {
+  private enum Entry {
+    case files(OrdinaryFolderDestination)
+    case settings(ScanDestinationScope)
+  }
+
   @Environment(\.raiunTheme) private var theme
-  let destination: OrdinaryFolderDestination
+  private let entry: Entry
+  private let onSaved: @MainActor () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -22,11 +28,31 @@ struct FolderBackupSetupView: View {
   @State private var failure: String?
   @State private var exited = false
 
-  private var current: Bool {
-    !exited && store.folderDestinationIsCurrent(destination)
+  init(destination: OrdinaryFolderDestination) {
+    entry = .files(destination)
+    onSaved = {}
   }
+
+  init(settingsScope: ScanDestinationScope, onSaved: @escaping @MainActor () -> Void) {
+    entry = .settings(settingsScope)
+    self.onSaved = onSaved
+  }
+
+  private var current: Bool {
+    guard !exited else { return false }
+    switch entry {
+    case .files(let origin):
+      return store.folderDestinationIsCurrent(origin)
+    case .settings(let scope):
+      return sceneID == scope.scene && store.folderBackupDestinationScopeIsCurrent(scope)
+    }
+  }
+
   private var destinationCurrent: Bool {
-    guard let chosenDestination else { return true }
+    guard let chosenDestination else {
+      if case .files = entry { return true }
+      return false
+    }
     return store.scanDestinationIsCurrent(chosenDestination.target, choice: chosenDestination)
   }
   private var canChooseDestination: Bool { current && scenePhase == .active && work == nil }
@@ -35,8 +61,10 @@ struct FolderBackupSetupView: View {
     FolderBackupDateOrganizationPicker.isValid(
       dateOrganization, timeZoneIdentifier: TimeZone.current.identifier)
   }
-  private var selectedDestination: OrdinaryFolderDestination {
-    chosenDestination?.target ?? destination
+  private var selectedDestination: OrdinaryFolderDestination? {
+    if let chosenDestination { return chosenDestination.target }
+    if case .files(let origin) = entry { return origin }
+    return nil
   }
 
   var body: some View {
@@ -44,14 +72,18 @@ struct FolderBackupSetupView: View {
       Form {
         if current {
           Section("Destination") {
-            Text(verbatim: selectedDestination.session.account.displayName)
-            Text(verbatim: selectedDestination.session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(theme.mutedText)
-            Text(verbatim: selectedDestination.space.name)
-            Text(verbatim: selectedDestination.folderName).font(.headline)
-            Button("Change folder") { beginDestinationSelection() }
-              .disabled(!canChooseDestination || sceneID == nil)
-              .accessibilityIdentifier("backup.destination.change")
+            if let selectedDestination {
+              Text(verbatim: selectedDestination.session.account.displayName)
+              Text(verbatim: selectedDestination.session.account.server.host ?? "")
+                .font(.caption).foregroundStyle(theme.mutedText)
+              Text(verbatim: selectedDestination.space.name)
+              Text(verbatim: selectedDestination.folderName).font(.headline)
+            }
+            Button(selectedDestination == nil ? "Choose folder" : "Change folder") {
+              beginDestinationSelection()
+            }
+            .disabled(!canChooseDestination || sceneID == nil)
+            .accessibilityIdentifier("backup.destination.change")
           }
           Section("Source folder") {
             if source != nil {
@@ -127,14 +159,21 @@ struct FolderBackupSetupView: View {
   private func beginDestinationSelection() {
     guard canChooseDestination, let sceneID else { return }
     do {
-      destinationScope = try store.scanDestinationScope(origin: destination, scene: sceneID)
+      switch entry {
+      case .files(let origin):
+        destinationScope = try store.scanDestinationScope(origin: origin, scene: sceneID)
+      case .settings(let scope):
+        destinationScope = scope
+      }
     } catch {
       failure = Self.message(error)
     }
   }
 
   private func picked(_ result: Result<URL, any Error>) {
-    guard current, work == nil else { return }
+    guard current, destinationCurrent, work == nil, let destination = selectedDestination else {
+      return
+    }
     let url: URL
     do { url = try result.get() } catch {
       failure = "The source folder could not be selected. Try opening Files again."
@@ -155,7 +194,7 @@ struct FolderBackupSetupView: View {
           capture.cancel()
         }
         try Task.checkCancellation()
-        guard current else { return }
+        guard current, destinationCurrent else { return }
         source = bookmark
         sourceName = url.lastPathComponent
       } catch {
@@ -171,13 +210,24 @@ struct FolderBackupSetupView: View {
     work = Task {
       defer { work = nil }
       do {
-        try await store.saveFolderBackup(
-          source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
-          timeZoneIdentifier: TimeZone.current.identifier, destination: destination,
-          mediaType: mediaType, unmeteredOnly: unmeteredOnly, choice: chosenDestination)
+        let zone = TimeZone.current.identifier
+        switch entry {
+        case .files(let origin):
+          try await store.saveFolderBackup(
+            source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
+            timeZoneIdentifier: zone, destination: origin,
+            mediaType: mediaType, unmeteredOnly: unmeteredOnly, choice: chosenDestination)
+        case .settings(let scope):
+          guard let chosenDestination else { return }
+          try await store.saveFolderBackup(
+            source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
+            timeZoneIdentifier: zone, settingsScope: scope, choice: chosenDestination,
+            mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+        }
         try Task.checkCancellation()
         if current && destinationCurrent {
           store.library.message = "Backup profile saved."
+          onSaved()
           close()
         }
       } catch {

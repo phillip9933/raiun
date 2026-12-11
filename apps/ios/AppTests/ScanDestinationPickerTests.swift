@@ -83,6 +83,54 @@ final class ScanDestinationPickerTests: XCTestCase {
       XCTAssertTrue(store.library.transfers.isEmpty)
     }
 
+    func testFolderBackupSettingsScopeBindsTheProfilesSessionAndOwnerScene() throws {
+      let (store, scene, account) = try fixture()
+      let session = try XCTUnwrap(store.searchContext())
+      let scope = try store.folderBackupDestinationScope(session: session, scene: scene)
+      XCTAssertNil(scope.origin)
+      XCTAssertEqual(scope.session.id, session.id)
+      XCTAssertTrue(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertTrue(try store.scanDestinationRoots(scope).isEmpty)
+      let cameraScope = try store.cameraBackupDestinationScope(scene: scene)
+      XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(cameraScope))
+
+      let otherScene = store.appLock.registerScene(state: .active, at: 1)
+      XCTAssertTrue(store.folderBackupDestinationScopeIsCurrent(scope))
+      store.appLock.sceneChanged(scene, to: .inactive, at: 2)
+      XCTAssertThrowsError(
+        try store.folderBackupDestinationScope(session: session, scene: scene))
+      XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertNoThrow(try store.folderBackupDestinationScope(session: session, scene: otherScene))
+      store.appLock.sceneChanged(scene, to: .active, at: 3)
+      XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(scope))
+
+      store.adoptUITest(account: account, space: nil, items: [], sampleMode: false)
+      let refreshed = try XCTUnwrap(store.searchContext())
+      XCTAssertNotEqual(refreshed.generation, session.generation)
+      XCTAssertThrowsError(try store.folderBackupDestinationScope(session: session, scene: scene))
+      XCTAssertNoThrow(try store.folderBackupDestinationScope(session: refreshed, scene: scene))
+      XCTAssertNil(store.folder)
+      XCTAssertTrue(store.library.transfers.isEmpty)
+    }
+
+    func testFolderBackupSettingsPickerRefusesAdmissionDuringAnActiveBackup() async throws {
+      let (store, scene, _) = try fixture()
+      let session = try XCTUnwrap(store.searchContext())
+      let scope = try store.folderBackupDestinationScope(session: session, scene: scene)
+      let run = try store.folderBackupRuns.start { FolderBackupSummary() }
+
+      XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertThrowsError(try store.scanDestinationRoots(scope))
+      XCTAssertThrowsError(try store.folderBackupDestinationScope(session: session, scene: scene)) {
+        guard case FolderBackupRunError.busy = $0 else {
+          return XCTFail("Expected the active backup to block a second setup")
+        }
+      }
+
+      _ = try await run.value
+      XCTAssertNoThrow(try store.folderBackupDestinationScope(session: session, scene: scene))
+    }
+
     private func fixture() throws -> (AppStore, AppLockSceneState.ID, SavedAccount) {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

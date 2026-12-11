@@ -8,7 +8,9 @@ struct FolderBackupProfilesView: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var snapshot: SavedFolderBackupProfiles?
+  @State private var setupScope: ScanDestinationScope?
   @State private var profileAction: ProfileAction?
   @State private var exclusionsEdit: ProfileEdit?
   @State private var mediaTypeEdit: ProfileEdit?
@@ -75,7 +77,7 @@ struct FolderBackupProfilesView: View {
           }
           if let snapshot {
             if snapshot.profiles.isEmpty {
-              Text("Set up a folder backup from the Add menu in Files.")
+              Text("No folder backups yet.")
                 .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(snapshot.profiles) { profile in profileSection(profile) }
@@ -84,6 +86,13 @@ struct FolderBackupProfilesView: View {
       }
       .navigationTitle("Folder backups")
       .navigationBarTitleDisplayMode(.inline)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if current {
+          RaiunCompactAddButton(
+            title: "Set up folder backup", identifier: "backup.profiles.add",
+            isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
+        }
+      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
         ToolbarItem(placement: .primaryAction) {
@@ -120,6 +129,12 @@ struct FolderBackupProfilesView: View {
         Text(
           "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are."
         )
+      }
+    }
+    .sheet(item: $setupScope) { scope in
+      FolderBackupSetupView(settingsScope: scope) {
+        guard setupScope?.id == scope.id, ready else { return }
+        load()
       }
     }
     .sheet(item: $exclusionsEdit) { edit in
@@ -178,6 +193,15 @@ struct FolderBackupProfilesView: View {
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
     .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
     .onDisappear { invalidate() }
+  }
+
+  private func openSetup() {
+    guard ready, setupScope == nil, let sceneID else { return }
+    do {
+      setupScope = try store.folderBackupDestinationScope(session: session, scene: sceneID)
+    } catch {
+      failure = Self.message(error)
+    }
   }
 
   private func profileSection(_ profile: FolderBackupProfile) -> some View {
@@ -422,6 +446,7 @@ struct FolderBackupProfilesView: View {
     task?.cancel()
     uploading?.cancel()
     snapshot = nil
+    setupScope = nil
     inspected = nil
     approval = nil
     summary = nil

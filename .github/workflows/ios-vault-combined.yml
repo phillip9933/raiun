@@ -406,6 +406,7 @@ jobs:
               -only-testing:RaiunAppTests/OAuthSessionTests \
               -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
               -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests \
+              -only-testing:RaiunAppTests/ScanDestinationPickerTests \
               -only-testing:RaiunAppTests/FileLibraryUploadTests \
               -only-testing:RaiunAppTests/PhotoBackupResourceRequestTests \
               -only-testing:RaiunAppTests/PhotoBackupMetadataReaderTests \

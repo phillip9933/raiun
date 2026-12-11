@@ -9,6 +9,7 @@ struct ScanDestinationScope: Identifiable, Sendable {
   let scene: AppLockSceneState.ID
   fileprivate let revision: UUID
   fileprivate let admission: AppLockController.Admission
+  fileprivate let isFolderBackupSettings: Bool
 }
 
 struct ScanFolderCandidate: Identifiable, Sendable {
@@ -62,18 +63,38 @@ extension AppStore {
     else { throw CancellationError() }
     return ScanDestinationScope(
       origin: origin, session: origin.session, scene: scene, revision: revision,
-      admission: try appLock.captureAdmission())
+      admission: try appLock.captureAdmission(), isFolderBackupSettings: false)
   }
 
   func cameraBackupDestinationScope(scene: AppLockSceneState.ID) throws -> ScanDestinationScope {
-    guard !isUITest, !loading, let session = searchContext(),
-      let revision = appLock.ownerSceneRevision(scene)
+    guard let session = searchContext() else { throw CancellationError() }
+    return try settingsScanDestinationScope(session: session, scene: scene)
+  }
+
+  func folderBackupDestinationScope(
+    session: AccountSearchContext, scene: AppLockSceneState.ID
+  ) throws -> ScanDestinationScope {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    return try settingsScanDestinationScope(
+      session: session, scene: scene, isFolderBackupSettings: true)
+  }
+
+  private func settingsScanDestinationScope(
+    session: AccountSearchContext, scene: AppLockSceneState.ID,
+    isFolderBackupSettings: Bool = false
+  ) throws -> ScanDestinationScope {
+    try Task.checkCancellation()
+    guard !isUITest, !loading, let revision = appLock.ownerSceneRevision(scene)
     else { throw CancellationError() }
     let scope = ScanDestinationScope(
       origin: nil, session: session, scene: scene, revision: revision,
-      admission: try appLock.captureAdmission())
+      admission: try appLock.captureAdmission(), isFolderBackupSettings: isFolderBackupSettings)
     guard scanDestinationScopeIsCurrent(scope) else { throw CancellationError() }
     return scope
+  }
+
+  func folderBackupDestinationScopeIsCurrent(_ scope: ScanDestinationScope) -> Bool {
+    scope.isFolderBackupSettings && scope.origin == nil && scanDestinationScopeIsCurrent(scope)
   }
 
   func scanDestinationScopeIsCurrent(_ scope: ScanDestinationScope) -> Bool {
@@ -82,6 +103,7 @@ extension AppStore {
         && appLock.activeSceneRevision(scope.scene) == scope.revision
     }
     return !isUITest && !loading && searchContextIsCurrent(scope.session)
+      && (!scope.isFolderBackupSettings || !folderBackupRuns.running)
       && selectedAccount?.id.utf8.elementsEqual(scope.session.account.id.utf8) == true
       && selectedAccount.map({
         FileVersionsContext.sameURL($0.server, scope.session.account.server)
