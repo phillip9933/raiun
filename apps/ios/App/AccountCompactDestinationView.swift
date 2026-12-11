@@ -72,7 +72,6 @@ private struct AccountCompactDestinationHost: View {
             .navigationTitle(destination.title)
         }
       }
-      .modifier(RaiunDrawerEdgeSwipe(open: openMenu))
       .toolbar {
         if let openMenu {
           ToolbarItem(placement: .topBarLeading) {

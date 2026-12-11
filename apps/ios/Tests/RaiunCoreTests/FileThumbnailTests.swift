@@ -30,15 +30,50 @@ final class FileThumbnailTests: XCTestCase {
     XCTAssertEqual(bounds, [2_097_152])
   }
 
+  func testExtensionlessServerImageAndVideoUseTheSameBoundedPreview() async throws {
+    let body = try png(width: 128, height: 72)
+    let transport = SearchFixtureTransport([
+      HTTPResponse(status: 200, body: body),
+      HTTPResponse(status: 200, body: body),
+    ])
+    let client = makeClient(transport)
+    let assets = [
+      item(name: "photo", contentType: "image/jpeg"),
+      item(name: "clip", contentType: "video/mp4"),
+    ]
+    for asset in assets {
+      let result = try await client.preview(
+        for: asset, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+      XCTAssertEqual(result, body)
+    }
+    let requests = await transport.recorded()
+    let bounds = await transport.recordedBounds()
+    XCTAssertEqual(requests.compactMap { $0.url?.path }, assets.map { $0.url.path })
+    XCTAssertTrue(
+      requests.allSatisfy { $0.url?.query?.hasPrefix("preview=1&x=128&y=128&") == true })
+    XCTAssertEqual(bounds, [2_097_152, 2_097_152])
+    XCTAssertTrue(FileThumbnailClient.supports(item(name: "photo.jpg")))
+    XCTAssertTrue(FileThumbnailClient.supports(item(name: "clip.mp4")))
+  }
+
   func testForeignEncryptedAndOrdinaryNonMediaItemsDoNotSendRequests() async throws {
     let transport = SearchFixtureTransport([])
     let client = makeClient(transport)
-    for candidate in [item(name: "notice.txt"), item(encrypted: true), item(folder: true)] {
+    let rejected = [
+      item(name: "notice.txt"),
+      item(name: "sound", contentType: "audio/mpeg"),
+      item(name: "document", contentType: "application/pdf"),
+      item(name: "encrypted", encrypted: true, contentType: "image/jpeg"),
+      item(name: "folder", folder: true, contentType: "video/mp4"),
+    ]
+    for candidate in rejected {
       let result = try await client.preview(
         for: candidate, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
       XCTAssertNil(result)
     }
-    let foreign = item(url: URL(string: "https://foreign.example.test/install/video.mp4")!)
+    let foreign = item(
+      name: "video", url: URL(string: "https://foreign.example.test/install/video")!,
+      contentType: "video/mp4")
     do {
       _ = try await client.preview(
         for: foreign, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
@@ -96,13 +131,14 @@ final class FileThumbnailTests: XCTestCase {
   }
 
   private func item(
-    name: String = "video.mp4", url: URL? = nil, encrypted: Bool = false, folder: Bool = false
+    name: String = "video.mp4", url: URL? = nil, encrypted: Bool = false, folder: Bool = false,
+    contentType: String? = nil
   ) -> CloudItem {
     CloudItem(
       id: "storage!synthetic", name: name,
       url: url ?? FileVersionsFixtures.space.davRoot.appendingPathComponent(name),
       isFolder: folder, size: folder ? nil : 12, modifiedAt: nil, etag: "\"e&+\"",
-      isEncryptedBoundary: encrypted)
+      isEncryptedBoundary: encrypted, listedContentType: contentType)
   }
 
   private func png(width: Int, height: Int) throws -> Data {

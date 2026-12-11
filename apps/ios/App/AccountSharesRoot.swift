@@ -162,12 +162,14 @@ private struct AccountShareInventoryList: View {
     let request = Request(attempt: attempt, current: current)
     List {
       if current {
-        Section {
-          Text(verbatim: context.account.displayName).font(.headline)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(verbatim: context.account.server.host ?? "")
-            .font(.caption).foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
+        if UIDevice.current.userInterfaceIdiom != .phone {
+          Section {
+            Text(verbatim: context.account.displayName).font(.headline)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: context.account.server.host ?? "")
+              .font(.caption).foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+          }
         }
         inventory
       }

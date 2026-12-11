@@ -2,7 +2,7 @@ import RaiunCore
 import SwiftUI
 import UIKit
 
-struct TransferUploadRequest: Identifiable {
+struct FolderAddRequest: Identifiable {
   let id = UUID()
   let destination: OrdinaryFolderDestination
   let scene: AppLockSceneState.ID
@@ -33,6 +33,7 @@ struct AppNavigation: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
@@ -46,7 +47,9 @@ struct AppNavigation: View {
   @StateObject private var wallpaper = RaiunBackgroundImageStore()
   @State private var selection = Destination.tab(.personal)
   @State private var showsMenu = false
-  @State private var showsSettings = false
+  @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.22)))
+  private var drawerDrag: CGFloat = 0
+  @State private var settingsPage: SettingsPage?
   @State private var drawerTrash: TrashContext?
   #if RAIUN_VAULT_LINKED
     @State private var drawerVault: EncryptedSpaceBrowser.Presentation?
@@ -54,12 +57,14 @@ struct AppNavigation: View {
   @State private var clearQuery: UUID?
   @State private var folderSort = BrowserFolderSort()
   @State private var personalRequest: UUID? = UUID()
-  @State private var transferUploadRequest: TransferUploadRequest?
+  @State private var folderAddRequest: FolderAddRequest?
   @State private var recentOpenRequest: RecentFileOpenRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
   private let showSavedItems: @MainActor () -> Void
+  private enum SettingsPage { case settings, accounts }
+  private var showsSettings: Bool { settingsPage != nil }
   #if DEBUG
     private let referenceContent: AnyView?
     @State private var measuredDockBoundary = RaiunDockRowBoundary.measuring
@@ -96,7 +101,7 @@ struct AppNavigation: View {
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
         drawerTrash = nil
-        transferUploadRequest = nil
+        folderAddRequest = nil
         recentOpenRequest = nil
         if selection == .tab(.personal) { personalRequest = UUID() }
       }
@@ -104,14 +109,14 @@ struct AppNavigation: View {
         if phase != .active {
           closeMenu()
           clearDrawerPresentations()
-          transferUploadRequest = nil
+          folderAddRequest = nil
           recentOpenRequest = nil
           wallpaper.revoke()
         }
       }
       .onChange(of: store.contextGeneration) { _, _ in
         clearDrawerPresentations()
-        transferUploadRequest = nil
+        folderAddRequest = nil
         if recentOpenRequest?.isCurrent(in: store, scene: sceneID) == false {
           recentOpenRequest = nil
         }
@@ -222,15 +227,15 @@ struct AppNavigation: View {
   }
 
   private var compactNavigation: some View {
-    GeometryReader { _ in
-      if showsSettings {
+    GeometryReader { viewport in
+      if let settingsPage {
         // The AppStore and selected tab outlive this view. Mount only the active
         // screen so a nested UIKit list cannot expose its covered descendants.
-        compactSettings
+        compactSettings(settingsPage)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(theme.canvas)
       } else {
-        compactDestinationAndDrawer
+        compactDestinationAndDrawer(width: min(340, viewport.size.width * 0.82))
       }
     }
     .background(theme.canvas.ignoresSafeArea())
@@ -242,16 +247,21 @@ struct AppNavigation: View {
     #endif
   }
 
-  private var compactDestinationAndDrawer: some View {
-    ZStack(alignment: .leading) {
+  private func compactDestinationAndDrawer(width: CGFloat) -> some View {
+    let direction: CGFloat = layoutDirection == .leftToRight ? 1 : -1
+    let preview =
+      !reduceMotion && offersEdgeMenuGesture && canOpenMenu ? min(width, drawerDrag) : 0
+    let progress = showsMenu ? 1 : width > 0 ? Double(preview / width) : 0
+    return ZStack(alignment: .leading) {
       compactDestinationWithChrome
         .allowsHitTesting(!showsMenu)
         .accessibilityHidden(showsMenu)
-      if showsMenu {
+      if progress > 0 {
         Button(action: closeMenu) {
-          Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
+          Rectangle().fill(.black.opacity(0.34 * progress)).ignoresSafeArea()
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(showsMenu)
         .accessibilityHidden(true)
         .transition(.opacity)
 
@@ -260,11 +270,49 @@ struct AppNavigation: View {
           selected: selection.tab,
           finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
-          openSettings: openSettings, personalStorage: personalStorage, dismiss: closeMenu
+          openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
+          isOpen: showsMenu, dismiss: closeMenu
         )
+        .frame(width: width)
+        .offset(x: direction * (CGFloat(progress) - 1) * width)
+        .allowsHitTesting(showsMenu)
+        .accessibilityHidden(!showsMenu)
         .transition(reduceMotion ? .opacity : .move(edge: .leading))
       }
     }
+    .overlay(alignment: .leading) {
+      if offersEdgeMenuGesture {
+        Color.clear
+          .frame(width: 24)
+          .frame(maxHeight: .infinity)
+          .contentShape(Rectangle())
+          .gesture(drawerOpeningGesture(width: width, direction: direction))
+          .padding(.top, 64)
+          .padding(.bottom, 60)
+          .accessibilityHidden(true)
+      }
+    }
+  }
+
+  private func drawerOpeningGesture(width: CGFloat, direction: CGFloat) -> some Gesture {
+    DragGesture(minimumDistance: 8, coordinateSpace: .global)
+      .updating($drawerDrag) { value, distance, transaction in
+        let inward = direction * value.translation.width
+        guard canOpenMenu, inward > abs(value.translation.height) else {
+          distance = 0
+          return
+        }
+        transaction.animation = nil
+        distance = inward
+      }
+      .onEnded { value in
+        let inward = direction * value.translation.width
+        let predicted = direction * value.predictedEndTranslation.width
+        guard offersEdgeMenuGesture, inward >= 24, inward > abs(value.translation.height) * 1.25,
+          inward >= 48 || predicted >= width / 3
+        else { return }
+        openMenu()
+      }
   }
 
   private var compactDestinationWithChrome: some View {
@@ -316,10 +364,23 @@ struct AppNavigation: View {
 
   private var compactBottomChrome: some View {
     VStack(spacing: 0) {
+      if showsCollectionAdd {
+        RaiunCompactAddButton(
+          title: "Add", identifier: "files.add",
+          isEnabled: !store.loading && store.selectedAccount != nil,
+          action: openCollectionAdd)
+      }
       if showsCompactTransferSummary { activeTransferSummary }
       compactDock
     }
     .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private var showsCollectionAdd: Bool {
+    #if DEBUG
+      if referenceContent != nil { return false }
+    #endif
+    return selection.tab == .favorites || selection.tab == .recents || selection.tab == .offline
   }
 
   private var showsCompactTransferSummary: Bool {
@@ -336,11 +397,11 @@ struct AppNavigation: View {
       appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
   }
 
-  private var compactSettings: some View {
+  private func compactSettings(_ page: SettingsPage) -> some View {
     NavigationStack {
-      SettingsView().toolbar {
+      SettingsView(accountsOnly: page == .accounts).toolbar {
         ToolbarItem(placement: .confirmationAction) {
-          Button("Close") { showsSettings = false }
+          Button("Close") { settingsPage = nil }
             .foregroundStyle(Color.primary)
             .tint(Color.primary)
             .accessibilityIdentifier("settings.close")
@@ -362,7 +423,7 @@ struct AppNavigation: View {
         switch change {
         case .tab(let destination): select(destination)
         case .settings:
-          transferUploadRequest = nil
+          folderAddRequest = nil
           recentOpenRequest = nil
           selection = .settings
         }
@@ -374,7 +435,7 @@ struct AppNavigation: View {
       !store.recoveryRequired, !store.recoveryInProgress
     else { return }
     closeMenu()
-    transferUploadRequest = nil
+    folderAddRequest = nil
     recentOpenRequest = nil
     selection = .tab(destination)
     switch destination {
@@ -393,7 +454,7 @@ struct AppNavigation: View {
   }
 
   private func showLocatedFile() {
-    transferUploadRequest = nil
+    folderAddRequest = nil
     recentOpenRequest = nil
     personalRequest = nil
     clearQuery = UUID()
@@ -446,14 +507,13 @@ struct AppNavigation: View {
       NavigationStack {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
-          clearQueryRequest: clearQuery, transferUploadRequest: transferUploadRequest,
-          consumeTransferUploadRequest: consumeTransferUploadRequest, sharedFolderSort: $folderSort,
+          openAccounts: compact ? { openSettings(.accounts) } : nil,
+          isSpacesTab: source == .tab(.spaces),
+          clearQueryRequest: clearQuery, folderAddRequest: folderAddRequest,
+          consumeFolderAddRequest: consumeFolderAddRequest, sharedFolderSort: $folderSort,
           recentOpenRequest: recentOpenRequest,
           acceptRecentOpen: { openRecentFile($0, from: source) },
           consumeRecentOpenRequest: consumeRecentOpenRequest
-        )
-        .modifier(
-          RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
           if !compact { activeTransferSummary }
@@ -462,18 +522,12 @@ struct AppNavigation: View {
     case .tab(.offline):
       NavigationStack {
         OfflineView().toolbar { if compact { menuItem } }
-          .modifier(
-            RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
-          )
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.transfers):
       NavigationStack {
         TransfersView(openCurrentFolderAdd: openCurrentFolderAdd)
           .toolbar { if compact { menuItem } }
-          .modifier(
-            RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
-          )
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
@@ -495,23 +549,34 @@ struct AppNavigation: View {
   }
 
   private func openCurrentFolderAdd() {
-    guard selection == .tab(.transfers), !showsSettings, scenePhase == .active,
-      admittedScene() != nil, let scene = sceneID,
+    guard selection == .tab(.transfers), canOpenMenu else { return }
+    _ = routeToCurrentFolderAdd()
+  }
+
+  private func openCollectionAdd() {
+    guard showsCollectionAdd, canOpenMenu else { return }
+    if !routeToCurrentFolderAdd() {
+      select(.personal)
+    }
+  }
+
+  private func routeToCurrentFolderAdd() -> Bool {
+    guard let scene = sceneID,
       let revision = store.appLock.ownerSceneRevision(scene),
-      store.contentIsReady, !store.loading, !store.recoveryRequired,
-      !store.recoveryInProgress, let destination = store.folderDestination(),
+      !store.loading, let destination = store.folderDestination(),
       store.folderDestinationIsCurrent(destination)
-    else { return }
+    else { return false }
     closeMenu()
     personalRequest = nil
     selection = .tab(destination.space.isPersonal == true ? .personal : .spaces)
-    transferUploadRequest = TransferUploadRequest(
+    folderAddRequest = FolderAddRequest(
       destination: destination, scene: scene, sceneRevision: revision)
+    return true
   }
 
-  private func consumeTransferUploadRequest(_ id: UUID) {
-    guard transferUploadRequest?.id == id else { return }
-    transferUploadRequest = nil
+  private func consumeFolderAddRequest(_ id: UUID) {
+    guard folderAddRequest?.id == id else { return }
+    folderAddRequest = nil
   }
 
   private func openMenu() {
@@ -520,21 +585,16 @@ struct AppNavigation: View {
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = true }
   }
 
-  private func openMenuFromEdge() {
-    guard offersEdgeMenuGesture else { return }
-    openMenu()
-  }
-
   private func closeMenu() {
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = false }
   }
 
-  private func openSettings() {
+  private func openSettings(_ page: SettingsPage) {
     guard canOpenMenu else { return }
     withAnimation(nil) { showsMenu = false }
-    transferUploadRequest = nil
+    folderAddRequest = nil
     recentOpenRequest = nil
-    showsSettings = true
+    settingsPage = page
   }
 
   private func clearDrawerPresentations() {

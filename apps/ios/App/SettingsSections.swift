@@ -14,6 +14,8 @@ struct SettingsAccountsSection: View {
   let onAdd: () -> Void
   var onAccountInformation: (@MainActor () -> Void)? = nil
   var onServerConnection: (@MainActor () -> Void)? = nil
+  var selectedAccount: SavedAccount? = nil
+  var onSelectAccount: ((SavedAccount) -> Void)? = nil
 
   var body: some View {
     Section {
@@ -22,21 +24,26 @@ struct SettingsAccountsSection: View {
           Image(systemName: "person.crop.circle")
             .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
             .accessibilityHidden(true)
-          VStack(alignment: .leading) {
-            Text(account.displayName)
-              .fixedSize(horizontal: false, vertical: true)
-              .settingsProbeGeometry("Account name")
-            Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityLabel("Server: \(account.server.host ?? "")")
-              .settingsProbeGeometry("Server")
-          }
+          accountIdentity(account)
           Spacer()
+          if selectedAccount == account {
+            Image(systemName: "checkmark.circle.fill")
+              .foregroundStyle(theme.accent)
+              .accessibilityLabel("Selected account")
+          } else if let onSelectAccount, !isSampleAccount {
+            Button("Switch account", systemImage: "arrow.left.arrow.right") {
+              onSelectAccount(account)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Switch to \(account.displayName)")
+          }
           Button(role: .destructive) {
             onRemove(account)
           } label: {
             Image(systemName: "person.crop.circle.badge.minus")
           }.accessibilityLabel("Remove \(account.displayName)")
+            .buttonStyle(.borderless)
             .disabled(isSampleAccount)
             .settingsProbeGeometry("Remove account")
         }
@@ -78,6 +85,18 @@ struct SettingsAccountsSection: View {
       .raiunSettingsRowSurface(.primary)
     } header: {
       Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
+    }
+  }
+
+  private func accountIdentity(_ account: SavedAccount) -> some View {
+    VStack(alignment: .leading) {
+      Text(account.displayName)
+        .fixedSize(horizontal: false, vertical: true)
+        .settingsProbeGeometry("Account name")
+      Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel("Server: \(account.server.host ?? "")")
+        .settingsProbeGeometry("Server")
     }
   }
 }

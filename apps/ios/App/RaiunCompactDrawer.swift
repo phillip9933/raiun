@@ -2,33 +2,6 @@ import Foundation
 import RaiunCore
 import SwiftUI
 
-struct RaiunDrawerEdgeSwipe: ViewModifier {
-  @Environment(\.layoutDirection) private var layoutDirection
-  let open: (@MainActor () -> Void)?
-
-  func body(content: Content) -> some View {
-    content.overlay(alignment: .leading) {
-      if let open {
-        Color.clear
-          .frame(width: 12)
-          .frame(maxHeight: .infinity)
-          .contentShape(Rectangle())
-          .gesture(
-            DragGesture(minimumDistance: 18).onEnded { value in
-              let inward =
-                layoutDirection == .leftToRight
-                ? value.translation.width : -value.translation.width
-              if inward >= 56 && inward > abs(value.translation.height) * 1.5 { open() }
-            }
-          )
-          .padding(.top, 64)
-          .padding(.bottom, 20)
-          .accessibilityHidden(true)
-      }
-    }
-  }
-}
-
 struct RaiunCompactDrawer: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.layoutDirection) private var layoutDirection
@@ -41,19 +14,12 @@ struct RaiunCompactDrawer: View {
   let openVaults: (() -> Void)?
   let openSettings: () -> Void
   let personalStorage: CloudSpacePresentation?
+  let isOpen: Bool
   let dismiss: () -> Void
 
   private static let communityURL = URL(string: "https://github.com/orgs/opencloud-eu/discussions")!
 
   var body: some View {
-    GeometryReader { geometry in
-      panel
-        .frame(width: min(340, geometry.size.width * 0.82))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-  }
-
-  private var panel: some View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
         RaiunBrand()
@@ -107,7 +73,7 @@ struct RaiunCompactDrawer: View {
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("navigation.drawer")
     .accessibilityAction(.escape) { dismiss() }
-    .onAppear { headerFocused = true }
+    .onChange(of: isOpen, initial: true) { _, open in headerFocused = open }
     .simultaneousGesture(
       DragGesture(minimumDistance: 24).onEnded { gesture in
         let inward =

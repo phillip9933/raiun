@@ -14,9 +14,11 @@ struct BrowserView: View {
   private var topBarFinish = RaiunSurfaceFinish.opaque.rawValue
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
+  private let openAccounts: (@MainActor () -> Void)?
+  private let isSpacesTab: Bool
   private let clearQueryRequest: UUID?
-  private let transferUploadRequest: TransferUploadRequest?
-  private let consumeTransferUploadRequest: (@MainActor (UUID) -> Void)?
+  private let folderAddRequest: FolderAddRequest?
+  private let consumeFolderAddRequest: (@MainActor (UUID) -> Void)?
   private let sharedFolderSort: Binding<BrowserFolderSort>?
   private let recentOpenRequest: RecentFileOpenRequest?
   private let acceptRecentOpen: (@MainActor (RecentFileOpenRequest) -> Void)?
@@ -56,6 +58,7 @@ struct BrowserView: View {
     @State private var vaultBrowser: EncryptedSpaceBrowser.Presentation?
   #endif
   @State private var accountSearch: AccountSearchContext?
+  @State private var rootAccountSearch: AccountSearchContext?
   @State private var referenceRoute: ReferenceRoute?
   @State private var accountNotifications: AccountSearchContext?
   @State private var notificationShares: AccountSearchContext?
@@ -135,9 +138,11 @@ struct BrowserView: View {
   init(
     showSavedItems: (@MainActor () -> Void)? = nil,
     openNavigationMenu: (@MainActor () -> Void)? = nil,
+    openAccounts: (@MainActor () -> Void)? = nil,
+    isSpacesTab: Bool = false,
     clearQueryRequest: UUID? = nil,
-    transferUploadRequest: TransferUploadRequest? = nil,
-    consumeTransferUploadRequest: (@MainActor (UUID) -> Void)? = nil,
+    folderAddRequest: FolderAddRequest? = nil,
+    consumeFolderAddRequest: (@MainActor (UUID) -> Void)? = nil,
     sharedFolderSort: Binding<BrowserFolderSort>? = nil,
     recentOpenRequest: RecentFileOpenRequest? = nil,
     acceptRecentOpen: (@MainActor (RecentFileOpenRequest) -> Void)? = nil,
@@ -145,9 +150,11 @@ struct BrowserView: View {
   ) {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
+    self.openAccounts = openAccounts
+    self.isSpacesTab = isSpacesTab
     self.clearQueryRequest = clearQueryRequest
-    self.transferUploadRequest = transferUploadRequest
-    self.consumeTransferUploadRequest = consumeTransferUploadRequest
+    self.folderAddRequest = folderAddRequest
+    self.consumeFolderAddRequest = consumeFolderAddRequest
     self.sharedFolderSort = sharedFolderSort
     self.recentOpenRequest = recentOpenRequest
     self.acceptRecentOpen = acceptRecentOpen
@@ -328,7 +335,17 @@ struct BrowserView: View {
         }
         .padding(.horizontal)
       }
-      browseSurface
+      if let context = rootAccountSearch {
+        SearchView(
+          context: context, includesSavedCopies: true, inline: true,
+          isPresentationCurrent: { rootAccountSearch?.id == context.id }
+        ) {
+          rootAccountSearch = nil
+          search = ""
+        }
+      } else {
+        browseSurface
+      }
     }
     .background(alignment: .topTrailing) {
       BrowserFileCopyAnchor(model: fileCopyShare)
@@ -376,13 +393,15 @@ struct BrowserView: View {
       } else {
         topSearchBar
       }
-      if store.selectedSpace != nil {
-        if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
-        folderBreadcrumb
-      } else if usesCompactFilesChrome {
-        compactLocationsHeader
+      if rootAccountSearch == nil {
+        if store.selectedSpace != nil {
+          if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
+          folderBreadcrumb
+        } else if usesCompactFilesChrome {
+          compactLocationsHeader
+        }
+        if !isSelectingFiles { browseToolbar }
       }
-      if !isSelectingFiles { browseToolbar }
     }
     .background {
       RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
@@ -400,7 +419,7 @@ struct BrowserView: View {
     let dockClearance = dockProbeClearance
     let addClearance =
       dockClearance != nil && showsAddButton
-      ? Self.compactAddButtonSize + 2 * Self.compactAddButtonVerticalPadding : 0
+      ? RaiunCompactAddButton.size + 2 * RaiunCompactAddButton.verticalPadding : 0
     let surface = VStack(spacing: 0) {
       ZStack(alignment: .bottomTrailing) {
         browserRegion(addClearance: addClearance).scrollDismissesKeyboard(.interactively)
@@ -488,6 +507,7 @@ struct BrowserView: View {
         .onChange(of: drawerOpen) { _, open in
           if open {
             searchFocused = false
+            rootAccountSearch = nil
             toolbarPresentation = nil
             actions.dismiss()
             clearFileSelection()
@@ -501,8 +521,8 @@ struct BrowserView: View {
           searchFocused = false
           toolbarPresentation = nil
         }
-        .task(id: transferUploadRequest?.id) {
-          openTransferredAddMenu()
+        .task(id: folderAddRequest?.id) {
+          openRequestedAddMenu()
         }
         .task(id: filesVisible && referenceRoute == nil ? recentOpenRequest?.id : nil) {
           openRequestedRecentFile()
@@ -529,6 +549,7 @@ struct BrowserView: View {
       selection
         .onChange(of: store.contextGeneration) { _, _ in
           accountInformation = nil
+          rootAccountSearch = nil
           fileCopyShare.invalidate()
           thumbnails.invalidate()
           notificationShares = nil
@@ -545,6 +566,7 @@ struct BrowserView: View {
         .onChange(of: scenePhase) { _, phase in
           if phase != .active {
             accountInformation = nil
+            rootAccountSearch = nil
             searchFocused = false
             toolbarPresentation = nil
             fileCopyShare.invalidate()
@@ -903,15 +925,16 @@ struct BrowserView: View {
   }
 
   private var addActionsAvailable: Bool {
-    store.selectedSpace != nil && (!store.isUITest || UploadPickerUITestMode.enabled)
+    (!store.isUITest || UploadPickerUITestMode.enabled)
+      && (store.selectedSpace != nil || (usesCompactFilesChrome && !isSpaceCreationButton))
       && !store.loading && !store.recoveryRequired && !store.recoveryInProgress
   }
 
-  private var usesCompactAdd: Bool {
-    usesCompactFilesChrome && store.selectedSpace != nil
-  }
+  private var usesCompactAdd: Bool { usesCompactFilesChrome }
 
   private var usesCompactFilesChrome: Bool { openNavigationMenu != nil }
+
+  private var isSpaceCreationButton: Bool { isSpacesTab && store.selectedSpace == nil }
 
   private var hasCompactPersonalRoot: Bool {
     usesCompactFilesChrome && store.selectedSpace?.isPersonal == true
@@ -1121,32 +1144,27 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.selection.toolbar")
   }
 
-  private static let compactAddButtonSize: CGFloat = 56
-  private static let compactAddButtonVerticalPadding: CGFloat = 8
-
   private var compactAddButton: some View {
-    let enabled = addActionsAvailable && currentToolbarScope != nil
-    let open = toolbarPresentation?.kind == .add
-    return Button(open ? LocalizedStringKey("Close") : "Add", systemImage: open ? "xmark" : "plus")
-    {
-      toggleToolbar(.add)
+    let open = !isSpaceCreationButton && toolbarPresentation?.kind == .add
+    let title: LocalizedStringKey = isSpaceCreationButton ? "Create Space" : open ? "Close" : "Add"
+    let enabled =
+      currentToolbarScope != nil
+      && (isSpaceCreationButton ? !store.loading && !store.isUITest : addActionsAvailable)
+    return RaiunCompactAddButton(
+      title: title, identifier: isSpaceCreationButton ? "spaces.create" : "files.add",
+      isEnabled: enabled, isExpanded: open
+    ) {
+      if isSpaceCreationButton {
+        openProjectSpaceCreation()
+      } else {
+        toggleToolbar(.add)
+      }
     }
-    .labelStyle(.iconOnly)
-    .font(.system(size: 22, weight: .medium))
-    .foregroundStyle(enabled ? theme.canvas : theme.mutedText)
-    .frame(width: Self.compactAddButtonSize, height: Self.compactAddButtonSize)
-    .background(
-      enabled ? theme.accent : theme.surface,
-      in: RoundedRectangle(cornerRadius: 16)
-    )
-    .contentShape(RoundedRectangle(cornerRadius: 16))
-    .buttonStyle(.plain)
-    .disabled(!enabled)
-    .accessibilityAddTraits(open ? .isSelected : [])
-    .accessibilityIdentifier("files.add")
-    .frame(maxWidth: .infinity, alignment: .trailing)
-    .padding(.horizontal, 16)
-    .padding(.vertical, Self.compactAddButtonVerticalPadding)
+  }
+
+  private func openProjectSpaceCreation() {
+    guard scenePhase == .active, currentToolbarScope != nil else { return }
+    projectSpaceCreation = store.projectSpaceCreationAccess(in: sceneID)
   }
 
   private func toggleToolbar(_ kind: BrowserToolbarPresentation.Kind) {
@@ -1161,9 +1179,9 @@ struct BrowserView: View {
     toolbarPresentation = BrowserToolbarPresentation(kind: kind, scope: scope)
   }
 
-  private func openTransferredAddMenu() {
-    guard !Task.isCancelled, let request = transferUploadRequest else { return }
-    defer { consumeTransferUploadRequest?(request.id) }
+  private func openRequestedAddMenu() {
+    guard !Task.isCancelled, let request = folderAddRequest else { return }
+    defer { consumeFolderAddRequest?(request.id) }
     guard scenePhase == .active, sceneID == request.scene,
       store.appLock.ownerSceneRevision(request.scene) == request.sceneRevision,
       store.folderDestinationIsCurrent(request.destination), toolbarPresentation?.kind != .add
@@ -1270,10 +1288,7 @@ struct BrowserView: View {
     #endif
     if store.selectedSpace == nil && !store.isUITest {
       Button("Create Space", systemImage: "externaldrive.badge.plus") {
-        performToolbarAction(scope) {
-          guard scenePhase == .active else { return }
-          projectSpaceCreation = store.projectSpaceCreationAccess(in: sceneID)
-        }
+        performToolbarAction(scope) { openProjectSpaceCreation() }
       }
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.create-space")
@@ -1324,6 +1339,19 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func addActions(_ presentation: BrowserToolbarPresentation) -> some View {
+    if store.selectedSpace != nil {
+      folderAddActions(presentation)
+    } else if !store.isUITest {
+      Button("Create Space", systemImage: "externaldrive.badge.plus") {
+        performToolbarAction(presentation) { openProjectSpaceCreation() }
+      }
+      .accessibilityIdentifier("files.add.create-space")
+    }
+  }
+
+  @ViewBuilder private func folderAddActions(_ presentation: BrowserToolbarPresentation)
+    -> some View
+  {
     Button("New folder", systemImage: "folder.badge.plus") {
       performToolbarAction(presentation) { newFolder = true }
     }
@@ -1454,8 +1482,9 @@ struct BrowserView: View {
       accountActionsEnabled: scenePhase == .active && store.contentIsReady
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
       notificationsOpen: accountNotifications != nil,
+      rootAccountSearchOpen: rootAccountSearch != nil,
       openMenu: openNavigationMenu == nil ? nil : openBrowseDrawer,
-      openAccountSearch: openAccountSearch,
+      openAccountSearch: toggleRootAccountSearch,
       openNotifications: {
         guard scenePhase == .active, currentToolbarScope != nil else { return }
         searchFocused = false
@@ -1478,6 +1507,19 @@ struct BrowserView: View {
     searchFocused = false
     toolbarPresentation = nil
     accountSearch = store.searchContext()
+  }
+
+  private func toggleRootAccountSearch() {
+    if rootAccountSearch != nil {
+      rootAccountSearch = nil
+      return
+    }
+    guard scenePhase == .active, store.selectedSpace == nil,
+      let context = store.searchContext()
+    else { return }
+    searchFocused = false
+    toolbarPresentation = nil
+    rootAccountSearch = context
   }
 
   @ViewBuilder private var emptyLocations: some View {
@@ -1519,7 +1561,7 @@ struct BrowserView: View {
   @ViewBuilder private var content: some View {
     if store.selectedSpace == nil {
       List {
-        if let account = store.selectedAccount {
+        if !usesCompactFilesChrome, let account = store.selectedAccount {
           Section {
             Label {
               VStack(alignment: .leading) {
@@ -2162,7 +2204,19 @@ struct BrowserView: View {
     return "…/" + String(path.suffix(254))
   }
 
-  private var accountMenu: some View {
+  @ViewBuilder private var accountMenu: some View {
+    if let openAccounts {
+      Button(action: openAccounts) {
+        BrowserAccountAvatar(accent: selectedAccountAccent)
+      }
+      .accessibilityLabel("Accounts")
+      .accessibilityIdentifier("files.account-menu")
+    } else {
+      accountSwitcherMenu
+    }
+  }
+
+  private var accountSwitcherMenu: some View {
     Menu {
       if !store.isUITest, store.selectedAccount != nil {
         Button("Account information", systemImage: "person.text.rectangle") {

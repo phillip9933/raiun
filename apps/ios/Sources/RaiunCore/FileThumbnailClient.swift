@@ -15,6 +15,7 @@ public struct FileThumbnailClient: Sendable {
 
   public static func supports(_ item: CloudItem) -> Bool {
     guard !item.isFolder, !item.isEncryptedBoundary else { return false }
+    if item.listedFileType == .image || item.listedFileType == .video { return true }
     let suffix = item.url.pathExtension.lowercased()
     return [
       "jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff",

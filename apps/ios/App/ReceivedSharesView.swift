@@ -1,5 +1,6 @@
 import RaiunCore
 import SwiftUI
+import UIKit
 
 struct ReceivedSharesView: View {
   @Environment(\.raiunTheme) private var theme
@@ -126,16 +127,18 @@ struct ReceivedSharesView: View {
   private func content(_ request: Request) -> some View {
     List {
       if request.scene != nil {
-        Section {
-          Text(verbatim: context.account.displayName).font(.headline)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(verbatim: context.account.server.host ?? "")
-            .foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-          Text(verbatim: context.account.username)
-            .foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("User: \(context.account.username)")
+        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+          Section {
+            Text(verbatim: context.account.displayName).font(.headline)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: context.account.server.host ?? "")
+              .foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: context.account.username)
+              .foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityLabel("User: \(context.account.username)")
+          }
         }
         inventory(request)
       } else {

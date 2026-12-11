@@ -15,6 +15,7 @@ struct SearchView: View {
   let onLocated: () -> Void
   private let notice: LocalizedStringKey?
   private let includesSavedCopies: Bool
+  private let inline: Bool
   private let isPresentationCurrent: @MainActor () -> Bool
   private let canReturnAfterLocating: @MainActor () -> Bool
   @EnvironmentObject private var store: AppStore
@@ -39,7 +40,7 @@ struct SearchView: View {
 
   init(
     context: AccountSearchContext, initialPattern: String = "", notice: LocalizedStringKey? = nil,
-    includesSavedCopies: Bool = false,
+    includesSavedCopies: Bool = false, inline: Bool = false,
     isPresentationCurrent: @escaping @MainActor () -> Bool = { true },
     canReturnAfterLocating: @escaping @MainActor () -> Bool = { true },
     onLocated: @escaping () -> Void
@@ -47,6 +48,7 @@ struct SearchView: View {
     self.context = context
     self.notice = notice
     self.includesSavedCopies = includesSavedCopies
+    self.inline = inline
     self.isPresentationCurrent = isPresentationCurrent
     self.canReturnAfterLocating = canReturnAfterLocating
     self.onLocated = onLocated
@@ -59,120 +61,130 @@ struct SearchView: View {
   private var query: String { pattern.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
-    NavigationStack {
-      List {
-        VStack(alignment: .leading, spacing: 8) {
+    if inline {
+      searchList.accessibilityIdentifier("files.account-search-inline")
+    } else {
+      NavigationStack {
+        searchList.navigationTitle("Search").opaqueNavigationBarOnModernIOS()
+      }
+    }
+  }
+
+  private var searchList: some View {
+    List {
+      VStack(alignment: .leading, spacing: 8) {
+        if !inline {
           Text(context.account.displayName).font(.headline)
             .fixedSize(horizontal: false, vertical: true)
           Text(context.account.server.host ?? "").font(.caption)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(theme.mutedText)
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
-          // A query is one line; a vertical TextField inserts a newline on Return.
-          TextField(
-            "Search this account", text: $pattern,
-            prompt: Text("Search").foregroundStyle(theme.mutedText)
-          )
-          .font(.body)
-          .settingsProbeGeometry("Search query raw")
-          .fixedSize(horizontal: false, vertical: true)
-          .textFieldStyle(.plain)
-          .settingsProbeGeometry("Search query fixed")
-          .frame(minHeight: queryLineMinimum)
-          .settingsProbeGeometry("Search query line frame")
-          .padding(12)
-          .settingsProbeGeometry("Search query padded")
-          // Keep the outer border around the scaled line and both 12-point insets.
-          .frame(minHeight: max(48, queryLineMinimum + 24))
-          .background(
-            Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
-          )
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
-          .settingsProbeGeometry("Search query background")
-          .textInputAutocapitalization(.never).autocorrectionDisabled()
-          .submitLabel(.search).focused($focused)
-          .onSubmit { focused = false }
-          .disabled(!available || locating)
-          .accessibilityIdentifier("search.account.query")
-        }.padding().settingsProbeGeometry("Search header")
-          .listRowInsets(EdgeInsets())
-          .listRowSeparator(.hidden)
-        if let notice {
-          Text(notice).font(.callout).foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("search.account.candidate-notice")
         }
-        savedCopyResults
-        if !available {
-          Text(AccountSearchError.unavailable.localizedDescription)
-        } else if let failure {
-          Label(failure, systemImage: "exclamationmark.triangle")
-            .accessibilityIdentifier("search.account.error")
-          Button("Retry search") { retryCount += 1 }
-            .disabled(locating)
-        } else if searching {
-          ProgressView("Searching…")
-        } else if let page {
-          if page.isCapped {
-            Text("Showing up to 50 matches. Refine your search to find more.")
-              .foregroundStyle(theme.mutedText)
-          }
-          if page.locators.isEmpty && currentSavedCopyResults?.records.isEmpty != false {
-            Text(
-              page.isCapped
-                ? "No ordinary files in these results." : "No matching ordinary files.")
-          }
-          ForEach(page.locators, id: \.self) { locator in
-            Button {
-              locate(locator)
-            } label: {
-              HStack(alignment: .top, spacing: 14) {
-                // Match the ordinary file row: decorative icons must not take
-                // width away from filenames as Dynamic Type increases.
-                Image(systemName: locator.isFolder ? "folder" : "doc")
-                  .font(.system(size: 26)).foregroundStyle(theme.accent)
-                  .frame(width: 34).accessibilityHidden(true)
-                  .settingsProbeGeometry("Search result icon")
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(locator.name).font(.body).foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsProbeGeometry("Search result title")
-                  Text(locator.space.name).font(.caption)
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsProbeGeometry("Search result space")
-                  Text("Show in folder").font(.caption)
-                    .foregroundStyle(theme.mutedText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .settingsProbeGeometry("Search result action")
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                  .settingsProbeGeometry("Search result column")
-              }
-            }.disabled(locating).settingsProbeGeometry("Search result row")
-          }
-        } else {
-          Text("Search ordinary files and folders across this account’s Spaces.")
+        // A query is one line; a vertical TextField inserts a newline on Return.
+        TextField(
+          "Search this account", text: $pattern,
+          prompt: Text("Search").foregroundStyle(theme.mutedText)
+        )
+        .font(.body)
+        .settingsProbeGeometry("Search query raw")
+        .fixedSize(horizontal: false, vertical: true)
+        .textFieldStyle(.plain)
+        .settingsProbeGeometry("Search query fixed")
+        .frame(minHeight: queryLineMinimum)
+        .settingsProbeGeometry("Search query line frame")
+        .padding(12)
+        .settingsProbeGeometry("Search query padded")
+        // Keep the outer border around the scaled line and both 12-point insets.
+        .frame(minHeight: max(48, queryLineMinimum + 24))
+        .background(
+          Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
+        .settingsProbeGeometry("Search query background")
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .submitLabel(.search).focused($focused)
+        .onSubmit { focused = false }
+        .disabled(!available || locating)
+        .accessibilityIdentifier("search.account.query")
+      }.padding().settingsProbeGeometry("Search header")
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+      if let notice {
+        Text(notice).font(.callout).foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("search.account.candidate-notice")
+      }
+      savedCopyResults
+      if !available {
+        Text(AccountSearchError.unavailable.localizedDescription)
+      } else if let failure {
+        Label(failure, systemImage: "exclamationmark.triangle")
+          .accessibilityIdentifier("search.account.error")
+        Button("Retry search") { retryCount += 1 }
+          .disabled(locating)
+      } else if searching {
+        ProgressView("Searching…")
+      } else if let page {
+        if page.isCapped {
+          Text("Showing up to 50 matches. Refine your search to find more.")
             .foregroundStyle(theme.mutedText)
         }
-        if locating { ProgressView("Checking the file’s location…") }
-      }
-      .listStyle(.plain)
-      .background {
-        if includesSavedCopies {
-          LocalPreviewAnchor(host: savedCopyHost)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
+        if page.locators.isEmpty && currentSavedCopyResults?.records.isEmpty != false {
+          Text(
+            page.isCapped
+              ? "No ordinary files in these results." : "No matching ordinary files.")
         }
+        ForEach(page.locators, id: \.self) { locator in
+          Button {
+            locate(locator)
+          } label: {
+            HStack(alignment: .top, spacing: 14) {
+              // Match the ordinary file row: decorative icons must not take
+              // width away from filenames as Dynamic Type increases.
+              Image(systemName: locator.isFolder ? "folder" : "doc")
+                .font(.system(size: 26)).foregroundStyle(theme.accent)
+                .frame(width: 34).accessibilityHidden(true)
+                .settingsProbeGeometry("Search result icon")
+              VStack(alignment: .leading, spacing: 4) {
+                Text(locator.name).font(.body).foregroundStyle(.primary)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .settingsProbeGeometry("Search result title")
+                Text(locator.space.name).font(.caption)
+                  .foregroundStyle(theme.mutedText)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .settingsProbeGeometry("Search result space")
+                Text("Show in folder").font(.caption)
+                  .foregroundStyle(theme.mutedText)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .settingsProbeGeometry("Search result action")
+              }.frame(maxWidth: .infinity, alignment: .leading)
+                .settingsProbeGeometry("Search result column")
+            }
+          }.disabled(locating).settingsProbeGeometry("Search result row")
+        }
+      } else {
+        Text("Search ordinary files and folders across this account’s Spaces.")
+          .foregroundStyle(theme.mutedText)
       }
-      .opaqueNavigationBarOnModernIOS()
-      .scrollDismissesKeyboard(.interactively)
-      .settingsProbeGeometry("Search results list")
-      .searchFullProbeGeometry(
-        enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
-      )
-      .navigationTitle("Search")
-      .safeAreaInset(edge: .bottom) {
+      if locating { ProgressView("Checking the file’s location…") }
+    }
+    .listStyle(.plain)
+    .background {
+      if includesSavedCopies {
+        LocalPreviewAnchor(host: savedCopyHost)
+          .frame(width: 0, height: 0)
+          .accessibilityHidden(true)
+          .allowsHitTesting(false)
+      }
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .settingsProbeGeometry("Search results list")
+    .searchFullProbeGeometry(
+      enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
+    )
+    .safeAreaInset(edge: .bottom) {
+      if !inline {
         Button {
           selectionTask?.cancel()
           focused = false
@@ -189,38 +201,41 @@ struct SearchView: View {
         .padding()
         .background(.bar)
       }
-      .task(id: "\(retryCount):\(query)") { await runSearch() }
-      .onChange(of: available) { _, current in
-        if !current {
-          selectionTask?.cancel()
-          focused = false
-          page = nil
-          failure = nil
-          revokeSavedCopyScope()
-        }
-      }
-      .onChange(of: sceneID) { _, _ in
-        revokeSavedCopyScope()
-      }
-      .onChange(of: scenePhase) { _, phase in
-        if phase == .active {
-          captureSavedCopyScope()
-        } else {
-          revokeSavedCopyScope()
-        }
-      }
-      .onChange(of: query) { _, _ in savedCopyFailure = nil }
-      .onReceive(store.appLock.objectWillChange) { _ in
-        revokeSavedCopyScope()
-      }
-      .onAppear { captureSavedCopyScope() }
-      .onDisappear {
+    }
+    .task(id: "\(retryCount):\(query)") { await runSearch() }
+    .onChange(of: available) { _, current in
+      if !current {
         selectionTask?.cancel()
         focused = false
-        pattern = ""
         page = nil
+        failure = nil
         revokeSavedCopyScope()
       }
+    }
+    .onChange(of: sceneID) { _, _ in
+      revokeSavedCopyScope()
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active {
+        captureSavedCopyScope()
+      } else {
+        revokeSavedCopyScope()
+      }
+    }
+    .onChange(of: query) { _, _ in savedCopyFailure = nil }
+    .onReceive(store.appLock.objectWillChange) { _ in
+      revokeSavedCopyScope()
+    }
+    .onAppear {
+      captureSavedCopyScope()
+      if inline && available { focused = true }
+    }
+    .onDisappear {
+      selectionTask?.cancel()
+      focused = false
+      pattern = ""
+      page = nil
+      revokeSavedCopyScope()
     }
   }
 
@@ -386,7 +401,7 @@ struct SearchView: View {
         // owner scene/account here without requiring the departed source generation.
         guard canReturnAfterLocating() else { throw CancellationError() }
         onLocated()
-        dismiss()
+        if !inline { dismiss() }
       } catch is CancellationError {
       } catch {
         if !Task.isCancelled, available { failure = errorMessage(error) }

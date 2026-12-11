@@ -1,5 +1,35 @@
 import SwiftUI
 
+struct RaiunCompactAddButton: View {
+  static let size: CGFloat = 56
+  static let verticalPadding: CGFloat = 8
+
+  @Environment(\.raiunTheme) private var theme
+  let title: LocalizedStringKey
+  let identifier: String
+  let isEnabled: Bool
+  var isExpanded = false
+  let action: @MainActor () -> Void
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 16)
+    Button(title, systemImage: isExpanded ? "xmark" : "plus", action: action)
+      .labelStyle(.iconOnly)
+      .font(.system(size: 22, weight: .medium))
+      .foregroundStyle(isEnabled ? theme.canvas : theme.mutedText)
+      .frame(width: Self.size, height: Self.size)
+      .background(isEnabled ? theme.accent : theme.surface, in: shape)
+      .contentShape(shape)
+      .buttonStyle(.plain)
+      .disabled(!isEnabled)
+      .accessibilityAddTraits(isExpanded ? .isSelected : [])
+      .accessibilityIdentifier(identifier)
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      .padding(.horizontal, 16)
+      .padding(.vertical, Self.verticalPadding)
+  }
+}
+
 struct RaiunCompactDock: View {
   let destinations: [CompactTabDestination]
   let selected: CompactTabDestination?

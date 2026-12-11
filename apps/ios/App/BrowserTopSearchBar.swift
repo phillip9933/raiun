@@ -14,6 +14,7 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
   let hasFolder: Bool
   let accountActionsEnabled: Bool
   let notificationsOpen: Bool
+  let rootAccountSearchOpen: Bool
   let openMenu: (@MainActor () -> Void)?
   let openAccountSearch: @MainActor () -> Void
   let openNotifications: @MainActor () -> Void
@@ -102,13 +103,15 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
       }
     } else {
       Button(action: openAccountSearch) {
-        Image(systemName: "magnifyingglass")
+        Image(systemName: rootAccountSearchOpen ? "xmark" : "magnifyingglass")
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
       }
-      .disabled(!accountActionsEnabled)
-      .accessibilityLabel("Search account")
-      .accessibilityIdentifier("files.search-account")
+      .disabled(!rootAccountSearchOpen && !accountActionsEnabled)
+      .accessibilityLabel(rootAccountSearchOpen ? "Close search" : "Search account")
+      .accessibilityIdentifier(
+        rootAccountSearchOpen ? "files.search.close" : "files.search-account"
+      )
       .font(.system(size: 20))
     }
   }

@@ -1,5 +1,6 @@
 import RaiunCore
 import SwiftUI
+import UIKit
 
 private struct RecentSavedCopyScope {
   let id = UUID()
@@ -82,12 +83,14 @@ private struct RecentsContent: View {
   var body: some View {
     List {
       Section {
-        Text(context.account.displayName).font(.headline)
-          .fixedSize(horizontal: false, vertical: true)
-        Text(context.account.server.host ?? "").font(.caption)
-          .foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+          Text(context.account.displayName).font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(context.account.server.host ?? "").font(.caption)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+        }
       } footer: {
         if available && !model.entries.isEmpty {
           Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")

@@ -51,6 +51,7 @@ jobs:
       RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
       RAIUN_IOS_RECENT_COPY: ${{ contains(github.event.head_commit.message, '[ios-recent-copy]') }}
       RAIUN_IOS_TAB_ORDER: ${{ contains(github.event.head_commit.message, '[ios-tab-order]') }}
+      RAIUN_IOS_NAVIGATION_PARITY: ${{ contains(github.event.head_commit.message, '[ios-navigation-parity]') }}
       RAIUN_IOS_BACKUP_NETWORK: ${{ contains(github.event.head_commit.message, '[ios-backup-network]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]') }}
       RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
@@ -103,6 +104,9 @@ jobs:
       - name: Run scoped public-link core tests on macOS
         if: env.RAIUN_IOS_ACCOUNT_PUBLIC_LINK == 'true'
         run: swift test --filter 'AccountShareLocationClientTests|PublicLinksClientTests' 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/account-public-link-tests.log"
+      - name: Run file-thumbnail core tests on macOS
+        if: env.RAIUN_IOS_NAVIGATION_PARITY == 'true'
+        run: swift test --filter FileThumbnailTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/file-thumbnail-tests.log"
       - name: Run encrypted offline envelope tests on macOS
         if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true' && env.RAIUN_IOS_COMPACT_REGRESSIONS != 'true'
         run: swift test --filter EncryptedFileContentTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
@@ -353,6 +357,15 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
               -only-testing:RaiunUITests/AppLockJourneyTests/testDisabledLaunchAndBackgroundPreserveSampleFiles \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAddAppearsOnAndroidDestinations \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testRootAccountSearchOpensInlineWithoutLeavingFiles \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then

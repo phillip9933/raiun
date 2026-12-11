@@ -130,11 +130,13 @@ private struct FavoritesContent: View {
   var body: some View {
     List {
       Section {
-        Text(context.account.displayName).font(.headline)
-        Text(context.account.server.host ?? "").font(.caption)
-          .fixedSize(horizontal: false, vertical: true)
-          .foregroundStyle(theme.mutedText)
-          .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+          Text(context.account.displayName).font(.headline)
+          Text(context.account.server.host ?? "").font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(theme.mutedText)
+            .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+        }
         status
       }
       if !available {

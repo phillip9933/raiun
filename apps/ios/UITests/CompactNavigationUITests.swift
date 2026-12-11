@@ -3,6 +3,63 @@ import XCTest
 
 final class CompactNavigationUITests: XCTestCase {
   @MainActor
+  func testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles() {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    let avatar = app.buttons["files.account-menu"]
+    XCTAssertTrue(avatar.waitForExistence(timeout: 5))
+    XCTAssertTrue(avatar.isHittable)
+    avatar.tap()
+
+    XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["settings.account.add"].isHittable)
+    XCTAssertFalse(app.buttons["settings.appearance-link"].exists)
+    capture(app, name: "storm-compact-accounts")
+    app.buttons["settings.close"].tap()
+    XCTAssertTrue(avatar.waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
+  }
+
+  @MainActor
+  func testCompactAddAppearsOnAndroidDestinations() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-upload-picker-test"])
+    defer { app.terminate() }
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isHittable)
+    add.tap()
+    XCTAssertTrue(app.buttons["files.add.upload"].waitForExistence(timeout: 5))
+    add.tap()
+    XCTAssertFalse(app.buttons["files.add.upload"].exists)
+
+    for destination in ["recents", "favorites"] {
+      app.buttons["navigation." + destination].tap()
+      XCTAssertTrue(add.waitForExistence(timeout: 5))
+      XCTAssertTrue(add.isHittable)
+      XCTAssertGreaterThan(add.frame.midX, app.frame.midX)
+    }
+    app.buttons["navigation.shares"].tap()
+    XCTAssertFalse(add.exists)
+    XCTAssertFalse(app.buttons["spaces.create"].exists)
+    app.buttons["navigation.spaces"].tap()
+    let create = app.buttons["spaces.create"]
+    XCTAssertTrue(create.waitForExistence(timeout: 5))
+    XCTAssertEqual(create.label, "Create Space")
+    XCTAssertFalse(add.exists)
+    capture(app, name: "storm-compact-spaces-create")
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.023, dy: 0.52))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.52))
+    start.press(forDuration: 0.08, thenDragTo: end)
+    let offline = app.buttons["navigation.menu.offline"]
+    XCTAssertTrue(offline.waitForExistence(timeout: 5))
+    offline.tap()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    XCTAssertTrue(add.isHittable)
+  }
+
+  @MainActor
   func testFilesShowsSearchSortAndViewControlsAboveTheList() throws {
     continueAfterFailure = false
     let app = launch()
@@ -205,6 +262,35 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
     XCTAssertFalse(settings.exists)
+  }
+
+  @MainActor
+  func testRootAccountSearchOpensInlineWithoutLeavingFiles() throws {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-space-discovery-failure"])
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
+    let refresh = app.buttons["files.locations.refresh"]
+    XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+    let open = app.buttons["files.search-account"]
+    XCTAssertTrue(open.isHittable)
+    open.tap()
+    let query = app.textFields["search.account.query"]
+    XCTAssertTrue(query.waitForExistence(timeout: 5))
+    XCTAssertTrue(query.isHittable)
+    XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
+    XCTAssertFalse(app.navigationBars["Search"].exists)
+    XCTAssertFalse(refresh.exists)
+    query.typeText("plan")
+    let unavailable = app.descendants(matching: .any)["search.account.error"]
+    XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+    XCTAssertTrue(unavailable.label.contains("Account-wide search needs a connected server."))
+    let close = app.buttons["files.search.close"]
+    XCTAssertTrue(close.isHittable)
+    close.tap()
+    XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+    XCTAssertFalse(query.exists)
   }
 
   @MainActor

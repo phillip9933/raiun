@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+  private let accountsOnly: Bool
   @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -20,6 +21,11 @@ struct SettingsView: View {
   @State private var backupAccount: AccountSearchContext?
   @State private var accountInformation: AccountSearchContext?
   @State private var serverConnection: AccountSearchContext?
+
+  init(accountsOnly: Bool = false) {
+    self.accountsOnly = accountsOnly
+  }
+
   var body: some View {
     accountPresentations
       .confirmationDialog("Remove account from this device?", isPresented: showsRemoval) {
@@ -31,72 +37,80 @@ struct SettingsView: View {
 
   private var settingsForm: some View {
     Form {
-      Section {
-        settingsLink(
-          "Appearance", detail: "Theme, language and file list", icon: "paintpalette",
-          identifier: "settings.appearance-link"
-        ) {
-          SettingsAppearanceView(appearance: $appearance)
-        }
-        settingsLink(
-          "Opening files", detail: "Preview or ask before sharing", icon: "folder",
-          identifier: "settings.opening-files-link"
-        ) {
-          FileOpeningSettingsView()
-        }
-      } header: {
-        sectionHeading("Personalization")
+      if accountsOnly {
+        accountsSection
+      } else {
+        settingsSections
       }
-      if let appLockSettingsActions, !store.isUITest {
-        AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
-      }
-      Section {
-        settingsLink(
-          "Permissions", detail: "Camera and photo library access", icon: "hand.raised",
-          identifier: "settings.permissions-link"
-        ) {
-          SettingsPermissionsView()
-        }
-      }
-      Section {
-        if showsBackupHub {
-          settingsLink(
-            "Folder & camera backup", detail: "Set up and manage backups", icon: "externaldrive",
-            identifier: "settings.backups"
-          ) {
-            BackupSettingsHub(
-              photoAccessNeedsPermission: photoAccess == .notDetermined,
-              folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
-              cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
-                && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
-              onFolderBackups: {
-                if !store.isUITest { backupAccount = store.searchContext() }
-              },
-              onCameraBackup: openCameraBackup)
-          }
-          .disabled(store.loading || store.recoveryRequired)
-        }
-        settingsLink(
-          "Temporary local files", detail: "View local cleanup status",
-          icon: "clock.arrow.circlepath",
-          identifier: "settings.temporary-files-link"
-        ) {
-          TemporaryFilesSettingsView(previews: store.onlinePreview)
-        }
-      } header: {
-        sectionHeading("Data")
-      }
-      accountsSection
-      SettingsAboutSection()
     }
     .scrollContentBackground(.hidden)
     .background { RaiunMenuBackground() }
     .modifier(SettingsFormBottomScrollEffect(largeText: dynamicTypeSize.isAccessibilitySize))
     .settingsFullProbeGeometry(enabled: store.recordsSyntheticSettingsGeometry)
-    .navigationTitle("Settings")
+    .navigationTitle(accountsOnly ? LocalizedStringKey("Accounts") : "Settings")
     .navigationBarTitleDisplayMode(horizontalSizeClass == .regular ? .automatic : .inline)
-    .accessibilityIdentifier("screen.settings")
+    .accessibilityIdentifier(accountsOnly ? "screen.accounts" : "screen.settings")
     .opaqueNavigationBarOnModernIOS()
+  }
+
+  @ViewBuilder private var settingsSections: some View {
+    Section {
+      settingsLink(
+        "Appearance", detail: "Theme, language and file list", icon: "paintpalette",
+        identifier: "settings.appearance-link"
+      ) {
+        SettingsAppearanceView(appearance: $appearance)
+      }
+      settingsLink(
+        "Opening files", detail: "Preview or ask before sharing", icon: "folder",
+        identifier: "settings.opening-files-link"
+      ) {
+        FileOpeningSettingsView()
+      }
+    } header: {
+      sectionHeading("Personalization")
+    }
+    if let appLockSettingsActions, !store.isUITest {
+      AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
+    }
+    Section {
+      settingsLink(
+        "Permissions", detail: "Camera and photo library access", icon: "hand.raised",
+        identifier: "settings.permissions-link"
+      ) {
+        SettingsPermissionsView()
+      }
+    }
+    Section {
+      if showsBackupHub {
+        settingsLink(
+          "Folder & camera backup", detail: "Set up and manage backups", icon: "externaldrive",
+          identifier: "settings.backups"
+        ) {
+          BackupSettingsHub(
+            photoAccessNeedsPermission: photoAccess == .notDetermined,
+            folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
+            cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
+              && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
+            onFolderBackups: {
+              if !store.isUITest { backupAccount = store.searchContext() }
+            },
+            onCameraBackup: openCameraBackup)
+        }
+        .disabled(store.loading || store.recoveryRequired)
+      }
+      settingsLink(
+        "Temporary local files", detail: "View local cleanup status",
+        icon: "clock.arrow.circlepath",
+        identifier: "settings.temporary-files-link"
+      ) {
+        TemporaryFilesSettingsView(previews: store.onlinePreview)
+      }
+    } header: {
+      sectionHeading("Data")
+    }
+    accountsSection
+    SettingsAboutSection()
   }
 
   private func sectionHeading(_ title: LocalizedStringKey) -> some View {
@@ -117,7 +131,16 @@ struct SettingsView: View {
       onEditAccent: { editingAccent = $0 },
       onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true },
       onAccountInformation: hasAccount ? information : nil,
-      onServerConnection: hasAccount ? connection : nil)
+      onServerConnection: hasAccount ? connection : nil,
+      selectedAccount: accountsOnly ? store.selectedAccount : nil,
+      onSelectAccount: accountsOnly ? selectAccount : nil)
+  }
+
+  private func selectAccount(_ account: SavedAccount) {
+    guard !store.isUITest, let sceneID, store.appLock.ownerSceneRevision(sceneID) != nil,
+      account != store.selectedAccount
+    else { return }
+    Task { await store.selectAccount(account) }
   }
 
   private var accountPresentations: some View {
