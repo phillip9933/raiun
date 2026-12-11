@@ -549,6 +549,51 @@ jobs:
           xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
             --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
+          if [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
+            xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
+              --predicate 'eventMessage BEGINSWITH "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 "' \
+              > "$RAIUN_VAULT_EVIDENCE/dock-transfer-admission.log" 2>&1 || true
+            python3 - "$simulator" <<'PY' || true
+          import json
+          import math
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          simulator = sys.argv[1]
+          evidence = Path(os.environ["RAIUN_VAULT_EVIDENCE"])
+          container = Path(subprocess.check_output(
+              ["xcrun", "simctl", "get_app_container", simulator, "app.raiun.ios", "data"],
+              text=True, timeout=15).strip())
+          fields = {"row", "control", "boundary", "hasMeasurement", "admission"}
+          optional = {"top", "sampledMaxY"}
+          report = {}
+          for fixture in ("transfer", "no-transfer"):
+              trace = container / "Library" / "Caches" / f"RaiunDockAdmissionTrace-{fixture}.json"
+              if not trace.is_file() or trace.is_symlink() or trace.stat().st_size > 65_536:
+                  report[fixture] = "unavailable"
+                  continue
+              raw = json.loads(trace.read_text())
+              events = raw.get("events") if isinstance(raw, dict) else None
+              valid = isinstance(events, list) and len(events) <= 128 and raw.get("maximumEvents") == 128
+              if valid:
+                  for row in events:
+                      if not (isinstance(row, dict) and fields <= row.keys() <= fields | optional
+                              and type(row["row"]) is int and 0 <= row["row"] < 24
+                              and row["control"] in ("primary", "actions")
+                              and row["boundary"] in ("measuring", "measured", "unrestricted")
+                              and type(row["hasMeasurement"]) is bool and type(row["admission"]) is bool
+                              and all(type(row[k]) in (int, float) and math.isfinite(row[k])
+                                      and abs(row[k]) <= 100_000 for k in optional & row.keys())):
+                          valid = False
+                          break
+              report[fixture] = len(events) if valid else "invalid"
+              if valid:
+                  (evidence / f"dock-admission-{fixture}.json").write_text(json.dumps(events, indent=2) + "\n")
+          (evidence / "dock-admission-observation.json").write_text(json.dumps(report, indent=2) + "\n")
+          PY
+          fi
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results tests --path "$result" \
               > "$RAIUN_VAULT_EVIDENCE/simulator-tests.json"

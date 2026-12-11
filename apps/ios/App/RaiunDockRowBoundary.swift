@@ -38,27 +38,137 @@ import SwiftUI
     }
   }
 
+  private struct RaiunDockRowObservation: Equatable {
+    let boundary: RaiunDockRowBoundary
+    let frame: CGRect
+    var available: Bool { boundary.includes(frame) }
+  }
+
+  private struct RaiunDockRowObservationKey: EnvironmentKey {
+    static let defaultValue: RaiunDockRowObservation? = nil
+  }
+
+  extension EnvironmentValues {
+    fileprivate var raiunDockRowObservation: RaiunDockRowObservation? {
+      get { self[RaiunDockRowObservationKey.self] }
+      set { self[RaiunDockRowObservationKey.self] = newValue }
+    }
+  }
+
+  private struct RaiunDockLeafAdmission: ViewModifier {
+    let fixtureID: String
+    let control: RaiunDockLeafControl
+    @Environment(\.raiunDockRowBoundary) private var boundary
+    @Environment(\.raiunDockRowObservation) private var observation
+
+    @ViewBuilder func body(content: Content) -> some View {
+      if boundary == .unrestricted {
+        content
+      } else {
+        let available = observation?.boundary == boundary && observation?.available == true
+        content
+          .accessibilityHidden(!available)
+          .allowsHitTesting(available)
+          .disabled(!available)
+          .onChange(of: observation, initial: true) { _, observation in
+            RaiunDockAdmissionTrace.record(
+              fixtureID: fixtureID, control: control, boundary: boundary,
+              observation: observation, available: available)
+          }
+      }
+    }
+  }
+
+  // DEV-LIMIT(IOS-028): Fixed synthetic row indices and geometry only. No names,
+  // URLs, account IDs, real item IDs, timestamps or credential data are recorded.
+  @MainActor private enum RaiunDockAdmissionTrace {
+    private struct Event: Codable, Equatable {
+      let row: Int
+      let control: String
+      let boundary: String
+      let top: Double?
+      let sampledMaxY: Double?
+      let hasMeasurement: Bool
+      let admission: Bool
+    }
+    private static var events: [Event] = []
+    private static let maximumEvents = 128
+
+    static func record(
+      fixtureID: String, control: RaiunDockLeafControl, boundary: RaiunDockRowBoundary,
+      observation: RaiunDockRowObservation?, available: Bool
+    ) {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-dock-underlap-test"),
+        events.count < maximumEvents,
+        let row = (0..<24).first(where: {
+          fixtureID == String(format: "dock-underlap-%02d", $0)
+        })
+      else { return }
+      let state: String
+      let top: Double?
+      switch boundary {
+      case .unrestricted:
+        state = "unrestricted"
+        top = nil
+      case .measuring:
+        state = "measuring"
+        top = nil
+      case .measured(let edge, _):
+        state = "measured"
+        top = finite(edge)
+      }
+      let event = Event(
+        row: row, control: control.rawValue, boundary: state, top: top,
+        sampledMaxY: observation.flatMap { finite($0.frame.maxY) },
+        hasMeasurement: observation != nil, admission: available)
+      guard events.last != event else { return }
+      events.append(event)
+      do {
+        let snapshot = Snapshot(maximumEvents: maximumEvents, events: events)
+        let encoded = try JSONEncoder().encode(snapshot)
+        guard encoded.count <= 64 * 1_024,
+          let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return }
+        let fixture = arguments.contains("--ui-storm-transfers-test") ? "transfer" : "no-transfer"
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoded.write(
+          to: directory.appendingPathComponent("RaiunDockAdmissionTrace-\(fixture).json"),
+          options: .atomic)
+      } catch {
+        print("RaiunDockAdmissionTrace: trace-write-failed")
+      }
+    }
+
+    private struct Snapshot: Codable {
+      let maximumEvents: Int
+      let events: [Event]
+    }
+
+    private static func finite(_ value: CGFloat) -> Double? {
+      value.isFinite && abs(value) <= 100_000 ? Double(value) : nil
+    }
+  }
+
   private struct RaiunDockRowAdmission: ViewModifier {
     @Environment(\.raiunDockRowBoundary) private var boundary
     @State private var measurement: Measurement?
 
-    private struct Measurement: Equatable, Sendable {
-      let boundary: RaiunDockRowBoundary
-      let available: Bool
-    }
+    private typealias Measurement = RaiunDockRowObservation
 
     func body(content: Content) -> some View {
       let boundary = boundary
       if boundary == .unrestricted {
         content
       } else {
-        let available = measurement == Measurement(boundary: boundary, available: true)
+        let available = measurement?.boundary == boundary && measurement?.available == true
         content
+          .environment(\.raiunDockRowObservation, measurement)
           .background {
             RaiunDockRowGeometryProbe(boundary: boundary, needsMeasurement: measurement == nil) {
               measuredBoundary, frame in
               measurement = Measurement(
-                boundary: measuredBoundary, available: measuredBoundary.includes(frame))
+                boundary: measuredBoundary, frame: frame)
             }
           }
           .onDisappear { measurement = nil }
@@ -149,10 +259,24 @@ import SwiftUI
 
 #endif
 
+enum RaiunDockLeafControl: String {
+  case primary, actions
+}
+
 extension View {
   @ViewBuilder func raiunDockScrollClearance() -> some View {
     #if DEBUG
       modifier(RaiunDockScrollClearance())
+    #else
+      self
+    #endif
+  }
+
+  @ViewBuilder func raiunAdmitDockLeaf(
+    fixtureID: String, control: RaiunDockLeafControl
+  ) -> some View {
+    #if DEBUG
+      modifier(RaiunDockLeafAdmission(fixtureID: fixtureID, control: control))
     #else
       self
     #endif

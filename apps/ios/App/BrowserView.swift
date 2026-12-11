@@ -1890,6 +1890,7 @@ struct BrowserView: View {
     .buttonStyle(.borderless)
     .accessibilityLabel(Text("Actions for \(item.name)"))
     .accessibilityIdentifier("files.actions.\(item.id)")
+    .raiunAdmitDockLeaf(fixtureID: item.id, control: .actions)
   }
 
   @ViewBuilder private func fileRowContext<Content: View>(
@@ -1908,8 +1909,10 @@ struct BrowserView: View {
     if usesFileActionsPanel && !isSelectingFiles {
       button.buttonStyle(CompactFileActivationStyle { openFileActions(item) })
         .accessibilityInputLabels([Text(verbatim: item.name)])
+        .raiunAdmitDockLeaf(fixtureID: item.id, control: .primary)
     } else {
       button.buttonStyle(.plain)
+        .raiunAdmitDockLeaf(fixtureID: item.id, control: .primary)
     }
   }
 

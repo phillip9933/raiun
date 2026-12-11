@@ -606,6 +606,9 @@ private struct ActiveTransferSummary: View {
   }
 
   var body: some View {
+    #if DEBUG
+      let _ = recordDockTransferProbe()
+    #endif
     if scenePhase == .active, let scene = admittedScene(), store.contentIsReady,
       !store.recoveryRequired, !store.recoveryInProgress,
       let accountID = store.selectedAccount?.id
@@ -633,6 +636,28 @@ private struct ActiveTransferSummary: View {
       }
     }
   }
+
+  #if DEBUG
+    @MainActor private static var lastDockTransferProbe: String?
+    @MainActor private static var dockTransferProbeCount = 0
+
+    @MainActor private func recordDockTransferProbe() {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-dock-underlap-test"),
+        arguments.contains("--ui-storm-transfers-test"), Self.dockTransferProbeCount < 12
+      else { return }
+      let hasActive =
+        store.selectedAccount.map { account in
+          library.transfers.contains { isActive($0, for: account.id) }
+        } ?? false
+      let probe =
+        "active-scene=\(scenePhase == .active) admitted=\(admittedScene() != nil) ready=\(store.contentIsReady) recovery=\(store.recoveryRequired || store.recoveryInProgress) account=\(store.selectedAccount != nil) active-transfer=\(hasActive)"
+      guard Self.lastDockTransferProbe != probe else { return }
+      Self.lastDockTransferProbe = probe
+      Self.dockTransferProbeCount += 1
+      NSLog("%@", "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 summary \(probe)")
+    }
+  #endif
 
   private func isActive(_ entry: TransferEntry, for accountID: String) -> Bool {
     entry.accountID.utf8.elementsEqual(accountID.utf8) && entry.status.isActive
