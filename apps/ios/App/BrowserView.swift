@@ -1645,8 +1645,7 @@ struct BrowserView: View {
               .listRowSeparator(.hidden)
           }
           ForEach(store.spaces) { space in
-            locationRow(space)
-              .listRowBackground(theme.surface)
+            spaceListRow(space)
           }
         } header: {
           if !showsCompactSpacesRoot { Text("Locations") }
@@ -1769,6 +1768,21 @@ struct BrowserView: View {
     }
   }
 
+  @ViewBuilder private func spaceListRow(_ space: CloudSpace) -> some View {
+    if showsCompactSpacesRoot {
+      locationRow(space)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    } else {
+      locationRow(space)
+        .listRowBackground(theme.surface)
+    }
+  }
+
   private func locationRow(_ space: CloudSpace) -> some View {
     HStack(spacing: 4) {
       Button {
@@ -1776,7 +1790,9 @@ struct BrowserView: View {
         Task { await store.selectSpace(space) }
       } label: {
         SpaceLocationLabel(space: space)
-          .frame(maxWidth: .infinity, alignment: .leading)
+          .frame(
+            maxWidth: .infinity, minHeight: showsCompactSpacesRoot ? 44 : nil, alignment: .leading
+          )
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)

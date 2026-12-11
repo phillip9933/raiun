@@ -329,6 +329,8 @@ jobs:
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
+                -only-testing:RaiunUITests/RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge
               )
             elif [[ "$RAIUN_IOS_VAULT_PREFS_RECHECK" == true ]]; then
               checkpoint_selectors=(
@@ -817,6 +819,7 @@ jobs:
                    "TranslucentDockUnderlapUITests/", "FavoritesJourneyTests/", "RecentsJourneyTests/",
                    "OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid",
                    "AccessibilityProbeTests/testActualSettingsAccountsSectionAccessibility",
+                   "RaiunUITests/testAllSpacesReturnsFromNestedFolderWithoutChangingAccount",
                    "RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles",
                    "RaiunUITests/testStormFileRowDividersCanBeHidden",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
@@ -838,7 +841,8 @@ jobs:
                                            "light-favorites-", "light-recents-",
                                            "storm-dark-files-dividers-", "storm-divider-switch-",
                                            "offline-synthetic-actions-", "recents-row-actions-",
-                                           "probe-settingsAccounts-", "favorites-populated-")):
+                                           "probe-settingsAccounts-", "favorites-populated-",
+                                           "light-spaces-from-folder-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

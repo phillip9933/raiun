@@ -46,6 +46,9 @@ final class RaiunUITests: XCTestCase {
     capture(app, name: "light-spaces-from-folder-synthetic")
 
     if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertTrue(personal.isHittable)
+      XCTAssertGreaterThanOrEqual(personal.frame.width, 44)
+      XCTAssertGreaterThanOrEqual(personal.frame.height, 44)
       XCTAssertFalse(app.buttons["files.view-history"].exists)
       XCTAssertFalse(app.buttons["files.view-toggle"].exists)
       personal.tap()
