@@ -561,7 +561,7 @@ private enum FixtureHydrationProbe {
           admitted.displayName == FixtureDomain.displayName, admitted.userEnabled
         else { throw CheckError.rootSentinelAdmissionFailed }
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 request-dispatched")
-        return await ManagerRequest().wait(for: manager, item: FixtureNode.rootSentinel.identifier)
+        return await ManagerRequest().wait(for: manager, item: FixtureDomain.rootSentinelIdentifier)
         #else
         throw CheckError.rootSentinelAdmissionFailed
         #endif
@@ -827,7 +827,7 @@ private enum FixtureHydrationProbe {
     #if RAIUN_FIXTURE_ROOT_SENTINEL
     if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-sentinel-metadata") {
       let sentinel = await roundTrip(
-        NSFileProviderItemIdentifier("fixture-root-sentinel-v1"), using: manager)
+        FixtureDomain.rootSentinelIdentifier, using: manager)
       return "root=\(root) folder=\(folder) sentinel=\(sentinel)"
     }
     #endif

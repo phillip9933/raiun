@@ -19,7 +19,7 @@ enum FixtureNode: CaseIterable, Equatable {
     case .folder: NSFileProviderItemIdentifier("fixture-folder-v1")
     case .document: FixtureDomain.documentIdentifier
     #if RAIUN_FIXTURE_ROOT_SENTINEL
-    case .rootSentinel: NSFileProviderItemIdentifier("fixture-root-sentinel-v1")
+    case .rootSentinel: FixtureDomain.rootSentinelIdentifier
     #endif
     }
   }

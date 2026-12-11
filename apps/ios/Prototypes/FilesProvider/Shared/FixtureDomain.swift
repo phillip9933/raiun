@@ -12,6 +12,10 @@ enum FixtureDomain {
   static let documentIdentifier = NSFileProviderItemIdentifier("fixture-document-v1")
   static let displayName = "Raiun Files Rehearsal"
 
+  #if RAIUN_FIXTURE_ROOT_SENTINEL
+  static let rootSentinelIdentifier = NSFileProviderItemIdentifier("fixture-root-sentinel-v1")
+  #endif
+
   #if RAIUN_FIXTURE_GROUP_PROBE
   static var documentGroupAvailability: String {
     let identifier = "group.local.raiun.rehearsal.files.dec09.documents"
