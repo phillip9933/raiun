@@ -10,6 +10,7 @@ struct LoginView: View {
   @State private var password = ""
   @State private var clientID = ""
   @State private var useAppPassword = false
+  @State private var usePrivateBrowser = false
   @State private var presenter: UIViewController?
   @State private var signInTask: Task<Void, Never>?
   private let showsCancel: Bool
@@ -69,6 +70,10 @@ struct LoginView: View {
               .font(.caption).foregroundStyle(.secondary)
             }
           }
+          if !useAppPassword {
+            Toggle("Use a private sign-in window", isOn: $usePrivateBrowser)
+              .accessibilityIdentifier("login.private-browser")
+          }
         } footer: {
           Text(
             useAppPassword
@@ -126,6 +131,7 @@ struct LoginView: View {
   }
 
   private func connect() {
+    let prefersPrivateBrowser = usePrivateBrowser
     signInTask = Task {
       let connected: Bool
       if useAppPassword {
@@ -135,7 +141,7 @@ struct LoginView: View {
         connected = await store.connectWithBrowser(
           server: server,
           administratorClientID: configuredID.isEmpty ? nil : configuredID, presenting: presenter,
-          reauthorizing: reauthorizing)
+          prefersPrivateBrowser: prefersPrivateBrowser, reauthorizing: reauthorizing)
       } else {
         return
       }

@@ -999,20 +999,23 @@ final class AppStore: ObservableObject {
 
   func connectWithBrowser(
     server: String, administratorClientID: String?,
-    presenting: UIViewController, reauthorizing account: SavedAccount? = nil
+    presenting: UIViewController, prefersPrivateBrowser: Bool,
+    reauthorizing account: SavedAccount? = nil
   ) async -> Bool {
     do {
       return try await registeredOperation { admission in
         await self.connectWithBrowserTransaction(
           server: server, administratorClientID: administratorClientID,
-          presenting: presenting, admission: admission, reauthorizing: account)
+          presenting: presenting, prefersPrivateBrowser: prefersPrivateBrowser,
+          admission: admission, reauthorizing: account)
       }
     } catch { return false }
   }
 
   private func connectWithBrowserTransaction(
     server: String, administratorClientID: String?, presenting: UIViewController,
-    admission: AppLockController.Admission, reauthorizing existingAccount: SavedAccount?
+    prefersPrivateBrowser: Bool, admission: AppLockController.Admission,
+    reauthorizing existingAccount: SavedAccount?
   ) async -> Bool {
     guard appLock.accepts(admission) else { return false }
     guard contentIsReady, !loading, !recoveryRequired, !isUITest else { return false }
@@ -1055,7 +1058,8 @@ final class AppStore: ObservableObject {
         guard previous == discoveredBinding else { throw OAuthSessionError.identityNotVerified }
       }
       let result = try await oauthCoordinator.signIn(
-        configuration: configuration, presenting: presenting)
+        configuration: configuration, presenting: presenting,
+        prefersPrivateBrowser: prefersPrivateBrowser)
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired else {
         throw CancellationError()

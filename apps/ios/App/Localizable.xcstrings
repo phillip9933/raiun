@@ -16576,6 +16576,40 @@
         }
       }
     },
+    "Use a private sign-in window": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privates Anmeldefenster verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar una ventana privada para iniciar sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser une fenêtre de connexion privée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プライベートウインドウでサインインする"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar uma janela privada para iniciar sessão"
+          }
+        }
+      }
+    },
     "Use an app password": {
       "extractionState": "manual",
       "localizations": {

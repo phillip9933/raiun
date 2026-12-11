@@ -18,6 +18,13 @@ Raiun's chosen redirect URI is **`app.raiun.ios:/oauth`**. This is Raiun's own a
 
 ## Native flow
 
+Raiun uses the regular browser session by default so the identity provider can
+reuse an existing browser sign-in. Select **Use a private sign-in window** to
+request a session with separate cookies, for example when signing in to another
+account on the same server. This choice applies to the open sign-in form. When
+you sign in again to a saved account, Raiun checks the authenticated account ID
+before it replaces the saved session.
+
 Use OpenID Foundation's AppAuth-iOS with `ASWebAuthenticationSession` for an external user agent. Request authorization code with S256 PKCE. Validate the returned state and issuer before code exchange; bind exchange/token requests to the discovered issuer endpoints. Keep tokens in Keychain with account and issuer binding. Define refresh, revocation/logout, expiry, account-switch and removal behavior before enabling saved OIDC accounts. Do not use an embedded web view or a hand-written authorization flow.
 
 Register the exact callback string above in the app URL types and in each supported identity-provider client. Test return routing, cancellation, malformed callback, state mismatch, issuer mismatch, PKCE failure, expiry and account separation with synthetic fixtures before live server acceptance. Add associated-domain HTTPS redirects only as a separate future option with the required server association and supported iOS version; it is not the current Raiun callback.

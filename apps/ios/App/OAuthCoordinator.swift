@@ -63,9 +63,9 @@ final class OAuthCoordinator {
 
   private var pending: Flow?
 
-  func signIn(configuration: OIDCConfiguration, presenting: UIViewController) async throws
-    -> OAuthSessionResult
-  {
+  func signIn(
+    configuration: OIDCConfiguration, presenting: UIViewController, prefersPrivateBrowser: Bool
+  ) async throws -> OAuthSessionResult {
     guard pending == nil else { throw OAuthCoordinatorError.busy }
     try OAuthCallbackPolicy.validateAuthorizationEndpoint(configuration.authorizationEndpoint)
     guard presenting.viewIfLoaded?.window != nil else {
@@ -86,7 +86,8 @@ final class OAuthCoordinator {
       request.nonce?.isEmpty == false, request.codeChallenge?.isEmpty == false,
       request.codeChallengeMethod == OIDOAuthorizationRequestCodeChallengeMethodS256,
       request.codeVerifier?.isEmpty == false,
-      let native = OIDExternalUserAgentIOS(presenting: presenting, prefersEphemeralSession: true)
+      let native = OIDExternalUserAgentIOS(
+        presenting: presenting, prefersEphemeralSession: prefersPrivateBrowser)
     else {
       throw OAuthCoordinatorError.invalidConfiguration
     }

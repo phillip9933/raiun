@@ -373,8 +373,17 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertFalse(server.isEnabled)
     XCTAssertFalse(app.switches["Use an app password"].exists)
     XCTAssertTrue(app.navigationBars["Sign in again"].exists)
+    let privateBrowser = app.switches["login.private-browser"]
+    XCTAssertTrue(privateBrowser.isHittable)
+    XCTAssertEqual(privateBrowser.value as? String, "0")
+    privateBrowser.tap()
+    XCTAssertEqual(privateBrowser.value as? String, "1")
     app.buttons["login.cancel"].tap()
     XCTAssertTrue(reauthorize.waitForExistence(timeout: 5))
+    reauthorize.tap()
+    XCTAssertTrue(privateBrowser.waitForExistence(timeout: 5))
+    XCTAssertEqual(privateBrowser.value as? String, "0")
+    app.buttons["login.cancel"].tap()
   }
 
   @MainActor
