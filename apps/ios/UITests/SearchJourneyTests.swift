@@ -129,13 +129,16 @@ final class SearchJourneyTests: XCTestCase {
     let listIndex = try XCTUnwrap(candidates.first?.offset)
     let list = app.collectionViews.element(boundBy: listIndex)
     XCTAssertTrue(list.waitForExistence(timeout: 5))
-    // Verify the full account header first; restoring it after centering the
-    // result can move the action below the persistent Close panel on small screens.
+    let showsInlineSearch = app.collectionViews["files.account-search-inline"].exists
+    let accountDetails = [
+      list.staticTexts["Alex Morgan"], list.staticTexts["Server: cloud.example.invalid"],
+    ]
+    if showsInlineSearch {
+      for detail in accountDetails { XCTAssertFalse(detail.exists) }
+    }
+    // Restore the query before measuring the complete result.
     try revealSearchContent(
-      [
-        list.staticTexts["Alex Morgan"], list.staticTexts["Server: cloud.example.invalid"],
-        matchingQuery,
-      ],
+      (showsInlineSearch ? [] : accountDetails) + [matchingQuery],
       in: list, app: app, towardsTop: true,
       stage: "maximum-query-restored")
     XCTAssertTrue(matchingQuery.isHittable)
@@ -180,12 +183,16 @@ final class SearchJourneyTests: XCTestCase {
     let maximumDrags = 8
     for attempt in 0...maximumDrags {
       let screen = app.frame
-      let navigationBar = app.navigationBars["Search"].frame
-      let close = app.buttons["search.account.close"].frame
+      let inline = app.collectionViews["files.account-search-inline"].exists
+      let header =
+        inline
+        ? app.descendants(matching: .any)["files.top-search-bar"] : app.navigationBars["Search"]
       let listFrame = list.frame.intersection(screen)
-      let top = max(listFrame.minY, navigationBar.maxY)
-      // The persistent Close panel has the existing 16-point outer padding.
-      let bottom = min(listFrame.maxY, close.minY - 16)
+      let top = max(listFrame.minY, header.frame.maxY)
+      // Standalone Search keeps its Close control in a padded footer.
+      let bottom =
+        inline
+        ? listFrame.maxY : min(listFrame.maxY, app.buttons["search.account.close"].frame.minY - 16)
       let viewport = CGRect(x: listFrame.minX, y: top, width: listFrame.width, height: bottom - top)
       guard viewport.minX.isFinite, viewport.minY.isFinite,
         viewport.width.isFinite, viewport.height.isFinite,

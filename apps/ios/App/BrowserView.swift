@@ -58,7 +58,7 @@ struct BrowserView: View {
     @State private var vaultBrowser: EncryptedSpaceBrowser.Presentation?
   #endif
   @State private var accountSearch: AccountSearchContext?
-  @State private var rootAccountSearch: AccountSearchContext?
+  @State private var inlineAccountSearch: AccountSearchContext?
   @State private var referenceRoute: ReferenceRoute?
   @State private var accountNotifications: AccountSearchContext?
   @State private var notificationShares: AccountSearchContext?
@@ -335,12 +335,12 @@ struct BrowserView: View {
         }
         .padding(.horizontal)
       }
-      if let context = rootAccountSearch {
+      if let context = inlineAccountSearch {
         SearchView(
           context: context, includesSavedCopies: true, inline: true,
-          isPresentationCurrent: { rootAccountSearch?.id == context.id }
+          isPresentationCurrent: { inlineAccountSearch?.id == context.id }
         ) {
-          rootAccountSearch = nil
+          inlineAccountSearch = nil
           search = ""
         }
       } else {
@@ -393,7 +393,7 @@ struct BrowserView: View {
       } else {
         topSearchBar
       }
-      if rootAccountSearch == nil {
+      if inlineAccountSearch == nil {
         if store.selectedSpace != nil {
           if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
           folderBreadcrumb
@@ -507,7 +507,7 @@ struct BrowserView: View {
         .onChange(of: drawerOpen) { _, open in
           if open {
             searchFocused = false
-            rootAccountSearch = nil
+            inlineAccountSearch = nil
             toolbarPresentation = nil
             actions.dismiss()
             clearFileSelection()
@@ -519,7 +519,7 @@ struct BrowserView: View {
           searchExpanded = false
           search = ""
           searchFocused = false
-          rootAccountSearch = nil
+          inlineAccountSearch = nil
           toolbarPresentation = nil
         }
         .task(id: folderAddRequest?.id) {
@@ -550,7 +550,7 @@ struct BrowserView: View {
       selection
         .onChange(of: store.contextGeneration) { _, _ in
           accountInformation = nil
-          rootAccountSearch = nil
+          inlineAccountSearch = nil
           fileCopyShare.invalidate()
           thumbnails.invalidate()
           notificationShares = nil
@@ -567,7 +567,7 @@ struct BrowserView: View {
         .onChange(of: scenePhase) { _, phase in
           if phase != .active {
             accountInformation = nil
-            rootAccountSearch = nil
+            inlineAccountSearch = nil
             searchFocused = false
             toolbarPresentation = nil
             fileCopyShare.invalidate()
@@ -1494,10 +1494,10 @@ struct BrowserView: View {
       accountActionsEnabled: scenePhase == .active && store.contentIsReady
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
       notificationsOpen: accountNotifications != nil,
-      rootAccountSearchOpen: rootAccountSearch != nil,
+      inlineAccountSearchOpen: inlineAccountSearch != nil,
       destinationTitle: showsCompactSpacesRoot ? "Spaces" : nil,
       openMenu: openNavigationMenu == nil ? nil : openBrowseDrawer,
-      openAccountSearch: toggleRootAccountSearch,
+      openAccountSearch: toggleInlineAccountSearch,
       openNotifications: {
         guard scenePhase == .active, currentToolbarScope != nil else { return }
         searchFocused = false
@@ -1522,23 +1522,23 @@ struct BrowserView: View {
   }
 
   private func openAccountSearch() {
-    guard scenePhase == .active else { return }
+    guard scenePhase == .active, let context = store.searchContext() else { return }
     searchFocused = false
     toolbarPresentation = nil
-    accountSearch = store.searchContext()
+    if usesCompactFilesChrome {
+      inlineAccountSearch = context
+    } else {
+      accountSearch = context
+    }
   }
 
-  private func toggleRootAccountSearch() {
-    if rootAccountSearch != nil {
-      rootAccountSearch = nil
+  private func toggleInlineAccountSearch() {
+    if inlineAccountSearch != nil {
+      inlineAccountSearch = nil
       return
     }
-    guard scenePhase == .active, store.selectedSpace == nil,
-      let context = store.searchContext()
-    else { return }
-    searchFocused = false
-    toolbarPresentation = nil
-    rootAccountSearch = context
+    guard store.selectedSpace == nil else { return }
+    openAccountSearch()
   }
 
   @ViewBuilder private var emptyLocations: some View {

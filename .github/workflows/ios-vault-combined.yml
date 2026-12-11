@@ -382,6 +382,8 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
+              -only-testing:RaiunUITests/RaiunUITests/testAccountSearchExplainsSampleBoundaryAndCloses \
+              -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then

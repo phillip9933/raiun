@@ -298,7 +298,7 @@ final class CompactNavigationUITests: XCTestCase {
     let unavailable = app.staticTexts["search.account.error"]
     XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
     XCTAssertTrue(unavailable.label.contains("Account-wide search needs a connected server."))
-    let close = app.buttons["files.search.close"]
+    let close = app.buttons["search.account.close"]
     XCTAssertTrue(close.isHittable)
     close.tap()
     XCTAssertTrue(refresh.waitForExistence(timeout: 5))

@@ -415,6 +415,7 @@ final class RaiunUITests: XCTestCase {
   func testAccountSearchExplainsSampleBoundaryAndCloses() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
+    let compact = FilesBrowserChrome.isCompact(in: app)
     app.buttons["files.search-account"].tap()
     let query = app.descendants(matching: .any).matching(
       NSPredicate(
@@ -423,6 +424,10 @@ final class RaiunUITests: XCTestCase {
         XCUIElement.ElementType.textView.rawValue)
     ).firstMatch
     XCTAssertTrue(query.waitForExistence(timeout: 5))
+    if compact {
+      XCTAssertTrue(app.collectionViews["files.account-search-inline"].exists)
+      XCTAssertFalse(app.navigationBars["Search"].exists)
+    }
     query.tap()
     query.typeText("Project plan\n")
     XCTAssertTrue(

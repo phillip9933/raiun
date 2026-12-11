@@ -14,7 +14,7 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
   let hasFolder: Bool
   let accountActionsEnabled: Bool
   let notificationsOpen: Bool
-  let rootAccountSearchOpen: Bool
+  let inlineAccountSearchOpen: Bool
   let destinationTitle: LocalizedStringKey?
   let openMenu: (@MainActor () -> Void)?
   let openAccountSearch: @MainActor () -> Void
@@ -22,7 +22,9 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
   @ViewBuilder let accountMenu: () -> AccountMenu
   @ViewBuilder let destinationAction: () -> DestinationAction
 
-  private var searchVisible: Bool { hasFolder && (searchExpanded || !query.isEmpty) }
+  private var searchVisible: Bool {
+    hasFolder && !inlineAccountSearchOpen && (searchExpanded || !query.isEmpty)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -84,7 +86,19 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
   }
 
   @ViewBuilder private var searchAction: some View {
-    if hasFolder {
+    if inlineAccountSearchOpen || !hasFolder {
+      Button(action: openAccountSearch) {
+        Image(systemName: inlineAccountSearchOpen ? "xmark" : "magnifyingglass")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .disabled(!inlineAccountSearchOpen && !accountActionsEnabled)
+      .accessibilityLabel(inlineAccountSearchOpen ? "Close search" : "Search account")
+      .accessibilityIdentifier(
+        inlineAccountSearchOpen ? "search.account.close" : "files.search-account"
+      )
+      .font(.system(size: 20))
+    } else {
       if searchVisible {
         Button {
           requestsSearchFocus = false
@@ -112,18 +126,6 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
         .accessibilityIdentifier("files.search.toggle")
         .font(.system(size: 20))
       }
-    } else {
-      Button(action: openAccountSearch) {
-        Image(systemName: rootAccountSearchOpen ? "xmark" : "magnifyingglass")
-          .frame(width: 44, height: 44)
-          .contentShape(Rectangle())
-      }
-      .disabled(!rootAccountSearchOpen && !accountActionsEnabled)
-      .accessibilityLabel(rootAccountSearchOpen ? "Close search" : "Search account")
-      .accessibilityIdentifier(
-        rootAccountSearchOpen ? "files.search.close" : "files.search-account"
-      )
-      .font(.system(size: 20))
     }
   }
 
