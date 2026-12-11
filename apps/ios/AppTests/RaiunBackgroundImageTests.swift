@@ -186,7 +186,14 @@ final class RaiunBackgroundImageTests: XCTestCase {
       destination, image,
       [
         kCGImagePropertyOrientation: 6,
-        kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 10.5],
+        kCGImagePropertyGPSDictionary: [
+          kCGImagePropertyGPSVersion: [2, 3, 0, 0],
+          kCGImagePropertyGPSLatitude: 10.5,
+          kCGImagePropertyGPSLatitudeRef: "N",
+          kCGImagePropertyGPSLongitude: 20.25,
+          kCGImagePropertyGPSLongitudeRef: "W",
+          kCGImagePropertyGPSMapDatum: "WGS-84",
+        ],
         kCGImagePropertyExifDictionary: [
           kCGImagePropertyExifDateTimeOriginal: "2018:02:03 04:05:06"
         ],

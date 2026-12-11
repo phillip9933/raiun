@@ -3,16 +3,24 @@ import SwiftUI
 
 struct RaiunBackgroundSettings: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   @EnvironmentObject private var background: RaiunBackgroundImageStore
   @State private var selectedPhoto: PhotosPickerItem?
   @State private var showingPreview = false
 
   var body: some View {
     let hasImage = background.image != nil
+    let showIcon = !textSize.isAccessibilitySize
     Section {
       PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
-        RaiunAppearanceRowLabel(hasImage ? "Replace image" : "Choose from photos", icon: "photo")
-          .foregroundStyle(.primary)
+        HStack(spacing: 12) {
+          if showIcon {
+            Image(systemName: "photo").frame(width: 22).accessibilityHidden(true)
+          }
+          Text(hasImage ? LocalizedStringKey("Replace image") : "Choose from photos")
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
       .disabled(!background.isReady || background.isBusy)
       .accessibilityIdentifier("settings.background.choose")

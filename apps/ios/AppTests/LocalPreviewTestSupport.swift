@@ -62,7 +62,9 @@
     private(set) var receipts: [LocalPreviewReceipt] = []
     private(set) var resolutions = 0
 
-    init(test: XCTestCase) throws {
+    init(
+      test: XCTestCase, mayRemoveFixture: @escaping @MainActor @Sendable () -> Bool = { true }
+    ) throws {
       root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "preview-hosted-\(UUID().uuidString)", isDirectory: true)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -85,7 +87,7 @@
       test.addTeardownBlock {
         await presenter.invalidate()
         await store.drainRecents()
-        try? FileManager.default.removeItem(at: root)
+        if await mayRemoveFixture() { try? FileManager.default.removeItem(at: root) }
       }
     }
 

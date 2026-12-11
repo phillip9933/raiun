@@ -339,7 +339,7 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   func testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder() throws {
     continueAfterFailure = false
-    let app = launch()
+    let app = launch(extraArguments: ["--ui-lock-window-diagnostics"])
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
     try openAppearance(in: app)

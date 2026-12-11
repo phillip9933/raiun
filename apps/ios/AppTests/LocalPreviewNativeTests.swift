@@ -63,8 +63,15 @@
 
   @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
+    @MainActor
+    private final class PreviewCleanup {
+      var lifetime: LocalPreviewLifetime?
+      var canRemoveFixture: Bool { lifetime?.isFinished != false }
+    }
+
     func testExactScopedAnchorPresentsInsideExistingSheet() async throws {
-      let h = try LocalPreviewHarness(test: self)
+      let cleanup = PreviewCleanup()
+      let h = try LocalPreviewHarness(test: self, mayRemoveFixture: { cleanup.canRemoveFixture })
       let scene = try XCTUnwrap(
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
       let previousKey = scene.windows.first { $0.isKeyWindow }
@@ -88,13 +95,11 @@
       window.rootViewController = host
       window.makeKeyAndVisible()
       presenter.attach(host)
-      addTeardownBlock {
-        await presenter.invalidateAndWait()
-        await MainActor.run {
-          window.isHidden = true
-          window.rootViewController = nil
-          previousKey?.makeKey()
-        }
+      defer {
+        presenter.invalidate()
+        window.isHidden = true
+        window.rootViewController = nil
+        previousKey?.makeKey()
       }
       let mounted = await XCTWaiter().fulfillment(of: [sheetMounted], timeout: 5)
       XCTAssertEqual(mounted, .completed)
@@ -103,13 +108,14 @@
       XCTAssertTrue(exactHost.viewIfLoaded?.window === window)
       let existingSheet = try XCTUnwrap(host.presentedViewController)
       if let transition = existingSheet.transitionCoordinator {
-        let ready = expectation(description: "Search presentation transition finished")
-        if !transition.animate(alongsideTransition: nil, completion: { _ in ready.fulfill() }) {
-          ready.fulfill()
+        let ready = XCTestExpectation(description: "Search presentation transition finished")
+        if transition.animate(alongsideTransition: nil, completion: { _ in ready.fulfill() })
+          || existingSheet.isBeingPresented
+        {
+          let settled = await XCTWaiter().fulfillment(of: [ready], timeout: 3)
+          XCTAssertEqual(settled, .completed)
+          guard settled == .completed else { return }
         }
-        let settled = await XCTWaiter().fulfillment(of: [ready], timeout: 3)
-        XCTAssertEqual(settled, .completed)
-        guard settled == .completed else { return }
       }
       XCTAssertTrue(scope.resolvedPresenter() === existingSheet)
       let previewPresented = expectation(description: "The scoped preview appeared")
@@ -120,11 +126,19 @@
           XCTAssertEqual(receipt.request.record, h.record)
           previewPresented.fulfill()
         })
+      cleanup.lifetime = lifetime
       let visible = await XCTWaiter().fulfillment(of: [previewPresented], timeout: 8)
       XCTAssertEqual(visible, .completed)
       XCTAssertTrue(host.presentedViewController === existingSheet)
       if visible == .completed { XCTAssertNil(scope.resolvedPresenter()) }
       presenter.dismiss(lifetime)
+      let clock = ContinuousClock()
+      let deadline = clock.now.advanced(by: .seconds(5))
+      while !lifetime.isFinished && clock.now < deadline {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      XCTAssertTrue(
+        lifetime.isFinished, "Quick Look did not acknowledge dismissal of the scoped preview.")
     }
 
     func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws

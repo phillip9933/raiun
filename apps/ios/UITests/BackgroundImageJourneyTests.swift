@@ -39,7 +39,7 @@ final class BackgroundImageJourneyTests: XCTestCase {
     XCTAssertFalse(app.buttons["settings.background.preview"].exists)
     XCTAssertFalse(app.buttons["settings.background.remove"].exists)
 
-    // Let the Photos library finish loading the runner-seeded synthetic asset before selection.
+    // Wait for the Photos library to expose the runner-seeded asset before selection.
     choose.tap()
     let firstPicker = try uniqueSyntheticPhoto(in: app, stage: "initial-picker")
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
@@ -98,20 +98,26 @@ final class BackgroundImageJourneyTests: XCTestCase {
     let controls = app.buttons.matching(NSPredicate(format: "label == %@", "Cancel"))
     let cancel = controls.firstMatch
     let confirmed = cancel.waitForExistence(timeout: 10)
-    let nativeCollections = app.collectionViews.matching(
-      NSPredicate(format: "NOT (identifier IN %@)", ["screen.settings", "screen.appearance"]))
-    let firstPhoto = nativeCollections.cells.firstMatch
+    let photoDate = DateFormatter()
+    photoDate.locale = Locale.current
+    photoDate.calendar = Calendar.current
+    photoDate.timeZone = TimeZone.current
+    photoDate.setLocalizedDateFormatFromTemplate("MMMMd")
+    let today = photoDate.string(from: Date())
+    let nativePhotos = app.images.matching(
+      NSPredicate(format: "identifier == %@", "PXGGridLayout-Info"))
+    let syntheticPhotos = nativePhotos.matching(
+      NSPredicate(format: "label CONTAINS[cd] %@", today))
+    let photo = syntheticPhotos.firstMatch
     let photoReady = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == true AND hittable == true"), object: firstPhoto)
+      predicate: NSPredicate(format: "exists == true AND hittable == true"), object: photo)
     _ = XCTWaiter.wait(for: [photoReady], timeout: 20)
-    let photos = nativeCollections.cells.allElementsBoundByIndex.filter {
-      $0.isHittable && $0.frame.intersects(app.frame)
-    }
-    guard confirmed, cancel.isHittable, controls.count == 1, photos.count == 1,
-      let photo = photos.first, !app.buttons["settings.background.choose"].isHittable
+    guard confirmed, cancel.isHittable, controls.count == 1, syntheticPhotos.count == 1,
+      photo.isHittable, photo.frame.intersects(app.frame),
+      !app.buttons["settings.background.choose"].isHittable
     else {
       capturePickerFailure(app, stage: stage, cancel: cancel)
-      XCTFail("The native Photos picker must expose one distinct, hittable synthetic photo.")
+      XCTFail("The native Photos picker must expose one distinct, hittable photo seeded today.")
       throw JourneyError.unavailable
     }
     return (cancel, photo)
@@ -134,24 +140,28 @@ final class BackgroundImageJourneyTests: XCTestCase {
     screenshot.lifetime = .keepAlways
     add(screenshot)
 
-    let bars = app.navigationBars.allElementsBoundByIndex.prefix(4).map {
-      "label=\($0.label), frame=\($0.frame), hittable=\($0.isHittable)"
-    }.joined(separator: "\n")
-    let collections = app.collectionViews.allElementsBoundByIndex.prefix(4).map { collection in
-      let cells = collection.cells.allElementsBoundByIndex
-      let visibleCells = cells.filter { $0.isHittable }
-      return "frame=\(collection.frame), cells=\(cells.count), hittableCells=\(visibleCells.count)"
-    }.joined(separator: "\n")
+    let bars = app.navigationBars
+    let firstBar = bars.firstMatch
+    let barSummary =
+      firstBar.exists
+      ? "count=\(bars.count), frame=\(firstBar.frame), hittable=\(firstBar.isHittable)"
+      : "count=\(bars.count), no first navigation bar"
+    let nativePhotos = app.images.matching(
+      NSPredicate(format: "identifier == %@", "PXGGridLayout-Info"))
+    let firstPhoto = nativePhotos.firstMatch
+    let photoSummary =
+      firstPhoto.exists
+      ? "count=\(nativePhotos.count), first frame=\(firstPhoto.frame), "
+        + "hittable=\(firstPhoto.isHittable)"
+      : "count=\(nativePhotos.count), no first photo"
     let geometry = XCTAttachment(
       string: """
         Synthetic PhotosPicker acceptance diagnostic
         Stage: \(stage)
         App state: \(app.state.rawValue)
         Cancel exists/hittable/frame: \(cancel.exists) / \(cancel.isHittable) / \(cancel.frame)
-        Navigation bars (maximum 4):
-        \(bars.isEmpty ? "none" : bars)
-        Collection views (maximum 4):
-        \(collections.isEmpty ? "none" : collections)
+        Navigation bar geometry: \(barSummary)
+        Native photo images: \(photoSummary)
         """)
     geometry.name = "background-picker-\(stage)-geometry-synthetic"
     geometry.lifetime = .keepAlways

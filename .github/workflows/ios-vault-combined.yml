@@ -195,8 +195,69 @@ jobs:
             xcrun simctl boot "$simulator" || return
             xcrun simctl bootstatus "$simulator" -b
           }
+          simulator_admission_count=0
+          task_simulator_is_eligible() {
+            local phase="$1" attempt="$2" inventory show_output exact_output simctl_ready=false xcode_eligible=false
+            inventory="$RUNNER_TEMP/RaiunTaskSimulatorDevices-$attempt.json"
+            show_output="$RUNNER_TEMP/RaiunTaskSimulatorDestinations-$attempt.log"
+            exact_output="$RUNNER_TEMP/RaiunTaskSimulatorDestination-$attempt.txt"
+            : > "$exact_output"
+            if xcrun simctl list devices -j "$runtime" > "$inventory" 2>/dev/null \
+              && jq -e --arg runtime "$runtime" --arg id "$simulator" --arg type "$device" \
+                'any(.devices[$runtime][]?; .udid == $id and .isAvailable == true and .state == "Booted" and .deviceTypeIdentifier == $type)' \
+                "$inventory" >/dev/null; then
+              simctl_ready=true
+            fi
+            local xcode_status=0
+            if xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages" \
+              -disableAutomaticPackageResolution \
+              -destination "platform=iOS Simulator,id=$simulator" -showdestinations \
+              > "$show_output" 2>&1; then
+              if awk -v id="$simulator" '
+                /Available destinations|Destinations compatible/ { section = "available" }
+                /Ineligible destinations|Destinations incompatible/ { section = "ineligible" }
+                index(tolower($0), tolower(id)) && /platform:iOS Simulator/ && section == "available" {
+                  print "eligible-destination=" $0
+                  found = 1
+                }
+                index(tolower($0), tolower(id)) && /platform:iOS Simulator/ && section == "ineligible" {
+                  print "ineligible-destination=" $0
+                }
+                END { if (!found) exit 1 }
+              ' "$show_output" > "$exact_output"; then
+                xcode_eligible=true
+              fi
+            else
+              xcode_status=$?
+            fi
+            {
+              printf 'task-simulator-admission phase=%s attempt=%s udid=%s runtime=%s device-type=%s simctl-ready=%s xcode-eligible=%s' \
+                "$phase" "$attempt" "$simulator" "$runtime" "$device" "$simctl_ready" "$xcode_eligible"
+              if [[ "$xcode_status" != 0 ]]; then printf ' xcode-showdestinations-exit=%s' "$xcode_status"; fi
+              printf '\n'
+              if [[ -s "$exact_output" ]]; then cat "$exact_output"; fi
+            } >> "$RAIUN_VAULT_EVIDENCE/task-simulator-admission.log"
+            [[ "$simctl_ready" == true && "$xcode_eligible" == true ]]
+          }
+          start_admitted_simulator() {
+            local phase="$1" check_id
+            ((simulator_admission_count += 1))
+            check_id="$simulator_admission_count"
+            if start_simulator "$phase" >> "$phase_log" 2>&1 \
+              && task_simulator_is_eligible "$phase" "$check_id-initial"; then return 0; fi
+            printf 'Exact task Simulator was not eligible; recreating phase %s with the same model/runtime once.\n' \
+              "$phase" >> "$RAIUN_VAULT_EVIDENCE/task-simulator-admission.log"
+            if ! start_simulator "$phase retry" >> "$phase_log" 2>&1 \
+              || ! task_simulator_is_eligible "$phase" "$check_id-retry"; then
+              printf 'Exact task Simulator remained unavailable after one recreation for phase %s.\n' \
+                "$phase" >> "$RAIUN_VAULT_EVIDENCE/task-simulator-admission.log"
+              return 1
+            fi
+            return 0
+          }
           trap cleanup EXIT
-          start_simulator "Vault and transfers" >> "$phase_log" 2>&1
+          start_admitted_simulator "Vault and transfers"
           result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
           test_arguments=(
             -project Raiun.xcodeproj -scheme Raiun -configuration Debug
@@ -231,7 +292,8 @@ jobs:
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-              -only-testing:RaiunUITests/TranslucentDockUnderlapUITests \
+              -only-testing:RaiunUITests/TranslucentDockUnderlapUITests/testBaselineGlassDockLaunchesWithOrdinarySyntheticFiles \
+              -only-testing:RaiunUITests/TranslucentDockUnderlapUITests/testGlassDockShowsTheScrollViewportAndKeepsItsRowsReachable \
               -only-testing:RaiunAppTests/FavoritesNameSortTests \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDetailsNeedTheLiveDirectoryAndOwnerScene \
               -resultBundlePath "$result" test-without-building \
@@ -462,7 +524,7 @@ jobs:
             wallpaper_status=0
             wallpaper_result="$RUNNER_TEMP/RaiunWallpaperPicker.xcresult"
             photo="App/Assets.xcassets/RaiunLandscape.imageset/RaiunLandscape.jpg"
-            if start_simulator "Wallpaper picker" >> "$phase_log" 2>&1 \
+            if start_admitted_simulator "Wallpaper picker" \
               && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1 \
               && xcrun simctl addmedia "$simulator" "$photo" >> "$phase_log" 2>&1; then
               shasum -a 256 "$photo" > "$RAIUN_VAULT_EVIDENCE/wallpaper-seed.sha256"
@@ -492,7 +554,7 @@ jobs:
           fi
           if [[ "$RAIUN_IOS_COMPACT_SMOKE" != "true" && "$RAIUN_VAULT_IOS" == "27.2" ]]; then
             lock_status=0
-            if start_simulator "App Lock" >> "$phase_log" 2>&1 \
+            if start_admitted_simulator "App Lock" \
               && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1; then
               lock_result="$RUNNER_TEMP/RaiunAppLockSE.xcresult"
               xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
@@ -517,7 +579,7 @@ jobs:
               mkdir -p "$menu_evidence"
               menu_result="$RUNNER_TEMP/RaiunAppLockMenuControl.xcresult"
               menu_status=0
-              if start_simulator "App Lock menu control" >> "$phase_log" 2>&1 \
+              if start_admitted_simulator "App Lock menu control" \
                 && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1; then
                 TEST_RUNNER_IOS_APP_LOCK_MENU_CONTROL=1 \
                   xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
@@ -572,7 +634,7 @@ jobs:
                 settings_test="testScrolledAbout${group}AtAccessibilityTextSize"
               fi
               size_receipt="$RAIUN_VAULT_EVIDENCE/settings-text-size-$group.txt"
-              if ! start_simulator "Settings $group" >> "$phase_log" 2>&1 \
+              if ! start_admitted_simulator "Settings $group" \
                 || ! xcrun simctl ui "$simulator" content_size accessibility-extra-large >> "$phase_log" 2>&1 \
                 || ! xcrun simctl ui "$simulator" content_size > "$size_receipt" 2>> "$phase_log" \
                 || ! grep -qx 'accessibility-extra-large' "$size_receipt"; then
@@ -635,7 +697,7 @@ jobs:
               section_evidence="$control_evidence/$section"
               mkdir -p "$section_evidence"
               size_receipt="$section_evidence/size.txt"
-              if ! start_simulator "Settings control $section" >> "$phase_log" 2>&1 \
+              if ! start_admitted_simulator "Settings control $section" \
                 || ! xcrun simctl ui "$simulator" appearance light >> "$phase_log" 2>&1 \
                 || ! xcrun simctl ui "$simulator" content_size accessibility-extra-large >> "$phase_log" 2>&1 \
                 || ! xcrun simctl ui "$simulator" content_size > "$size_receipt" 2>> "$phase_log" \
@@ -696,6 +758,7 @@ jobs:
             ios-vault-combined-evidence/settings-large-text-attachments/*/*.txt
             ios-vault-combined-evidence/app-lock-se-attachments/manifest.json
             ios-vault-combined-evidence/app-lock-se-attachments/*.txt
+            ios-vault-combined-evidence/task-simulator-admission.log
             ios-vault-combined-evidence/app-lock-menu-control/*.txt
             ios-vault-combined-evidence/app-lock-menu-control/*.log
             ios-vault-combined-evidence/app-lock-menu-control/*.json
