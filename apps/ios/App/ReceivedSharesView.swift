@@ -73,7 +73,7 @@ struct ReceivedSharesView: View {
     let request = Request(
       reloadID: reloadID, scene: currentScene, sceneRevision: currentSceneRevision,
       appLockIdentity: store.appLock.presentationIdentity)
-    presentation
+    presentation(request)
       .task(id: request) { await load(request) }
       .task(id: activeVisibility?.id) {
         if let activeVisibility { await changeVisibility(activeVisibility) }
@@ -115,16 +115,15 @@ struct ReceivedSharesView: View {
       }
   }
 
-  @ViewBuilder private var presentation: some View {
+  @ViewBuilder private func presentation(_ request: Request) -> some View {
     if showsClose {
-      NavigationStack { content }
+      NavigationStack { content(request) }
     } else {
-      content
+      content(request)
     }
   }
 
-  @ViewBuilder private var content: some View {
-    let request = Request(reloadID: reloadID, scene: currentScene)
+  private func content(_ request: Request) -> some View {
     List {
       if request.scene != nil {
         Section {
@@ -138,7 +137,7 @@ struct ReceivedSharesView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel("User: \(context.account.username)")
         }
-        inventory
+        inventory(request)
       } else {
         Text("Shared items are unavailable.")
           .fixedSize(horizontal: false, vertical: true)
@@ -176,10 +175,7 @@ struct ReceivedSharesView: View {
     }
   }
 
-  @ViewBuilder private var inventory: some View {
-    let request = Request(
-      reloadID: reloadID, scene: currentScene, sceneRevision: currentSceneRevision,
-      appLockIdentity: store.appLock.presentationIdentity)
+  @ViewBuilder private func inventory(_ request: Request) -> some View {
     switch status {
     case .loading:
       ProgressView("Checking shared items…")
