@@ -840,9 +840,8 @@
           for rowID in rowIDs {
             try Task.checkCancellation()
             try requireImage(permit, in: store)
-            guard offlineStatusRequest == request, directoryPageIndex == pageIndex,
-              directories.last?.url.absoluteString.utf8.elementsEqual(
-                directory.url.absoluteString.utf8) == true
+            guard offlineStatusRequest == request, offlinePageRevision == pageRevision,
+              directoryPageIndex == pageIndex, case .directory = phase
             else { return }
             guard let index = folderRows.firstIndex(where: { $0.row.id == rowID }),
               folderRows[index].row.canPreview,
