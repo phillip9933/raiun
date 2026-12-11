@@ -73,7 +73,8 @@ final class AccountShareLocationClientTests: XCTestCase {
         await scopeChecks.record(await transport.recorded().count)
       }
 
-    XCTAssertEqual(link.url.absoluteString, "https://share.example.test/s/synthetic-token")
+    XCTAssertEqual(
+      link.urlForUserAction().absoluteString, "https://share.example.test/s/synthetic-token")
     let requests = await transport.recorded()
     XCTAssertEqual(
       requests.map(\.httpMethod),

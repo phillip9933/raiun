@@ -935,10 +935,18 @@ jobs:
             ios-vault-combined-evidence/wallpaper-seed.sha256
             ios-vault-combined-evidence/wallpaper-picker*.log
             ios-vault-combined-evidence/wallpaper-picker*.json
+            ios-vault-combined-evidence/wallpaper-lock-lifecycle.log
             ios-vault-combined-evidence/wallpaper-picker-attachments/manifest.json
             ios-vault-combined-evidence/wallpaper-picker-attachments/*.png
             ios-vault-combined-evidence/wallpaper-picker-attachments/*.txt
             ios-vault-combined-evidence/compact-files-attachments/*
+            ios-vault-combined-evidence/account-public-link-tests.log
+            ios-vault-combined-evidence/collections-maximum-content-size.txt
+            ios-vault-combined-evidence/collections-maximum-text.log
+            ios-vault-combined-evidence/collections-maximum-tests.json
+            ios-vault-combined-evidence/collections-maximum-attachments/manifest.json
+            ios-vault-combined-evidence/collections-maximum-attachments/*.png
+            ios-vault-combined-evidence/collections-maximum-attachments/*.txt
             ios-vault-combined-evidence/settings-large-text.log
             ios-vault-combined-evidence/settings-large-text-geometry-*
             ios-vault-combined-evidence/settings-large-text-geometry-*/settingsFull.json

@@ -25,7 +25,7 @@ final class RecentsJourneyTests: XCTestCase {
       XCTAssertTrue(error.exists && error.isHittable)
       XCTAssertTrue(error.label.contains("These are sample files."))
       XCTAssertGreaterThan(error.frame.height, 80, "The notice must wrap at the selected size.")
-      try app.performAccessibilityAudit(for: .all)
+      audit(app, stage: "maximum-text-\(destination)")
     }
   }
 
