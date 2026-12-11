@@ -27,6 +27,7 @@
       let isFolder: Bool
       var estimatedBytes: Int64? = nil
       var canPreview = false
+      var offlineAvailable: Bool? = nil
     }
 
     struct DirectoryPage {
@@ -143,7 +144,7 @@
     }
 
     private struct FolderRow {
-      let row: Row
+      var row: Row
       let directory: EncryptedDirectory?
       let file: EncryptedFile?
     }
@@ -195,6 +196,7 @@
     @Published private var phase: Phase = .closed
     @Published private var password = ""
     @Published private(set) var directoryPageIndex = 0
+    @Published private(set) var offlinePageRevision = UUID()
     @Published private(set) var pdfPageIsChanging = false
     @Published private(set) var offlineStatus: OfflineStatus?
     private var admission: Admission?
@@ -206,6 +208,8 @@
     private var folderRows: [FolderRow] = []
     private var pdfCiphertext: EncryptedFileCiphertext?
     private var operation: Task<Void, Never>?
+    private var offlineStatusTask: Task<Void, Never>?
+    private var offlineStatusRequest = UUID()
     private var retirement: Task<Void, Never>?
 
     func state(for id: UUID, in store: AppStore) -> Phase {
@@ -788,6 +792,7 @@
             file, in: directory, permit: permit, store: store)
           if remove {
             offlineStatus = try storage.remove(identity) ? .removed : .missing
+            setOfflineAvailability(false, for: row, permit: permit, in: store)
             return
           }
           let ciphertext = try await previewCiphertext(
@@ -802,10 +807,95 @@
           try requireImage(permit, in: store)
           try storage.save(ciphertext, for: identity)
           offlineStatus = .saved
+          setOfflineAvailability(true, for: row, permit: permit, in: store)
         } catch {
           if canUseImage(permit, in: store) { offlineStatus = .unavailable }
         }
       }
+    }
+
+    func refreshOfflineAvailability(
+      for rowIDs: [UUID], pageIndex: Int, pageRevision: UUID, presentation: UUID,
+      ownerScene: AppLockSceneState.ID?, in store: AppStore
+    ) async {
+      guard !rowIDs.isEmpty, rowIDs.count <= Self.directoryPageSize, !store.isUITest,
+        let permit = admitted(presentation, in: store),
+        imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+        case .directory = phase, session != nil, pageIndex == directoryPageIndex,
+        pageRevision == offlinePageRevision,
+        let directory = directories.last
+      else { return }
+      offlineStatusTask?.cancel()
+      let request = UUID()
+      offlineStatusRequest = request
+
+      let task = Task { @MainActor in
+        defer {
+          if offlineStatusRequest == request { offlineStatusTask = nil }
+        }
+        do {
+          try requireImage(permit, in: store)
+          let savedAccount = permit.context.account
+          let storage = try AccountStorage().offlineVaultFileStore(account: savedAccount)
+          for rowID in rowIDs {
+            try Task.checkCancellation()
+            try requireImage(permit, in: store)
+            guard offlineStatusRequest == request, directoryPageIndex == pageIndex,
+              directories.last?.url.absoluteString.utf8.elementsEqual(
+                directory.url.absoluteString.utf8) == true
+            else { return }
+            guard let index = folderRows.firstIndex(where: { $0.row.id == rowID }),
+              folderRows[index].row.canPreview,
+              let file = folderRows[index].file
+            else {
+              await Task.yield()
+              continue
+            }
+
+            let available: Bool?
+            do {
+              let identity = try EncryptedOfflineFileIdentity(
+                file: file, in: directory,
+                account: CloudAccount(
+                  id: savedAccount.id, server: savedAccount.server,
+                  displayName: savedAccount.displayName),
+                sessionEpoch: permit.id)
+              available = try storage.hasCurrentCopy(identity)
+            } catch is CancellationError {
+              throw CancellationError()
+            } catch {
+              available = nil
+            }
+            try requireImage(permit, in: store)
+            guard offlineStatusRequest == request, directoryPageIndex == pageIndex,
+              offlinePageRevision == pageRevision
+            else { return }
+            setOfflineAvailability(available, for: rowID, permit: permit, in: store)
+            await Task.yield()
+          }
+        } catch is CancellationError {
+          return
+        } catch {
+          // An unavailable device-only key or local store is unknown, not cloud-only.
+        }
+      }
+      offlineStatusTask = task
+      await withTaskCancellationHandler {
+        await task.value
+      } onCancel: {
+        task.cancel()
+      }
+    }
+
+    private func setOfflineAvailability(
+      _ available: Bool?, for rowID: UUID, permit: Admission, in store: AppStore
+    ) {
+      guard canUseImage(permit, in: store), case .directory(_, let nested) = phase,
+        let index = folderRows.firstIndex(where: { $0.row.id == rowID }),
+        folderRows[index].row.offlineAvailable != available
+      else { return }
+      folderRows[index].row.offlineAvailable = available
+      phase = .directory(folderRows.map(\.row), nested: nested)
     }
 
     private func offlineAccess(
@@ -914,12 +1004,35 @@
         return
       }
       let lastIndex = max(0, (visibleRowCount - 1) / Self.directoryPageSize)
-      directoryPageIndex = min(max(index, 0), lastIndex)
+      let nextIndex = min(max(index, 0), lastIndex)
+      guard directoryPageIndex != nextIndex else { return }
+      directoryPageIndex = nextIndex
+      offlinePageRevision = UUID()
+      offlineStatusTask?.cancel()
+      offlineStatusTask = nil
+      offlineStatusRequest = UUID()
+      clearOfflineAvailability()
     }
 
     func resetDirectoryPage(_ presentation: UUID, in store: AppStore) {
       guard admitted(presentation, in: store) != nil else { return }
+      offlineStatusTask?.cancel()
+      offlineStatusTask = nil
+      offlineStatusRequest = UUID()
+      clearOfflineAvailability()
       directoryPageIndex = 0
+      offlinePageRevision = UUID()
+    }
+
+    private func clearOfflineAvailability() {
+      var changed = false
+      for index in folderRows.indices where folderRows[index].row.offlineAvailable != nil {
+        folderRows[index].row.offlineAvailable = nil
+        changed = true
+      }
+      if changed, case .directory(_, let nested) = phase {
+        phase = .directory(folderRows.map(\.row), nested: nested)
+      }
     }
 
     func revoke(_ id: UUID? = nil) {
@@ -943,15 +1056,21 @@
       pdfPageIsChanging = false
       directories.removeAll()
       folderRows.removeAll()
-      directoryPageIndex = 0
-      phase = .closed
       let pending = operation
+      let pendingOfflineStatus = offlineStatusTask
+      pending?.cancel()
+      pendingOfflineStatus?.cancel()
+      offlineStatusTask = nil
+      offlineStatusRequest = UUID()
+      directoryPageIndex = 0
+      offlinePageRevision = UUID()
+      phase = .closed
       let owner = session?.owner
       operation = nil
       session = nil
-      pending?.cancel()
       retirement = Task { @MainActor in
         await pending?.value
+        await pendingOfflineStatus?.value
         await owner?.seal()
         retirement = nil
       }
@@ -961,9 +1080,13 @@
 
     private func move(to route: [EncryptedDirectory], permit: Admission, in store: AppStore) {
       guard operation == nil else { return }
+      offlineStatusTask?.cancel()
+      offlineStatusTask = nil
+      offlineStatusRequest = UUID()
       offlineStatus = nil
       folderRows.removeAll()
       directoryPageIndex = 0
+      offlinePageRevision = UUID()
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
@@ -1013,6 +1136,7 @@
       directories = route
       folderRows = orderedRows.map(\.row)
       directoryPageIndex = 0
+      offlinePageRevision = UUID()
       phase = .directory(folderRows.map(\.row), nested: route.count > 1)
     }
 

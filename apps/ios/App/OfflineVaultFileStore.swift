@@ -25,6 +25,22 @@
       return try EncryptedOfflineFileEnvelope.open(envelope, for: identity, using: key)
     }
 
+    func hasCurrentCopy(_ identity: EncryptedOfflineFileIdentity) throws -> Bool {
+      guard let directory = try accountDirectory(create: false),
+        let envelope = try readEnvelope(at: file(identity, in: directory))
+      else { return false }
+      guard let key = try readKey() else { return false }
+      do {
+        _ = try EncryptedOfflineFileEnvelope.open(envelope, for: identity, using: key)
+        return true
+      } catch let error as EncryptedOfflineFileEnvelope.Error {
+        switch error {
+        case .authenticationFailed, .invalidCiphertext, .invalidEnvelope:
+          return false
+        }
+      }
+    }
+
     func save(
       _ ciphertext: EncryptedFileCiphertext, for identity: EncryptedOfflineFileIdentity
     ) throws {

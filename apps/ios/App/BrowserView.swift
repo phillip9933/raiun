@@ -1527,23 +1527,25 @@ struct BrowserView: View {
   }
 
   private func gridButton(_ item: CloudItem) -> some View {
-    Button {
+    let selected = isSelectingFiles && fileIsSelected(item)
+    let selectedContent = selected ? theme.onSelectedTile : nil
+    return Button {
       if isSelectingFiles { toggleSelectedFile(item) } else { activate(item) }
     } label: {
       VStack(alignment: .leading, spacing: 10) {
         HStack(alignment: .top, spacing: 6) {
           Text(verbatim: fileDisplay.name(for: item))
-            .font(.callout).foregroundStyle(.primary).lineLimit(3)
+            .font(.callout).foregroundStyle(selectedContent ?? .primary).lineLimit(3)
             .accessibilityLabel(Text(verbatim: item.name))
           if isSelectingFiles {
             Spacer(minLength: 0)
-            fileSelectionIndicator(item)
+            fileSelectionIndicator(item, foreground: selectedContent)
           }
         }
-        gridGlyph(item)
+        gridGlyph(item, foreground: selectedContent)
           .frame(maxWidth: .infinity)
           .accessibilityHidden(true)
-        BrowserFileMetadata(item: item, display: fileDisplay)
+        BrowserFileMetadata(item: item, display: fileDisplay, foreground: selectedContent)
       }
       .padding(12)
       .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
@@ -1553,7 +1555,7 @@ struct BrowserView: View {
     }
     .buttonStyle(.plain)
     .disabled(isSelectingFiles && !canSelectRow(item))
-    .accessibilityAddTraits(isSelectingFiles && fileIsSelected(item) ? .isSelected : [])
+    .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityIdentifier("files.item.\(item.id)")
   }
 
@@ -1561,14 +1563,20 @@ struct BrowserView: View {
     selectedFiles.contains(where: { $0.matches(item) })
   }
 
-  private func selectionBackground(for item: CloudItem, tile: Bool = false) -> some View {
+  @ViewBuilder private func selectionBackground(for item: CloudItem, tile: Bool = false)
+    -> some View
+  {
     let selected = isSelectingFiles && fileIsSelected(item)
-    let opacity =
-      tile && !selected && wallpaper != nil && !reduceTransparency
-      ? theme.photoTintOpacity(dark: colorScheme == .dark, minimum: 0.42)
-      : 1
-    return theme.surface.opacity(opacity).overlay {
-      if selected { theme.accent.opacity(0.15) }
+    if tile && selected {
+      theme.selectedTile
+    } else {
+      let opacity =
+        tile && wallpaper != nil && !reduceTransparency
+        ? theme.photoTintOpacity(dark: colorScheme == .dark, minimum: 0.42)
+        : 1
+      theme.surface.opacity(opacity).overlay {
+        if selected { theme.accent.opacity(0.15) }
+      }
     }
   }
 
@@ -1591,12 +1599,14 @@ struct BrowserView: View {
       && (fileIsSelected(item) || selectedFiles.count < OrdinaryFileBatchDownloadScope.maximumCount)
   }
 
-  @ViewBuilder private func fileSelectionIndicator(_ item: CloudItem) -> some View {
+  @ViewBuilder private func fileSelectionIndicator(
+    _ item: CloudItem, foreground: Color? = nil
+  ) -> some View {
     if canSelectForOffline(item) {
       let selected = fileIsSelected(item)
       Image(systemName: selected ? "checkmark.circle.fill" : "circle")
         .font(.title3)
-        .foregroundStyle(selected ? theme.accent : theme.mutedText)
+        .foregroundStyle(foreground ?? (selected ? theme.accent : theme.mutedText))
         .accessibilityHidden(true)
     }
   }
@@ -1622,10 +1632,10 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.item.\(item.id)")
   }
 
-  @ViewBuilder private func gridGlyph(_ item: CloudItem) -> some View {
+  @ViewBuilder private func gridGlyph(_ item: CloudItem, foreground: Color? = nil) -> some View {
     let fallback = Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
       .font(.system(size: 40))
-      .foregroundStyle(item.isFolder ? theme.folder : theme.fileIcon)
+      .foregroundStyle(foreground ?? (item.isFolder ? theme.folder : theme.fileIcon))
     if !store.isUITest && FileThumbnailClient.supports(item) {
       BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 40, height: 40) { fallback }
     } else {
@@ -2270,6 +2280,7 @@ private struct BrowserFileMetadata: View {
   @Environment(\.raiunTheme) private var theme
   let item: CloudItem
   let display: BrowserFileDisplay?
+  var foreground: Color? = nil
 
   var body: some View {
     Group {
@@ -2292,7 +2303,7 @@ private struct BrowserFileMetadata: View {
       }
     }
     .font(.caption)
-    .foregroundStyle(theme.mutedText)
+    .foregroundStyle(foreground ?? theme.mutedText)
   }
 
   private var kind: Text? {

@@ -2,9 +2,11 @@
 
 The second-generation iPhone SE running iOS 27.2.1 runs the USB development
 build at `69c9d120` (`app.raiun.ios`, version `0.1.0`, build `1`). It opened
-Files with Recents, Favorites, Personal, Shares, and Spaces visible. Raiun
-reported a saved sign-in problem, so authenticated file access still needs
-acceptance on the phone.
+Files with Recents, Favorites, Personal, Shares, and Spaces visible. A swipe
+from the left opened the drawer, then Settings and Appearance opened. The
+screen showed English and the check returned to Files without saving changes.
+Raiun reported a saved sign-in problem, so authenticated file access still
+needs acceptance on the phone.
 [Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48687197107)
 
 On `33e2de35`, Move down moved Personal below Favorites and Recents in the

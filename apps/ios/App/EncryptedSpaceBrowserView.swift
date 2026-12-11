@@ -151,6 +151,7 @@
         let visible = rows.filter { display.options.includes(name: $0.name) }
         let page = EncryptedSpaceBrowser.directoryPage(
           visible, index: model.directoryPageIndex)
+        let offlinePageRevision = model.offlinePageRevision
         List {
           if !nested {
             biometricDirectoryActions
@@ -169,6 +170,11 @@
           }
         }
         .id(page.index)
+        .task(id: offlinePageRevision) {
+          await model.refreshOfflineAvailability(
+            for: page.rows.map(\.id), pageIndex: page.index, pageRevision: offlinePageRevision,
+            presentation: presentation.id, ownerScene: sceneID, in: store)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
           if page.total > EncryptedSpaceBrowser.directoryPageSize {
             HStack(spacing: 8) {
@@ -335,6 +341,13 @@
         }
         .buttonStyle(.plain)
 
+        if row.offlineAvailable == true {
+          Image(systemName: "arrow.down.circle.fill")
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Saved offline")
+            .accessibilityIdentifier("vault.entry.offline-status")
+        }
+
         NavigationLink(value: VaultDetailsRoute(presentationID: presentation.id, rowID: row.id)) {
           Image(systemName: "info.circle")
             .frame(width: 44, height: 44)
@@ -349,15 +362,18 @@
       }
       .contextMenu {
         if row.canPreview {
-          Button("Keep offline", systemImage: "arrow.down.circle") {
-            model.manageOfflineCopy(
-              of: row.id, remove: false, presentation: presentation.id, ownerScene: sceneID,
-              in: store)
-          }
-          Button("Open saved copy", systemImage: "doc") {
-            model.preview(
-              row.id, presentation: presentation.id, in: store, ownerScene: sceneID, savedCopy: true
-            )
+          if row.offlineAvailable == true {
+            Button("Open saved copy", systemImage: "doc") {
+              model.preview(
+                row.id, presentation: presentation.id, in: store, ownerScene: sceneID,
+                savedCopy: true)
+            }
+          } else {
+            Button("Keep offline", systemImage: "arrow.down.circle") {
+              model.manageOfflineCopy(
+                of: row.id, remove: false, presentation: presentation.id, ownerScene: sceneID,
+                in: store)
+            }
           }
           Button("Remove download", systemImage: "trash", role: .destructive) {
             confirmation = .removeSavedCopy(row.id)

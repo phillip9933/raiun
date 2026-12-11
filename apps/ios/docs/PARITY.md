@@ -349,6 +349,11 @@ destination availability during the write. The reviewed OpenCloud 9
 implementation checks the destination earlier in the request, so the
 bulk actions remain unavailable.
 
+Selected Files grid tiles use Android's Storm container and foreground
+colors. The other palettes derive a contrasting selection color from their
+secondary seed. Unselected tiles keep the lighter wallpaper tint when a
+translucent appearance is active.
+
 The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file
 counts. Account information opens from the account menu or Settings and

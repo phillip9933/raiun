@@ -12,6 +12,8 @@ final class RaiunPaletteTests: XCTestCase {
       XCTAssertEqual(roles.primary, dark ? 0x77D8D1 : 0x006A68)
       XCTAssertEqual(roles.canvas, dark ? 0x11181C : 0xF6F8FA)
       XCTAssertEqual(roles.surface, dark ? 0x192327 : 0xFFFFFF)
+      XCTAssertEqual(roles.selectedTile, dark ? 0x324B50 : 0xCFE6F1)
+      XCTAssertEqual(roles.onSelectedTile, dark ? 0xCDE7EC : 0x071E26)
       XCTAssertEqual(roles.settingsCard, dark ? 0x293A40 : 0xE9EEF0)
       XCTAssertEqual(roles.mutedText, dark ? 0xADBEC6 : 0x52636D)
       XCTAssertEqual(roles.divider, dark ? 0x34464E : 0xDCE3E7)
@@ -46,6 +48,9 @@ final class RaiunPaletteTests: XCTestCase {
                 contrast(foreground, background), 4.5, "\(palette) \(dark) \(sample)")
             }
           }
+          XCTAssertGreaterThanOrEqual(
+            contrast(roles.onSelectedTile, roles.selectedTile), 4.5,
+            "\(palette) \(dark) \(sample) selected tile")
         }
       }
     }

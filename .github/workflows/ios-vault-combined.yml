@@ -270,9 +270,11 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
               -only-testing:RaiunUITests/CompactNavigationUITests/testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testGlassGridKeepsASelectedTileReadableAndSelectable \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesSearchStaysAboveTheListUntilClosed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
               -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
+              -only-testing:RaiunAppTests/OfflineVaultFileStoreTests \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \

@@ -49,6 +49,41 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testGlassGridKeepsASelectedTileReadableAndSelectable() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: [
+      "-browserFileLayout", "tiles",
+      "-topBarAppearance", "glass",
+      "-compactDockAppearance", "glass",
+    ])
+    defer { app.terminate() }
+    let grid = app.scrollViews["files.grid"]
+    XCTAssertTrue(grid.waitForExistence(timeout: 8))
+    let history = app.buttons["files.view-history"]
+    XCTAssertTrue(history.isHittable)
+    history.tap()
+    let select = app.buttons["files.selection.start"]
+    XCTAssertTrue(select.waitForExistence(timeout: 5))
+    XCTAssertTrue(select.isHittable)
+    select.tap()
+    let tile = app.buttons["files.item.project-plan"]
+    XCTAssertTrue(tile.waitForExistence(timeout: 5))
+    let name = tile.label
+    XCTAssertTrue(name.contains("Project plan"))
+    XCTAssertTrue(tile.isHittable)
+    XCTAssertFalse(tile.isSelected)
+    tile.tap()
+    XCTAssertTrue(tile.isSelected)
+    XCTAssertEqual(tile.label, name)
+    XCTAssertTrue(app.buttons["files.selection.clear"].isHittable)
+    capture(app, name: "storm-glass-grid-selected-tile")
+    tile.tap()
+    XCTAssertFalse(tile.isSelected)
+    app.buttons["files.selection.clear"].tap()
+    XCTAssertTrue(grid.exists)
+  }
+
+  @MainActor
   func testFilesSearchStaysAboveTheListUntilClosed() throws {
     continueAfterFailure = false
     let app = launch()
