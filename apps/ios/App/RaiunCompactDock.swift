@@ -75,6 +75,7 @@ struct RaiunCompactDock: View {
           .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
           .frame(minWidth: 32, minHeight: 23)
           .background(isSelected ? theme.accent.opacity(0.16) : .clear, in: Capsule())
+          .accessibilityHidden(true)
         if !dynamicTypeSize.isAccessibilitySize {
           Text(destination.title).font(.caption2).lineLimit(1)
             .minimumScaleFactor(0.75)

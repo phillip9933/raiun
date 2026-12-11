@@ -39,13 +39,13 @@ final class RaiunUITests: XCTestCase {
 
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Spaces", in: app, timeout: 5))
     let personal = app.buttons["files.location.personal"]
-    XCTAssertTrue(personal.exists)
-    XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
+    XCTAssertTrue(personal.waitForExistence(timeout: 5))
     XCTAssertFalse(FilesBrowserChrome.isAt("Documents", in: app))
     XCTAssertFalse(app.textFields["files.search"].exists)
     capture(app, name: "light-spaces-from-folder-synthetic")
 
     if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertFalse(app.staticTexts["Alex Morgan"].exists)
       XCTAssertTrue(personal.isHittable)
       XCTAssertGreaterThanOrEqual(personal.frame.width, 44)
       XCTAssertGreaterThanOrEqual(personal.frame.height, 44)
@@ -54,6 +54,14 @@ final class RaiunUITests: XCTestCase {
       personal.tap()
       XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 5))
       XCTAssertTrue(app.buttons["files.view-toggle"].isHittable)
+      XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+      app.buttons["files.account-menu"].tap()
+      XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 5))
+      let account = app.staticTexts["settings.account.display-name"]
+      XCTAssertTrue(account.waitForExistence(timeout: 5))
+      XCTAssertEqual(account.label, "Alex Morgan")
+    } else {
+      XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
     }
   }
 

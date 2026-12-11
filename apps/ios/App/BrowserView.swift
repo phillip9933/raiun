@@ -1769,7 +1769,7 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func spaceListRow(_ space: CloudSpace) -> some View {
-    if showsCompactSpacesRoot {
+    if usesCompactFilesChrome {
       locationRow(space)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
@@ -1791,7 +1791,7 @@ struct BrowserView: View {
       } label: {
         SpaceLocationLabel(space: space)
           .frame(
-            maxWidth: .infinity, minHeight: showsCompactSpacesRoot ? 44 : nil, alignment: .leading
+            maxWidth: .infinity, minHeight: usesCompactFilesChrome ? 44 : nil, alignment: .leading
           )
           .contentShape(Rectangle())
       }
