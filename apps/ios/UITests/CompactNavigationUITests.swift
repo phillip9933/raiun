@@ -753,10 +753,15 @@ final class CompactNavigationUITests: XCTestCase {
     _ dock: XCUIElement, keys: [String], file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(dock.waitForExistence(timeout: 10), file: file, line: line)
-    XCTAssertEqual(dock.buttons.count, keys.count, file: file, line: line)
-    let ordered = dock.buttons.allElementsBoundByIndex.sorted { $0.frame.midX < $1.frame.midX }
+    let buttons = dock.buttons.allElementsBoundByIndex
+    XCTAssertEqual(buttons.count, keys.count, file: file, line: line)
+    // Looking up a frame asks XCTest for a new accessibility snapshot.
+    let measured = buttons.map {
+      (identifier: $0.identifier, frame: $0.frame, isHittable: $0.isHittable)
+    }
+    let ordered = measured.sorted { $0.frame.midX < $1.frame.midX }
     XCTAssertEqual(
-      ordered.map(\.identifier), keys.map { "navigation." + $0 }, file: file, line: line)
+      ordered.map { $0.identifier }, keys.map { "navigation." + $0 }, file: file, line: line)
     for button in ordered {
       XCTAssertTrue(button.isHittable, file: file, line: line)
       XCTAssertGreaterThanOrEqual(button.frame.height, 44, file: file, line: line)
