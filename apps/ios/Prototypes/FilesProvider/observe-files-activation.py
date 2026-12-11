@@ -71,7 +71,10 @@ STREAM_TIMEOUT = 11 * 60
 STARTUP_GRACE = 0.5
 DRAIN_GRACE = 3
 
-HOST_DIAGNOSTICS = HOST_GROUP_EVENTS | HOST_SENTINEL_EVENTS
+HOST_DIAGNOSTICS = HOST_GROUP_EVENTS | HOST_SENTINEL_EVENTS | {
+    f"FILES_ROOT_HYDRATION_HOST_V1 pre-add-{state}": f"root-hydration-pre-add-{state}"
+    for state in ("absent", "present", "ambiguous", "timeout", "unverified")
+}
 CATEGORY_EVENTS = {
     "synthetic-activation": PROVIDER_EVENTS,
     "synthetic-hydration": HOST_EVENTS | HOST_DIAGNOSTICS.keys() | HYDRATION_EVENTS,

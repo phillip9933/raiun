@@ -537,6 +537,9 @@ private enum FixtureHydrationProbe {
     do {
       if rootSentinel {
         let (state, _) = await exactRegisteredDomain(timeout: .seconds(6))
+        let preflight = ["absent", "present", "ambiguous", "timeout"].contains(state)
+          ? state : "unverified"
+        log.notice("FILES_ROOT_HYDRATION_HOST_V1 pre-add-\(preflight, privacy: .public)")
         guard state == "absent" else { throw CheckError.domainAlreadyPresent }
       } else {
         guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
