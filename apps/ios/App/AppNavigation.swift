@@ -61,7 +61,7 @@ struct AppNavigation: View {
   private let showSavedItems: @MainActor () -> Void
   #if DEBUG
     private let referenceContent: AnyView?
-    @State private var measuredDockTop: CGFloat?
+    @State private var measuredDockBoundary = RaiunDockRowBoundary.measuring
   #endif
 
   init(
@@ -266,18 +266,20 @@ struct AppNavigation: View {
       #if DEBUG
         if probesTranslucentDock {
           page
-            .environment(\.raiunDockRowBoundary, measuredDockTop.map { .top($0) } ?? .measuring)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .environment(\.raiunDockRowBoundary, measuredDockBoundary)
+            .overlay(alignment: .bottom) {
               compactBottomChrome
                 .background {
                   Color.clear.contentShape(Rectangle())
                     .onTapGesture {}
                     .accessibilityHidden(true)
                 }
-                .onGeometryChange(for: CGFloat.self) { geometry in
-                  geometry.frame(in: .global).minY
-                } action: { top in
-                  measuredDockTop = top.isFinite ? top : nil
+                .onGeometryChange(for: CGRect.self) { geometry in
+                  geometry.frame(in: .global)
+                } action: { frame in
+                  measuredDockBoundary =
+                    frame.minY.isFinite && frame.height.isFinite && frame.height > 0
+                    ? .measured(top: frame.minY, height: frame.height) : .measuring
                 }
             }
         } else {

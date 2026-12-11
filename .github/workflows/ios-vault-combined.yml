@@ -349,6 +349,7 @@ jobs:
           elif [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/TranslucentDockUnderlapUITests/testBaselineGlassDockLaunchesWithOrdinarySyntheticFiles \
+              -only-testing:RaiunUITests/TranslucentDockUnderlapUITests/testGlassDockViewportAndLastRowWithoutAnActiveTransfer \
               -only-testing:RaiunUITests/TranslucentDockUnderlapUITests/testGlassDockShowsTheScrollViewportAndKeepsItsRowsReachable \
               -only-testing:RaiunAppTests/FavoritesNameSortTests \
               -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testVaultDetailsNeedTheLiveDirectoryAndOwnerScene \

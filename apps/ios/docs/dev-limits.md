@@ -4,7 +4,7 @@
 
 - **Control:** `DEBUG`, the fixed UI-test account, and `--ui-dock-underlap-test` are required. Normal builds reserve separate space above the dock.
 - **Scope:** Scroll a synthetic list under the translucent dock, keep covered rows and actions out of the accessibility tree and touch handling, and verify that the final row and Transfers remain reachable. The rehearsal changes no saved settings and uses no network or credentials.
-- **Verification:** The previous geometry rehearsal stopped before it could read the accessibility tree. The focused replacement awaits a native run.
+- **Verification:** The iOS 26.5 SE control launched with Glass and its ordinary sample files. The first underlap run reached the Files list and dock. It did not find the transfer summary, and its accessibility snapshot showed the list ending above the dock. The revised Debug-only overlay measures the dock and Add button clearance, and adds a separate no-transfer layout check. Both revised checks need native validation. [SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48702315897)
 
 ## Validation status
 

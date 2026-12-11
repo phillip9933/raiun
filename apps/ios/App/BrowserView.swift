@@ -7,6 +7,9 @@ struct BrowserView: View {
   @Environment(\.raiunWallpaper) private var wallpaper
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.colorScheme) private var colorScheme
+  #if DEBUG
+    @Environment(\.raiunDockRowBoundary) private var dockRowBoundary
+  #endif
   @AppStorage(RaiunChromeSurface.topBar.storageKey)
   private var topBarFinish = RaiunSurfaceFinish.opaque.rawValue
   private let showSavedItems: (@MainActor () -> Void)?
@@ -315,9 +318,14 @@ struct BrowserView: View {
       currentToolbarScope == presentation.scope ? presentation : nil
     }
     let showsAddCard = usesCompactAdd && visibleToolbar?.kind == .add
-    return VStack(spacing: 0) {
+    let showsAddButton = usesCompactAdd && !searchFocused && !isSelectingFiles
+    let dockClearance = dockProbeClearance
+    let addClearance =
+      dockClearance != nil && showsAddButton
+      ? Self.compactAddButtonSize + 2 * Self.compactAddButtonVerticalPadding : 0
+    let surface = VStack(spacing: 0) {
       ZStack(alignment: .bottomTrailing) {
-        browserContent.scrollDismissesKeyboard(.interactively)
+        browserRegion(addClearance: addClearance).scrollDismissesKeyboard(.interactively)
           .opacity(visibleToolbar == nil || showsAddCard ? 1 : 0)
           .allowsHitTesting(visibleToolbar == nil)
           .accessibilityHidden(visibleToolbar != nil)
@@ -332,16 +340,42 @@ struct BrowserView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(.trailing, 16)
             }
+            .padding(.bottom, (dockClearance ?? 0) + addClearance)
           } else {
             toolbarPanel(visibleToolbar)
           }
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      if usesCompactAdd && !searchFocused && !isSelectingFiles {
+      if showsAddButton && dockClearance == nil {
         compactAddButton
       }
     }
+    #if DEBUG
+      return surface.overlay(alignment: .bottom) {
+        if showsAddButton, let dockClearance, dockClearance > 0 {
+          compactAddButton.padding(.bottom, dockClearance)
+        }
+      }
+    #else
+      return surface
+    #endif
+  }
+
+  private var dockProbeClearance: CGFloat? {
+    #if DEBUG
+      dockRowBoundary == .unrestricted ? nil : dockRowBoundary.clearance
+    #else
+      nil
+    #endif
+  }
+
+  private func browserRegion(addClearance: CGFloat) -> some View {
+    #if DEBUG
+      browserContent.environment(\.raiunDockRowBoundary, dockRowBoundary.reserving(addClearance))
+    #else
+      browserContent
+    #endif
   }
 
   private var observedFiles: AnyView {
@@ -980,6 +1014,9 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.selection.toolbar")
   }
 
+  private static let compactAddButtonSize: CGFloat = 56
+  private static let compactAddButtonVerticalPadding: CGFloat = 8
+
   private var compactAddButton: some View {
     let enabled = addActionsAvailable && currentToolbarScope != nil
     let open = toolbarPresentation?.kind == .add
@@ -990,7 +1027,7 @@ struct BrowserView: View {
     .labelStyle(.iconOnly)
     .font(.system(size: 22, weight: .medium))
     .foregroundStyle(enabled ? theme.canvas : theme.mutedText)
-    .frame(width: 56, height: 56)
+    .frame(width: Self.compactAddButtonSize, height: Self.compactAddButtonSize)
     .background(
       enabled ? theme.accent : theme.surface,
       in: RoundedRectangle(cornerRadius: 16)
@@ -1002,7 +1039,7 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.add")
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.horizontal, 16)
-    .padding(.vertical, 8)
+    .padding(.vertical, Self.compactAddButtonVerticalPadding)
   }
 
   private func toggleToolbar(_ kind: BrowserToolbarPresentation.Kind) {
@@ -1430,6 +1467,7 @@ struct BrowserView: View {
             .raiunAdmitDockRow()
         }
       }
+      .raiunDockScrollClearance()
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.grid")
     } else {
@@ -1499,6 +1537,7 @@ struct BrowserView: View {
       .listStyle(.plain)
       .environment(\.defaultMinListRowHeight, 44)
       .contentMargins(.top, 0, for: .scrollContent)
+      .raiunDockScrollClearance()
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.list")

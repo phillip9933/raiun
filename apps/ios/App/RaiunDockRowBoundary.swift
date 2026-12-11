@@ -5,13 +5,23 @@ import SwiftUI
   enum RaiunDockRowBoundary: Equatable, Sendable {
     case unrestricted
     case measuring
-    case top(CGFloat)
+    case measured(top: CGFloat, height: CGFloat)
+
+    var clearance: CGFloat {
+      guard case .measured(_, let height) = self else { return 0 }
+      return height
+    }
+
+    func reserving(_ height: CGFloat) -> Self {
+      guard case .measured(let top, let current) = self else { return self }
+      return .measured(top: top - height, height: current + height)
+    }
 
     func includes(_ frame: CGRect) -> Bool {
       switch self {
       case .unrestricted: true
       case .measuring: false
-      case .top(let top): top.isFinite && !frame.isEmpty && frame.maxY <= top
+      case .measured(let top, _): top.isFinite && !frame.isEmpty && frame.maxY <= top
       }
     }
   }
@@ -57,6 +67,14 @@ import SwiftUI
 #endif
 
 extension View {
+  @ViewBuilder func raiunDockScrollClearance() -> some View {
+    #if DEBUG
+      modifier(RaiunDockScrollClearance())
+    #else
+      self
+    #endif
+  }
+
   @ViewBuilder func raiunAdmitDockRow() -> some View {
     #if DEBUG
       modifier(RaiunDockRowAdmission())
@@ -65,3 +83,17 @@ extension View {
     #endif
   }
 }
+
+#if DEBUG
+  private struct RaiunDockScrollClearance: ViewModifier {
+    @Environment(\.raiunDockRowBoundary) private var boundary
+
+    @ViewBuilder func body(content: Content) -> some View {
+      if boundary.clearance > 0 {
+        content.contentMargins(.bottom, boundary.clearance, for: .scrollContent)
+      } else {
+        content
+      }
+    }
+  }
+#endif

@@ -20,6 +20,46 @@ final class TranslucentDockUnderlapUITests: XCTestCase {
   }
 
   @MainActor
+  func testGlassDockViewportAndLastRowWithoutAnActiveTransfer() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "dark", "--ui-dock-underlap-test", "-compactDockAppearance",
+      "glass",
+    ]
+    app.launch()
+    defer { app.terminate() }
+
+    let list = app.collectionViews["files.list"]
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(list.waitForExistence(timeout: 12))
+    XCTAssertTrue(dock.waitForExistence(timeout: 6))
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    capture(app, "no-transfer-initial", list: list, dock: dock, summary: add)
+    XCTAssertTrue(list.frame.intersects(dock.frame))
+    XCTAssertLessThanOrEqual(add.frame.maxY, dock.frame.minY)
+
+    let rows = list.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "files.item.dock-underlap-"))
+    let actions = list.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "files.actions.dock-underlap-"))
+    let last = app.buttons["files.item.dock-underlap-23"]
+    list.swipeUp()
+    checkExposed(rows, above: add.frame.minY, viewport: list.frame)
+    checkExposed(actions, above: add.frame.minY, viewport: list.frame)
+    for _ in 0..<6 where !last.exists || !last.isHittable || last.frame.maxY > add.frame.minY {
+      list.swipeUp()
+    }
+
+    capture(app, "no-transfer-last-row", list: list, dock: dock, summary: add)
+    XCTAssertTrue(last.exists && last.isHittable)
+    XCTAssertTrue(list.frame.contains(last.frame))
+    XCTAssertLessThanOrEqual(last.frame.maxY, add.frame.minY)
+    XCTAssertTrue(app.buttons["files.actions.dock-underlap-23"].isHittable)
+  }
+
+  @MainActor
   func testGlassDockShowsTheScrollViewportAndKeepsItsRowsReachable() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -35,10 +75,10 @@ final class TranslucentDockUnderlapUITests: XCTestCase {
     let summary = app.buttons["files.active-transfer-summary"]
     XCTAssertTrue(list.waitForExistence(timeout: 12))
     XCTAssertTrue(dock.waitForExistence(timeout: 6))
+    XCTAssertTrue(list.frame.intersects(dock.frame), "The viewport must extend under the dock.")
     XCTAssertTrue(summary.waitForExistence(timeout: 5))
     XCTAssertEqual(summary.value as? String, "25%")
     capture(app, "initial", list: list, dock: dock, summary: summary)
-    XCTAssertTrue(list.frame.intersects(dock.frame), "The viewport must extend under the dock.")
     XCTAssertTrue(list.frame.intersects(summary.frame))
     try NavigationJourney.requirePinned("personal", in: app)
 
@@ -122,7 +162,7 @@ final class TranslucentDockUnderlapUITests: XCTestCase {
     screenshot.lifetime = .keepAlways
     add(screenshot)
     let geometry = XCTAttachment(
-      string: "List \(list.frame) Dock \(dock.frame) Summary \(summary.frame)")
+      string: "List \(list.frame) Dock \(dock.frame) Foreground control \(summary.frame)")
     geometry.name = "synthetic-dock-underlap-\(stage)-frames"
     geometry.lifetime = .keepAlways
     add(geometry)
