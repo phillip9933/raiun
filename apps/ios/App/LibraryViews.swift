@@ -371,8 +371,9 @@ struct OfflineView: View {
       title: String(localized: "Actions for \(record.item.name)"),
       identifier: "offline.item-actions.\(record.id)", tint: theme.accent,
       canUse: canUseOfflineActions,
-      refresh: store.isUITest ? nil : { startSavedDownloadRefresh(record) },
+      showsRefresh: !store.isUITest,
       canRefresh: refreshAccess == nil,
+      refresh: { startSavedDownloadRefresh(record) },
       remove: { requestDownloadRemoval(record) }
     )
     .frame(width: itemActionsSize, height: itemActionsSize)
@@ -625,8 +626,9 @@ private struct OfflineActionsMenuButton: UIViewRepresentable {
   let identifier: String
   let tint: Color
   let canUse: Bool
-  let refresh: (@MainActor () -> Void)?
+  let showsRefresh: Bool
   let canRefresh: Bool
+  let refresh: @MainActor () -> Void
   let remove: @MainActor () -> Void
 
   func makeUIView(context: Context) -> UIButton {
@@ -643,7 +645,7 @@ private struct OfflineActionsMenuButton: UIViewRepresentable {
     button.tintColor = UIColor(tint)
     button.isEnabled = canUse
     var actions: [UIAction] = []
-    if let refresh {
+    if showsRefresh {
       actions.append(
         UIAction(
           title: String(localized: "Refresh saved copy"),
