@@ -317,10 +317,15 @@ drafts. Other folders and encrypted notes remain outside this action.
 ### Ordinary media thumbnails
 
 The preview client uses the same DAV preview query as Android and limits the
-response to 2 MiB. It accepts supported single-frame image formats up to
-512 pixels in either dimension. The request stays within the admitted ordinary
-Space and uses a no-redirect, ephemeral transport. Files list and grid wiring,
-local-copy thumbnails, native tests and live server verification remain pending.
+response to 2 MiB. It accepts single-frame JPEG, PNG, HEIC and WebP previews up
+to 512 pixels in either dimension. For GIF responses, it decodes only the first
+frame and checks the canvas size and frame count. The request stays within the
+admitted ordinary Space and uses a no-redirect, ephemeral transport.
+
+Files shows the preview in both lists and Tiles. When the device has an eligible
+saved JPEG, PNG, MP4 or MOV, it can generate an image from that exact saved
+revision. Cloud-only videos use a poster from the server when available. An
+unavailable preview leaves the file icon visible without downloading the file.
 
 ### Guest invitation inventory
 

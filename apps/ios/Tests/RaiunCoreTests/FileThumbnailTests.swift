@@ -116,6 +116,32 @@ final class FileThumbnailTests: XCTestCase {
     XCTAssertNil(FileThumbnailImage.decode(Data()))
   }
 
+  func testServerGIFPreviewUsesFirstFrameAndRejectsAnOversizedCanvas() throws {
+    // Two 8 by 6 frames, red then blue, generated with Pillow.
+    let encoded =
+      "R0lGODlhCAAGAIEAAPAAAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAACAAG"
+      + "AAAIDgABCBxIsKDBgwgTDgwIACH5BAEyAAEALAAAAAAIAAYAgQAA8AAAAAAAAAAAAAgOAAEIHEiwoMGDCBMODAgAOw=="
+    let gif = try XCTUnwrap(Data(base64Encoded: encoded))
+    let first = try XCTUnwrap(FileThumbnailImage.decode(gif))
+    XCTAssertEqual(first.width, 8)
+    XCTAssertEqual(first.height, 6)
+    let sample = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue))
+    sample.draw(first, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let pixel = try XCTUnwrap(sample.data).assumingMemoryBound(to: UInt8.self)
+    XCTAssertGreaterThan(pixel[0], pixel[2])
+
+    var oversizedCanvas = gif
+    oversizedCanvas[6] = 1
+    oversizedCanvas[7] = 2
+    XCTAssertNil(FileThumbnailImage.decode(oversizedCanvas))
+    XCTAssertNil(FileThumbnailImage.decodeSharedStillImage(gif))
+  }
+
   func testSharedStillImageCanDownsampleWithoutChangingThumbnailAdmission() throws {
     let original = try png(width: 1_400, height: 1_000)
     XCTAssertNil(FileThumbnailImage.decode(original))
