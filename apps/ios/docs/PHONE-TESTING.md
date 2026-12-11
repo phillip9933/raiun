@@ -1,8 +1,22 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the USB development
-build at `9c76e64e` (`app.raiun.ios`, version `0.1.0`, build `1`). After an
-in-place upgrade it launched Files with Recents, Favorites, Personal, Shares,
+build at `a0c372c2` (`app.raiun.ios`, version `0.1.0`, build `1`). An
+in-place install returned to Files with the Raiun wordmark and all five
+dock tabs. A leading-edge swipe opened the drawer and a leftward swipe
+closed it. The toolbar tap did not open the drawer in the physical smoke
+test. The app showed a saved sign-in problem.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48719723218)
+· [Exact SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48719723238)
+
+All 12 selected native tests on the same source passed on the iOS 26.5 SE
+simulator, including the compact file actions, Details and strict Files
+accessibility audit. The native hamburger button follow-up at `e9a9fd61`
+has a separate iOS 27.2 check.
+[Menu simulator follow-up](https://github.com/phillip9933/raiun/actions/runs/48727069351)
+
+The preceding USB build at `9c76e64e` used the same bundle, version and build
+number. After an in-place upgrade it launched Files with Recents, Favorites, Personal, Shares,
 and Spaces visible. The left-edge drawer opened Settings, Appearance, and
 Bottom navigation. Entering reorder mode retained all five pinned rows.
 All seven destinations fit on the standard portrait screen, with 52 points
@@ -16,7 +30,7 @@ retaining changes across a physical relaunch still need phone acceptance.
 The iOS 26.5 SE simulator on the same source passed pin toggles and cancel,
 inline dock reorder with save and persistence after relaunch, restoration of the
 default order, and opening Folder & camera backup from Settings. These paths
-still need acceptance on the installed phone build.
+still need a fresh run on the currently installed build.
 [Exact SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48703744639)
 
 On the preceding `69c9d120`, Files showed all five destinations. A swipe
@@ -36,8 +50,8 @@ The preceding `35b92885` build launched to Files with the five pinned tabs.
 The left-edge drawer opened Settings. Appearance showed English and all four
 choices for Dock, Top bar, and Menu. Bottom navigation showed five active
 switches alongside their reorder handles. The phone check used the move menu
-to verify reordering in `33e2de35`. Dragging and saving a new order still need
-acceptance on the phone.
+to verify the reorder draft in `33e2de35`. The physical Save check followed
+on `9c76e64e`. Native dragging still needs phone acceptance.
 [Appearance archive](https://github.com/phillip9933/raiun/actions/runs/48675038979)
 
 On the earlier `6008ecc1`, **Add account** opened the prefilled connection
