@@ -30,6 +30,12 @@ directly at that size.
 · [iOS 18.5 Files and App Lock](https://github.com/phillip9933/raiun/actions/runs/48709523431)
 · [SE text-size audits](https://github.com/phillip9933/raiun/actions/runs/48710424112)
 
+Camera backup now uses the same media choices and date-folder picker as
+Folder backup. A new camera setup starts with Photos, no date subfolders,
+and an unmetered connection. An older saved setup retains both media types
+and its year/month folders. The reviewed selection fixes both the eligible
+originals and their destination paths before Start backup.
+
 Tapping a recent file now resolves its current ordinary server location and
 opens it through the same Files action as a normal file row. **Show in folder**
 and **Open saved copy** remain available in Actions, with the saved copy
