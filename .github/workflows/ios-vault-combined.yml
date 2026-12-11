@@ -353,6 +353,8 @@ jobs:
               -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
               -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests \
               -only-testing:RaiunAppTests/FileLibraryUploadTests \
+              -only-testing:RaiunAppTests/PhotoBackupResourceRequestTests \
+              -only-testing:RaiunAppTests/PhotoBackupMetadataReaderTests \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
