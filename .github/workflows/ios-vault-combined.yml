@@ -359,6 +359,7 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?

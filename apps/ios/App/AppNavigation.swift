@@ -168,14 +168,17 @@ struct AppNavigation: View {
     return UIImage(named: "RaiunLandscape")
   }
 
-  private var canOpenMenu: Bool {
+  private var canDisplayMenu: Bool {
     scenePhase == .active && store.contentIsReady && !store.recoveryRequired
       && !store.recoveryInProgress && selection != .settings && !showsSettings
-      && admittedScene() != nil
   }
 
-  private var canSwipeOpenMenu: Bool {
-    guard canOpenMenu, !showsMenu, drawerTrash == nil else { return false }
+  private var canOpenMenu: Bool { canDisplayMenu && admittedScene() != nil }
+
+  private var offersEdgeMenuGesture: Bool {
+    // SwiftUI can lay out the edge before UIKit has admitted its presentation.
+    // Check the live admission when the gesture completes.
+    guard canDisplayMenu, !showsMenu, drawerTrash == nil else { return false }
     switch selection {
     case .tab(.personal), .tab(.spaces): return store.breadcrumbs.count <= 1
     default: return true
@@ -449,7 +452,9 @@ struct AppNavigation: View {
           acceptRecentOpen: { openRecentFile($0, from: source) },
           consumeRecentOpenRequest: consumeRecentOpenRequest
         )
-        .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
+        .modifier(
+          RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
+        )
         .safeAreaInset(edge: .bottom, spacing: 0) {
           if !compact { activeTransferSummary }
         }
@@ -457,14 +462,18 @@ struct AppNavigation: View {
     case .tab(.offline):
       NavigationStack {
         OfflineView().toolbar { if compact { menuItem } }
-          .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
+          .modifier(
+            RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
+          )
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.transfers):
       NavigationStack {
         TransfersView(openCurrentFolderAdd: openCurrentFolderAdd)
           .toolbar { if compact { menuItem } }
-          .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
+          .modifier(
+            RaiunDrawerEdgeSwipe(open: compact && offersEdgeMenuGesture ? openMenuFromEdge : nil)
+          )
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
@@ -509,6 +518,11 @@ struct AppNavigation: View {
     guard canOpenMenu else { return }
     recentOpenRequest = nil
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = true }
+  }
+
+  private func openMenuFromEdge() {
+    guard offersEdgeMenuGesture else { return }
+    openMenu()
   }
 
   private func closeMenu() {
