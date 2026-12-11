@@ -17,7 +17,7 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
       services: PhotoBackupMetadataServices(
         status: { .denied },
         request: { XCTFail("Review must not request Photos permission") },
-        fetch: { _, _ in
+        fetch: { _, _, _ in
           XCTFail("Denied review must not fetch")
           return []
         }
@@ -38,7 +38,7 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
       services: PhotoBackupMetadataServices(
         status: { status },
         request: { status = .limited },
-        fetch: { _, _ in
+        fetch: { _, _, _ in
           XCTFail("Requesting permission must not fetch")
           return []
         }
@@ -58,7 +58,7 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
           return checkedStatus ? .limited : .full
         },
         request: { XCTFail("Review must not request Photos permission") },
-        fetch: { _, _ in [] }
+        fetch: { _, _, _ in [] }
       )
     )
     do {
@@ -75,9 +75,10 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
       services: PhotoBackupMetadataServices(
         status: { .limited },
         request: { XCTFail("Review must not request Photos permission") },
-        fetch: { window, access in
+        fetch: { window, access, mediaType in
           XCTAssertEqual(window, expected)
           XCTAssertEqual(access, .limited)
+          XCTAssertEqual(mediaType, .allFiles)
           return []
         }
       )
@@ -93,7 +94,7 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
       services: PhotoBackupMetadataServices(
         status: { .full },
         request: { XCTFail("Review must not request Photos permission") },
-        fetch: { _, _ in [] }
+        fetch: { _, _, _ in [] }
       )
     )
     do {
@@ -105,6 +106,39 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
     } catch {
       XCTAssertEqual(error as? PhotoBackupMetadataReader.Failure, .unavailable)
     }
+  }
+
+  func testReviewFiltersNonselectedMediaBeforePlanningAndSupportsRootDestination() async throws {
+    let date = Date(timeIntervalSince1970: 1_704_067_200)
+    let photo = PhotoBackupAsset(
+      identifier: "selected-photo", media: .photo, created: date,
+      resources: [
+        PhotoBackupResource(kind: .photo, filename: "photo.jpg", typeIdentifier: "public.jpeg")
+      ])
+    let video = PhotoBackupAsset(
+      identifier: "excluded-video", media: .video, created: date,
+      resources: [
+        PhotoBackupResource(
+          kind: .video, filename: "video.mov", typeIdentifier: "com.apple.quicktime-movie")
+      ])
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .full },
+        request: { XCTFail("Review must not request Photos permission") },
+        fetch: { _, _, mediaType in
+          XCTAssertEqual(mediaType, .photos)
+          // The reader boundary also excludes unexpected provider results before planning.
+          return [photo, video]
+        }
+      )
+    )
+
+    let result = try await review(reader, mediaType: .photos, dateOrganization: "NONE")
+
+    XCTAssertEqual(result.examinedAssets, 1)
+    XCTAssertEqual(result.candidates.map(\.assetIdentifier), ["selected-photo"])
+    XCTAssertEqual(
+      result.candidates.first?.destination, space.davRoot.appendingPathComponent("photo.jpg"))
   }
 
   func testInclusiveCalendarDaysAcrossDaylightSavingAndWindowLimit() throws {
@@ -133,10 +167,12 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
   }
 
   private func review(
-    _ reader: PhotoBackupMetadataReader, current: @MainActor () -> Bool = { true }
+    _ reader: PhotoBackupMetadataReader, mediaType: FolderBackupMediaType = .allFiles,
+    dateOrganization: String = "YEAR_MONTH", current: @MainActor () -> Bool = { true }
   ) async throws -> PhotoBackupReview {
     try await reader.reviewFromUserAction(
       account: account, space: space, destination: space.davRoot, window: makeWindow(),
-      timeZone: XCTUnwrap(TimeZone(secondsFromGMT: 0)), current: current)
+      timeZone: XCTUnwrap(TimeZone(secondsFromGMT: 0)), mediaType: mediaType,
+      dateOrganization: dateOrganization, current: current)
   }
 }

@@ -77,7 +77,7 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     let setup = PhotoBackupSetup(
       from: Date(timeIntervalSince1970: 1_767_225_600),
       through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC",
-      unmeteredOnly: true)
+      dateOrganization: "NONE", mediaType: .photos, unmeteredOnly: true)
 
     try store.setPhotoBackupSetup(setup, for: first, space: space, folder: folder, itemID: "A")
     let reopened = FolderBackupProfileStore(library: library)
@@ -123,17 +123,38 @@ final class FolderBackupProfileStoreTests: XCTestCase {
       from: Date(timeIntervalSince1970: 1_767_225_600),
       through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC")
     XCTAssertFalse(setup.unmeteredOnly)
+    XCTAssertEqual(setup.mediaType, .allFiles)
+    XCTAssertEqual(setup.dateOrganization, "YEAR_MONTH")
 
     var object = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
     object.removeValue(forKey: "unmeteredOnly")
+    object.removeValue(forKey: "mediaType")
+    object.removeValue(forKey: "dateOrganization")
     let legacyData = try JSONSerialization.data(withJSONObject: object)
     let decoded = try JSONDecoder().decode(PhotoBackupSetup.self, from: legacyData)
     XCTAssertFalse(decoded.unmeteredOnly)
+    XCTAssertEqual(decoded.mediaType, .allFiles)
+    XCTAssertEqual(decoded.dateOrganization, "YEAR_MONTH")
 
     object["unmeteredOnly"] = NSNull()
     let malformedData = try JSONSerialization.data(withJSONObject: object)
     XCTAssertThrowsError(try JSONDecoder().decode(PhotoBackupSetup.self, from: malformedData))
+
+    object.removeValue(forKey: "unmeteredOnly")
+    object["mediaType"] = "AUDIO"
+    let malformedMediaType = try JSONSerialization.data(withJSONObject: object)
+    XCTAssertThrowsError(try JSONDecoder().decode(PhotoBackupSetup.self, from: malformedMediaType))
+
+    object["mediaType"] = NSNull()
+    let nullMediaType = try JSONSerialization.data(withJSONObject: object)
+    XCTAssertThrowsError(try JSONDecoder().decode(PhotoBackupSetup.self, from: nullMediaType))
+
+    object.removeValue(forKey: "mediaType")
+    object["dateOrganization"] = "[UNSUPPORTED]"
+    let malformedDateOrganization = try JSONSerialization.data(withJSONObject: object)
+    XCTAssertThrowsError(
+      try JSONDecoder().decode(PhotoBackupSetup.self, from: malformedDateOrganization))
   }
 
   func testAProfileCannotMigrateItsBookmarkOrServerWhenTheFolderWasUnchanged() throws {

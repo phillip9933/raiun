@@ -31,8 +31,21 @@ struct PhotoBackupReviewView: View {
   @State private var loadedSetup = false
   @State private var savedSetup: PhotoBackupSetup?
   @State private var unmeteredOnly = true
-  @State private var reviewedUnmeteredOnly: Bool?
+  @State private var mediaType: FolderBackupMediaType = .photos
+  @State private var dateOrganization = "NONE"
+  @State private var reviewedOptions: ReviewOptions?
   @State private var setupFailure = false
+
+  private struct ReviewOptions: Equatable {
+    let mediaType: FolderBackupMediaType
+    let dateOrganization: String
+    let unmeteredOnly: Bool
+  }
+
+  private var options: ReviewOptions {
+    ReviewOptions(
+      mediaType: mediaType, dateOrganization: dateOrganization, unmeteredOnly: unmeteredOnly)
+  }
 
   private var destinationIsCurrent: Bool {
     !closed && store.scanDestinationIsCurrent(destination, choice: choice)
@@ -45,6 +58,10 @@ struct PhotoBackupReviewView: View {
   private var accessible: Bool { access == .full || access == .limited }
   private var window: PhotoBackupDateWindow? {
     PhotoBackupDateWindow(from: from, through: through, calendar: calendar)
+  }
+  private var dateOrganizationValid: Bool {
+    FolderBackupDateOrganizationPicker.isValid(
+      dateOrganization, timeZoneIdentifier: calendar.timeZone.identifier)
   }
 
   var body: some View {
@@ -60,6 +77,11 @@ struct PhotoBackupReviewView: View {
             Text(verbatim: destination.folderName).font(.headline)
           }
           permissionSection
+          mediaSection
+          Section("Organization") {
+            FolderBackupDateOrganizationPicker(selection: $dateOrganization)
+          }
+          .disabled(!idle)
           networkSection
           dateSection
           savedSetupSection
@@ -100,7 +122,7 @@ struct PhotoBackupReviewView: View {
     }
     .onChange(of: from) { _, _ in invalidate() }
     .onChange(of: through) { _, _ in invalidate() }
-    .onChange(of: unmeteredOnly) { _, _ in invalidate() }
+    .onChange(of: options) { _, _ in invalidate() }
     .onChange(of: destinationIsCurrent) { _, available in
       if !available && !closed { close() }
     }
@@ -153,8 +175,8 @@ struct PhotoBackupReviewView: View {
       DatePicker("Through", selection: $through, in: ...Date.now, displayedComponents: .date)
         .disabled(!idle)
       if window == nil { Text("Choose a range of 1 to 31 days in date order.") }
-      Button("Review photos and videos", action: review)
-        .disabled(!idle || !accessible || window == nil)
+      Button("Review", action: review)
+        .disabled(!idle || !accessible || window == nil || !dateOrganizationValid)
       if operation != nil && !requestingPermission { ProgressView("Reviewing photo metadata…") }
     } header: {
       Text("Creation dates")
@@ -166,13 +188,15 @@ struct PhotoBackupReviewView: View {
   private var savedSetupSection: some View {
     Section {
       Button("Save camera backup settings") {
-        guard idle, window != nil else { return }
+        guard idle, window != nil, dateOrganizationValid else { return }
         updateSetup(
           PhotoBackupSetup(
             from: calendar.startOfDay(for: from), through: calendar.startOfDay(for: through),
-            timeZoneIdentifier: calendar.timeZone.identifier, unmeteredOnly: unmeteredOnly))
+            timeZoneIdentifier: calendar.timeZone.identifier, dateOrganization: dateOrganization,
+            mediaType: mediaType,
+            unmeteredOnly: unmeteredOnly))
       }
-      .disabled(!idle || window == nil)
+      .disabled(!idle || window == nil || !dateOrganizationValid)
       if savedSetup != nil {
         Button("Remove saved camera backup settings", role: .destructive) { updateSetup(nil) }
           .disabled(!idle)
@@ -189,7 +213,11 @@ struct PhotoBackupReviewView: View {
     do {
       savedSetup = try store.photoBackupSetup(for: destination, choice: choice)
       setupFailure = false
-      if let savedSetup { unmeteredOnly = savedSetup.unmeteredOnly }
+      if let savedSetup {
+        unmeteredOnly = savedSetup.unmeteredOnly
+        mediaType = savedSetup.mediaType
+        dateOrganization = savedSetup.dateOrganization
+      }
       guard let savedSetup, let timeZone = TimeZone(identifier: savedSetup.timeZoneIdentifier),
         savedSetup.through <= .now
       else { return }
@@ -204,6 +232,18 @@ struct PhotoBackupReviewView: View {
       through = savedSetup.through
     } catch {
       setupFailure = true
+    }
+  }
+
+  private var mediaSection: some View {
+    Section {
+      Picker("Files to back up", selection: $mediaType) {
+        ForEach(FolderBackupMediaType.allCases, id: \.self) { type in
+          Text(type.title).tag(type)
+        }
+      }
+      .disabled(!idle)
+      .accessibilityIdentifier("camera-backup.media-type")
     }
   }
 
@@ -233,7 +273,7 @@ struct PhotoBackupReviewView: View {
 
   private func results(_ summary: Summary, canBackUp: Bool) -> some View {
     Section("Review results") {
-      if summary.examined == 0 { Text("No visible photos or videos in this date range.") }
+      if summary.examined == 0 { Text("No files match this review.") }
       LabeledContent("Photos", value: summary.photos.formatted())
       LabeledContent("Videos", value: summary.videos.formatted())
       LabeledContent("Live Photos", value: summary.livePhotos.formatted())
@@ -307,8 +347,8 @@ struct PhotoBackupReviewView: View {
   }
 
   private func review() {
-    guard idle, accessible, let window else { return }
-    let reviewedPolicy = unmeteredOnly
+    guard idle, accessible, dateOrganizationValid, let window else { return }
+    let reviewOptions = options
     clearResult()
     let token = generation
     operation = Task {
@@ -320,13 +360,14 @@ struct PhotoBackupReviewView: View {
         let account = try store.folderBackupsAccount(destination.session)
         let review = try await reader.reviewFromUserAction(
           account: account, space: destination.space,
-          destination: destination.folder, window: window, timeZone: calendar.timeZone
+          destination: destination.folder, window: window, timeZone: calendar.timeZone,
+          mediaType: reviewOptions.mediaType, dateOrganization: reviewOptions.dateOrganization
         ) {
-          current && generation == token
+          current && generation == token && options == reviewOptions
         }
-        guard current, generation == token, unmeteredOnly == reviewedPolicy else { return }
+        guard current, generation == token, options == reviewOptions else { return }
         reviewed = review
-        self.reviewedUnmeteredOnly = reviewedPolicy
+        reviewedOptions = reviewOptions
       } catch {
         guard current, generation == token, !Task.isCancelled else { return }
         switch error as? PhotoBackupReviewError {
@@ -343,7 +384,7 @@ struct PhotoBackupReviewView: View {
 
   private func startBackup(_ review: PhotoBackupReview) {
     guard idle, accessible, reviewed?.id == review.id, review.access == access,
-      reviewedUnmeteredOnly == unmeteredOnly
+      reviewedOptions == options
     else { return }
     let policy = unmeteredOnly
     clearResult()
@@ -370,7 +411,7 @@ struct PhotoBackupReviewView: View {
 
   private func clearResult() {
     reviewed = nil
-    reviewedUnmeteredOnly = nil
+    reviewedOptions = nil
     confirming = false
     report = nil
     failure = nil

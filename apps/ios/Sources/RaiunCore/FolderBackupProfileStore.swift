@@ -186,19 +186,25 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
   public let from: Date
   public let through: Date
   public let timeZoneIdentifier: String
+  public let dateOrganization: String
+  public let mediaType: FolderBackupMediaType
   public let unmeteredOnly: Bool
 
   public init(
-    from: Date, through: Date, timeZoneIdentifier: String, unmeteredOnly: Bool = false
+    from: Date, through: Date, timeZoneIdentifier: String,
+    dateOrganization: String = "YEAR_MONTH",
+    mediaType: FolderBackupMediaType = .allFiles, unmeteredOnly: Bool = false
   ) {
     self.from = from
     self.through = through
     self.timeZoneIdentifier = timeZoneIdentifier
+    self.dateOrganization = dateOrganization
+    self.mediaType = mediaType
     self.unmeteredOnly = unmeteredOnly
   }
 
   private enum CodingKeys: String, CodingKey {
-    case from, through, timeZoneIdentifier, unmeteredOnly
+    case from, through, timeZoneIdentifier, dateOrganization, mediaType, unmeteredOnly
   }
 
   public init(from decoder: Decoder) throws {
@@ -206,9 +212,33 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
     from = try container.decode(Date.self, forKey: .from)
     through = try container.decode(Date.self, forKey: .through)
     timeZoneIdentifier = try container.decode(String.self, forKey: .timeZoneIdentifier)
+    dateOrganization =
+      container.contains(.dateOrganization)
+      ? try container.decode(String.self, forKey: .dateOrganization) : "YEAR_MONTH"
+    mediaType =
+      container.contains(.mediaType)
+      ? try container.decode(FolderBackupMediaType.self, forKey: .mediaType) : .allFiles
     unmeteredOnly =
       container.contains(.unmeteredOnly)
       ? try container.decode(Bool.self, forKey: .unmeteredOnly) : false
+    try Self.validateDateOrganization(dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
+  }
+
+  fileprivate func validate() throws {
+    try Self.validateDateOrganization(dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
+  }
+
+  private static func validateDateOrganization(_ value: String, timeZoneIdentifier: String) throws {
+    guard let timeZone = TimeZone(identifier: timeZoneIdentifier) else {
+      throw FolderBackupProfileError.invalidProfile
+    }
+    do {
+      _ = try BackupDestinationPlanner.plan(
+        destinationPath: "/", relativeParent: "", filename: "file",
+        dateOrganization: value, epochMilliseconds: 1_767_225_600_000, timeZone: timeZone)
+    } catch {
+      throw FolderBackupProfileError.invalidProfile
+    }
   }
 }
 
@@ -223,6 +253,7 @@ private struct BoundPhotoBackupSetup: Codable, Sendable {
       setup.timeZoneIdentifier.utf8.count <= 128,
       TimeZone(identifier: setup.timeZoneIdentifier) != nil
     else { throw FolderBackupProfileError.invalidProfile }
+    try setup.validate()
   }
 }
 

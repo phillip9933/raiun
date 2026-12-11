@@ -3,6 +3,14 @@ import Photos
 import RaiunCore
 import UniformTypeIdentifiers
 
+private func includes(_ media: PhotoBackupMedia, in filter: FolderBackupMediaType) -> Bool {
+  return switch filter {
+  case .allFiles: true
+  case .photos: media == .photo
+  case .videos: media == .video
+  }
+}
+
 struct PhotoBackupDateWindow: Equatable, Sendable {
   let interval: DateInterval
 
@@ -24,7 +32,10 @@ struct PhotoBackupDateWindow: Equatable, Sendable {
 struct PhotoBackupMetadataServices {
   let status: () -> PhotoBackupAccess
   let request: @MainActor () async -> Void
-  let fetch: @Sendable (PhotoBackupDateWindow, PhotoBackupAccess) throws -> [PhotoBackupAsset]
+  let fetch:
+    @Sendable (
+      PhotoBackupDateWindow, PhotoBackupAccess, FolderBackupMediaType
+    ) throws -> [PhotoBackupAsset]
 
   static var live: Self {
     Self(
@@ -32,12 +43,15 @@ struct PhotoBackupMetadataServices {
       request: {
         _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
       },
-      fetch: { window, access in try Self.fetch(window, expectedAccess: access) }
+      fetch: { window, access, mediaType in
+        try Self.fetch(window, expectedAccess: access, mediaType: mediaType)
+      }
     )
   }
 
   private nonisolated static func fetch(
-    _ window: PhotoBackupDateWindow, expectedAccess: PhotoBackupAccess
+    _ window: PhotoBackupDateWindow, expectedAccess: PhotoBackupAccess,
+    mediaType: FolderBackupMediaType
   ) throws -> [PhotoBackupAsset] {
     try Task.checkCancellation()
     guard expectedAccess == .full || expectedAccess == .limited,
@@ -47,11 +61,27 @@ struct PhotoBackupMetadataServices {
     options.fetchLimit = PhotoBackupReview.maximumAssets + 1
     options.includeHiddenAssets = false
     options.includeAssetSourceTypes = .typeUserLibrary
-    options.predicate = NSPredicate(
-      format: "creationDate >= %@ AND creationDate < %@ AND (mediaType == %d OR mediaType == %d)",
-      window.interval.start as NSDate, window.interval.end as NSDate,
-      PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
-    let fetched = PHAsset.fetchAssets(with: options)
+    let datePredicate = NSPredicate(
+      format: "creationDate >= %@ AND creationDate < %@",
+      window.interval.start as NSDate, window.interval.end as NSDate)
+    let fetched: PHFetchResult<PHAsset>
+    switch mediaType {
+    case .photos:
+      options.predicate = datePredicate
+      fetched = PHAsset.fetchAssets(with: .image, options: options)
+    case .videos:
+      options.predicate = datePredicate
+      fetched = PHAsset.fetchAssets(with: .video, options: options)
+    case .allFiles:
+      options.predicate = NSCompoundPredicate(
+        andPredicateWithSubpredicates: [
+          datePredicate,
+          NSPredicate(
+            format: "mediaType == %d OR mediaType == %d",
+            PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue),
+        ])
+      fetched = PHAsset.fetchAssets(with: options)
+    }
     guard fetched.count <= PhotoBackupReview.maximumAssets else {
       throw PhotoBackupReviewError.limit
     }
@@ -62,13 +92,20 @@ struct PhotoBackupMetadataServices {
       guard let created = asset.creationDate,
         created >= window.interval.start, created < window.interval.end
       else { throw PhotoBackupReviewError.invalidMetadata }
+      let media: PhotoBackupMedia
+      switch asset.mediaType {
+      case .image: media = .photo
+      case .video: media = .video
+      default: throw PhotoBackupReviewError.invalidMetadata
+      }
+      guard includes(media, in: mediaType) else { throw PhotoBackupReviewError.invalidMetadata }
       let resources = PHAssetResource.assetResources(for: asset)
       guard resources.count <= PhotoBackupReview.maximumResourcesPerAsset else {
         throw PhotoBackupReviewError.limit
       }
       assets.append(
         PhotoBackupAsset(
-          identifier: asset.localIdentifier, media: asset.mediaType == .video ? .video : .photo,
+          identifier: asset.localIdentifier, media: media,
           livePhoto: asset.mediaSubtypes.contains(.photoLive), created: created,
           modified: asset.modificationDate,
           resources: resources.map {
@@ -153,7 +190,9 @@ final class PhotoBackupMetadataReader {
 
   func reviewFromUserAction(
     account: CloudAccount, space: CloudSpace, destination: URL, window: PhotoBackupDateWindow,
-    timeZone: TimeZone, current: @MainActor () -> Bool
+    timeZone: TimeZone, mediaType: FolderBackupMediaType = .allFiles,
+    dateOrganization: String = "YEAR_MONTH",
+    current: @MainActor () -> Bool
   ) async throws -> PhotoBackupReview {
     try require(current)
     guard !working else { throw Failure.busy }
@@ -163,10 +202,11 @@ final class PhotoBackupMetadataReader {
     defer { working = false }
     let fetch = services.fetch
     let task = Task.detached(priority: .utility) {
-      let assets = try fetch(window, access)
+      let assets = try fetch(window, access, mediaType)
+      let selectedAssets = assets.filter { includes($0.media, in: mediaType) }
       return try PhotoBackupReview.plan(
-        assets, access: access, account: account, space: space, destination: destination,
-        timeZone: timeZone)
+        selectedAssets, access: access, account: account, space: space, destination: destination,
+        dateOrganization: dateOrganization, timeZone: timeZone)
     }
     let result = try await withTaskCancellationHandler {
       try await task.value
