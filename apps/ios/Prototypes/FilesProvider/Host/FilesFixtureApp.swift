@@ -172,6 +172,8 @@ private struct FixtureOptInView: View {
   @State private var domainReceipt = ""
   @State private var domainReceiptSequence = 0
   @State private var requestReceipt = ""
+  @State private var rootHydrationCauses = ""
+  @State private var rootHydrationCleanupStage = ""
   @State private var metadataRequested = false
   @State private var metadataReceipt = ""
   @State private var finalDomainRequested = false
@@ -243,6 +245,14 @@ private struct FixtureOptInView: View {
       if !requestReceipt.isEmpty {
         Text(verbatim: requestReceipt).accessibilityIdentifier("fixture-opt-in-request-receipt")
       }
+      if requestsRootSentinel && !rootHydrationCauses.isEmpty {
+        Text(verbatim: rootHydrationCauses)
+          .accessibilityIdentifier("fixture-root-hydration-causes")
+      }
+      if requestsRootSentinel && !rootHydrationCleanupStage.isEmpty {
+        Text(verbatim: rootHydrationCleanupStage)
+          .accessibilityIdentifier("fixture-root-hydration-cleanup-stage")
+      }
       if ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-post-failure-metadata") {
         Button("Check synthetic metadata and finish") {
           FixtureHydrationProbe.recordFilesObservationEnd()
@@ -305,7 +315,10 @@ private struct FixtureOptInView: View {
       await FixtureHydrationProbe.runOptIn(
         rootSentinel: requestsRootSentinel, confirmed: { confirmed }, cancelled: { cancelled },
         update: { status = $0 },
-        reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
+        reportRequest: { requestReceipt = $0 },
+        reportRootCauses: { rootHydrationCauses = $0 },
+        reportRootCleanupStage: { rootHydrationCleanupStage = $0 },
+        metadataRequested: { metadataRequested },
         reportMetadata: { metadataReceipt = $0 }, finalDomainRequested: { finalDomainRequested },
         reportFinalDomain: { finalDomainReceipt = $0 })
     }
@@ -411,6 +424,8 @@ private enum FixtureHydrationProbe {
     cancelled: @escaping @MainActor () -> Bool,
     update: @escaping @MainActor (String) -> Void,
     reportRequest: @escaping @MainActor (String) -> Void,
+    reportRootCauses: @MainActor (String) -> Void,
+    reportRootCleanupStage: @MainActor (String) -> Void,
     metadataRequested: @escaping @MainActor () -> Bool,
     reportMetadata: @escaping @MainActor (String) -> Void,
     finalDomainRequested: @escaping @MainActor () -> Bool,
@@ -429,7 +444,8 @@ private enum FixtureHydrationProbe {
     #endif
     var rootRegistrationOwned = false
     let outcome = await request(
-      run: run, rootSentinel: rootSentinel, didRegister: { rootRegistrationOwned = true }
+      run: run, rootSentinel: rootSentinel, didRegister: { rootRegistrationOwned = true },
+      reportRootCauses: reportRootCauses
     ) { registered in
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
@@ -482,8 +498,11 @@ private enum FixtureHydrationProbe {
       "--raiun-files-fixture-root-signal-diagnostic")
     let cleanupResult: String
     if rootSentinel && !rootRegistrationOwned {
+      reportRootCleanupStage("registration-not-owned")
       cleanupResult = "cleanup-unverified"
-    } else if usesBoundedDiagnosticCleanup || rootSentinel {
+    } else if rootSentinel {
+      cleanupResult = await cleanupWithBoundedRemoval(run: run, reportStage: reportRootCleanupStage)
+    } else if usesBoundedDiagnosticCleanup {
       cleanupResult = await cleanupWithBoundedRemoval(run: run)
     } else {
       cleanupResult = await cleanup(run: run) ? "domain-absent" : "cleanup-failed"
@@ -512,6 +531,7 @@ private enum FixtureHydrationProbe {
 
   private static func request(
     run: String, rootSentinel: Bool = false, didRegister: @MainActor () -> Void = {},
+    reportRootCauses: @MainActor (String) -> Void = { _ in },
     beforeRequest: (@MainActor (NSFileProviderDomain) async throws -> NSFileProviderDomain)? = nil
   ) async -> String {
     do {
@@ -561,7 +581,11 @@ private enum FixtureHydrationProbe {
           admitted.displayName == FixtureDomain.displayName, admitted.userEnabled
         else { throw CheckError.rootSentinelAdmissionFailed }
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 request-dispatched")
-        return await ManagerRequest().wait(for: manager, item: FixtureDomain.rootSentinelIdentifier)
+        let request = ManagerRequest()
+        let result = await request.wait(
+          for: manager, item: FixtureDomain.rootSentinelIdentifier, collectCauses: true)
+        reportRootCauses(request.causes)
+        return result
         #else
         throw CheckError.rootSentinelAdmissionFailed
         #endif
@@ -698,15 +722,19 @@ private enum FixtureHydrationProbe {
     rootSignalWindowOpen = false
   }
 
-  private static func cleanupWithBoundedRemoval(run: String) async -> String {
+  private static func cleanupWithBoundedRemoval(
+    run: String, reportStage: @MainActor (String) -> Void = { _ in }
+  ) async -> String {
     log.notice("FIXTURE_HYDRATION_END_V2 \(run, privacy: .public)")
     cancelRootSignalObserver()
     let (domainState, domain) = await exactRegisteredDomain(timeout: .seconds(6))
     if domainState == "absent" {
+      reportStage("before-remove-absent")
       save("domain-absent", stage: "cleanup", run: run)
       return "domain-absent"
     }
     guard domainState == "present", let domain else {
+      reportStage(domainState == "timeout" ? "before-remove-readback-timeout" : "before-remove-readback-unverified")
       let result = domainState == "timeout" ? "cleanup-timeout-unverified" : "cleanup-unverified"
       save(result, stage: "cleanup", run: run)
       return result
@@ -725,18 +753,22 @@ private enum FixtureHydrationProbe {
     }
     guard case .value("removed") = removal else {
       if case .inconclusive("timeout") = removal {
+        reportStage("remove-timeout")
         save("cleanup-timeout-unverified", stage: "cleanup", run: run)
         return "cleanup-timeout-unverified"
       }
+      reportStage("remove-failed")
       save("cleanup-failed", stage: "cleanup", run: run)
       return "cleanup-failed"
     }
     let (finalState, _) = await exactRegisteredDomain(timeout: .seconds(6))
     guard finalState == "absent" else {
+      reportStage(finalState == "timeout" ? "after-remove-readback-timeout" : "after-remove-readback-unverified")
       let result = finalState == "timeout" ? "cleanup-timeout-unverified" : "cleanup-unverified"
       save(result, stage: "cleanup", run: run)
       return result
     }
+    reportStage("after-remove-absent")
     save("domain-absent", stage: "cleanup", run: run)
     return "domain-absent"
   }
@@ -929,9 +961,14 @@ private enum FixtureHydrationProbe {
   private final class ManagerRequest {
     private var pending: CheckedContinuation<String, Never>?
     private var timeout: Task<Void, Never>?
+    private(set) var causes = "unobserved"
+    private nonisolated static let allowedDomains = [
+      "NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain", "NSURLErrorDomain",
+    ]
 
     func wait(
-      for manager: NSFileProviderManager, item: NSFileProviderItemIdentifier
+      for manager: NSFileProviderManager, item: NSFileProviderItemIdentifier,
+      collectCauses: Bool = false
     ) async -> String {
       await withCheckedContinuation { continuation in
         pending = continuation
@@ -943,19 +980,50 @@ private enum FixtureHydrationProbe {
           withIdentifier: item, requestedRange: nil
         ) { [weak self] error in
           let result: String
+          let causes: String
           if let error {
             let failure = error as NSError
-            result = "failed \(failure.domain) \(failure.code)"
+            let domain = collectCauses && !Self.allowedDomains.contains(failure.domain)
+              ? "other" : failure.domain
+            result = "failed \(domain) \(failure.code)"
+            causes = collectCauses ? Self.boundedCauses(for: failure) : "unobserved"
           } else {
             result = "completed"
+            causes = collectCauses ? "none" : "unobserved"
           }
-          Task { @MainActor [weak self] in self?.finish(result) }
+          Task { @MainActor [weak self] in self?.finish(result, causes: causes) }
         }
       }
     }
 
-    private func finish(_ outcome: String) {
+    private nonisolated static func boundedCauses(for error: NSError) -> String {
+      let singular = error.userInfo[NSUnderlyingErrorKey] as? NSError
+      let multiple = error.userInfo[NSMultipleUnderlyingErrorsKey] as? NSArray
+      var nested: [NSError] = singular.map { [$0] } ?? []
+      for index in 0..<min(multiple?.count ?? 0, 2) {
+        guard nested.count < 2,
+          let cause = multiple?.object(at: index) as? NSError,
+          cause !== error, !nested.contains(where: { $0 === cause })
+        else { continue }
+        nested.append(cause)
+      }
+      if let first = nested.first, nested.count == 1, first !== error,
+        let next = first.userInfo[NSUnderlyingErrorKey] as? NSError,
+        next !== first, next !== error
+      {
+        nested.append(next)
+      }
+      let codes = nested.compactMap { cause in
+        cause !== error && allowedDomains.contains(cause.domain)
+          ? "\(cause.domain):\(cause.code)" : nil
+      }
+      if nested.isEmpty { return "none" }
+      return codes.isEmpty ? "unavailable" : codes.joined(separator: ",")
+    }
+
+    private func finish(_ outcome: String, causes: String = "unobserved") {
       guard let continuation = pending else { return }
+      self.causes = causes
       pending = nil
       timeout?.cancel()
       timeout = nil

@@ -398,6 +398,12 @@ final class FilesFixtureOptInTests: XCTestCase {
         #"^(completed|request-timeout|unrecognized|failed (NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|other) -?[0-9]+)$"#
       let manager = label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified"
       recordObservation("FILES_ROOT_HYDRATION_V1 manager=\(manager)")
+      let causes = fixture.staticTexts.matching(identifier: "fixture-root-hydration-causes")
+      let value = causes.count == 1 ? causes.firstMatch.label : "unobserved"
+      let code = #"(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain):-?[0-9]+"#
+      let causePattern = "\\A(?:none|unavailable|unobserved|\(code)(?:,\(code))?)\\z"
+      let checked = value.range(of: causePattern, options: .regularExpression) != nil
+      recordObservation("FILES_ROOT_HYDRATION_V1 nested-causes=\(checked ? value : "unobserved")")
       let removed = recordRootHydrationCleanup(fixture, status: status)
       XCTAssertTrue(removed, "The synthetic root hydration domain was not confirmed absent.")
       XCTAssertEqual(manager, "completed", "The direct root sentinel request did not complete.")
@@ -414,6 +420,15 @@ final class FilesFixtureOptInTests: XCTestCase {
           ]),
         object: status)
       let finished = XCTWaiter.wait(for: [terminal], timeout: 42) == .completed
+      let receipt = fixture.staticTexts.matching(identifier: "fixture-root-hydration-cleanup-stage")
+      let stage = receipt.count == 1 ? receipt.firstMatch.label : ""
+      let allowedStages = [
+        "registration-not-owned", "before-remove-absent", "before-remove-readback-timeout",
+        "before-remove-readback-unverified", "remove-timeout", "remove-failed",
+        "after-remove-readback-timeout", "after-remove-readback-unverified", "after-remove-absent",
+      ]
+      let checkedStage = allowedStages.contains(stage) ? stage : "unobserved"
+      recordObservation("FILES_ROOT_HYDRATION_V1 cleanup-stage=\(checkedStage)")
       let expected = finished
         && ["completed-and-removed", "request-failed-domain-absent"].contains(status.label)
       let absent = expected && readFocusedDomainState(fixture) == "domain-absent"
