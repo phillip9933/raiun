@@ -5,6 +5,35 @@ import XCTest
 @testable import Raiun
 
 final class FolderBackupExclusionsAdmissionTests: XCTestCase {
+  func testRowDraftReopensExistingPatternsAndPreservesMeaningfulSpaces() throws {
+    var draft = FolderBackupExclusionDraft(patterns: "  *.tmp\r\n\r\nCache/\n")
+    XCTAssertEqual(draft.exclusions, "  *.tmp\nCache/")
+    XCTAssertTrue(draft.isValid)
+    let oldID = try XCTUnwrap(draft.rules.first?.id)
+    let newID = try XCTUnwrap(draft.add())
+    XCTAssertNotEqual(oldID, newID)
+    draft.rules[draft.rules.count - 1].pattern = "/absolute"
+    XCTAssertFalse(draft.isValid)
+    draft.remove(newID)
+    XCTAssertTrue(draft.isValid)
+    XCTAssertEqual(draft.rules.first?.id, oldID)
+    XCTAssertEqual(draft.exclusions, "  *.tmp\nCache/")
+  }
+
+  func testRowDraftKeepsAnEditableBlankAndCapsItsRuleCount() throws {
+    var draft = FolderBackupExclusionDraft()
+    let first = try XCTUnwrap(draft.rules.first?.id)
+    draft.rules[0].pattern = "Cache/"
+    draft.remove(first)
+    XCTAssertEqual(draft.rules.map(\.id), [first])
+    XCTAssertTrue(draft.isValid)
+    XCTAssertEqual(draft.exclusions, "")
+    for _ in 1..<100 { XCTAssertNotNil(draft.add()) }
+    XCTAssertFalse(draft.canAdd)
+    XCTAssertNil(draft.add())
+    XCTAssertEqual(draft.rules.count, 100)
+  }
+
   @MainActor
   func testSealedSessionCannotEditSavedExclusions() {
     let store = AppStore()

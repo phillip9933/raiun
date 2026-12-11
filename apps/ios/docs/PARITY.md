@@ -112,6 +112,9 @@ the profile endpoint is available. That lets a later sign-in renew the saved
 session only when it verifies the same server, OAuth configuration and user
 ID. Existing accounts without that record use Add account. The live sign-in
 and device relaunch still need acceptance.
+Add account and Sign in again now open a full-screen form from Files or
+Settings. Cancel returns to the originating screen. The full-screen form
+keeps the same App Lock checks. Native reruns are pending.
 
 The follow-up Shares screen adds read-only outgoing grants and public link
 metadata. It requests the account-level OCS list used by Android and labels
@@ -127,6 +130,9 @@ Camera backup again after responding to the system prompt. Folder choice
 and review keep the browser’s current location. Camera backup runs in the
 foreground and requires explicit review before uploading. Native acceptance
 of the revised Appearance and Camera backup entry is pending.
+When creating or editing a folder backup, each exclusion now has its own
+field and Remove action. The existing parser validates the draft before
+Save profile. Native and live setup checks remain pending.
 
 On compact screens, Settings occupies the active Raiun window. Raiun retains
 the account, folder, file sort and selected dock destination. Closing Settings
@@ -684,6 +690,10 @@ the folder's identity, type and version before submitting the change. The
 account-level Favorites list reloads after acknowledgment. The separate file
 selection batch still applies to ordinary files. Native and live checks are
 pending. [OpenCloud Favorites](https://docs.opencloud.eu/docs/user/files-and-folders/organize/favorites/)
+
+Recents and Favorites show a trailing Actions menu on each row, with the
+existing Remove command. The main row still opens its folder. Native checks
+with populated lists remain pending.
 
 ## Parity status rules
 

@@ -100,6 +100,31 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testAddAccountUsesFullScreenAndCancelReturnsToSettings() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+
+    let settings = app.collectionViews["screen.settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    let addAccount = app.buttons["settings.account.add"]
+    for _ in 0..<4 where !addAccount.isHittable { settings.swipeUp() }
+    XCTAssertTrue(addAccount.isHittable)
+    addAccount.tap()
+
+    XCTAssertTrue(app.textFields["login.server"].waitForExistence(timeout: 5))
+    XCTAssertFalse(addAccount.isHittable)
+    let cancel = app.buttons["login.cancel"]
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.navigationBars["Settings"].exists)
+  }
+
+  @MainActor
   func testTemporaryFilesSettingsShowsScopedCleanupStatus() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

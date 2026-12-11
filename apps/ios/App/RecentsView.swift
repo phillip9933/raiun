@@ -97,32 +97,52 @@ private struct RecentsContent: View {
           }
         }
         ForEach(matchingEntries, id: \.self) { entry in
-          Button {
-            start {
-              if await store.showRecent(entry, context: context) {
-                onLocated()
-                if showsClose { dismiss() }
-              }
-            }
-          } label: {
-            HStack {
-              Image(systemName: "clock").accessibilityHidden(true)
-              VStack(alignment: .leading, spacing: 4) {
-                Text(entry.name).font(.body).foregroundStyle(.primary)
-                  .fixedSize(horizontal: false, vertical: true)
-                Text(entry.openedAt.formatted(date: .abbreviated, time: .shortened))
-                  .font(.caption).foregroundStyle(theme.mutedText)
-                  .fixedSize(horizontal: false, vertical: true)
-                Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-            }.frame(minHeight: 48)
+          let remove: @MainActor () -> Void = {
+            start { await store.forgetRecent(entry, context: context) }
           }
-          .disabled(model.busy)
-          .contextMenu {
-            Button("Remove from Recents", systemImage: "minus.circle") {
-              start { await store.forgetRecent(entry, context: context) }
-            }.disabled(model.busy)
+          HStack(spacing: 4) {
+            Button {
+              start {
+                if await store.showRecent(entry, context: context) {
+                  onLocated()
+                  if showsClose { dismiss() }
+                }
+              }
+            } label: {
+              HStack {
+                Image(systemName: "clock").accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(entry.name).font(.body).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                  Text(entry.openedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                  Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+              }
+              .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+              .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.busy)
+            .contextMenu {
+              Button("Remove from Recents", systemImage: "minus.circle", action: remove)
+                .disabled(model.busy)
+            }
+            Menu {
+              Button("Remove from Recents", systemImage: "minus.circle", action: remove)
+                .disabled(model.busy)
+            } label: {
+              Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Actions")
+            .accessibilityIdentifier("recents.row.actions")
+            .disabled(model.busy)
           }
         }
       }

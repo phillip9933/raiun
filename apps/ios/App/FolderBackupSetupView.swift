@@ -11,7 +11,7 @@ struct FolderBackupSetupView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @State private var source: FolderBackupSource?
   @State private var sourceName = ""
-  @State private var exclusions = ""
+  @State private var exclusionDraft = FolderBackupExclusionDraft()
   @State private var mediaType = FolderBackupMediaType.allFiles
   @State private var dateOrganization = "NONE"
   @State private var selecting = false
@@ -66,13 +66,10 @@ struct FolderBackupSetupView: View {
           .disabled(!ready)
           Section("Organization") {
             FolderBackupDateOrganizationPicker(selection: $dateOrganization)
-            Text("Exclusions").font(.caption).foregroundStyle(theme.mutedText)
-            TextEditor(text: $exclusions)
-              .font(.body.monospaced())
-              .accessibilityLabel("Exclusions")
-              .frame(minHeight: 88)
-            Text("Enter one pattern per line, such as *.tmp or Cache/.")
-              .font(.caption).foregroundStyle(theme.mutedText)
+          }
+          .disabled(!ready)
+          Section("Exclusions") {
+            FolderBackupExclusionFields(draft: $exclusionDraft, canEdit: { ready })
           }
           .disabled(!ready)
           if work != nil { ProgressView("Checking backup settings…") }
@@ -87,7 +84,7 @@ struct FolderBackupSetupView: View {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save profile", action: save)
-            .disabled(!ready || source == nil || !dateOrganizationValid)
+            .disabled(!ready || source == nil || !dateOrganizationValid || !exclusionDraft.isValid)
         }
       }
       .navigationDestination(isPresented: showsDestinationPicker) {
@@ -159,7 +156,8 @@ struct FolderBackupSetupView: View {
   }
 
   private func save() {
-    guard ready, dateOrganizationValid, let source else { return }
+    guard ready, dateOrganizationValid, exclusionDraft.isValid, let source else { return }
+    let exclusions = exclusionDraft.exclusions
     failure = nil
     work = Task {
       defer { work = nil }
@@ -184,7 +182,7 @@ struct FolderBackupSetupView: View {
     work?.cancel()
     source = nil
     sourceName = ""
-    exclusions = ""
+    exclusionDraft = FolderBackupExclusionDraft()
     mediaType = .allFiles
     chosenDestination = nil
     destinationScope = nil

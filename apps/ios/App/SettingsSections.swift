@@ -73,6 +73,7 @@ struct SettingsAccountsSection: View {
         }
         .font(.body)
       }
+      .accessibilityIdentifier("settings.account.add")
       .settingsProbeGeometry("Add account")
       .raiunSettingsRowSurface(.primary)
     } header: {

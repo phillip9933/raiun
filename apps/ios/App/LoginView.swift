@@ -106,6 +106,7 @@ struct LoginView: View {
       .background(theme.canvas)
       .navigationTitle(Text(reauthorizing == nil ? LocalizedStringKey("Welcome") : "Sign in again"))
       .navigationBarTitleDisplayMode(.inline)
+      .opaqueNavigationBarOnModernIOS()
       .toolbar {
         if showsCancel {
           ToolbarItem(placement: .cancellationAction) {

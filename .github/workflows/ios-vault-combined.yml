@@ -208,6 +208,9 @@ jobs:
               regression_selectors+=(
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesSignInFailureCanOpenAddAccountForTheSameServer
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToSettings
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
+                -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles
@@ -236,6 +239,7 @@ jobs:
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \
               -only-testing:RaiunAppTests/DocumentEditorToolsTests \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
+              -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
               -only-testing:RaiunAppTests/SavedCopySearchTests \
               -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \
               -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
@@ -315,6 +319,7 @@ jobs:
             -only-testing:RaiunUITests/DocumentEditorUndoUITests \
             -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
             -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+            -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToSettings \
             -only-testing:RaiunUITests/SettingsJourneyTests/testTemporaryFilesSettingsShowsScopedCleanupStatus \
             -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \

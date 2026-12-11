@@ -144,7 +144,7 @@ struct SettingsView: View {
 
   private var accountPresentations: some View {
     settingsForm
-      .sheet(isPresented: $addAccount) { LoginView() }
+      .fullScreenCover(isPresented: $addAccount) { LoginView(showsCancel: true) }
       .sheet(item: $editingAccent) { account in
         AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
           try store.setAccountAccent(accent, for: account)

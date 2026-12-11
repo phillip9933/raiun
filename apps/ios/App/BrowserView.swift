@@ -503,7 +503,7 @@ struct BrowserView: View {
             itemActions(target.item, presentation: target)
           }
         }
-        .sheet(item: $addAccount) { request in
+        .fullScreenCover(item: $addAccount) { request in
           LoginView(
             initialServer: request.server, prefersAppPassword: request.prefersAppPassword,
             showsCancel: true, reauthorizing: request.reauthorizing)

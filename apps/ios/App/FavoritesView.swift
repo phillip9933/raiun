@@ -97,29 +97,49 @@ private struct FavoritesContent: View {
                 .accessibilityIdentifier("favorites.no-matches")
             }
             ForEach(matchingRows.prefix(visibleCount)) { row in
-              Button {
-                Task {
-                  if await store.showFavorite(row.locator, context: context) {
-                    onLocated()
-                    if showsClose { dismiss() }
-                  }
-                }
-              } label: {
-                HStack {
-                  Image(systemName: "star").accessibilityHidden(true)
-                  VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title).font(.body).foregroundStyle(.primary)
-                    Text(row.locator.space.name).font(.caption).foregroundStyle(
-                      theme.mutedText)
-                    Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
-                  }.fixedSize(horizontal: false, vertical: true)
-                }.frame(minHeight: 48)
+              let remove: @MainActor () -> Void = {
+                Task { await store.removeFavorite(row.locator, context: context) }
               }
-              .disabled(model.busy)
-              .contextMenu {
-                Button("Remove from Favorites", systemImage: "star.slash") {
-                  Task { await store.removeFavorite(row.locator, context: context) }
-                }.disabled(model.busy || store.isUITest)
+              HStack(spacing: 4) {
+                Button {
+                  Task {
+                    if await store.showFavorite(row.locator, context: context) {
+                      onLocated()
+                      if showsClose { dismiss() }
+                    }
+                  }
+                } label: {
+                  HStack {
+                    Image(systemName: "star").accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                      Text(row.title).font(.body).foregroundStyle(.primary)
+                      Text(row.locator.space.name).font(.caption).foregroundStyle(
+                        theme.mutedText)
+                      Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+                    }.fixedSize(horizontal: false, vertical: true)
+                  }
+                  .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                  .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.busy)
+                .contextMenu {
+                  Button("Remove from Favorites", systemImage: "star.slash", action: remove)
+                    .disabled(model.busy || store.isUITest)
+                }
+                Menu {
+                  Button("Remove from Favorites", systemImage: "star.slash", action: remove)
+                    .disabled(model.busy || store.isUITest)
+                } label: {
+                  Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Actions")
+                .accessibilityIdentifier("favorites.row.actions")
+                .disabled(model.busy || store.isUITest)
               }
             }
             if matchingRows.count > visibleCount {
