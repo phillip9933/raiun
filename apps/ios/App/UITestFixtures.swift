@@ -22,7 +22,7 @@
       CloudItem(
         id: "project-plan", name: "Project plan.pdf",
         url: root.appendingPathComponent("Project plan.pdf"), isFolder: false,
-        size: 2_400_000, modifiedAt: nil, etag: "\"fixture-1\"",
+        size: 2_400_000, modifiedAt: detailsFixtureModifiedDate, etag: "\"fixture-1\"",
         listedContentType: "application/pdf"),
       CloudItem(
         id: "travel-photo", name: "Autumn in Kyoto.jpg",
@@ -33,6 +33,12 @@
         url: root.appendingPathComponent("Meeting notes.txt"), isFolder: false,
         size: 8_600, modifiedAt: nil, etag: "\"fixture-3\""),
     ]
+
+    private static var detailsFixtureModifiedDate: Date? {
+      guard ProcessInfo.processInfo.arguments.contains("--ui-details-file-display-test")
+      else { return nil }
+      return Date(timeIntervalSince1970: 1_700_000_000)
+    }
 
     static var rootItems: [CloudItem] {
       ProcessInfo.processInfo.arguments.contains("--ui-dock-underlap-test")

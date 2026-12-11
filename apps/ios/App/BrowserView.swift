@@ -2682,6 +2682,7 @@ private struct ItemDetailsView: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.scenePhase) private var scenePhase
+  private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   let request: BrowserView.ItemDetailsRequest
   let close: () -> Void
   @EnvironmentObject private var store: AppStore
@@ -2690,7 +2691,12 @@ private struct ItemDetailsView: View {
   private var item: CloudItem { request.item }
   var body: some View {
     Form {
-      Section { FileRow(item: item) }
+      Section {
+        FileRow(
+          item: item,
+          display: BrowserFileDisplay(
+            showSize: fileDisplayPreferences.showSize, showModified: false))
+      }
       if !item.isFolder {
         Section {
           Button("Save offline", systemImage: "arrow.down.circle") {
@@ -2703,11 +2709,15 @@ private struct ItemDetailsView: View {
         detail("Name", value: item.name)
         detail("Location", value: request.location, identifier: "files.details.location-value")
         detail("File type", value: request.fileType, identifier: "files.details.type-value")
-        if let size = item.size {
-          detail("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+        if fileDisplayPreferences.showSize, let size = item.size {
+          detail(
+            "Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file),
+            identifier: "files.details.size-value")
         }
-        if let modified = item.modifiedAt {
-          detail("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
+        if fileDisplayPreferences.showModified, let modified = item.modifiedAt {
+          detail(
+            "Modified", value: modified.formatted(date: .abbreviated, time: .shortened),
+            identifier: "files.details.modified-value")
         }
       }
       if scenePhase == .active, let photo,

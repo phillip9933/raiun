@@ -6,9 +6,29 @@ import XCTest
 final class PreviewBoundaryJourneyTests: XCTestCase {
   @MainActor
   func testFileDetailsShowsListedLocationAndType() {
+    assertFileDetails(showSize: true, showModified: true)
+  }
+
+  @MainActor
+  func testFileDetailsHidesOnlySizeWhenDisabled() {
+    assertFileDetails(showSize: false, showModified: true)
+  }
+
+  @MainActor
+  func testFileDetailsHidesOnlyModifiedWhenDisabled() {
+    assertFileDetails(showSize: true, showModified: false)
+  }
+
+  @MainActor
+  private func assertFileDetails(showSize: Bool, showModified: Bool) {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics",
+      "--ui-details-file-display-test",
+      "-browserShowFileSize", showSize ? "YES" : "NO",
+      "-browserShowModifiedDate", showModified ? "YES" : "NO",
+    ]
     app.launch()
     defer { app.terminate() }
 
@@ -54,6 +74,9 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
       return
     }
     assertListedDetails(in: app)
+    let elements = app.descendants(matching: .any)
+    XCTAssertEqual(elements["files.details.size-value"].exists, showSize)
+    XCTAssertEqual(elements["files.details.modified-value"].exists, showModified)
     detailsBar.buttons["Done"].tap()
     XCTAssertTrue(detailsBar.waitForNonExistence(timeout: 5))
     XCTAssertTrue(file.exists)

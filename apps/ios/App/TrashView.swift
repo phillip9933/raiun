@@ -61,7 +61,8 @@ struct TrashView: View {
     NavigationStack(path: $path) {
       List {
         if available {
-          TrashScopeSection(context: context, checkedSpace: controller.listing?.space)
+          TrashScopeSection(
+            context: context, checkedSpace: controller.listing?.space, usesMenuSurface: true)
           Section {
             Text(
               store.isUITest
@@ -69,42 +70,51 @@ struct TrashView: View {
                 : "Open item details or choose Select items to review permanent deletion."
             )
             .font(.body).fixedSize(horizontal: false, vertical: true)
+            .raiunSettingsRowSurface()
           }
           if let status = batchFailure ?? purgeState.message {
             Section {
               Text(verbatim: status).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("trash.purge-status")
+                .raiunSettingsRowSurface()
             }
           }
           if controller.phase == .loading {
             Section {
               ProgressView("Loading deleted files…")
+                .raiunSettingsRowSurface()
               Button("Cancel loading") { controller.cancel() }
                 .accessibilityIdentifier("trash.cancel")
+                .raiunSettingsRowSurface()
             }
           } else if let failure = openingFailure ?? controller.failure {
             Section {
               Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("trash.error")
+                .raiunSettingsRowSurface()
             }
           } else if controller.phase == .cancelled && purgeState == .ready {
             Text("Loading cancelled. Use Refresh to check again.")
               .accessibilityIdentifier("trash.cancelled")
+              .raiunSettingsRowSurface()
           } else if let listing = controller.listing {
             Section {
               Text("Deleted items when last checked")
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+                .raiunSettingsRowSurface()
               if listing.entries.isEmpty {
                 Text("No deleted files were reported when this Space was checked.")
                   .fixedSize(horizontal: false, vertical: true)
                   .accessibilityIdentifier("trash.empty")
+                  .raiunSettingsRowSurface()
               }
               if selectingDeletedItems {
                 Text("Select up to \(TrashPurgeCoordinator.maximumBatchItems) items.")
                   .font(.caption).foregroundStyle(theme.mutedText)
                   .fixedSize(horizontal: false, vertical: true)
+                  .raiunSettingsRowSurface()
               }
               ForEach(listing.entries.map(TrashDisplayRow.init)) { row in
                 if selectingDeletedItems {
@@ -123,10 +133,12 @@ struct TrashView: View {
                       && selectedDeletionIDs.count >= TrashPurgeCoordinator.maximumBatchItems
                   )
                   .accessibilityAddTraits(selected ? .isSelected : [])
+                  .raiunSettingsRowSurface()
                 } else {
                   NavigationLink(value: row.id) {
                     TrashRowSummary(entry: row.entry)
                   }
+                  .raiunSettingsRowSurface()
                 }
               }
             }
@@ -138,6 +150,10 @@ struct TrashView: View {
         }
       }
       .accessibilityIdentifier("trash.list")
+      .scrollContentBackground(.hidden)
+      .background {
+        if available { RaiunSettingsBackground() } else { theme.canvas }
+      }
       .safeAreaInset(edge: .bottom) {
         if path.isEmpty {
           if selectingDeletedItems {
@@ -155,6 +171,7 @@ struct TrashView: View {
       }
       .navigationTitle("Deleted files")
       .navigationBarTitleDisplayMode(.inline)
+      .opaqueNavigationBarOnModernIOS()
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           if selectingDeletedItems {
@@ -357,17 +374,26 @@ struct TrashScopeSection: View {
   @Environment(\.raiunTheme) private var theme
   let context: TrashContext
   let checkedSpace: CloudSpace?
+  var usesMenuSurface = false
 
   var body: some View {
     Section {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(verbatim: context.session.account.displayName).font(.headline)
-        Text(verbatim: "Server: \(context.session.account.server.host ?? "")")
-          .font(.caption).foregroundStyle(theme.mutedText)
-        Text(verbatim: "Space: \(checkedSpace?.name ?? context.space.name)").font(.body)
+      if usesMenuSurface {
+        scope.raiunSettingsRowSurface()
+      } else {
+        scope
       }
-      .fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private var scope: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(verbatim: context.session.account.displayName).font(.headline)
+      Text(verbatim: "Server: \(context.session.account.server.host ?? "")")
+        .font(.caption).foregroundStyle(theme.mutedText)
+      Text(verbatim: "Space: \(checkedSpace?.name ?? context.space.name)").font(.body)
+    }
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -443,8 +469,12 @@ private struct TrashDetailsView: View {
       .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
     .accessibilityIdentifier("trash.details")
+    .background {
+      if entry != nil { RaiunSettingsBackground() } else { theme.canvas }
+    }
     .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .navigationTitle("Deleted item")
+    .opaqueNavigationBarOnModernIOS()
     .sheet(item: $purgeSelection) { selection in
       TrashPurgeConfirmation(
         selection: selection,

@@ -186,10 +186,12 @@ private struct AccountShareInventoryList: View {
     .scrollContentBackground(.hidden)
     .accessibilityIdentifier("shares.inventory.\(category.rawValue)")
     .toolbar {
-      ToolbarItem(placement: .primaryAction) {
+      ToolbarItemGroup(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
           .disabled(!current || isLoading)
           .accessibilityIdentifier("shares.inventory.refresh")
+        ReceivedShareLayoutControl(
+          layout: $layout, enabled: current, identifier: "shares.inventory.layout")
       }
     }
     .sheet(item: $nameSearch) { search in

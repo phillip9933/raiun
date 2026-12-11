@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import XCTest
 
@@ -12,7 +13,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("populated")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     let list = app.collectionViews["trash.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     for scope in ["Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"] {
@@ -39,7 +40,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("populated")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     let list = app.collectionViews["trash.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     let report = list.staticTexts[longName].firstMatch
@@ -70,7 +71,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("empty")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     XCTAssertTrue(app.staticTexts["trash.empty"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.staticTexts["trash.error"].exists)
     capture(app, stage: "empty")
@@ -79,11 +80,20 @@ final class TrashJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testDeletedFilesUsesTheSelectedMenuAppearance() throws {
+    continueAfterFailure = false
+    let opaque = try emptyCanvasRed(menuAppearance: "opaque")
+    let clear = try emptyCanvasRed(menuAppearance: "clear")
+    XCTAssertGreaterThan(
+      abs(opaque - clear), 5, "Menu appearance must change the Deleted files canvas.")
+  }
+
+  @MainActor
   func testDeletedFilesUnsupportedIsNotAnEmptySuccess() throws {
     continueAfterFailure = false
     let app = try launch("unsupported")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     let failure = app.staticTexts["trash.error"]
     XCTAssertTrue(failure.waitForExistence(timeout: 10))
     XCTAssertEqual(failure.label, "This Space does not provide a deleted-file inventory.")
@@ -99,7 +109,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("loading")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     let cancel = app.buttons["trash.cancel"]
     XCTAssertTrue(cancel.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["trash.close"].isHittable)
@@ -110,7 +120,7 @@ final class TrashJourneyTests: XCTestCase {
     app.buttons["trash.refresh"].tap()
     XCTAssertTrue(cancel.waitForExistence(timeout: 10))
     try closeAndCheckFiles(app)
-    open(app)
+    try open(app)
     XCTAssertTrue(cancel.waitForExistence(timeout: 10))
     XCTAssertFalse(app.staticTexts["trash.cancelled"].exists)
     capture(app, stage: "reopened-loading")
@@ -123,7 +133,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("unicode")
     defer { app.terminate() }
-    open(app)
+    try open(app)
     XCTAssertTrue(app.staticTexts["Unicode identity.txt"].firstMatch.waitForExistence(timeout: 10))
     XCTAssertEqual(app.staticTexts.matching(identifier: "Unicode identity.txt").count, 2)
     capture(app, stage: "byte-distinct-unicode-rows")
@@ -132,7 +142,7 @@ final class TrashJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launch(_ mode: String) throws -> XCUIApplication {
+  private func launch(_ mode: String, menuAppearance: String? = nil) throws -> XCUIApplication {
     let theme = ProcessInfo.processInfo.environment["IOS_TRASH_TEST_THEME"] ?? "light"
     guard ["light", "dark"].contains(theme) else {
       XCTFail("IOS_TRASH_TEST_THEME must be exactly light or dark.")
@@ -140,21 +150,62 @@ final class TrashJourneyTests: XCTestCase {
     }
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme, "--ui-trash-inventory", mode]
+    if let menuAppearance {
+      app.launchArguments += [
+        "-topBarAppearance", "opaque", "-compactDockAppearance", "opaque",
+        "-menuAppearance", menuAppearance,
+      ]
+    }
     app.launch()
     return app
   }
 
   @MainActor
-  private func open(_ app: XCUIApplication) {
+  private func emptyCanvasRed(menuAppearance: String) throws -> Int {
+    let app = try launch("empty", menuAppearance: menuAppearance)
+    defer { app.terminate() }
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
-    let menu = app.buttons["files.view-history"]
-    XCTAssertTrue(menu.waitForExistence(timeout: 5))
-    XCTAssertTrue(menu.isHittable)
-    menu.tap()
-    let deleted = app.buttons["files.deleted-files"]
-    XCTAssertTrue(deleted.waitForExistence(timeout: 5))
-    XCTAssertTrue(deleted.isEnabled)
-    deleted.tap()
+    try XCTSkipUnless(
+      FilesBrowserChrome.isCompact(in: app),
+      "The bundled menu background is available in compact layouts.")
+    try open(app)
+    XCTAssertTrue(app.staticTexts["trash.empty"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["trash.batch-select"].exists)
+    let screenshot = capture(app, stage: "menu-appearance-\(menuAppearance)")
+    let image = try XCTUnwrap(screenshot.image.cgImage)
+    // Compare the empty canvas below the inventory and above the Close footer.
+    let region = CGRect(
+      x: CGFloat(image.width) * 0.2, y: CGFloat(image.height) * 0.68,
+      width: CGFloat(image.width) * 0.6, height: CGFloat(image.height) * 0.14
+    ).integral
+    let sample = try XCTUnwrap(image.cropping(to: region))
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+          | CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.interpolationQuality = .high
+    context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let pixels = try XCTUnwrap(context.data?.assumingMemoryBound(to: UInt8.self))
+    return Int(pixels.pointee)
+  }
+
+  @MainActor
+  private func open(_ app: XCUIApplication) throws {
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    if FilesBrowserChrome.isCompact(in: app) {
+      try NavigationJourney.open("deleted-files", in: app)
+    } else {
+      let menu = app.buttons["files.view-history"]
+      XCTAssertTrue(menu.waitForExistence(timeout: 5))
+      XCTAssertTrue(menu.isHittable)
+      menu.tap()
+      let deleted = app.buttons["files.deleted-files"]
+      XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+      XCTAssertTrue(deleted.isEnabled)
+      deleted.tap()
+    }
     XCTAssertTrue(app.navigationBars["Deleted files"].waitForExistence(timeout: 5))
     capture(app, stage: "opened-before-close-guard")
     XCTAssertTrue(app.buttons["trash.close"].isHittable)
@@ -327,20 +378,25 @@ final class TrashJourneyTests: XCTestCase {
   private enum LaunchError: Error { case invalidTheme }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, stage: String) {
+  @discardableResult
+  private func capture(_ app: XCUIApplication, stage: String) -> XCUIScreenshot {
     let themeIndex = app.launchArguments.firstIndex(of: "--ui-theme")
     let theme = themeIndex.map { app.launchArguments[$0 + 1] } ?? "unavailable"
+    let menuIndex = app.launchArguments.firstIndex(of: "-menuAppearance")
+    let menu = menuIndex.map { app.launchArguments[$0 + 1] } ?? "default"
     let provenance = XCTAttachment(
       string: """
         Paired Debug deleted-file inventory fixture: \(stage).
         Requested theme: \(theme); actual appearance requires native screenshot review.
+        Requested menu appearance: \(menu).
         App Dynamic Type category is not exposed by this XCTest process; use helper Simulator observations.
         Real parsers; no sockets, saved credentials, restore or delete.
         """)
     provenance.name = "trash-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
-    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    let image = app.screenshot()
+    let screenshot = XCTAttachment(screenshot: image)
     screenshot.name = "trash-\(stage)-native-synthetic"
     screenshot.lifetime = .keepAlways
     add(screenshot)
@@ -348,6 +404,7 @@ final class TrashJourneyTests: XCTestCase {
     hierarchy.name = "trash-\(stage)-hierarchy-synthetic"
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
+    return image
   }
 
   @MainActor
