@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-wallpaper-picker]') && '-wallpaper-picker' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -296,6 +296,12 @@ jobs:
               -only-testing:RaiunAppTests/SavedPhotoDetailsMetadataTests \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_WALLPAPER_PICKER" == true && "$RAIUN_VAULT_IOS" == 27.2
+            && "$RAIUN_IOS_COMPACT_SMOKE" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
@@ -492,7 +498,7 @@ jobs:
             -resultBundlePath "$result" test-without-building \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           fi
-          xcrun simctl spawn "$simulator" log show --last 15m --style compact --info --debug \
+          xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
             --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
           if [[ -d "$result" ]]; then
@@ -543,6 +549,9 @@ jobs:
               if not entry.get("testIdentifier", "").startswith(
                   ("CompactNavigationUITests/", "SettingsJourneyTests/",
                    "PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType",
+                   "LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet",
+                   "AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot",
+                   "TranslucentDockUnderlapUITests/",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
                    "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
@@ -553,7 +562,9 @@ jobs:
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
                                            "upload-picker-",
-                                           "settings-scrolled-", "bottom-navigation-", "details-")):
+                                           "settings-scrolled-", "bottom-navigation-", "details-",
+                                           "storm-settings-backup-hub", "native-scoped-quick-look-presentation",
+                                           "app-lock-partial-page-sheet-", "synthetic-dock-underlap-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
