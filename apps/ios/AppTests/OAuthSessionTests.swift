@@ -17,11 +17,12 @@ final class OAuthSessionTests: XCTestCase {
       prepareForUse: { XCTFail("A canceled credential read must not write the marker.") },
       persist: { _ in XCTFail("A canceled credential read must not save the archive.") })
 
-    let operation = Task {
+    let operation = Task<Void, Never> {
       withUnsafeCurrentTask { $0?.cancel() }
-      XCTAssertThrowsError(try session.cachedAccessToken()) {
-        XCTAssertTrue($0 is CancellationError)
-      }
+      do {
+        _ = try session.cachedAccessToken()
+        XCTFail("A canceled backup request received a token.")
+      } catch { XCTAssertTrue(error is CancellationError) }
       do {
         _ = try await session.freshAccessToken()
         XCTFail("A canceled Files request received a token.")
