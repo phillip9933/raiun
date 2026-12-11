@@ -5,6 +5,41 @@ import XCTest
 
 @MainActor
 final class FolderBackupProfileStoreTests: XCTestCase {
+  func testUnmeteredPreferenceUpdateIsRevisionCheckedAndRequiresReview() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner, paused: true).confirmingDestination(
+      itemID: "fixed-folder")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    let revision = try XCTUnwrap(saved.revision)
+
+    let enabled = try store.updateUnmeteredOnly(
+      true, profileID: selected.id, for: owner, expectedRevision: revision)
+    let updated = try XCTUnwrap(enabled.profiles.first)
+    XCTAssertTrue(updated.unmeteredOnly)
+    XCTAssertTrue(updated.needsReview)
+    XCTAssertTrue(updated.paused)
+    XCTAssertEqual(updated.destinationItemID, "fixed-folder")
+    XCTAssertNotEqual(enabled.revision, revision)
+
+    let unchanged = try store.updateUnmeteredOnly(
+      true, profileID: selected.id, for: owner,
+      expectedRevision: try XCTUnwrap(enabled.revision))
+    XCTAssertEqual(unchanged.revision, enabled.revision)
+    XCTAssertThrowsError(
+      try store.updateUnmeteredOnly(
+        false, profileID: selected.id, for: owner, expectedRevision: revision)
+    ) { XCTAssertEqual($0 as? FolderBackupProfileError, .changed) }
+
+    let disabled = try store.updateUnmeteredOnly(
+      false, profileID: selected.id, for: owner,
+      expectedRevision: try XCTUnwrap(enabled.revision))
+    let final = try XCTUnwrap(disabled.profiles.first)
+    XCTAssertFalse(final.unmeteredOnly)
+    XCTAssertTrue(final.needsReview)
+    XCTAssertTrue(final.paused)
+  }
+
   func testAtomicEditsAreVersionedAndAccountCleanupIsIsolated() throws {
     let (library, store) = try fixture()
     let first = account()

@@ -64,10 +64,20 @@ extension AppStore {
       required, profileID: profileID, for: account, expectedRevision: expectedRevision)
   }
 
+  func updateFolderBackupUnmeteredOnly(
+    _ value: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateUnmeteredOnly(
+      value, profileID: profileID, for: account, expectedRevision: expectedRevision)
+  }
+
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination,
-    mediaType: FolderBackupMediaType = .allFiles, choice: ChosenScanDestination? = nil
+    mediaType: FolderBackupMediaType = .allFiles, unmeteredOnly: Bool = false,
+    choice: ChosenScanDestination? = nil
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     if let choice, choice.scope.origin?.id != destination.id {
@@ -98,7 +108,7 @@ extension AppStore {
       name: name, source: source, space: space, destination: folder,
       destinationItemID: itemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
-      mediaType: mediaType)
+      mediaType: mediaType, unmeteredOnly: unmeteredOnly)
     try profiles.write(
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
@@ -163,8 +173,10 @@ extension AppStore {
       throw FolderBackupProfileError.destinationNeedsConfirmation
     }
     let saved = session.account
-    let client = makeClient(saved)
-    let authorization = try await credential(saved)
+    let networkPolicy: HTTPNetworkPolicy = profile.unmeteredOnly ? .unmeteredOnly : .standard
+    let client = OpenCloudClient(
+      account: try folderBackupsAccount(session), networkPolicy: networkPolicy)
+    let authorization = try await credential(saved, refreshOAuth: !profile.unmeteredOnly)
     _ = try currentBackupProfile(profile.id, session: session, revision: revision)
     let freshSpaces = try await network { try await client.listSpaces(credential: authorization) }
     guard freshSpaces.contains(where: { FileVersionsContext.sameSpace($0, profile.space) }) else {
@@ -188,11 +200,11 @@ extension AppStore {
         let id = library.uploadBackup(
           candidate.source, from: profile.source, account: saved,
           destination: candidate.destination,
-          space: profile.space,
+          space: profile.space, networkPolicy: networkPolicy,
           credential: { [weak self] in
             guard let self else { throw CancellationError() }
             _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
-            let access = try await self.credential(saved)
+            let access = try await self.credential(saved, refreshOAuth: !profile.unmeteredOnly)
             _ = try self.currentBackupProfile(profile.id, session: session, revision: revision)
             try await self.network {
               try await client.prepareBackupUploadFolder(

@@ -123,6 +123,27 @@ final class FileUploadTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: source), Data("abcdef".utf8))
   }
 
+  func testCreateOnlyHeadAndPutKeepUnmeteredRequestPolicy() async throws {
+    let source = try preparedSource()
+    let account = CloudAccount(id: "account", server: server, displayName: "Synthetic")
+    let space = CloudSpace(id: "space", name: "Personal", davRoot: root, rootItemID: "root")
+    let client = OpenCloudClient(account: account, networkPolicy: .unmeteredOnly)
+    let request = try client.uploadRequest(
+      to: root.appendingPathComponent("file.txt"), in: space, length: 6,
+      contentType: "text/plain", condition: .createOnly, credential: .bearer("synthetic-token"))
+    let fixture = UploadFixture()
+
+    _ = try await FileUploader(transport: fixture, preflight: fixture).upload(
+      request: request, source: source)
+
+    let (requests, _) = await fixture.captured()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT"])
+    XCTAssertTrue(requests.allSatisfy { !$0.allowsCellularAccess })
+    #if canImport(Darwin)
+      XCTAssertTrue(requests.allSatisfy { !$0.allowsExpensiveNetworkAccess })
+    #endif
+  }
+
   func testPickerConflictReviewChecksOriginalAndTheApprovedNameWithoutSendingPUT() async throws {
     let original = try request()
     let client = OpenCloudClient(

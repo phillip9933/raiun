@@ -54,7 +54,7 @@ struct OAuthSessionBinding: Codable, Hashable, Sendable {
 
 enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
   case invalidArchive, bindingMismatch, invalidToken, invalidated, busy, refreshFailed
-  case persistenceFailed, identityNotVerified
+  case persistenceFailed, identityNotVerified, refreshRequired
 
   var errorDescription: String? {
     switch self {
@@ -70,6 +70,11 @@ enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
       "The renewed sign-in could not be saved securely. Sign in again."
     case .identityNotVerified:
       String(localized: "Raiun could not verify that this sign-in belongs to the saved account.")
+    case .refreshRequired:
+      String(
+        localized:
+          "Open Files on an unmetered connection to renew your sign-in, then review this backup again."
+      )
     }
   }
 }
@@ -159,6 +164,30 @@ final class OAuthSession {
     guard pending == nil else { throw OAuthSessionError.busy }
     try Self.validate(state, binding: binding)
     return try Self.encode(state, binding: binding)
+  }
+
+  /// Supplies an admitted token without invoking the identity provider.
+  /// Keep the same durable credential boundary even when no rotation is needed.
+  func cachedAccessToken(now: Date = .now) throws -> String {
+    try Task.checkCancellation()
+    guard let state else { throw OAuthSessionError.invalidated }
+    guard pending == nil else { throw OAuthSessionError.busy }
+    try Self.validate(state, binding: binding)
+    guard let response = state.lastTokenResponse, let token = response.accessToken,
+      let expiry = response.accessTokenExpirationDate, expiry > now.addingTimeInterval(60)
+    else { throw OAuthSessionError.refreshRequired }
+    let archive = try Self.encode(state, binding: binding)
+    do {
+      try prepareForUse()
+      guard self.state === state else { throw OAuthSessionError.invalidated }
+      try persist(archive)
+    } catch {
+      invalidate()
+      throw OAuthSessionError.persistenceFailed
+    }
+    try Task.checkCancellation()
+    guard self.state === state else { throw OAuthSessionError.invalidated }
+    return token
   }
 
   func freshAccessToken() async throws -> String {

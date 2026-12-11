@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(
-            contains(github.event.head_commit.message, '[ios-compact-regressions]')
+            (contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]'))
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
             || contains(github.event.head_commit.message, '[ios-compact-smoke-se]')
               && '[{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
@@ -39,7 +39,8 @@ jobs:
       RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
       RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
-      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
+      RAIUN_IOS_BACKUP_NETWORK: ${{ contains(github.event.head_commit.message, '[ios-backup-network]') }}
+      RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]') }}
       RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
     defaults:
       run:
@@ -85,7 +86,7 @@ jobs:
             -disableAutomaticPackageResolution -resolvePackageDependencies \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
       - name: Run standalone core tests on macOS
-        if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true'
+        if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true' || env.RAIUN_IOS_BACKUP_NETWORK == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Run encrypted offline envelope tests on macOS
         if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true' && env.RAIUN_IOS_COMPACT_REGRESSIONS != 'true'
@@ -269,7 +270,15 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          if [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
+          if [[ "$RAIUN_IOS_BACKUP_NETWORK" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/OAuthSessionTests \
+              -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
+              -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests \
+              -only-testing:RaiunAppTests/FileLibraryUploadTests \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
             sheet_selectors=()
             if [[ "$RAIUN_IOS_COMPACT_REGRESSIONS" == true ]]; then
               sheet_selectors+=(
@@ -483,6 +492,7 @@ jobs:
                   if not label.startswith(("positive-native-text-editor-surface-",
                                            "incomplete-native-text-editor-surface-",
                                            "ocnote-edit-snapshot-window-synthetic",
+                                           "ocnote-edit-initial-window-synthetic",
                                            "synthetic-editor-toolbar-")):
                       continue
                   name = attachment["exportedFileName"]
@@ -505,7 +515,7 @@ jobs:
               captures = []
               for attachment in entry.get("attachments", []):
                   label = attachment.get("suggestedHumanReadableName", "")
-                  if not label.startswith(("compact-files-hit-test-", "storm-personal-",
+                  if not label.startswith(("compact-files-hit-test-", "storm-personal-", "storm-glass-grid-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
                                            "upload-picker-",

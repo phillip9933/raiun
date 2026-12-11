@@ -447,6 +447,16 @@ that a file and folder never share a planned path. The foreground run
 rechecks the ordinary Space and folder scope before submitting each file.
 Provider revocation and system scheduling remain pending.
 
+New folder backup profiles default to **Unmetered network only**. Older
+profiles keep their original connection behavior and can opt in. Editing
+this setting invalidates any existing review. During a restricted run,
+Raiun disables cellular and expensive interfaces on its server requests,
+including Space discovery, destination checks, folder creation, upload
+preflight, and the upload itself. The credential path can use an admitted
+app password or unexpired saved OAuth token. If OAuth needs to renew, the
+user can open Files over an unmetered connection before reviewing again.
+This setting applies to Raiun's foreground folder backup traffic.
+
 Starting a review saves one Boolean in the protected profile. If the app
 closes before the review or backup completes, the reminder offers a new scan.
 Each scan checks the current profile revision and renews Files access. A run

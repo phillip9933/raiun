@@ -890,10 +890,13 @@ final class AppStore: ObservableObject {
         id: account.id, server: account.server, displayName: account.displayName))
   }
 
-  func credential(_ account: SavedAccount) async throws -> AccessCredential {
+  func credential(_ account: SavedAccount, refreshOAuth: Bool = true) async throws
+    -> AccessCredential
+  {
     let expected = generation
     let credential = try await registeredOperation { admission in
-      try await self.credentialTransaction(account, admission: admission)
+      try await self.credentialTransaction(
+        account, admission: admission, refreshOAuth: refreshOAuth)
     }
     guard contentIsReady, generation == expected, !recoveryRequired, !recoveryInProgress,
       selectedAccount == account, accounts.contains(account)
@@ -902,7 +905,7 @@ final class AppStore: ObservableObject {
   }
 
   private func credentialTransaction(
-    _ account: SavedAccount, admission: AppLockController.Admission
+    _ account: SavedAccount, admission: AppLockController.Admission, refreshOAuth: Bool
   ) async throws -> AccessCredential {
     try appLock.require(admission)
     guard !isUITest, !recoveryRequired, accounts.contains(account), selectedAccount == account
@@ -935,9 +938,15 @@ final class AppStore: ObservableObject {
     }
     let token: String
     do {
-      token = try await session.freshAccessToken()
+      if refreshOAuth {
+        token = try await session.freshAccessToken()
+      } else {
+        token = try session.cachedAccessToken()
+      }
     } catch OAuthSessionError.busy {
       throw OAuthSessionError.busy
+    } catch OAuthSessionError.refreshRequired {
+      throw OAuthSessionError.refreshRequired
     } catch {
       session.invalidate()
       if oauthSessions[account.id] === session { oauthSessions[account.id] = nil }

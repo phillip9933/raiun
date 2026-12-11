@@ -245,6 +245,14 @@ struct FolderBackupProfilesView: View {
       }
       .disabled(!ready)
       .accessibilityIdentifier("backup.edit-exclusions.\(profile.id)")
+      Toggle(
+        "Unmetered network only",
+        isOn: Binding(
+          get: { profile.unmeteredOnly },
+          set: { setUnmeteredOnly($0, profile: profile) })
+      )
+      .disabled(!ready)
+      .accessibilityIdentifier("backup.unmetered.\(profile.id)")
       Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
       Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
         .disabled(!ready)
@@ -272,6 +280,18 @@ struct FolderBackupProfilesView: View {
   private func remove(_ profile: FolderBackupProfile) {
     guard ready, let snapshot else { return }
     write(snapshot.profiles.filter { $0.id != profile.id }, expected: snapshot.revision)
+  }
+
+  private func setUnmeteredOnly(_ value: Bool, profile: FolderBackupProfile) {
+    guard ready, let revision = snapshot?.revision else { return }
+    do {
+      snapshot = try store.updateFolderBackupUnmeteredOnly(
+        value, profileID: profile.id, session: session, expectedRevision: revision)
+      approval = nil
+      inspected = nil
+      summary = nil
+      failure = nil
+    } catch { failure = Self.message(error) }
   }
 
   private func write(_ values: [FolderBackupProfile], expected: UUID?) {
@@ -378,9 +398,14 @@ struct FolderBackupProfilesView: View {
           }
         } catch {
           if current {
-            failure =
-              error is CancellationError
-              ? "Backup stopped. Review Transfers before running it again." : Self.message(error)
+            if error is CancellationError {
+              failure = "Backup stopped. Review Transfers before running it again."
+            } else if profile.unmeteredOnly, error as? CloudError == .network {
+              failure = String(
+                localized: "Check your unmetered connection before retrying this backup.")
+            } else {
+              failure = Self.message(error)
+            }
           }
         }
       }
@@ -416,6 +441,7 @@ struct FolderBackupProfilesView: View {
     if let error = error as? FolderBackupProfileError { return error.localizedDescription }
     if let error = error as? FolderBackupPreparationError { return error.localizedDescription }
     if let error = error as? FolderBackupRunError { return error.localizedDescription }
+    if error as? OAuthSessionError == .refreshRequired { return error.localizedDescription }
     return "Raiun could not check this backup. Review its settings and try again."
   }
 }

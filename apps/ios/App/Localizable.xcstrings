@@ -32868,6 +32868,170 @@
           }
         }
       }
+    },
+    "Unmetered network only": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ungetaktete Netzwerke"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmetered network only"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo redes sin medición"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseau non limité uniquement"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "従量制ではない接続のみ"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apenas redes sem medição de dados"
+          }
+        }
+      }
+    },
+    "Require an unmetered connection to the server while this backup runs.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diese Sicherung ist eine ungetaktete Verbindung zum Server erforderlich."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Require an unmetered connection to the server while this backup runs."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta copia de seguridad requiere una conexión sin medición con el servidor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette sauvegarde nécessite une connexion non limitée au serveur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックアップ中は、サーバーへの従量制ではない接続が必要です。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cópia de segurança requer uma ligação ao servidor sem medição de dados."
+          }
+        }
+      }
+    },
+    "Open Files on an unmetered connection to renew your sign-in, then review this backup again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne Dateien über eine ungetaktete Verbindung, um die Anmeldung zu erneuern. Prüfe die Sicherung danach erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Files on an unmetered connection to renew your sign-in, then review this backup again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Archivos con una conexión sin medición para renovar la sesión y vuelve a revisar la copia de seguridad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez Fichiers sur une connexion non limitée pour renouveler votre connexion, puis vérifiez à nouveau cette sauvegarde."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "従量制ではない接続で「ファイル」を開いてサインインを更新してから、このバックアップをもう一度確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Ficheiros numa ligação sem medição de dados para renovar a sessão e volta a rever esta cópia de segurança."
+          }
+        }
+      }
+    },
+    "Check your unmetered connection before retrying this backup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe die ungetaktete Verbindung, bevor du die Sicherung erneut startest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your unmetered connection before retrying this backup."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba la conexión sin medición antes de volver a intentar esta copia de seguridad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez votre connexion non limitée avant de relancer cette sauvegarde."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックアップを再試行する前に、従量制ではない接続を確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica a ligação sem medição de dados antes de tentares novamente esta cópia de segurança."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

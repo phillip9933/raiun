@@ -40,10 +40,15 @@ public enum VerifiedFolderCreationError: Error, Equatable, Sendable, LocalizedEr
 public struct OpenCloudClient: Sendable {
   public let account: CloudAccount
   private let transport: any HTTPTransport
+  private let networkPolicy: HTTPNetworkPolicy
 
-  public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
+  public init(
+    account: CloudAccount, transport: any HTTPTransport = URLSessionTransport(),
+    networkPolicy: HTTPNetworkPolicy = .standard
+  ) {
     self.account = account
     self.transport = transport
+    self.networkPolicy = networkPolicy
   }
 
   public func listSpaces(credential: AccessCredential) async throws -> [CloudSpace] {
@@ -832,6 +837,7 @@ public struct OpenCloudClient: Sendable {
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
     request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Request-ID")
+    networkPolicy.apply(to: &request)
     return request
   }
 

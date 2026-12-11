@@ -1,5 +1,19 @@
 import Foundation
 
+/// Per-request network routing applied by a client that owns an explicit transfer policy.
+public enum HTTPNetworkPolicy: Equatable, Sendable {
+  case standard
+  case unmeteredOnly
+
+  func apply(to request: inout URLRequest) {
+    guard self == .unmeteredOnly else { return }
+    request.allowsCellularAccess = false
+    #if canImport(Darwin)
+      request.allowsExpensiveNetworkAccess = false
+    #endif
+  }
+}
+
 public struct HTTPResponse: Sendable {
   public let status: Int
   public let body: Data

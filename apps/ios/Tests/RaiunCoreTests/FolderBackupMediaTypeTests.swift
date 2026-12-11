@@ -27,15 +27,36 @@ final class FolderBackupMediaTypeTests: XCTestCase {
     var object = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
     object.removeValue(forKey: "mediaType")
+    object.removeValue(forKey: "unmeteredOnly")
     let oldBytes = try JSONSerialization.data(withJSONObject: object)
     let restored = try JSONDecoder().decode(FolderBackupProfile.self, from: oldBytes)
     XCTAssertEqual(restored.mediaType, .allFiles)
+    XCTAssertFalse(restored.unmeteredOnly)
     XCTAssertEqual(restored.destination, original.destination)
     XCTAssertEqual(restored.destinationItemID, original.destinationItemID)
     XCTAssertEqual(restored.exclusions, original.exclusions)
     XCTAssertEqual(restored.timeZoneIdentifier, original.timeZoneIdentifier)
     for value in [NSNull(), "OTHER", 1] as [Any] {
       object["mediaType"] = value
+      let bytes = try JSONSerialization.data(withJSONObject: object)
+      XCTAssertThrowsError(try JSONDecoder().decode(FolderBackupProfile.self, from: bytes))
+    }
+  }
+
+  func testUnmeteredPreferenceSurvivesProfileEditsAndRejectsMalformedValues() throws {
+    let original = try profile(.allFiles).withUnmeteredOnly(true)
+    XCTAssertTrue(original.unmeteredOnly)
+    XCTAssertTrue(original.needsReview)
+    XCTAssertTrue(original.withPaused(true).unmeteredOnly)
+    XCTAssertTrue(original.confirmingDestination(itemID: "fresh-folder").unmeteredOnly)
+    XCTAssertTrue(original.withMediaType(.photos).unmeteredOnly)
+    XCTAssertTrue(try original.withExclusions("*.tmp").unmeteredOnly)
+    XCTAssertTrue(try original.withDateOrganization("[YYYY]").unmeteredOnly)
+
+    var object = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+    for value in [NSNull(), "yes", 1] as [Any] {
+      object["unmeteredOnly"] = value
       let bytes = try JSONSerialization.data(withJSONObject: object)
       XCTAssertThrowsError(try JSONDecoder().decode(FolderBackupProfile.self, from: bytes))
     }

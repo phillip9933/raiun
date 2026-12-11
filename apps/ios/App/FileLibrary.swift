@@ -423,7 +423,7 @@ final class FileLibrary: ObservableObject {
 
   func uploadBackup(
     _ file: FolderBackupFile, from source: FolderBackupSource, account: SavedAccount,
-    destination: URL, space: CloudSpace,
+    destination: URL, space: CloudSpace, networkPolicy: HTTPNetworkPolicy = .standard,
     credential: @escaping @MainActor () async throws -> AccessCredential
   ) -> String? {
     let cloud = CloudAccount(
@@ -432,6 +432,7 @@ final class FileLibrary: ObservableObject {
     return enqueueUpload(
       source: .backup(file, source, cloud), name: name, destination: destination, space: space,
       account: account, contentType: "application/octet-stream", condition: .createOnly,
+      networkPolicy: networkPolicy,
       credential: credential, sourceFinished: {}, acknowledged: nil)
   }
 
@@ -485,6 +486,7 @@ final class FileLibrary: ObservableObject {
   private func enqueueUpload(
     source: UploadInput, name: String, destination: URL, space: CloudSpace,
     account: SavedAccount, contentType: String, condition: UploadCondition,
+    networkPolicy: HTTPNetworkPolicy = .standard,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     sourceFinished: @escaping @MainActor () throws -> Void,
     acknowledged: (@MainActor () -> Void)?,
@@ -498,7 +500,7 @@ final class FileLibrary: ObservableObject {
       let client = OpenCloudClient(
         account: CloudAccount(
           id: account.id, server: account.server,
-          displayName: account.displayName))
+          displayName: account.displayName), networkPolicy: networkPolicy)
       let checked = try client.childURL(
         name: name, parent: destination.deletingLastPathComponent(), in: space)
       guard checked.absoluteString == destination.absoluteString else {

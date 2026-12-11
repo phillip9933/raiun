@@ -36,6 +36,56 @@ final class OAuthSessionTests: XCTestCase {
     XCTAssertFalse(try restored.serializedArchive().isEmpty)
   }
 
+  func testUnmeteredBackupUsesCachedTokenAndPreservesTheDurableBoundary() throws {
+    let binding = makeBinding()
+    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+    var saved = archive
+    var events: [String] = []
+    let session = try OAuthSession(
+      archive: archive, binding: binding,
+      prepareForUse: {
+        saved = Data()
+        events.append("prepare")
+      },
+      persist: {
+        XCTAssertTrue(saved.isEmpty)
+        saved = $0
+        events.append("persist")
+      })
+
+    XCTAssertEqual(try session.cachedAccessToken(), "synthetic-access-token")
+    XCTAssertEqual(events, ["prepare", "persist"])
+    XCTAssertNoThrow(
+      try OAuthSession(archive: saved, binding: binding, prepareForUse: {}, persist: { _ in }))
+  }
+
+  func testUnmeteredBackupRefusesExpiredTokenWithoutInvalidatingTheSavedSignIn() throws {
+    let binding = makeBinding()
+    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+    let session = try OAuthSession(
+      archive: archive, binding: binding,
+      prepareForUse: { XCTFail("An expired token must leave the credential unchanged.") },
+      persist: { _ in XCTFail("An expired token must not trigger persistence.") })
+    XCTAssertThrowsError(try session.cachedAccessToken(now: .now.addingTimeInterval(7_200))) {
+      XCTAssertEqual($0 as? OAuthSessionError, .refreshRequired)
+    }
+    XCTAssertFalse(try session.serializedArchive().isEmpty)
+  }
+
+  func testUnmeteredBackupNeverReturnsATokenAfterAFailedArchiveWrite() throws {
+    let binding = makeBinding()
+    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+    let session = try OAuthSession(
+      archive: archive, binding: binding, prepareForUse: {},
+      persist: { _ in throw StorageFailure.unavailable })
+    XCTAssertThrowsError(try session.cachedAccessToken()) {
+      XCTAssertEqual($0 as? OAuthSessionError, .persistenceFailed)
+    }
+    XCTAssertThrowsError(try session.serializedArchive()) {
+      XCTAssertEqual($0 as? OAuthSessionError, .invalidated)
+    }
+  }
+
   func testBoundArchiveCannotMoveBetweenAccountsServersClientsOrProviders() throws {
     let binding = makeBinding()
     let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)

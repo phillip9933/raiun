@@ -14,6 +14,7 @@ struct FolderBackupSetupView: View {
   @State private var exclusionDraft = FolderBackupExclusionDraft()
   @State private var mediaType = FolderBackupMediaType.allFiles
   @State private var dateOrganization = "NONE"
+  @State private var unmeteredOnly = true
   @State private var selecting = false
   @State private var destinationScope: ScanDestinationScope?
   @State private var chosenDestination: ChosenScanDestination?
@@ -70,6 +71,14 @@ struct FolderBackupSetupView: View {
           .disabled(!ready)
           Section("Exclusions") {
             FolderBackupExclusionFields(draft: $exclusionDraft, canEdit: { ready })
+          }
+          .disabled(!ready)
+          Section {
+            Toggle("Unmetered network only", isOn: $unmeteredOnly)
+              .accessibilityIdentifier("backup.setup.unmetered")
+          } footer: {
+            Text("Require an unmetered connection to the server while this backup runs.")
+              .font(.caption).foregroundStyle(theme.mutedText)
           }
           .disabled(!ready)
           if work != nil { ProgressView("Checking backup settings…") }
@@ -165,7 +174,7 @@ struct FolderBackupSetupView: View {
         try await store.saveFolderBackup(
           source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
           timeZoneIdentifier: TimeZone.current.identifier, destination: destination,
-          mediaType: mediaType, choice: chosenDestination)
+          mediaType: mediaType, unmeteredOnly: unmeteredOnly, choice: chosenDestination)
         try Task.checkCancellation()
         if current && destinationCurrent {
           store.library.message = "Backup profile saved."

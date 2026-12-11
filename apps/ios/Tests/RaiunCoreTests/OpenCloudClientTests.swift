@@ -55,6 +55,47 @@ final class OpenCloudClientTests: XCTestCase {
     XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-token")
   }
 
+  func testUnmeteredPolicyConstrainsGraphDAVBackupCreateAndReadbackRequests() async throws {
+    let base = root.appendingPathComponent("Backup")
+    let target = base.appendingPathComponent("2026")
+    func folder(_ url: URL, _ id: String) -> HTTPResponse {
+      xml(multistatus([response(href: url.path, id: id, folder: true)]))
+    }
+    let graph =
+      #"{"value":[{"id":"space","name":"Personal","root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}]}"#
+    let transport = FixtureTransport([
+      json(graph), folder(root, "root"), folder(base, "backup"),
+      HTTPResponse(status: 404, body: Data()), folder(base, "backup"),
+      HTTPResponse(status: 201, body: Data()), folder(target, "target"),
+    ])
+    let client = OpenCloudClient(
+      account: account, transport: transport, networkPolicy: .unmeteredOnly)
+    _ = try await client.listSpaces(credential: credential)
+    try await client.prepareBackupUploadFolder(
+      target, under: base, in: space, credential: credential)
+
+    let requests = await transport.recorded()
+    XCTAssertEqual(
+      requests.map(\.httpMethod),
+      ["GET", "PROPFIND", "PROPFIND", "PROPFIND", "PROPFIND", "MKCOL", "PROPFIND"])
+    XCTAssertTrue(requests.allSatisfy { !$0.allowsCellularAccess })
+    #if canImport(Darwin)
+      XCTAssertTrue(requests.allSatisfy { !$0.allowsExpensiveNetworkAccess })
+    #endif
+  }
+
+  func testStandardClientKeepsDefaultNetworkAccessForGraphRequests() async throws {
+    let transport = FixtureTransport([SearchFixtures.spaces([space])])
+    _ = try await OpenCloudClient(account: account, transport: transport).listSpaces(
+      credential: credential)
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertTrue(requests[0].allowsCellularAccess)
+    #if canImport(Darwin)
+      XCTAssertTrue(requests[0].allowsExpensiveNetworkAccess)
+    #endif
+  }
+
   func testSpacePresentationDoesNotChangeIdentityOrPersistence() async throws {
     let payload =
       #"{"value":[{"id":"space","name":"Personal","description":"Project documents","owner":{"user":{"displayName":"Design team"}},"quota":{"total":100,"used":18,"remaining":82},"root":{"id":"root","webDavUrl":"https://cloud.example.test/dav/spaces/space"}}]}"#
