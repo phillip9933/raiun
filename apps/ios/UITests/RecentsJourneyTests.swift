@@ -109,7 +109,7 @@ final class RecentsJourneyTests: XCTestCase {
     let app = XCUIApplication()
     defer { app.terminate() }
 
-    for (layout, layoutLabel) in [("list", "Detailed list"), ("tiles", "Grid view")] {
+    for (layout, nextLayoutLabel) in [("list", "Condensed list"), ("tiles", "Detailed list")] {
       app.launchArguments =
         Self.sampleLaunchArguments + [
           "--ui-recents-open-test", "-AppleLanguages", "(en)", "-browserFileLayout", layout,
@@ -118,7 +118,7 @@ final class RecentsJourneyTests: XCTestCase {
       try NavigationJourney.open("recents", in: app)
       let layoutButton = app.buttons["recents.view-toggle"]
       XCTAssertTrue(layoutButton.waitForExistence(timeout: 8), layout)
-      XCTAssertEqual(layoutButton.value as? String, layoutLabel)
+      XCTAssertEqual(layoutButton.label, nextLayoutLabel)
       let row = app.buttons["recents.open-file"]
       XCTAssertTrue(row.waitForExistence(timeout: 8), layout)
       XCTAssertTrue(row.isHittable, layout)
