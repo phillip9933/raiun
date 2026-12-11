@@ -146,6 +146,14 @@ private struct FixtureOptInView: View {
     ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker-root")
   }
 
+  private var requestsRootSentinel: Bool {
+    #if RAIUN_FIXTURE_ROOT_SENTINEL
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-direct-root-hydration")
+    #else
+    false
+    #endif
+  }
+
   private var observesRootSignalDiagnostic: Bool {
     ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-root-signal-diagnostic")
   }
@@ -211,9 +219,15 @@ private struct FixtureOptInView: View {
         Text(verbatim: finalDomainReceipt)
           .accessibilityIdentifier("fixture-opt-in-final-domain-receipt")
       }
-      Button("Continue after Files opt-in") { confirmed = true }
-        .accessibilityIdentifier("fixture-opt-in-continue")
-        .disabled(status != "waiting-for-files-opt-in" || confirmed)
+      if requestsRootSentinel {
+        Button("Request synthetic root sentinel") { confirmed = true }
+          .accessibilityIdentifier("fixture-opt-in-request-root-sentinel")
+          .disabled(status != "waiting-for-files-opt-in" || confirmed || cancelled)
+      } else {
+        Button("Continue after Files opt-in") { confirmed = true }
+          .accessibilityIdentifier("fixture-opt-in-continue")
+          .disabled(status != "waiting-for-files-opt-in" || confirmed)
+      }
       Button("Read synthetic domain") {
         Task {
           domainReceipt = await FixtureHydrationProbe.readDomainReceipt()
@@ -289,7 +303,8 @@ private struct FixtureOptInView: View {
         }
       }
       await FixtureHydrationProbe.runOptIn(
-        confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 },
+        rootSentinel: requestsRootSentinel, confirmed: { confirmed }, cancelled: { cancelled },
+        update: { status = $0 },
         reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
         reportMetadata: { metadataReceipt = $0 }, finalDomainRequested: { finalDomainRequested },
         reportFinalDomain: { finalDomainReceipt = $0 })
@@ -342,7 +357,7 @@ private enum FixtureHydrationProbe {
 
   private enum CheckError: Error {
     case domainAlreadyPresent, domainMissingAfterAdd, domainPresentAfterRemove, managerUnavailable
-    case optInTimedOut, optInCancelled
+    case optInTimedOut, optInCancelled, rootSentinelAdmissionFailed
   }
 
   private static var started = false
@@ -391,6 +406,7 @@ private enum FixtureHydrationProbe {
   }
 
   static func runOptIn(
+    rootSentinel: Bool,
     confirmed: @escaping @MainActor () -> Bool,
     cancelled: @escaping @MainActor () -> Bool,
     update: @escaping @MainActor (String) -> Void,
@@ -411,7 +427,10 @@ private enum FixtureHydrationProbe {
     let availability = FixtureDomain.documentGroupAvailability
     log.notice("FILES_DOCUMENT_GROUP_HOST_V1 \(availability, privacy: .public)")
     #endif
-    let outcome = await request(run: run) { registered in
+    var rootRegistrationOwned = false
+    let outcome = await request(
+      run: run, rootSentinel: rootSentinel, didRegister: { rootRegistrationOwned = true }
+    ) { registered in
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
       let deadline = clock.now.advanced(by: .seconds(660))
@@ -436,6 +455,14 @@ private enum FixtureHydrationProbe {
           throw CheckError.optInCancelled
         }
         if confirmed() {
+          if rootSentinel {
+            let (state, exact) = await exactRegisteredDomain(timeout: .seconds(6))
+            guard state == "present", let exact, exact.userEnabled else {
+              throw CheckError.rootSentinelAdmissionFailed
+            }
+            update("requesting")
+            return exact
+          }
           guard let admitted = try await domain() else { throw CheckError.domainMissingAfterAdd }
           if admitted.userEnabled && admitted.displayName == FixtureDomain.displayName {
             update("requesting")
@@ -454,7 +481,9 @@ private enum FixtureHydrationProbe {
     let usesBoundedDiagnosticCleanup = ProcessInfo.processInfo.arguments.contains(
       "--raiun-files-fixture-root-signal-diagnostic")
     let cleanupResult: String
-    if usesBoundedDiagnosticCleanup {
+    if rootSentinel && !rootRegistrationOwned {
+      cleanupResult = "cleanup-unverified"
+    } else if usesBoundedDiagnosticCleanup || rootSentinel {
       cleanupResult = await cleanupWithBoundedRemoval(run: run)
     } else {
       cleanupResult = await cleanup(run: run) ? "domain-absent" : "cleanup-failed"
@@ -482,21 +511,35 @@ private enum FixtureHydrationProbe {
   }
 
   private static func request(
-    run: String,
+    run: String, rootSentinel: Bool = false, didRegister: @MainActor () -> Void = {},
     beforeRequest: (@MainActor (NSFileProviderDomain) async throws -> NSFileProviderDomain)? = nil
   ) async -> String {
     do {
-      guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
+      if rootSentinel {
+        let (state, _) = await exactRegisteredDomain(timeout: .seconds(6))
+        guard state == "absent" else { throw CheckError.domainAlreadyPresent }
+      } else {
+        guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
+      }
       let pending = NSFileProviderDomain(
         identifier: FixtureDomain.identifier, displayName: FixtureDomain.displayName)
       #if RAIUN_FIXTURE_ROOT_SENTINEL
       log.notice("FILES_ROOT_SENTINEL_HOST_V1 add-entered")
       #endif
       try await NSFileProviderManager.add(pending)
+      didRegister()
       #if RAIUN_FIXTURE_ROOT_SENTINEL
       log.notice("FILES_ROOT_SENTINEL_HOST_V1 add-returned")
       #endif
-      guard let registered = try await domain() else { throw CheckError.domainMissingAfterAdd }
+      let registered: NSFileProviderDomain
+      if rootSentinel {
+        let (state, exact) = await exactRegisteredDomain(timeout: .seconds(6))
+        guard state == "present", let exact else { throw CheckError.domainMissingAfterAdd }
+        registered = exact
+      } else {
+        guard let existing = try await domain() else { throw CheckError.domainMissingAfterAdd }
+        registered = existing
+      }
       #if RAIUN_FIXTURE_ROOT_SENTINEL
       log.notice("FILES_ROOT_SENTINEL_HOST_V1 exact-domain-readback")
       let enabled = registered.userEnabled ? "enabled" : "disabled"
@@ -512,7 +555,18 @@ private enum FixtureHydrationProbe {
       guard let manager = NSFileProviderManager(for: admitted) else {
         throw CheckError.managerUnavailable
       }
-      return await ManagerRequest().wait(for: manager)
+      if rootSentinel {
+        #if RAIUN_FIXTURE_ROOT_SENTINEL
+        guard beforeRequest != nil, admitted.identifier == FixtureDomain.identifier,
+          admitted.displayName == FixtureDomain.displayName, admitted.userEnabled
+        else { throw CheckError.rootSentinelAdmissionFailed }
+        log.notice("FILES_ROOT_HYDRATION_HOST_V1 request-dispatched")
+        return await ManagerRequest().wait(for: manager, item: FixtureNode.rootSentinel.identifier)
+        #else
+        throw CheckError.rootSentinelAdmissionFailed
+        #endif
+      }
+      return await ManagerRequest().wait(for: manager, item: FixtureDomain.documentIdentifier)
     } catch {
       let failure = error as NSError
       return "failed \(failure.domain) \(failure.code)"
@@ -876,7 +930,9 @@ private enum FixtureHydrationProbe {
     private var pending: CheckedContinuation<String, Never>?
     private var timeout: Task<Void, Never>?
 
-    func wait(for manager: NSFileProviderManager) async -> String {
+    func wait(
+      for manager: NSFileProviderManager, item: NSFileProviderItemIdentifier
+    ) async -> String {
       await withCheckedContinuation { continuation in
         pending = continuation
         timeout = Task { @MainActor in
@@ -884,7 +940,7 @@ private enum FixtureHydrationProbe {
           self.finish("request-timeout")
         }
         manager.requestDownloadForItem(
-          withIdentifier: FixtureDomain.documentIdentifier, requestedRange: nil
+          withIdentifier: item, requestedRange: nil
         ) { [weak self] error in
           let result: String
           if let error {

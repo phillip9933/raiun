@@ -89,6 +89,11 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
         try self.requireDomain()
         guard let node, let payload else { throw fixtureError(.noSuchItem) }
         if node == .document { Self.hydrationLog.notice("FIXTURE_FETCH_ENTERED_V1") }
+        #if RAIUN_FIXTURE_ROOT_SENTINEL
+        if node == .rootSentinel {
+          Self.hydrationLog.notice("FILES_ROOT_HYDRATION_PROVIDER_V1 fetch-entered")
+        }
+        #endif
         let item = FixtureItem(node)
         if let version = requestedVersion {
           guard version.contentVersion == item.itemVersion.contentVersion,
@@ -109,6 +114,11 @@ final class FixtureExtension: NSObject, NSFileProviderReplicatedExtension {
         try Self.requireProgress(progress)
         try self.requireDomain()
         if node == .document { Self.hydrationLog.notice("FIXTURE_STAGED_BYTES_MATCHED_V1") }
+        #if RAIUN_FIXTURE_ROOT_SENTINEL
+        if node == .rootSentinel {
+          Self.hydrationLog.notice("FILES_ROOT_HYDRATION_PROVIDER_V1 staged-exact-bytes")
+        }
+        #endif
         progress.completedUnitCount = progress.totalUnitCount
         // File Provider takes control of this copy on successful completion.
         completionHandler(url, item, nil)

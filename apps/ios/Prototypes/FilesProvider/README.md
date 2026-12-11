@@ -208,3 +208,16 @@ This diagnostic uses a twelve-second bound for the exact fixture-domain
 removal callback and bounded exact-domain readbacks. A timeout is reported
 as unverified; it is not retried or converted to cleanup success. The
 runner must still dispose the task-owned Simulator.
+
+## Direct synthetic root-child hydration
+
+The [files-fixture-direct-root-hydration] marker selects a separate host-only
+test on a fresh disposable simulator with the same grouped fixture as the
+root signal probe. The test requires the exact synthetic domain to be enabled
+and rechecks that domain at request time. It requests only the root sentinel
+through the public File Provider manager. The host opens no picker or file.
+
+The manager result and exact-domain removal have separate receipts. A complete
+activation log must show a single request followed by the sentinel's own fetch
+and exact byte-stage events. A missing or incomplete log cannot confirm
+hydration. This test does not establish whether Files displays the sentinel.

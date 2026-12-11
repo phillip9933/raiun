@@ -357,6 +357,71 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
 
     @MainActor
+    func testRequestDirectRootSentinelHydration() throws {
+      continueAfterFailure = false
+      executionTimeAllowance = 360
+      let fixture = XCUIApplication()
+      fixture.launchArguments = [
+        "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-direct-root-hydration",
+        "83efc813-88af-412c-be90-798e0bcb8109",
+      ]
+      fixture.launch()
+      let status = fixture.staticTexts["fixture-opt-in-status"]
+      var submitted = false
+      defer {
+        if !submitted {
+          let cancel = fixture.buttons.matching(identifier: "fixture-opt-in-cancel")
+          if fixture.state == .runningForeground, cancel.count == 1,
+            cancel.firstMatch.isEnabled, cancel.firstMatch.isHittable
+          {
+            cancel.firstMatch.tap()
+          }
+          _ = recordRootHydrationCleanup(fixture, status: status)
+        }
+      }
+      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+        throw FixtureTestError.fixtureNotRegistered
+      }
+      let enabled = readEnablement(fixture, stage: "direct-root-hydration") == true
+      recordObservation("FILES_ROOT_HYDRATION_V1 preenabled-domain=\(enabled)")
+      guard enabled else { throw EnablementError.domainStateUnverified }
+
+      let submit = try unique(
+        fixture.buttons.matching(identifier: "fixture-opt-in-request-root-sentinel"), timeout: 4)
+      guard submit.isEnabled, submit.isHittable else { throw FixtureTestError.fixtureNotRegistered }
+      submitted = true
+      submit.tap()
+      let result = fixture.staticTexts.matching(identifier: "fixture-opt-in-request-receipt")
+      let available = result.firstMatch.waitForExistence(timeout: 40) && result.count == 1
+      let label = available ? result.firstMatch.label : "unverified"
+      let pattern =
+        #"^(completed|request-timeout|unrecognized|failed (NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|other) -?[0-9]+)$"#
+      let manager = label.range(of: pattern, options: .regularExpression) != nil ? label : "unverified"
+      recordObservation("FILES_ROOT_HYDRATION_V1 manager=\(manager)")
+      let removed = recordRootHydrationCleanup(fixture, status: status)
+      XCTAssertTrue(removed, "The synthetic root hydration domain was not confirmed absent.")
+      XCTAssertEqual(manager, "completed", "The direct root sentinel request did not complete.")
+    }
+
+    @MainActor
+    private func recordRootHydrationCleanup(_ fixture: XCUIApplication, status: XCUIElement) -> Bool {
+      let terminal = XCTNSPredicateExpectation(
+        predicate: NSPredicate(
+          format: "label IN %@",
+          [
+            "completed-and-removed", "request-failed-domain-absent", "cleanup-failed",
+            "cleanup-timeout-unverified", "cleanup-unverified",
+          ]),
+        object: status)
+      let finished = XCTWaiter.wait(for: [terminal], timeout: 42) == .completed
+      let expected = finished
+        && ["completed-and-removed", "request-failed-domain-absent"].contains(status.label)
+      let absent = expected && readFocusedDomainState(fixture) == "domain-absent"
+      recordObservation("FILES_ROOT_HYDRATION_V1 cleanup-terminal=\(finished) exact-domain-absent=\(absent)")
+      return absent
+    }
+
+    @MainActor
     func testObserveFocusedExactRootPickerWithRegisteredDomain() throws {
       try runFocusedExactRootPickerWithRegisteredDomain(childURLDiagnostic: false)
     }

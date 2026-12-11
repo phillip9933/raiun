@@ -26,6 +26,7 @@ HOST_SENTINEL_EVENTS = {
 }
 HOST_GROUP_EVENTS = {
     "FILES_DOCUMENT_GROUP_HOST_V1 available": "document-group-host-available",
+    "FILES_ROOT_HYDRATION_HOST_V1 request-dispatched": "root-hydration-request-dispatched",
     "FILES_CHILD_URL_METADATA_V1 lookup-start": "child-url-lookup-start",
     "FILES_CHILD_URL_METADATA_V1 lookup-finished": "child-url-lookup-finished",
     "FILES_DOCUMENT_GROUP_HOST_V1 unavailable": "document-group-host-unavailable",
@@ -55,7 +56,14 @@ PROVIDER_EVENTS = {
         ("working-set", 3), ("trash", 0),
     )
 }
-HYDRATION_EVENTS = {"FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1"}
+ROOT_HYDRATION_EVENTS = (
+    "root-hydration-request-dispatched",
+    "FILES_ROOT_HYDRATION_PROVIDER_V1 fetch-entered",
+    "FILES_ROOT_HYDRATION_PROVIDER_V1 staged-exact-bytes",
+)
+HYDRATION_EVENTS = {
+    "FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1", *ROOT_HYDRATION_EVENTS[1:],
+}
 MAXIMUM_BYTES = 256 * 1024
 MAXIMUM_EVENTS = 256
 MAXIMUM_LINE = 16 * 1024
@@ -241,12 +249,46 @@ def verify_root_sentinel(evidence):
     return all(checks.values())
 
 
+def root_hydration_checks(report):
+    complete = report.get("collection") == "complete"
+    events = [event["event"] for event in report.get("events", [])] if complete else []
+    relevant = [event for event in events if event in ROOT_HYDRATION_EVENTS]
+    dispatched, fetch, staged = ROOT_HYDRATION_EVENTS
+    return {
+        "window-complete": complete,
+        "one-request-dispatched": relevant.count(dispatched) == 1,
+        "sentinel-fetch-observed": fetch in relevant,
+        "sentinel-staging-observed": staged in relevant,
+        "sentinel-fetch-then-staging-after-request": relevant == list(ROOT_HYDRATION_EVENTS),
+    }
+
+
+def verify_root_hydration(evidence):
+    path = evidence / "files-activation-events.json"
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        checks = root_hydration_checks(report)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        checks = root_hydration_checks({})
+    (evidence / "files-root-hydration-callbacks.txt").write_text(
+        "".join(f"{check}={str(observed).lower()}\n" for check, observed in checks.items()),
+        encoding="utf-8",
+    )
+    return all(checks.values())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", type=UUID, nargs="?")
     parser.add_argument("evidence", type=Path, nargs="?")
-    parser.add_argument("--verify-root-sentinel", type=Path)
+    verification = parser.add_mutually_exclusive_group()
+    verification.add_argument("--verify-root-sentinel", type=Path)
+    verification.add_argument("--verify-root-hydration", type=Path)
     arguments = parser.parse_args()
+    if arguments.verify_root_hydration is not None:
+        if arguments.device is not None or arguments.evidence is not None:
+            parser.error("use either DEVICE EVIDENCE or --verify-root-hydration EVIDENCE")
+        raise SystemExit(not verify_root_hydration(arguments.verify_root_hydration))
     if arguments.verify_root_sentinel is not None:
         if arguments.device is not None or arguments.evidence is not None:
             parser.error("use either DEVICE EVIDENCE or --verify-root-sentinel EVIDENCE")
