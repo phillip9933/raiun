@@ -9,7 +9,8 @@ import XCTest
 final class RaiunBackgroundImageTests: XCTestCase {
   @MainActor
   func testNormalizationAppliesOrientationBoundsPixelsAndDiscardsSourceMetadata() throws {
-    let input = try sourceImage(width: 3000, height: 1500)
+    let plainJPEG = try sourceImage(width: 3000, height: 1500, includeMetadata: false)
+    let input = try jpegByInsertingSyntheticExifAPP1(into: plainJPEG)
     let inputSource = try XCTUnwrap(CGImageSourceCreateWithData(input as CFData, nil))
     let inputProperties = try XCTUnwrap(
       CGImageSourceCopyPropertiesAtIndex(inputSource, 0, nil) as? [CFString: Any])
@@ -20,6 +21,10 @@ final class RaiunBackgroundImageTests: XCTestCase {
     let sourceTIFF = try XCTUnwrap(
       inputProperties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
     XCTAssertEqual((sourceGPS[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue, 10.5)
+    XCTAssertEqual(
+      (sourceGPS[kCGImagePropertyGPSLongitude] as? NSNumber).map { abs($0.doubleValue) }, 20.25)
+    XCTAssertEqual(sourceGPS[kCGImagePropertyGPSLatitudeRef] as? String, "N")
+    XCTAssertEqual(sourceGPS[kCGImagePropertyGPSLongitudeRef] as? String, "W")
     XCTAssertEqual((inputProperties[kCGImagePropertyOrientation] as? NSNumber)?.intValue, 6)
     XCTAssertEqual(
       sourceExif[kCGImagePropertyExifDateTimeOriginal] as? String, "2018:02:03 04:05:06")
@@ -172,7 +177,7 @@ final class RaiunBackgroundImageTests: XCTestCase {
     return url
   }
 
-  private func sourceImage(width: Int, height: Int) throws -> Data {
+  private func sourceImage(width: Int, height: Int, includeMetadata: Bool = true) throws -> Data {
     let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try XCTUnwrap(
       CGContext(
@@ -182,27 +187,51 @@ final class RaiunBackgroundImageTests: XCTestCase {
     let bytes = NSMutableData()
     let destination = try XCTUnwrap(
       CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil))
-    CGImageDestinationAddImage(
-      destination, image,
-      [
-        kCGImagePropertyOrientation: 6,
-        kCGImagePropertyGPSDictionary: [
-          kCGImagePropertyGPSVersion: [2, 3, 0, 0],
-          kCGImagePropertyGPSLatitude: 10.5,
-          kCGImagePropertyGPSLatitudeRef: "N",
-          kCGImagePropertyGPSLongitude: 20.25,
-          kCGImagePropertyGPSLongitudeRef: "W",
-          kCGImagePropertyGPSMapDatum: "WGS-84",
-        ],
-        kCGImagePropertyExifDictionary: [
-          kCGImagePropertyExifDateTimeOriginal: "2018:02:03 04:05:06"
-        ],
-        kCGImagePropertyTIFFDictionary: [
-          kCGImagePropertyTIFFArtist: "Synthetic artist",
-          kCGImagePropertyTIFFDateTime: "2018:02:03 04:05:06",
-        ],
-      ] as CFDictionary)
+    if includeMetadata {
+      CGImageDestinationAddImage(
+        destination, image,
+        [
+          kCGImagePropertyOrientation: 6,
+          kCGImagePropertyGPSDictionary: [
+            kCGImagePropertyGPSVersion: [2, 3, 0, 0],
+            kCGImagePropertyGPSLatitude: 10.5,
+            kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 20.25,
+            kCGImagePropertyGPSLongitudeRef: "W",
+            kCGImagePropertyGPSMapDatum: "WGS-84",
+          ],
+          kCGImagePropertyExifDictionary: [
+            kCGImagePropertyExifDateTimeOriginal: "2018:02:03 04:05:06"
+          ],
+          kCGImagePropertyTIFFDictionary: [
+            kCGImagePropertyTIFFArtist: "Synthetic artist",
+            kCGImagePropertyTIFFDateTime: "2018:02:03 04:05:06",
+          ],
+        ] as CFDictionary)
+    } else {
+      CGImageDestinationAddImage(destination, image, nil)
+    }
     XCTAssertTrue(CGImageDestinationFinalize(destination))
     return bytes as Data
   }
+
+  private func jpegByInsertingSyntheticExifAPP1(into jpeg: Data) throws -> Data {
+    let app1 = try XCTUnwrap(
+      Data(base64Encoded: Self.syntheticExifAPP1, options: .ignoreUnknownCharacters))
+    XCTAssertEqual(Array(jpeg.prefix(2)), [0xff, 0xd8])
+    XCTAssertEqual(Array(app1.prefix(2)), [0xff, 0xe1])
+    var output = Data(jpeg.prefix(2))
+    output.append(app1)
+    output.append(jpeg.dropFirst(2))
+    return output
+  }
+
+  private static let syntheticExifAPP1 = """
+    /+EBD0V4aWYAAElJKgAIAAAABQASAQMAAQAAAAYAAAA7AQIAEQAAAEoAAAAyAQIA
+    FAAAAFsAAABphwQAAQAAAG8AAAAliAQAAQAAAJUAAAAAAAAAU3ludGhldGljIGFy
+    dGlzdAAyMDE4OjAyOjAzIDA0OjA1OjA2AAEAA5ACABQAAACBAAAAAAAAADIwMTg6
+    MDI6MDMgMDQ6MDU6MDYABQAAAAEABAAAAAIDAAABAAIAAgAAAE4AAAACAAUAAwAA
+    ANcAAAADAAIAAgAAAFcAAAAEAAUAAwAAAO8AAAAAAAAACgAAAAEAAAAeAAAAAQAA
+    AAAAAAABAAAAFAAAAAEAAAAPAAAAAQAAAAAAAAABAAAA
+    """
 }

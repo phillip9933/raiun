@@ -119,6 +119,8 @@
       }
       XCTAssertTrue(scope.resolvedPresenter() === existingSheet)
       let previewPresented = expectation(description: "The scoped preview appeared")
+      let clock = ContinuousClock()
+      let startedAt = clock.now
       let lifetime = try presenter.present(
         record: h.record, account: h.data.account, admission: UUID(), scopedHost: scope,
         current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
@@ -127,12 +129,27 @@
           previewPresented.fulfill()
         })
       cleanup.lifetime = lifetime
-      let visible = await XCTWaiter().fulfillment(of: [previewPresented], timeout: 8)
+      // A fresh Simulator starts the Quick Look UI service on the first request.
+      let visible = await XCTWaiter().fulfillment(of: [previewPresented], timeout: 15)
+      let nested = existingSheet.presentedViewController
+      let evidence = XCTAttachment(
+        string: """
+          elapsed=\(startedAt.duration(to: clock.now)) receipt=\(visible == .completed)
+          window-key=\(window.isKeyWindow) scene-active=\(scene.activationState == .foregroundActive)
+          base-sheet-reciprocal=\(host.presentedViewController === existingSheet)
+          base-sheet-in-window=\(existingSheet.viewIfLoaded?.window === window)
+          nested-is-preview=\(nested is QLPreviewController)
+          nested-presenter-is-base-sheet=\(nested?.presentingViewController === existingSheet)
+          nested-in-window=\(nested?.viewIfLoaded?.window === window)
+          nested-presenting=\(nested?.isBeingPresented == true)
+          """)
+      evidence.name = "native-scoped-quick-look-presentation"
+      evidence.lifetime = .keepAlways
+      add(evidence)
       XCTAssertEqual(visible, .completed)
       XCTAssertTrue(host.presentedViewController === existingSheet)
       if visible == .completed { XCTAssertNil(scope.resolvedPresenter()) }
       presenter.dismiss(lifetime)
-      let clock = ContinuousClock()
       let deadline = clock.now.advanced(by: .seconds(5))
       while !lifetime.isFinished && clock.now < deadline {
         try await Task.sleep(for: .milliseconds(100))
