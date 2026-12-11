@@ -119,6 +119,8 @@ private struct FavoritesContent: View {
   let showsClose: Bool
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
+  @StateObject private var thumbnails = BrowserThumbnails()
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -194,12 +196,14 @@ private struct FavoritesContent: View {
       }
       .onChange(of: available) { _, current in
         if !current {
+          thumbnails.invalidate()
           clearSearch()
           orderedFavorites = nil
           model.cancel()
         }
       }
       .onDisappear {
+        thumbnails.invalidate()
         clearSearch()
         orderedFavorites = nil
         model.cancel()
@@ -212,20 +216,34 @@ private struct FavoritesContent: View {
       .safeAreaInset(edge: .bottom) { closeControl }
   }
 
-  private var selectionContent: some View {
+  private var thumbnailContent: some View {
     navigationContent
+      .onChange(of: library.offline) { _, _ in thumbnails.invalidate() }
+      .onChange(of: model.listing?.id) { _, _ in thumbnails.invalidate() }
+  }
+
+  private var selectionContent: some View {
+    thumbnailContent
       .onChange(of: context.id) { _, _ in
+        thumbnails.invalidate()
         clearSearch()
         sort = BrowserFolderSort()
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          thumbnails.invalidate()
           clearSearch()
           orderedFavorites = nil
         }
       }
-      .onChange(of: sceneID) { _, _ in shownActions = nil }
-      .onReceive(store.appLock.objectWillChange) { _ in shownActions = nil }
+      .onChange(of: sceneID) { _, _ in
+        thumbnails.invalidate()
+        shownActions = nil
+      }
+      .onReceive(store.appLock.objectWillChange) { _ in
+        thumbnails.invalidate()
+        shownActions = nil
+      }
       .onChange(of: displayRequest) { _, _ in shownActions = nil }
       .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
       .onChange(of: searchPresented) { _, _ in shownActions = nil }
@@ -514,12 +532,32 @@ private struct FavoritesContent: View {
     Task { await store.removeFavorite(row.locator, context: context) }
   }
 
+  @ViewBuilder private func favoriteIcon(_ row: FavoriteRow, layout: BrowserFileLayout)
+    -> some View
+  {
+    let fallback = Image(systemName: "star").accessibilityHidden(true)
+    if !store.isUITest, available, scenePhase == .active,
+      let request = displayRequest, request == orderedFavorites?.request,
+      model.context?.generation == context.generation, model.context?.account == context.account,
+      let record = row.savedThumbnail(account: context.account, records: library.offline)
+    {
+      let tile = layout == .tiles
+      OfflineImageThumbnail(
+        record: record, thumbnails: thumbnails,
+        width: tile ? 80 : (layout == .condensed ? 24 : 34),
+        height: tile ? 48 : (layout == .condensed ? 21 : 26)
+      ) { fallback }
+    } else {
+      fallback
+    }
+  }
+
   @ViewBuilder private func favoriteLabel(_ row: FavoriteRow, layout: BrowserFileLayout)
     -> some View
   {
     if layout == .tiles {
       VStack(alignment: .leading, spacing: 8) {
-        Image(systemName: "star")
+        favoriteIcon(row, layout: layout)
           .font(.title2)
           .foregroundStyle(theme.accent)
           .frame(maxWidth: .infinity, minHeight: 40, alignment: .center)
@@ -542,8 +580,7 @@ private struct FavoritesContent: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     } else {
       HStack(spacing: 8) {
-        Image(systemName: "star")
-          .accessibilityHidden(true)
+        favoriteIcon(row, layout: layout)
         VStack(alignment: .leading, spacing: layout == .condensed ? 1 : 4) {
           Text(verbatim: row.title)
             .font(.body)

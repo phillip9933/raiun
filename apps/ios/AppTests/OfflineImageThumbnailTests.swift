@@ -99,6 +99,40 @@
       XCTAssertNil(retiredPoster)
     }
 
+    func testFavoriteThumbnailRequiresOneMatchingSavedRevisionAndAnActiveOwner() async throws {
+      let (store, account, scene, _, record, bytes) = try fixture()
+      let space = CloudSpace(
+        id: record.spaceID, name: "Personal", davRoot: record.item.url.deletingLastPathComponent(),
+        rootItemID: "root")
+      let row = FavoriteRow(
+        locator: .layoutFixture(accountID: account.id, space: space, item: record.item))
+      let saved = try XCTUnwrap(
+        row.savedThumbnail(account: account, records: store.library.offline))
+      XCTAssertEqual(saved, record)
+      let access = try XCTUnwrap(
+        OfflineImageThumbnailAccess(record: saved, scene: scene, store: store))
+      let actual = try await access.bytes(in: store)
+      XCTAssertEqual(actual, bytes)
+      XCTAssertNil(row.savedThumbnail(account: account, records: []))
+      XCTAssertNil(row.savedThumbnail(account: account, records: [saved, saved]))
+      for other in [
+        OfflineRecord(accountID: "other", item: record.item, spaceID: record.spaceID),
+        OfflineRecord(accountID: account.id, item: record.item, spaceID: "other"),
+      ] {
+        XCTAssertNil(row.savedThumbnail(account: account, records: [other]))
+      }
+      for (name, size) in [("renamed.png", bytes.count), ("photo.png", bytes.count + 1)] {
+        let item = CloudItem(
+          id: record.item.id, name: name, url: space.davRoot.appendingPathComponent(name),
+          isFolder: false, size: Int64(size), modifiedAt: nil, etag: nil)
+        let stale = OfflineRecord(accountID: account.id, item: item, spaceID: space.id)
+        XCTAssertNil(row.savedThumbnail(account: account, records: [stale]))
+      }
+      store.appLock.sceneChanged(scene, to: .inactive, at: 1)
+      let retired = try await access.bytes(in: store)
+      XCTAssertNil(retired)
+    }
+
     private func fixture(media: Data? = nil, name: String = "photo.png") throws -> (
       AppStore, SavedAccount, AppLockSceneState.ID, OfflineCatalog, OfflineRecord, Data
     ) {

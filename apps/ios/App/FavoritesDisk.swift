@@ -17,6 +17,29 @@ struct FavoriteRow: Identifiable, Sendable {
   let sortKey: FavoriteSortKey
   var title: String { sortKey.name }
 
+  /// The REPORT locator is never a download URL. Use only the exact local
+  /// record, and withhold its image if the listed size or date has changed.
+  func savedThumbnail(account: SavedAccount, records: [OfflineRecord]) -> OfflineRecord? {
+    guard !locator.url.hasDirectoryPath, locator.accountID.utf8.elementsEqual(account.id.utf8)
+    else { return nil }
+    var match: OfflineRecord?
+    for record in records
+    where record.accountID.utf8.elementsEqual(account.id.utf8)
+      && record.spaceID.utf8.elementsEqual(locator.space.id.utf8)
+      && record.item.id.utf8.elementsEqual(locator.resourceID.utf8)
+    {
+      guard match == nil,
+        record.item.url.absoluteString.utf8.elementsEqual(locator.url.absoluteString.utf8),
+        record.item.name.utf8.elementsEqual(title.utf8),
+        sortKey.size == nil || sortKey.size == record.item.size,
+        sortKey.modifiedAt == nil || sortKey.modifiedAt == record.item.modifiedAt,
+        OfflineImageThumbnailAccess.isCandidate(record)
+      else { return nil }
+      match = record
+    }
+    return match
+  }
+
   init(locator: FavoriteLocator) {
     self.locator = locator
     let id = FavoriteKey(spaceID: locator.space.id, resourceID: locator.resourceID)
