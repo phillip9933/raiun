@@ -30,7 +30,7 @@ struct PhotoBackupReviewView: View {
   @State private var failure: LocalizedStringKey?
   @State private var loadedSetup = false
   @State private var savedSetup: PhotoBackupSetup?
-  @State private var unmeteredOnly = false
+  @State private var unmeteredOnly = true
   @State private var reviewedUnmeteredOnly: Bool?
   @State private var setupFailure = false
 

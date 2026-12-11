@@ -60,8 +60,10 @@ Appearance and all seven navigation choices. Cancel returned from reorder
 mode to Appearance without saving changes.
 [Appearance build](https://github.com/phillip9933/raiun/actions/runs/48645975708)
 
-The phone displayed a saved sign-in problem. From Files, choose **Add account**
-and check the prefilled server before choosing **Sign in with browser**.
+The phone displayed a saved sign-in problem. **Add account** on the installed
+build opened the recovery form with the expected server prefilled. The smoke
+check canceled from that form and returned to Files. To test cloud access,
+open **Add account** and choose **Sign in with browser**.
 After sign-in, confirm that Raiun reopens and lists the expected Personal and
 shared Spaces. Live contents and device editing still need acceptance.
 
