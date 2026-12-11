@@ -337,13 +337,13 @@ struct BrowserView: View {
         .allowsHitTesting(false)
     }
     .background {
-      RaiunWallpaperCanvas().ignoresSafeArea(.container, edges: [.horizontal, .bottom])
-        .accessibilityHidden(true).allowsHitTesting(false)
+      if wallpaper != nil {
+        RaiunWallpaperCanvas()
+          .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+          .accessibilityRepresentation { EmptyView() }
+      }
     }
-    .background {
-      theme.canvas.ignoresSafeArea()
-        .accessibilityHidden(true).allowsHitTesting(false)
-    }
+    .background(theme.canvas, ignoresSafeAreaEdges: .all)
   }
 
   private func compactFileActionsPanel(_ target: FileActionsTarget) -> some View {
