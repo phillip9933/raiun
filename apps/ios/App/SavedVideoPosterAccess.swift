@@ -116,8 +116,8 @@ struct SavedVideoPosterAccess: Sendable {
       ])
     asset.resourceLoader.setDelegate(loader, queue: loader.queue)
     defer {
-      asset.cancelLoading()
       loader.stopAndWait()
+      asset.cancelLoading()
     }
     let generator = SavedVideoImageGenerator(asset: asset)
     generator.value.maximumSize = CGSize(width: maximumDimension, height: maximumDimension)
@@ -298,6 +298,7 @@ private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDel
     _ resourceLoader: AVAssetResourceLoader,
     shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
   ) -> Bool {
+    guard !stopped else { return false }
     let id = ObjectIdentifier(loadingRequest)
     guard !stopped else {
       loadingRequest.finishLoading(with: CancellationError())
@@ -324,14 +325,16 @@ private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDel
   func stopAndWait() {
     queue.sync {
       stopped = true
-      let pending = Array(requests.values)
-      requests.removeAll()
-      for request in pending { request.finishLoading(with: CancellationError()) }
+      for id in Array(requests.keys) { finish(id, error: CancellationError()) }
     }
   }
 
   private func process(_ id: ObjectIdentifier) {
     guard let request = requests[id] else { return }
+    if request.isFinished || request.isCancelled {
+      requests[id] = nil
+      return
+    }
     guard permit.isValid, !stopped else {
       finish(id, error: CancellationError())
       return
@@ -343,8 +346,7 @@ private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDel
       information.isEntireLengthAvailableOnDemand = true
     }
     guard let dataRequest = request.dataRequest else {
-      request.finishLoading()
-      requests[id] = nil
+      finish(id)
       return
     }
     guard dataRequest.requestedOffset >= 0, dataRequest.requestedOffset <= descriptor.length else {
@@ -369,8 +371,7 @@ private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDel
       return
     }
     guard offset < end else {
-      request.finishLoading()
-      requests[id] = nil
+      finish(id)
       return
     }
     let count = Int(min(Int64(SavedVideoPosterAccess.maximumChunkBytes), end - offset))
@@ -391,8 +392,13 @@ private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDel
     }
   }
 
-  private func finish(_ id: ObjectIdentifier, error: Error) {
-    guard let request = requests.removeValue(forKey: id) else { return }
-    request.finishLoading(with: error)
+  private func finish(_ id: ObjectIdentifier, error: Error? = nil) {
+    guard let request = requests.removeValue(forKey: id), !request.isFinished, !request.isCancelled
+    else { return }
+    if let error {
+      request.finishLoading(with: error)
+    } else {
+      request.finishLoading()
+    }
   }
 }
