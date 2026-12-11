@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(
-            (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
+            ((contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') || contains(github.event.head_commit.message, '[ios-tab-order]')) && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
               && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone SE (3rd generation)","ios":"26.5"}]'
             || (contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]'))
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
