@@ -107,6 +107,9 @@ jobs:
       - name: Run file-thumbnail core tests on macOS
         if: env.RAIUN_IOS_NAVIGATION_PARITY == 'true'
         run: swift test --filter FileThumbnailTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/file-thumbnail-tests.log"
+      - name: Run Favorites inventory core tests on macOS
+        if: env.RAIUN_IOS_COLLECTIONS_A11Y == 'true'
+        run: swift test --filter FavoriteInventoryTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/favorites-inventory-tests.log"
       - name: Run encrypted offline envelope tests on macOS
         if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true' && env.RAIUN_IOS_COMPACT_REGRESSIONS != 'true'
         run: swift test --filter EncryptedFileContentTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
@@ -310,6 +313,7 @@ jobs:
           test_status=0
           if [[ "$RAIUN_IOS_COLLECTIONS_A11Y" == true ]]; then
             collection_tests=(
+              -only-testing:RaiunAppTests/FavoritesNameSortTests
               -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
               -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
             )

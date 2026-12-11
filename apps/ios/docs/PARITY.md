@@ -403,6 +403,14 @@ original names. Recents also honors **File extensions** without changing
 the saved names. Favorites keeps unresolved titles intact until a resource
 can be identified. Both retain **Show in folder** and removal actions.
 
+Favorites can sort by name and file type. A refreshed list also offers
+modified date, creation date and size when the server's Favorites response
+supplies those values. Unknown values stay at the end in either direction.
+The saved inventory retains its existing format, so date and size sorting
+may become available after the first successful refresh. Filtering and
+sorting run off the main thread. Actions still resolve the exact item in
+its folder before use. Native validation is pending.
+
 The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file
 counts. Account information opens from the account menu or Settings and

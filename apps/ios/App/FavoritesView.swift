@@ -113,7 +113,8 @@ private struct FavoritesContent: View {
   @State private var query = ""
   @State private var searchPresented = false
   @State private var visibleCount = 200
-  @State private var nameSortAscending = true
+  @State private var sort = BrowserFolderSort()
+  @State private var orderedFavorites: (request: FavoritesDisplayRequest, rows: [FavoriteRow])?
 
   init(
     context: AccountSearchContext, model: FavoritesModel, showsClose: Bool,
@@ -127,7 +128,24 @@ private struct FavoritesContent: View {
 
   private var available: Bool { store.searchContextIsCurrent(context) }
 
+  private var availableSorts: [BrowserFolderSort.Criterion] {
+    guard let listing = model.listing else { return [.name] }
+    return BrowserFolderSort.Criterion.allCases.filter(listing.availableSorts.contains)
+  }
+
+  private var currentSort: BrowserFolderSort {
+    availableSorts.contains(sort.criterion) ? sort : BrowserFolderSort()
+  }
+
+  private var displayRequest: FavoritesDisplayRequest? {
+    guard available, scenePhase == .active, let listing = model.listing else { return nil }
+    return FavoritesDisplayRequest(
+      listingID: listing.id, query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+      showHidden: fileDisplayPreferences.showHidden, sort: currentSort)
+  }
+
   var body: some View {
+    let request = displayRequest
     List {
       Section {
         if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
@@ -169,14 +187,7 @@ private struct FavoritesContent: View {
           }
         }
         if let listing = model.listing {
-          let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
-          let matchingRows = listing.rows.filter {
-            fileDisplayPreferences.options.includes(name: $0.title, matching: name)
-          }
-          let displayedRows = FavoriteNameSort.ordered(matchingRows, ascending: nameSortAscending) {
-            FavoriteNameSortKey(
-              name: $0.title, spaceID: $0.id.spaceID, resourceID: $0.id.resourceID)
-          }
+          let displayedRows = request == orderedFavorites?.request ? orderedFavorites?.rows : nil
           Section {
             if listing.rows.isEmpty {
               Text(
@@ -184,36 +195,13 @@ private struct FavoritesContent: View {
                   ? "No Favorites when last checked." : "The saved list has no Favorites."
               )
               .accessibilityIdentifier("favorites.empty")
-            }
-            if !listing.rows.isEmpty && matchingRows.isEmpty {
+            } else if let displayedRows, displayedRows.isEmpty {
               Text("No matching files")
                 .accessibilityIdentifier("favorites.no-matches")
-            }
-            if fileDisplayPreferences.layout == .tiles, !displayedRows.isEmpty {
-              LazyVGrid(
-                columns: textSize.isAccessibilitySize
-                  ? [GridItem(.flexible())]
-                  : [GridItem(.adaptive(minimum: 150), spacing: 12)],
-                alignment: .leading, spacing: 12
-              ) {
-                ForEach(displayedRows.prefix(visibleCount)) { row in
-                  favoriteRow(row, layout: .tiles)
-                }
-              }
-              .padding(.vertical, 8)
-              .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-              .listRowBackground(theme.canvas)
-              .listRowSeparator(.hidden)
-            } else {
-              ForEach(displayedRows.prefix(visibleCount)) { row in
-                favoriteRow(row, layout: fileDisplayPreferences.layout)
-                  .listRowBackground(theme.surface)
-              }
-            }
-            if displayedRows.count > visibleCount {
-              Button("Show more (\(visibleCount) of \(displayedRows.count) shown)") {
-                visibleCount += 200
-              }
+            } else if let displayedRows {
+              favoriteRows(displayedRows)
+            } else if !model.busy, request != nil {
+              ProgressView("Opening Favorites…")
             }
           }
         }
@@ -226,38 +214,38 @@ private struct FavoritesContent: View {
     )
     .onChange(of: context.id) { _, _ in
       clearSearch()
-      nameSortAscending = true
+      sort = BrowserFolderSort()
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { clearSearch() }
+      if phase != .active {
+        clearSearch()
+        orderedFavorites = nil
+      }
     }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         Menu {
-          Section("Name") {
-            Button {
-              nameSortAscending = true
-            } label: {
-              if nameSortAscending {
-                Label("Ascending", systemImage: "checkmark")
-              } else {
-                Text("Ascending")
-              }
+          Picker(
+            "Sort",
+            selection: Binding(
+              get: { currentSort.criterion },
+              set: { sort = BrowserFolderSort(criterion: $0, ascending: currentSort.ascending) })
+          ) {
+            ForEach(availableSorts, id: \.self) { criterion in
+              Text(criterion.title).tag(criterion)
             }
-            Button {
-              nameSortAscending = false
-            } label: {
-              if !nameSortAscending {
-                Label("Descending", systemImage: "checkmark")
-              } else {
-                Text("Descending")
-              }
-            }
+          }
+          Button(currentSort.ascending ? "Descending" : "Ascending") {
+            sort = BrowserFolderSort(
+              criterion: currentSort.criterion, ascending: !currentSort.ascending)
           }
         } label: {
           Label("Sort", systemImage: "arrow.up.arrow.down")
         }
         .accessibilityIdentifier("favorites.sort")
+        .accessibilityValue(
+          Text(currentSort.criterion.title) + Text(verbatim: ", ")
+            + Text(currentSort.ascending ? "Ascending" : "Descending"))
       }
       ToolbarItem(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
@@ -297,16 +285,55 @@ private struct FavoritesContent: View {
       }
     }
     .task(id: context.id) { await store.loadFavorites(context: context) }
+    .task(id: request) {
+      guard let request, let listing = model.listing, listing.id == request.listingID,
+        orderedFavorites?.request != request
+      else { return }
+      guard let rows = try? await request.displayedRows(listing.rows), !Task.isCancelled,
+        displayRequest == request
+      else { return }
+      visibleCount = 200
+      orderedFavorites = (request, rows)
+    }
     .onChange(of: query) { _, _ in visibleCount = 200 }
     .onChange(of: available) { _, current in
       if !current {
         clearSearch()
+        orderedFavorites = nil
         model.cancel()
       }
     }
     .onDisappear {
       clearSearch()
+      orderedFavorites = nil
       model.cancel()
+    }
+  }
+
+  @ViewBuilder private func favoriteRows(_ rows: [FavoriteRow]) -> some View {
+    if fileDisplayPreferences.layout == .tiles {
+      LazyVGrid(
+        columns: textSize.isAccessibilitySize
+          ? [GridItem(.flexible())]
+          : [GridItem(.adaptive(minimum: 150), spacing: 12)],
+        alignment: .leading, spacing: 12
+      ) {
+        ForEach(rows.prefix(visibleCount)) { row in
+          favoriteRow(row, layout: .tiles)
+        }
+      }
+      .padding(.vertical, 8)
+      .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+      .listRowBackground(theme.canvas)
+      .listRowSeparator(.hidden)
+    } else {
+      ForEach(rows.prefix(visibleCount)) { row in
+        favoriteRow(row, layout: fileDisplayPreferences.layout)
+          .listRowBackground(theme.surface)
+      }
+    }
+    if rows.count > visibleCount {
+      Button("Show more (\(visibleCount) of \(rows.count) shown)") { visibleCount += 200 }
     }
   }
 

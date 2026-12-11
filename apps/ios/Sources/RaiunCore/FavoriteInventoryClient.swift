@@ -1,12 +1,31 @@
 import Foundation
 
-/// The file-ID-only inventory cannot identify file versus folder. Resolve this
-/// locator through ordinary listings before displaying authoritative item actions.
+/// Optional, indexed REPORT values for presentation and sorting.
+public struct FavoriteSortMetadata: Sendable {
+  public let modifiedAt: Date?
+  public let createdAt: Date?
+  public let byteCount: Int64?
+  public let contentType: String?
+}
+
+/// Resolve this locator through ordinary listings before displaying authoritative item actions.
 public struct FavoriteLocator: Hashable, Sendable {
   public let accountID: String
   public let space: CloudSpace
   public let resourceID: String
   public let url: URL
+  public let sortMetadata: FavoriteSortMetadata?
+
+  init(
+    accountID: String, space: CloudSpace, resourceID: String, url: URL,
+    sortMetadata: FavoriteSortMetadata? = nil
+  ) {
+    self.accountID = accountID
+    self.space = space
+    self.resourceID = resourceID
+    self.url = url
+    self.sortMetadata = sortMetadata
+  }
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.identity == rhs.identity

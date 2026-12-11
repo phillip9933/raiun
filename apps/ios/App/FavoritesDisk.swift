@@ -14,28 +14,44 @@ struct FavoriteKey: Hashable, Sendable {
 struct FavoriteRow: Identifiable, Sendable {
   let locator: FavoriteLocator
   let id: FavoriteKey
-  var title: String { locator.url.lastPathComponent }
+  let sortKey: FavoriteSortKey
+  var title: String { sortKey.name }
 
   init(locator: FavoriteLocator) {
     self.locator = locator
-    id = FavoriteKey(spaceID: locator.space.id, resourceID: locator.resourceID)
+    let id = FavoriteKey(spaceID: locator.space.id, resourceID: locator.resourceID)
+    self.id = id
+    let metadata = locator.sortMetadata
+    sortKey = FavoriteSortKey(
+      name: locator.url.lastPathComponent, spaceID: id.spaceID, resourceID: id.resourceID,
+      modifiedAt: metadata?.modifiedAt, createdAt: metadata?.createdAt,
+      size: metadata?.byteCount, contentType: metadata?.contentType)
   }
 }
 
 struct FavoritesListing: Sendable {
+  let id = UUID()
   let rows: [FavoriteRow]
   let keys: Set<FavoriteKey>
   let fetchedAt: Date
+  let availableSorts: Set<BrowserFolderSort.Criterion>
 
   init(locators: [FavoriteLocator], fetchedAt: Date) throws {
     var rows: [FavoriteRow] = []
+    rows.reserveCapacity(locators.count)
     var keys = Set<FavoriteKey>()
+    var availableSorts: Set<BrowserFolderSort.Criterion> = [.name]
     for (index, locator) in locators.enumerated() {
       if index.isMultiple(of: 1_024) { try Task.checkCancellation() }
       let row = FavoriteRow(locator: locator)
       rows.append(row)
       keys.insert(row.id)
+      if row.sortKey.modifiedAt != nil { availableSorts.insert(.dateModified) }
+      if row.sortKey.createdAt != nil { availableSorts.insert(.dateCreated) }
+      if row.sortKey.size != nil { availableSorts.insert(.size) }
+      if row.sortKey.type != nil { availableSorts.insert(.fileType) }
     }
+    self.availableSorts = availableSorts
     self.rows = rows
     self.keys = keys
     self.fetchedAt = fetchedAt

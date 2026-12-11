@@ -52,6 +52,7 @@ final class FavoriteInventoryTests: XCTestCase {
     XCTAssertEqual(result.server, account.server)
     XCTAssertEqual(result.spaces, [space])
     XCTAssertEqual(result.locators.first?.resourceID, "storage$id!/name")
+    XCTAssertNil(result.locators.first?.sortMetadata)
     let location = try XCTUnwrap(result.locators.first?.url)
     XCTAssertEqual(location.lastPathComponent, "A+B.txt")
     XCTAssertEqual(location.cloudPathSegments, space.davRoot.cloudPathSegments + ["A+B.txt"])
@@ -72,6 +73,52 @@ final class FavoriteInventoryTests: XCTestCase {
       })
     let bounds = await transport.recordedBounds()
     XCTAssertEqual(bounds.last, 32 * 1_024 * 1_024)
+  }
+
+  func testUnsolicitedSuccessfulDAVPropertiesProvideOptionalSortHints() throws {
+    let extraProperties = """
+      <d:getlastmodified>Thu, 01 Jan 1970 00:00:30 GMT</d:getlastmodified>
+      <d:creationdate>1970-01-01T00:00:20.500Z</d:creationdate>
+      <d:getcontentlength>0</d:getcontentlength>
+      <d:getcontenttype>Text/Plain; charset=utf-8</d:getcontenttype>
+      <d:resourcetype/>
+      """
+    let enriched = row().replacingOccurrences(of: "</d:prop>", with: extraProperties + "</d:prop>")
+    let locator = try XCTUnwrap(parse(report([enriched], range: "*/1")).locators.first)
+    let hints = try XCTUnwrap(locator.sortMetadata)
+    XCTAssertEqual(hints.modifiedAt, Date(timeIntervalSince1970: 30))
+    XCTAssertEqual(hints.createdAt, Date(timeIntervalSince1970: 20.5))
+    XCTAssertEqual(hints.byteCount, 0)
+    XCTAssertEqual(hints.contentType, "text/plain")
+
+    let identityOnly = try XCTUnwrap(parse(report([row()], range: "*/1")).locators.first)
+    XCTAssertNil(identityOnly.sortMetadata)
+    XCTAssertEqual(locator, identityOnly)
+    XCTAssertEqual(Set([locator, identityOnly]).count, 1)
+  }
+
+  func testMalformedAndUnavailableSortHintsLeaveLocatorUsable() throws {
+    let extraProperties = """
+      <oc:getlastmodified>Thu, 01 Jan 1970 00:00:30 GMT</oc:getlastmodified>
+      <d:creationdate>yesterday</d:creationdate>
+      <d:getcontentlength><d:value/>12</d:getcontentlength>
+      <d:getcontenttype>bad type/plain</d:getcontenttype>
+      """
+    let unavailable = """
+      <d:propstat><d:prop><d:getlastmodified/></d:prop>
+      <d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
+      """
+    let enriched = row()
+      .replacingOccurrences(of: "</d:prop>", with: extraProperties + "</d:prop>")
+      .replacingOccurrences(of: "</d:response>", with: unavailable + "</d:response>")
+    let locator = try XCTUnwrap(parse(report([enriched], range: "*/1")).locators.first)
+    XCTAssertEqual(locator.resourceID, "target")
+    XCTAssertNil(locator.sortMetadata)
+    for invalidSize in ["-1", "9223372036854775808"] {
+      let invalid = row().replacingOccurrences(
+        of: "</d:prop>", with: "<d:getcontentlength>\(invalidSize)</d:getcontentlength></d:prop>")
+      XCTAssertNil(try parse(report([invalid], range: "*/1")).locators.first?.sortMetadata)
+    }
   }
 
   func testEmptyInventoryCanOmitRangeButMalformedOrPartialTotalsNeverEstablishAbsence() throws {

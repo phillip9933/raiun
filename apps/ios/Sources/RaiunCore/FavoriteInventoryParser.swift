@@ -20,6 +20,13 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
   private var rowCount = 0
   private var sawRoot = false
   private var failure: (any Error)?
+  private lazy var httpDateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return formatter
+  }()
 
   private init(account: CloudAccount, spaces: [CloudSpace], endpoint: URL) throws {
     self.account = account
@@ -195,7 +202,7 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
     guard let space = owners[Self.pathKey(Array(parts.prefix(rootDepth)))] else {
       throw FavoriteInventoryError.unsupportedLocation
     }
-    let id = try fileID(row)
+    let (id, sortMetadata) = try inventoryProperties(row)
     guard identities.insert([Data(space.id.utf8), Data(id.utf8)]).inserted else {
       throw CloudError.invalidResponse
     }
@@ -207,14 +214,17 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
       throw FavoriteInventoryError.unsupportedLocation
     }
     try policy.resource(url, in: space.davRoot, allowRoot: false)
-    locators.append(FavoriteLocator(accountID: account.id, space: space, resourceID: id, url: url))
+    locators.append(
+      FavoriteLocator(
+        accountID: account.id, space: space, resourceID: id, url: url, sortMetadata: sortMetadata))
   }
 
-  private func fileID(_ row: SearchXMLNode) throws -> String {
+  private func inventoryProperties(_ row: SearchXMLNode) throws -> (String, FavoriteSortMetadata?) {
     let stats = row.direct("propstat")
     guard !stats.isEmpty else { throw CloudError.invalidResponse }
     var seen = Set<String>()
     var id: String?
+    var hints: [String: String] = [:]
     for stat in stats {
       try stat.requireWhitespace()
       guard stat.children.count == 2 else { throw CloudError.invalidResponse }
@@ -243,11 +253,57 @@ final class FavoriteInventoryParser: NSObject, XMLParserDelegate {
             })
           else { throw CloudError.invalidResponse }
           id = candidate
+        } else if value.namespace == "DAV:", value.children.isEmpty,
+          ["getlastmodified", "creationdate", "getcontentlength", "getcontenttype"].contains(
+            value.name)
+        {
+          hints[value.name] = value.text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
       }
     }
     guard let id else { throw CloudError.invalidResponse }
-    return id
+    return (id, sortMetadata(hints))
+  }
+
+  private func sortMetadata(_ hints: [String: String]) -> FavoriteSortMetadata? {
+    let modifiedAt = hints["getlastmodified"].flatMap(httpDate)
+    let createdAt = hints["creationdate"].flatMap(creationDate)
+    let byteCount = hints["getcontentlength"].flatMap { text in
+      Self.digits(text[...]) ? Int64(text) : nil
+    }
+    let contentType = hints["getcontenttype"].flatMap(Self.contentType)
+    guard modifiedAt != nil || createdAt != nil || byteCount != nil || contentType != nil else {
+      return nil
+    }
+    return FavoriteSortMetadata(
+      modifiedAt: modifiedAt, createdAt: createdAt, byteCount: byteCount, contentType: contentType)
+  }
+
+  private func httpDate(_ text: String) -> Date? {
+    guard text.utf8.count <= 64 else { return nil }
+    return httpDateFormatter.date(from: text)
+  }
+
+  private func creationDate(_ text: String) -> Date? {
+    guard text.utf8.count <= 64 else { return nil }
+    return (try? Date.ISO8601FormatStyle().parse(text))
+      ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+      ?? httpDate(text)
+  }
+
+  private static func contentType(_ value: String) -> String? {
+    let type = value.prefix { $0 != ";" }.trimmingCharacters(in: .whitespacesAndNewlines)
+    let components = type.split(separator: "/", omittingEmptySubsequences: false)
+    guard type.utf8.count <= 255, components.count == 2,
+      components.allSatisfy({
+        !$0.isEmpty
+          && $0.utf8.allSatisfy { byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+              || "!#$%&'*+-.^`_|~".utf8.contains(byte)
+          }
+      })
+    else { return nil }
+    return type.lowercased()
   }
 
   func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?)
