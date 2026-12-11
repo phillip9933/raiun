@@ -13,20 +13,22 @@ struct RaiunCompactAddButton: View {
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 16)
-    Button(title, systemImage: isExpanded ? "xmark" : "plus", action: action)
-      .labelStyle(.iconOnly)
-      .font(.system(size: 22, weight: .medium))
-      .foregroundStyle(isEnabled ? theme.canvas : theme.mutedText)
-      .frame(width: Self.size, height: Self.size)
-      .background(isEnabled ? theme.accent : theme.surface, in: shape)
-      .contentShape(shape)
-      .buttonStyle(.plain)
-      .disabled(!isEnabled)
-      .accessibilityAddTraits(isExpanded ? .isSelected : [])
-      .accessibilityIdentifier(identifier)
-      .frame(maxWidth: .infinity, alignment: .trailing)
-      .padding(.horizontal, 16)
-      .padding(.vertical, Self.verticalPadding)
+    Button(action: action) {
+      Label(title, systemImage: isExpanded ? "xmark" : "plus")
+        .labelStyle(.iconOnly)
+        .font(.system(size: 22, weight: .medium))
+        .foregroundStyle(isEnabled ? theme.canvas : theme.mutedText)
+        .frame(width: Self.size, height: Self.size)
+        .background(isEnabled ? theme.accent : theme.surface, in: shape)
+        .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+    .disabled(!isEnabled)
+    .accessibilityAddTraits(isExpanded ? .isSelected : [])
+    .accessibilityIdentifier(identifier)
+    .frame(maxWidth: .infinity, alignment: .trailing)
+    .padding(.horizontal, 16)
+    .padding(.vertical, Self.verticalPadding)
   }
 }
 

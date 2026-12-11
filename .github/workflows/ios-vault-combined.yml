@@ -22,7 +22,7 @@ jobs:
           ${{ fromJSON(
             contains(github.event.head_commit.message, '[ios-sheet-geometry]')
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"}]'
-            || ((contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') || contains(github.event.head_commit.message, '[ios-tab-order]') || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') || contains(github.event.head_commit.message, '[ios-compact-file-actions]') || contains(github.event.head_commit.message, '[ios-collections-a11y]')) && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
+            || ((contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') || contains(github.event.head_commit.message, '[ios-tab-order]') || contains(github.event.head_commit.message, '[ios-navigation-parity]') || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') || contains(github.event.head_commit.message, '[ios-compact-file-actions]') || contains(github.event.head_commit.message, '[ios-collections-a11y]')) && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
               && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone SE (3rd generation)","ios":"26.5"}]'
             || (contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]'))
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
@@ -364,6 +364,7 @@ jobs:
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/AppLocalizationTests \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testCompletedReceiptDoesNotSuppressANewUncoordinatedTransitionFlag \

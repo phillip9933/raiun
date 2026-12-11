@@ -21,8 +21,13 @@ struct AppNavigation: View {
     }
   }
 
+  private struct PersonalRequest: Equatable {
+    let id = UUID()
+    var opensAdd = false
+  }
+
   private struct PersonalLanding: Equatable {
-    let request: UUID
+    let request: PersonalRequest
     let scene: UUID
     let account: SavedAccount
     let space: CloudSpace
@@ -56,7 +61,7 @@ struct AppNavigation: View {
   #endif
   @State private var clearQuery: UUID?
   @State private var folderSort = BrowserFolderSort()
-  @State private var personalRequest: UUID? = UUID()
+  @State private var personalRequest: PersonalRequest? = PersonalRequest()
   @State private var folderAddRequest: FolderAddRequest?
   @State private var recentOpenRequest: RecentFileOpenRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -103,7 +108,7 @@ struct AppNavigation: View {
         drawerTrash = nil
         folderAddRequest = nil
         recentOpenRequest = nil
-        if selection == .tab(.personal) { personalRequest = UUID() }
+        if selection == .tab(.personal) { personalRequest = PersonalRequest() }
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
@@ -111,6 +116,7 @@ struct AppNavigation: View {
           clearDrawerPresentations()
           folderAddRequest = nil
           recentOpenRequest = nil
+          cancelAddAfterPersonalLanding()
           wallpaper.revoke()
         }
       }
@@ -134,7 +140,11 @@ struct AppNavigation: View {
           store.selectedSpace?.id != landing.space.id
         else { return }
         await store.selectSpace(landing.space)
-        if personalLanding == landing { personalRequest = nil }
+        guard !Task.isCancelled, personalLanding == landing else { return }
+        personalRequest = nil
+        if landing.request.opensAdd, !showsMenu, canOpenMenu {
+          _ = routeToCurrentFolderAdd()
+        }
       }
   }
 
@@ -441,7 +451,7 @@ struct AppNavigation: View {
     switch destination {
     case .personal:
       clearQuery = UUID()
-      personalRequest = UUID()
+      personalRequest = PersonalRequest()
     case .spaces:
       personalRequest = nil
       if store.selectedSpace != nil {
@@ -557,7 +567,12 @@ struct AppNavigation: View {
     guard showsCollectionAdd, canOpenMenu else { return }
     if !routeToCurrentFolderAdd() {
       select(.personal)
+      personalRequest = PersonalRequest(opensAdd: true)
     }
+  }
+
+  private func cancelAddAfterPersonalLanding() {
+    if personalRequest?.opensAdd == true { personalRequest = PersonalRequest() }
   }
 
   private func routeToCurrentFolderAdd() -> Bool {
@@ -594,6 +609,7 @@ struct AppNavigation: View {
     withAnimation(nil) { showsMenu = false }
     folderAddRequest = nil
     recentOpenRequest = nil
+    cancelAddAfterPersonalLanding()
     settingsPage = page
   }
 

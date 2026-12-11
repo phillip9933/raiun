@@ -174,10 +174,18 @@ struct SettingsView: View {
   }
 
   private func selectAccount(_ account: SavedAccount) {
-    guard !store.isUITest, let sceneID, store.appLock.ownerSceneRevision(sceneID) != nil,
+    guard !store.isUITest, scenePhase == .active, let sceneID,
+      let revision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission(),
       account != store.selectedAccount
     else { return }
-    Task { await store.selectAccount(account) }
+    let previous = store.selectedAccount
+    Task {
+      guard store.appLock.accepts(admission), store.appLock.ownerSceneRevision(sceneID) == revision,
+        store.selectedAccount == previous
+      else { return }
+      await store.selectAccount(account)
+    }
   }
 
   private var accountPresentations: some View {

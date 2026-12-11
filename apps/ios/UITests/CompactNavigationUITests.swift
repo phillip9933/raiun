@@ -29,7 +29,9 @@ final class CompactNavigationUITests: XCTestCase {
     let add = app.buttons["files.add"]
     XCTAssertTrue(add.waitForExistence(timeout: 5))
     XCTAssertTrue(add.isHittable)
-    add.tap()
+    XCTAssertGreaterThanOrEqual(add.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(add.frame.height, 44)
+    add.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
     XCTAssertTrue(app.buttons["files.add.upload"].waitForExistence(timeout: 5))
     add.tap()
     XCTAssertFalse(app.buttons["files.add.upload"].exists)
@@ -57,6 +59,9 @@ final class CompactNavigationUITests: XCTestCase {
     offline.tap()
     XCTAssertTrue(add.waitForExistence(timeout: 5))
     XCTAssertTrue(add.isHittable)
+    add.tap()
+    XCTAssertTrue(app.buttons["files.view-toggle"].waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
   }
 
   @MainActor

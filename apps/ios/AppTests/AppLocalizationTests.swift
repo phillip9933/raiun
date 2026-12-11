@@ -15,6 +15,11 @@ final class AppLocalizationTests: XCTestCase {
       let url = Bundle.main.bundleURL.appendingPathComponent(language + ".lproj", isDirectory: true)
       let localized = try XCTUnwrap(Bundle(url: url), "Missing \(language) app localization")
       XCTAssertEqual(localized.localizedString(forKey: "Files", value: nil, table: nil), label)
+      for key in ["Security", "Selected account", "Date opened", "Newest first", "Oldest first"] {
+        let text = localized.localizedString(forKey: key, value: nil, table: nil)
+        XCTAssertFalse(text.isEmpty)
+        XCTAssertNotEqual(text, key)
+      }
       for key in ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription"] {
         let purpose = localized.localizedString(forKey: key, value: nil, table: "InfoPlist")
         XCTAssertFalse(purpose.isEmpty)
