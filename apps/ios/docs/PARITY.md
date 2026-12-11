@@ -545,6 +545,8 @@ Files provider. A separate probe checks whether iOS requests a document and
 whether the extension stages its exact bytes. App integration and Files or
 picker acceptance remain open. [Registration result](https://github.com/phillip9933/raiun/actions/runs/48121016844)
 
+On compact iPhone layouts, file long-press and the row Actions button now open the same in-app panel over the current Files page. The panel keeps the selected file and dismisses before dispatching an action. Native iPad sheets and the existing App Lock action controls remain available. The new compact journey checks long-press, Preview, Cancel and returning to the file list. Native validation is pending.
+
 ## Prior iOS validation
 
 The combined source at `f78e8af` passed 571 core tests with Xcode 27.2.

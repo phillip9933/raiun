@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Ordinary sample-account admission and native error layout only. A denied
@@ -57,6 +58,52 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testCompactFileActionsCanPreviewAndCancelWithoutCoveringFiles() throws {
+    continueAfterFailure = false
+    try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Requires a compact iPhone.")
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics"]
+    app.launch()
+    defer { app.terminate() }
+
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    XCTAssertTrue(dock.waitForExistence(timeout: 10))
+    let file = app.buttons["files.item.project-plan"]
+    let ellipsis = app.buttons["files.actions.project-plan"]
+    XCTAssertTrue(file.waitForExistence(timeout: 5) && file.isHittable)
+    file.press(forDuration: 1)
+
+    let panel = app.scrollViews["files.actions.options"]
+    let cancel = app.buttons["files.actions.cancel"]
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    XCTAssertTrue(cancel.isHittable)
+    XCTAssertFalse(file.isHittable)
+    XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "compact-files-hit-test-compact-file-actions-panel"
+    image.lifetime = .keepAlways
+    add(image)
+
+    let preview = panel.buttons["Preview"]
+    XCTAssertTrue(preview.isHittable)
+    preview.tap()
+    let error = app.staticTexts["preview.error"]
+    XCTAssertTrue(error.waitForExistence(timeout: 5))
+    XCTAssertEqual(error.label, "These are sample files. Preview needs a connected server.")
+    XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(file.isHittable)
+
+    XCTAssertTrue(ellipsis.isHittable)
+    ellipsis.tap()
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
+    XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(file.isHittable)
+    XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+  }
+
+  @MainActor
   func testSamplePreviewExplainsServerRequirementWithoutSavingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -82,13 +129,19 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     capture(app, stage: "file-tap-server-requirement")
 
     file.press(forDuration: 1)
+    if app.descendants(matching: .any)["navigation.dock"].exists {
+      XCTAssertTrue(app.scrollViews["files.actions.options"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["files.actions.cancel"].isHittable)
+      XCTAssertFalse(file.isHittable)
+      XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+    }
     let previewCandidates = app.buttons.matching(
       NSPredicate(format: "identifier == %@ OR label == %@", "files.preview", "Preview"))
     let preview = previewCandidates.firstMatch
     guard preview.waitForExistence(timeout: 5), previewCandidates.count == 1, preview.isHittable
     else {
       capture(app, stage: "context-preview-unavailable")
-      XCTFail("The file context menu must show one hittable Preview action.")
+      XCTFail("File actions must show one hittable Preview action.")
       return
     }
     capture(app, stage: "context-menu")

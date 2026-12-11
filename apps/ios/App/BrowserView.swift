@@ -163,6 +163,20 @@ struct BrowserView: View {
 
   private var usesInlineActions: Bool { store.appLock.confirmedSettings?.enabled == true }
 
+  private var usesFileActionsPanel: Bool { usesCompactFilesChrome && !usesInlineActions }
+
+  private var fileActionsPanelTarget: FileActionsTarget? {
+    guard usesFileActionsPanel, canUseFileActionsPanel,
+      actions.isCurrent(in: store, active: true)
+    else { return nil }
+    return actions.target
+  }
+
+  private var canUseFileActionsPanel: Bool {
+    guard scenePhase == .active, !drawerOpen, let sceneID else { return false }
+    return store.appLock.ownerSceneRevision(sceneID) != nil
+  }
+
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
   private var fileLayout: BrowserFileLayout { fileDisplayPreferences.layout }
 
@@ -255,6 +269,16 @@ struct BrowserView: View {
   }
 
   private var filesLayout: some View {
+    let target = fileActionsPanelTarget
+    return ZStack {
+      filesPage
+        .allowsHitTesting(target == nil)
+        .accessibilityHidden(target != nil)
+      if let target { compactFileActionsPanel(target) }
+    }
+  }
+
+  private var filesPage: some View {
     VStack(spacing: 0) {
       filesHeader
       if let fileBatch, fileBatch.scope == currentToolbarScope {
@@ -291,6 +315,29 @@ struct BrowserView: View {
       RaiunWallpaperCanvas().ignoresSafeArea(.container, edges: [.horizontal, .bottom])
     }
     .background { theme.canvas.ignoresSafeArea() }
+  }
+
+  private func compactFileActionsPanel(_ target: FileActionsTarget) -> some View {
+    GeometryReader { viewport in
+      ZStack(alignment: .bottom) {
+        Button {
+          actions.dismiss(target.id)
+        } label: {
+          Color.black.opacity(0.34).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+        FileActionsSheet(
+          itemName: target.item.name, cancel: { actions.dismiss(target.id) },
+          presentation: .compactPanel
+        ) {
+          itemActions(target.item, presentation: target)
+        }
+        .frame(maxWidth: max(0, min(440, viewport.size.width - 24)))
+        .frame(maxHeight: max(0, min(460, viewport.size.height - 24)))
+        .padding(.bottom, 12)
+      }
+    }
   }
 
   private var filesHeader: some View {
@@ -398,6 +445,8 @@ struct BrowserView: View {
             pendingFileOpeningChoice = nil
           }
         }
+        .onChange(of: usesFileActionsPanel) { _, _ in actions.dismiss() }
+        .onChange(of: sceneID) { _, _ in actions.dismiss() }
         .modifier(AppLockFileActionsInvalidation(access: store.appLock, actions: $inlineActions)))
     let selection = AnyView(
       navigation
@@ -409,6 +458,7 @@ struct BrowserView: View {
           if open {
             searchFocused = false
             toolbarPresentation = nil
+            actions.dismiss()
             clearFileSelection()
             closeFavoriteBatch()
           }
@@ -1453,8 +1503,7 @@ struct BrowserView: View {
               .id(Data(item.id.utf8))
             } else {
               VStack(spacing: 0) {
-                gridButton(item)
-                  .contextMenu { itemActions(item) }
+                fileRowContext(item) { gridButton(item) }
                 itemActionsButton(item)
               }
               .raiunAdmitDockRow()
@@ -1501,22 +1550,23 @@ struct BrowserView: View {
               .listRowBackground(theme.surface)
               .listRowSeparatorTint(theme.divider)
           } else {
-            HStack(spacing: 8) {
-              Button {
-                activate(item)
-              } label: {
-                FileRow(
-                  item: item, thumbnails: store.isUITest ? nil : thumbnails,
-                  display: fileDisplay, condensed: fileLayout == .condensed
-                )
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+            fileRowContext(item) {
+              HStack(spacing: 8) {
+                Button {
+                  activate(item)
+                } label: {
+                  FileRow(
+                    item: item, thumbnails: store.isUITest ? nil : thumbnails,
+                    display: fileDisplay, condensed: fileLayout == .condensed
+                  )
+                  .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                  .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("files.item.\(item.id)")
+                itemActionsButton(item)
               }
-              .buttonStyle(.plain)
-              .accessibilityIdentifier("files.item.\(item.id)")
-              itemActionsButton(item)
             }
-            .contextMenu { itemActions(item) }
             .raiunAdmitDockRow()
             .listRowInsets(
               usesCompactFilesChrome
@@ -1762,8 +1812,7 @@ struct BrowserView: View {
 
   private func itemActionsButton(_ item: CloudItem) -> some View {
     Button {
-      guard !usesInlineActions else { return }
-      actions.open(item, in: store, active: scenePhase == .active)
+      openFileActions(item)
     } label: {
       Label("Actions", systemImage: "ellipsis.circle")
         .labelStyle(.iconOnly)
@@ -1775,10 +1824,30 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.actions.\(item.id)")
   }
 
+  @ViewBuilder private func fileRowContext<Content: View>(
+    _ item: CloudItem, @ViewBuilder content: () -> Content
+  ) -> some View {
+    if usesFileActionsPanel {
+      content().onLongPressGesture { openFileActions(item) }
+    } else {
+      content().contextMenu { itemActions(item) }
+    }
+  }
+
+  private func openFileActions(_ item: CloudItem) {
+    guard !usesInlineActions, scenePhase == .active else { return }
+    if usesFileActionsPanel {
+      guard canUseFileActionsPanel else { return }
+      searchFocused = false
+      toolbarPresentation = nil
+    }
+    actions.open(item, in: store, active: true)
+  }
+
   private var actionsSheetTarget: Binding<FileActionsTarget?> {
     let presentedID = actions.target?.id
     return Binding(
-      get: { usesInlineActions ? nil : actions.target },
+      get: { usesInlineActions || usesFileActionsPanel ? nil : actions.target },
       set: { target in
         if target == nil, let presentedID { actions.dismiss(presentedID) }
       })
@@ -1808,8 +1877,14 @@ struct BrowserView: View {
         }
       } else if let presentation {
         guard !usesInlineActions else { return }
-        actions.select(presentation.id, in: store, active: scenePhase == .active, action: action)
-        return
+        if usesFileActionsPanel {
+          guard actions.consume(presentation.id, in: store, active: canUseFileActionsPanel) else {
+            return
+          }
+        } else {
+          actions.select(presentation.id, in: store, active: scenePhase == .active, action: action)
+          return
+        }
       }
       action()
     }

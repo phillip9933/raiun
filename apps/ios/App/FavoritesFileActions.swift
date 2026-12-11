@@ -44,37 +44,114 @@ struct FileActionButton: View {
   }
 }
 
+enum FileActionsPresentationStyle {
+  case sheet
+  case compactPanel
+}
+
 @MainActor
 struct FileActionsSheet<Actions: View>: View {
   let itemName: String
   let cancel: () -> Void
+  let presentation: FileActionsPresentationStyle
   @ViewBuilder let actions: () -> Actions
+  @Environment(\.raiunTheme) private var theme
+  @AppStorage(RaiunChromeSurface.menu.storageKey)
+  private var menuAppearance = RaiunSurfaceFinish.opaque.rawValue
+
+  init(
+    itemName: String, cancel: @escaping () -> Void,
+    presentation: FileActionsPresentationStyle = .sheet,
+    @ViewBuilder actions: @escaping () -> Actions
+  ) {
+    self.itemName = itemName
+    self.cancel = cancel
+    self.presentation = presentation
+    self.actions = actions
+  }
 
   var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: itemName)
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
-          actions()
-            .buttonStyle(.borderless)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-      }
-      .accessibilityIdentifier("files.actions.options")
-      .navigationTitle("Actions")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", role: .cancel, action: cancel)
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("files.actions.cancel")
-        }
-      }
-      .accessibilityAction(.escape) { cancel() }
+    switch presentation {
+    case .sheet: sheetContent
+    case .compactPanel: compactPanelContent
     }
+  }
+
+  private var options: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(verbatim: itemName)
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+        actions()
+          .buttonStyle(.borderless)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding()
+    }
+    .accessibilityIdentifier("files.actions.options")
+  }
+
+  private var sheetContent: some View {
+    NavigationStack {
+      options
+        .navigationTitle("Actions")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel", role: .cancel, action: cancel)
+              .keyboardShortcut(.cancelAction)
+              .accessibilityIdentifier("files.actions.cancel")
+          }
+        }
+        .accessibilityAction(.escape) { cancel() }
+    }
+  }
+
+  private var compactPanelContent: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Text("Actions")
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Button(role: .cancel, action: cancel) {
+          Text("Cancel")
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .keyboardShortcut(.cancelAction)
+        .accessibilityIdentifier("files.actions.cancel")
+      }
+      .padding(.horizontal)
+      .padding(.vertical, 4)
+
+      Rectangle()
+        .fill(theme.divider)
+        .frame(height: 1)
+        .accessibilityHidden(true)
+
+      options
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .background {
+      let finish = RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque
+      if finish == .opaque {
+        theme.surface
+      } else {
+        RaiunChromeBackground(finish: finish)
+      }
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .strokeBorder(theme.divider, lineWidth: 1)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+    .accessibilityAction(.escape) { cancel() }
   }
 }
 
