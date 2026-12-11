@@ -679,12 +679,17 @@ jobs:
             if xcrun simctl ui "$simulator" content_size "$maximum_size" \
               && xcrun simctl ui "$simulator" content_size > "$size_receipt" \
               && [[ "$(cat "$size_receipt")" == "$maximum_size" ]]; then
-              xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-                "${collection_tests[@]}" -resultBundlePath "$maximum_result" test-without-building \
+              TEST_RUNNER_RAIUN_COLLECTIONS_MAXIMUM_TEXT=1 \
+                xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                -only-testing:RaiunUITests/RecentsJourneyTests/testCollectionsNoticesWrapAndAreReachableAtMaximumTextSize \
+                -resultBundlePath "$maximum_result" test-without-building \
                 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/collections-maximum-text.log" || maximum_status=$?
               if [[ -d "$maximum_result" ]]; then
                 xcrun xcresulttool get test-results tests --path "$maximum_result" \
                   > "$RAIUN_VAULT_EVIDENCE/collections-maximum-tests.json" || maximum_status=1
+                jq -e '[.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier, .result]]
+                  == [["RecentsJourneyTests/testCollectionsNoticesWrapAndAreReachableAtMaximumTextSize()", "Passed"]]' \
+                  "$RAIUN_VAULT_EVIDENCE/collections-maximum-tests.json" > /dev/null || maximum_status=1
                 xcrun xcresulttool export attachments --path "$maximum_result" \
                   --output-path "$RAIUN_VAULT_EVIDENCE/collections-maximum-attachments" || maximum_status=1
               else

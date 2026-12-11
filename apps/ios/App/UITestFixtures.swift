@@ -57,10 +57,8 @@
       let store = try RecentFilesStore(root: root)
       let record = OfflineRecord(accountID: account.id, item: item, spaceID: space.id)
       try store.record(account: cloud, record: record, presentedAt: .now)
-      let location = SearchLocation(
-        accountID: account.id, space: space, parentFolder: Self.root,
-        parentItems: items, item: item,
-        breadcrumbs: [SearchBreadcrumb(name: space.name, url: Self.root, itemID: space.rootItemID)])
+      let location = SearchLocation.fixtureAtSpaceRoot(
+        accountID: account.id, space: space, items: items, selected: item)
       return RecentsServices(
         disk: try RecentsDisk(root: root), authorization: { .bearer("fixture-only") },
         resolve: { locator, _ in

@@ -4,6 +4,32 @@ import XCTest
 /// This does not establish positive Recents protocol or live-server acceptance.
 final class RecentsJourneyTests: XCTestCase {
   @MainActor
+  func testCollectionsNoticesWrapAndAreReachableAtMaximumTextSize() throws {
+    continueAfterFailure = false
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["RAIUN_COLLECTIONS_MAXIMUM_TEXT"] == "1",
+      "Run after verifying maximum accessibility text size on the disposable Simulator.")
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launch()
+    defer { app.terminate() }
+
+    for destination in ["favorites", "recents"] {
+      try NavigationJourney.open(destination, in: app)
+      XCTAssertTrue(app.navigationBars[destination.capitalized].waitForExistence(timeout: 8))
+      let list = app.collectionViews.firstMatch
+      XCTAssertTrue(list.waitForExistence(timeout: 8))
+      let error = app.staticTexts["\(destination).error"]
+      for _ in 0..<5 where !error.isHittable { list.swipeUp() }
+      capture(app, stage: "maximum-text-\(destination)")
+      XCTAssertTrue(error.exists && error.isHittable)
+      XCTAssertTrue(error.label.contains("These are sample files."))
+      XCTAssertGreaterThan(error.frame.height, 80, "The notice must wrap at the selected size.")
+      try app.performAccessibilityAudit(for: .all)
+    }
+  }
+
+  @MainActor
   func testRecentOpensThroughFilesFromDockAndHistory() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

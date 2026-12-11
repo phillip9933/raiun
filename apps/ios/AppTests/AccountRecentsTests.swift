@@ -203,14 +203,9 @@
     }
 
     private func recentLocation(_ h: LocalPreviewHarness) -> SearchLocation {
-      SearchLocation(
-        accountID: h.data.accountID, space: h.data.space, parentFolder: h.data.space.davRoot,
-        parentItems: [h.data.item], item: h.data.item,
-        breadcrumbs: [
-          SearchBreadcrumb(
-            name: h.data.space.name, url: h.data.space.davRoot,
-            itemID: h.data.space.rootItemID)
-        ])
+      SearchLocation.fixtureAtSpaceRoot(
+        accountID: h.data.accountID, space: h.data.space,
+        items: [h.data.item], selected: h.data.item)
     }
   }
 #endif

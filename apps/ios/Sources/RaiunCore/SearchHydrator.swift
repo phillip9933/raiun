@@ -15,6 +15,20 @@ public struct SearchLocation: Sendable {
   public let parentItems: [CloudItem]
   public let item: CloudItem
   public let breadcrumbs: [SearchBreadcrumb]
+
+  #if DEBUG
+    // DEV-LIMIT(IOS-011): Hosted and UI fixtures use a synthetic Space root.
+    public static func fixtureAtSpaceRoot(
+      accountID: String, space: CloudSpace, items: [CloudItem], selected item: CloudItem
+    ) -> SearchLocation {
+      SearchLocation(
+        accountID: accountID, space: space, parentFolder: space.davRoot, parentItems: items,
+        item: item,
+        breadcrumbs: [
+          SearchBreadcrumb(name: space.name, url: space.davRoot, itemID: space.rootItemID)
+        ])
+    }
+  #endif
 }
 
 public enum SearchHydrationError: Error, Equatable, Sendable, LocalizedError {
