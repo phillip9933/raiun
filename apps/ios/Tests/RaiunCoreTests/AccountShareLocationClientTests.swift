@@ -49,6 +49,76 @@ final class AccountShareLocationClientTests: XCTestCase {
       })
   }
 
+  func testRetrievePublicLinkUsesOnlyScopedReadsAfterExactOrdinaryLocation() async throws {
+    let transport = SearchFixtureTransport([
+      sharingCapabilities(), inventory(),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      SearchFixtures.report([SearchFixtures.row(targetURL.absoluteString, id: targetID)]),
+      SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]), itemShares(), itemSharesWithURL(),
+    ])
+    let (snapshot, review) = reviewFixture()
+    let scopeChecks = ObservedRequestCounts()
+
+    let link = try await ItemSharingClient(account: account, transport: transport)
+      .retrievePublicLinkResource(review, in: snapshot, credential: credential) {
+        await scopeChecks.record(await transport.recorded().count)
+      }
+
+    XCTAssertEqual(link.url.absoluteString, "https://share.example.test/s/synthetic-token")
+    let requests = await transport.recorded()
+    XCTAssertEqual(
+      requests.map(\.httpMethod),
+      [
+        "GET", "GET", "GET", "GET", "REPORT", "GET", "PROPFIND", "GET", "GET", "PROPFIND", "GET",
+        "GET",
+      ])
+    XCTAssertTrue(
+      requests.allSatisfy { ["GET", "REPORT", "PROPFIND"].contains($0.httpMethod ?? "") })
+    XCTAssertTrue(
+      requests.allSatisfy {
+        $0.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic-search-token"
+      })
+    let observedCounts = await scopeChecks.values
+    XCTAssertEqual(observedCounts, Set(0...requests.count))
+  }
+
+  func testWithdrawnScopeStopsBeforePublicLinkRetrievalRequest() async throws {
+    let transport = SearchFixtureTransport([
+      sharingCapabilities(), inventory(),
+      sharingCapabilities(), SearchFixtures.spaces(),
+      SearchFixtures.report([SearchFixtures.row(targetURL.absoluteString, id: targetID)]),
+      SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]),
+    ])
+    let (snapshot, review) = reviewFixture()
+
+    do {
+      _ = try await ItemSharingClient(account: account, transport: transport)
+        .retrievePublicLinkResource(review, in: snapshot, credential: credential) {
+          if await transport.recorded().count == 7 { throw CancellationError() }
+        }
+      XCTFail("A withdrawn scene scope must stop before public-link retrieval.")
+    } catch is CancellationError {}
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 7)
+    XCTAssertFalse(
+      requests.contains {
+        $0.url?.path.hasSuffix("/shares") == true && $0.url?.query?.contains("space=") == true
+      })
+  }
+
   func testDirectGrantLocateRevalidatesInventoryAndHydratesExactOrdinaryFile() async throws {
     let transport = SearchFixtureTransport([
       sharingCapabilities(), ordinaryInventory(),
@@ -525,6 +595,13 @@ final class AccountShareLocationClientTests: XCTestCase {
     SearchFixtures.json(
       """
       {"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK","totalitems":"1"},"data":[{"id":"\(shareID)","share_type":3,"item_source":"\(targetID)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"name":"Reviewed link"}]}}
+      """)
+  }
+
+  private func itemSharesWithURL() -> HTTPResponse {
+    SearchFixtures.json(
+      """
+      {"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK","totalitems":"1"},"data":[{"id":"\(shareID)","share_type":3,"item_source":"\(targetID)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"name":"Reviewed link","url":"https://share.example.test/s/synthetic-token"}]}}
       """)
   }
 

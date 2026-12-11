@@ -1,6 +1,7 @@
 import Foundation
 import RaiunCore
 import SwiftUI
+import UIKit
 
 /// Account Shares content for an existing navigation stack. Snapshots and the
 /// selected category are volatile and belong only to the current admitted scene.
@@ -227,6 +228,17 @@ private struct AccountShareInventoryList: View {
           try store.installSearchLocation(location, context: context)
           details = nil
           onLocated()
+        },
+        copyLink: { review in
+          guard detailsAreCurrent(detail) else { throw CancellationError() }
+          let link = try await store.retrievePublicInventoryLink(
+            review, in: detail.snapshot, context: context, scene: scope.scene,
+            sceneRevision: scope.revision)
+          try Task.checkCancellation()
+          guard detailsAreCurrent(detail), UIApplication.shared.applicationState == .active,
+            UIApplication.shared.isProtectedDataAvailable
+          else { throw CancellationError() }
+          copyPublicLinkOnThisDevice(link)
         },
         onRevoked: { refreshed in
           guard detailsAreCurrent(detail) else { return }

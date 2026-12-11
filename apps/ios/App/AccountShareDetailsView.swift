@@ -7,6 +7,7 @@ struct AccountShareDetailsView: View {
   let load: @MainActor () async throws -> AccountShareInventoryDetails
   let revoke: @MainActor (AccountShareInventoryDetails) async throws -> AccountShareInventory
   let locate: @MainActor (AccountShareInventoryDetails) async throws -> Void
+  let copyLink: @MainActor (AccountShareInventoryDetails) async throws -> Void
   let onRevoked: @MainActor (AccountShareInventory) -> Void
 
   @Environment(\.dismiss) private var dismiss
@@ -16,6 +17,8 @@ struct AccountShareDetailsView: View {
   @State private var revocation: Task<Void, Never>?
   @State private var locationLookup: Task<Void, Never>?
   @State private var locationUnavailable = false
+  @State private var copying: Task<Void, Never>?
+  @State private var copyResult: CopyResult?
 
   private enum LoadState {
     case loading
@@ -23,6 +26,10 @@ struct AccountShareDetailsView: View {
     case unavailable
     case revocationUnconfirmed
   }
+
+  private enum CopyResult: Equatable { case copied, unverified }
+
+  private var working: Bool { revocation != nil || locationLookup != nil || copying != nil }
 
   var body: some View {
     let current = isCurrent()
@@ -101,15 +108,19 @@ struct AccountShareDetailsView: View {
         Text(verbatim: details.permissions.displayDescription)
           .fixedSize(horizontal: false, vertical: true)
       }
+      if details.canLocatePublicLinkResource {
+        copyLinkSection(details)
+      }
       if allowsRevocation(details) {
         Section {
           if revocation != nil {
             ProgressView("Revoking share…")
           } else {
             Button("Revoke share", systemImage: "person.badge.minus", role: .destructive) {
-              guard isCurrent() else { return }
+              guard isCurrent(), !working else { return }
               confirmation = true
             }
+            .disabled(working)
             .accessibilityIdentifier("shares.inventory.detail.revoke")
           }
         }
@@ -120,6 +131,7 @@ struct AccountShareDetailsView: View {
             ProgressView("Locating shared item…")
           } else {
             Button("Locate shared item", systemImage: "folder") { locateReviewedItem(details) }
+              .disabled(working)
               .accessibilityIdentifier("shares.inventory.detail.locate")
           }
           if locationUnavailable {
@@ -143,8 +155,38 @@ struct AccountShareDetailsView: View {
     }
   }
 
+  private func copyLinkSection(_ details: AccountShareInventoryDetails) -> some View {
+    Section {
+      if copying != nil {
+        ProgressView("Checking sharing…")
+      } else {
+        Button("Copy link", systemImage: "doc.on.doc") { copyReviewedLink(details) }
+          .disabled(working || copyResult == .unverified)
+          .accessibilityIdentifier("shares.inventory.detail.copy-link")
+      }
+      if let copyResult {
+        Group {
+          switch copyResult {
+          case .copied: Text(PublicLinkCopyFeedback.message)
+          case .unverified:
+            Text(PublicLinkCopyFeedback.verificationFailed)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("shares.inventory.detail.copy-status")
+        if copyResult == .unverified {
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            self.copyResult = nil
+            attempt = UUID()
+          }
+          .disabled(working)
+        }
+      }
+    }
+  }
+
   private func revokeReviewedShare() {
-    guard revocation == nil, isCurrent(), case .loaded(let review) = state,
+    guard !working, isCurrent(), case .loaded(let review) = state,
       allowsRevocation(review)
     else {
       return
@@ -170,7 +212,7 @@ struct AccountShareDetailsView: View {
   }
 
   private func locateReviewedItem(_ review: AccountShareInventoryDetails) {
-    guard locationLookup == nil, isCurrent(),
+    guard !working, isCurrent(),
       review.canLocatePublicLinkResource || review.canLocateOrdinaryShareResource
     else { return }
     let requested = attempt
@@ -186,6 +228,24 @@ struct AccountShareDetailsView: View {
     }
   }
 
+  private func copyReviewedLink(_ review: AccountShareInventoryDetails) {
+    guard !working, copyResult != .unverified, isCurrent(), review.canLocatePublicLinkResource
+    else { return }
+    let requested = attempt
+    copyResult = nil
+    copying = Task { @MainActor in
+      defer { if attempt == requested { copying = nil } }
+      do {
+        try await copyLink(review)
+        guard !Task.isCancelled, isCurrent(), attempt == requested else { return }
+        copyResult = .copied
+      } catch {
+        guard !Task.isCancelled, isCurrent(), attempt == requested else { return }
+        copyResult = .unverified
+      }
+    }
+  }
+
   private func closeReview() {
     confirmation = false
     revocation?.cancel()
@@ -193,6 +253,9 @@ struct AccountShareDetailsView: View {
     locationLookup?.cancel()
     locationLookup = nil
     locationUnavailable = false
+    copying?.cancel()
+    copying = nil
+    copyResult = nil
     state = .unavailable
   }
 }

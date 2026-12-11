@@ -63,6 +63,18 @@ extension AppStore {
     }
   }
 
+  func retrievePublicInventoryLink(
+    _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID
+  ) async throws -> TransientPublicLink {
+    try await withAccountShareInventoryClient(
+      context, in: scene, sceneRevision: sceneRevision, requiresProtectedData: true
+    ) { client, authorization, requireCurrent in
+      try await client.retrievePublicLinkResource(
+        review, in: inventory, credential: authorization, requireCurrent: requireCurrent)
+    }
+  }
+
   func locateAccountInventoryResource(
     _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
     context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID
@@ -76,7 +88,7 @@ extension AppStore {
 
   private func withAccountShareInventoryClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, sceneRevision: UUID,
-    mutating: Bool = false,
+    mutating: Bool = false, requiresProtectedData: Bool = false,
     perform: @escaping @Sendable (
       ItemSharingClient, AccessCredential, @escaping @Sendable () async throws -> Void
     ) async throws -> Result
@@ -90,7 +102,7 @@ extension AppStore {
     let requireCurrent: @MainActor @Sendable () throws -> Void = {
       try self.requireAccountShareInventory(
         context, in: scene, revision: sceneRevision, admission: admission)
-      if mutating {
+      if mutating || requiresProtectedData {
         guard UIApplication.shared.applicationState == .active,
           UIApplication.shared.isProtectedDataAvailable
         else { throw CancellationError() }

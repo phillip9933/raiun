@@ -18,10 +18,21 @@ struct PublicLinkServices {
 
 struct PublicLinkCopyFeedback: Equatable {
   let shareID: Data
-  static let message =
-    "Link copied on this device. The clipboard copy expires in five minutes."
+  static var message: String {
+    String(localized: "Link copied on this device. The clipboard copy expires in five minutes.")
+  }
+  static var verificationFailed: String {
+    String(localized: "The link could not be verified. Refresh sharing and try again.")
+  }
 
   func matches(_ id: String) -> Bool { shareID == Data(id.utf8) }
+}
+
+@MainActor
+func copyPublicLinkOnThisDevice(_ link: TransientPublicLink) {
+  UIPasteboard.general.setItems(
+    [[UTType.url.identifier: link.urlForUserAction()]],
+    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
 }
 
 @MainActor
@@ -72,7 +83,7 @@ final class PublicLinksController: ObservableObject {
         notice = PublicLinkCopyFeedback.message
       } catch {
         guard ticket == epoch, services.current(), !Task.isCancelled else { return }
-        notice = "The link could not be verified. Refresh sharing and try again."
+        notice = PublicLinkCopyFeedback.verificationFailed
         needsRefresh = true
       }
     }
@@ -210,11 +221,7 @@ extension AppStore {
       refresh: refresh,
       copy: { link in
         guard self.sharingContextIsCurrent(context) else { return }
-        // Explicit user action only. Do not populate Universal Clipboard or keep
-        // a secret URL in view state, account metadata or transfer history.
-        UIPasteboard.general.setItems(
-          [[UTType.url.identifier: link.urlForUserAction()]],
-          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        copyPublicLinkOnThisDevice(link)
       })
   }
 }

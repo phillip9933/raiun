@@ -8853,6 +8853,88 @@
         }
       }
     },
+    "Link copied on this device. The clipboard copy expires in five minutes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Link wurde auf dieses Gerät kopiert. Die Kopie in der Zwischenablage läuft in fünf Minuten ab."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link copied on this device. The clipboard copy expires in five minutes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace copiado en este dispositivo. La copia del portapapeles caduca en cinco minutos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien copié sur cet appareil. La copie dans le presse-papiers expire dans cinq minutes."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスにリンクをコピーしました。クリップボードのコピーは5分で期限切れになります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligação copiada neste dispositivo. A cópia na área de transferência expira em cinco minutos."
+          }
+        }
+      }
+    },
+    "The link could not be verified. Refresh sharing and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Link konnte nicht überprüft werden. Aktualisiere die Freigaben und versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link could not be verified. Refresh sharing and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo verificar el enlace. Actualiza la lista de elementos compartidos e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier le lien. Actualisez les partages et réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクを確認できませんでした。共有情報を更新してから、もう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a ligação. Atualize as partilhas e tente novamente."
+          }
+        }
+      }
+    },
     "Copy link": {
       "extractionState": "manual",
       "localizations": {

@@ -1,6 +1,38 @@
 import Foundation
 
 extension ItemSharingClient {
+  /// Retrieves a public link only after locating the exact ordinary resource
+  /// from the reviewed outgoing-share snapshot. The URL remains transient.
+  public func retrievePublicLinkResource(
+    _ reviewed: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void = {}
+  ) async throws -> TransientPublicLink {
+    guard reviewed.canLocatePublicLinkResource,
+      let identity = reviewed.grantIdentity,
+      identity.kind == .publicLink,
+      let shareID = String(data: identity.shareID, encoding: .utf8),
+      (try? PublicLinkPolicy.encodedID(shareID)) != nil
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let location = try await locatePublicLinkResource(
+      reviewed, in: inventory, credential: credential, requireCurrent: requireCurrent)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard Data(location.item.id.utf8) == identity.resourceID,
+      location.item.isFolder == identity.isFolder,
+      !location.item.isEncryptedBoundary
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    let scoped = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
+    let link = try await PublicLinksClient(
+      account: account, metadataTransport: scoped, actionTransport: scoped
+    ).retrieve(shareID: shareID, for: location.item, in: location.space, credential: credential)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    return link
+  }
+
   /// Resolves one reviewed public-link resource without changing browser state.
   /// The OCS path is used only as a bounded search-name seed; identity comes
   /// from the exact OCS resource ID and the canonical DAV parent listing.

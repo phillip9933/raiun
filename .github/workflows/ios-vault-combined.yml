@@ -44,6 +44,7 @@ jobs:
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
       RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
       RAIUN_IOS_COLLECTIONS_A11Y: ${{ contains(github.event.head_commit.message, '[ios-collections-a11y]') }}
+      RAIUN_IOS_ACCOUNT_PUBLIC_LINK: ${{ contains(github.event.head_commit.message, '[ios-account-public-link]') }}
       RAIUN_IOS_SHEET_GEOMETRY: ${{ contains(github.event.head_commit.message, '[ios-sheet-geometry]') }}
       RAIUN_IOS_COMPACT_FILE_ACTIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-file-actions]') }}
       RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
@@ -98,6 +99,9 @@ jobs:
       - name: Run standalone core tests on macOS
         if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true' || env.RAIUN_IOS_BACKUP_NETWORK == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
+      - name: Run scoped public-link core tests on macOS
+        if: env.RAIUN_IOS_ACCOUNT_PUBLIC_LINK == 'true'
+        run: swift test --filter 'AccountShareLocationClientTests|PublicLinksClientTests' 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/account-public-link-tests.log"
       - name: Run encrypted offline envelope tests on macOS
         if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true' && env.RAIUN_IOS_COMPACT_REGRESSIONS != 'true'
         run: swift test --filter EncryptedFileContentTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
@@ -304,6 +308,9 @@ jobs:
               -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
               -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
             )
+            if [[ "$RAIUN_IOS_ACCOUNT_PUBLIC_LINK" == true ]]; then
+              collection_tests+=(-only-testing:RaiunAppTests/PublicLinksControllerTests)
+            fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               "${collection_tests[@]}" \
               -resultBundlePath "$result" test-without-building \
