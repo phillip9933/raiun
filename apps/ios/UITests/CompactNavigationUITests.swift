@@ -50,6 +50,13 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(create.waitForExistence(timeout: 5))
     XCTAssertEqual(create.label, "Create Space")
     XCTAssertFalse(add.exists)
+    let spacesTitle = app.staticTexts["files.locations.title"]
+    let refresh = app.buttons["files.locations.refresh"]
+    XCTAssertTrue(spacesTitle.exists && refresh.isHittable)
+    XCTAssertEqual(spacesTitle.label, "Spaces")
+    XCTAssertEqual(spacesTitle.frame.midY, refresh.frame.midY, accuracy: 4)
+    XCTAssertFalse(app.staticTexts["Locations"].exists)
+    XCTAssertFalse(app.buttons["files.view-history"].exists)
     capture(app, name: "storm-compact-spaces-create")
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.023, dy: 0.52))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.52))

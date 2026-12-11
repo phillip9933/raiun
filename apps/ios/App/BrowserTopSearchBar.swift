@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Keeps the local folder filter distinct from the explicitly opened account search.
-struct BrowserTopSearchBar<AccountMenu: View>: View {
+struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunCompactDrawerIsOpen) private var drawerOpen
@@ -15,10 +15,12 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
   let accountActionsEnabled: Bool
   let notificationsOpen: Bool
   let rootAccountSearchOpen: Bool
+  let destinationTitle: LocalizedStringKey?
   let openMenu: (@MainActor () -> Void)?
   let openAccountSearch: @MainActor () -> Void
   let openNotifications: @MainActor () -> Void
   @ViewBuilder let accountMenu: () -> AccountMenu
+  @ViewBuilder let destinationAction: () -> DestinationAction
 
   private var searchVisible: Bool { hasFolder && (searchExpanded || !query.isEmpty) }
 
@@ -26,11 +28,20 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 4) {
         navigationMenu
-        wordmark
-        searchAction
+        if let destinationTitle {
+          Text(destinationTitle)
+            .font(.title3.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("files.locations.title")
+          destinationAction()
+        } else {
+          wordmark
+          searchAction
+        }
         accountActions
       }
-      if searchVisible { folderSearch }
+      if destinationTitle == nil && searchVisible { folderSearch }
     }
     .padding(.horizontal, 12)
     .padding(.top, 8)

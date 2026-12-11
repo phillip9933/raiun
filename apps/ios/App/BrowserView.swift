@@ -397,10 +397,10 @@ struct BrowserView: View {
         if store.selectedSpace != nil {
           if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
           folderBreadcrumb
-        } else if usesCompactFilesChrome {
+        } else if usesCompactFilesChrome && !showsCompactSpacesRoot {
           compactLocationsHeader
         }
-        if !isSelectingFiles { browseToolbar }
+        if !isSelectingFiles && !showsCompactSpacesRoot { browseToolbar }
       }
     }
     .background {
@@ -519,6 +519,7 @@ struct BrowserView: View {
           searchExpanded = false
           search = ""
           searchFocused = false
+          rootAccountSearch = nil
           toolbarPresentation = nil
         }
         .task(id: folderAddRequest?.id) {
@@ -862,12 +863,16 @@ struct BrowserView: View {
   }
 
   private var refreshLocationsButton: some View {
-    Button("Refresh", systemImage: "arrow.clockwise") {
+    Button {
       guard let scope = currentToolbarScope else { return }
       Task { @MainActor in
         guard currentToolbarScope == scope else { return }
         await store.refreshSpaces()
       }
+    } label: {
+      Label("Refresh", systemImage: "arrow.clockwise")
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
     }
     .disabled(currentToolbarScope == nil)
     .accessibilityIdentifier("files.locations.refresh")
@@ -935,6 +940,8 @@ struct BrowserView: View {
   private var usesCompactFilesChrome: Bool { openNavigationMenu != nil }
 
   private var isSpaceCreationButton: Bool { isSpacesTab && store.selectedSpace == nil }
+
+  private var showsCompactSpacesRoot: Bool { usesCompactFilesChrome && isSpaceCreationButton }
 
   private var hasCompactPersonalRoot: Bool {
     usesCompactFilesChrome && store.selectedSpace?.isPersonal == true
@@ -1483,6 +1490,7 @@ struct BrowserView: View {
         && !store.loading && !store.recoveryRequired && !store.recoveryInProgress,
       notificationsOpen: accountNotifications != nil,
       rootAccountSearchOpen: rootAccountSearch != nil,
+      destinationTitle: showsCompactSpacesRoot ? "Spaces" : nil,
       openMenu: openNavigationMenu == nil ? nil : openBrowseDrawer,
       openAccountSearch: toggleRootAccountSearch,
       openNotifications: {
@@ -1491,7 +1499,13 @@ struct BrowserView: View {
         toolbarPresentation = nil
         accountNotifications = store.notificationsContext()
       },
-      accountMenu: { accountMenu }
+      accountMenu: { accountMenu },
+      destinationAction: {
+        if store.selectedAccount != nil {
+          refreshLocationsButton.labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+        }
+      }
     )
   }
 
@@ -1575,7 +1589,7 @@ struct BrowserView: View {
             .listRowBackground(theme.surface)
           }
         }
-        Section("Locations") {
+        Section {
           if store.spaces.isEmpty && !store.loading {
             emptyLocations
               .listRowBackground(Color.clear)
@@ -1585,6 +1599,8 @@ struct BrowserView: View {
             locationRow(space)
               .listRowBackground(theme.surface)
           }
+        } header: {
+          if !showsCompactSpacesRoot { Text("Locations") }
         }
         if case .loaded = store.spaceDiscovery, !store.isUITest {
           Section {

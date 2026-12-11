@@ -454,8 +454,8 @@ struct AppNavigation: View {
       personalRequest = PersonalRequest()
     case .spaces:
       personalRequest = nil
+      clearQuery = UUID()
       if store.selectedSpace != nil {
-        clearQuery = UUID()
         store.showSpaceLocations()
       }
     default:
