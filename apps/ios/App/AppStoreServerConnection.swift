@@ -30,7 +30,7 @@ extension AppStore {
     return try await probe.check(
       pkcs12: pkcs12, passphrase: passphrase,
       requireCurrent: {
-        try await self.requireClientCertificateScope(
+        try self.requireClientCertificateScope(
           context, in: scene, revision: revision, admission: admission, ticket: ticket)
       }, ticket: ticket)
   }

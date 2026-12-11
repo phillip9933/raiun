@@ -4,6 +4,19 @@ import XCTest
 @testable import RaiunCore
 
 final class ClientCertificateProbeTests: XCTestCase {
+  func testTicketAllowsAtMostOneIdentityAndRefusesARevokedOffer() {
+    let admitted = ClientCertificateProbeTicket()
+    XCTAssertTrue(admitted.claimIdentityOffer())
+    XCTAssertTrue(admitted.isCurrent)
+    XCTAssertFalse(admitted.claimIdentityOffer())
+    admitted.invalidate()
+    XCTAssertFalse(admitted.isCurrent)
+
+    let revoked = ClientCertificateProbeTicket()
+    revoked.invalidate()
+    XCTAssertFalse(revoked.claimIdentityOffer())
+  }
+
   func testRejectsOversizedPKCS12BeforeRouteOrImport() async throws {
     let probe = try ClientCertificateProbe(server: XCTUnwrap(URL(string: "https://example.test")))
     do {

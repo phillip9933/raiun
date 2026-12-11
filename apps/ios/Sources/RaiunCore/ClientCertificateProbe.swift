@@ -13,20 +13,21 @@ public enum ClientCertificateProbeResult: Equatable, Sendable {
   case noClientCertificateChallenge(statusCode: Int)
 }
 
-/// Revocation and the single TLS credential handoff share the same admission gate.
+/// A foreground attempt can release its identity to one TLS challenge at most.
 public final class ClientCertificateProbeTicket: Sendable {
-  private let admitted = Mutex(true)
+  private enum State { case ready, offered, revoked }
+  private let state = Mutex(State.ready)
 
   public init() {}
 
-  public var isCurrent: Bool { admitted.withLock { $0 } }
+  public var isCurrent: Bool { state.withLock { $0 != .revoked } }
 
-  public func invalidate() { admitted.withLock { $0 = false } }
+  public func invalidate() { state.withLock { $0 = .revoked } }
 
-  fileprivate func whileCurrent(_ deliver: () -> Void) -> Bool {
-    admitted.withLock { current in
-      guard current else { return false }
-      deliver()
+  func claimIdentityOffer() -> Bool {
+    state.withLock { current in
+      guard current == .ready else { return false }
+      current = .offered
       return true
     }
   }
@@ -49,9 +50,10 @@ public struct ClientCertificateProbe: Sendable {
   public func check(
     pkcs12: Data,
     passphrase: String,
-    requireCurrent: @escaping @Sendable () async throws -> Void,
+    requireCurrent: @escaping @MainActor @Sendable () throws -> Void,
     ticket: ClientCertificateProbeTicket
   ) async throws -> ClientCertificateProbeResult {
+    defer { ticket.invalidate() }
     try Task.checkCancellation()
     try await requireCurrent()
     try requireCurrentTicket(ticket)
@@ -122,6 +124,7 @@ public struct ClientCertificateProbe: Sendable {
       (200...599).contains(http.statusCode), !(300..<400).contains(http.statusCode),
       delegate.systemTrustAccepted, !delegate.challengeWasRefused
     else { throw CloudError.invalidResponse }
+    try HTTPResponse.validateContentRange(http.value(forHTTPHeaderField: "Content-Range"))
 
     // HEAD must not deliver a representation body. Stop at the first byte and invalidate the
     // session rather than accepting or buffering an unexpected response.
@@ -255,7 +258,7 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
 
   private let scope: ClientCertificateProbeScope
   private let credential: URLCredential
-  private let requireCurrent: @Sendable () async throws -> Void
+  private let requireCurrent: @MainActor @Sendable () throws -> Void
   private let ticket: ClientCertificateProbeTicket
   private let handshake = Mutex(Handshake.awaitingTrust)
 
@@ -278,7 +281,7 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
 
   init(
     scope: ClientCertificateProbeScope, credential: URLCredential,
-    requireCurrent: @escaping @Sendable () async throws -> Void,
+    requireCurrent: @escaping @MainActor @Sendable () throws -> Void,
     ticket: ClientCertificateProbeTicket
   ) {
     self.scope = scope
@@ -313,6 +316,13 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
   ) {
     let space = challenge.protectionSpace
     let current = ticket.isCurrent
+    #if DEBUG && os(iOS) && targetEnvironment(simulator)
+      switch space.authenticationMethod {
+      case NSURLAuthenticationMethodServerTrust: print("native-tls challenge=server-trust")
+      case NSURLAuthenticationMethodClientCertificate: print("native-tls challenge=client-identity")
+      default: print("native-tls challenge=other")
+      }
+    #endif
     let decision: Decision = handshake.withLock { state in
       guard current, taskIsScoped, challenge.previousFailureCount == 0, scope.admits(space) else {
         state = .refused
@@ -352,41 +362,46 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
       }
     }
 
-    Task {
-      do {
-        try await requireCurrent()
-      } catch {
-        handshake.withLock { $0 = .refused }
-        completionHandler(.cancelAuthenticationChallenge, nil)
-        return
-      }
-      guard ticket.isCurrent else {
-        handshake.withLock { $0 = .refused }
-        completionHandler(.cancelAuthenticationChallenge, nil)
-        return
-      }
-
-      if case .offerIdentity = decision {
-        let offered = handshake.withLock { state -> Bool in
-          guard case .identityPending(let leaf) = state else { return false }
-          state = .identityOffered(leaf: leaf)
-          return true
+    switch decision {
+    case .performDefaultHandling where ticket.isCurrent:
+      // System trust does not send a client certificate. Complete it on the delegate queue.
+      completeChallenge(.performDefaultHandling, handler: completionHandler)
+    case .offerIdentity:
+      // Check scene authorization and hand off the identity in one main-actor turn.
+      // Never call a Foundation completion handler while holding a mutex.
+      Task { @MainActor in
+        do {
+          try requireCurrent()
+          guard ticket.claimIdentityOffer() else { throw CancellationError() }
+          let offered = handshake.withLock { state -> Bool in
+            guard case .identityPending(let leaf) = state else { return false }
+            state = .identityOffered(leaf: leaf)
+            return true
+          }
+          guard offered else { throw CancellationError() }
+          completeChallenge(.useCredential, handler: completionHandler)
+        } catch {
+          completeChallenge(.cancelAuthenticationChallenge, handler: completionHandler)
         }
-        guard offered, ticket.whileCurrent({ completionHandler(.useCredential, credential) }) else {
-          handshake.withLock { $0 = .refused }
-          completionHandler(.cancelAuthenticationChallenge, nil)
-          return
-        }
-      } else if case .performDefaultHandling = decision {
-        guard ticket.whileCurrent({ completionHandler(.performDefaultHandling, nil) }) else {
-          handshake.withLock { $0 = .refused }
-          completionHandler(.cancelAuthenticationChallenge, nil)
-          return
-        }
-      } else {
-        completionHandler(.cancelAuthenticationChallenge, nil)
       }
+    case .performDefaultHandling, .cancel:
+      completeChallenge(.cancelAuthenticationChallenge, handler: completionHandler)
     }
+  }
+
+  private func completeChallenge(
+    _ disposition: URLSession.AuthChallengeDisposition,
+    handler: @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    if disposition == .cancelAuthenticationChallenge { handshake.withLock { $0 = .refused } }
+    #if DEBUG && os(iOS) && targetEnvironment(simulator)
+      switch disposition {
+      case .performDefaultHandling: print("native-tls decision=system-trust")
+      case .useCredential: print("native-tls decision=offer-once")
+      default: print("native-tls decision=refused")
+      }
+    #endif
+    handler(disposition, disposition == .useCredential ? credential : nil)
   }
 
   func urlSession(
