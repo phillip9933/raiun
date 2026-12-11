@@ -327,8 +327,10 @@ and live backup acceptance remain open.
 
 Folder backups in Settings has a floating Add button. It opens the same
 setup form and asks for a verified destination before enabling the local
-source picker. The Profiles list refreshes after saving. Native and
-signed-in verification of the Settings entry remain pending.
+source picker. The Profiles list refreshes after saving. The hosted scope
+tests passed on iOS 18.5 and 27.2. Opening the Settings picker and saving
+against a signed-in account still need phone verification.
+[Backup simulator results](https://github.com/phillip9933/raiun/actions/runs/48752695022)
 
 The Spaces screen offers **Disabled Spaces** after account discovery. It shows
 ordinary project Spaces that the server marks disabled and lets the active
@@ -414,7 +416,10 @@ supplies those values. Unknown values stay at the end in either direction.
 The saved inventory retains its existing format, so date and size sorting
 may become available after the first successful refresh. Filtering and
 sorting run off the main thread. Actions still resolve the exact item in
-its folder before use. Native validation is pending.
+its folder before use. The native inventory, sorting and Favorites
+journey checks passed. The same run timed out in the separate Recents
+journey. Live sorting still depends on the server response.
+[Favorites simulator results](https://github.com/phillip9933/raiun/actions/runs/48751572641)
 
 The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file
