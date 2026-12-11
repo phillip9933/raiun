@@ -127,7 +127,7 @@ struct ReceivedSharesView: View {
   private func content(_ request: Request) -> some View {
     List {
       if request.scene != nil {
-        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+        if UIDevice.current.userInterfaceIdiom != .phone {
           Section {
             Text(verbatim: context.account.displayName).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
