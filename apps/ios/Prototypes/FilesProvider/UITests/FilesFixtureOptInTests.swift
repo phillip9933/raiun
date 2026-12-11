@@ -357,13 +357,29 @@ final class FilesFixtureOptInTests: XCTestCase {
 
     @MainActor
     func testObserveFocusedExactRootPickerWithRegisteredDomain() throws {
+      try runFocusedExactRootPickerWithRegisteredDomain(childURLDiagnostic: false)
+    }
+
+    @MainActor
+    func testObserveFocusedExactRootPickerWithRegisteredDomainAndChildURLDiagnostic() throws {
+      try runFocusedExactRootPickerWithRegisteredDomain(childURLDiagnostic: true)
+    }
+
+    @MainActor
+    private func runFocusedExactRootPickerWithRegisteredDomain(childURLDiagnostic: Bool) throws {
       continueAfterFailure = false
       executionTimeAllowance = 360
       let fixture = XCUIApplication()
       fixture.launchArguments = [
         "--raiun-files-fixture-ui-enable", "--raiun-files-fixture-document-picker-root",
-        "83efc813-88af-412c-be90-798e0bcb8109",
       ]
+      if childURLDiagnostic {
+        fixture.launchArguments += [
+          "--raiun-files-fixture-child-url-diagnostic",
+          "--raiun-files-fixture-sentinel-metadata",
+        ]
+      }
+      fixture.launchArguments.append("83efc813-88af-412c-be90-798e0bcb8109")
       fixture.launch()
       let status = fixture.staticTexts["fixture-opt-in-status"]
       var pickerRequested = false
@@ -436,16 +452,58 @@ final class FilesFixtureOptInTests: XCTestCase {
         "FILES_PICKER_FOCUSED_V1 actual-root=exact-provider folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)"
       )
       _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
-      guard folderVisible, sentinelVisible else { throw PickerObservationError.rootUnverified }
+      if !childURLDiagnostic && (!folderVisible || !sentinelVisible) {
+        throw PickerObservationError.rootUnverified
+      }
 
       let dismissed = dismissObservedPicker(in: fixture)
       pickerRequested = !dismissed
       recordObservation("FILES_PICKER_FOCUSED_V1 dismissed=\(dismissed)")
-      cleanupAttempted = true
-      let removed = finishFocusedPickerObservation(fixture, status: status)
+      var metadataVerified: Bool?
+      let removed: Bool
+      if childURLDiagnostic {
+        guard dismissed else { throw PickerObservationError.rootUnverified }
+        recordObservation("FILES_PICKER_CHILD_URL_DIAGNOSTIC_V1 stage=picker-dismissed")
+        fixture.activate()
+        let metadataMatches = fixture.buttons.matching(
+          identifier: "fixture-opt-in-child-url-diagnostic")
+        if fixture.state == .runningForeground, metadataMatches.count == 1,
+          metadataMatches.firstMatch.isEnabled, metadataMatches.firstMatch.isHittable
+        {
+          metadataMatches.firstMatch.tap()
+          cleanupAttempted = true
+          let receipt = fixture.staticTexts["fixture-opt-in-child-url-diagnostic-receipt"]
+          let received = receipt.waitForExistence(timeout: 15)
+          let label = received ? receipt.label : ""
+          let roundTrip =
+            #"(?:exact|reverse-mismatch|forward-(?:missing|timeout|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|other):-?[0-9]+)|reverse-(?:missing|timeout|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain|other):-?[0-9]+))"#
+          let pattern = "\\Aroot=\(roundTrip) folder=\(roundTrip) sentinel=\(roundTrip)\\z"
+          metadataVerified = label.range(of: pattern, options: .regularExpression) != nil
+          recordObservation(
+            "FILES_PICKER_CHILD_URL_DIAGNOSTIC_V1 result=\(metadataVerified == true ? label : "unverified")"
+          )
+          let terminal = waitForLabel("request-failed-domain-absent", on: status, timeout: 20)
+          recordObservation("FILES_PICKER_CHILD_URL_DIAGNOSTIC_V1 cleanup-terminal=\(terminal)")
+          removed = terminal && readFocusedDomainState(fixture) == "domain-absent"
+          recordObservation("FILES_PICKER_CHILD_URL_DIAGNOSTIC_V1 exact-domain-absent=\(removed)")
+        } else {
+          recordObservation("FILES_PICKER_CHILD_URL_DIAGNOSTIC_V1 result=control-unverified")
+          cleanupAttempted = true
+          removed = finishFocusedPickerObservation(fixture, status: status)
+        }
+      } else {
+        cleanupAttempted = true
+        removed = finishFocusedPickerObservation(fixture, status: status)
+      }
       recordObservation("FILES_PICKER_FOCUSED_V1 exact-domain-absent=\(removed)")
       XCTAssertTrue(dismissed, "The synthetic picker did not close.")
       XCTAssertTrue(removed, "The fixture did not confirm exact domain removal.")
+      XCTAssertTrue(folderVisible, "The picker did not show the exact Sample Folder.")
+      XCTAssertTrue(sentinelVisible, "The picker did not show the exact root sentinel.")
+      if childURLDiagnostic {
+        XCTAssertTrue(
+          metadataVerified == true, "The exact child URL metadata receipt was unverified.")
+      }
     }
 
     @MainActor

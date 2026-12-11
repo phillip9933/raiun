@@ -148,6 +148,10 @@ private struct FixtureOptInView: View {
     ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker")
   }
 
+  private var observesChildURLDiagnostic: Bool {
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-child-url-diagnostic")
+  }
+
   @State private var status = "registering"
   @State private var confirmed = false
   @State private var cancelled = false
@@ -227,6 +231,19 @@ private struct FixtureOptInView: View {
         if !metadataReceipt.isEmpty {
           Text(verbatim: metadataReceipt)
             .accessibilityIdentifier("fixture-post-failure-metadata-receipt")
+        }
+      }
+      if observesChildURLDiagnostic {
+        Button("Check exact child URL metadata") {
+          FixtureHydrationProbe.recordFilesObservationEnd()
+          metadataRequested = true
+          cancelled = true
+        }
+        .accessibilityIdentifier("fixture-opt-in-child-url-diagnostic")
+        .disabled(status != "waiting-for-files-opt-in" || cancelled)
+        if !metadataReceipt.isEmpty {
+          Text(verbatim: metadataReceipt)
+            .accessibilityIdentifier("fixture-opt-in-child-url-diagnostic-receipt")
         }
       }
       if observesFinalDomain {
@@ -382,7 +399,16 @@ private enum FixtureHydrationProbe {
             reportFinalDomain(await finalDomainReadback())
           }
           if metadataRequested() {
-            reportMetadata(await metadataReceipt(for: registered))
+            let observesChildURLDiagnostic = ProcessInfo.processInfo.arguments.contains(
+              "--raiun-files-fixture-child-url-diagnostic")
+            if observesChildURLDiagnostic {
+              log.notice("FILES_CHILD_URL_METADATA_V1 lookup-start")
+            }
+            let receipt = await metadataReceipt(for: registered)
+            if observesChildURLDiagnostic {
+              log.notice("FILES_CHILD_URL_METADATA_V1 lookup-finished")
+            }
+            reportMetadata(receipt)
           }
           throw CheckError.optInCancelled
         }

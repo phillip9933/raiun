@@ -26,6 +26,8 @@ HOST_SENTINEL_EVENTS = {
 }
 HOST_GROUP_EVENTS = {
     "FILES_DOCUMENT_GROUP_HOST_V1 available": "document-group-host-available",
+    "FILES_CHILD_URL_METADATA_V1 lookup-start": "child-url-lookup-start",
+    "FILES_CHILD_URL_METADATA_V1 lookup-finished": "child-url-lookup-finished",
     "FILES_DOCUMENT_GROUP_HOST_V1 unavailable": "document-group-host-unavailable",
 }
 PREFIX = "FILES_ACTIVATION_PROVIDER_V1 "

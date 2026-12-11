@@ -180,9 +180,9 @@ jobs:
 
   files-opt-in:
     name: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'Files opt-in on iPhone SE / iOS 26.5' || 'Files opt-in on iPhone SE / iOS 27.2' }}
-    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-focused]') }}
+    if: ${{ contains(github.event.head_commit.message, '[files-fixture-opt-in]') || contains(github.event.head_commit.message, '[files-fixture-overflow-observation]') || contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-direct-preview]') || contains(github.event.head_commit.message, '[files-fixture-signed-control]') || contains(github.event.head_commit.message, '[files-fixture-document-group]') || contains(github.event.head_commit.message, '[files-fixture-root-sentinel]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-child-diagnostic]') }}
     runs-on: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-focused]')) && 45 || 37 }}
+    timeout-minutes: ${{ (contains(github.event.head_commit.message, '[files-fixture-edit-observation]') || contains(github.event.head_commit.message, '[files-fixture-domain-enablement]') || contains(github.event.head_commit.message, '[files-fixture-document-picker]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') || contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-focused]') || contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-child-diagnostic]')) && 45 || 37 }}
     env:
       DEVELOPER_DIR: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && '/Applications/Xcode_26.6.app/Contents/Developer' || '/Applications/Xcode_27.2.app/Contents/Developer' }}
       FILES_IOS_RUNTIME: ${{ contains(github.event.head_commit.message, '[files-fixture-ios26-fallback]') && 'com.apple.CoreSimulator.SimRuntime.iOS-26-5' || 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' }}
@@ -265,7 +265,12 @@ jobs:
           DOCUMENT_PICKER_ROOT: ${{ contains(github.event.head_commit.message, '[files-fixture-document-picker-root]') }}
           FOCUSED_DOCUMENT_PICKER_ROOT: ${{ contains(github.event.head_commit.message, '[files-fixture-document-picker-root-focused]') }}
           DOCUMENT_GROUP_FOCUSED_ROOT: ${{ contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-focused]') }}
+          DOCUMENT_GROUP_CHILD_DIAGNOSTIC: ${{ contains(github.event.head_commit.message, '[files-fixture-document-group-picker-root-child-diagnostic]') }}
         run: |
+          if [[ "$DOCUMENT_GROUP_CHILD_DIAGNOSTIC" == true && ("$SIGNED_CONTROL" == true || "$DOCUMENT_GROUP" == true || "$ROOT_SENTINEL" == true || "$DOMAIN_ENABLEMENT" == true || "$DOCUMENT_PICKER" == true || "$DOCUMENT_PICKER_ROOT" == true || "$FOCUSED_DOCUMENT_PICKER_ROOT" == true || "$DOCUMENT_GROUP_FOCUSED_ROOT" == true) ]]; then
+            echo 'Select only the grouped Files child metadata diagnostic.' >&2
+            exit 2
+          fi
           if [[ "$DOCUMENT_GROUP_FOCUSED_ROOT" == true && ("$SIGNED_CONTROL" == true || "$ROOT_SENTINEL" == true || "$DOMAIN_ENABLEMENT" == true || "$DOCUMENT_PICKER" == true || "$DOCUMENT_PICKER_ROOT" == true || "$FOCUSED_DOCUMENT_PICKER_ROOT" == true) ]]; then
             echo 'Select only the focused document-group picker diagnostic.' >&2
             exit 2
@@ -283,7 +288,11 @@ jobs:
           elif [[ "$SIGNED_CONTROL" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=signed-control
           fi
-          if [[ "$DOCUMENT_GROUP_FOCUSED_ROOT" == true ]]; then
+          if [[ "$DOCUMENT_GROUP_CHILD_DIAGNOSTIC" == true ]]; then
+            export RAIUN_FILES_SIMULATOR_SIGNING=document-group
+            apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
+              "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-document-group-picker-root-children
+          elif [[ "$DOCUMENT_GROUP_FOCUSED_ROOT" == true ]]; then
             export RAIUN_FILES_SIMULATOR_SIGNING=document-group
             apps/ios/Prototypes/FilesProvider/run-files-opt-in-test.sh \
               "$DEVICE" "$RUNNER_TEMP/files-opt-in-results" --observe-document-group-picker-root-focused
