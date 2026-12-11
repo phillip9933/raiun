@@ -201,16 +201,29 @@ jobs:
           }
           simulator_admission_count=0
           task_simulator_is_eligible() {
-            local phase="$1" attempt="$2" inventory show_output exact_output simctl_ready=false xcode_eligible=false
+            local phase="$1" attempt="$2" inventory show_output exact_output device_output
+            local inventory_status=0 simctl_ready=false xcode_eligible=false
             inventory="$RUNNER_TEMP/RaiunTaskSimulatorDevices-$attempt.json"
             show_output="$RUNNER_TEMP/RaiunTaskSimulatorDestinations-$attempt.log"
             exact_output="$RUNNER_TEMP/RaiunTaskSimulatorDestination-$attempt.txt"
+            device_output="$RUNNER_TEMP/RaiunTaskSimulatorDevice-$attempt.json"
             : > "$exact_output"
-            if xcrun simctl list devices -j "$runtime" > "$inventory" 2>/dev/null \
-              && jq -e --arg runtime "$runtime" --arg id "$simulator" --arg type "$device" \
-                'any(.devices[$runtime][]?; .udid == $id and .isAvailable == true and .state == "Booted" and .deviceTypeIdentifier == $type)' \
-                "$inventory" >/dev/null; then
-              simctl_ready=true
+            : > "$device_output"
+            # Select the runtime from the JSON keys. The CLI's positional filter
+            # can treat the runtime identifier as a device search string.
+            if xcrun simctl list devices -j > "$inventory" 2>/dev/null; then
+              jq -c --arg runtime "$runtime" --arg id "$simulator" '
+                [.devices[$runtime][]? | select(.udid == $id)
+                 | {udid, isAvailable, state, deviceTypeIdentifier}]
+              ' "$inventory" > "$device_output"
+              # Some versions omit the type in device listings. The device
+              # was created above with the exact requested type identifier.
+              if jq -e --arg type "$device" '
+                length == 1 and all(.[]; .isAvailable == true and .state == "Booted"
+                  and (.deviceTypeIdentifier == null or .deviceTypeIdentifier == $type))
+              ' "$device_output" >/dev/null; then simctl_ready=true; fi
+            else
+              inventory_status=$?
             fi
             local xcode_status=0
             if xcodebuild -project Raiun.xcodeproj -scheme Raiun -configuration Debug \
@@ -218,10 +231,11 @@ jobs:
               -disableAutomaticPackageResolution \
               -destination "platform=iOS Simulator,id=$simulator" -showdestinations \
               > "$show_output" 2>&1; then
-              if awk -v id="$simulator" '
+              if awk -v id="$simulator" -v os="$RAIUN_VAULT_IOS" '
                 /Available destinations|Destinations compatible/ { section = "available" }
                 /Ineligible destinations|Destinations incompatible/ { section = "ineligible" }
-                index(tolower($0), tolower(id)) && /platform:iOS Simulator/ && section == "available" {
+                index(tolower($0), tolower(id)) && /platform:iOS Simulator/ \
+                  && index($0, "OS:" os ",") && section == "available" {
                   print "eligible-destination=" $0
                   found = 1
                 }
@@ -238,8 +252,10 @@ jobs:
             {
               printf 'task-simulator-admission phase=%s attempt=%s udid=%s runtime=%s device-type=%s simctl-ready=%s xcode-eligible=%s' \
                 "$phase" "$attempt" "$simulator" "$runtime" "$device" "$simctl_ready" "$xcode_eligible"
+              if [[ "$inventory_status" != 0 ]]; then printf ' simctl-list-exit=%s' "$inventory_status"; fi
               if [[ "$xcode_status" != 0 ]]; then printf ' xcode-showdestinations-exit=%s' "$xcode_status"; fi
               printf '\n'
+              if [[ -s "$device_output" ]]; then printf 'simctl-device='; cat "$device_output"; fi
               if [[ -s "$exact_output" ]]; then cat "$exact_output"; fi
             } >> "$RAIUN_VAULT_EVIDENCE/task-simulator-admission.log"
             [[ "$simctl_ready" == true && "$xcode_eligible" == true ]]
