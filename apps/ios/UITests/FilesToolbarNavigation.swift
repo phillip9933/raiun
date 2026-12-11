@@ -171,6 +171,7 @@ enum NavigationJourney {
       return
     }
     guard menu.exists, menu.isHittable else {
+      captureSyntheticNavigationFailure(app, context: "menu-not-hittable")
       XCTFail("The navigation menu must be hittable.")
       throw Unavailable.missing
     }

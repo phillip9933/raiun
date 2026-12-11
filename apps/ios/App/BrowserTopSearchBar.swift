@@ -48,6 +48,7 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
       crest
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .allowsHitTesting(false)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "Raiun"))
     .accessibilityAddTraits(.isHeader)
@@ -120,14 +121,8 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
 
   @ViewBuilder private var navigationMenu: some View {
     if let openMenu {
-      Button(action: openMenu) {
-        Image(systemName: "line.3.horizontal")
-          .frame(width: 44, height: 44)
-          .contentShape(Rectangle())
-      }
-      .font(.system(size: 20))
-      .accessibilityLabel("Menu")
-      .accessibilityIdentifier("navigation.menu")
+      BrowserNavigationMenuButton(tint: theme.accent, openMenu: openMenu)
+        .frame(width: 44, height: 44)
     }
   }
 
@@ -188,5 +183,38 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
         .frame(width: 44, height: 44)
     }
     .font(.system(size: 20))
+  }
+}
+
+/// Keeps the compact menu's touch and accessibility target on the native button.
+private struct BrowserNavigationMenuButton: UIViewRepresentable {
+  let tint: Color
+  let openMenu: @MainActor () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(openMenu: openMenu) }
+
+  func makeUIView(context: Context) -> UIButton {
+    let button = UIButton(type: .system)
+    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
+    button.setImage(
+      UIImage(systemName: "line.3.horizontal", withConfiguration: symbol), for: .normal)
+    button.accessibilityLabel = String(localized: "Menu")
+    button.accessibilityIdentifier = "navigation.menu"
+    button.addTarget(
+      context.coordinator, action: #selector(Coordinator.activate), for: .touchUpInside)
+    return button
+  }
+
+  func updateUIView(_ button: UIButton, context: Context) {
+    context.coordinator.openMenu = openMenu
+    button.tintColor = UIColor(tint)
+  }
+
+  @MainActor final class Coordinator: NSObject {
+    var openMenu: @MainActor () -> Void
+
+    init(openMenu: @escaping @MainActor () -> Void) { self.openMenu = openMenu }
+
+    @objc func activate() { openMenu() }
   }
 }
