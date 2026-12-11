@@ -50,15 +50,7 @@ private struct FavoritesContent: View {
 
   private var available: Bool { store.searchContextIsCurrent(context) }
 
-  @ViewBuilder var body: some View {
-    if showsClose {
-      NavigationStack { content }
-    } else {
-      content
-    }
-  }
-
-  private var content: some View {
+  var body: some View {
     List {
       Section {
         Text(context.account.displayName).font(.headline)

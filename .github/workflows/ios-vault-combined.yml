@@ -308,6 +308,9 @@ jobs:
           elif [[ "$RAIUN_IOS_SHEET_GEOMETRY" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot \
+              -only-testing:RaiunAppTests/ActiveTransferContinuationTests/testRefusedContinuationKeepsAcceptedDownloadInForeground \
+              -only-testing:RaiunUITests/AppLockJourneyTests/testBackgroundFromDetailsRequiresFreshUnlockWithoutRevivingModal \
+              -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType \
               -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \
               -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles \
               -resultBundlePath "$result" test-without-building \

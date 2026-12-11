@@ -8,16 +8,22 @@
 
   @MainActor
   private final class AssertionDriver {
+    private let refusesAssertion: Bool
     var expirations: [ActiveTransferContinuation.Expiration] = []
     var ended: [UIBackgroundTaskIdentifier] = []
     var ownerScene: AppLockSceneState.ID?
+
+    init(refusesAssertion: Bool = false) {
+      self.refusesAssertion = refusesAssertion
+    }
 
     func makeContinuation() -> ActiveTransferContinuation {
       ActiveTransferContinuation(
         driver: .init(
           begin: { [self] expiration in
             expirations.append(expiration)
-            return UIBackgroundTaskIdentifier(rawValue: expirations.count)
+            return refusesAssertion
+              ? .invalid : UIBackgroundTaskIdentifier(rawValue: expirations.count)
           },
           end: { [self] identifier in ended.append(identifier) }))
     }
@@ -225,6 +231,32 @@
       await library.waitForAccountTask(id)
       XCTAssertEqual(library.transfers.first?.status, .completed)
       XCTAssertEqual(library.offline.count, 1)
+    }
+
+    func testRefusedContinuationKeepsAcceptedDownloadInForeground() async throws {
+      let driver = AssertionDriver(refusesAssertion: true)
+      let (library, backend, id, access, scene) = try enqueueDownload(driver)
+      try await waitUntil { await backend.entered }
+      XCTAssertTrue(access.sceneIsActive(scene))
+      XCTAssertTrue(driver.expirations.isEmpty)
+
+      await backend.releaseResponse()
+      try await waitUntil { await backend.accepted }
+      XCTAssertEqual(driver.expirations.count, 1)
+      XCTAssertTrue(driver.ended.isEmpty)
+      XCTAssertTrue(library.offline.isEmpty)
+
+      // A late expiration for the refused assertion must not cancel the foreground GET.
+      try XCTUnwrap(driver.expirations.first)()
+      await backend.releaseBody()
+      await library.waitForAccountTask(id)
+
+      XCTAssertTrue(access.sceneIsActive(scene))
+      XCTAssertEqual(library.transfers.first?.id, id)
+      XCTAssertEqual(library.transfers.first?.status, .completed)
+      XCTAssertEqual(library.offline.count, 1)
+      XCTAssertEqual(driver.expirations.count, 1)
+      XCTAssertTrue(driver.ended.isEmpty)
     }
 
     func testDownloadExpirationCancelsBeforeOfflinePublication() async throws {

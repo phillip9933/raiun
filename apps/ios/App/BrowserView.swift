@@ -52,8 +52,7 @@ struct BrowserView: View {
     @State private var vaultBrowser: EncryptedSpaceBrowser.Presentation?
   #endif
   @State private var accountSearch: AccountSearchContext?
-  @State private var accountFavorites: AccountSearchContext?
-  @State private var accountRecents: AccountSearchContext?
+  @State private var referenceRoute: ReferenceRoute?
   @State private var accountNotifications: AccountSearchContext?
   @State private var notificationShares: AccountSearchContext?
   @State private var projectSpaceCreation: ProjectSpaceCreationAccess?
@@ -79,7 +78,6 @@ struct BrowserView: View {
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
-  @State private var detail: ItemDetailsRequest?
   @State private var addAccount: AddAccountRequest?
   @State private var accountInformation: AccountSearchContext?
   @State private var actions = FileActionsPresentation()
@@ -93,13 +91,18 @@ struct BrowserView: View {
     var reauthorizing: SavedAccount? = nil
   }
 
-  fileprivate struct ItemDetailsRequest: Identifiable {
+  private enum ReferenceRoute {
+    case favorites(AccountSearchContext)
+    case recents(AccountSearchContext)
+    case details(ItemDetailsRequest)
+  }
+
+  fileprivate struct ItemDetailsRequest {
     let item: CloudItem
     let location: String
     let fileType: String
     let savedPhoto: SavedPhotoDetailsAccess?
 
-    var id: String { item.id }
   }
 
   private struct BrowserFileBatch {
@@ -221,6 +224,14 @@ struct BrowserView: View {
 
   var body: some View {
     accountAndItemSheets
+      // Keep these read-only destinations in the admitted browser window.
+      .navigationDestination(isPresented: referenceRoutePresented) {
+        referenceDestination
+          .toolbar(.visible, for: .navigationBar)
+          .navigationBarTitleDisplayMode(.inline)
+          .navigationBarBackButtonHidden()
+          .opaqueNavigationBarOnModernIOS()
+      }
       .confirmationDialog(
         "Remove selected downloads?",
         isPresented: Binding(
@@ -603,7 +614,6 @@ struct BrowserView: View {
               }
           }
         }
-        .sheet(item: $detail) { ItemDetailsView(request: $0) }
         .sheet(item: $pendingRename) { target in
           RenameItemView(target: target) { search = "" }
         })
@@ -644,12 +654,6 @@ struct BrowserView: View {
       spacePresentations
         .sheet(item: $accountSearch) { context in
           SearchView(context: context, includesSavedCopies: true) { search = "" }
-        }
-        .sheet(item: $accountFavorites) { context in
-          FavoritesView(context: context) { search = "" }
-        }
-        .sheet(item: $accountRecents) { context in
-          RecentsView(context: context) { search = "" }
         }
         .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
           NotificationsView(context: context) {
@@ -716,6 +720,23 @@ struct BrowserView: View {
               })
           }
         })
+  }
+
+  private var referenceRoutePresented: Binding<Bool> {
+    Binding(get: { referenceRoute != nil }, set: { if !$0 { referenceRoute = nil } })
+  }
+
+  @ViewBuilder private var referenceDestination: some View {
+    switch referenceRoute {
+    case .favorites(let context):
+      FavoritesView(context: context, showsClose: true) { search = "" }
+    case .recents(let context):
+      RecentsView(context: context, showsClose: true) { search = "" }
+    case .details(let request):
+      ItemDetailsView(request: request)
+    case nil:
+      EmptyView()
+    }
   }
 
   @ViewBuilder private var browserContent: some View {
@@ -1212,7 +1233,9 @@ struct BrowserView: View {
       .accessibilityIdentifier("files.create-space")
     }
     Button("Recents", systemImage: "clock") {
-      performToolbarAction(scope) { accountRecents = store.recentContext() }
+      performToolbarAction(scope) {
+        referenceRoute = store.recentContext().map(ReferenceRoute.recents)
+      }
     }
     .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     .accessibilityIdentifier("files.recents")
@@ -1234,7 +1257,9 @@ struct BrowserView: View {
       .accessibilityIdentifier("files.saved-folders")
     }
     FavoritesToolbarButton(model: store.favorites) {
-      performToolbarAction(scope) { accountFavorites = store.searchContext() }
+      performToolbarAction(scope) {
+        referenceRoute = store.searchContext().map(ReferenceRoute.favorites)
+      }
     }
     if store.selectedSpace != nil {
       if store.selectedSpace?.isProject == true && !store.isUITest {
@@ -2027,11 +2052,12 @@ struct BrowserView: View {
       dispatch: dispatch
     ) {
       let location = Self.boundedDetailsLocation(store.breadcrumbs.map(\.name))
-      detail = ItemDetailsRequest(
-        item: item, location: location,
-        fileType: item.listedContentType
-          ?? (item.isFolder ? String(localized: "Folder") : String(localized: "File")),
-        savedPhoto: SavedPhotoDetailsAccess(item: item, scene: sceneID, store: store))
+      referenceRoute = .details(
+        ItemDetailsRequest(
+          item: item, location: location,
+          fileType: item.listedContentType
+            ?? (item.isFolder ? String(localized: "Folder") : String(localized: "File")),
+          savedPhoto: SavedPhotoDetailsAccess(item: item, scene: sceneID, store: store)))
     }
     FileActionButton(
       title: "Rename", systemImage: "pencil", inline: fullWidth,
@@ -2461,36 +2487,35 @@ private struct ItemDetailsView: View {
   @State private var photo: SavedPhotoDetailsMetadata?
   private var item: CloudItem { request.item }
   var body: some View {
-    NavigationStack {
-      Form {
-        Section { FileRow(item: item) }
-        if !item.isFolder {
-          Section {
-            Button("Save offline", systemImage: "arrow.down.circle") {
-              Task { await store.download(item, scene: sceneID) }
-              dismiss()
-            }.disabled(store.isUITest)
-          }
-        }
+    Form {
+      Section { FileRow(item: item) }
+      if !item.isFolder {
         Section {
-          detail("Name", value: item.name)
-          detail("Location", value: request.location, identifier: "files.details.location-value")
-          detail("File type", value: request.fileType, identifier: "files.details.type-value")
-          if let size = item.size {
-            detail("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-          }
-          if let modified = item.modifiedAt {
-            detail("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
-          }
+          Button("Save offline", systemImage: "arrow.down.circle") {
+            Task { await store.download(item, scene: sceneID) }
+            dismiss()
+          }.disabled(store.isUITest)
         }
-        if scenePhase == .active, let photo,
-          request.savedPhoto?.isCurrent(in: store, records: library.offline) == true
-        {
-          photoSection(photo)
+      }
+      Section {
+        detail("Name", value: item.name)
+        detail("Location", value: request.location, identifier: "files.details.location-value")
+        detail("File type", value: request.fileType, identifier: "files.details.type-value")
+        if let size = item.size {
+          detail("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
         }
-      }.navigationTitle("Details")
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        if let modified = item.modifiedAt {
+          detail("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
+        }
+      }
+      if scenePhase == .active, let photo,
+        request.savedPhoto?.isCurrent(in: store, records: library.offline) == true
+      {
+        photoSection(photo)
+      }
     }
+    .navigationTitle("Details")
+    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     .task(id: request.savedPhoto?.record.id) {
       guard let scope = request.savedPhoto else { return }
       let result = try? await store.readSavedPhotoDetails(scope)
