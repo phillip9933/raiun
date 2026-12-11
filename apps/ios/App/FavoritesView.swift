@@ -1,5 +1,83 @@
 import RaiunCore
 import SwiftUI
+import UIKit
+
+/// UIKit exposes its preferred-content-size font behavior directly to the native
+/// accessibility audit, while retaining the flexible multiline layout of SwiftUI.
+struct PreferredSizeNotice: UIViewRepresentable {
+  let text: String
+  let identifier: String
+
+  func makeUIView(context: Context) -> UILabel {
+    let label = UILabel()
+    label.font = .preferredFont(forTextStyle: .body)
+    label.adjustsFontForContentSizeCategory = true
+    label.numberOfLines = 0
+    label.lineBreakMode = .byWordWrapping
+    label.accessibilityIdentifier = identifier
+    return label
+  }
+
+  func updateUIView(_ label: UILabel, context: Context) {
+    label.text = text
+    label.font = .preferredFont(forTextStyle: .body, compatibleWith: label.traitCollection)
+    label.invalidateIntrinsicContentSize()
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    guard let width = proposal.width, width.isFinite else { return nil }
+    let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    return CGSize(width: width, height: ceil(height))
+  }
+}
+
+struct PreferredSizeActionButton: UIViewRepresentable {
+  @Environment(\.raiunTheme) private var theme
+  let title: String
+  let identifier: String
+  let isEnabled: Bool
+  let action: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+  func makeUIView(context: Context) -> UIButton {
+    let button = UIButton(type: .system)
+    button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+    button.titleLabel?.adjustsFontForContentSizeCategory = true
+    button.titleLabel?.numberOfLines = 0
+    button.titleLabel?.lineBreakMode = .byWordWrapping
+    button.contentHorizontalAlignment = .leading
+    button.contentVerticalAlignment = .center
+    button.accessibilityIdentifier = identifier
+    button.addTarget(
+      context.coordinator, action: #selector(Coordinator.activate), for: .touchUpInside)
+    return button
+  }
+
+  func updateUIView(_ button: UIButton, context: Context) {
+    context.coordinator.action = action
+    button.setTitle(title, for: .normal)
+    button.titleLabel?.font = .preferredFont(
+      forTextStyle: .body, compatibleWith: button.traitCollection)
+    button.tintColor = UIColor(theme.accent)
+    button.isEnabled = isEnabled
+    button.invalidateIntrinsicContentSize()
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
+    guard let width = proposal.width, width.isFinite else { return nil }
+    let titleSize =
+      uiView.titleLabel?.sizeThatFits(
+        CGSize(width: width, height: .greatestFiniteMagnitude)) ?? .zero
+    return CGSize(width: width, height: max(44, titleSize.height + 20))
+  }
+
+  final class Coordinator: NSObject {
+    var action: () -> Void
+    init(action: @escaping () -> Void) { self.action = action }
+    @objc func activate() { action() }
+  }
+}
 
 struct FavoritesView: View {
   let context: AccountSearchContext
@@ -76,20 +154,15 @@ private struct FavoritesContent: View {
               Image(systemName: "exclamationmark.triangle")
                 .padding(.top, 2)
                 .accessibilityHidden(true)
-              Text(failure).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("favorites.error")
+              PreferredSizeNotice(text: failure, identifier: "favorites.error")
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-              refresh()
-            } label: {
-              Text("Refresh Favorites")
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            PreferredSizeActionButton(
+              title: String(localized: "Refresh Favorites"), identifier: "favorites.refresh",
+              isEnabled: !model.busy, action: refresh
+            )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .disabled(model.busy)
           }
         }
         if let listing = model.listing {

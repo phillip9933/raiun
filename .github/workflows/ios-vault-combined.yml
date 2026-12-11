@@ -300,9 +300,12 @@ jobs:
           )
           test_status=0
           if [[ "$RAIUN_IOS_COLLECTIONS_A11Y" == true ]]; then
+            collection_tests=(
+              -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
+              -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
+            )
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-              -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \
-              -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles \
+              "${collection_tests[@]}" \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_SHEET_GEOMETRY" == true ]]; then
@@ -621,6 +624,31 @@ jobs:
               selected.append({**entry, "attachments": captures})
           (destination / "manifest.json").write_text(json.dumps(selected, indent=2) + "\n")
           PY
+          fi
+          if [[ "$RAIUN_IOS_COLLECTIONS_A11Y" == true ]]; then
+            maximum_status=0
+            maximum_result="$RUNNER_TEMP/RaiunCollectionsMaximumText.xcresult"
+            maximum_size=accessibility-extra-extra-extra-large
+            size_receipt="$RAIUN_VAULT_EVIDENCE/collections-maximum-content-size.txt"
+            if xcrun simctl ui "$simulator" content_size "$maximum_size" \
+              && xcrun simctl ui "$simulator" content_size > "$size_receipt" \
+              && [[ "$(cat "$size_receipt")" == "$maximum_size" ]]; then
+              xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                "${collection_tests[@]}" -resultBundlePath "$maximum_result" test-without-building \
+                2>&1 | tee "$RAIUN_VAULT_EVIDENCE/collections-maximum-text.log" || maximum_status=$?
+              if [[ -d "$maximum_result" ]]; then
+                xcrun xcresulttool get test-results tests --path "$maximum_result" \
+                  > "$RAIUN_VAULT_EVIDENCE/collections-maximum-tests.json" || maximum_status=1
+                xcrun xcresulttool export attachments --path "$maximum_result" \
+                  --output-path "$RAIUN_VAULT_EVIDENCE/collections-maximum-attachments" || maximum_status=1
+              else
+                maximum_status=1
+              fi
+            else
+              maximum_status=1
+            fi
+            xcrun simctl ui "$simulator" content_size large || maximum_status=1
+            if [[ "$test_status" == 0 ]]; then test_status="$maximum_status"; fi
           fi
           if [[ "$RAIUN_IOS_WALLPAPER_PICKER" == "true" && "$RAIUN_VAULT_IOS" == "27.2" ]]; then
             wallpaper_status=0

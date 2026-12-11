@@ -95,22 +95,16 @@ private struct RecentsContent: View {
               Image(systemName: "exclamationmark.triangle")
                 .padding(.top, 2)
                 .accessibilityHidden(true)
-              Text(failure).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("recents.error")
+              PreferredSizeNotice(text: failure, identifier: "recents.error")
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.canRetryFailure {
-              Button {
-                reload()
-              } label: {
-                Text("Try again")
-                  .font(.body)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-              }
+              PreferredSizeActionButton(
+                title: String(localized: "Try again"), identifier: "recents.retry",
+                isEnabled: !model.busy, action: reload
+              )
               .frame(maxWidth: .infinity, alignment: .leading)
-              .disabled(model.busy)
             }
           }
         }
