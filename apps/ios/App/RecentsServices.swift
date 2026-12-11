@@ -10,11 +10,11 @@ struct RecentsServices: Sendable {
 extension AppStore {
   func recentsServices(account: SavedAccount) throws -> RecentsServices {
     try requireRecentsAccount(account)
-    guard !isUITest else { throw AccountRecentsError.sampleAccount }
     #if DEBUG
       // DEV-LIMIT(IOS-011): No Release storage or hydration override.
       if let services = recents.testServices { return services }
     #endif
+    guard !isUITest else { throw AccountRecentsError.sampleAccount }
     let disk: RecentsDisk
     if let existing = recents.disk {
       disk = existing

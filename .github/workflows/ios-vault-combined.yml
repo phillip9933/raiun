@@ -330,6 +330,7 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/RecentSavedCopyTests \
               -only-testing:RaiunAppTests/AccountRecentsTests \
+              -only-testing:RaiunUITests/RecentsJourneyTests/testRecentOpensThroughFilesFromDockAndHistory \
               -only-testing:RaiunAppTests/LocalPreviewPresenterTests \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?

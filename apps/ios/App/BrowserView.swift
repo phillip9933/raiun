@@ -18,6 +18,9 @@ struct BrowserView: View {
   private let transferUploadRequest: TransferUploadRequest?
   private let consumeTransferUploadRequest: (@MainActor (UUID) -> Void)?
   private let sharedFolderSort: Binding<BrowserFolderSort>?
+  private let recentOpenRequest: RecentFileOpenRequest?
+  private let acceptRecentOpen: (@MainActor (RecentFileOpenRequest) -> Void)?
+  private let consumeRecentOpenRequest: (@MainActor (UUID) -> Bool)?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -26,6 +29,7 @@ struct BrowserView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @State private var search = ""
   @State private var searchExpanded = false
+  @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
@@ -134,7 +138,10 @@ struct BrowserView: View {
     clearQueryRequest: UUID? = nil,
     transferUploadRequest: TransferUploadRequest? = nil,
     consumeTransferUploadRequest: (@MainActor (UUID) -> Void)? = nil,
-    sharedFolderSort: Binding<BrowserFolderSort>? = nil
+    sharedFolderSort: Binding<BrowserFolderSort>? = nil,
+    recentOpenRequest: RecentFileOpenRequest? = nil,
+    acceptRecentOpen: (@MainActor (RecentFileOpenRequest) -> Void)? = nil,
+    consumeRecentOpenRequest: (@MainActor (UUID) -> Bool)? = nil
   ) {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
@@ -142,6 +149,9 @@ struct BrowserView: View {
     self.transferUploadRequest = transferUploadRequest
     self.consumeTransferUploadRequest = consumeTransferUploadRequest
     self.sharedFolderSort = sharedFolderSort
+    self.recentOpenRequest = recentOpenRequest
+    self.acceptRecentOpen = acceptRecentOpen
+    self.consumeRecentOpenRequest = consumeRecentOpenRequest
   }
 
   private var folderSort: Binding<BrowserFolderSort> { sharedFolderSort ?? $localFolderSort }
@@ -223,15 +233,17 @@ struct BrowserView: View {
   }
 
   var body: some View {
-    accountAndItemSheets
-      // Keep these read-only destinations in the admitted browser window.
-      .navigationDestination(isPresented: referenceRoutePresented) {
+    // Keep these read-only destinations in the admitted browser window.
+    let navigation = AnyView(
+      accountAndItemSheets.navigationDestination(isPresented: referenceRoutePresented) {
         referenceDestination
           .toolbar(.visible, for: .navigationBar)
           .navigationBarTitleDisplayMode(.inline)
           .navigationBarBackButtonHidden()
           .opaqueNavigationBarOnModernIOS()
-      }
+      })
+    return
+      navigation
       .confirmationDialog(
         "Remove selected downloads?",
         isPresented: Binding(
@@ -484,6 +496,9 @@ struct BrowserView: View {
         .task(id: transferUploadRequest?.id) {
           openTransferredAddMenu()
         }
+        .task(id: filesVisible && referenceRoute == nil ? recentOpenRequest?.id : nil) {
+          openRequestedRecentFile()
+        }
         .onChange(of: currentToolbarScope) { _, scope in
           if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
           if selectionScope != scope { clearFileSelection() }
@@ -540,7 +555,9 @@ struct BrowserView: View {
             pendingFileOpeningChoice = nil
           }
         }
+        .onAppear { filesVisible = true }
         .onDisappear {
+          filesVisible = false
           clearFileSelection()
           withdrawFileBatch()
           closeFavoriteBatch()
@@ -731,12 +748,23 @@ struct BrowserView: View {
     case .favorites(let context):
       FavoritesView(context: context, showsClose: true) { search = "" }
     case .recents(let context):
-      RecentsView(context: context, showsClose: true) { search = "" }
+      RecentsView(
+        context: context, showsClose: true,
+        onOpen: acceptRecentOpen == nil ? nil : closeRecentsAndOpenFile
+      ) { search = "" }
     case .details(let request):
       ItemDetailsView(request: request)
     case nil:
       EmptyView()
     }
+  }
+
+  private func closeRecentsAndOpenFile(_ request: RecentFileOpenRequest) {
+    guard case .recents = referenceRoute, scenePhase == .active,
+      request.isCurrent(in: store, scene: sceneID)
+    else { return }
+    referenceRoute = nil
+    acceptRecentOpen?(request)
   }
 
   @ViewBuilder private var browserContent: some View {
@@ -1133,6 +1161,16 @@ struct BrowserView: View {
       store.folderDestinationIsCurrent(request.destination), toolbarPresentation?.kind != .add
     else { return }
     toggleToolbar(.add)
+  }
+
+  private func openRequestedRecentFile() {
+    guard !Task.isCancelled, filesVisible, referenceRoute == nil, let request = recentOpenRequest,
+      consumeRecentOpenRequest?(request.id) == true
+    else { return }
+    guard scenePhase == .active, !drawerOpen, request.isCurrent(in: store, scene: sceneID) else {
+      return
+    }
+    activate(request.target.item)
   }
 
   private func performToolbarAction(

@@ -19,20 +19,25 @@ private enum RecentSavedCopyFailure: Equatable {
 struct RecentsView: View {
   let context: AccountSearchContext
   let showsClose: Bool
+  let onOpen: (@MainActor (RecentFileOpenRequest) -> Void)?
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
 
   init(
-    context: AccountSearchContext, showsClose: Bool = true, onLocated: @escaping () -> Void
+    context: AccountSearchContext, showsClose: Bool = true,
+    onOpen: (@MainActor (RecentFileOpenRequest) -> Void)? = nil,
+    onLocated: @escaping () -> Void
   ) {
     self.context = context
     self.showsClose = showsClose
+    self.onOpen = onOpen
     self.onLocated = onLocated
   }
 
   var body: some View {
     RecentsContent(
-      context: context, model: store.recents, showsClose: showsClose, onLocated: onLocated)
+      context: context, model: store.recents, showsClose: showsClose,
+      onOpen: onOpen, onLocated: onLocated)
   }
 }
 
@@ -42,6 +47,7 @@ private struct RecentsContent: View {
   let context: AccountSearchContext
   @ObservedObject var model: RecentsModel
   let showsClose: Bool
+  let onOpen: (@MainActor (RecentFileOpenRequest) -> Void)?
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
@@ -60,11 +66,13 @@ private struct RecentsContent: View {
 
   init(
     context: AccountSearchContext, model: RecentsModel, showsClose: Bool,
+    onOpen: (@MainActor (RecentFileOpenRequest) -> Void)?,
     onLocated: @escaping () -> Void
   ) {
     self.context = context
     self.model = model
     self.showsClose = showsClose
+    self.onOpen = onOpen
     self.onLocated = onLocated
   }
 
@@ -238,7 +246,7 @@ private struct RecentsContent: View {
   @ViewBuilder private func recentListRow(_ entry: RecentFileLocator) -> some View {
     HStack(spacing: 4) {
       Button {
-        show(entry)
+        open(entry)
       } label: {
         HStack(spacing: 8) {
           Image(systemName: "clock").accessibilityHidden(true)
@@ -248,8 +256,10 @@ private struct RecentsContent: View {
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel(Text(verbatim: entry.name))
             openedDate(entry)
-            Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
-              .fixedSize(horizontal: false, vertical: true)
+            if onOpen == nil {
+              Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
           }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -257,6 +267,7 @@ private struct RecentsContent: View {
       }
       .buttonStyle(.plain)
       .disabled(model.busy)
+      .accessibilityIdentifier("recents.open-file")
       .contextMenu { recentActions(entry) }
       rowActions(entry)
     }
@@ -265,7 +276,7 @@ private struct RecentsContent: View {
   private func recentTile(_ entry: RecentFileLocator) -> some View {
     HStack(alignment: .top, spacing: 4) {
       Button {
-        show(entry)
+        open(entry)
       } label: {
         VStack(alignment: .leading, spacing: 6) {
           Image(systemName: "doc.text")
@@ -279,14 +290,17 @@ private struct RecentsContent: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(Text(verbatim: entry.name))
           openedDate(entry)
-          Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
-            .fixedSize(horizontal: false, vertical: true)
+          if onOpen == nil {
+            Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+          }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .disabled(model.busy)
+      .accessibilityIdentifier("recents.open-file")
       .contextMenu { recentActions(entry) }
       rowActions(entry)
     }
@@ -317,6 +331,10 @@ private struct RecentsContent: View {
   }
 
   @ViewBuilder private func recentActions(_ entry: RecentFileLocator) -> some View {
+    if onOpen != nil {
+      Button("Show in folder", systemImage: "folder") { show(entry) }
+        .disabled(model.busy)
+    }
     if canOfferSavedCopy(for: entry) {
       Button("Open saved copy", systemImage: "doc") {
         start { openSavedCopy(entry) }
@@ -324,6 +342,15 @@ private struct RecentsContent: View {
       .disabled(model.busy)
     }
     removeAction(entry)
+  }
+
+  private func open(_ entry: RecentFileLocator) {
+    guard let onOpen else {
+      show(entry)
+      return
+    }
+    guard scenePhase == .active, let sceneID else { return }
+    start { await store.prepareRecentOpen(entry, context: context, scene: sceneID, accept: onOpen) }
   }
 
   @ViewBuilder private func removeAction(_ entry: RecentFileLocator) -> some View {

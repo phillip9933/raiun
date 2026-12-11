@@ -139,5 +139,78 @@
       XCTAssertNil(h.store.selectedSpace)
       XCTAssertTrue(h.store.items.isEmpty)
     }
+
+    func testPrepareRecentOpenPublishesVerifiedCurrentTargetOnce() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      try h.begin()
+      h.driver.appeared()
+      try await h.load()
+      let locator = try XCTUnwrap(h.store.recents.entries.first)
+      let scene = h.store.appLock.registerScene(
+        state: .active, at: ProcessInfo.processInfo.systemUptime)
+      let context = try XCTUnwrap(h.store.recentContext())
+      let location = recentLocation(h)
+      h.store.recents.installTestServices(
+        RecentsServices(
+          disk: h.disk, authorization: { .bearer("fixture-only") },
+          resolve: { _, _ in location }))
+
+      var accepted: [RecentFileOpenRequest] = []
+      await h.store.prepareRecentOpen(locator, context: context, scene: scene) {
+        accepted.append($0)
+      }
+
+      XCTAssertEqual(accepted.count, 1)
+      let request = try XCTUnwrap(accepted.first)
+      XCTAssertEqual(request.id, request.target.id)
+      XCTAssertTrue(request.target.item == h.data.item)
+      XCTAssertTrue(request.isCurrent(in: h.store, scene: scene))
+      XCTAssertFalse(request.isCurrent(in: h.store, scene: nil))
+      XCTAssertNotEqual(h.store.contextGeneration, context.generation)
+    }
+
+    func testPrepareRecentOpenRefusesOwnerSceneChangeDuringHydration() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      try h.begin()
+      h.driver.appeared()
+      try await h.load()
+      let locator = try XCTUnwrap(h.store.recents.entries.first)
+      let scene = h.store.appLock.registerScene(
+        state: .active, at: ProcessInfo.processInfo.systemUptime)
+      let context = try XCTUnwrap(h.store.recentContext())
+      let location = recentLocation(h)
+      let gate = FavoritesGate<SearchLocation>()
+      defer { Task { await gate.release(location) } }
+      h.store.recents.installTestServices(
+        RecentsServices(
+          disk: h.disk, authorization: { .bearer("fixture-only") },
+          resolve: { _, _ in await gate.value() }))
+
+      var accepted: RecentFileOpenRequest?
+      let opening = Task {
+        await h.store.prepareRecentOpen(locator, context: context, scene: scene) {
+          accepted = $0
+        }
+      }
+      try await gate.entered()
+      h.store.appLock.sceneChanged(
+        scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime + 1)
+      await gate.release(location)
+      await opening.value
+
+      XCTAssertNil(accepted)
+      XCTAssertEqual(h.store.contextGeneration, context.generation)
+    }
+
+    private func recentLocation(_ h: LocalPreviewHarness) -> SearchLocation {
+      SearchLocation(
+        accountID: h.data.accountID, space: h.data.space, parentFolder: h.data.space.davRoot,
+        parentItems: [h.data.item], item: h.data.item,
+        breadcrumbs: [
+          SearchBreadcrumb(
+            name: h.data.space.name, url: h.data.space.davRoot,
+            itemID: h.data.space.rootItemID)
+        ])
+    }
   }
 #endif

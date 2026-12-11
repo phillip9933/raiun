@@ -1,6 +1,24 @@
 import Foundation
 import RaiunCore
 
+struct RecentFileOpenRequest: Identifiable, Sendable {
+  let target: FileActionsTarget
+  let scene: AppLockSceneState.ID
+  let sceneRevision: UUID
+  let admission: AppLockController.Admission
+
+  var id: UUID { target.id }
+
+  @MainActor
+  func isCurrent(in store: AppStore, scene currentScene: AppLockSceneState.ID?) -> Bool {
+    guard currentScene == scene,
+      store.appLock.ownerSceneRevision(scene) == sceneRevision,
+      store.appLock.accepts(admission)
+    else { return false }
+    return target.isCurrent(in: store)
+  }
+}
+
 extension AppStore {
   func recentContext() -> AccountSearchContext? { searchContext() }
 
@@ -58,17 +76,97 @@ extension AppStore {
     return await recents.run(
       account: context.account, current: { self.searchContextIsCurrent(context) },
       operation: { ticket in
-        try self.requireRecents(context, ticket: ticket)
-        let services = try self.recentsServices(account: context.account)
-        let authorization = try await services.authorization()
-        try self.requireRecents(context, ticket: ticket)
-        let location = try await self.checkedSearchResult(context: context) {
-          try await services.resolve(locator, authorization)
-        }
-        try self.requireRecents(context, ticket: ticket)
+        let location = try await self.checkedRecentLocation(
+          locator, context: context, ticket: ticket)
         try self.installSearchLocation(location, context: context)
         return true
       })
+  }
+
+  /// Resolves a recent file into a one-shot request for the normal Files open path.
+  /// The callback runs synchronously after installing the verified parent listing so a
+  /// compact Recents tab may navigate away without cancelling delivery of the request.
+  func prepareRecentOpen(
+    _ locator: RecentFileLocator, context: AccountSearchContext,
+    scene: AppLockSceneState.ID,
+    accept: @escaping @MainActor (RecentFileOpenRequest) -> Void
+  ) async {
+    guard searchContextIsCurrent(context), recents.contains(locator),
+      let sceneRevision = appLock.ownerSceneRevision(scene),
+      let admission = try? appLock.captureAdmission()
+    else { return }
+
+    _ = await recents.run(
+      account: context.account,
+      current: {
+        self.recentOpenOwnerIsCurrent(
+          context, scene: scene, sceneRevision: sceneRevision, admission: admission)
+      },
+      operation: { ticket in
+        try await self.resolveAndAcceptRecentOpen(
+          locator, context: context, ticket: ticket, scene: scene,
+          sceneRevision: sceneRevision, admission: admission, accept: accept)
+      })
+  }
+
+  private func resolveAndAcceptRecentOpen(
+    _ locator: RecentFileLocator, context: AccountSearchContext, ticket: UUID,
+    scene: AppLockSceneState.ID, sceneRevision: UUID, admission: AppLockController.Admission,
+    accept: @escaping @MainActor (RecentFileOpenRequest) -> Void
+  ) async throws -> Bool {
+    let ownsRequest: @MainActor () -> Bool = { [self] in
+      recentOpenOwnerIsCurrent(
+        context, scene: scene, sceneRevision: sceneRevision, admission: admission)
+        && recents.contains(locator)
+    }
+    let location = try await checkedRecentLocation(
+      locator, context: context, ticket: ticket, whileAllowed: ownsRequest)
+    guard location.accountID.utf8.elementsEqual(context.account.id.utf8),
+      location.space.id.utf8.elementsEqual(locator.spaceID.utf8),
+      location.item.id.utf8.elementsEqual(locator.resourceID.utf8),
+      !location.item.isFolder, !location.item.isEncryptedBoundary,
+      location.parentItems.filter({ $0 == location.item }).count == 1
+    else { return false }
+
+    try installSearchLocation(location, context: context)
+    guard !Task.isCancelled, let installedContext = searchContext(),
+      installedContext.account == context.account
+    else { return false }
+
+    let target = FileActionsTarget(
+      session: installedContext, space: location.space, folder: location.parentFolder,
+      item: location.item)
+    let request = RecentFileOpenRequest(
+      target: target, scene: scene, sceneRevision: sceneRevision, admission: admission)
+    guard request.isCurrent(in: self, scene: scene) else { return false }
+    accept(request)
+    return true
+  }
+
+  private func recentOpenOwnerIsCurrent(
+    _ context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID,
+    admission: AppLockController.Admission
+  ) -> Bool {
+    !Task.isCancelled && searchContextIsCurrent(context)
+      && appLock.ownerSceneRevision(scene) == sceneRevision && appLock.accepts(admission)
+  }
+
+  private func checkedRecentLocation(
+    _ locator: RecentFileLocator, context: AccountSearchContext, ticket: UUID,
+    whileAllowed: @MainActor () -> Bool = { true }
+  ) async throws -> SearchLocation {
+    try requireRecents(context, ticket: ticket)
+    guard whileAllowed() else { throw CancellationError() }
+    let services = try recentsServices(account: context.account)
+    let authorization = try await services.authorization()
+    try requireRecents(context, ticket: ticket)
+    guard whileAllowed() else { throw CancellationError() }
+    let location = try await checkedSearchResult(context: context) {
+      try await services.resolve(locator, authorization)
+    }
+    try requireRecents(context, ticket: ticket)
+    guard whileAllowed() else { throw CancellationError() }
+    return location
   }
 
   func recordPreview(_ receipt: LocalPreviewReceipt) {

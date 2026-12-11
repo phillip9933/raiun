@@ -4,6 +4,42 @@ import XCTest
 /// This does not establish positive Recents protocol or live-server acceptance.
 final class RecentsJourneyTests: XCTestCase {
   @MainActor
+  func testRecentOpensThroughFilesFromDockAndHistory() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-recents-open-test"]
+    app.launch()
+    defer { app.terminate() }
+
+    try NavigationJourney.open("recents", in: app)
+    assertRecentOpenReachesFilesPreview(in: app)
+
+    app.terminate()
+    app.launch()
+    try FilesToolbarNavigation.openViewAndHistory(in: app)
+    let recents = app.buttons["files.recents"]
+    XCTAssertTrue(recents.waitForExistence(timeout: 5))
+    XCTAssertTrue(recents.isHittable)
+    recents.tap()
+    assertRecentOpenReachesFilesPreview(in: app)
+  }
+
+  @MainActor
+  private func assertRecentOpenReachesFilesPreview(in app: XCUIApplication) {
+    let recent = app.buttons["recents.open-file"]
+    XCTAssertTrue(recent.waitForExistence(timeout: 10))
+    XCTAssertTrue(recent.isHittable)
+    XCTAssertTrue(recent.label.contains("Project plan.pdf"))
+    recent.tap()
+    let preview = app.staticTexts["preview.error"]
+    XCTAssertTrue(preview.waitForExistence(timeout: 10))
+    XCTAssertEqual(preview.label, "These are sample files. Preview needs a connected server.")
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
+    XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+    XCTAssertFalse(app.buttons["recents.open-file"].exists)
+  }
+
+  @MainActor
   func testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

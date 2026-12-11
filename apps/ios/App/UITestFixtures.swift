@@ -46,6 +46,31 @@
             etag: "\"underlap-\(number)\"")
         }
     }
+
+    static func recentOpenServices() throws -> RecentsServices {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "raiun-ui-recents-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      let cloud = CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName)
+      let item = items[2]
+      let store = try RecentFilesStore(root: root)
+      let record = OfflineRecord(accountID: account.id, item: item, spaceID: space.id)
+      try store.record(account: cloud, record: record, presentedAt: .now)
+      let location = SearchLocation(
+        accountID: account.id, space: space, parentFolder: Self.root,
+        parentItems: items, item: item,
+        breadcrumbs: [SearchBreadcrumb(name: space.name, url: Self.root, itemID: space.rootItemID)])
+      return RecentsServices(
+        disk: try RecentsDisk(root: root), authorization: { .bearer("fixture-only") },
+        resolve: { locator, _ in
+          guard locator.accountID == cloud.id, locator.server == cloud.server,
+            locator.spaceID == location.space.id, locator.resourceID == item.id,
+            locator.url == item.url
+          else { throw AccountRecentsError.unavailable }
+          return location
+        })
+    }
   }
 
   extension AppStore {
@@ -79,6 +104,11 @@
         arguments.contains("--ui-dock-underlap-test")
         ? UITestFiles.dockUnderlapItems : UITestFiles.items
       adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: items)
+      if arguments.contains("--ui-recents-open-test"),
+        let services = try? UITestFiles.recentOpenServices()
+      {
+        recents.installTestServices(services)
+      }
       guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
       let local = TransferEntry(
         id: "storm-local", accountID: UITestFiles.account.id, item: UITestFiles.items[2],

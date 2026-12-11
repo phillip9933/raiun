@@ -55,6 +55,7 @@ struct AppNavigation: View {
   @State private var folderSort = BrowserFolderSort()
   @State private var personalRequest: UUID? = UUID()
   @State private var transferUploadRequest: TransferUploadRequest?
+  @State private var recentOpenRequest: RecentFileOpenRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
@@ -96,6 +97,7 @@ struct AppNavigation: View {
         closeMenu()
         drawerTrash = nil
         transferUploadRequest = nil
+        recentOpenRequest = nil
         if selection == .tab(.personal) { personalRequest = UUID() }
       }
       .onChange(of: scenePhase) { _, phase in
@@ -103,12 +105,16 @@ struct AppNavigation: View {
           closeMenu()
           clearDrawerPresentations()
           transferUploadRequest = nil
+          recentOpenRequest = nil
           wallpaper.revoke()
         }
       }
       .onChange(of: store.contextGeneration) { _, _ in
         clearDrawerPresentations()
         transferUploadRequest = nil
+        if recentOpenRequest?.isCurrent(in: store, scene: sceneID) == false {
+          recentOpenRequest = nil
+        }
       }
       .task(id: loadsWallpaper) {
         if loadsWallpaper {
@@ -354,6 +360,7 @@ struct AppNavigation: View {
         case .tab(let destination): select(destination)
         case .settings:
           transferUploadRequest = nil
+          recentOpenRequest = nil
           selection = .settings
         }
       })
@@ -365,6 +372,7 @@ struct AppNavigation: View {
     else { return }
     closeMenu()
     transferUploadRequest = nil
+    recentOpenRequest = nil
     selection = .tab(destination)
     switch destination {
     case .personal:
@@ -383,9 +391,24 @@ struct AppNavigation: View {
 
   private func showLocatedFile() {
     transferUploadRequest = nil
+    recentOpenRequest = nil
     personalRequest = nil
     clearQuery = UUID()
     selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
+  }
+
+  private func openRecentFile(_ request: RecentFileOpenRequest, from source: Destination) {
+    guard selection == source, scenePhase == .active, admittedScene() != nil, !showsSettings,
+      request.isCurrent(in: store, scene: sceneID)
+    else { return }
+    showLocatedFile()
+    recentOpenRequest = request
+  }
+
+  private func consumeRecentOpenRequest(_ id: UUID) -> Bool {
+    guard recentOpenRequest?.id == id else { return false }
+    recentOpenRequest = nil
+    return true
   }
 
   @ViewBuilder private func destinationView(compact: Bool) -> some View {
@@ -414,13 +437,17 @@ struct AppNavigation: View {
   #endif
 
   @ViewBuilder private func appDestination(compact: Bool) -> some View {
-    switch selection {
+    let source = selection
+    switch source {
     case .tab(.personal), .tab(.spaces):
       NavigationStack {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
           clearQueryRequest: clearQuery, transferUploadRequest: transferUploadRequest,
-          consumeTransferUploadRequest: consumeTransferUploadRequest, sharedFolderSort: $folderSort
+          consumeTransferUploadRequest: consumeTransferUploadRequest, sharedFolderSort: $folderSort,
+          recentOpenRequest: recentOpenRequest,
+          acceptRecentOpen: { openRecentFile($0, from: source) },
+          consumeRecentOpenRequest: consumeRecentOpenRequest
         )
         .modifier(RaiunDrawerEdgeSwipe(open: compact && canSwipeOpenMenu ? openMenu : nil))
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -442,9 +469,12 @@ struct AppNavigation: View {
       }
     case .tab(.recents), .tab(.favorites), .tab(.shares):
       if let tab = selection.tab {
-        AccountCompactDestinationView(destination: tab, onLocated: showLocatedFile)
-          .environment(\.raiunCompactNavigationMenu, compact ? openMenu : nil)
-          .id(tab)
+        AccountCompactDestinationView(
+          destination: tab, onLocated: showLocatedFile,
+          onOpenRecent: { openRecentFile($0, from: source) }
+        )
+        .environment(\.raiunCompactNavigationMenu, compact ? openMenu : nil)
+        .id(tab)
       }
     case .settings:
       NavigationStack { SettingsView() }
@@ -477,6 +507,7 @@ struct AppNavigation: View {
 
   private func openMenu() {
     guard canOpenMenu else { return }
+    recentOpenRequest = nil
     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { showsMenu = true }
   }
 
@@ -488,6 +519,7 @@ struct AppNavigation: View {
     guard canOpenMenu else { return }
     withAnimation(nil) { showsMenu = false }
     transferUploadRequest = nil
+    recentOpenRequest = nil
     showsSettings = true
   }
 

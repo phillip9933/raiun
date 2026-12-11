@@ -6,11 +6,13 @@ import SwiftUI
 struct AccountCompactDestinationView: View {
   let destination: CompactTabDestination
   let onLocated: () -> Void
+  let onOpenRecent: @MainActor (RecentFileOpenRequest) -> Void
   @EnvironmentObject private var store: AppStore
 
   var body: some View {
     AccountCompactDestinationHost(
-      destination: destination, access: store.appLock, onLocated: onLocated)
+      destination: destination, access: store.appLock, onLocated: onLocated,
+      onOpenRecent: onOpenRecent)
   }
 }
 
@@ -18,6 +20,7 @@ private struct AccountCompactDestinationHost: View {
   let destination: CompactTabDestination
   @ObservedObject var access: AppLockController
   let onLocated: () -> Void
+  let onOpenRecent: @MainActor (RecentFileOpenRequest) -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -94,7 +97,8 @@ private struct AccountCompactDestinationHost: View {
   @ViewBuilder private func accountContent(_ context: AccountSearchContext) -> some View {
     switch destination {
     case .recents:
-      RecentsView(context: context, showsClose: false, onLocated: onLocated)
+      RecentsView(
+        context: context, showsClose: false, onOpen: onOpenRecent, onLocated: onLocated)
     case .favorites:
       FavoritesView(context: context, showsClose: false, onLocated: onLocated)
     case .shares:
