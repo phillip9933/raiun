@@ -1,6 +1,11 @@
 #if RAIUN_VAULT_LINKED
   import SwiftUI
 
+  private struct VaultDetailsRoute: Hashable {
+    let presentationID: UUID
+    let rowID: UUID
+  }
+
   struct EncryptedSpaceBrowserView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -43,6 +48,10 @@
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: VaultDetailsRoute.self) { route in
+          VaultRowDetailsDestination(
+            model: model, presentationID: route.presentationID, rowID: route.rowID)
+        }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button("Close") {
@@ -147,33 +156,7 @@
             Text(rows.isEmpty ? "This folder is empty" : "No matching files")
           }
           ForEach(page.rows) { row in
-            if row.isFolder {
-              Button {
-                model.enter(row.id, presentation: presentation.id, in: store)
-              } label: {
-                Label {
-                  rowLabel(row)
-                } icon: {
-                  Image(systemName: "folder")
-                }
-              }
-            } else if row.canPreview {
-              Button {
-                model.preview(row.id, presentation: presentation.id, in: store, ownerScene: sceneID)
-              } label: {
-                Label {
-                  rowLabel(row)
-                } icon: {
-                  Image(systemName: "doc.text")
-                }
-              }
-            } else {
-              Label {
-                rowLabel(row)
-              } icon: {
-                Image(systemName: "doc")
-              }
-            }
+            directoryRow(row)
           }
         }
         .id(page.index)
@@ -280,6 +263,58 @@
       }
     }
 
+    private func directoryRow(_ row: EncryptedSpaceBrowser.Row) -> some View {
+      HStack(spacing: 8) {
+        Group {
+          if row.isFolder {
+            Button {
+              model.enter(row.id, presentation: presentation.id, in: store)
+            } label: {
+              Label {
+                rowLabel(row)
+              } icon: {
+                Image(systemName: "folder")
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .contentShape(Rectangle())
+            }
+          } else if row.canPreview {
+            Button {
+              model.preview(row.id, presentation: presentation.id, in: store, ownerScene: sceneID)
+            } label: {
+              Label {
+                rowLabel(row)
+              } icon: {
+                Image(systemName: "doc.text")
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .contentShape(Rectangle())
+            }
+          } else {
+            Label {
+              rowLabel(row)
+            } icon: {
+              Image(systemName: "doc")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+        .buttonStyle(.plain)
+
+        NavigationLink(value: VaultDetailsRoute(presentationID: presentation.id, rowID: row.id)) {
+          Image(systemName: "info.circle")
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        #if compiler(>=6.2)
+          .navigationLinkIndicatorVisibility(.hidden)
+        #endif
+        .accessibilityLabel("Details")
+        .accessibilityIdentifier("vault.entry.details")
+      }
+    }
+
     private func pdfPreview(name: String, page: VaultPDFPage?) -> some View {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
@@ -345,6 +380,60 @@
         .padding()
         .frame(maxWidth: .infinity)
         .background(.bar)
+    }
+  }
+
+  private struct VaultRowDetailsDestination: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.raiunSceneID) private var sceneID
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var model: EncryptedSpaceBrowser
+    let presentationID: UUID
+    let rowID: UUID
+    private var display = BrowserFileDisplayPreferences()
+
+    var body: some View {
+      Group {
+        if scenePhase == .active,
+          let row = model.rowForDetails(
+            rowID, presentation: presentationID, ownerScene: sceneID, in: store)
+        {
+          details(row)
+        } else {
+          Text("Vault closed")
+        }
+      }
+      .navigationTitle("Details")
+      .navigationBarTitleDisplayMode(.inline)
+      .privacySensitive()
+    }
+
+    private func details(_ row: EncryptedSpaceBrowser.Row) -> some View {
+      List {
+        Section("Name") {
+          Text(verbatim: row.name)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("vault.details.name")
+        }
+        Section("File type") {
+          Text(row.isFolder ? "Folder" : "File")
+            .accessibilityIdentifier("vault.details.type")
+        }
+        if display.showSize {
+          Section("Size") {
+            if let bytes = row.estimatedBytes {
+              Text(
+                "Estimated size: \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+              )
+              .monospacedDigit()
+              .accessibilityIdentifier("vault.details.size")
+            } else {
+              Text("Size unavailable")
+                .accessibilityIdentifier("vault.details.size")
+            }
+          }
+        }
+      }
     }
   }
 

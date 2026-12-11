@@ -223,6 +223,16 @@
       return canUseImage(permit, in: store)
     }
 
+    func rowForDetails(
+      _ rowID: UUID, presentation: UUID, ownerScene: AppLockSceneState.ID?, in store: AppStore
+    ) -> Row? {
+      guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+        session != nil, case .directory = phase,
+        let entry = folderRows.first(where: { $0.row.id == rowID })
+      else { return nil }
+      return entry.row
+    }
+
     func enteredPassword(for id: UUID, in store: AppStore) -> String {
       admitted(id, in: store) == nil ? "" : password
     }

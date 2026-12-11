@@ -77,6 +77,23 @@
       await browser.drain()
     }
 
+    func testVaultDetailsNeedTheLiveDirectoryAndOwnerScene() async throws {
+      let store = AppStore()
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: [], sampleMode: false)
+      let browser = store.encryptedSpaceBrowser
+      let owner = store.appLock.registerScene(state: .active, at: 1)
+      let view = try XCTUnwrap(browser.start(in: store, ownerScene: owner))
+
+      XCTAssertNil(
+        browser.rowForDetails(UUID(), presentation: view.id, ownerScene: owner, in: store))
+      store.appLock.sceneChanged(owner, to: .inactive, at: 2)
+      XCTAssertNil(
+        browser.rowForDetails(UUID(), presentation: view.id, ownerScene: owner, in: store))
+      browser.revoke(view.id)
+      await browser.drain()
+    }
+
     func testVaultMarkdownUsesInertPreviewAndKeepsLargerTextReadable() throws {
       typealias VaultPreview = EncryptedSpaceBrowser.TextPreview
       XCTAssertTrue(VaultPreview.supports(name: "notes.TXT"))
