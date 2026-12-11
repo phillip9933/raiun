@@ -540,6 +540,7 @@ private enum FixtureHydrationProbe {
   ) async -> String {
     do {
       if rootSentinel {
+        try Task.checkCancellation()
         let (state, _) = await exactRegisteredDomain(timeout: .seconds(6))
         let preflight = Self.publicPreAddState(state)
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 pre-add-\(preflight, privacy: .public)")
