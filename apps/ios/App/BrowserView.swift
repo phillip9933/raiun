@@ -1405,11 +1405,13 @@ struct BrowserView: View {
           ForEach(listedItems) { item in
             if isSelectingFiles {
               gridButton(item)
+                .raiunAdmitDockRow()
             } else if usesInlineActions {
               VStack(alignment: .leading, spacing: 4) {
                 gridButton(item)
                 inlineActionsRow(item)
               }
+              .raiunAdmitDockRow()
               .id(Data(item.id.utf8))
             } else {
               VStack(spacing: 0) {
@@ -1417,11 +1419,14 @@ struct BrowserView: View {
                   .contextMenu { itemActions(item) }
                 itemActionsButton(item)
               }
+              .raiunAdmitDockRow()
             }
           }
         }.padding()
         if !listedItems.isEmpty {
-          fileCount(listedItems).padding(.horizontal, 16).padding(.bottom, 12)
+          fileCount(listedItems)
+            .padding(.horizontal, 16).padding(.bottom, 12)
+            .raiunAdmitDockRow()
         }
       }
       .background { RaiunWallpaperCanvas() }
@@ -1440,11 +1445,13 @@ struct BrowserView: View {
         ForEach(listedItems) { item in
           if isSelectingFiles {
             selectableFileRow(item)
+              .raiunAdmitDockRow()
               .listRowSeparator(showFileRowDividers ? .visible : .hidden)
               .listRowBackground(selectionBackground(for: item))
               .listRowSeparatorTint(theme.divider)
           } else if usesInlineActions {
             inlineActionsRow(item, compact: true)
+              .raiunAdmitDockRow()
               .id(Data(item.id.utf8))
               .listRowInsets(
                 EdgeInsets(
@@ -1471,6 +1478,7 @@ struct BrowserView: View {
               itemActionsButton(item)
             }
             .contextMenu { itemActions(item) }
+            .raiunAdmitDockRow()
             .listRowInsets(
               usesCompactFilesChrome
                 ? EdgeInsets(top: 2, leading: 16, bottom: 4, trailing: 16) : nil
@@ -1482,6 +1490,7 @@ struct BrowserView: View {
         }
         if !listedItems.isEmpty {
           fileCount(listedItems)
+            .raiunAdmitDockRow()
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }

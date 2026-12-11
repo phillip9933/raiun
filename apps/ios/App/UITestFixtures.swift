@@ -33,6 +33,19 @@
         url: root.appendingPathComponent("Meeting notes.txt"), isFolder: false,
         size: 8_600, modifiedAt: nil, etag: "\"fixture-3\""),
     ]
+
+    // DEV-LIMIT(IOS-028): enough synthetic items to scroll the dock test past several screens.
+    static var dockUnderlapItems: [CloudItem] {
+      items
+        + (0..<24).map { index in
+          let number = String(format: "%02d", index)
+          let label = "Underlap item \(number).txt"
+          return CloudItem(
+            id: "dock-underlap-\(number)", name: label, url: root.appendingPathComponent(label),
+            isFolder: false, size: Int64(1_000 + index), modifiedAt: nil,
+            etag: "\"underlap-\(number)\"")
+        }
+    }
   }
 
   extension AppStore {
@@ -62,7 +75,10 @@
           discovery: .failed(CloudError.invalidResponse.localizedDescription))
         return
       }
-      adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: UITestFiles.items)
+      let items =
+        arguments.contains("--ui-dock-underlap-test")
+        ? UITestFiles.dockUnderlapItems : UITestFiles.items
+      adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: items)
       guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
       let local = TransferEntry(
         id: "storm-local", accountID: UITestFiles.account.id, item: UITestFiles.items[2],

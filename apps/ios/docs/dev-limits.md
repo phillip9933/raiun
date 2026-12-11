@@ -1,5 +1,11 @@
 # Development limits
 
+## DEV-LIMIT(IOS-028) Translucent dock scrolling rehearsal
+
+- **Control:** `DEBUG`, the fixed UI-test account, and `--ui-dock-underlap-test` are required. Normal builds reserve separate space above the dock.
+- **Scope:** Scroll a synthetic list under the translucent dock, keep covered rows and actions out of the accessibility tree and touch handling, and verify that the final row and Transfers remain reachable. The rehearsal changes no saved settings and uses no network or credentials.
+- **Verification:** The previous geometry rehearsal stopped before it could read the accessibility tree. The focused replacement awaits a native run.
+
 ## Validation status
 
 See [PARITY.md](PARITY.md) for current native results and pending candidates. Historical entry-specific results below retain their source identifiers. A current Release artifact must pass fixture-exclusion inspection before distribution. UI and accessibility failures remain open; no signing, live-server or physical-device acceptance is claimed.

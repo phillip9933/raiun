@@ -61,6 +61,7 @@ struct AppNavigation: View {
   private let showSavedItems: @MainActor () -> Void
   #if DEBUG
     private let referenceContent: AnyView?
+    @State private var measuredDockTop: CGFloat?
   #endif
 
   init(
@@ -234,18 +235,9 @@ struct AppNavigation: View {
 
   private var compactDestinationAndDrawer: some View {
     ZStack(alignment: .leading) {
-      VStack(spacing: 0) {
-        destinationView(compact: true)
-          .environment(\.raiunCompactDrawerIsOpen, showsMenu)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-        VStack(spacing: 0) {
-          if showsCompactTransferSummary { activeTransferSummary }
-          compactDock
-        }
-        .fixedSize(horizontal: false, vertical: true)
-      }
-      .allowsHitTesting(!showsMenu)
-      .accessibilityHidden(showsMenu)
+      compactDestinationWithChrome
+        .allowsHitTesting(!showsMenu)
+        .accessibilityHidden(showsMenu)
       if showsMenu {
         Button(action: closeMenu) {
           Rectangle().fill(.black.opacity(0.34)).ignoresSafeArea()
@@ -264,6 +256,59 @@ struct AppNavigation: View {
         .transition(reduceMotion ? .opacity : .move(edge: .leading))
       }
     }
+  }
+
+  private var compactDestinationWithChrome: some View {
+    VStack(spacing: 0) {
+      let page = destinationView(compact: true)
+        .environment(\.raiunCompactDrawerIsOpen, showsMenu)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      #if DEBUG
+        if probesTranslucentDock {
+          page
+            .environment(\.raiunDockRowBoundary, measuredDockTop.map { .top($0) } ?? .measuring)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              compactBottomChrome
+                .background {
+                  Color.clear.contentShape(Rectangle())
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+                }
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                  geometry.frame(in: .global).minY
+                } action: { top in
+                  measuredDockTop = top.isFinite ? top : nil
+                }
+            }
+        } else {
+          page
+          compactBottomChrome
+        }
+      #else
+        page
+        compactBottomChrome
+      #endif
+    }
+  }
+
+  #if DEBUG
+    // DEV-LIMIT(IOS-028): the alternate layout is limited to the synthetic Files account.
+    private var probesTranslucentDock: Bool {
+      guard store.isUITest,
+        ProcessInfo.processInfo.arguments.contains("--ui-dock-underlap-test"),
+        !reduceTransparency, store.selectedSpace != nil,
+        (RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque) != .opaque
+      else { return false }
+      return selection == .tab(.personal) || selection == .tab(.spaces)
+    }
+  #endif
+
+  private var compactBottomChrome: some View {
+    VStack(spacing: 0) {
+      if showsCompactTransferSummary { activeTransferSummary }
+      compactDock
+    }
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   private var showsCompactTransferSummary: Bool {
