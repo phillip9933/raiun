@@ -29,16 +29,22 @@ enum UploadPickerUITestMode {
 struct UploadItemView: View {
   @Environment(\.raiunTheme) private var theme
   let destination: UploadDestination
+  let usesFullScreenPicker: Bool
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @StateObject private var selection = UploadSelection()
   @ObservedObject private var copies = UploadPickerCopies.shared
-  @State private var pickerPresented = false
+  @State private var pickerRequest: PickerRequest?
   @State private var name = ""
-  @State private var checking: Task<Void, Never>?
   @State private var conflict: PickerUploadReview?
+
+  private struct PickerRequest: Identifiable {
+    let id = UUID()
+  }
+
+  private var checking: Task<Void, Never>? { selection.checking }
 
   private var contextAvailable: Bool {
     store.contentIsReady && store.contextGeneration == destination.generation
@@ -86,7 +92,7 @@ struct UploadItemView: View {
             systemImage: "doc.badge.plus"
           ) {
             guard selection.releaseSelection() else { return }
-            pickerPresented = true
+            pickerRequest = PickerRequest()
           }
           .disabled(
             !contextAvailable || store.loading
@@ -173,32 +179,42 @@ struct UploadItemView: View {
       }
       // Explicit Cancel releases the owned copy before dismissing this confirmation.
       .interactiveDismissDisabled()
-      .sheet(isPresented: $pickerPresented) {
-        RaiunDocumentPicker { urls in
-          pickerPresented = false
-          selection.receive(urls, accountID: destination.account.id, admitted: contextAvailable)
-          if let copy = selection.copy { name = copy.url.lastPathComponent }
-          if let message = selection.message,
-            selection.closed || !contextAvailable || copies.failedCount > 0
-          {
-            store.library.message = message
-          }
-        } onCancel: {
-          pickerPresented = false
-        }
-      }
       .onChange(of: contextAvailable) { _, available in
         if !available { close() }
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active, checking != nil || conflict != nil { close() }
       }
-      .onDisappear {
-        retireReview()
-        if !selection.abandon() {
-          store.library.message = UploadPickerError.cleanup.localizedDescription
+    }
+    .background {
+      let reviewSelection = selection
+      let library = store.library
+      UploadReviewLifetime {
+        if !reviewSelection.abandon() {
+          library.message = UploadPickerError.cleanup.localizedDescription
         }
       }
+    }
+    // A partial picker sheet can leave the admitted root short of the window's bounds.
+    .sheet(item: usesFullScreenPicker ? .constant(nil) : $pickerRequest, content: documentPicker)
+    .fullScreenCover(
+      item: usesFullScreenPicker ? $pickerRequest : .constant(nil), content: documentPicker)
+  }
+
+  private func documentPicker(_ request: PickerRequest) -> RaiunDocumentPicker {
+    RaiunDocumentPicker { urls in
+      let isCurrent = pickerRequest?.id == request.id
+      if isCurrent { pickerRequest = nil }
+      let admitted = isCurrent && !selection.closed && contextAvailable
+      selection.receive(urls, accountID: destination.account.id, admitted: admitted)
+      if admitted, let copy = selection.copy { name = copy.url.lastPathComponent }
+      if let message = selection.message,
+        selection.closed || !admitted || copies.failedCount > 0
+      {
+        store.library.message = message
+      }
+    } onCancel: {
+      if pickerRequest?.id == request.id { pickerRequest = nil }
     }
   }
 
@@ -220,8 +236,8 @@ struct UploadItemView: View {
     let requestedName = name
     let confirmedReview = conflict
     selection.message = nil
-    checking = Task { @MainActor in
-      defer { checking = nil }
+    selection.checking = Task { @MainActor in
+      defer { selection.checking = nil }
       do {
         if let confirmedReview {
           try await enqueue(review: confirmedReview, keepBoth: true)
@@ -270,13 +286,8 @@ struct UploadItemView: View {
     }
   }
 
-  private func retireReview() {
-    checking?.cancel()
-    conflict = nil
-  }
-
   private func close() {
-    retireReview()
+    conflict = nil
     if selection.abandon() {
       dismiss()
     } else {
@@ -285,11 +296,34 @@ struct UploadItemView: View {
   }
 }
 
+/// Covering the review can hide it without removing its SwiftUI subtree.
+private struct UploadReviewLifetime: UIViewControllerRepresentable {
+  let retire: @MainActor () -> Void
+
+  func makeCoordinator() -> @MainActor () -> Void { retire }
+
+  func makeUIViewController(context: Context) -> UIViewController {
+    let controller = UIViewController()
+    controller.view.backgroundColor = .clear
+    controller.view.isUserInteractionEnabled = false
+    return controller
+  }
+
+  func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+  static func dismantleUIViewController(
+    _ controller: UIViewController, coordinator: @MainActor () -> Void
+  ) {
+    coordinator()
+  }
+}
+
 @MainActor
 private final class UploadSelection: ObservableObject {
   @Published var copy: UploadPickerCopy?
   @Published var message: String?
   @Published var closed = false
+  @Published var checking: Task<Void, Never>?
   var handedOff = false
 
   func receive(_ urls: [URL], accountID: String, admitted: Bool) {
@@ -334,6 +368,7 @@ private final class UploadSelection: ObservableObject {
   }
 
   func abandon() -> Bool {
+    checking?.cancel()
     closed = true
     return releaseSelection()
   }

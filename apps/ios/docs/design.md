@@ -88,11 +88,15 @@ folder. Native capture and VoiceOver checks for the breadcrumb are pending.
 
 ### Keep Both for a picker upload
 
+On compact screens, **Upload file** opens a full-screen review. **Choose file**
+opens the native Files picker over that review. On wider screens, both use
+sheets. Canceling the picker returns to the same review.
+
 When the destination contains the chosen filename, **Upload file** shows one
 alternate filename next to **Keep Both** and **Cancel**. The user must select
 **Keep Both** to upload under that exact name. If the server also has the
 alternate name, the app reports the conflict without choosing another name.
-**Cancel** closes the sheet and releases its temporary copy.
+**Cancel** closes the review and releases its temporary copy.
 
 ### Shared with me
 

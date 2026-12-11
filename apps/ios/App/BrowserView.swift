@@ -47,6 +47,7 @@ struct BrowserView: View {
   @State private var pendingDelete: CloudItem?
   @State private var pendingRename: RenameTarget?
   @State private var uploadDestination: UploadDestination?
+  @State private var fullScreenUploadDestination: UploadDestination?
   @State private var folderOfflineDownload: FolderOfflineDownloadAccess?
   @State private var scanDestination: OrdinaryFolderDestination?
   @State private var draftDestination: DraftDestination?
@@ -667,7 +668,12 @@ struct BrowserView: View {
         })
     let transferPresentations = AnyView(
       itemPresentations
-        .sheet(item: $uploadDestination) { UploadItemView(destination: $0) }
+        .sheet(item: $uploadDestination) {
+          UploadItemView(destination: $0, usesFullScreenPicker: false)
+        }
+        .fullScreenCover(item: $fullScreenUploadDestination) {
+          UploadItemView(destination: $0, usesFullScreenPicker: true)
+        }
         .sheet(item: $folderOfflineDownload) { access in
           FolderOfflineDownloadSheet(access: access, downloads: store.ordinaryFileDownloads)
         }
@@ -1366,9 +1372,14 @@ struct BrowserView: View {
     Button("Upload file", systemImage: "arrow.up.doc") {
       performToolbarAction(presentation) {
         guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
-        uploadDestination = UploadDestination(
+        let destination = UploadDestination(
           account: account, space: space, folder: store.folder,
           folderItemID: store.breadcrumbs.last?.itemID, generation: store.contextGeneration)
+        if horizontalSizeClass == .regular {
+          uploadDestination = destination
+        } else {
+          fullScreenUploadDestination = destination
+        }
       }
     }
     .accessibilityIdentifier("files.add.upload")
