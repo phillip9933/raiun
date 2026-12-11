@@ -405,6 +405,14 @@ final class FilesFixtureOptInTests: XCTestCase {
       let causePattern = "\\A(?:none|unavailable|unobserved|\(code)(?:,\(code))?)\\z"
       let checked = value.range(of: causePattern, options: .regularExpression) != nil
       recordObservation("FILES_ROOT_HYDRATION_V1 nested-causes=\(checked ? value : "unobserved")")
+      let forward = fixture.staticTexts.matching(identifier: "fixture-root-hydration-forward-error")
+      if forward.count == 1 {
+        let value = forward.firstMatch.label
+        let pattern = #"\A(?:unavailable|(?:NSFileProviderErrorDomain|NSCocoaErrorDomain|NSPOSIXErrorDomain):-?[0-9]+)\z"#
+        let checked = value.range(of: pattern, options: .regularExpression) != nil
+        recordObservation(
+          "FILES_ROOT_HYDRATION_V1 addressability-forward-system-error=\(checked ? value : "unavailable")")
+      }
       let removed = recordRootHydrationCleanup(fixture, status: status)
       XCTAssertTrue(removed, "The synthetic root hydration domain was not confirmed absent.")
       XCTAssertEqual(manager, "completed", "The direct root sentinel request did not complete.")

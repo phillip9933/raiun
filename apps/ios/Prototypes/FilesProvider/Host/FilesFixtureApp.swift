@@ -173,6 +173,7 @@ private struct FixtureOptInView: View {
   @State private var domainReceiptSequence = 0
   @State private var requestReceipt = ""
   @State private var rootHydrationCauses = ""
+  @State private var rootHydrationForwardError = ""
   @State private var rootHydrationCleanupStage = ""
   @State private var metadataRequested = false
   @State private var metadataReceipt = ""
@@ -249,6 +250,10 @@ private struct FixtureOptInView: View {
         Text(verbatim: rootHydrationCauses)
           .accessibilityIdentifier("fixture-root-hydration-causes")
       }
+      if requestsRootSentinel && !rootHydrationForwardError.isEmpty {
+        Text(verbatim: rootHydrationForwardError)
+          .accessibilityIdentifier("fixture-root-hydration-forward-error")
+      }
       if requestsRootSentinel && !rootHydrationCleanupStage.isEmpty {
         Text(verbatim: rootHydrationCleanupStage)
           .accessibilityIdentifier("fixture-root-hydration-cleanup-stage")
@@ -317,6 +322,7 @@ private struct FixtureOptInView: View {
         update: { status = $0 },
         reportRequest: { requestReceipt = $0 },
         reportRootCauses: { rootHydrationCauses = $0 },
+        reportRootForwardError: { rootHydrationForwardError = $0 },
         reportRootCleanupStage: { rootHydrationCleanupStage = $0 },
         metadataRequested: { metadataRequested },
         reportMetadata: { metadataReceipt = $0 }, finalDomainRequested: { finalDomainRequested },
@@ -425,6 +431,7 @@ private enum FixtureHydrationProbe {
     update: @escaping @MainActor (String) -> Void,
     reportRequest: @escaping @MainActor (String) -> Void,
     reportRootCauses: @MainActor (String) -> Void,
+    reportRootForwardError: @MainActor (String) -> Void,
     reportRootCleanupStage: @MainActor (String) -> Void,
     metadataRequested: @escaping @MainActor () -> Bool,
     reportMetadata: @escaping @MainActor (String) -> Void,
@@ -445,7 +452,7 @@ private enum FixtureHydrationProbe {
     var rootRegistrationOwned = false
     let outcome = await request(
       run: run, rootSentinel: rootSentinel, didRegister: { rootRegistrationOwned = true },
-      reportRootCauses: reportRootCauses
+      reportRootCauses: reportRootCauses, reportRootForwardError: reportRootForwardError
     ) { registered in
       update("waiting-for-files-opt-in")
       let clock = ContinuousClock()
@@ -529,6 +536,17 @@ private enum FixtureHydrationProbe {
     return "failed \(domain) \(code)"
   }
 
+  private static func publicForwardAddressabilityError(_ addressability: String) -> String {
+    let prefix = "forward-"
+    guard addressability.hasPrefix(prefix) else { return "unavailable" }
+    let parts = addressability.dropFirst(prefix.count).split(separator: ":", omittingEmptySubsequences: false)
+    let allowed = ["NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain"]
+    guard parts.count == 2, let domain = allowed.first(where: { $0 == parts[0] }),
+      let code = Int(parts[1])
+    else { return "unavailable" }
+    return "\(domain):\(code)"
+  }
+
   private static func publicPreAddState(_ state: String) -> String {
     ["absent", "present", "ambiguous", "timeout"].contains(state) ? state : "unverified"
   }
@@ -536,6 +554,7 @@ private enum FixtureHydrationProbe {
   private static func request(
     run: String, rootSentinel: Bool = false, didRegister: @MainActor () -> Void = {},
     reportRootCauses: @MainActor (String) -> Void = { _ in },
+    reportRootForwardError: @MainActor (String) -> Void = { _ in },
     beforeRequest: (@MainActor (NSFileProviderDomain) async throws -> NSFileProviderDomain)? = nil
   ) async -> String {
     do {
@@ -609,6 +628,9 @@ private enum FixtureHydrationProbe {
           receipt = addressability.hasPrefix("forward-") ? "forward-error" : "reverse-error"
         }
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 addressability-\(receipt, privacy: .public)")
+        if receipt == "forward-error" {
+          reportRootForwardError(publicForwardAddressabilityError(addressability))
+        }
         guard addressability == "exact" else { throw CheckError.rootSentinelAdmissionFailed }
         try Task.checkCancellation()
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 request-dispatched")
