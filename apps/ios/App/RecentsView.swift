@@ -79,6 +79,7 @@ private struct RecentsContent: View {
   @State private var searchPresented = false
   @State private var sort = RecentsCollectionSort.dateOpened
   @State private var sortAscending = false
+  @State private var shownActions: RecentFileLocator?
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
   @State private var savedCopyHost = LocalPreviewPresentationHost()
@@ -100,6 +101,12 @@ private struct RecentsContent: View {
 
   private var available: Bool { store.searchContextIsCurrent(context) }
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
+  private var canUseRowActions: Bool { available && scenePhase == .active && !model.busy }
+
+  private var visibleEntries: [RecentFileLocator] {
+    let nameQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    return model.entries.filter { fileDisplay.includes(name: $0.name, matching: nameQuery) }
+  }
 
   var body: some View {
     List {
@@ -152,10 +159,8 @@ private struct RecentsContent: View {
               .foregroundStyle(theme.mutedText)
           }
         }
-        let nameQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matchingEntries = sort.ordered(
-          model.entries.filter { fileDisplay.includes(name: $0.name, matching: nameQuery) },
-          ascending: sortAscending, name: { $0.name })
+          visibleEntries, ascending: sortAscending, name: { $0.name })
         if model.loaded && !model.entries.isEmpty && matchingEntries.isEmpty {
           Section {
             Text("No matching files")
@@ -179,10 +184,13 @@ private struct RecentsContent: View {
           }
         } else {
           ForEach(matchingEntries, id: \.self) { entry in
-            recentListRow(entry)
-              .listRowBackground(theme.surface)
-              .listRowSeparator(showFileRowDividers ? .visible : .hidden)
-              .listRowSeparatorTint(theme.divider)
+            VStack(alignment: .leading, spacing: 4) {
+              recentListRow(entry)
+              rowActionsPanel(entry)
+            }
+            .listRowBackground(theme.surface)
+            .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+            .listRowSeparatorTint(theme.divider)
           }
         }
       }
@@ -235,6 +243,14 @@ private struct RecentsContent: View {
       text: $query, isPresented: $searchPresented,
       placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
     )
+    .onChange(of: query) { _, _ in shownActions = nil }
+    .onChange(of: searchPresented) { _, _ in shownActions = nil }
+    .onChange(of: fileDisplayPreferences.showHidden) { _, _ in shownActions = nil }
+    .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
+    .onChange(of: model.entries) { _, _ in shownActions = nil }
+    .onChange(of: canUseRowActions) { _, current in
+      if !current { shownActions = nil }
+    }
     .onChange(of: context.id) { _, _ in
       clearSearch()
       sort = .dateOpened
@@ -246,13 +262,17 @@ private struct RecentsContent: View {
         revokeSavedCopyScope()
       }
     }
-    .onChange(of: sceneID) { _, _ in revokeSavedCopyScope() }
+    .onChange(of: sceneID) { _, _ in
+      shownActions = nil
+      revokeSavedCopyScope()
+    }
     .onChange(of: savedCopyScope.map(savedCopyScopeIsCurrent) == true) { _, current in
       if !current { revokeSavedCopyScope() }
     }
     .safeAreaInset(edge: .bottom) {
       if showsClose {
         Button {
+          shownActions = nil
           actionTask?.cancel()
           dismiss()
         } label: {
@@ -278,7 +298,10 @@ private struct RecentsContent: View {
         revokeSavedCopyScope()
       }
     }
-    .onReceive(store.appLock.objectWillChange) { _ in revokeSavedCopyScope() }
+    .onReceive(store.appLock.objectWillChange) { _ in
+      shownActions = nil
+      revokeSavedCopyScope()
+    }
     .alert(
       "Open saved copy",
       isPresented: Binding(
@@ -305,6 +328,7 @@ private struct RecentsContent: View {
   ) -> some View {
     Button {
       guard available, scenePhase == .active, !model.busy else { return }
+      shownActions = nil
       sort = criterion
       sortAscending = ascending
     } label: {
@@ -317,6 +341,7 @@ private struct RecentsContent: View {
   }
 
   private func clearSearch() {
+    shownActions = nil
     query = ""
     searchPresented = false
   }
@@ -352,35 +377,38 @@ private struct RecentsContent: View {
   }
 
   private func recentTile(_ entry: RecentFileLocator) -> some View {
-    HStack(alignment: .top, spacing: 4) {
-      Button {
-        open(entry)
-      } label: {
-        VStack(alignment: .leading, spacing: 6) {
-          Image(systemName: "doc.text")
-            .font(.title2)
-            .foregroundStyle(theme.fileIcon)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .center)
-            .accessibilityHidden(true)
-          Text(fileDisplay.name(entry.name, isFolder: false))
-            .foregroundStyle(.primary)
-            .lineLimit(textSize.isAccessibilitySize ? nil : 3)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(Text(verbatim: entry.name))
-          openedDate(entry)
-          if onOpen == nil {
-            Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(alignment: .top, spacing: 4) {
+        Button {
+          open(entry)
+        } label: {
+          VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: "doc.text")
+              .font(.title2)
+              .foregroundStyle(theme.fileIcon)
+              .frame(maxWidth: .infinity, minHeight: 48, alignment: .center)
+              .accessibilityHidden(true)
+            Text(fileDisplay.name(entry.name, isFolder: false))
+              .foregroundStyle(.primary)
+              .lineLimit(textSize.isAccessibilitySize ? nil : 3)
               .fixedSize(horizontal: false, vertical: true)
+              .accessibilityLabel(Text(verbatim: entry.name))
+            openedDate(entry)
+            if onOpen == nil {
+              Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
+        .disabled(model.busy)
+        .accessibilityIdentifier("recents.open-file")
+        .contextMenu { recentActions(entry) }
+        rowActions(entry)
       }
-      .buttonStyle(.plain)
-      .disabled(model.busy)
-      .accessibilityIdentifier("recents.open-file")
-      .contextMenu { recentActions(entry) }
-      rowActions(entry)
+      rowActionsPanel(entry)
     }
     .padding(12)
     .frame(maxWidth: .infinity, minHeight: 164, alignment: .topLeading)
@@ -394,32 +422,64 @@ private struct RecentsContent: View {
   }
 
   private func rowActions(_ entry: RecentFileLocator) -> some View {
-    Menu {
-      recentActions(entry)
+    let expanded = shownActions == entry
+    return Button {
+      guard canUseRowActions, visibleEntries.contains(entry) else { return }
+      shownActions = expanded ? nil : entry
     } label: {
-      Image(systemName: "ellipsis")
+      Image(systemName: expanded ? "chevron.up" : "ellipsis")
         .font(.body.weight(.semibold))
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
     }
     .buttonStyle(.borderless)
-    .accessibilityLabel("Actions")
+    .accessibilityLabel("Actions for \(entry.name)")
+    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     .accessibilityIdentifier("recents.row.actions")
-    .disabled(model.busy)
+    .disabled(!canUseRowActions)
   }
 
-  @ViewBuilder private func recentActions(_ entry: RecentFileLocator) -> some View {
+  @ViewBuilder private func rowActionsPanel(_ entry: RecentFileLocator) -> some View {
+    if shownActions == entry && canUseRowActions {
+      VStack(alignment: .leading, spacing: 4) {
+        recentActions(entry, inline: true)
+        Button("Close actions") { shownActions = nil }
+      }
+      .buttonStyle(BrowserToolbarButtonStyle())
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(8)
+      .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("recents.row.actions-panel")
+    }
+  }
+
+  @ViewBuilder private func recentActions(_ entry: RecentFileLocator, inline: Bool = false)
+    -> some View
+  {
     if onOpen != nil {
-      Button("Show in folder", systemImage: "folder") { show(entry) }
-        .disabled(model.busy)
+      Button("Show in folder", systemImage: "folder") {
+        if !inline || canDispatchRowAction(entry) { show(entry) }
+      }
+      .disabled(model.busy)
     }
     if canOfferSavedCopy(for: entry) {
       Button("Open saved copy", systemImage: "doc") {
+        guard !inline || canDispatchRowAction(entry) else { return }
         start { openSavedCopy(entry) }
       }
       .disabled(model.busy)
     }
-    removeAction(entry)
+    Button("Remove from Recents", systemImage: "minus.circle") {
+      guard !inline || canDispatchRowAction(entry) else { return }
+      start { await store.forgetRecent(entry, context: context) }
+    }
+    .disabled(model.busy)
+  }
+
+  private func canDispatchRowAction(_ entry: RecentFileLocator) -> Bool {
+    shownActions == entry && canUseRowActions && visibleEntries.contains(entry)
   }
 
   private func open(_ entry: RecentFileLocator) {
@@ -429,13 +489,6 @@ private struct RecentsContent: View {
     }
     guard scenePhase == .active, let sceneID else { return }
     start { await store.prepareRecentOpen(entry, context: context, scene: sceneID, accept: onOpen) }
-  }
-
-  @ViewBuilder private func removeAction(_ entry: RecentFileLocator) -> some View {
-    Button("Remove from Recents", systemImage: "minus.circle") {
-      start { await store.forgetRecent(entry, context: context) }
-    }
-    .disabled(model.busy)
   }
 
   private func show(_ entry: RecentFileLocator) {
@@ -509,6 +562,7 @@ private struct RecentsContent: View {
   }
 
   private func start(_ operation: @escaping @MainActor () async -> Void) {
+    shownActions = nil
     actionTask?.cancel()
     let ticket = UUID()
     actionID = ticket

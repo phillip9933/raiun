@@ -129,7 +129,8 @@ final class RecentsJourneyTests: XCTestCase {
       XCTAssertTrue(actions.isHittable, layout)
       actions.tap()
 
-      let showInFolder = app.buttons["Show in folder"]
+      let panel = app.descendants(matching: .any)["recents.row.actions-panel"]
+      let showInFolder = panel.buttons["Show in folder"]
       let available = showInFolder.waitForExistence(timeout: 5) && showInFolder.isHittable
       if !available {
         let details = XCTAttachment(string: app.debugDescription)
@@ -142,8 +143,21 @@ final class RecentsJourneyTests: XCTestCase {
       screenshot.lifetime = .keepAlways
       add(screenshot)
       XCTAssertTrue(available, layout)
-      let remove = app.buttons["Remove from Recents"]
+      let remove = panel.buttons["Remove from Recents"]
       XCTAssertTrue(remove.exists && remove.isHittable, layout)
+      let close = panel.buttons["Close actions"]
+      XCTAssertTrue(close.exists && close.isHittable, layout)
+      XCTAssertFalse(app.staticTexts["Opening Raiun"].exists, layout)
+      XCTAssertFalse(app.staticTexts["Preparing protected app data…"].exists, layout)
+      XCTAssertTrue(row.isHittable, layout)
+
+      close.tap()
+      let dismissed = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "exists == false"), object: panel)
+      XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, layout)
+      XCTAssertTrue(row.exists && row.isHittable, layout)
+      XCTAssertTrue(row.label.contains("Project plan.pdf"), layout)
+      XCTAssertTrue(actions.isHittable, layout)
       XCTAssertFalse(app.staticTexts["Opening Raiun"].exists, layout)
       app.terminate()
     }

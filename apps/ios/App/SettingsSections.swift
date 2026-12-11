@@ -22,23 +22,19 @@ struct SettingsAccountsSection: View {
   var body: some View {
     Section {
       ForEach(accounts) { account in
-        Group {
-          if textSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 8) {
-              accountIdentity(account)
-              HStack {
-                accountIcon(account)
-                Spacer(minLength: 0)
-                accountControls(account)
-              }
-            }
-          } else {
-            HStack {
-              accountIcon(account)
-              accountIdentity(account)
-              Spacer(minLength: 0)
-              accountControls(account)
-            }
+        let layout =
+          textSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+          : AnyLayout(HStackLayout())
+        layout {
+          HStack(alignment: textSize.isAccessibilitySize ? .top : .center) {
+            accountIcon(account)
+            accountIdentity(account)
+          }
+          .layoutPriority(1)
+          HStack {
+            Spacer(minLength: 0)
+            accountControls(account)
           }
         }
         .raiunSettingsRowSurface()
