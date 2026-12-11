@@ -239,6 +239,7 @@ jobs:
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \
               -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+              -only-testing:RaiunAppTests/ClientCertificateInputTests \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
               -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
               -only-testing:RaiunAppTests/SavedCopySearchTests \
@@ -268,6 +269,7 @@ jobs:
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+            -only-testing:RaiunAppTests/ClientCertificateInputTests \
             -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
             -only-testing:RaiunAppTests/SavedCopySearchTests \
             -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \

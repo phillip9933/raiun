@@ -1,13 +1,19 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `35b92885` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
-launched to Files with the five pinned tabs. The left-edge drawer opened
-Settings. Appearance showed English and all four choices for Dock, Top bar,
-and Menu. Bottom navigation showed five active switches alongside their
-reorder handles. Cancel discarded the draft. Closing Settings returned to
-Personal with preferences intact.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48675038979)
+build at `33e2de35` (`app.raiun.ios`, version `0.1.0`, build `1`). In Bottom
+navigation, Move down moved Personal below Favorites and Recents in the draft.
+After Cancel, reopening the screen showed the original order. Closing Settings
+returned to Personal.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48679062697)
+
+The preceding `35b92885` build launched to Files with the five pinned tabs.
+The left-edge drawer opened Settings. Appearance showed English and all four
+choices for Dock, Top bar, and Menu. Bottom navigation showed five active
+switches alongside their reorder handles. The phone check used the move menu
+to verify reordering in `33e2de35`. Dragging and saving a new order still need
+acceptance on the phone.
+[Appearance archive](https://github.com/phillip9933/raiun/actions/runs/48675038979)
 
 On the earlier `6008ecc1`, **Add account** opened the prefilled connection
 form. **Cancel** returned to Personal. The smoke check did not submit

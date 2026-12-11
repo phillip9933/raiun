@@ -21,6 +21,30 @@ extension AppStore {
     }
   }
 
+  func testServerClientCertificate(
+    _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
+    admission: AppLockController.Admission, pkcs12: Data, passphrase: String,
+    ticket: ClientCertificateProbeTicket
+  ) async throws -> ClientCertificateProbeResult {
+    let probe = try ClientCertificateProbe(server: context.account.server)
+    return try await probe.check(
+      pkcs12: pkcs12, passphrase: passphrase,
+      requireCurrent: {
+        try await self.requireClientCertificateScope(
+          context, in: scene, revision: revision, admission: admission, ticket: ticket)
+      }, ticket: ticket)
+  }
+
+  private func requireClientCertificateScope(
+    _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
+    admission: AppLockController.Admission, ticket: ClientCertificateProbeTicket
+  ) throws {
+    try appLock.require(admission)
+    guard ticket.isCurrent, serverConnectionIsCurrent(context, in: scene),
+      appLock.ownerSceneRevision(scene) == revision
+    else { throw CancellationError() }
+  }
+
   private func requireServerConnection(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
     admission: AppLockController.Admission

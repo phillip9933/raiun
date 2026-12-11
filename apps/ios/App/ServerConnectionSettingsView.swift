@@ -10,6 +10,7 @@ struct ServerConnectionSettingsView: View {
   @State private var visible = false
   @State private var pending: Request?
   @State private var completed: Completed?
+  @State private var showsCertificateTest = false
 
   private struct Scope: Equatable {
     let contextID: UUID
@@ -71,6 +72,17 @@ struct ServerConnectionSettingsView: View {
           Text("Checks server reachability without signing in.")
         }
         .raiunSettingsRowSurface()
+        Section {
+          Button {
+            guard scope != nil else { return }
+            showsCertificateTest = true
+          } label: {
+            Label("Test client certificate", systemImage: "checkmark.shield")
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          .accessibilityIdentifier("server-connection.client-certificate")
+          .raiunSettingsRowSurface()
+        }
       } else {
         Text("Server connection is unavailable.")
           .raiunSettingsRowSurface()
@@ -84,6 +96,9 @@ struct ServerConnectionSettingsView: View {
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("screen.server-connection")
     .opaqueNavigationBarOnModernIOS()
+    .navigationDestination(isPresented: $showsCertificateTest) {
+      ServerClientCertificateTestView(context: context)
+    }
     .onAppear { visible = true }
     .onDisappear {
       visible = false
