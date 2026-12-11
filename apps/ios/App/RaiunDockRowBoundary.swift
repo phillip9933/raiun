@@ -1,6 +1,7 @@
 import SwiftUI
 
 #if DEBUG
+  import UIKit
   // DEV-LIMIT(IOS-028): geometry is provided only by the synthetic dock probe.
   enum RaiunDockRowBoundary: Equatable, Sendable {
     case unrestricted
@@ -53,17 +54,99 @@ import SwiftUI
       } else {
         let available = measurement == Measurement(boundary: boundary, available: true)
         content
-          .onGeometryChange(for: Measurement.self) { geometry in
-            Measurement(
-              boundary: boundary, available: boundary.includes(geometry.frame(in: .global)))
-          } action: { measured in
-            measurement = measured
+          .background {
+            RaiunDockRowGeometryProbe(boundary: boundary, needsMeasurement: measurement == nil) {
+              measuredBoundary, frame in
+              measurement = Measurement(
+                boundary: measuredBoundary, available: measuredBoundary.includes(frame))
+            }
           }
+          .onDisappear { measurement = nil }
           .allowsHitTesting(available)
           .accessibilityHidden(!available)
       }
     }
   }
+
+  // A UIKit-backed List can scroll its hosting cells without invalidating SwiftUI
+  // geometry. Sample the attached row view in window coordinates during that
+  // motion; never use an admission computed at the row's previous position.
+  private struct RaiunDockRowGeometryProbe: UIViewRepresentable {
+    let boundary: RaiunDockRowBoundary
+    let needsMeasurement: Bool
+    let measured: (RaiunDockRowBoundary, CGRect) -> Void
+
+    func makeUIView(context: Context) -> RaiunDockRowProbeView {
+      let view = RaiunDockRowProbeView()
+      view.isUserInteractionEnabled = false
+      view.isAccessibilityElement = false
+      view.accessibilityElementsHidden = true
+      return view
+    }
+
+    func updateUIView(_ view: RaiunDockRowProbeView, context: Context) {
+      view.boundary = boundary
+      view.measured = measured
+      if needsMeasurement { view.invalidateMeasurement() }
+    }
+
+    static func dismantleUIView(_ view: RaiunDockRowProbeView, coordinator: ()) {
+      view.stop()
+      view.measured = nil
+    }
+  }
+
+  private final class RaiunDockRowProbeView: UIView {
+    var boundary = RaiunDockRowBoundary.measuring
+    var measured: ((RaiunDockRowBoundary, CGRect) -> Void)?
+    private var displayLink: CADisplayLink?
+    private var lastBoundary: RaiunDockRowBoundary?
+    private var lastIncluded: Bool?
+    private lazy var tickTarget = RaiunDockRowTickTarget(owner: self)
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      stop()
+      guard window != nil else { return }
+      invalidateMeasurement()
+      let link = CADisplayLink(target: tickTarget, selector: #selector(RaiunDockRowTickTarget.tick))
+      link.add(to: .main, forMode: .common)
+      displayLink = link
+    }
+
+    func stop() {
+      displayLink?.invalidate()
+      displayLink = nil
+    }
+
+    func invalidateMeasurement() {
+      lastBoundary = nil
+      lastIncluded = nil
+    }
+
+    func sample() {
+      guard window != nil else { return }
+      let frame = convert(bounds, to: nil)
+      let included = boundary.includes(frame)
+      guard lastBoundary != boundary || lastIncluded != included else { return }
+      lastBoundary = boundary
+      lastIncluded = included
+      measured?(boundary, frame)
+    }
+  }
+
+  @MainActor private final class RaiunDockRowTickTarget: NSObject {
+    weak var owner: RaiunDockRowProbeView?
+
+    init(owner: RaiunDockRowProbeView) {
+      self.owner = owner
+    }
+
+    @objc func tick() {
+      owner?.sample()
+    }
+  }
+
 #endif
 
 extension View {
