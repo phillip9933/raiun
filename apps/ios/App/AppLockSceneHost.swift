@@ -73,6 +73,8 @@ enum AppLockSceneHost {
     private var admitted: HostingRoot?
     #if DEBUG
       private var observedAdmission = false
+      private var dockOwnerProbeCount = 0
+      private var lastDockOwnerProbe: String?
     #endif
     private var modalTransition: ModalTransition?
     private var retirement: Retirement?
@@ -780,9 +782,13 @@ enum AppLockSceneHost {
         })
       host.rootView = AnyView(
         RootView(admittedShortcutScene: { [weak self, weak host] in
-          guard let self, let host, self.admitted === host,
-            self.presentationIsCurrent(host), self.privacy.isHidden
-          else { return nil }
+          guard let self, let host else { return nil }
+          let admitted = self.admitted === host
+          let presentationCurrent = admitted && self.presentationIsCurrent(host)
+          #if DEBUG
+            self.recordDockOwnerProbe(admitted: admitted, presentationCurrent: presentationCurrent)
+          #endif
+          guard presentationCurrent, self.privacy.isHidden else { return nil }
           return self.shortcutSceneEpoch
         })
         .environmentObject(store).environmentObject(store.library)
@@ -799,6 +805,21 @@ enum AppLockSceneHost {
       host.didMove(toParent: container)
       if container.appeared { host.endAppearanceTransition() }
     }
+
+    #if DEBUG
+      private func recordDockOwnerProbe(admitted: Bool, presentationCurrent: Bool) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--ui-testing"), arguments.contains("--ui-dock-underlap-test"),
+          arguments.contains("--ui-storm-transfers-test"), dockOwnerProbeCount < 12
+        else { return }
+        let probe =
+          "admitted-host=\(admitted) presentation-current=\(presentationCurrent) privacy-hidden=\(privacy.isHidden)"
+        guard lastDockOwnerProbe != probe else { return }
+        lastDockOwnerProbe = probe
+        dockOwnerProbeCount += 1
+        NSLog("%@", "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 owner \(probe)")
+      }
+    #endif
 
     private func retire(_ record: Retirement) {
       guard !record.dismissing, let root = windowRoot else { return }

@@ -113,8 +113,7 @@ private struct FavoritesContent: View {
   @State private var query = ""
   @State private var searchPresented = false
   @State private var visibleCount = 200
-  // Favorites are unresolved locators, so retain server order until name order is chosen.
-  @State private var nameSortAscending: Bool?
+  @State private var nameSortAscending = true
 
   init(
     context: AccountSearchContext, model: FavoritesModel, showsClose: Bool,
@@ -170,13 +169,10 @@ private struct FavoritesContent: View {
           let matchingRows = listing.rows.filter {
             fileDisplayPreferences.options.includes(name: $0.title, matching: name)
           }
-          let displayedRows =
-            nameSortAscending.map { ascending in
-              FavoriteNameSort.ordered(matchingRows, ascending: ascending) {
-                FavoriteNameSortKey(
-                  name: $0.title, spaceID: $0.id.spaceID, resourceID: $0.id.resourceID)
-              }
-            } ?? matchingRows
+          let displayedRows = FavoriteNameSort.ordered(matchingRows, ascending: nameSortAscending) {
+            FavoriteNameSortKey(
+              name: $0.title, spaceID: $0.id.spaceID, resourceID: $0.id.resourceID)
+          }
           Section {
             if listing.rows.isEmpty {
               Text(
@@ -226,7 +222,7 @@ private struct FavoritesContent: View {
     )
     .onChange(of: context.id) { _, _ in
       clearSearch()
-      nameSortAscending = nil
+      nameSortAscending = true
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearSearch() }
@@ -238,7 +234,7 @@ private struct FavoritesContent: View {
             Button {
               nameSortAscending = true
             } label: {
-              if nameSortAscending == true {
+              if nameSortAscending {
                 Label("Ascending", systemImage: "checkmark")
               } else {
                 Text("Ascending")
@@ -247,7 +243,7 @@ private struct FavoritesContent: View {
             Button {
               nameSortAscending = false
             } label: {
-              if nameSortAscending == false {
+              if !nameSortAscending {
                 Label("Descending", systemImage: "checkmark")
               } else {
                 Text("Descending")

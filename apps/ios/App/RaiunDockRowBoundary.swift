@@ -66,7 +66,17 @@ import SwiftUI
         content
       } else {
         let available = observation?.boundary == boundary && observation?.available == true
+        // Keep the rendered Button at the same structural identity. List can
+        // retain its synthesized AX Button despite hidden leaf modifiers; replace
+        // that representation explicitly while the control is covered.
         content
+          .accessibilityRepresentation {
+            if available {
+              content
+            } else {
+              EmptyView()
+            }
+          }
           .accessibilityHidden(!available)
           .allowsHitTesting(available)
           .disabled(!available)
