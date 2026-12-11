@@ -73,7 +73,8 @@ STARTUP_GRACE = 0.5
 DRAIN_GRACE = 3
 
 HOST_DIAGNOSTICS = HOST_GROUP_EVENTS | HOST_SENTINEL_EVENTS | {
-    f"FILES_ROOT_HYDRATION_HOST_V1 pre-add-{state}": f"root-hydration-pre-add-{state}"
+    f"FILES_ROOT_HYDRATION_HOST_V1 {stage}-{state}": f"root-hydration-{stage}-{state}"
+    for stage in ("pre-add", "pre-add-recheck")
     for state in ("absent", "present", "ambiguous", "timeout", "unverified")
 } | {
     f"FILES_ROOT_HYDRATION_HOST_V1 addressability-{state}":

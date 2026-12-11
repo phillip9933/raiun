@@ -529,6 +529,10 @@ private enum FixtureHydrationProbe {
     return "failed \(domain) \(code)"
   }
 
+  private static func publicPreAddState(_ state: String) -> String {
+    ["absent", "present", "ambiguous", "timeout"].contains(state) ? state : "unverified"
+  }
+
   private static func request(
     run: String, rootSentinel: Bool = false, didRegister: @MainActor () -> Void = {},
     reportRootCauses: @MainActor (String) -> Void = { _ in },
@@ -537,10 +541,19 @@ private enum FixtureHydrationProbe {
     do {
       if rootSentinel {
         let (state, _) = await exactRegisteredDomain(timeout: .seconds(6))
-        let preflight = ["absent", "present", "ambiguous", "timeout"].contains(state)
-          ? state : "unverified"
+        let preflight = Self.publicPreAddState(state)
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 pre-add-\(preflight, privacy: .public)")
-        guard state == "absent" else { throw CheckError.domainAlreadyPresent }
+        if state == "timeout" {
+          // A read timeout proves neither presence nor absence. Recheck once without adding.
+          try Task.checkCancellation()
+          let (rechecked, _) = await exactRegisteredDomain(timeout: .seconds(3))
+          let receipt = Self.publicPreAddState(rechecked)
+          log.notice("FILES_ROOT_HYDRATION_HOST_V1 pre-add-recheck-\(receipt, privacy: .public)")
+          guard rechecked == "absent" else { throw CheckError.domainAlreadyPresent }
+        } else {
+          guard state == "absent" else { throw CheckError.domainAlreadyPresent }
+        }
+        try Task.checkCancellation()
       } else {
         guard try await domain() == nil else { throw CheckError.domainAlreadyPresent }
       }

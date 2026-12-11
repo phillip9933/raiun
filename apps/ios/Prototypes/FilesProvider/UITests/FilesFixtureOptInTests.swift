@@ -379,7 +379,8 @@ final class FilesFixtureOptInTests: XCTestCase {
           _ = recordRootHydrationCleanup(fixture, status: status)
         }
       }
-      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 15) else {
+      // Leave room for the bounded absence recheck and initial registration readback.
+      guard waitForLabel("waiting-for-files-opt-in", on: status, timeout: 20) else {
         throw FixtureTestError.fixtureNotRegistered
       }
       let enabled = readEnablement(fixture, stage: "direct-root-hydration") == true
