@@ -180,3 +180,31 @@ The starting directory is a hint. The test still requires proof of the
 actual picker root before interpreting its rows. A blank sheet or fallback
 location leaves visibility unverified. The test selects no item and keeps
 the same visibility and exact-domain removal assertions.
+
+## One synthetic root refresh signal
+
+The [files-fixture-document-group-picker-root-signal] marker selects a
+single diagnostic in a fresh disposable Simulator using the fixture's
+synthetic document-group signing mode. It first proves the exact root in
+synthetic root in the stock picker, then posts one no-payload Darwin
+notification whose exact name includes a fresh run UUID. The host accepts
+it only while that picker is presented, calls
+`signalEnumerator(for: .rootContainer)` once, and posts a nonce-matched
+acknowledgment. The host observer is removed on completion, picker close,
+or bounded cleanup; a late notification is rejected. The signal callback
+is bounded to eight seconds and the test waits at most 15 seconds for the
+acknowledgment. The test keeps the actual root open, then requires exactly
+one visible **Sample Folder** and one visible root sentinel. It never
+selects or reads an item and does not retry the signal.
+
+The callback result does not imply that File Provider enumerated rows;
+the provider activation log remains the evidence for enumeration.
+Preserve both the `enumerateItems` batch/completion and
+`enumerateChanges` start/completion events. A completed changes callback
+without a new items batch is a separate result, not evidence that the rows
+were supplied or visible.
+
+This diagnostic uses a twelve-second bound for the exact fixture-domain
+removal callback and bounded exact-domain readbacks. A timeout is reported
+as unverified; it is not retried or converted to cleanup success. The
+runner must still dispose the task-owned Simulator.

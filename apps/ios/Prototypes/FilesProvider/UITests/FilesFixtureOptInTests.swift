@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 
@@ -366,7 +367,16 @@ final class FilesFixtureOptInTests: XCTestCase {
     }
 
     @MainActor
-    private func runFocusedExactRootPickerWithRegisteredDomain(childURLDiagnostic: Bool) throws {
+    func testObserveFocusedExactRootPickerAfterOneRootSignal() throws {
+      try runFocusedExactRootPickerWithRegisteredDomain(
+        rootSignalDiagnostic: true, rootSignalRunNonce: UUID().uuidString.lowercased())
+    }
+
+    @MainActor
+    private func runFocusedExactRootPickerWithRegisteredDomain(
+      childURLDiagnostic: Bool = false, rootSignalDiagnostic: Bool = false,
+      rootSignalRunNonce: String? = nil
+    ) throws {
       continueAfterFailure = false
       executionTimeAllowance = 360
       let fixture = XCUIApplication()
@@ -379,9 +389,19 @@ final class FilesFixtureOptInTests: XCTestCase {
           "--raiun-files-fixture-sentinel-metadata",
         ]
       }
-      fixture.launchArguments.append("83efc813-88af-412c-be90-798e0bcb8109")
+      if rootSignalDiagnostic {
+        fixture.launchArguments.append("--raiun-files-fixture-root-signal-diagnostic")
+      }
+      fixture.launchArguments.append(rootSignalRunNonce ?? "83efc813-88af-412c-be90-798e0bcb8109")
       fixture.launch()
       let status = fixture.staticTexts["fixture-opt-in-status"]
+      let signalReceipt = fixture.staticTexts["fixture-opt-in-root-signal-receipt"]
+      if rootSignalDiagnostic {
+        guard waitForLabel("root-signal-observer-ready", on: signalReceipt, timeout: 8) else {
+          throw PickerObservationError.rootUnverified
+        }
+        recordObservation("FILES_PICKER_ROOT_SIGNAL_V1 observer-ready=true")
+      }
       var pickerRequested = false
       var cleanupAttempted = false
       defer {
@@ -446,14 +466,40 @@ final class FilesFixtureOptInTests: XCTestCase {
       }
       _ = XCTWaiter.wait(for: rowExpectations, timeout: 25)
       try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
-      let folderVisible = folder.count == 1 && folder.firstMatch.isHittable
-      let sentinelVisible = sentinel.count == 1 && sentinel.firstMatch.isHittable
+      var folderVisible = folder.count == 1 && folder.firstMatch.isHittable
+      var sentinelVisible = sentinel.count == 1 && sentinel.firstMatch.isHittable
       recordObservation(
         "FILES_PICKER_FOCUSED_V1 actual-root=exact-provider folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)"
       )
       _ = captureFilesIfForeground(fixture, named: "FilesPickerRoot")
       if !childURLDiagnostic && (!folderVisible || !sentinelVisible) {
-        throw PickerObservationError.rootUnverified
+        if !rootSignalDiagnostic { throw PickerObservationError.rootUnverified }
+      }
+
+      var rootSignalSucceeded = true
+      if rootSignalDiagnostic {
+        try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+        guard fixture.state == .runningForeground, let rootSignalRunNonce else {
+          throw PickerObservationError.rootUnverified
+        }
+        let acknowledgment = postOneRootSignal(runNonce: rootSignalRunNonce)
+        recordObservation("FILES_PICKER_ROOT_SIGNAL_V1 host-acknowledged=\(acknowledgment)")
+        let signaledFolder = pickerMatches(["Sample Folder"], in: fixture)
+        let signaledSentinel = pickerMatches(
+          ["Raiun Root Sentinel.txt", "Raiun Root Sentinel"], in: fixture)
+        let signaledExpectations = [signaledFolder, signaledSentinel].map {
+          XCTNSPredicateExpectation(predicate: exists, object: $0.firstMatch)
+        }
+        _ = XCTWaiter.wait(for: signaledExpectations, timeout: 25)
+        try provePickerRoot(in: fixture, allowExactHeaderTitle: true)
+        folderVisible = signaledFolder.count == 1 && signaledFolder.firstMatch.isHittable
+        sentinelVisible = signaledSentinel.count == 1 && signaledSentinel.firstMatch.isHittable
+        recordObservation(
+          "FILES_PICKER_ROOT_SIGNAL_V1 signaled-root=exact folder-visible=\(folderVisible) sentinel-visible=\(sentinelVisible)"
+        )
+        _ = captureFilesIfForeground(fixture, named: "FilesPickerRootAfterSignal")
+        pickerRequested = true
+        rootSignalSucceeded = acknowledgment
       }
 
       let dismissed = dismissObservedPicker(in: fixture)
@@ -492,6 +538,15 @@ final class FilesFixtureOptInTests: XCTestCase {
           removed = finishFocusedPickerObservation(fixture, status: status)
         }
       } else {
+        if rootSignalDiagnostic {
+          fixture.activate()
+          let received = signalReceipt.waitForExistence(timeout: 5)
+          rootSignalSucceeded =
+            rootSignalSucceeded && received && signalReceipt.label == "root-signalled"
+          recordObservation(
+            "FILES_PICKER_ROOT_SIGNAL_V1 callback-succeeded=\(rootSignalSucceeded)"
+          )
+        }
         cleanupAttempted = true
         removed = finishFocusedPickerObservation(fixture, status: status)
       }
@@ -503,6 +558,10 @@ final class FilesFixtureOptInTests: XCTestCase {
       if childURLDiagnostic {
         XCTAssertTrue(
           metadataVerified == true, "The exact child URL metadata receipt was unverified.")
+      }
+      if rootSignalDiagnostic {
+        XCTAssertTrue(
+          rootSignalSucceeded, "The bounded exact-root signal callback did not succeed.")
       }
     }
 
@@ -536,13 +595,53 @@ final class FilesFixtureOptInTests: XCTestCase {
       cancel.firstMatch.tap()
       let terminal = XCTNSPredicateExpectation(
         predicate: NSPredicate(
-          format: "label IN %@", ["request-failed-domain-absent", "cleanup-failed"]),
+          format: "label IN %@",
+          [
+            "request-failed-domain-absent", "cleanup-failed", "cleanup-timeout-unverified",
+            "cleanup-unverified",
+          ]),
         object: status)
-      let completed = XCTWaiter.wait(for: [terminal], timeout: 20) == .completed
+      let cleanupTimeout: TimeInterval
+      if fixture.launchArguments.contains("--raiun-files-fixture-root-signal-diagnostic") {
+        cleanupTimeout = 30
+      } else {
+        cleanupTimeout = 20
+      }
+      let completed = XCTWaiter.wait(for: [terminal], timeout: cleanupTimeout) == .completed
       recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-status-terminal=\(completed)")
       let receipt = readFocusedDomainState(fixture)
       recordObservation("FILES_PICKER_FOCUSED_V1 cleanup-domain-readback=\(receipt)")
-      return receipt == "domain-absent"
+      let statusIsUnverified = ["cleanup-timeout-unverified", "cleanup-unverified"].contains(
+        status.label)
+      return !statusIsUnverified && receipt == "domain-absent"
+    }
+
+    @MainActor
+    private func postOneRootSignal(runNonce: String) -> Bool {
+      let requestName = "local.raiun.rehearsal.files.dec09.root-signal.request.\(runNonce)"
+      let acknowledgmentName = "local.raiun.rehearsal.files.dec09.root-signal.ack.\(runNonce)"
+      let acknowledgment = DispatchSemaphore(value: 0)
+      var token: Int32 = 0
+      let registration = acknowledgmentName.withCString { name in
+        notify_register_dispatch(name, &token, DispatchQueue.global(qos: .userInitiated)) { _ in
+          acknowledgment.signal()
+        }
+      }
+      guard registration == 0 else {
+        recordObservation("FILES_PICKER_ROOT_SIGNAL_V1 acknowledgment-observer=unavailable")
+        return false
+      }
+      defer { _ = notify_cancel(token) }
+      let posted = requestName.withCString { notify_post($0) } == 0
+      guard posted else {
+        recordObservation("FILES_PICKER_ROOT_SIGNAL_V1 request-posted=false")
+        return false
+      }
+      let acknowledged = acknowledgment.wait(timeout: .now() + .seconds(15)) == .success
+      recordObservation(
+        "FILES_PICKER_ROOT_SIGNAL_V1 request-posted=true acknowledgment=\(acknowledged)"
+      )
+      return acknowledged
     }
 
     @MainActor

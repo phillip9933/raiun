@@ -1,3 +1,4 @@
+import Darwin
 import FileProvider
 import Foundation
 import OSLog
@@ -139,9 +140,14 @@ private struct FixtureOptInView: View {
   @State private var presentedPickerRoot: VerifiedFixturePickerRoot?
   @State private var pickerRootReceipt = ""
   @State private var verifyingPickerRoot = false
+  @State private var rootSignalReceipt = ""
 
   private var observesPickerRoot: Bool {
     ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-document-picker-root")
+  }
+
+  private var observesRootSignalDiagnostic: Bool {
+    ProcessInfo.processInfo.arguments.contains("--raiun-files-fixture-root-signal-diagnostic")
   }
 
   private var pickerObservation: Bool {
@@ -192,6 +198,10 @@ private struct FixtureOptInView: View {
         }
         .accessibilityIdentifier("fixture-opt-in-open-picker")
         .disabled(status != "waiting-for-files-opt-in" || cancelled || preparedPickerRoot == nil)
+        if observesRootSignalDiagnostic, !rootSignalReceipt.isEmpty {
+          Text(verbatim: rootSignalReceipt)
+            .accessibilityIdentifier("fixture-opt-in-root-signal-receipt")
+        }
       } else if pickerObservation {
         Button("Open synthetic document picker") { pickerPresented = true }
           .accessibilityIdentifier("fixture-opt-in-open-picker")
@@ -262,13 +272,22 @@ private struct FixtureOptInView: View {
         .accessibilityIdentifier("fixture-opt-in-cancel")
         .disabled(status != "waiting-for-files-opt-in" || cancelled)
     }
-    .sheet(item: $presentedPickerRoot) { root in
+    .sheet(
+      item: $presentedPickerRoot,
+      onDismiss: { FixtureHydrationProbe.closeRootSignalWindow() }
+    ) { root in
       ExactRootDocumentPicker(root: root)
+        .onAppear { FixtureHydrationProbe.openRootSignalWindow() }
     }
     .fileImporter(isPresented: $pickerPresented, allowedContentTypes: [.item]) { _ in
       // Observe visibility only. Never read or retain a selected URL.
     }
     .task {
+      if observesRootSignalDiagnostic {
+        rootSignalReceipt = FixtureHydrationProbe.registerRootSignalObserver { value in
+          rootSignalReceipt = value
+        }
+      }
       await FixtureHydrationProbe.runOptIn(
         confirmed: { confirmed }, cancelled: { cancelled }, update: { status = $0 },
         reportRequest: { requestReceipt = $0 }, metadataRequested: { metadataRequested },
@@ -327,6 +346,10 @@ private enum FixtureHydrationProbe {
   }
 
   private static var started = false
+  private static var rootSignalUsed = false
+  private static var rootSignalWindowOpen = false
+  private static var rootSignalObserverToken: Int32?
+  private static var rootSignalReporter: (@MainActor (String) -> Void)?
   #if RAIUN_FIXTURE_ROOT_SENTINEL
   private static var observationEnded = false
   #endif
@@ -428,9 +451,20 @@ private enum FixtureHydrationProbe {
     if outcome == "completed" {
       try? await Task.sleep(for: .seconds(12))
     }
-    let removed = await cleanup(run: run)
-    if removed {
+    let usesBoundedDiagnosticCleanup = ProcessInfo.processInfo.arguments.contains(
+      "--raiun-files-fixture-root-signal-diagnostic")
+    let cleanupResult: String
+    if usesBoundedDiagnosticCleanup {
+      cleanupResult = await cleanupWithBoundedRemoval(run: run)
+    } else {
+      cleanupResult = await cleanup(run: run) ? "domain-absent" : "cleanup-failed"
+    }
+    if cleanupResult == "domain-absent" {
       update(outcome == "completed" ? "completed-and-removed" : "request-failed-domain-absent")
+    } else if cleanupResult == "cleanup-timeout-unverified"
+      || cleanupResult == "cleanup-unverified"
+    {
+      update(cleanupResult)
     } else {
       update("cleanup-failed")
     }
@@ -511,6 +545,182 @@ private enum FixtureHydrationProbe {
     switch result {
     case .value(let state): return state
     case .inconclusive(let reason): return reason == "timeout" ? "timeout" : "unverified"
+    }
+  }
+
+  static func registerRootSignalObserver(report: @escaping @MainActor (String) -> Void) -> String {
+    guard rootSignalObserverToken == nil, let run = runID else {
+      return "root-signal-observer-unavailable"
+    }
+    rootSignalReporter = report
+    let name = rootSignalNotificationName("request", run: run)
+    var token: Int32 = 0
+    let status = name.withCString { namePointer in
+      notify_register_dispatch(namePointer, &token, DispatchQueue.main) { _ in
+        Task { @MainActor in await acceptRootSignal(run: run) }
+      }
+    }
+    guard status == 0 else {
+      rootSignalReporter = nil
+      return "root-signal-observer-unavailable"
+    }
+    rootSignalObserverToken = token
+    return "root-signal-observer-ready"
+  }
+
+  static func openRootSignalWindow() {
+    rootSignalWindowOpen = true
+  }
+
+  static func closeRootSignalWindow() {
+    rootSignalWindowOpen = false
+    guard !rootSignalUsed, rootSignalObserverToken != nil, let run = runID else { return }
+    rootSignalReporter?("root-signal-window-closed")
+    cancelRootSignalObserver()
+    postRootSignalAcknowledgment(run: run)
+  }
+
+  private static func acceptRootSignal(run: String) async {
+    guard rootSignalObserverToken != nil, !rootSignalUsed else { return }
+    guard rootSignalWindowOpen else {
+      rootSignalReporter?("root-signal-window-closed")
+      cancelRootSignalObserver()
+      postRootSignalAcknowledgment(run: run)
+      return
+    }
+    rootSignalUsed = true
+    let (state, domain) = await exactRegisteredDomain(timeout: .seconds(6))
+    guard state == "present", let domain, domain.userEnabled,
+      let manager = NSFileProviderManager(for: domain)
+    else {
+      rootSignalReporter?("root-signal-domain-unverified")
+      cancelRootSignalObserver()
+      postRootSignalAcknowledgment(run: run)
+      return
+    }
+    guard rootSignalWindowOpen else {
+      rootSignalReporter?("root-signal-window-closed")
+      cancelRootSignalObserver()
+      postRootSignalAcknowledgment(run: run)
+      return
+    }
+    let callback = await MetadataStep<String>().wait(timeout: .seconds(8)) { finish in
+      manager.signalEnumerator(for: .rootContainer) { error in
+        if let error {
+          let failure = error as NSError
+          let domains = ["NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain"]
+          let domain = domains.contains(failure.domain) ? failure.domain : "other"
+          finish("root-signal-error-\(domain)-\(failure.code)", nil)
+        } else {
+          finish("root-signalled", nil)
+        }
+      }
+    }
+    let result: String
+    switch callback {
+    case .value(let value): result = value
+    case .inconclusive(let reason): result = "root-signal-\(reason)"
+    }
+    rootSignalReporter?(result)
+    cancelRootSignalObserver()
+    postRootSignalAcknowledgment(run: run)
+  }
+
+  private static func rootSignalNotificationName(_ stage: String, run: String) -> String {
+    "local.raiun.rehearsal.files.dec09.root-signal.\(stage).\(run)"
+  }
+
+  private static func postRootSignalAcknowledgment(run: String) {
+    let name = rootSignalNotificationName("ack", run: run)
+    _ = name.withCString { notify_post($0) }
+  }
+
+  private static func cancelRootSignalObserver() {
+    if let token = rootSignalObserverToken {
+      _ = notify_cancel(token)
+      rootSignalObserverToken = nil
+    }
+    rootSignalReporter = nil
+    rootSignalWindowOpen = false
+  }
+
+  private static func cleanupWithBoundedRemoval(run: String) async -> String {
+    log.notice("FIXTURE_HYDRATION_END_V2 \(run, privacy: .public)")
+    cancelRootSignalObserver()
+    let (domainState, domain) = await exactRegisteredDomain(timeout: .seconds(6))
+    if domainState == "absent" {
+      save("domain-absent", stage: "cleanup", run: run)
+      return "domain-absent"
+    }
+    guard domainState == "present", let domain else {
+      let result = domainState == "timeout" ? "cleanup-timeout-unverified" : "cleanup-unverified"
+      save(result, stage: "cleanup", run: run)
+      return result
+    }
+    let removal = await MetadataStep<String>().wait(timeout: .seconds(12)) { finish in
+      NSFileProviderManager.remove(domain, mode: .removeAll) { _, error in
+        if let error {
+          let failure = error as NSError
+          let allowed = ["NSFileProviderErrorDomain", "NSCocoaErrorDomain", "NSPOSIXErrorDomain"]
+          let name = allowed.contains(failure.domain) ? failure.domain : "other"
+          finish("remove-error-\(name)-\(failure.code)", nil)
+        } else {
+          finish("removed", nil)
+        }
+      }
+    }
+    guard case .value("removed") = removal else {
+      if case .inconclusive("timeout") = removal {
+        save("cleanup-timeout-unverified", stage: "cleanup", run: run)
+        return "cleanup-timeout-unverified"
+      }
+      save("cleanup-failed", stage: "cleanup", run: run)
+      return "cleanup-failed"
+    }
+    let (finalState, _) = await exactRegisteredDomain(timeout: .seconds(6))
+    guard finalState == "absent" else {
+      let result = finalState == "timeout" ? "cleanup-timeout-unverified" : "cleanup-unverified"
+      save(result, stage: "cleanup", run: run)
+      return result
+    }
+    save("domain-absent", stage: "cleanup", run: run)
+    return "domain-absent"
+  }
+
+  @MainActor
+  private final class DomainReadback {
+    var domain: NSFileProviderDomain?
+  }
+
+  @MainActor
+  private static func exactRegisteredDomain(timeout: Duration) async -> (
+    state: String, domain: NSFileProviderDomain?
+  ) {
+    let readback = DomainReadback()
+    let result = await MetadataStep<String>().wait(timeout: timeout) { finish in
+      NSFileProviderManager.getDomainsWithCompletionHandler { domains, error in
+        guard error == nil else {
+          finish(nil, error)
+          return
+        }
+        Task { @MainActor in
+          let exact = domains.filter { $0.identifier == FixtureDomain.identifier }
+          if exact.isEmpty {
+            finish("absent", nil)
+          } else if exact.count == 1, let domain = exact.first,
+            domain.displayName == FixtureDomain.displayName
+          {
+            readback.domain = domain
+            finish("present", nil)
+          } else {
+            finish("ambiguous", nil)
+          }
+        }
+      }
+    }
+    switch result {
+    case .value(let state): return (state, readback.domain)
+    case .inconclusive(let reason): return (reason == "timeout" ? "timeout" : "unverified", nil)
     }
   }
 
@@ -609,12 +819,13 @@ private enum FixtureHydrationProbe {
     private var timer: Task<Void, Never>?
 
     func wait(
+      timeout: Duration = .seconds(3),
       start: (@escaping @Sendable (Value?, (any Error)?) -> Void) -> Void
     ) async -> Outcome {
       await withCheckedContinuation { continuation in
         pending = continuation
         timer = Task { @MainActor in
-          do { try await Task.sleep(for: .seconds(3)) } catch { return }
+          do { try await Task.sleep(for: timeout) } catch { return }
           finish(.inconclusive("timeout"))
         }
         start { [weak self] value, error in
