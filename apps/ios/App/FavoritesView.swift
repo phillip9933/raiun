@@ -38,6 +38,16 @@ private struct FavoritesContent: View {
   // Favorites are unresolved locators, so retain server order until name order is chosen.
   @State private var nameSortAscending: Bool?
 
+  init(
+    context: AccountSearchContext, model: FavoritesModel, showsClose: Bool,
+    onLocated: @escaping () -> Void
+  ) {
+    self.context = context
+    self.model = model
+    self.showsClose = showsClose
+    self.onLocated = onLocated
+  }
+
   private var available: Bool { store.searchContextIsCurrent(context) }
 
   @ViewBuilder var body: some View {

@@ -37,6 +37,16 @@ private struct RecentsContent: View {
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
 
+  init(
+    context: AccountSearchContext, model: RecentsModel, showsClose: Bool,
+    onLocated: @escaping () -> Void
+  ) {
+    self.context = context
+    self.model = model
+    self.showsClose = showsClose
+    self.onLocated = onLocated
+  }
+
   private var available: Bool { store.searchContextIsCurrent(context) }
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
 
