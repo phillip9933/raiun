@@ -82,6 +82,7 @@ private struct RecentsContent: View {
   @State private var shownActions: RecentFileLocator?
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
+  @StateObject private var thumbnails = BrowserThumbnails()
   @State private var savedCopyHost = LocalPreviewPresentationHost()
   @State private var savedCopyScope: RecentSavedCopyScope?
   @State private var savedCopyPreview: LocalPreviewLifetime?
@@ -116,12 +117,14 @@ private struct RecentsContent: View {
       }
       .onChange(of: available) { _, current in
         if !current {
+          thumbnails.invalidate()
           clearSearch()
           actionTask?.cancel()
           revokeSavedCopyScope()
         }
       }
       .onReceive(store.appLock.objectWillChange) { _ in
+        thumbnails.invalidate()
         shownActions = nil
         revokeSavedCopyScope()
       }
@@ -140,6 +143,7 @@ private struct RecentsContent: View {
         }
       }
       .onDisappear {
+        thumbnails.invalidate()
         clearSearch()
         actionTask?.cancel()
         revokeSavedCopyScope()
@@ -149,17 +153,20 @@ private struct RecentsContent: View {
   private var scopedContent: some View {
     selectionContent
       .onChange(of: context.id) { _, _ in
+        thumbnails.invalidate()
         clearSearch()
         sort = .dateOpened
         sortAscending = false
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          thumbnails.invalidate()
           clearSearch()
           revokeSavedCopyScope()
         }
       }
       .onChange(of: sceneID) { _, _ in
+        thumbnails.invalidate()
         shownActions = nil
         revokeSavedCopyScope()
       }
@@ -192,7 +199,11 @@ private struct RecentsContent: View {
       .onChange(of: searchPresented) { _, _ in shownActions = nil }
       .onChange(of: fileDisplayPreferences.showHidden) { _, _ in shownActions = nil }
       .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
-      .onChange(of: model.entries) { _, _ in shownActions = nil }
+      .onChange(of: library.offline) { _, _ in thumbnails.invalidate() }
+      .onChange(of: model.entries) { _, _ in
+        thumbnails.invalidate()
+        shownActions = nil
+      }
       .onChange(of: canUseRowActions) { _, current in
         if !current { shownActions = nil }
       }
@@ -374,13 +385,30 @@ private struct RecentsContent: View {
     searchPresented = false
   }
 
+  @ViewBuilder private func recentIcon(_ entry: RecentFileLocator, tile: Bool) -> some View {
+    let fallback = Image(systemName: tile ? "doc.text" : "clock")
+      .accessibilityHidden(true)
+    if !store.isUITest, available, scenePhase == .active,
+      let record = RecentSavedCopy.thumbnailRecord(
+        for: entry, among: model.entries, account: context.account, records: library.offline)
+    {
+      let condensed = fileDisplayPreferences.layout == .condensed
+      OfflineImageThumbnail(
+        record: record, thumbnails: thumbnails,
+        width: tile ? 80 : (condensed ? 24 : 34), height: tile ? 48 : (condensed ? 21 : 26)
+      ) { fallback }
+    } else {
+      fallback
+    }
+  }
+
   @ViewBuilder private func recentListRow(_ entry: RecentFileLocator) -> some View {
     HStack(spacing: 4) {
       Button {
         open(entry)
       } label: {
         HStack(spacing: 8) {
-          Image(systemName: "clock").accessibilityHidden(true)
+          recentIcon(entry, tile: false)
           VStack(alignment: .leading, spacing: fileDisplayPreferences.layout == .condensed ? 1 : 4)
           {
             Text(fileDisplay.name(entry.name, isFolder: false)).foregroundStyle(.primary)
@@ -411,7 +439,7 @@ private struct RecentsContent: View {
           open(entry)
         } label: {
           VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: "doc.text")
+            recentIcon(entry, tile: true)
               .font(.title2)
               .foregroundStyle(theme.fileIcon)
               .frame(maxWidth: .infinity, minHeight: 48, alignment: .center)

@@ -22,6 +22,18 @@ enum RecentSavedCopy {
     return matches[0]
   }
 
+  /// Only a current, unique history row with an exact local copy can supply an image.
+  static func thumbnailRecord(
+    for locator: RecentFileLocator, among entries: [RecentFileLocator],
+    account: SavedAccount, records: [OfflineRecord]
+  ) -> OfflineRecord? {
+    guard remainsCurrent(locator, among: entries),
+      let record = uniqueRecord(for: locator, account: account, records: records),
+      OfflineImageThumbnailAccess.isCandidate(record)
+    else { return nil }
+    return record
+  }
+
   /// openedAt is refreshed after a preview receipt. Stable membership therefore
   /// uses the exact resource identity fields but deliberately excludes that date.
   static func sameResource(_ left: RecentFileLocator, _ right: RecentFileLocator) -> Bool {

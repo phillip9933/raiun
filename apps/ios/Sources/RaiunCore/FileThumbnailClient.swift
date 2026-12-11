@@ -1,6 +1,7 @@
 import Foundation
 
-/// One server preview request for an already admitted ordinary browser item.
+/// A bounded server preview for an already admitted ordinary browser item.
+/// A caller that can renew admission may retry a processing response once.
 /// The caller retains account and browser scope throughout the read and decode.
 public struct FileThumbnailClient: Sendable {
   public static let maximumBytes = 2 * 1_024 * 1_024
@@ -24,7 +25,8 @@ public struct FileThumbnailClient: Sendable {
   }
 
   public func preview(
-    for item: CloudItem, in space: CloudSpace, credential: AccessCredential
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    requireCurrentBeforeRetry: (@Sendable () async throws -> Void)? = nil
   ) async throws -> Data? {
     try Task.checkCancellation()
     guard Self.supports(item) else { return nil }
@@ -56,15 +58,16 @@ public struct FileThumbnailClient: Sendable {
     request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
     request.setValue("image/*", forHTTPHeaderField: "Accept")
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-    let response: HTTPResponse
-    do {
-      response = try await transport.send(request, maximumResponseBytes: Self.maximumBytes)
-    } catch is CancellationError { throw CancellationError() } catch let error as URLError
-      where error.code == .cancelled
-    { throw CancellationError() } catch let error as CloudError { throw error } catch {
-      throw CloudError.network
-    }
+    var response = try await sendPreview(request)
     try Task.checkCancellation()
+    if response.status == 425, let requireCurrentBeforeRetry {
+      // OpenCloud can respond while a recent upload is still being processed.
+      try await Task.sleep(for: .seconds(1))
+      try await requireCurrentBeforeRetry()
+      try Task.checkCancellation()
+      response = try await sendPreview(request)
+      try Task.checkCancellation()
+    }
     if [204, 404, 415, 501].contains(response.status) { return nil }
     guard response.status == 200 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil, !response.body.isEmpty else {
@@ -72,5 +75,15 @@ public struct FileThumbnailClient: Sendable {
     }
     guard response.body.count <= Self.maximumBytes else { throw CloudError.responseTooLarge }
     return response.body
+  }
+
+  private func sendPreview(_ request: URLRequest) async throws -> HTTPResponse {
+    do {
+      return try await transport.send(request, maximumResponseBytes: Self.maximumBytes)
+    } catch is CancellationError { throw CancellationError() } catch let error as URLError
+      where error.code == .cancelled
+    { throw CancellationError() } catch let error as CloudError { throw error } catch {
+      throw CloudError.network
+    }
   }
 }

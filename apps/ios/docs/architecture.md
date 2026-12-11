@@ -324,8 +324,15 @@ admitted ordinary Space and uses a no-redirect, ephemeral transport.
 
 Files shows the preview in both lists and Tiles. When the device has an eligible
 saved JPEG, PNG, MP4 or MOV, it can generate an image from that exact saved
-revision. Cloud-only videos use a poster from the server when available. An
-unavailable preview leaves the file icon visible without downloading the file.
+revision. Recents can display a saved image or video poster in lists and tiles
+when one current history entry matches one ordinary Offline record. The
+history entry never supplies a network path.
+
+Cloud-only videos use a poster from the server when available. If the server
+returns HTTP 425 while processing an upload, Files waits one second and
+checks the active scene, account, folder and item again before repeating the
+same bounded request once. Leaving the view cancels the wait. An unavailable
+preview leaves the file icon visible without downloading the original file.
 
 ### Guest invitation inventory
 

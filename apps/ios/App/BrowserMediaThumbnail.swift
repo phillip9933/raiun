@@ -187,7 +187,7 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
         },
         readSavedVideoPoster: { try await savedVideo?.poster(in: store) },
         readSaved: { try await saved?.thumbnailBytes(in: store) },
-        read: { try await store.loadThumbnail(for: target) })
+        read: { try await store.loadThumbnail(for: target, scene: sceneID) })
     }
   }
 }
@@ -201,17 +201,26 @@ extension AppStore {
     return target.isCurrent(in: self) ? target : nil
   }
 
-  func loadThumbnail(for target: FileActionsTarget) async throws -> Data? {
+  func loadThumbnail(for target: FileActionsTarget, scene: AppLockSceneState.ID?) async throws
+    -> Data?
+  {
     guard !isUITest, !Task.isCancelled, target.isCurrent(in: self) else {
       throw CancellationError()
     }
+    let revision = scene.flatMap { appLock.ownerSceneRevision($0) }
     let saved = target.session.account
     let client = FileThumbnailClient(account: makeClient(saved).account)
     let credential = try await credential(saved)
     guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
     let (item, space) = (target.item, target.space)
     let data = try await network {
-      try await client.preview(for: item, in: space, credential: credential)
+      try await client.preview(for: item, in: space, credential: credential) {
+        try await MainActor.run {
+          guard let scene, let revision, self.appLock.ownerSceneRevision(scene) == revision,
+            target.isCurrent(in: self)
+          else { throw CancellationError() }
+        }
+      }
     }
     guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
     return data

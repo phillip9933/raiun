@@ -32,6 +32,29 @@ final class RecentSavedCopyTests: XCTestCase {
         records: [exact]))
   }
 
+  func testThumbnailRequiresUniqueCurrentHistoryAndSavedMedia() {
+    let owner = account()
+    for name in ["photo.png", "clip.mp4"] {
+      let entry = locator(name: name)
+      let saved = record(account: owner.id, name: name)
+      func match(_ entries: [RecentFileLocator], _ records: [OfflineRecord]) -> OfflineRecord? {
+        RecentSavedCopy.thumbnailRecord(
+          for: entry, among: entries, account: owner, records: records)
+      }
+      XCTAssertEqual(match([entry], [saved]), saved)
+      XCTAssertNil(match([], [saved]))
+      XCTAssertNil(match([entry, entry], [saved]))
+      XCTAssertNil(match([entry], []))
+      XCTAssertNil(match([entry], [saved, saved]))
+      XCTAssertNil(match([entry], [record(account: "other", name: name)]))
+      XCTAssertNil(match([entry], [record(account: owner.id, encrypted: true, name: name)]))
+    }
+    let text = locator()
+    XCTAssertNil(
+      RecentSavedCopy.thumbnailRecord(
+        for: text, among: [text], account: owner, records: [record(account: owner.id)]))
+  }
+
   func testContinuedMembershipIgnoresOnlyOpenedAt() {
     let original = locator(openedAt: Date(timeIntervalSince1970: 1))
     let refreshed = locator(openedAt: Date(timeIntervalSince1970: 2))
@@ -62,21 +85,24 @@ final class RecentSavedCopyTests: XCTestCase {
 
   private func locator(
     accountID: String = "account", resourceID: String = "item-id",
-    openedAt: Date = Date(timeIntervalSince1970: 1)
+    openedAt: Date = Date(timeIntervalSince1970: 1), name: String = "item.txt"
   ) -> RecentFileLocator {
     RecentFileLocator(
       accountID: accountID, server: URL(string: "https://cloud.example.invalid")!,
       spaceID: "personal", resourceID: resourceID,
-      url: URL(string: "https://cloud.example.invalid/dav/item.txt")!, name: "item.txt",
+      url: URL(string: "https://cloud.example.invalid/dav/")!.appendingPathComponent(name),
+      name: name,
       openedAt: openedAt)
   }
 
   private func record(
-    account: String, id: String = "item-id", folder: Bool = false, encrypted: Bool = false
+    account: String, id: String = "item-id", folder: Bool = false, encrypted: Bool = false,
+    name: String = "item.txt"
   ) -> OfflineRecord {
     let item = CloudItem(
-      id: id, name: "item.txt", url: URL(string: "https://cloud.example.invalid/dav/item.txt")!,
-      isFolder: folder, size: 10, modifiedAt: nil, etag: "\"etag\"",
+      id: id, name: name,
+      url: URL(string: "https://cloud.example.invalid/dav/")!.appendingPathComponent(name),
+      isFolder: folder, size: 4096, modifiedAt: nil, etag: "\"etag\"",
       isEncryptedBoundary: encrypted)
     return OfflineRecord(accountID: account, item: item, spaceID: "personal")
   }

@@ -56,6 +56,79 @@ final class FileThumbnailTests: XCTestCase {
     XCTAssertTrue(FileThumbnailClient.supports(item(name: "clip.mp4")))
   }
 
+  func testProcessingVideoRetriesTheSameBoundedRequestAndReturnsThePoster() async throws {
+    let body = try png(width: 128, height: 72)
+    let transport = SearchFixtureTransport([
+      HTTPResponse(status: 425, body: Data()),
+      HTTPResponse(status: 200, body: body),
+    ])
+    let preview = try await makeClient(transport).preview(
+      for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential,
+      requireCurrentBeforeRetry: {})
+    XCTAssertEqual(preview, body)
+    let image = try XCTUnwrap(preview.flatMap(FileThumbnailImage.decode))
+    XCTAssertEqual(image.width, 128)
+    XCTAssertEqual(image.height, 72)
+    let requests = await transport.recorded()
+    let bounds = await transport.recordedBounds()
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertEqual(requests.first, requests.last)
+    XCTAssertEqual(bounds, [2_097_152, 2_097_152])
+  }
+
+  func testProcessingVideoRetriesAtMostOnceAndRequiresARecheck() async throws {
+    let processing = HTTPResponse(status: 425, body: Data())
+    let withoutRecheck = SearchFixtureTransport([processing])
+    do {
+      _ = try await makeClient(withoutRecheck).preview(
+        for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+      XCTFail("Processing should leave the preview unavailable")
+    } catch let error as CloudError { XCTAssertEqual(error, .http(425)) }
+    let requestsWithoutRecheck = await withoutRecheck.recorded()
+    XCTAssertEqual(requestsWithoutRecheck.count, 1)
+
+    let stillProcessing = SearchFixtureTransport([processing, processing])
+    do {
+      _ = try await makeClient(stillProcessing).preview(
+        for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential,
+        requireCurrentBeforeRetry: {})
+      XCTFail("Processing should leave the preview unavailable after one retry")
+    } catch let error as CloudError { XCTAssertEqual(error, .http(425)) }
+    let requestsWhileProcessing = await stillProcessing.recorded()
+    XCTAssertEqual(requestsWhileProcessing.count, 2)
+  }
+
+  func testProcessingVideoDoesNotRetryAfterCancellation() async throws {
+    let transport = SearchFixtureTransport([HTTPResponse(status: 425, body: Data())])
+    let client = makeClient(transport)
+    let asset = item()
+    let task = Task {
+      try await client.preview(
+        for: asset, in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential,
+        requireCurrentBeforeRetry: {
+          withUnsafeCurrentTask { $0?.cancel() }
+        })
+    }
+    do {
+      _ = try await task.value
+      XCTFail("The canceled task should stop before the retry")
+    } catch is CancellationError {}
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+  }
+
+  func testProcessingVideoDoesNotRetryWhenTheScopeRecheckFails() async throws {
+    let transport = SearchFixtureTransport([HTTPResponse(status: 425, body: Data())])
+    do {
+      _ = try await makeClient(transport).preview(
+        for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential,
+        requireCurrentBeforeRetry: { throw CancellationError() })
+      XCTFail("The invalidated scope should stop the retry")
+    } catch is CancellationError {}
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 1)
+  }
+
   func testForeignEncryptedAndOrdinaryNonMediaItemsDoNotSendRequests() async throws {
     let transport = SearchFixtureTransport([])
     let client = makeClient(transport)
@@ -88,6 +161,7 @@ final class FileThumbnailTests: XCTestCase {
     let cases: [(HTTPResponse, CloudError?)] = [
       (HTTPResponse(status: 404, body: Data()), nil),
       (HTTPResponse(status: 302, body: Data()), .http(302)),
+      (HTTPResponse(status: 429, body: Data()), .http(429)),
       (ranges, .invalidResponse),
       (
         HTTPResponse(status: 200, body: Data(repeating: 0, count: 2_097_153)),
@@ -98,7 +172,8 @@ final class FileThumbnailTests: XCTestCase {
       let transport = SearchFixtureTransport([response])
       do {
         let result = try await makeClient(transport).preview(
-          for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential)
+          for: item(), in: FileVersionsFixtures.space, credential: FileVersionsFixtures.credential,
+          requireCurrentBeforeRetry: { XCTFail("Only 425 should recheck for a retry") })
         XCTAssertNil(error)
         XCTAssertNil(result)
       } catch let actual as CloudError { XCTAssertEqual(actual, error) }
