@@ -18,6 +18,8 @@
       var stored: [VaultBiometricKeychain.ItemIdentifier: Data] = [:]
       var addFailure: VaultBiometricKeychain.Failure?
       var copyFailure: VaultBiometricKeychain.Failure?
+      var accountDeleteFailure: VaultBiometricKeychain.Failure?
+      var willDeleteAccount: (() -> Void)?
       var probeResult = VaultBiometricKeychain.ProbeResult.absent
 
       func add(_ request: VaultBiometricKeychain.AddRequest) throws {
@@ -53,7 +55,9 @@
       }
 
       func deleteAccount(service: String) throws {
+        willDeleteAccount?()
         accountDeletes.append(service)
+        if let accountDeleteFailure { throw accountDeleteFailure }
         stored = stored.filter { $0.key.service != service }
       }
     }
@@ -166,6 +170,66 @@
         driver.accountDeletes,
         ["app.raiun.ios.vault-biometric.v1.\(canonicalAccountKey)"])
       XCTAssertEqual(Set(driver.stored.keys), [driver.adds[2].identifier])
+    }
+
+    @MainActor
+    func testSettingsResetRevokesPendingWorkThenClearsOnlyTheConfirmedAccount() throws {
+      let driver = DriverFixture()
+      let keychain = VaultBiometricKeychain(driver: driver)
+      let otherAccount = VaultBiometricKeychain.Scope(
+        accountKey: VaultBiometricKeychain.accountKey(forLocalAccountID: "different-account"),
+        canonicalScopeFrame: Data("other-root".utf8))
+      for target in [scope(root: "root-a"), scope(root: "root-b"), otherAccount] {
+        var credential = makeCredential(keyByte: 0x52)
+        try keychain.enroll(&credential, for: target)
+      }
+      var revoked = false
+      driver.willDeleteAccount = { XCTAssertTrue(revoked) }
+
+      let result = VaultBiometricReset.perform(
+        accountID: accountID, isCurrent: { true }, revokePending: { revoked = true },
+        keychain: keychain)
+
+      XCTAssertEqual(result, .savedUnlocksRemoved)
+      XCTAssertEqual(Set(driver.stored.keys), [driver.adds[2].identifier])
+      XCTAssertEqual(driver.accountDeletes, [driver.adds[0].identifier.service])
+      XCTAssertTrue(driver.copies.isEmpty)
+      XCTAssertTrue(driver.probes.isEmpty)
+    }
+
+    @MainActor
+    func testSettingsResetNeverDeletesForStaleConfirmation() {
+      let driver = DriverFixture()
+      let keychain = VaultBiometricKeychain(driver: driver)
+      var current = true
+
+      XCTAssertEqual(
+        VaultBiometricReset.perform(
+          accountID: accountID, isCurrent: { false },
+          revokePending: { XCTFail("Stale confirmation affected the browser") }, keychain: keychain),
+        .stale)
+      XCTAssertEqual(
+        VaultBiometricReset.perform(
+          accountID: accountID, isCurrent: { current }, revokePending: { current = false },
+          keychain: keychain), .stale)
+      XCTAssertTrue(driver.accountDeletes.isEmpty)
+    }
+
+    @MainActor
+    func testSettingsResetReportsKeychainFailureWithoutReadingOrDeletingCredentials() throws {
+      let driver = DriverFixture()
+      let keychain = VaultBiometricKeychain(driver: driver)
+      var credential = makeCredential(keyByte: 0x52)
+      try keychain.enroll(&credential, for: scope(root: "root-a"))
+      driver.accountDeleteFailure = .unavailable
+
+      let result = VaultBiometricReset.perform(
+        accountID: accountID, isCurrent: { true }, revokePending: {}, keychain: keychain)
+
+      XCTAssertEqual(result, .failed)
+      XCTAssertEqual(driver.accountDeletes, [driver.adds[0].identifier.service])
+      XCTAssertEqual(Set(driver.stored.keys), [driver.adds[0].identifier])
+      XCTAssertTrue(driver.copies.isEmpty)
     }
 
     func testInvalidScopeOrCredentialDoesNoKeychainWork() {

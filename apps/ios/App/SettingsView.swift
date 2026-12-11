@@ -107,6 +107,12 @@ struct SettingsView: View {
           .disabled(!canOpenEncryptedSpaces)
           .accessibilityIdentifier("settings.encrypted-spaces")
           .raiunSettingsRowSurface()
+          settingsLink(
+            "Encrypted preferences", detail: "Manage saved vault biometric unlocks",
+            icon: "touchid", identifier: "settings.encrypted-preferences"
+          ) {
+            VaultBiometricResetSettings()
+          }
         }
       #endif
       settingsLink(
