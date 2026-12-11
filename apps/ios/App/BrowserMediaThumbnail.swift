@@ -19,6 +19,17 @@ struct BrowserThumbnailKey: Hashable, Sendable {
     ]
     identity = values.map { $0.map { Data($0.utf8) } }
   }
+
+  init(offline record: OfflineRecord, session: AccountSearchContext, ownerRevision: UUID) {
+    generation = session.generation
+    savedRecordID = record.id
+    let values: [String?] = [
+      session.account.id, session.account.server.absoluteString, ownerRevision.uuidString,
+      record.spaceID, record.item.id, record.item.url.absoluteString, record.item.etag,
+      record.item.size.map(String.init),
+    ]
+    identity = values.map { $0.map { Data($0.utf8) } }
+  }
 }
 
 @MainActor

@@ -47,7 +47,17 @@ struct SavedPhotoDetailsAccess: Sendable {
   /// Reuse the registered App Lock operation for this disk-only read.
   @MainActor
   func thumbnailBytes(in store: AppStore) async throws -> Data? {
-    guard isCurrent(in: store, records: store.library.offline), let size = record.item.size
+    try await Self.thumbnailBytes(for: record, in: store) {
+      isCurrent(in: store, records: store.library.offline)
+    }
+  }
+
+  @MainActor
+  static func thumbnailBytes(
+    for record: OfflineRecord, in store: AppStore, current: @MainActor () -> Bool
+  ) async throws -> Data? {
+    guard !Task.isCancelled, current(), let size = record.item.size,
+      size > 0, size <= Int64(FileThumbnailClient.maximumBytes)
     else { return nil }
     let file: URL
     do { file = try store.library.previewURL(record) } catch { return nil }
@@ -63,7 +73,7 @@ struct SavedPhotoDetailsAccess: Sendable {
       }
     }
     try Task.checkCancellation()
-    return isCurrent(in: store, records: store.library.offline) ? bytes : nil
+    return current() ? bytes : nil
   }
 
   nonisolated static func readFile(_ file: URL, expectedLength: Int64) throws

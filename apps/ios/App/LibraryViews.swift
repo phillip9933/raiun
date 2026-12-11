@@ -8,6 +8,7 @@ struct OfflineView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.raiunTheme) private var theme
   @Environment(\.dynamicTypeSize) private var textSize
+  @StateObject private var offlineThumbnails = BrowserThumbnails()
   @State private var query = ""
   @State private var sort: OfflineFileSort = .name
   @State private var ascending = true
@@ -192,34 +193,42 @@ struct OfflineView: View {
   private var observedLibrary: some View {
     libraryPresentations
       .onDisappear {
+        offlineThumbnails.invalidate()
         clearDownloadReview()
         clearSavedDownloadRefresh()
       }
       .onChange(of: sceneID) { _, _ in
+        offlineThumbnails.invalidate()
         clearDownloadReview()
         clearSavedDownloadRefresh()
         showTemporaryFiles = false
         folderPinsContext = nil
       }
       .onChange(of: store.selectedAccount) { _, _ in
+        offlineThumbnails.invalidate()
         query = ""
         pendingRemoval = nil
         clearDownloadReview()
         clearSavedDownloadRefresh()
       }
       .onChange(of: library.offline) { _, records in
+        offlineThumbnails.invalidate()
         pendingBatch = nil
         review?.selection.retainExisting(records)
       }
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
+          offlineThumbnails.invalidate()
           clearDownloadReview()
           clearSavedDownloadRefresh()
           showTemporaryFiles = false
           folderPinsContext = nil
         }
       }
+      .onChange(of: store.recoveryRequired) { _, _ in offlineThumbnails.invalidate() }
+      .onChange(of: store.recoveryInProgress) { _, _ in offlineThumbnails.invalidate() }
       .onChange(of: store.contextGeneration) { _, _ in
+        offlineThumbnails.invalidate()
         query = ""
         clearDownloadReview()
         clearSavedDownloadRefresh()
@@ -231,6 +240,7 @@ struct OfflineView: View {
       }
       .onChange(of: scenePhase) { _, phase in
         if phase != .active {
+          offlineThumbnails.invalidate()
           query = ""
           clearDownloadReview()
           clearSavedDownloadRefresh()
@@ -307,7 +317,9 @@ struct OfflineView: View {
         }
         FileRow(
           item: record.item, display: offlineDisplay,
-          condensed: fileDisplayPreferences.layout == .condensed)
+          condensed: fileDisplayPreferences.layout == .condensed,
+          offlineThumbnail: OfflineImageThumbnailAccess.isCandidate(record)
+            ? OfflineImageThumbnailSource(record: record, thumbnails: offlineThumbnails) : nil)
         if fileDisplayPreferences.layout != .condensed {
           Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
             .font(.caption).foregroundStyle(theme.mutedText)

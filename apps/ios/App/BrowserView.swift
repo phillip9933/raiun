@@ -2508,9 +2508,15 @@ struct FileRow: View {
   var thumbnails: BrowserThumbnails? = nil
   var display: BrowserFileDisplay? = nil
   var condensed = false
+  var offlineThumbnail: OfflineImageThumbnailSource? = nil
   var body: some View {
     HStack(spacing: condensed ? 10 : 14) {
-      if let thumbnails, FileThumbnailClient.supports(item) {
+      if let offlineThumbnail {
+        OfflineImageThumbnail(
+          record: offlineThumbnail.record, thumbnails: offlineThumbnail.thumbnails,
+          width: condensed ? 24 : 34, height: condensed ? 21 : 26
+        ) { glyph }
+      } else if let thumbnails, FileThumbnailClient.supports(item) {
         BrowserMediaThumbnail(
           item: item, thumbnails: thumbnails, width: condensed ? 24 : 34,
           height: condensed ? 21 : 26

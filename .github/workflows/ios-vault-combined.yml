@@ -343,6 +343,7 @@ jobs:
               -only-testing:RaiunAppTests/RecentSavedCopyTests \
               -only-testing:RaiunAppTests/AccountRecentsTests \
               -only-testing:RaiunAppTests/BrowserThumbnailTests \
+              -only-testing:RaiunAppTests/OfflineImageThumbnailTests \
               -only-testing:RaiunAppTests/SavedVideoPosterAccessTests \
               -only-testing:RaiunAppTests/SavedPhotoDetailsAccessTests \
               -only-testing:RaiunAppTests/SavedPhotoDetailsMetadataTests \
