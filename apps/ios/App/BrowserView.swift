@@ -2689,6 +2689,12 @@ private struct ItemDetailsView: View {
   @EnvironmentObject private var library: FileLibrary
   @State private var photo: SavedPhotoDetailsMetadata?
   private var item: CloudItem { request.item }
+
+  init(request: BrowserView.ItemDetailsRequest, close: @escaping () -> Void) {
+    self.request = request
+    self.close = close
+  }
+
   var body: some View {
     Form {
       Section {
