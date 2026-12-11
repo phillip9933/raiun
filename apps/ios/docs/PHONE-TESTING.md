@@ -5,9 +5,10 @@ build at `9c76e64e` (`app.raiun.ios`, version `0.1.0`, build `1`). After an
 in-place upgrade it launched Files with Recents, Favorites, Personal, Shares,
 and Spaces visible. The left-edge drawer opened Settings, Appearance, and
 Bottom navigation. Entering reorder mode retained all five pinned rows.
-Cancel returned to Files with saved preferences untouched. Raiun showed a
-saved sign-in problem. Authenticated file access and saving changes to dock
-order still need acceptance on the phone.
+All seven destinations fit on the standard portrait screen, with 52 points
+between row centers. Cancel returned to Files with saved preferences untouched.
+Raiun showed a saved sign-in problem. Authenticated file access and saving
+changes to dock order still need acceptance on the phone.
 [Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48703744466)
 
 The iOS 26.5 SE simulator on the same source passed pin toggles and cancel,
