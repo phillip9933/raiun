@@ -16,6 +16,12 @@ extension AppStore {
       current: { self.searchContextIsCurrent(context) },
       operation: { ticket in
         try self.requireFavorites(context, ticket: ticket)
+        #if DEBUG
+          if FavoritesLayoutUITestFixture.enabled(in: self, context: context) {
+            self.favorites.publish(try FavoritesLayoutUITestFixture.listing(), provenance: .saved)
+            return true
+          }
+        #endif
         let services = try self.favoritesServices(context: context)
         let account = self.favoriteAccount(context)
         if savedFirst {

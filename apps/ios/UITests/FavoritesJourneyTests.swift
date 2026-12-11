@@ -1,7 +1,6 @@
 import XCTest
 
-/// Covers the ordinary Debug sample-account boundary and native layout only.
-/// This does not establish positive Favorites protocol or live-server acceptance.
+/// Exercises the ordinary sample boundary and the read-only populated layout.
 final class FavoritesJourneyTests: XCTestCase {
   @MainActor
   func testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles() throws {
@@ -56,6 +55,74 @@ final class FavoritesJourneyTests: XCTestCase {
     try NavigationJourney.open("transfers", in: app)
     XCTAssertTrue(app.staticTexts["No transfers"].waitForExistence(timeout: 5))
     capture(app, stage: "transfers-remain-empty")
+  }
+
+  @MainActor
+  func testPopulatedFavoritesListRowActions() throws {
+    try checkPopulatedFavoritesRowActions(layout: "list", nextLayout: "Condensed list")
+  }
+
+  @MainActor
+  func testPopulatedFavoritesGridRowActions() throws {
+    try checkPopulatedFavoritesRowActions(layout: "tiles", nextLayout: "Detailed list")
+  }
+
+  @MainActor
+  private func checkPopulatedFavoritesRowActions(layout: String, nextLayout: String) throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--ui-testing", "--ui-favorites-layout-test", "--ui-theme", "light",
+      "--ui-lock-window-diagnostics", "-AppleLanguages", "(en)", "-browserFileLayout", layout,
+    ]
+    app.launch()
+    defer { app.terminate() }
+
+    try NavigationJourney.open("favorites", in: app)
+    let title = app.staticTexts["Autumn in Kyoto.jpg"]
+    XCTAssertTrue(title.waitForExistence(timeout: 8))
+    let layoutButton = app.buttons["favorites.view-toggle"]
+    XCTAssertTrue(layoutButton.waitForExistence(timeout: 5))
+    let stage = "favorites-populated-\(layout)"
+    capturePopulatedFavorites(app, stage: "\(stage)-before-actions")
+    XCTAssertTrue(layoutButton.isHittable && layoutButton.isEnabled)
+    XCTAssertEqual(layoutButton.label, nextLayout)
+    XCTAssertTrue(app.buttons["favorites.refresh"].isHittable)
+    XCTAssertTrue(app.buttons["favorites.sort"].isHittable)
+
+    let actions = app.buttons.matching(identifier: "favorites.row.actions").firstMatch
+    XCTAssertTrue(actions.waitForExistence(timeout: 5))
+    XCTAssertTrue(actions.isHittable && actions.isEnabled)
+    XCTAssertGreaterThanOrEqual(actions.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(actions.frame.height, 44)
+    actions.tap()
+
+    // Preserve the first post-tap screen even if the menu or cover changes before the wait ends.
+    capturePopulatedFavorites(app, stage: "\(stage)-after-tap")
+    let remove = app.buttons["Remove from Favorites"].firstMatch
+    let opening = app.staticTexts["Opening Raiun"]
+    let preparing = app.staticTexts["Preparing protected app data…"]
+    let outcome = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in remove.exists || opening.exists || preparing.exists },
+      object: app)
+    _ = XCTWaiter.wait(for: [outcome], timeout: 5)
+    capturePopulatedFavorites(app, stage: "\(stage)-menu-or-cover")
+    XCTAssertFalse(opening.exists || preparing.exists, "Protected-data cover opened after Actions.")
+    XCTAssertTrue(remove.exists, "The native Actions menu did not expose Remove from Favorites.")
+    XCTAssertFalse(remove.isEnabled, "The read-only fixture must keep Remove disabled.")
+  }
+
+  @MainActor
+  private func capturePopulatedFavorites(_ app: XCUIApplication, stage: String) {
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = stage
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "\(stage)-hierarchy"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
   }
 
   @MainActor

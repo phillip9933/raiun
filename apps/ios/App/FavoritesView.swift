@@ -132,6 +132,14 @@ private struct FavoritesContent: View {
 
   private var available: Bool { store.searchContextIsCurrent(context) }
 
+  private var allowsSampleRowMenu: Bool {
+    #if DEBUG
+      FavoritesLayoutUITestFixture.enabled(in: store, context: context)
+    #else
+      false
+    #endif
+  }
+
   private var availableSorts: [BrowserFolderSort.Criterion] {
     guard let listing = model.listing else { return [.name] }
     return BrowserFolderSort.Criterion.allCases.filter(listing.availableSorts.contains)
@@ -372,7 +380,7 @@ private struct FavoritesContent: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .disabled(model.busy)
+      .disabled(model.busy || store.isUITest)
 
       Menu {
         removeAction(remove)
@@ -385,7 +393,7 @@ private struct FavoritesContent: View {
       .buttonStyle(.borderless)
       .accessibilityLabel("Actions")
       .accessibilityIdentifier("favorites.row.actions")
-      .disabled(model.busy || store.isUITest)
+      .disabled(model.busy || (store.isUITest && !allowsSampleRowMenu))
     }
     .padding(layout == .tiles ? 12 : 0)
     .frame(maxWidth: .infinity, minHeight: layout == .tiles ? 164 : nil, alignment: .topLeading)

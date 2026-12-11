@@ -71,6 +71,26 @@
     }
   }
 
+  // DEV-LIMIT(IOS-010): A fixed read-only listing; no service or cache override.
+  enum FavoritesLayoutUITestFixture {
+    @MainActor
+    static func enabled(in store: AppStore, context: AccountSearchContext) -> Bool {
+      let arguments = ProcessInfo.processInfo.arguments
+      return store.isUITest && arguments.contains("--ui-testing")
+        && arguments.contains("--ui-favorites-layout-test")
+        && context.account == UITestFiles.account
+    }
+
+    static func listing() throws -> FavoritesListing {
+      let locators = UITestFiles.items.filter { !$0.isFolder }.map { item in
+        FavoriteLocator.layoutFixture(
+          accountID: UITestFiles.account.id, space: UITestFiles.space, item: item)
+      }
+      return try FavoritesListing(
+        locators: locators, fetchedAt: Date(timeIntervalSince1970: 1_767_225_600))
+    }
+  }
+
   extension AppStore {
     // DEV-LIMIT(IOS-001): No saved-account restoration, network or Keychain use.
     func installUITestFixtures() {

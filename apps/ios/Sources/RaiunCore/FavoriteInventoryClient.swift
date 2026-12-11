@@ -27,6 +27,19 @@ public struct FavoriteLocator: Hashable, Sendable {
     self.sortMetadata = sortMetadata
   }
 
+  #if DEBUG
+    // DEV-LIMIT(IOS-010): Populate the Favorites layout without an inventory request.
+    public static func layoutFixture(
+      accountID: String, space: CloudSpace, item: CloudItem
+    ) -> FavoriteLocator {
+      FavoriteLocator(
+        accountID: accountID, space: space, resourceID: item.id, url: item.url,
+        sortMetadata: FavoriteSortMetadata(
+          modifiedAt: item.modifiedAt, createdAt: nil, byteCount: item.size,
+          contentType: nil))
+    }
+  #endif
+
   public static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.identity == rhs.identity
   }
