@@ -57,12 +57,13 @@ PROVIDER_EVENTS = {
     )
 }
 ROOT_HYDRATION_EVENTS = (
+    "root-hydration-addressability-exact",
     "root-hydration-request-dispatched",
     "FILES_ROOT_HYDRATION_PROVIDER_V1 fetch-entered",
     "FILES_ROOT_HYDRATION_PROVIDER_V1 staged-exact-bytes",
 )
 HYDRATION_EVENTS = {
-    "FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1", *ROOT_HYDRATION_EVENTS[1:],
+    "FIXTURE_FETCH_ENTERED_V1", "FIXTURE_STAGED_BYTES_MATCHED_V1", *ROOT_HYDRATION_EVENTS[2:],
 }
 MAXIMUM_BYTES = 256 * 1024
 MAXIMUM_EVENTS = 256
@@ -74,6 +75,13 @@ DRAIN_GRACE = 3
 HOST_DIAGNOSTICS = HOST_GROUP_EVENTS | HOST_SENTINEL_EVENTS | {
     f"FILES_ROOT_HYDRATION_HOST_V1 pre-add-{state}": f"root-hydration-pre-add-{state}"
     for state in ("absent", "present", "ambiguous", "timeout", "unverified")
+} | {
+    f"FILES_ROOT_HYDRATION_HOST_V1 addressability-{state}":
+        f"root-hydration-addressability-{state}"
+    for state in (
+        "exact", "forward-not-file", "forward-missing", "forward-timeout", "forward-error",
+        "reverse-mismatch", "reverse-missing", "reverse-timeout", "reverse-error",
+    )
 }
 CATEGORY_EVENTS = {
     "synthetic-activation": PROVIDER_EVENTS,
@@ -256,9 +264,10 @@ def root_hydration_checks(report):
     complete = report.get("collection") == "complete"
     events = [event["event"] for event in report.get("events", [])] if complete else []
     relevant = [event for event in events if event in ROOT_HYDRATION_EVENTS]
-    dispatched, fetch, staged = ROOT_HYDRATION_EVENTS
+    addressable, dispatched, fetch, staged = ROOT_HYDRATION_EVENTS
     return {
         "window-complete": complete,
+        "sentinel-addressability-verified": relevant.count(addressable) == 1,
         "one-request-dispatched": relevant.count(dispatched) == 1,
         "sentinel-fetch-observed": fetch in relevant,
         "sentinel-staging-observed": staged in relevant,

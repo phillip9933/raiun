@@ -583,6 +583,20 @@ private enum FixtureHydrationProbe {
         guard beforeRequest != nil, admitted.identifier == FixtureDomain.identifier,
           admitted.displayName == FixtureDomain.displayName, admitted.userEnabled
         else { throw CheckError.rootSentinelAdmissionFailed }
+        // URL identity verifies addressability only. Byte evidence comes from the extension.
+        let addressability = await roundTrip(
+          FixtureDomain.rootSentinelIdentifier, using: manager, requireFileURL: true)
+        let receipt: String
+        switch addressability {
+        case "exact", "forward-not-file", "forward-missing", "forward-timeout",
+          "reverse-mismatch", "reverse-missing", "reverse-timeout":
+          receipt = addressability
+        default:
+          receipt = addressability.hasPrefix("forward-") ? "forward-error" : "reverse-error"
+        }
+        log.notice("FILES_ROOT_HYDRATION_HOST_V1 addressability-\(receipt, privacy: .public)")
+        guard addressability == "exact" else { throw CheckError.rootSentinelAdmissionFailed }
+        try Task.checkCancellation()
         log.notice("FILES_ROOT_HYDRATION_HOST_V1 request-dispatched")
         let request = ManagerRequest()
         let result = await request.wait(
@@ -870,7 +884,8 @@ private enum FixtureHydrationProbe {
   }
 
   private static func roundTrip(
-    _ identifier: NSFileProviderItemIdentifier, using manager: NSFileProviderManager
+    _ identifier: NSFileProviderItemIdentifier, using manager: NSFileProviderManager,
+    requireFileURL: Bool = false
   ) async -> String {
     let lookup = await MetadataStep<URL>().wait { finish in
       manager.getUserVisibleURL(for: identifier) { url, error in
@@ -879,6 +894,7 @@ private enum FixtureHydrationProbe {
     }
     switch lookup {
     case let .value(url):
+      guard !requireFileURL || url.isFileURL else { return "forward-not-file" }
       let identifierValue = identifier.rawValue
       let domainValue = FixtureDomain.identifier.rawValue
       let reverse = await MetadataStep<Bool>().wait { finish in
