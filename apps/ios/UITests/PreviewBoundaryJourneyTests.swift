@@ -15,13 +15,41 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     let list = app.collectionViews["files.list"]
     XCTAssertTrue(file.waitForExistence(timeout: 8))
     XCTAssertTrue(FilesReachability.reveal(file, in: list, app: app))
-    file.press(forDuration: 1)
+    let rowActions = app.buttons["files.actions.project-plan"]
+    guard app.buttons.matching(identifier: "files.actions.project-plan").count == 1,
+      rowActions.waitForExistence(timeout: 5), rowActions.isHittable
+    else {
+      capture(app, stage: "details-row-actions-unavailable")
+      XCTFail("The unique synthetic file Actions control must be visible and hittable.")
+      return
+    }
+    rowActions.tap()
+    let actionsBar = app.navigationBars["Actions"]
+    let actionList = app.scrollViews["files.actions.options"]
+    guard actionsBar.waitForExistence(timeout: 5),
+      app.navigationBars.matching(identifier: "Actions").count == 1,
+      actionList.waitForExistence(timeout: 5),
+      app.scrollViews.matching(identifier: "files.actions.options").count == 1
+    else {
+      capture(app, stage: "details-actions-sheet-unavailable")
+      XCTFail("The file Actions sheet did not appear.")
+      return
+    }
     let details = app.buttons["Details"]
-    XCTAssertTrue(details.waitForExistence(timeout: 5))
-    XCTAssertTrue(details.isHittable)
+    guard app.buttons.matching(identifier: "Details").count == 1,
+      details.waitForExistence(timeout: 5), details.isHittable
+    else {
+      capture(app, stage: "details-action-unavailable")
+      XCTFail("The unique Details action must be visible and hittable.")
+      return
+    }
     details.tap()
     let detailsBar = app.navigationBars["Details"]
-    XCTAssertTrue(detailsBar.waitForExistence(timeout: 5))
+    guard detailsBar.waitForExistence(timeout: 5) else {
+      capture(app, stage: "details-sheet-unavailable")
+      XCTFail("The Details sheet did not appear from the explicit row actions.")
+      return
+    }
     assertListedDetails(in: app)
     detailsBar.buttons["Done"].tap()
     XCTAssertTrue(detailsBar.waitForNonExistence(timeout: 5))

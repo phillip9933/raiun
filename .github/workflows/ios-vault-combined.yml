@@ -210,6 +210,7 @@ jobs:
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
                 -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
@@ -225,6 +226,7 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuAppearanceEachOfferFourFinishes \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesSearchStaysAboveTheListUntilClosed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
@@ -233,6 +235,7 @@ jobs:
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \
               -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+              -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
               -only-testing:RaiunAppTests/SavedCopySearchTests \
               -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \
               -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
@@ -260,6 +263,7 @@ jobs:
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+            -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
             -only-testing:RaiunAppTests/SavedCopySearchTests \
             -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \
             -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
@@ -333,7 +337,7 @@ jobs:
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           fi
           xcrun simctl spawn "$simulator" log show --last 15m --style compact --info --debug \
-            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG "' \
+            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results tests --path "$result" \
@@ -381,6 +385,7 @@ jobs:
           for entry in manifest:
               if not entry.get("testIdentifier", "").startswith(
                   ("CompactNavigationUITests/", "SettingsJourneyTests/",
+                   "PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
                    "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
@@ -391,7 +396,7 @@ jobs:
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
                                            "upload-picker-",
-                                           "settings-scrolled-", "bottom-navigation-")):
+                                           "settings-scrolled-", "bottom-navigation-", "details-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

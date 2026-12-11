@@ -138,6 +138,10 @@ categories as Android. The labels keep their full width at accessibility
 text sizes.
 Bottom navigation keeps the pin switches visible while the native reorder
 handles are active. Save applies the draft and Cancel discards it.
+In the updated editor, tapping a pinned tab name also opens Move up and
+Move down. The paired iPhone showed the handles and switches together.
+Automated drags did not establish a draft move on that build. The tap
+controls and unchanged saved order need verification on the next build.
 Appearance gives the background picker and file-list header explicit
 scaling and text colors. Settings gives the account name and Close
 control explicit scalable text. The native accessibility rerun is pending.

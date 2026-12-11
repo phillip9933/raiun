@@ -302,6 +302,42 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+    try openAppearance(in: app)
+    let editor = app.buttons["settings.tab-order"]
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    let reorder = app.buttons["settings.tab-order.reorder"]
+    XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+    reorder.tap()
+
+    let recents = app.buttons["settings.tab-order.recents.move-menu"]
+    let favorites = app.buttons["settings.tab-order.favorites.move-menu"]
+    XCTAssertTrue(recents.waitForExistence(timeout: 5))
+    XCTAssertTrue(recents.isHittable && favorites.isHittable)
+    XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
+    recents.tap()
+    let moveDown = app.buttons["settings.tab-order.recents.move-down"]
+    XCTAssertTrue(moveDown.waitForExistence(timeout: 5))
+    XCTAssertTrue(moveDown.isHittable)
+    moveDown.tap()
+    XCTAssertLessThan(favorites.frame.minY, recents.frame.minY)
+    capture(app, name: "bottom-navigation-tap-reordered-draft")
+    app.buttons["settings.tab-order.cancel"].tap()
+
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+    reorder.tap()
+    XCTAssertTrue(recents.waitForExistence(timeout: 5))
+    XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
+  }
+
+  @MainActor
   func testSavedPinsSurviveLaunchAndUnpinnedDestinationsStayInMenu() throws {
     continueAfterFailure = false
     let app = launch()

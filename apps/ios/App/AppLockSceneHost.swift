@@ -87,7 +87,9 @@ enum AppLockSceneHost {
     private let originalInteraction: Bool
     #if DEBUG
       private var windowDiagnosticCount = 0
-      private var lastWindowDiagnostic: String?
+      private var windowDiagnosticRecords: Set<String> = []
+      private var modalRejectionDiagnosticCount = 0
+      private var modalRejectionRecords: Set<String> = []
     #endif
     private let originalAccessibility: Bool
     #if DEBUG
@@ -408,6 +410,7 @@ enum AppLockSceneHost {
       case .unavailable(let stage):
         #if DEBUG
           logWindowDiagnostic(.modalUnavailable, stage: stage)
+          logModalRejection(stage)
           observeCover(.modalUnavailable, stage: stage)
         #else
           _ = stage
@@ -475,10 +478,54 @@ enum AppLockSceneHost {
           stage?.rawValue ?? "-",
         ]
         let record = values.joined(separator: ",")
-        guard record != lastWindowDiagnostic else { return }
-        lastWindowDiagnostic = record
+        guard windowDiagnosticRecords.insert(record).inserted else { return }
         windowDiagnosticCount += 1
         NSLog("RAIUN_UI_LOCK_WINDOW_DIAG %@", record)
+      }
+
+      /// A separate small budget preserves the first post-transition denial after lifecycle chatter.
+      private func logModalRejection(_ stage: AppLockModalVisibility.RejectionStage) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--ui-testing"),
+          arguments.contains("--ui-lock-window-diagnostics"),
+          modalRejectionDiagnosticCount < 8
+        else { return }
+
+        var leaf: UIViewController?
+        var current = windowRoot
+        var visited: Set<ObjectIdentifier> = []
+        while let candidate = current?.presentedViewController,
+          visited.insert(ObjectIdentifier(candidate)).inserted
+        {
+          leaf = candidate
+          current = candidate
+        }
+        let view = leaf?.viewIfLoaded
+        let frame = view.flatMap { $0.window === window ? $0.convert($0.bounds, to: window) : nil }
+        let finite =
+          frame.map {
+            [$0.minX, $0.minY, $0.width, $0.height].allSatisfy(\.isFinite)
+          } == true
+        let contained = frame.map { window.bounds.contains($0) } == true
+        let offset =
+          frame.map {
+            String(format: "%.1f,%.1f,%.1f,%.1f", $0.minX, $0.minY, $0.width, $0.height)
+          } ?? "unattached"
+        let values = [
+          stage.rawValue,
+          "scene-active=\(activation == .active)",
+          "scene-foreground=\(scene.activationState == .foregroundActive)",
+          "window-owner=\(window.windowScene === scene && window.rootViewController === windowRoot)",
+          "host-parent=\(admitted?.parent === container)",
+          "host-attached=\(admitted?.viewIfLoaded?.window === window)",
+          "leaf-attached=\(view?.window === window)",
+          "leaf-frame-finite=\(finite)",
+          "leaf-frame-contained=\(contained)",
+          "leaf-frame=\(offset)",
+        ].joined(separator: " ")
+        guard modalRejectionRecords.insert(values).inserted else { return }
+        modalRejectionDiagnosticCount += 1
+        NSLog("RAIUN_UI_LOCK_MODAL_REJECTION_V1 %@", values)
       }
 
       /// Bounded geometry and ownership evidence for a denied partial-sheet admission.

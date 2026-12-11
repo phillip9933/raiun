@@ -102,25 +102,59 @@ struct CompactTabOrderSettings: View {
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
     HStack {
-      Toggle(
-        isOn: Binding(
-          get: { draft.contains(destination) },
-          set: { isPinned in
-            guard isPinned != draft.contains(destination) else { return }
-            draft = CompactTabOrder.toggling(destination, in: draft)
-          })
-      ) {
-        destinationLabel(destination)
+      if pinned && editMode.isEditing {
+        reorderMenu(destination)
+        pinToggle(destination, pinned: pinned).labelsHidden()
+      } else {
+        pinToggle(destination, pinned: pinned)
       }
-      .tint(theme.accent)
-      .disabled(
-        pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
-      )
-      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
     }
     .frame(minHeight: 44)
     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
     .raiunSettingsRowSurface()
+  }
+
+  private func pinToggle(_ destination: CompactTabDestination, pinned: Bool) -> some View {
+    Toggle(
+      isOn: Binding(
+        get: { draft.contains(destination) },
+        set: { isPinned in
+          guard isPinned != draft.contains(destination) else { return }
+          draft = CompactTabOrder.toggling(destination, in: draft)
+        })
+    ) {
+      destinationLabel(destination)
+    }
+    .tint(theme.accent)
+    .disabled(
+      pinned ? draft.count <= CompactTabOrder.minCount : draft.count >= CompactTabOrder.maxCount
+    )
+    .accessibilityLabel(Text(destination.title))
+    .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
+  }
+
+  private func reorderMenu(_ destination: CompactTabDestination) -> some View {
+    Menu {
+      Button("Move up", systemImage: "arrow.up") { move(destination, by: -1) }
+        .disabled(draft.first == destination)
+        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-up")
+      Button("Move down", systemImage: "arrow.down") { move(destination, by: 1) }
+        .disabled(draft.last == destination)
+        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-down")
+    } label: {
+      HStack(spacing: 8) {
+        destinationLabel(destination)
+        Image(systemName: "chevron.up.chevron.down")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(theme.accent)
+          .accessibilityHidden(true)
+      }
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(destination.title))
+    .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-menu")
   }
 
   private func destinationLabel(_ destination: CompactTabDestination) -> some View {
