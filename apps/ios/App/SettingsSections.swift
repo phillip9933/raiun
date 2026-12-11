@@ -284,7 +284,9 @@ struct RaiunAppearanceRowLabel: View {
           .frame(width: 22)
           .accessibilityHidden(true)
       }
-      Text(title).fixedSize(horizontal: false, vertical: true)
+      Text(title)
+        .font(.body)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 }

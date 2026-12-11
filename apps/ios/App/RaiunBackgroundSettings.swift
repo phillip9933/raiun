@@ -17,6 +17,7 @@ struct RaiunBackgroundSettings: View {
             Image(systemName: "photo").frame(width: 22).accessibilityHidden(true)
           }
           Text(hasImage ? LocalizedStringKey("Replace image") : "Choose from photos")
+            .font(.body)
             .foregroundStyle(.primary)
             .fixedSize(horizontal: false, vertical: true)
         }

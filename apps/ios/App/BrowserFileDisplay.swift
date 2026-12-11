@@ -119,6 +119,7 @@ struct BrowserFileDisplaySettings: View {
       .raiunSettingsRowSurface()
     } header: {
       Text("File list display")
+        .font(.subheadline)
         .foregroundStyle(theme.mutedText)
         .fixedSize(horizontal: false, vertical: true)
         .textCase(nil)
