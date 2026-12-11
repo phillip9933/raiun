@@ -374,22 +374,29 @@ jobs:
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
+            navigation_selectors=(
+              -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces
+            )
+            if [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
+              navigation_selectors+=(
+                -only-testing:RaiunAppTests/AppLocalizationTests
+                -only-testing:RaiunAppTests/AppStoreAppLockTests/testProjectSpaceCreationFromFolderRequiresTheOriginalLocationAndOwner
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testCompletedReceiptDoesNotSuppressANewUncoordinatedTransitionFlag
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot
+                -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles
+                -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAddAppearsOnAndroidDestinations
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge
+                -only-testing:RaiunUITests/CompactNavigationUITests/testRootAccountSearchOpensInlineWithoutLeavingFiles
+                -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder
+                -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed
+                -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups
+                -only-testing:RaiunUITests/RaiunUITests/testAccountSearchExplainsSampleBoundaryAndCloses
+              )
+            fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-              -only-testing:RaiunAppTests/AppLocalizationTests \
-              -only-testing:RaiunAppTests/AppStoreAppLockTests/testProjectSpaceCreationFromFolderRequiresTheOriginalLocationAndOwner \
-              -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive \
-              -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry \
-              -only-testing:RaiunAppTests/AppLockSceneHostTests/testCompletedReceiptDoesNotSuppressANewUncoordinatedTransitionFlag \
-              -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAddAppearsOnAndroidDestinations \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testRootAccountSearchOpensInlineWithoutLeavingFiles \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
-              -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
-              -only-testing:RaiunUITests/RaiunUITests/testAccountSearchExplainsSampleBoundaryAndCloses \
-              -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces \
+              "${navigation_selectors[@]}" \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
