@@ -95,6 +95,7 @@ final class RecentsJourneyTests: XCTestCase {
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
     XCTAssertFalse(app.buttons["Try again"].exists)
+    XCTAssertFalse(app.staticTexts["recents.removal-note"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["recents.empty"].exists)
     XCTAssertFalse(app.staticTexts["Show in folder"].exists)
     capture(app, stage: "sample-server-requirement")

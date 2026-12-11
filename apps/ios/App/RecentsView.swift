@@ -89,9 +89,12 @@ private struct RecentsContent: View {
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityLabel("Server: \(context.account.server.host ?? "")")
       } footer: {
-        Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
-          .font(.caption).foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
+        if available && !model.entries.isEmpty {
+          Text("Recently opened files on this device. Removing an entry leaves the file unchanged.")
+            .font(.caption).foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("recents.removal-note")
+        }
       }
       if !available {
         Text("This account or folder changed. Close Recents and open it again.")
@@ -100,9 +103,11 @@ private struct RecentsContent: View {
         if let failure = model.failure {
           Section {
             HStack(alignment: .top) {
-              Image(systemName: "exclamationmark.triangle")
-                .padding(.top, 2)
-                .accessibilityHidden(true)
+              if !textSize.isAccessibilitySize {
+                Image(systemName: "exclamationmark.triangle")
+                  .padding(.top, 2)
+                  .accessibilityHidden(true)
+              }
               PreferredSizeNotice(text: failure, identifier: "recents.error")
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

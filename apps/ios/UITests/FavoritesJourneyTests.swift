@@ -32,7 +32,7 @@ final class FavoritesJourneyTests: XCTestCase {
     let error = app.staticTexts["favorites.error"]
     XCTAssertTrue(error.waitForExistence(timeout: 5))
     XCTAssertTrue(error.label.contains(requirement) || app.staticTexts[requirement].exists)
-    XCTAssertTrue(app.staticTexts["Favorites has not been checked yet."].exists)
+    XCTAssertFalse(app.staticTexts["Favorites has not been checked yet."].exists)
     XCTAssertFalse(app.descendants(matching: .any)["favorites.empty"].exists)
     XCTAssertFalse(app.staticTexts["Show in folder"].exists)
     capture(app, stage: "sample-server-requirement")

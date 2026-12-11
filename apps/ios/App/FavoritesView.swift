@@ -150,9 +150,11 @@ private struct FavoritesContent: View {
         if let failure = model.failure {
           Section {
             HStack(alignment: .top) {
-              Image(systemName: "exclamationmark.triangle")
-                .padding(.top, 2)
-                .accessibilityHidden(true)
+              if !textSize.isAccessibilitySize {
+                Image(systemName: "exclamationmark.triangle")
+                  .padding(.top, 2)
+                  .accessibilityHidden(true)
+              }
               PreferredSizeNotice(text: failure, identifier: "favorites.error")
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -410,7 +412,10 @@ private struct FavoritesContent: View {
 
   @ViewBuilder private var status: some View {
     switch model.provenance {
-    case .unknown: Text("Favorites has not been checked yet.")
+    case .unknown where model.failure == nil && !model.busy:
+      Text("Favorites has not been checked yet.")
+    case .unknown:
+      EmptyView()
     case .saved:
       if let listing = model.listing {
         Text(
