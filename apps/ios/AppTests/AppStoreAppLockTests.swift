@@ -126,6 +126,28 @@
       XCTAssertTrue(store.breadcrumbs.isEmpty)
     }
 
+    func testProjectSpaceCreationFromFolderRequiresTheOriginalLocationAndOwner() throws {
+      let harness = try AppLockHostedHarness(self)
+      let store = harness.store
+      let space = UITestFiles.space
+      store.adoptUITest(account: UITestFiles.account, space: space, items: [], sampleMode: false)
+
+      let fromFolder = try XCTUnwrap(store.projectSpaceCreationAccess(in: harness.scene))
+      XCTAssertEqual(fromFolder.originFolder?.folder, space.davRoot)
+      XCTAssertTrue(store.projectSpaceCreationIsCurrent(fromFolder))
+
+      store.showSpaceLocations()
+      XCTAssertFalse(store.projectSpaceRefreshIsCurrent(fromFolder))
+      let fromSpaces = try XCTUnwrap(store.projectSpaceCreationAccess(in: harness.scene))
+      XCTAssertNil(fromSpaces.originFolder)
+      XCTAssertTrue(store.projectSpaceCreationIsCurrent(fromSpaces))
+
+      store.appLock.sceneChanged(
+        harness.scene, to: .inactive, at: ProcessInfo.processInfo.systemUptime)
+      XCTAssertFalse(store.projectSpaceRefreshIsCurrent(fromSpaces))
+      XCTAssertNil(store.projectSpaceCreationAccess(in: harness.scene))
+    }
+
     func testOldPickerDestinationAndContextStayInvalidAfterSameAccountReadmission() async throws {
       let h = try AppLockHostedHarness(self)
       let account = UITestFiles.account

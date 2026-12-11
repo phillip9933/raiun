@@ -1391,6 +1391,11 @@ struct BrowserView: View {
       Button("Scan document", systemImage: "doc.viewfinder") {
         performToolbarAction(presentation) { scanDestination = store.folderDestination() }
       }
+      Button("Create Space", systemImage: "externaldrive.badge.plus") {
+        performToolbarAction(presentation) { openProjectSpaceCreation() }
+      }
+      .disabled(store.folderDestination() == nil)
+      .accessibilityIdentifier("files.add.create-space")
       Button("Set up folder backup", systemImage: "externaldrive.badge.plus") {
         performToolbarAction(presentation) { backupDestination = store.folderDestination() }
       }

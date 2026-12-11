@@ -10,16 +10,18 @@ final class ProjectSpaceCreationAccess: Identifiable {
   let scene: AppLockSceneState.ID
   let sceneRevision: UUID
   let admission: AppLockController.Admission
+  let originFolder: OrdinaryFolderDestination?
   private(set) var isOpen = true
 
   init(
     context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID,
-    admission: AppLockController.Admission
+    admission: AppLockController.Admission, originFolder: OrdinaryFolderDestination?
   ) {
     self.context = context
     self.scene = scene
     self.sceneRevision = sceneRevision
     self.admission = admission
+    self.originFolder = originFolder
   }
 
   func close() { isOpen = false }
@@ -45,12 +47,15 @@ private final class StagedProjectSpaceAttempt {
 
 extension AppStore {
   func projectSpaceCreationAccess(in scene: AppLockSceneState.ID?) -> ProjectSpaceCreationAccess? {
-    guard selectedSpace == nil, !isUITest, let scene, let context = searchContext(),
+    guard !isUITest, let scene, let context = searchContext(),
       let revision = appLock.ownerSceneRevision(scene),
       let admission = try? appLock.captureAdmission()
     else { return nil }
+    let originFolder = folderDestination()
+    guard selectedSpace == nil || originFolder != nil else { return nil }
     let access = ProjectSpaceCreationAccess(
-      context: context, scene: scene, sceneRevision: revision, admission: admission)
+      context: context, scene: scene, sceneRevision: revision, admission: admission,
+      originFolder: originFolder)
     return projectSpaceCreationIsCurrent(access) ? access : nil
   }
 
@@ -60,7 +65,9 @@ extension AppStore {
 
   func projectSpaceRefreshIsCurrent(_ access: ProjectSpaceCreationAccess) -> Bool {
     let account = access.context.account
-    return !isUITest && !loading && selectedSpace == nil && searchContextIsCurrent(access.context)
+    let originIsCurrent =
+      access.originFolder.map { folderDestinationIsCurrent($0) } ?? (selectedSpace == nil)
+    return !isUITest && !loading && originIsCurrent && searchContextIsCurrent(access.context)
       && selectedAccount.map({
         $0.id.utf8.elementsEqual(account.id.utf8)
           && $0.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)

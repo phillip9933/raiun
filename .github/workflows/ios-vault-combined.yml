@@ -370,6 +370,7 @@ jobs:
           elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/AppLocalizationTests \
+              -only-testing:RaiunAppTests/AppStoreAppLockTests/testProjectSpaceCreationFromFolderRequiresTheOriginalLocationAndOwner \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testCompletedReceiptDoesNotSuppressANewUncoordinatedTransitionFlag \
