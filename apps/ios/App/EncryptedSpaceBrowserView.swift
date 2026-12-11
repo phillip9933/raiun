@@ -392,6 +392,12 @@
     let rowID: UUID
     private var display = BrowserFileDisplayPreferences()
 
+    init(model: EncryptedSpaceBrowser, presentationID: UUID, rowID: UUID) {
+      self.model = model
+      self.presentationID = presentationID
+      self.rowID = rowID
+    }
+
     var body: some View {
       Group {
         if scenePhase == .active,

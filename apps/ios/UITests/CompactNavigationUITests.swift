@@ -321,9 +321,34 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(recents.isHittable && favorites.isHittable)
     XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
     recents.tap()
-    let moveDown = app.buttons["settings.tab-order.recents.move-down"]
+    capture(app, name: "tab-order-reorder-native-menu")
+    let identifiedMoveDown = app.descendants(matching: .any).matching(
+      identifier: "settings.tab-order.recents.move-down")
+    let nativeMoveDown = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label ==[c] %@", "Move down"))
+    let moveDown: XCUIElement
+    if identifiedMoveDown.firstMatch.waitForExistence(timeout: 5) {
+      XCTAssertEqual(identifiedMoveDown.count, 1)
+      moveDown = identifiedMoveDown.firstMatch
+    } else {
+      XCTAssertTrue(nativeMoveDown.firstMatch.waitForExistence(timeout: 5))
+      XCTAssertEqual(
+        nativeMoveDown.count, 1,
+        "Expected one visible native Move down action after opening Recents' reorder menu.")
+      moveDown = nativeMoveDown.firstMatch
+      XCTAssertTrue(
+        moveDown.elementType == .button || moveDown.elementType == .menuItem,
+        "The native Move down label did not resolve to an actionable menu control.")
+      let receipt = XCTAttachment(
+        string:
+          "identifier-count=\(identifiedMoveDown.count) native-label-count=\(nativeMoveDown.count) element-type=\(String(describing: moveDown.elementType)) label=\(moveDown.label)"
+      )
+      receipt.name = "tab-order-reorder-native-action"
+      receipt.lifetime = .keepAlways
+      add(receipt)
+    }
     XCTAssertTrue(moveDown.waitForExistence(timeout: 5))
-    XCTAssertTrue(moveDown.isHittable)
+    XCTAssertTrue(moveDown.isHittable && moveDown.isEnabled)
     moveDown.tap()
     XCTAssertLessThan(favorites.frame.minY, recents.frame.minY)
     capture(app, name: "bottom-navigation-tap-reordered-draft")
