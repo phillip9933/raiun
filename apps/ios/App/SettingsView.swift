@@ -59,39 +59,22 @@ struct SettingsView: View {
         }
       }
       Section {
-        if !store.isUITest {
-          Button("Folder backups", systemImage: "externaldrive") {
-            backupAccount = store.searchContext()
+        if showsBackupHub {
+          settingsLink(
+            "Folder & camera backup", detail: "Set up and manage backups", icon: "externaldrive",
+            identifier: "settings.backups"
+          ) {
+            BackupSettingsHub(
+              photoAccessNeedsPermission: photoAccess == .notDetermined,
+              folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
+              cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
+                && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
+              onFolderBackups: {
+                if !store.isUITest { backupAccount = store.searchContext() }
+              },
+              onCameraBackup: openCameraBackup)
           }
           .disabled(store.loading || store.recoveryRequired)
-          .raiunSettingsRowSurface()
-          Button {
-            guard !requestingPhotoAccess else { return }
-            if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
-              // Permission can change the scene revision. Require a new tap afterwards;
-              // never present a chooser from a pre-permission account or scene admission.
-              requestingPhotoAccess = true
-              Task { @MainActor in
-                photoAccess = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-                requestingPhotoAccess = false
-              }
-              return
-            }
-            guard let sceneID else { return }
-            cameraBackupScope = try? store.cameraBackupDestinationScope(scene: sceneID)
-          } label: {
-            if photoAccess == .notDetermined {
-              entry("Camera backup", detail: "Allow Photos access", icon: "photo.on.rectangle")
-            } else {
-              Label("Camera backup", systemImage: "photo.on.rectangle")
-            }
-          }
-          .disabled(
-            requestingPhotoAccess || store.loading || store.recoveryRequired || sceneID == nil
-              || store.selectedAccount == nil
-          )
-          .accessibilityIdentifier("settings.camera-backup")
-          .raiunSettingsRowSurface()
         }
         settingsLink(
           "Temporary local files", detail: "View local cleanup status",
@@ -191,6 +174,31 @@ struct SettingsView: View {
     serverConnection = store.searchContext()
   }
 
+  private func openCameraBackup() {
+    guard !store.isUITest, !requestingPhotoAccess else { return }
+    if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+      // Permission can change the scene revision. Require a new tap afterwards;
+      // never present a chooser from a pre-permission account or scene admission.
+      requestingPhotoAccess = true
+      Task { @MainActor in
+        photoAccess = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        requestingPhotoAccess = false
+      }
+      return
+    }
+    guard let sceneID else { return }
+    cameraBackupScope = try? store.cameraBackupDestinationScope(scene: sceneID)
+  }
+
+  private var showsBackupHub: Bool {
+    #if DEBUG
+      if store.isUITest {
+        return ProcessInfo.processInfo.arguments.contains("--ui-backup-settings-hub")
+      }
+    #endif
+    return !store.isUITest
+  }
+
   private func settingsLink<Destination: View>(
     _ title: LocalizedStringKey, detail: LocalizedStringKey, icon: String, identifier: String,
     @ViewBuilder destination: @escaping () -> Destination
@@ -231,6 +239,55 @@ struct SettingsView: View {
     }
   }
 
+}
+
+private struct BackupSettingsHub: View {
+  @Environment(\.raiunTheme) private var theme
+  let photoAccessNeedsPermission: Bool
+  let folderEnabled: Bool
+  let cameraEnabled: Bool
+  let onFolderBackups: () -> Void
+  let onCameraBackup: () -> Void
+
+  var body: some View {
+    Form {
+      Section {
+        Button(action: onFolderBackups) {
+          Label("Folder backups", systemImage: "externaldrive")
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .disabled(!folderEnabled)
+        .accessibilityIdentifier("settings.backups.folder")
+        .raiunSettingsRowSurface()
+
+        Button(action: onCameraBackup) {
+          Label {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Camera backup")
+              if photoAccessNeedsPermission {
+                Text("Allow Photos access").font(.caption).foregroundStyle(theme.mutedText)
+              }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
+          }
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+        }
+        .disabled(!cameraEnabled)
+        .accessibilityIdentifier("settings.backups.camera")
+        .raiunSettingsRowSurface()
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background { RaiunSettingsBackground() }
+    .navigationTitle("Folder & camera backup")
+    .navigationBarTitleDisplayMode(.inline)
+    .accessibilityIdentifier("settings.backups.hub")
+    .opaqueNavigationBarOnModernIOS()
+  }
 }
 
 private struct SettingsPermissionsView: View {

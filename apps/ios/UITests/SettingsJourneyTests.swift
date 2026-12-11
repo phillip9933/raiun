@@ -125,6 +125,38 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testSettingsGroupsFolderAndCameraBackups() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+
+    let settings = app.collectionViews["screen.settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    let entry = app.buttons["settings.backups"]
+    for _ in 0..<3 where !entry.isHittable { settings.swipeUp() }
+    XCTAssertTrue(entry.isHittable)
+    XCTAssertFalse(app.buttons["settings.backups.folder"].exists)
+    XCTAssertFalse(app.buttons["settings.backups.camera"].exists)
+    entry.tap()
+
+    XCTAssertTrue(app.collectionViews["settings.backups.hub"].waitForExistence(timeout: 5))
+    let folders = app.buttons["settings.backups.folder"]
+    let camera = app.buttons["settings.backups.camera"]
+    XCTAssertTrue(folders.exists && camera.exists)
+    XCTAssertFalse(folders.isEnabled || camera.isEnabled)
+    XCTAssertLessThan(folders.frame.minY, camera.frame.minY)
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "storm-settings-backup-hub"
+    image.lifetime = .keepAlways
+    add(image)
+    app.navigationBars.buttons["Settings"].tap()
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testTemporaryFilesSettingsShowsScopedCleanupStatus() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

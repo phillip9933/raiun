@@ -277,6 +277,7 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_BACKUP_NETWORK" == true ]]; then
@@ -357,6 +358,7 @@ jobs:
               -only-testing:RaiunAppTests/OfflineVaultFileStoreTests \
               -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
+            -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \
               -only-testing:RaiunAppTests/DocumentEditorToolsTests \
               -only-testing:RaiunAppTests/ClientCertificateInputTests \
