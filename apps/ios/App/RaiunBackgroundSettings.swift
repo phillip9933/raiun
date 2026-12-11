@@ -71,11 +71,12 @@ struct RaiunBackgroundSettings: View {
 
 private struct RaiunBackgroundPreview: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var background: RaiunBackgroundImageStore
 
   var body: some View {
     ZStack {
-      RaiunSettingsBackground()
+      theme.canvas
       if background.isReady, let image = background.image {
         Image(uiImage: image)
           .resizable()

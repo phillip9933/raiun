@@ -17,7 +17,9 @@ final class BackgroundImageJourneyTests: XCTestCase {
     executionTimeAllowance = 240
 
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", pickerTestArgument]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics", pickerTestArgument,
+    ]
     app.launch()
     defer { app.terminate() }
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -65,6 +67,7 @@ final class BackgroundImageJourneyTests: XCTestCase {
 
     // Revoke and reload the selected image after import, without backgrounding PhotosPicker.
     backgroundAndReturn(app)
+    try waitForAppearanceAdmission(in: app)
     let previewReady = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND hittable == true"), object: preview)
     XCTAssertEqual(XCTWaiter.wait(for: [previewReady], timeout: 15), .completed)
@@ -133,6 +136,22 @@ final class BackgroundImageJourneyTests: XCTestCase {
       "The synthetic app must enter the background before the reactivation check.")
     app.activate()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+  }
+
+  @MainActor
+  private func waitForAppearanceAdmission(in app: XCUIApplication) throws {
+    let cover = app.staticTexts["app-lock.heading"]
+    let appearance = app.collectionViews["screen.appearance"]
+    let ready = NSPredicate { _, _ in
+      app.state == .runningForeground && !cover.exists && appearance.exists
+    }
+    let reached = XCTWaiter.wait(
+      for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 20)
+    guard reached == .completed else {
+      capture(app, stage: "appearance-admission-unavailable")
+      XCTFail("Appearance must return to the foreground after App Lock removes its cover.")
+      throw JourneyError.unavailable
+    }
   }
 
   @MainActor

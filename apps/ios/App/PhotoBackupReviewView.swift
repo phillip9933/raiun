@@ -90,7 +90,7 @@ struct PhotoBackupReviewView: View {
         Button("Cancel", role: .cancel) {}
       } message: { review in
         Text(
-          "Copy \(review.candidates.count) original files to \(destination.folderName). Keep Raiun open during backup."
+          "Copy \(review.candidates.count) original files to \(destination.folderName). Keep Raiun open during backup. Original photos and videos may contain location data, which is included in the backup."
         )
       }
     }

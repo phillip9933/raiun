@@ -286,13 +286,16 @@ jobs:
           trap cleanup EXIT
           start_admitted_simulator "Vault and transfers"
           result="$RUNNER_TEMP/RaiunCombinedVault.xcresult"
-          test_arguments=(
+          base_test_arguments=(
             -project Raiun.xcodeproj -scheme Raiun -configuration Debug
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/RaiunPackages"
             -disableAutomaticPackageResolution -derivedDataPath "$RUNNER_TEMP/RaiunSimulator"
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64
             "RAIUN_VAULT_SIMULATOR_LIBRARY=$RAIUN_VAULT_SIMULATOR_LIBRARY"
             -parallel-testing-enabled NO -test-timeouts-enabled YES
+          )
+          test_arguments=(
+            "${base_test_arguments[@]}"
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
@@ -333,6 +336,7 @@ jobs:
             && "$RAIUN_IOS_COMPACT_SMOKE" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
+              -only-testing:RaiunUITests/AppLockJourneyTests/testDisabledLaunchAndBackgroundPreserveSampleFiles \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
@@ -621,10 +625,15 @@ jobs:
               && xcrun simctl addmedia "$simulator" "$photo" >> "$phase_log" 2>&1; then
               shasum -a 256 "$photo" > "$RAIUN_VAULT_EVIDENCE/wallpaper-seed.sha256"
               TEST_RUNNER_RAIUN_BACKGROUND_PICKER_ACCEPTANCE=1 \
-                xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                xcodebuild "${base_test_arguments[@]}" \
+                  -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 \
+                  -destination "platform=iOS Simulator,id=$simulator" \
                   -only-testing:RaiunUITests/BackgroundImageJourneyTests/testSyntheticPhotosPickerApplyPreviewRemove \
                   -resultBundlePath "$wallpaper_result" test-without-building \
                   2>&1 | tee "$RAIUN_VAULT_EVIDENCE/wallpaper-picker.log" || wallpaper_status=$?
+              xcrun simctl spawn "$simulator" log show --last 15m --style compact --info --debug \
+                --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 "' \
+                > "$RAIUN_VAULT_EVIDENCE/wallpaper-lock-lifecycle.log" 2>&1 || true
               if [[ -d "$wallpaper_result" ]]; then
                 xcrun xcresulttool get test-results tests --path "$wallpaper_result" \
                   > "$RAIUN_VAULT_EVIDENCE/wallpaper-picker-tests.json" || wallpaper_status=1

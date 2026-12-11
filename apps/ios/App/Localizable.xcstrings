@@ -17917,7 +17917,7 @@
         }
       }
     },
-    "Copy %lld original files to %@. Keep Raiun open during backup.": {
+    "Copy %lld original files to %@. Keep Raiun open during backup. Original photos and videos may contain location data, which is included in the backup.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
@@ -17926,13 +17926,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Originaldatei nach „%@“ kopieren. Lass Raiun während der Sicherung geöffnet."
+                  "value": "%lld Originaldatei nach „%@“ kopieren. Lass Raiun während der Sicherung geöffnet. Originalfotos und -videos können Standortdaten enthalten. Diese werden mitgesichert."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Originaldateien nach „%@“ kopieren. Lass Raiun während der Sicherung geöffnet."
+                  "value": "%lld Originaldateien nach „%@“ kopieren. Lass Raiun während der Sicherung geöffnet. Originalfotos und -videos können Standortdaten enthalten. Diese werden mitgesichert."
                 }
               }
             }
@@ -17944,13 +17944,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copy %lld original file to %@. Keep Raiun open during backup."
+                  "value": "Copy %lld original file to %@. Keep Raiun open during backup. Original photos and videos may contain location data, which is included in the backup."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copy %lld original files to %@. Keep Raiun open during backup."
+                  "value": "Copy %lld original files to %@. Keep Raiun open during backup. Original photos and videos may contain location data, which is included in the backup."
                 }
               }
             }
@@ -17962,13 +17962,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copia %lld archivo original en «%@». Mantén Raiun abierto durante la copia de seguridad."
+                  "value": "Copia %lld archivo original en «%@». Mantén Raiun abierto durante la copia de seguridad. Las fotos y los vídeos originales pueden contener datos de ubicación, que se incluyen en la copia de seguridad."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copia %lld archivos originales en «%@». Mantén Raiun abierto durante la copia de seguridad."
+                  "value": "Copia %lld archivos originales en «%@». Mantén Raiun abierto durante la copia de seguridad. Las fotos y los vídeos originales pueden contener datos de ubicación, que se incluyen en la copia de seguridad."
                 }
               }
             }
@@ -17980,13 +17980,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copier %lld fichier original vers « %@ ». Laissez Raiun ouvert pendant la sauvegarde."
+                  "value": "Copier %lld fichier original vers « %@ ». Laissez Raiun ouvert pendant la sauvegarde. Les photos et vidéos originales peuvent contenir des données de localisation, qui sont incluses dans la sauvegarde."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copier %lld fichiers originaux vers « %@ ». Laissez Raiun ouvert pendant la sauvegarde."
+                  "value": "Copier %lld fichiers originaux vers « %@ ». Laissez Raiun ouvert pendant la sauvegarde. Les photos et vidéos originales peuvent contenir des données de localisation, qui sont incluses dans la sauvegarde."
                 }
               }
             }
@@ -17998,7 +17998,7 @@
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "「%2$@」に %1$lld 件のオリジナルファイルをコピーします。バックアップ中は Raiun を開いたままにしてください。"
+                  "value": "「%2$@」に %1$lld 件のオリジナルファイルをコピーします。バックアップ中は Raiun を開いたままにしてください。 オリジナルの写真や動画に位置情報が含まれている場合は、その情報もバックアップされます。"
                 }
               }
             }
@@ -18010,13 +18010,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copie %lld ficheiro original para «%@». Mantenha o Raiun aberto durante a cópia de segurança."
+                  "value": "Copie %lld ficheiro original para «%@». Mantenha o Raiun aberto durante a cópia de segurança. As fotografias e os vídeos originais podem conter dados de localização, que são incluídos na cópia de segurança."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Copie %lld ficheiros originais para «%@». Mantenha o Raiun aberto durante a cópia de segurança."
+                  "value": "Copie %lld ficheiros originais para «%@». Mantenha o Raiun aberto durante a cópia de segurança. As fotografias e os vídeos originais podem conter dados de localização, que são incluídos na cópia de segurança."
                 }
               }
             }
