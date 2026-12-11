@@ -180,10 +180,15 @@ enum NavigationJourney {
     let item = app.buttons[id]
     let drawer = app.scrollViews["navigation.drawer.items"]
     let exists = item.waitForExistence(timeout: 5)
-    if exists, drawer.exists {
-      for _ in 0..<3 where !item.isHittable { drawer.swipeUp() }
+    var hittable = exists && item.isHittable
+    if exists, !hittable, drawer.exists {
+      for _ in 0..<3 {
+        drawer.swipeUp()
+        hittable = item.isHittable
+        if hittable { break }
+      }
     }
-    guard exists, item.isHittable else {
+    guard hittable else {
       XCTFail("The menu did not expose a hittable destination for \(key).")
       throw Unavailable.missing
     }
