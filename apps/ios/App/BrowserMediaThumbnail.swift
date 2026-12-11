@@ -4,8 +4,10 @@ import SwiftUI
 struct BrowserThumbnailKey: Hashable, Sendable {
   let generation: UUID
   let identity: [Data?]
+  let savedRecordID: String?
 
-  init(_ target: FileActionsTarget) {
+  init(_ target: FileActionsTarget, savedRecordID: String? = nil) {
+    self.savedRecordID = savedRecordID
     generation = target.session.generation
     let values: [String?] = [
       target.session.account.id, target.session.account.server.absoluteString,
@@ -44,6 +46,7 @@ final class BrowserThumbnails: ObservableObject {
 
   func load(
     _ key: BrowserThumbnailKey, current: @MainActor () -> Bool,
+    readSaved: @MainActor () async throws -> Data? = { nil },
     read: @MainActor () async throws -> Data?
   ) async {
     guard current(), images[key] == nil, requested[key] == nil else { return }
@@ -54,9 +57,27 @@ final class BrowserThumbnails: ObservableObject {
     defer { release() }
     guard !Task.isCancelled, revision == expected, current() else { return }
     do {
-      guard let data = try await read(), !Task.isCancelled, revision == expected, current(),
-        let thumbnail = FileThumbnailImage.decode(data)
-      else { return }
+      var thumbnail: CGImage?
+      let saved = try? await readSaved()
+      guard !Task.isCancelled, revision == expected, current() else { return }
+      if let saved {
+        let decode = Task.detached(priority: .utility) { () -> CGImage? in
+          guard !Task.isCancelled else { return nil }
+          return FileThumbnailImage.decodeSharedStillImage(saved)
+        }
+        thumbnail = await withTaskCancellationHandler {
+          await decode.value
+        } onCancel: {
+          decode.cancel()
+        }
+        guard !Task.isCancelled, revision == expected, current() else { return }
+      }
+      if thumbnail == nil {
+        guard let data = try await read(), !Task.isCancelled, revision == expected, current()
+        else { return }
+        thumbnail = FileThumbnailImage.decode(data)
+      }
+      guard let thumbnail else { return }
       if orderedKeys.count == 16 { images[orderedKeys.removeFirst()] = nil }
       orderedKeys.append(key)
       images[key] = thumbnail
@@ -107,7 +128,9 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
   let height: CGFloat
   @ViewBuilder let glyph: () -> Glyph
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
 
   private struct Request: Hashable {
     let key: BrowserThumbnailKey
@@ -116,7 +139,12 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
 
   var body: some View {
     let target = scenePhase == .active ? store.thumbnailTarget(for: item) : nil
-    let key = target.map(BrowserThumbnailKey.init)
+    let saved = target.flatMap {
+      SavedPhotoDetailsAccess(
+        item: $0.item, scene: sceneID, store: store, maximumBytes: FileThumbnailClient.maximumBytes,
+        records: library.offline)
+    }
+    let key = target.map { BrowserThumbnailKey($0, savedRecordID: saved?.record.id) }
     let request = key.map { Request(key: $0, revision: thumbnails.revision) }
     Group {
       if let key, let preview = thumbnails.images[key] {
@@ -133,7 +161,12 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
     .task(id: request) {
       guard let key, let target else { return }
       await thumbnails.load(
-        key, current: { scenePhase == .active && target.isCurrent(in: store) },
+        key,
+        current: {
+          scenePhase == .active && target.isCurrent(in: store)
+            && (saved?.isCurrent(in: store, records: library.offline) ?? true)
+        },
+        readSaved: { try await saved?.thumbnailBytes(in: store) },
         read: { try await store.loadThumbnail(for: target) })
     }
   }

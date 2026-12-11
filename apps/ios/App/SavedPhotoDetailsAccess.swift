@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import RaiunCore
 
-/// Only a saved copy of the exact ordinary file can supply the Details fields.
+/// Admits the saved copy of an exact ordinary image for Details or a thumbnail.
 struct SavedPhotoDetailsAccess: Sendable {
   private let source: FileVersionsContext
   let record: OfflineRecord
@@ -11,14 +11,19 @@ struct SavedPhotoDetailsAccess: Sendable {
   private let admission: AppLockController.Admission
 
   @MainActor
-  init?(item: CloudItem, scene: AppLockSceneState.ID?, store: AppStore) {
+  init?(
+    item: CloudItem, scene: AppLockSceneState.ID?, store: AppStore,
+    maximumBytes: Int = SavedPhotoDetailsMetadata.maximumBytes, records: [OfflineRecord]? = nil
+  ) {
     guard !store.isUITest, let scene, let revision = store.appLock.ownerSceneRevision(scene),
       let admission = try? store.appLock.captureAdmission(),
       let source = store.fileVersionsContext(for: item),
-      let length = item.size, (1...Int64(SavedPhotoDetailsMetadata.maximumBytes)).contains(length),
+      let length = item.size, length > 0, length <= Int64(maximumBytes),
       item.listedFileType == .image
         || FileOpeningKind.classify(filename: item.name) == .image,
-      let record = store.library.offline.first(where: { Self.matches($0, source: source) })
+      let record = (records ?? store.library.offline).first(where: {
+        Self.matches($0, source: source)
+      })
     else { return nil }
     self.source = source
     self.record = record
@@ -39,14 +44,43 @@ struct SavedPhotoDetailsAccess: Sendable {
       && FileVersionsContext.sameSource(record.item, source.item)
   }
 
-  /// The catalog validates the exact record, and this bounded read rechecks the opened file.
+  /// Reuse the registered App Lock operation for this disk-only read.
+  @MainActor
+  func thumbnailBytes(in store: AppStore) async throws -> Data? {
+    guard isCurrent(in: store, records: store.library.offline), let size = record.item.size
+    else { return nil }
+    let file: URL
+    do { file = try store.library.previewURL(record) } catch { return nil }
+    let bytes = try await store.network {
+      let reader = Task.detached(priority: .utility) {
+        try Self.readBytes(
+          file, expectedLength: size, maximumBytes: FileThumbnailClient.maximumBytes)
+      }
+      return try await withTaskCancellationHandler {
+        try await reader.value
+      } onCancel: {
+        reader.cancel()
+      }
+    }
+    try Task.checkCancellation()
+    return isCurrent(in: store, records: store.library.offline) ? bytes : nil
+  }
+
   nonisolated static func readFile(_ file: URL, expectedLength: Int64) throws
     -> SavedPhotoDetailsMetadata?
   {
+    try readBytes(
+      file, expectedLength: expectedLength, maximumBytes: SavedPhotoDetailsMetadata.maximumBytes
+    ).flatMap(SavedPhotoDetailsMetadata.read(from:))
+  }
+
+  /// The catalog validates the exact record, and this bounded read rechecks the opened file.
+  nonisolated static func readBytes(_ file: URL, expectedLength: Int64, maximumBytes: Int) throws
+    -> Data?
+  {
     try Task.checkCancellation()
-    guard (1...Int64(SavedPhotoDetailsMetadata.maximumBytes)).contains(expectedLength) else {
-      return nil
-    }
+    guard expectedLength > 0, expectedLength <= Int64(maximumBytes), expectedLength < Int64(Int.max)
+    else { return nil }
     let canonical =
       file.path.hasPrefix("/var/") ? URL(fileURLWithPath: "/private" + file.path) : file
     let fd = canonical.withUnsafeFileSystemRepresentation { path in
@@ -63,6 +97,6 @@ struct SavedPhotoDetailsAccess: Sendable {
       Int64(bytes.count) == expectedLength
     else { return nil }
     try Task.checkCancellation()
-    return SavedPhotoDetailsMetadata.read(from: bytes)
+    return bytes
   }
 }

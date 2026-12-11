@@ -2,6 +2,23 @@ import RaiunCore
 import SwiftUI
 import UIKit
 
+/// The Recents store already supplies newest presentations first. Keep that
+/// history order (including ties) until the user explicitly chooses another view.
+enum RecentsCollectionSort {
+  case name, dateOpened
+
+  func ordered<Entry>(
+    _ entries: [Entry], ascending: Bool, name: (Entry) -> String
+  ) -> [Entry] {
+    if self == .dateOpened { return ascending ? Array(entries.reversed()) : entries }
+    return entries.enumerated().sorted { lhs, rhs in
+      let order = name(lhs.element).localizedStandardCompare(name(rhs.element))
+      if order == .orderedSame { return lhs.offset < rhs.offset }
+      return order == (ascending ? .orderedAscending : .orderedDescending)
+    }.map(\.element)
+  }
+}
+
 private struct RecentSavedCopyScope {
   let id = UUID()
   let contextID: UUID
@@ -58,6 +75,8 @@ private struct RecentsContent: View {
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @State private var query = ""
   @State private var searchPresented = false
+  @State private var sort = RecentsCollectionSort.dateOpened
+  @State private var sortAscending = false
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
   @State private var savedCopyHost = LocalPreviewPresentationHost()
@@ -132,9 +151,9 @@ private struct RecentsContent: View {
           }
         }
         let nameQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matchingEntries = model.entries.filter {
-          fileDisplay.includes(name: $0.name, matching: nameQuery)
-        }
+        let matchingEntries = sort.ordered(
+          model.entries.filter { fileDisplay.includes(name: $0.name, matching: nameQuery) },
+          ascending: sortAscending, name: { $0.name })
         if model.loaded && !model.entries.isEmpty && matchingEntries.isEmpty {
           Section {
             Text("No matching files")
@@ -173,6 +192,22 @@ private struct RecentsContent: View {
     .toolbar {
       if available && model.loaded && !model.entries.isEmpty {
         ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            Section("Date opened") {
+              sortOption(.dateOpened, ascending: false, label: "Newest first")
+              sortOption(.dateOpened, ascending: true, label: "Oldest first")
+            }
+            Section("Name") {
+              sortOption(.name, ascending: true, label: "Ascending")
+              sortOption(.name, ascending: false, label: "Descending")
+            }
+          } label: {
+            Label("Sort", systemImage: "arrow.up.arrow.down")
+          }
+          .accessibilityIdentifier("recents.sort")
+          .disabled(model.busy || scenePhase != .active)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
           let next = fileDisplayPreferences.layout.next
           Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
             .accessibilityValue(Text(fileDisplayPreferences.layout.title))
@@ -185,7 +220,11 @@ private struct RecentsContent: View {
       text: $query, isPresented: $searchPresented,
       placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
     )
-    .onChange(of: context.id) { _, _ in clearSearch() }
+    .onChange(of: context.id) { _, _ in
+      clearSearch()
+      sort = .dateOpened
+      sortAscending = false
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
         clearSearch()
@@ -243,6 +282,22 @@ private struct RecentsContent: View {
       clearSearch()
       actionTask?.cancel()
       revokeSavedCopyScope()
+    }
+  }
+
+  private func sortOption(
+    _ criterion: RecentsCollectionSort, ascending: Bool, label: LocalizedStringKey
+  ) -> some View {
+    Button {
+      guard available, scenePhase == .active, !model.busy else { return }
+      sort = criterion
+      sortAscending = ascending
+    } label: {
+      if sort == criterion && sortAscending == ascending {
+        Label(label, systemImage: "checkmark")
+      } else {
+        Text(label)
+      }
     }
   }
 

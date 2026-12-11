@@ -8,14 +8,17 @@ import XCTest
 final class BrowserThumbnailTests: XCTestCase {
   @MainActor private final class SuspendedReads {
     var started = 0
+    private var finished: Data?
     var continuations: [CheckedContinuation<Data?, Never>] = []
 
     func read() async -> Data? {
       started += 1
+      if let finished { return finished }
       return await withCheckedContinuation { continuations.append($0) }
     }
 
     func finish(_ data: Data) {
+      finished = data
       let active = continuations
       continuations.removeAll()
       for continuation in active { continuation.resume(returning: data) }
@@ -63,7 +66,96 @@ final class BrowserThumbnailTests: XCTestCase {
     XCTAssertNil(thumbnails.images[first])
   }
 
+  func testSavedImageLoadsFirstAndIsInvisibleThroughReplacementOrRemovalKeys() async throws {
+    let thumbnails = BrowserThumbnails()
+    let target = target(id: "media")
+    let saved = BrowserThumbnailKey(target, savedRecordID: UUID().uuidString)
+    let replacement = BrowserThumbnailKey(target, savedRecordID: UUID().uuidString)
+    let removed = BrowserThumbnailKey(target)
+    let bytes = try png()
+
+    await thumbnails.load(
+      saved, current: { true }, readSaved: { bytes },
+      read: {
+        XCTFail("A valid admitted saved image must not request a server thumbnail")
+        return nil
+      })
+    XCTAssertNotNil(thumbnails.images[saved])
+    XCTAssertNil(thumbnails.images[replacement])
+    XCTAssertNil(thumbnails.images[removed])
+
+    await thumbnails.load(
+      replacement, current: { true }, readSaved: { Data("unsupported".utf8) }, read: { bytes })
+    XCTAssertNotNil(thumbnails.images[replacement], "Unsupported local images retain DAV fallback")
+  }
+
+  func testRemovingOrReplacingSavedRecordDiscardsInflightRead() async throws {
+    for replacement in [nil, UUID().uuidString] {
+      let thumbnails = BrowserThumbnails()
+      let reads = SuspendedReads()
+      let id = UUID().uuidString
+      let saved = BrowserThumbnailKey(target(id: "media"), savedRecordID: id)
+      let bytes = try png()
+      var projectedRecord: String? = id
+      let task = Task {
+        await thumbnails.load(
+          saved, current: { projectedRecord == id }, readSaved: { await reads.read() },
+          read: {
+            XCTFail("An obsolete saved read must not request a server thumbnail")
+            return nil
+          })
+      }
+      await waitForRead(reads)
+      projectedRecord = replacement
+      reads.finish(bytes)
+      await task.value
+      XCTAssertNil(thumbnails.images[saved])
+    }
+  }
+
+  #if DEBUG
+    func testSealingAppLockDiscardsInflightSavedThumbnailAndBlocksNewRead() async throws {
+      let lock = AppLockController.hostedReadyDisabled()
+      let admission = try lock.captureAdmission()
+      let thumbnails = BrowserThumbnails()
+      let reads = SuspendedReads()
+      let saved = BrowserThumbnailKey(target(id: "media"), savedRecordID: UUID().uuidString)
+      let bytes = try png()
+      let task = Task {
+        await thumbnails.load(
+          saved, current: { lock.accepts(admission) }, readSaved: { await reads.read() },
+          read: {
+            XCTFail("A sealed browser must not request a server thumbnail")
+            return nil
+          })
+      }
+      await waitForRead(reads)
+      lock.lock()
+      reads.finish(bytes)
+      await task.value
+      XCTAssertNil(thumbnails.images[saved])
+      await thumbnails.load(
+        saved, current: { lock.accepts(admission) },
+        readSaved: {
+          XCTFail("A sealed browser must not read a saved image")
+          return bytes
+        }, read: { nil })
+    }
+  #endif
+
+  private func waitForRead(_ reads: SuspendedReads) async {
+    for _ in 0..<250 {
+      if reads.started == 1 { return }
+      try? await Task.sleep(for: .milliseconds(2))
+    }
+    XCTFail("The saved thumbnail read did not start")
+  }
+
   private func key(id: String) -> BrowserThumbnailKey {
+    BrowserThumbnailKey(target(id: id))
+  }
+
+  private func target(id: String) -> FileActionsTarget {
     let server = URL(string: "https://example.test/install")!
     let root = server.appendingPathComponent("dav/spaces/example")
     let account = SavedAccount(
@@ -73,8 +165,7 @@ final class BrowserThumbnailTests: XCTestCase {
     let item = CloudItem(
       id: id, name: "photo.png", url: root.appendingPathComponent("photo.png"),
       isFolder: false, size: 80, modifiedAt: nil, etag: "\"v1\"")
-    return BrowserThumbnailKey(
-      FileActionsTarget(session: session, space: space, folder: root, item: item))
+    return FileActionsTarget(session: session, space: space, folder: root, item: item)
   }
 
   private func png() throws -> Data {

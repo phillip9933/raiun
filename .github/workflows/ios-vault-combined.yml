@@ -342,6 +342,9 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/RecentSavedCopyTests \
               -only-testing:RaiunAppTests/AccountRecentsTests \
+              -only-testing:RaiunAppTests/BrowserThumbnailTests \
+              -only-testing:RaiunAppTests/SavedPhotoDetailsAccessTests \
+              -only-testing:RaiunAppTests/SavedPhotoDetailsMetadataTests \
               -only-testing:RaiunUITests/RecentsJourneyTests/testRecentOpensThroughFilesFromDockAndHistory \
               -only-testing:RaiunAppTests/LocalPreviewPresenterTests \
               -resultBundlePath "$result" test-without-building \

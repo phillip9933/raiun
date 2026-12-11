@@ -7,6 +7,26 @@
 
   @MainActor
   final class AccountRecentsTests: XCTestCase {
+    func testCollectionSortPreservesDefaultHistoryAndKeepsNameTiesStable() {
+      let entries = [
+        (id: 3, name: "Note 10.txt"), (id: 2, name: "Note 2.txt"),
+        (id: 1, name: "Note 2.txt"),
+      ]
+      XCTAssertEqual(
+        RecentsCollectionSort.dateOpened.ordered(entries, ascending: false, name: { $0.name })
+          .map { $0.id }, [3, 2, 1])
+      XCTAssertEqual(
+        RecentsCollectionSort.dateOpened.ordered(entries, ascending: true, name: { $0.name })
+          .map { $0.id }, [1, 2, 3])
+      XCTAssertEqual(
+        RecentsCollectionSort.name.ordered(entries, ascending: true, name: { $0.name })
+          .map { $0.id }, [2, 1, 3])
+      XCTAssertEqual(
+        RecentsCollectionSort.name.ordered(entries, ascending: false, name: { $0.name })
+          .map { $0.id }, [3, 2, 1])
+      XCTAssertEqual(entries.map { $0.id }, [3, 2, 1])
+    }
+
     func testFailedReadKeepsExistingRowsButDoesNotClaimAnEmptyLoadedList() async throws {
       let h = try LocalPreviewHarness(test: self)
       try h.begin()
