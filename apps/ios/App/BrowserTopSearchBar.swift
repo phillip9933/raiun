@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 
 /// Keeps the local folder filter distinct from the explicitly opened account search.
 struct BrowserTopSearchBar<AccountMenu: View>: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunCompactDrawerIsOpen) private var drawerOpen
+  @ScaledMetric(relativeTo: .title2) private var wordmarkSize = 22.0
   @State private var requestsSearchFocus = false
   @Binding var searchExpanded: Bool
   @Binding var query: String
@@ -38,14 +40,34 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
 
   private var wordmark: some View {
     ViewThatFits(in: .horizontal) {
-      RaiunBrand().fixedSize(horizontal: true, vertical: false)
-      Image("RaiunCrest").resizable().scaledToFit().frame(width: 32, height: 32)
-        .accessibilityLabel("Raiun")
+      HStack(spacing: 10) {
+        crest
+        wordmarkText
+      }
+      .fixedSize(horizontal: true, vertical: false)
+      crest
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "Raiun"))
     .accessibilityAddTraits(.isHeader)
+  }
+
+  private var crest: some View {
+    Image("RaiunCrest").resizable().scaledToFit().frame(width: 32, height: 32)
+      .accessibilityHidden(true)
+  }
+
+  private var wordmarkText: some View {
+    let font = UIFont.systemFont(ofSize: wordmarkSize, weight: .semibold)
+    let size = ("Raiun" as NSString).size(withAttributes: [.font: font])
+    return Canvas { context, viewport in
+      context.draw(
+        Text(verbatim: "Raiun").font(.system(size: wordmarkSize, weight: .semibold)),
+        at: CGPoint(x: viewport.width / 2, y: viewport.height / 2))
+    }
+    .frame(width: ceil(size.width), height: ceil(size.height))
+    .accessibilityHidden(true)
   }
 
   @ViewBuilder private var searchAction: some View {

@@ -179,7 +179,9 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     detailsBar.buttons["Done"].tap()
     let closed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: detailsBar)
-    XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+    let returned = XCTWaiter.wait(for: [closed], timeout: 5)
+    if returned != .completed { capture(app, stage: "details-done-did-not-return") }
+    XCTAssertEqual(returned, .completed)
     XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     try restoreFirstFile(app, stage: "after-details")
     XCTAssertEqual(ids.map { app.buttons["files.item.\($0)"].label }, original)

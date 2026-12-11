@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Matches the Files header's account monogram and optional server photo.
 struct BrowserAccountAvatar: View {
@@ -40,13 +41,19 @@ struct BrowserAccountAvatar: View {
           .resizable()
           .scaledToFill()
       } else if let account = store.selectedAccount {
-        Text(
-          verbatim: account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            .first.map { String($0).uppercased() } ?? "?"
-        )
-        .font(.system(size: 13, weight: .semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        let initial =
+          account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+          .first.map { String($0).uppercased() } ?? "?"
+        Canvas { context, size in
+          let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+          let width = (initial as NSString).size(withAttributes: [.font: font]).width
+          let scale = min(1, size.width / max(1, width))
+          context.draw(
+            Text(verbatim: initial)
+              .font(.system(size: font.pointSize * scale, weight: .semibold))
+              .foregroundColor(Color(uiColor: .label)),
+            at: CGPoint(x: size.width / 2, y: size.height / 2))
+        }
         .accessibilityHidden(true)
       } else {
         Image(systemName: "person")

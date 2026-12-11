@@ -338,8 +338,12 @@ struct BrowserView: View {
     }
     .background {
       RaiunWallpaperCanvas().ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+        .accessibilityHidden(true).allowsHitTesting(false)
     }
-    .background { theme.canvas.ignoresSafeArea() }
+    .background {
+      theme.canvas.ignoresSafeArea()
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
   }
 
   private func compactFileActionsPanel(_ target: FileActionsTarget) -> some View {
@@ -757,7 +761,7 @@ struct BrowserView: View {
         onOpen: acceptRecentOpen == nil ? nil : closeRecentsAndOpenFile
       ) { search = "" }
     case .details(let request):
-      ItemDetailsView(request: request)
+      ItemDetailsView(request: request) { referenceRoute = nil }
     case nil:
       EmptyView()
     }
@@ -2528,7 +2532,7 @@ private struct ItemDetailsView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.scenePhase) private var scenePhase
   let request: BrowserView.ItemDetailsRequest
-  @Environment(\.dismiss) private var dismiss
+  let close: () -> Void
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @State private var photo: SavedPhotoDetailsMetadata?
@@ -2540,7 +2544,7 @@ private struct ItemDetailsView: View {
         Section {
           Button("Save offline", systemImage: "arrow.down.circle") {
             Task { await store.download(item, scene: sceneID) }
-            dismiss()
+            close()
           }.disabled(store.isUITest)
         }
       }
@@ -2562,7 +2566,7 @@ private struct ItemDetailsView: View {
       }
     }
     .navigationTitle("Details")
-    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
     .task(id: request.savedPhoto?.record.id) {
       guard let scope = request.savedPhoto else { return }
       let result = try? await store.readSavedPhotoDetails(scope)

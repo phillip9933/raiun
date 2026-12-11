@@ -7,8 +7,10 @@ and Spaces visible. The left-edge drawer opened Settings, Appearance, and
 Bottom navigation. Entering reorder mode retained all five pinned rows.
 All seven destinations fit on the standard portrait screen, with 52 points
 between row centers. Cancel returned to Files with saved preferences untouched.
-Raiun showed a saved sign-in problem. Authenticated file access and saving
-changes to dock order still need acceptance on the phone.
+A separate check moved the first tab down, saved, and verified the new order
+on the Files dock. It then restored and verified the original order. Raiun
+showed a saved sign-in problem. Authenticated file access, native drag, and
+retaining changes across a physical relaunch still need phone acceptance.
 [Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48703744466)
 
 The iOS 26.5 SE simulator on the same source passed pin toggles and cancel,
