@@ -26366,6 +26366,40 @@
         }
       }
     },
+    "The last sign-in renewal was interrupted. Sign in again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzte Erneuerung der Anmeldung wurde unterbrochen. Melde dich erneut an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se interrumpió la última renovación de la sesión. Vuelve a iniciar sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dernier renouvellement de la session a été interrompu. Reconnectez-vous."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のサインイン更新が中断されました。もう一度サインインしてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A última renovação da sessão foi interrompida. Inicia sessão novamente."
+          }
+        }
+      }
+    },
     "The saved sign-in could not be opened. Sign in again.": {
       "localizations": {
         "de": {

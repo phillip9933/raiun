@@ -9,54 +9,38 @@ import XCTest
 final class OAuthSessionTests: XCTestCase {
   private enum StorageFailure: Error { case unavailable }
 
-  func testMatchingArchivePersistsBeforeReturningCachedToken() async throws {
+  func testCancelledCredentialReadsLeaveTheArchiveUntouched() async throws {
     let binding = makeBinding()
     let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
-    var saved = archive
-    var events: [String] = []
     let session = try OAuthSession(
       archive: archive, binding: binding,
-      prepareForUse: {
-        saved = Data()
-        events.append("prepare")
-      },
-      persist: {
-        XCTAssertTrue(saved.isEmpty)
-        saved = $0
-        events.append("persist")
-      })
+      prepareForUse: { XCTFail("A canceled credential read must not write the marker.") },
+      persist: { _ in XCTFail("A canceled credential read must not save the archive.") })
 
-    let token = try await session.freshAccessToken()
-
-    XCTAssertEqual(token, "synthetic-access-token")
-    XCTAssertEqual(events, ["prepare", "persist"])
-    let restored = try OAuthSession(
-      archive: saved, binding: binding, prepareForUse: {}, persist: { _ in })
-    XCTAssertEqual(restored.binding, binding)
-    XCTAssertFalse(try restored.serializedArchive().isEmpty)
-  }
-
-  func testUnmeteredBackupUsesCachedTokenAndPreservesTheDurableBoundary() throws {
-    let binding = makeBinding()
-    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
-    var saved = archive
-    var events: [String] = []
-    let session = try OAuthSession(
-      archive: archive, binding: binding,
-      prepareForUse: {
-        saved = Data()
-        events.append("prepare")
-      },
-      persist: {
-        XCTAssertTrue(saved.isEmpty)
-        saved = $0
-        events.append("persist")
-      })
+    let operation = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      XCTAssertThrowsError(try session.cachedAccessToken()) {
+        XCTAssertTrue($0 is CancellationError)
+      }
+      do {
+        _ = try await session.freshAccessToken()
+        XCTFail("A canceled Files request received a token.")
+      } catch { XCTAssertTrue(error is CancellationError) }
+    }
+    await operation.value
 
     XCTAssertEqual(try session.cachedAccessToken(), "synthetic-access-token")
-    XCTAssertEqual(events, ["prepare", "persist"])
-    XCTAssertNoThrow(
-      try OAuthSession(archive: saved, binding: binding, prepareForUse: {}, persist: { _ in }))
+  }
+
+  func testUnmeteredBackupReadsCachedTokenWithoutWritingTheArchive() throws {
+    let binding = makeBinding()
+    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+    let session = try OAuthSession(
+      archive: archive, binding: binding,
+      prepareForUse: { XCTFail("A cached backup token must not write the marker.") },
+      persist: { _ in XCTFail("A cached backup token must not save the archive.") })
+
+    XCTAssertEqual(try session.cachedAccessToken(), "synthetic-access-token")
   }
 
   func testUnmeteredBackupRefusesExpiredTokenWithoutInvalidatingTheSavedSignIn() throws {
@@ -70,20 +54,6 @@ final class OAuthSessionTests: XCTestCase {
       XCTAssertEqual($0 as? OAuthSessionError, .refreshRequired)
     }
     XCTAssertFalse(try session.serializedArchive().isEmpty)
-  }
-
-  func testUnmeteredBackupNeverReturnsATokenAfterAFailedArchiveWrite() throws {
-    let binding = makeBinding()
-    let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
-    let session = try OAuthSession(
-      archive: archive, binding: binding, prepareForUse: {},
-      persist: { _ in throw StorageFailure.unavailable })
-    XCTAssertThrowsError(try session.cachedAccessToken()) {
-      XCTAssertEqual($0 as? OAuthSessionError, .persistenceFailed)
-    }
-    XCTAssertThrowsError(try session.serializedArchive()) {
-      XCTAssertEqual($0 as? OAuthSessionError, .invalidated)
-    }
   }
 
   func testBoundArchiveCannotMoveBetweenAccountsServersClientsOrProviders() throws {
@@ -142,13 +112,22 @@ final class OAuthSessionTests: XCTestCase {
   }
 
   func testRawArchiveRequiresBindingAndMalformedDataIsRejected() throws {
-    for archive in [try rawArchive(), Data("invalid archive".utf8), Data()] {
+    for archive in [try rawArchive(), Data("invalid archive".utf8)] {
       XCTAssertThrowsError(
         try OAuthSession(
           archive: archive, binding: makeBinding(), prepareForUse: {}, persist: { _ in })
       ) {
         XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
       }
+    }
+  }
+
+  func testEmptySavedArchiveReportsInterruptedRefresh() {
+    XCTAssertThrowsError(
+      try OAuthSession(
+        archive: Data(), binding: makeBinding(), prepareForUse: {}, persist: { _ in })
+    ) {
+      XCTAssertEqual($0 as? OAuthSessionError, .interruptedRefresh)
     }
   }
 
@@ -175,37 +154,76 @@ final class OAuthSessionTests: XCTestCase {
   }
 
   #if DEBUG
-    func testCancelledCachedTokenUseRestoresTheArchiveWithoutInvokingRefresh() async throws {
+    func testFilesReadsCachedTokenWithoutOpeningAKeychainWriteWindow() async throws {
       let binding = makeBinding()
       let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
       var saved = archive
-      var events: [String] = []
+      var attemptedWrite = false
       let session = try OAuthSession(
         archive: archive, binding: binding,
         prepareForUse: {
+          attemptedWrite = true
           saved = Data()
-          events.append("prepare")
           withUnsafeCurrentTask { $0?.cancel() }
         },
         persist: {
+          attemptedWrite = true
+          // The production admission check rejects a canceled task before writing.
+          try Task.checkCancellation()
           saved = $0
-          events.append("persist")
         },
         refreshExecutor: { _, complete in
           XCTFail("A current token did not need the refresh callback")
           complete(nil, OAuthSessionError.refreshFailed)
         })
 
-      let operation = Task { try await session.freshAccessToken() }
-      do {
-        _ = try await operation.value
-        XCTFail("A canceled folder request received a token")
-      } catch { XCTAssertTrue(error is CancellationError) }
+      let token = try await session.freshAccessToken()
 
-      XCTAssertEqual(events, ["prepare", "persist"])
+      XCTAssertEqual(token, "synthetic-access-token")
+      XCTAssertFalse(attemptedWrite)
+      XCTAssertEqual(saved, archive)
       let restored = try OAuthSession(
         archive: saved, binding: binding, prepareForUse: {}, persist: { _ in })
       XCTAssertEqual(try restored.cachedAccessToken(), "synthetic-access-token")
+    }
+
+    func testFilesReusesTokenWithoutExpiryWhileUnmeteredBackupRequiresExpiry() async throws {
+      let binding = makeBinding()
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: nil), binding: binding)
+      let session = try OAuthSession(
+        archive: archive, binding: binding,
+        prepareForUse: { XCTFail("A token with no expiry must not write the marker.") },
+        persist: { _ in XCTFail("A token with no expiry must not save the archive.") },
+        refreshExecutor: { _, complete in
+          XCTFail("AppAuth accepts this token without a refresh.")
+          complete(nil, OAuthSessionError.refreshFailed)
+        })
+
+      let token = try await session.freshAccessToken()
+
+      XCTAssertEqual(token, "synthetic-access-token")
+      XCTAssertThrowsError(try session.cachedAccessToken()) {
+        XCTAssertEqual($0 as? OAuthSessionError, .refreshRequired)
+      }
+    }
+
+    func testExpiredTokenWithoutRefreshTokenLeavesTheArchiveUntouched() async throws {
+      let binding = makeBinding()
+      let archive = try OAuthSession.bind(
+        archive: rawArchive(expiresIn: 0, includeRefreshToken: false), binding: binding)
+      let session = try OAuthSession(
+        archive: archive, binding: binding,
+        prepareForUse: { XCTFail("An unavailable refresh must not write the marker.") },
+        persist: { _ in XCTFail("An unavailable refresh must not save the archive.") },
+        refreshExecutor: { _, complete in
+          XCTFail("A session without a refresh token cannot execute a refresh.")
+          complete(nil, OAuthSessionError.refreshFailed)
+        })
+
+      do {
+        _ = try await session.freshAccessToken()
+        XCTFail("An expired access token was returned.")
+      } catch { XCTAssertEqual(error as? OAuthSessionError, .refreshFailed) }
     }
 
     func testPreparationFailurePreventsTokenExecutionAndInvalidatesSession() async throws {
@@ -323,7 +341,7 @@ final class OAuthSessionTests: XCTestCase {
         try OAuthSession(
           archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
       ) {
-        XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
+        XCTAssertEqual($0 as? OAuthSessionError, .interruptedRefresh)
       }
       XCTAssertThrowsError(try session.serializedArchive()) {
         XCTAssertEqual($0 as? OAuthSessionError, .invalidated)
@@ -352,7 +370,7 @@ final class OAuthSessionTests: XCTestCase {
         try OAuthSession(
           archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
       ) {
-        XCTAssertEqual($0 as? OAuthSessionError, .invalidArchive)
+        XCTAssertEqual($0 as? OAuthSessionError, .interruptedRefresh)
       }
 
       session.invalidate()
@@ -468,17 +486,16 @@ final class OAuthSessionTests: XCTestCase {
   private func rawArchive(
     authorizationBinding: OAuthSessionBinding? = nil, tokenBinding: OAuthSessionBinding? = nil,
     redirect: URL = OIDCConfiguration.redirectURI, includeAccessToken: Bool = true,
-    expiresIn: Int = 3_600
+    expiresIn: Int? = 3_600, includeRefreshToken: Bool = true
   ) throws -> Data {
     let response = authorization(binding: authorizationBinding ?? makeBinding(), redirect: redirect)
     let tokenAuthorization =
       tokenBinding.map { authorization(binding: $0, redirect: redirect) } ?? response
     let tokenRequest = try XCTUnwrap(tokenAuthorization.tokenExchangeRequest())
-    var parameters: [String: NSObject & NSCopying] = [
-      "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: expiresIn),
-      "refresh_token": "synthetic-refresh-token" as NSString,
-    ]
+    var parameters: [String: NSObject & NSCopying] = ["token_type": "Bearer" as NSString]
     if includeAccessToken { parameters["access_token"] = "synthetic-access-token" as NSString }
+    if let expiresIn { parameters["expires_in"] = NSNumber(value: expiresIn) }
+    if includeRefreshToken { parameters["refresh_token"] = "synthetic-refresh-token" as NSString }
     let token = OIDTokenResponse(request: tokenRequest, parameters: parameters)
     let state = OIDAuthState(authorizationResponse: response, tokenResponse: token)
     return try NSKeyedArchiver.archivedData(withRootObject: state, requiringSecureCoding: true)

@@ -1,5 +1,6 @@
 import AppAuth
 import Foundation
+import OSLog
 import RaiunCore
 import Synchronization
 
@@ -53,13 +54,16 @@ struct OAuthSessionBinding: Codable, Hashable, Sendable {
 }
 
 enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
-  case invalidArchive, bindingMismatch, invalidToken, invalidated, busy, refreshFailed
+  case invalidArchive, interruptedRefresh, bindingMismatch, invalidToken, invalidated, busy
+  case refreshFailed
   case persistenceFailed, identityNotVerified, refreshRequired
 
   var errorDescription: String? {
     switch self {
     case .invalidArchive:
       String(localized: "The saved sign-in could not be opened. Sign in again.")
+    case .interruptedRefresh:
+      String(localized: "The last sign-in renewal was interrupted. Sign in again.")
     case .bindingMismatch:
       "The saved sign-in does not match this account. Sign in again."
     case .invalidToken, .refreshFailed:
@@ -91,7 +95,8 @@ private final class OAuthRefreshCancellation: Sendable {
 /// using the returned token. Invalidate before removing, locking or replacing an
 /// account. Archives contain secrets and belong only in device-only Keychain.
 /// prepareForUse must durably replace the existing Keychain value with an empty
-/// marker before any token use. persist replaces it with the complete archive.
+/// marker before a refresh can rotate credentials. Cached reads leave it intact.
+/// persist replaces the marker with the complete refreshed archive.
 /// An empty marker after interruption or failure means sign-in is required;
 /// it must never fall back to a previous archive. The caller owns account removal.
 @MainActor
@@ -109,6 +114,7 @@ final class OAuthSession {
   }
 
   private static let maximumArchiveBytes = 2 * 1_024 * 1_024
+  private static let logger = Logger(subsystem: "app.raiun.ios", category: "OAuthSession")
   let binding: OAuthSessionBinding
   private var state: OIDAuthState?
   private let prepareForUse: @MainActor () throws -> Void
@@ -138,11 +144,22 @@ final class OAuthSession {
     prepareForUse: @escaping @MainActor () throws -> Void,
     persist: @escaping @MainActor (Data) throws -> Void
   ) throws {
+    guard !archive.isEmpty else {
+      Self.logger.error("RaiunOAuthArchive: restore found an interrupted refresh")
+      throw OAuthSessionError.interruptedRefresh
+    }
     guard archive.count <= Self.maximumArchiveBytes,
       let saved = try? JSONDecoder().decode(Archive.self, from: archive), saved.version == 1
-    else { throw OAuthSessionError.invalidArchive }
+    else {
+      Self.logger.error("RaiunOAuthArchive: restore rejected the envelope")
+      throw OAuthSessionError.invalidArchive
+    }
     guard saved.binding == binding else { throw OAuthSessionError.bindingMismatch }
-    let restored = try Self.decode(saved.authState)
+    let restored: OIDAuthState
+    do { restored = try Self.decode(saved.authState) } catch {
+      Self.logger.error("RaiunOAuthArchive: restore could not decode AppAuth state")
+      throw error
+    }
     try Self.validate(restored, binding: binding)
     self.binding = binding
     self.state = restored
@@ -153,7 +170,11 @@ final class OAuthSession {
   /// Use once for a newly authorized AppAuth archive, before its first Keychain
   /// write. Restore through the initializer, never rebind old data.
   static func bind(archive: Data, binding: OAuthSessionBinding) throws -> Data {
-    let state = try decode(archive)
+    let state: OIDAuthState
+    do { state = try decode(archive) } catch {
+      logger.error("RaiunOAuthArchive: initial sign-in could not decode AppAuth state")
+      throw error
+    }
     try validate(state, binding: binding)
     return try encode(state, binding: binding)
   }
@@ -167,38 +188,30 @@ final class OAuthSession {
   }
 
   /// Supplies an admitted token without invoking the identity provider.
-  /// Keep the same durable credential boundary even when no rotation is needed.
+  /// Require a known expiry when network renewal is disallowed.
   func cachedAccessToken(now: Date = .now) throws -> String {
     try Task.checkCancellation()
     guard let state else { throw OAuthSessionError.invalidated }
     guard pending == nil else { throw OAuthSessionError.busy }
     try Self.validate(state, binding: binding)
-    guard let token = Self.currentAccessToken(in: state, now: now) else {
+    guard let token = Self.currentAccessToken(in: state, now: now, allowUnknownExpiry: false) else {
       throw OAuthSessionError.refreshRequired
     }
-    return try persistCachedAccessToken(token, state: state)
-  }
-
-  private static func currentAccessToken(in state: OIDAuthState, now: Date) -> String? {
-    guard let response = state.lastTokenResponse, let token = response.accessToken,
-      let expiry = response.accessTokenExpirationDate, expiry > now.addingTimeInterval(60)
-    else { return nil }
-    return token
-  }
-
-  private func persistCachedAccessToken(_ token: String, state: OIDAuthState) throws -> String {
-    let archive = try Self.encode(state, binding: binding)
-    do {
-      try prepareForUse()
-      guard self.state === state else { throw OAuthSessionError.invalidated }
-      try persist(archive)
-    } catch {
-      invalidate()
-      throw OAuthSessionError.persistenceFailed
-    }
     try Task.checkCancellation()
-    guard self.state === state else { throw OAuthSessionError.invalidated }
     return token
+  }
+
+  private static func currentAccessToken(
+    in state: OIDAuthState, now: Date, allowUnknownExpiry: Bool
+  ) -> String? {
+    guard let response = state.lastTokenResponse, let token = response.accessToken else {
+      return nil
+    }
+    guard let expiry = response.accessTokenExpirationDate else {
+      // AppAuth reuses a token without an expiry rather than contacting the provider.
+      return allowUnknownExpiry ? token : nil
+    }
+    return expiry > now.addingTimeInterval(60) ? token : nil
   }
 
   func freshAccessToken() async throws -> String {
@@ -209,11 +222,12 @@ final class OAuthSession {
       invalidate()
       throw error
     }
-    // AppAuth returns a still-fresh token on a later main-queue turn.
-    // Commit the current archive synchronously when there is no rotation.
-    if let token = Self.currentAccessToken(in: state, now: .now) {
-      return try persistCachedAccessToken(token, state: state)
+    if let token = Self.currentAccessToken(in: state, now: .now, allowUnknownExpiry: true) {
+      try Task.checkCancellation()
+      return token
     }
+    // AppAuth cannot make a refresh request without a refresh token.
+    guard state.refreshToken?.isEmpty == false else { throw OAuthSessionError.refreshFailed }
     let id = UUID()
     let cancellation = OAuthRefreshCancellation()
     return try await withTaskCancellationHandler {
@@ -332,7 +346,10 @@ final class OAuthSession {
         Archive(version: 1, binding: binding, authState: authState))
       guard archive.count <= maximumArchiveBytes else { throw OAuthSessionError.invalidArchive }
       return archive
-    } catch { throw OAuthSessionError.invalidArchive }
+    } catch {
+      logger.error("RaiunOAuthArchive: could not encode saved AppAuth state")
+      throw OAuthSessionError.invalidArchive
+    }
   }
 
   private static func validate(_ state: OIDAuthState, binding: OAuthSessionBinding) throws {

@@ -233,7 +233,7 @@ struct AccountStorage {
     }
   }
 
-  private func requireSavedOAuthAccount(_ account: SavedAccount) throws {
+  func requireSavedOAuthAccount(_ account: SavedAccount) throws {
     _ = try account.requiredOAuthBinding()
     guard try journal.permitsCredentialAccess(accountID: account.id),
       try journal.read().contains(account)

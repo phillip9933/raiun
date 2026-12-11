@@ -707,8 +707,8 @@ final class AppStore: ObservableObject {
     let failure = userMessage(error)
     if account.oauth != nil, let sessionError = error as? OAuthSessionError {
       switch sessionError {
-      case .invalidArchive, .bindingMismatch, .invalidToken, .invalidated, .refreshFailed,
-        .persistenceFailed:
+      case .invalidArchive, .interruptedRefresh, .bindingMismatch, .invalidToken, .invalidated,
+        .refreshFailed, .persistenceFailed:
         folderSignInFailureValue = failure
         return
       default: break
@@ -993,6 +993,7 @@ final class AppStore: ObservableObject {
     guard !recoveryRequired, generation == epoch, selectedAccount == account,
       accounts.contains(account)
     else { throw CancellationError() }
+    try storage.requireSavedOAuthAccount(account)
     return .bearer(token)
   }
 
