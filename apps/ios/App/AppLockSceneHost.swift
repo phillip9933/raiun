@@ -575,17 +575,6 @@ enum AppLockSceneHost {
           }
           .joined(separator: ",")
         }
-        var geometry: [String] = []
-        var ancestor = view
-        for index in 0..<8 {
-          guard let current = ancestor else { break }
-          let converted = current.convert(current.bounds, to: window)
-          let presentation = current.layer.presentation()?.transform
-          geometry.append(
-            "\(index):\(String(describing: type(of: current))):frame=\(rectangle(converted)):bounds=\(rectangle(current.bounds)):affine=\(affine(current.transform)):layer=\(layerTransform(current.layer.transform)):presentation=\(presentation.map(layerTransform) ?? "unavailable"):hidden=\(current.isHidden):alpha=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), current.alpha))"
-          )
-          ancestor = current.superview
-        }
         var leaf = windowRoot
         for _ in 0..<8 {
           guard let presented = leaf?.presentedViewController else { break }
@@ -593,7 +582,19 @@ enum AppLockSceneHost {
         }
         let leafView = leaf?.viewIfLoaded
         let sheet = leaf?.sheetPresentationController
-        let values = [
+        let presentationContainer = sheet?.containerView
+        var geometry: [String] = []
+        var ancestor = view
+        for index in 0..<8 {
+          guard let current = ancestor else { break }
+          let converted = current.convert(current.bounds, to: window)
+          let presentation = current.layer.presentation()?.transform
+          geometry.append(
+            "index=\(index) type=\(String(describing: type(of: current))) frame=\(rectangle(converted)) bounds=\(rectangle(current.bounds)) affine=\(affine(current.transform)) layer=\(layerTransform(current.layer.transform)) child-layer=\(layerTransform(current.layer.sublayerTransform)) presentation=\(presentation.map(layerTransform) ?? "unavailable") hidden=\(current.isHidden) clips=\(current.clipsToBounds) alpha=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), current.alpha)) owns-presentation-container=\(current === presentationContainer) in-presentation-container=\(presentationContainer.map { current.isDescendant(of: $0) } == true)"
+          )
+          ancestor = current.superview
+        }
+        let flags = [
           "stage=partial-sheet-admission",
           "transition-complete=\(transitionComplete)",
           "host-attached-admission=\(hostAttached)",
@@ -608,32 +609,39 @@ enum AppLockSceneHost {
           "host-bounds-match-container=\(host.viewIfLoaded?.bounds.size == container.viewIfLoaded?.bounds.size)",
           "frame-finite=\(frameFinite)",
           "frame-matches-window=\(frameMatchesWindow)",
+          "window-scene-current=\(window.windowScene === scene)",
+          "window-root-current=\(window.rootViewController === windowRoot)",
+          "scene-active=\(activation == .active)",
+          "scene-foreground=\(scene.activationState == .foregroundActive)",
+          "window-visible=\(!window.isHidden)",
+        ].joined(separator: " ")
+        let frames = [
+          "stage=partial-sheet-frames",
           "window-bounds=\(rectangle(window.bounds))",
           "host-frame=\(rectangle(frame))",
           "host-bounds=\(rectangle(view?.bounds))",
-          "host-view-transform=\(view.map { affine($0.transform) } ?? "unavailable")",
-          "host-layer-transform=\(view.map { layerTransform($0.layer.transform) } ?? "unavailable")",
-          "host-presentation-transform=\(view?.layer.presentation().map { layerTransform($0.transform) } ?? "unavailable")",
           "container-bounds=\(rectangle(container.viewIfLoaded?.bounds))",
           "container-frame=\(container.viewIfLoaded.map { rectangle($0.convert($0.bounds, to: window)) } ?? "unavailable")",
+          "host-direct-child=\(view?.superview === container.viewIfLoaded)",
           "modal-type=\(leaf.map { String(describing: type(of: $0)) } ?? "unavailable")",
           "modal-style=\(leaf?.modalPresentationStyle.rawValue ?? -1)",
           "modal-has-sheet-controller=\(sheet != nil)",
           "modal-detent-count=\(sheet?.detents.count ?? -1)",
           "modal-selected-detent=\(sheet?.selectedDetentIdentifier?.rawValue ?? "unavailable")",
           "modal-frame=\(leafView.map { rectangle($0.convert($0.bounds, to: window)) } ?? "unavailable")",
-          "geometry-chain=\(geometry.joined(separator: ";"))",
-          "window-scene-current=\(window.windowScene === scene)",
-          "window-root-current=\(window.rootViewController === windowRoot)",
-          "scene-active=\(activation == .active)",
-          "scene-foreground=\(scene.activationState == .foregroundActive)",
-          "window-visible=\(!window.isHidden)",
-        ]
-        let record = values.joined(separator: " ")
+        ].joined(separator: " ")
+        let record = ([flags, frames] + geometry).joined(separator: "\n")
         guard record != lastPartialSheetDiagnostic else { return }
         lastPartialSheetDiagnostic = record
         partialSheetDiagnosticCount += 1
-        NSLog("RAIUN_UI_LOCK_PARTIAL_SHEET_V1 %@", record)
+        let sample = partialSheetDiagnosticCount
+        NSLog("RAIUN_UI_LOCK_PARTIAL_SHEET_V1 sample=%d %@", sample, flags)
+        NSLog("RAIUN_UI_LOCK_PARTIAL_SHEET_V1 sample=%d %@", sample, frames)
+        for ancestor in geometry {
+          NSLog(
+            "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 sample=%d stage=partial-sheet-ancestor %@", sample,
+            ancestor)
+        }
       }
 
       private func observeCover(
