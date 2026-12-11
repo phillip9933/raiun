@@ -193,6 +193,22 @@
       let coordinator = try await open(mounted)
       let content = try XCTUnwrap(mounted.container.children.first)
       let key = mounted.scene.windows.first { $0.isKeyWindow }
+      if coordinator.presentationObservation.revision == nil {
+        let firstAdmission = expectation(description: "Initial native presentation published")
+        let initial = coordinator.presentationObservation.$revision
+          .compactMap { $0 }
+          .prefix(1)
+          .sink { _ in firstAdmission.fulfill() }
+        let result = await XCTWaiter().fulfillment(of: [firstAdmission], timeout: 5)
+        XCTAssertEqual(result, .completed)
+        withExtendedLifetime(initial) {}
+      }
+      let initialObservation = try XCTUnwrap(coordinator.presentationObservation.revision)
+      let acknowledged = expectation(description: "Native presentation publishes readmission")
+      let observation = coordinator.presentationObservation.$revision.dropFirst().sink { _ in
+        XCTAssertTrue(coordinator.privacy.isHidden)
+        acknowledged.fulfill()
+      }
       mounted.send(UIScene.willDeactivateNotification)
       XCTAssertFalse(coordinator.privacy.isHidden)
       XCTAssertTrue(coordinator.privacy.isOpaque)
@@ -201,11 +217,25 @@
       XCTAssertFalse(mounted.window.isUserInteractionEnabled)
       XCTAssertFalse(coordinator.privacy.isKeyWindow)
       XCTAssertTrue(mounted.scene.windows.first { $0.isKeyWindow } === key)
+      XCTAssertEqual(coordinator.presentationObservation.revision, initialObservation)
       mounted.send(UIScene.didActivateNotification)
       // No layout/appearance invocation, sleep or input between these events.
       XCTAssertTrue(coordinator.privacy.isHidden)
       XCTAssertTrue(mounted.container.children.first === content)
       XCTAssertEqual(mounted.fixture.content.reads, 1)
+      // A second switch before the queued update publishes only the latest admission.
+      mounted.send(UIScene.willDeactivateNotification)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      mounted.send(UIScene.didActivateNotification)
+      XCTAssertTrue(coordinator.privacy.isHidden)
+      XCTAssertEqual(coordinator.presentationObservation.revision, initialObservation)
+      let result = await XCTWaiter().fulfillment(of: [acknowledged], timeout: 5)
+      XCTAssertEqual(result, .completed)
+      let acknowledgedObservation = coordinator.presentationObservation.revision
+      XCTAssertNotEqual(acknowledgedObservation, initialObservation)
+      coordinator.reconcile()
+      XCTAssertEqual(coordinator.presentationObservation.revision, acknowledgedObservation)
+      withExtendedLifetime(observation) {}
     }
 
     func testMalformedSettingsKeepsExplicitRetryAvailableWithoutInventingProtectedDataLoss()

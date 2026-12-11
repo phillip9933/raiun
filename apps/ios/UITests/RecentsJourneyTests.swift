@@ -1,3 +1,5 @@
+import CoreGraphics
+import UIKit
 import XCTest
 
 /// Covers the ordinary Debug sample-account boundary and native layout only.
@@ -27,6 +29,52 @@ final class RecentsJourneyTests: XCTestCase {
       XCTAssertGreaterThan(error.frame.height, 80, "The notice must wrap at the selected size.")
       audit(app, stage: "maximum-text-\(destination)")
     }
+  }
+
+  @MainActor
+  func testRecentsDisplaysTheSelectedAppearanceBackground() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    defer { app.terminate() }
+
+    func backgroundRed(topBar: String) throws -> Int {
+      app.launchArguments = [
+        "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics",
+        "-topBarAppearance", topBar, "-compactDockAppearance", "opaque",
+        "-menuAppearance", "opaque",
+      ]
+      app.launch()
+      try NavigationJourney.open("recents", in: app)
+      XCTAssertTrue(app.staticTexts["recents.error"].waitForExistence(timeout: 10))
+      try XCTSkipUnless(
+        FilesBrowserChrome.isCompact(in: app),
+        "The bundled wallpaper control uses the compact dock.")
+      capture(app, stage: "appearance-\(topBar)")
+
+      // The lower canvas stays clear of the header, error and compact dock.
+      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      let region = CGRect(
+        x: CGFloat(image.width) * 0.2, y: CGFloat(image.height) * 0.61,
+        width: CGFloat(image.width) * 0.6, height: CGFloat(image.height) * 0.2
+      ).integral
+      let sample = try XCTUnwrap(image.cropping(to: region))
+      let context = try XCTUnwrap(
+        CGContext(
+          data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+            | CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.interpolationQuality = .high
+      context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let pixel = try XCTUnwrap(context.data?.assumingMemoryBound(to: UInt8.self))
+      let red = Int(pixel.pointee)
+      app.terminate()
+      return red
+    }
+
+    let opaque = try backgroundRed(topBar: "opaque")
+    let clear = try backgroundRed(topBar: "clear")
+    XCTAssertGreaterThan(opaque - clear, 12, "The bundled landscape must appear behind Recents.")
   }
 
   @MainActor

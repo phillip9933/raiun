@@ -70,7 +70,36 @@
       XCTAssertNil(sealedBytes)
     }
 
-    private func fixture() throws -> (
+    func testCommittedMP4ProvidesOfflinePosterAndRetiresWhenTheOwnerLeaves() async throws {
+      let file = try await SavedVideoPosterAccessTests.makeTinyMP4()
+      defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+      let (store, _, scene, _, record, _) = try fixture(
+        media: Data(contentsOf: file), name: "clip.mp4")
+      XCTAssertNil(store.fileVersionsContext(for: record.item))
+      let access = try XCTUnwrap(
+        OfflineImageThumbnailAccess(record: record, scene: scene, store: store))
+      let thumbnails = BrowserThumbnails()
+      await thumbnails.load(
+        access.key, current: { access.isCurrent(in: store, records: store.library.offline) },
+        readSavedVideoPoster: { try await access.poster(in: store) },
+        readSaved: { try await access.bytes(in: store) },
+        read: {
+          XCTFail("An Offline poster must not read from the server")
+          return nil
+        })
+      let poster = try XCTUnwrap(thumbnails.images[access.key])
+      XCTAssertGreaterThan(poster.width, 0)
+      XCTAssertLessThanOrEqual(poster.width, SavedVideoPosterAccess.maximumDimension)
+      let videoBytes = try await access.bytes(in: store)
+      XCTAssertNil(videoBytes)
+
+      store.appLock.sceneChanged(scene, to: .inactive, at: 1)
+      XCTAssertFalse(access.isCurrent(in: store, records: store.library.offline))
+      let retiredPoster = try await access.poster(in: store)
+      XCTAssertNil(retiredPoster)
+    }
+
+    private func fixture(media: Data? = nil, name: String = "photo.png") throws -> (
       AppStore, SavedAccount, AppLockSceneState.ID, OfflineCatalog, OfflineRecord, Data
     ) {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -80,19 +109,21 @@
       let account = SavedAccount(
         id: UUID().uuidString, server: URL(string: "https://cloud.example.invalid")!,
         username: "synthetic", displayName: "Synthetic")
-      let image = try XCTUnwrap(
-        UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
-          context.cgContext.setFillColor(UIColor.blue.cgColor)
-          context.cgContext.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
-        }.pngData())
+      let data =
+        try media
+        ?? XCTUnwrap(
+          UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
+            context.cgContext.setFillColor(UIColor.blue.cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+          }.pngData())
       let item = CloudItem(
-        id: "image", name: "photo.png",
-        url: account.server.appendingPathComponent("dav/spaces/saved/photo.png"),
-        isFolder: false, size: Int64(image.count), modifiedAt: nil, etag: "\"v1\"")
+        id: "media", name: name,
+        url: account.server.appendingPathComponent("dav/spaces/saved").appendingPathComponent(name),
+        isFolder: false, size: Int64(data.count), modifiedAt: nil, etag: "\"v1\"")
       let record = OfflineRecord(accountID: account.id, item: item, spaceID: "saved")
       let catalog = OfflineCatalog(root: root.appendingPathComponent("Offline"))
       let staging = try catalog.stagingURL(for: record)
-      try image.write(to: staging)
+      try data.write(to: staging)
       _ = try catalog.commit(record, downloadedFile: staging)
       let library = FileLibrary(storageRoot: root)
       let store = AppStore(testLibrary: library)
@@ -101,7 +132,7 @@
       library.admit(account.id)
       library.selectAccount(account.id)
       let scene = store.appLock.registerScene(state: .active, at: 0)
-      return (store, account, scene, catalog, record, image)
+      return (store, account, scene, catalog, record, data)
     }
   }
 #endif

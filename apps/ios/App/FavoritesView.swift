@@ -112,6 +112,8 @@ private struct FavoritesContent: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var query = ""
   @State private var searchPresented = false
   @State private var visibleCount = 200
@@ -207,6 +209,14 @@ private struct FavoritesContent: View {
             }
           }
         }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background {
+      if available && scenePhase == .active {
+        RaiunWallpaperCanvas()
+      } else {
+        theme.canvas
       }
     }
     .navigationTitle("Favorites")
@@ -326,12 +336,14 @@ private struct FavoritesContent: View {
       }
       .padding(.vertical, 8)
       .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-      .listRowBackground(theme.canvas)
+      .listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
     } else {
       ForEach(rows.prefix(visibleCount)) { row in
         favoriteRow(row, layout: fileDisplayPreferences.layout)
           .listRowBackground(theme.surface)
+          .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+          .listRowSeparatorTint(theme.divider)
       }
     }
     if rows.count > visibleCount {
@@ -379,7 +391,7 @@ private struct FavoritesContent: View {
     .frame(maxWidth: .infinity, minHeight: layout == .tiles ? 164 : nil, alignment: .topLeading)
     .background {
       if layout == .tiles {
-        theme.surface.clipShape(.rect(cornerRadius: 14))
+        RaiunFileTileSurface().clipShape(.rect(cornerRadius: 14))
       }
     }
     .contextMenu {

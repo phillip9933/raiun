@@ -38,7 +38,7 @@ struct AppLockSettingsSection: View {
       if let saved = access.confirmedSettings {
         let proposed = draft ?? saved
         Toggle(
-          "Require device authentication",
+          "App lock",
           isOn: Binding(
             get: { proposed.enabled },
             set: { enabled in

@@ -148,9 +148,15 @@ struct ReceivedSharesView: View {
     }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background {
+      if showsClose && request.scene != nil {
+        RaiunWallpaperCanvas()
+      } else if request.scene == nil {
+        theme.canvas
+      }
+    }
     .privacySensitive()
-    .opaqueNavigationBarOnModernIOS()
+    .modifier(ReceivedSharesSheetNavigationBar(enabled: showsClose))
     .navigationTitle("Shared with me")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -390,6 +396,7 @@ private struct ReceivedShareFolderView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.raiunCompactNavigationMenu) private var openMenu
   @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
   @State private var refreshID = UUID()
   @State private var status: Status = .loading
@@ -495,9 +502,16 @@ private struct ReceivedShareFolderView: View {
     .onDisappear { selectedDetails = nil }
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background {
+      if request.sceneID != nil {
+        RaiunWallpaperCanvas()
+      } else {
+        theme.canvas
+      }
+    }
     .privacySensitive()
-    .opaqueNavigationBarOnModernIOS()
+    .modifier(RaiunDestinationBarAppearance(enabled: openMenu != nil))
+    .modifier(ReceivedSharesSheetNavigationBar(enabled: openMenu == nil))
     .navigationTitle(request.sceneID == nil ? Text("Shared with me") : Text(verbatim: folderName))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -731,5 +745,17 @@ extension AppStore {
       selectedAccount?.server.absoluteString.utf8.elementsEqual(
         context.account.server.absoluteString.utf8) == true
     else { throw CancellationError() }
+  }
+}
+
+private struct ReceivedSharesSheetNavigationBar: ViewModifier {
+  let enabled: Bool
+
+  func body(content: Content) -> some View {
+    if enabled {
+      content.opaqueNavigationBarOnModernIOS()
+    } else {
+      content
+    }
   }
 }

@@ -85,7 +85,13 @@ private struct AccountSharesContent: View {
         ContentUnavailableView("Shares", systemImage: "person.2")
       }
     }
-    .background(theme.canvas)
+    .background {
+      if scope != nil {
+        RaiunWallpaperCanvas()
+      } else {
+        theme.canvas
+      }
+    }
     .navigationTitle("Shares")
     .onChange(of: scope) { _, current in
       if selectedScope != current {
@@ -134,6 +140,7 @@ private struct AccountShareInventoryList: View {
   @State private var status: Status = .loading
   @State private var nameSearch: ShareNameSearchRequest?
   @State private var details: DetailsRequest?
+  @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
 
   private enum Status {
     case idle, loading, failed, unsupported
@@ -177,7 +184,6 @@ private struct AccountShareInventoryList: View {
     .listStyle(.insetGrouped)
     .privacySensitive()
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
     .accessibilityIdentifier("shares.inventory.\(category.rawValue)")
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -295,12 +301,16 @@ private struct AccountShareInventoryList: View {
         Text("The server returned no shares in this category.")
           .fixedSize(horizontal: false, vertical: true)
       }
-      ForEach(rows) { row in inventoryRow(row) }
+      ReceivedShareItems(
+        items: rows, layout: layout, gridIdentifier: "shares.inventory.grid"
+      ) { row in
+        inventoryRow(row)
+      }
     }
   }
 
   private func inventoryRow(_ row: AccountShareInventoryRow) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: layout == .condensed ? 2 : 6) {
       Text(verbatim: row.path ?? String(localized: "Name unavailable"))
         .font(.body).fixedSize(horizontal: false, vertical: true)
       Text(kindLabel(row.kind))

@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 import SwiftUI
 
-/// Authority for an exact committed Offline image, independent of Files navigation.
+/// Authority for an exact committed Offline thumbnail, independent of Files navigation.
 struct OfflineImageThumbnailAccess {
   let record: OfflineRecord
   private let session: AccountSearchContext
@@ -46,12 +46,24 @@ struct OfflineImageThumbnailAccess {
 
   @MainActor
   func bytes(in store: AppStore) async throws -> Data? {
-    try await SavedPhotoDetailsAccess.thumbnailBytes(for: record, in: store) {
+    guard Self.isStillImageCandidate(record) else { return nil }
+    return try await SavedPhotoDetailsAccess.thumbnailBytes(for: record, in: store) {
+      isCurrent(in: store, records: store.library.offline)
+    }
+  }
+
+  @MainActor
+  func poster(in store: AppStore) async throws -> CGImage? {
+    try await SavedVideoPosterAccess.poster(for: record, in: store) {
       isCurrent(in: store, records: store.library.offline)
     }
   }
 
   static func isCandidate(_ record: OfflineRecord) -> Bool {
+    isStillImageCandidate(record) || SavedVideoPosterAccess.isCandidate(record.item)
+  }
+
+  private static func isStillImageCandidate(_ record: OfflineRecord) -> Bool {
     guard !record.item.isFolder, !record.item.isEncryptedBoundary,
       let size = record.item.size, size > 0, size <= Int64(FileThumbnailClient.maximumBytes)
     else { return false }
@@ -109,6 +121,7 @@ struct OfflineImageThumbnail<Glyph: View>: View {
         current: {
           scenePhase == .active && access.isCurrent(in: store, records: library.offline)
         },
+        readSavedVideoPoster: { try await access.poster(in: store) },
         readSaved: { try await access.bytes(in: store) },
         read: { nil })
     }

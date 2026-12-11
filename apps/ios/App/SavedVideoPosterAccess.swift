@@ -46,9 +46,7 @@ struct SavedVideoPosterAccess: Sendable {
     guard !store.isUITest, let scene, let revision = store.appLock.ownerSceneRevision(scene),
       let admission = try? store.appLock.captureAdmission(),
       let source = store.fileVersionsContext(for: item),
-      let size = item.size, (16...Self.maximumSourceBytes).contains(size),
-      !item.isFolder, !item.isEncryptedBoundary, Self.container(for: item.name) != nil,
-      item.listedFileType == nil || item.listedFileType == .video,
+      Self.isCandidate(item),
       let record = (records ?? store.library.offline).first(where: {
         SavedPhotoDetailsAccess.matches($0, source: source)
       })
@@ -68,7 +66,17 @@ struct SavedVideoPosterAccess: Sendable {
 
   @MainActor
   func poster(in store: AppStore) async throws -> CGImage? {
-    guard isCurrent(in: store, records: store.library.offline),
+    try await Self.poster(for: record, in: store) {
+      isCurrent(in: store, records: store.library.offline)
+    }
+  }
+
+  /// Reuse the registered App Lock operation for this disk-only render.
+  @MainActor
+  static func poster(
+    for record: OfflineRecord, in store: AppStore, current: @MainActor () -> Bool
+  ) async throws -> CGImage? {
+    guard !Task.isCancelled, current(), Self.isCandidate(record.item),
       let size = record.item.size, let container = Self.container(for: record.item.name)
     else { return nil }
     let file: URL
@@ -87,7 +95,14 @@ struct SavedVideoPosterAccess: Sendable {
       }
     }
     try Task.checkCancellation()
-    return isCurrent(in: store, records: store.library.offline) ? result : nil
+    return current() ? result : nil
+  }
+
+  static func isCandidate(_ item: CloudItem) -> Bool {
+    guard let size = item.size, (16...maximumSourceBytes).contains(size),
+      !item.isFolder, !item.isEncryptedBoundary, container(for: item.name) != nil
+    else { return false }
+    return item.listedFileType == nil || item.listedFileType == .video
   }
 
   static func container(for name: String) -> Container? {

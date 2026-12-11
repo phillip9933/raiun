@@ -29,6 +29,7 @@ struct AppNavigation: View {
   private struct PersonalLanding: Equatable {
     let request: PersonalRequest
     let scene: UUID
+    let presentation: UUID?
     let account: SavedAccount
     let space: CloudSpace
   }
@@ -41,6 +42,7 @@ struct AppNavigation: View {
   @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @ObservedObject private var presentationObservation: AppLockPresentationObservation
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
   @AppStorage(RaiunChromeSurface.dock.storageKey)
@@ -62,6 +64,7 @@ struct AppNavigation: View {
   @State private var clearQuery: UUID?
   @State private var folderSort = BrowserFolderSort()
   @State private var personalRequest: PersonalRequest? = PersonalRequest()
+  @State private var personalRootNeedsRefresh = false
   @State private var folderAddRequest: FolderAddRequest?
   @State private var recentOpenRequest: RecentFileOpenRequest?
   @State private var columnVisibility = NavigationSplitViewVisibility.all
@@ -76,10 +79,12 @@ struct AppNavigation: View {
   #endif
 
   init(
-    filesRequest: UUID?, admittedScene: @escaping @MainActor () -> UUID?,
+    filesRequest: UUID?, presentationObservation: AppLockPresentationObservation,
+    admittedScene: @escaping @MainActor () -> UUID?,
     showSavedItems: @escaping @MainActor () -> Void
   ) {
     self.filesRequest = filesRequest
+    self.presentationObservation = presentationObservation
     self.admittedScene = admittedScene
     self.showSavedItems = showSavedItems
     #if DEBUG
@@ -90,6 +95,7 @@ struct AppNavigation: View {
   #if DEBUG
     init<ReferenceContent: View>(@ViewBuilder referenceContent: () -> ReferenceContent) {
       filesRequest = nil
+      presentationObservation = AppLockPresentationObservation()
       admittedScene = { nil }
       showSavedItems = {}
       self.referenceContent = AnyView(referenceContent())
@@ -108,6 +114,10 @@ struct AppNavigation: View {
         drawerTrash = nil
         folderAddRequest = nil
         recentOpenRequest = nil
+        personalRootNeedsRefresh = false
+        if selection == .tab(.personal) { personalRequest = PersonalRequest() }
+      }
+      .onChange(of: store.browserSignInRevision) { _, _ in
         if selection == .tab(.personal) { personalRequest = PersonalRequest() }
       }
       .onChange(of: scenePhase) { _, phase in
@@ -136,11 +146,16 @@ struct AppNavigation: View {
       }
       .onDisappear { wallpaper.revoke() }
       .task(id: personalLanding) {
-        guard let landing = personalLanding, !Task.isCancelled,
-          store.selectedSpace?.id != landing.space.id
-        else { return }
-        await store.selectSpace(landing.space)
+        guard let landing = personalLanding, !Task.isCancelled else { return }
+        if store.selectedSpace?.id != landing.space.id {
+          personalRootNeedsRefresh = true
+          guard await store.selectSpace(landing.space) else { return }
+        } else if personalRootNeedsRefresh, store.breadcrumbs.count == 1 {
+          // The Space is selected before its listing completes and can outlive a canceled task.
+          guard await store.refreshFolder() else { return }
+        }
         guard !Task.isCancelled, personalLanding == landing else { return }
+        personalRootNeedsRefresh = false
         personalRequest = nil
         if landing.request.opensAdd, !showsMenu, canOpenMenu {
           _ = routeToCurrentFolderAdd()
@@ -201,13 +216,17 @@ struct AppNavigation: View {
   }
 
   private var personalLanding: PersonalLanding? {
+    // The live host remains the authority. Its observation only schedules a
+    // new render when the native privacy window stops covering the scene.
     guard selection == .tab(.personal), let personalRequest, scenePhase == .active,
       let scene = admittedScene(), store.contentIsReady, !store.recoveryRequired,
       !store.recoveryInProgress, let account = store.selectedAccount
     else { return nil }
     let candidates = store.spaces.filter { $0.isPersonal == true }
     guard candidates.count == 1, let space = candidates.first else { return nil }
-    return PersonalLanding(request: personalRequest, scene: scene, account: account, space: space)
+    return PersonalLanding(
+      request: personalRequest, scene: scene, presentation: presentationObservation.revision,
+      account: account, space: space)
   }
 
   @ViewBuilder private var navigation: some View {
@@ -259,21 +278,23 @@ struct AppNavigation: View {
 
   private func compactDestinationAndDrawer(width: CGFloat) -> some View {
     let direction: CGFloat = layoutDirection == .leftToRight ? 1 : -1
-    let preview =
-      !reduceMotion && offersEdgeMenuGesture && canOpenMenu ? min(width, drawerDrag) : 0
-    let progress = showsMenu ? 1 : width > 0 ? Double(preview / width) : 0
+    let menuIsAdmitted = canOpenMenu
+    let menuIsOpen = showsMenu && menuIsAdmitted
+    let preview = offersEdgeMenuGesture && menuIsAdmitted ? min(width, max(0, drawerDrag)) : 0
+    let distance = menuIsOpen ? width + max(-width, min(0, drawerDrag)) : preview
+    let progress = width > 0 ? Double(distance / width) : 0
     return ZStack(alignment: .leading) {
       compactDestinationWithChrome
-        .allowsHitTesting(!showsMenu)
-        .accessibilityHidden(showsMenu)
-      if progress > 0 {
+        .allowsHitTesting(!menuIsOpen)
+        .accessibilityHidden(menuIsOpen)
+      if canDisplayMenu {
+        // Keep the scrim and drawer in place through preview, settlement and cancellation.
         Button(action: closeMenu) {
           Rectangle().fill(.black.opacity(0.34 * progress)).ignoresSafeArea()
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(showsMenu)
+        .allowsHitTesting(menuIsOpen)
         .accessibilityHidden(true)
-        .transition(.opacity)
 
         RaiunCompactDrawer(
           destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
@@ -281,22 +302,26 @@ struct AppNavigation: View {
           finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
           openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
-          isOpen: showsMenu, dismiss: closeMenu
+          isOpen: menuIsOpen, dismiss: closeMenu
         )
         .frame(width: width)
-        .offset(x: direction * (CGFloat(progress) - 1) * width)
-        .allowsHitTesting(showsMenu)
-        .accessibilityHidden(!showsMenu)
-        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+        .offset(x: reduceMotion ? 0 : direction * (distance - width))
+        .opacity(menuIsAdmitted ? (reduceMotion ? progress : 1) : 0)
+        .simultaneousGesture(
+          drawerGesture(width: width, direction: direction, opening: false),
+          including: menuIsOpen ? .all : .none
+        )
+        .allowsHitTesting(menuIsOpen)
+        .accessibilityHidden(!menuIsOpen)
       }
     }
     .overlay(alignment: .leading) {
       if offersEdgeMenuGesture {
         Color.clear
-          .frame(width: 24)
+          .frame(width: 36)
           .frame(maxHeight: .infinity)
           .contentShape(Rectangle())
-          .gesture(drawerOpeningGesture(width: width, direction: direction))
+          .gesture(drawerGesture(width: width, direction: direction, opening: true))
           .padding(.top, 64)
           .padding(.bottom, 60)
           .accessibilityHidden(true)
@@ -304,24 +329,29 @@ struct AppNavigation: View {
     }
   }
 
-  private func drawerOpeningGesture(width: CGFloat, direction: CGFloat) -> some Gesture {
-    DragGesture(minimumDistance: 8, coordinateSpace: .global)
+  private func drawerGesture(width: CGFloat, direction: CGFloat, opening: Bool) -> some Gesture {
+    let travelDirection = opening ? direction : -direction
+    let threshold = opening ? width / 3 : 56
+    return DragGesture(minimumDistance: 8, coordinateSpace: .global)
       .updating($drawerDrag) { value, distance, transaction in
-        let inward = direction * value.translation.width
-        guard canOpenMenu, inward > abs(value.translation.height) else {
+        let travel = travelDirection * value.translation.width
+        transaction.animation = nil
+        guard canOpenMenu, opening ? offersEdgeMenuGesture : showsMenu,
+          travel > abs(value.translation.height)
+        else {
           distance = 0
           return
         }
-        transaction.animation = nil
-        distance = inward
+        distance = direction * value.translation.width
       }
       .onEnded { value in
-        let inward = direction * value.translation.width
-        let predicted = direction * value.predictedEndTranslation.width
-        guard offersEdgeMenuGesture, inward >= 24, inward > abs(value.translation.height) * 1.25,
-          inward >= 48 || predicted >= width / 3
+        let travel = travelDirection * value.translation.width
+        let predicted = travelDirection * value.predictedEndTranslation.width
+        guard canOpenMenu, opening ? offersEdgeMenuGesture : showsMenu,
+          travel >= 24, travel > abs(value.translation.height) * 1.25,
+          max(travel, predicted) >= threshold
         else { return }
-        openMenu()
+        if opening { openMenu() } else { closeMenu() }
       }
   }
 
@@ -410,12 +440,21 @@ struct AppNavigation: View {
   private func compactSettings(_ page: SettingsPage) -> some View {
     NavigationStack {
       SettingsView(accountsOnly: page == .accounts).toolbar {
-        ToolbarItem(placement: .confirmationAction) {
+        let close = ToolbarItem(placement: .confirmationAction) {
           Button("Close") { settingsPage = nil }
             .foregroundStyle(Color.primary)
             .tint(Color.primary)
             .accessibilityIdentifier("settings.close")
         }
+        #if compiler(>=6.2)
+          if #available(iOS 26, *) {
+            close.sharedBackgroundVisibility(.hidden)
+          } else {
+            close
+          }
+        #else
+          close
+        #endif
       }
     }
   }
@@ -453,7 +492,7 @@ struct AppNavigation: View {
       clearQuery = UUID()
       personalRequest = PersonalRequest()
     case .spaces:
-      personalRequest = nil
+      cancelPersonalLanding()
       clearQuery = UUID()
       if store.selectedSpace != nil {
         store.showSpaceLocations()
@@ -466,9 +505,14 @@ struct AppNavigation: View {
   private func showLocatedFile() {
     folderAddRequest = nil
     recentOpenRequest = nil
-    personalRequest = nil
+    cancelPersonalLanding()
     clearQuery = UUID()
     selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
+  }
+
+  private func cancelPersonalLanding() {
+    personalRequest = nil
+    personalRootNeedsRefresh = false
   }
 
   private func openRecentFile(_ request: RecentFileOpenRequest, from source: Destination) {
@@ -518,6 +562,7 @@ struct AppNavigation: View {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
           openAccounts: compact ? openAccounts : nil,
+          onChooseLocation: cancelPersonalLanding,
           isSpacesTab: source == .tab(.spaces),
           clearQueryRequest: clearQuery, folderAddRequest: folderAddRequest,
           consumeFolderAddRequest: consumeFolderAddRequest, sharedFolderSort: $folderSort,
@@ -555,7 +600,9 @@ struct AppNavigation: View {
   }
 
   private var activeTransferSummary: some View {
-    ActiveTransferSummary(admittedScene: admittedScene) { select(.transfers) }
+    ActiveTransferSummary(
+      presentationObservation: presentationObservation, admittedScene: admittedScene
+    ) { select(.transfers) }
   }
 
   private func openCurrentFolderAdd() {
@@ -689,6 +736,7 @@ private struct ActiveTransferSummary: View {
   @Environment(\.scenePhase) private var scenePhase
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
+  @ObservedObject var presentationObservation: AppLockPresentationObservation
 
   let admittedScene: @MainActor () -> UUID?
   let openTransfers: @MainActor () -> Void
@@ -737,8 +785,8 @@ private struct ActiveTransferSummary: View {
 
     @MainActor private func recordDockTransferProbe() {
       let arguments = ProcessInfo.processInfo.arguments
-      guard arguments.contains("--ui-testing"), arguments.contains("--ui-dock-underlap-test"),
-        arguments.contains("--ui-storm-transfers-test"), Self.dockTransferProbeCount < 12
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-storm-transfers-test"),
+        Self.dockTransferProbeCount < 12
       else { return }
       let hasActive =
         store.selectedAccount.map { account in

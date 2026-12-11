@@ -4,7 +4,6 @@ import SwiftUI
 
 struct RaiunCompactDrawer: View {
   @Environment(\.raiunTheme) private var theme
-  @Environment(\.layoutDirection) private var layoutDirection
   @AccessibilityFocusState private var headerFocused: Bool
   let destinations: [CompactTabDestination]
   let selected: CompactTabDestination?
@@ -74,13 +73,6 @@ struct RaiunCompactDrawer: View {
     .accessibilityIdentifier("navigation.drawer")
     .accessibilityAction(.escape) { dismiss() }
     .onChange(of: isOpen, initial: true) { _, open in headerFocused = open }
-    .simultaneousGesture(
-      DragGesture(minimumDistance: 24).onEnded { gesture in
-        let inward =
-          layoutDirection == .leftToRight
-          ? -gesture.translation.width : gesture.translation.width
-        if inward >= 56 && inward > abs(gesture.translation.height) * 1.5 { dismiss() }
-      })
   }
 
   private var footer: some View {

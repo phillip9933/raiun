@@ -23,7 +23,6 @@ enum FilesBrowserChrome {
   static func isAt(_ location: String, in app: XCUIApplication) -> Bool {
     if isCompact(in: app) {
       guard app.descendants(matching: .any)["files.top-search-bar"].exists,
-        app.descendants(matching: .any)["files.browse-toolbar"].exists,
         !app.navigationBars[location].exists
       else { return false }
       if location == "Spaces" {
@@ -32,7 +31,8 @@ enum FilesBrowserChrome {
           && !app.buttons["files.all-spaces"].exists
       }
       let locations = app.buttons["files.all-spaces"]
-      return locations.exists && locations.label == "All spaces"
+      return app.descendants(matching: .any)["files.browse-toolbar"].exists
+        && locations.exists && locations.label == "All spaces"
         && locations.value as? String == location
     }
     return app.navigationBars[location].exists

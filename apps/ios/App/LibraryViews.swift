@@ -63,18 +63,18 @@ struct OfflineView: View {
         List {
           Section {
             storageReview
-              .listRowBackground(theme.canvas)
+              .listRowBackground(theme.surface)
               .listRowSeparator(.hidden)
             OfflineFileControls(
               query: $query, sort: $sort, ascending: $ascending,
               layout: fileDisplayPreferences.$layout
             )
-            .listRowBackground(theme.canvas)
+            .listRowBackground(theme.surface)
             .listRowSeparator(.hidden)
           }
           if records.isEmpty {
             ContentUnavailableView.search(text: query)
-              .listRowBackground(theme.canvas)
+              .listRowBackground(Color.clear)
           } else if fileDisplayPreferences.layout == .tiles {
             LazyVGrid(
               columns: textSize.isAccessibilitySize
@@ -86,10 +86,10 @@ struct OfflineView: View {
                 offlineButton(record)
                   .padding(8)
                   .frame(maxWidth: .infinity, alignment: .leading)
-                  .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+                  .background { RaiunFileTileSurface().clipShape(.rect(cornerRadius: 12)) }
               }
             }
-            .listRowBackground(theme.canvas)
+            .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("offline.grid")
           } else {
@@ -109,7 +109,16 @@ struct OfflineView: View {
 
   private var libraryNavigation: some View {
     libraryContent
-      .background(theme.canvas)
+      .background {
+        if scenePhase == .active && store.contentIsReady && !store.recoveryRequired
+          && !store.recoveryInProgress, let account = store.selectedAccount,
+          library.isAccountAdmitted(account.id)
+        {
+          RaiunWallpaperCanvas()
+        } else {
+          theme.canvas
+        }
+      }
       .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
       .toolbar {
         if store.selectedAccount != nil && !store.isUITest {
@@ -315,11 +324,15 @@ struct OfflineView: View {
           .foregroundStyle(theme.accent)
           .accessibilityHidden(true)
         }
-        FileRow(
-          item: record.item, display: offlineDisplay,
-          condensed: fileDisplayPreferences.layout == .condensed,
-          offlineThumbnail: OfflineImageThumbnailAccess.isCandidate(record)
-            ? OfflineImageThumbnailSource(record: record, thumbnails: offlineThumbnails) : nil)
+        if fileDisplayPreferences.layout == .tiles {
+          offlineTileLabel(record)
+        } else {
+          FileRow(
+            item: record.item, display: offlineDisplay,
+            condensed: fileDisplayPreferences.layout == .condensed,
+            offlineThumbnail: OfflineImageThumbnailAccess.isCandidate(record)
+              ? OfflineImageThumbnailSource(record: record, thumbnails: offlineThumbnails) : nil)
+        }
         if fileDisplayPreferences.layout != .condensed {
           Text("Saved \(record.savedAt.formatted(date: .abbreviated, time: .omitted))")
             .font(.caption).foregroundStyle(theme.mutedText)
@@ -343,6 +356,42 @@ struct OfflineView: View {
         }
       }
     }
+  }
+
+  private func offlineTileLabel(_ record: OfflineRecord) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(verbatim: offlineDisplay.name(for: record.item))
+        .font(.callout)
+        .foregroundStyle(.primary)
+        .lineLimit(textSize.isAccessibilitySize ? nil : 3)
+        .accessibilityLabel(Text(verbatim: record.item.name))
+      Color.clear
+        .aspectRatio(2, contentMode: .fit)
+        .frame(maxWidth: .infinity, maxHeight: 112)
+        .overlay {
+          GeometryReader { geometry in
+            let glyph = Image(systemName: "doc.fill")
+              .font(.system(size: 32))
+              .foregroundStyle(theme.fileIcon)
+            Group {
+              if OfflineImageThumbnailAccess.isCandidate(record) {
+                OfflineImageThumbnail(
+                  record: record, thumbnails: offlineThumbnails, width: geometry.size.width,
+                  height: geometry.size.height
+                ) { glyph }
+              } else {
+                glyph
+              }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+          }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      BrowserFileMetadata(item: record.item, display: offlineDisplay)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
   }
 
   private var storageReview: some View {

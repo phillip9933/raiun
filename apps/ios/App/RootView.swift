@@ -3,6 +3,7 @@ import RaiunCore
 import SwiftUI
 
 struct RootView: View {
+  private let presentationObservation: AppLockPresentationObservation
   private let admittedShortcutScene: @MainActor () -> UUID?
   @Environment(\.scenePhase) private var scenePhase
 
@@ -31,7 +32,11 @@ struct RootView: View {
     let shortcutID: UUID
   }
 
-  init(admittedShortcutScene: @escaping @MainActor () -> UUID? = { nil }) {
+  init(
+    presentationObservation: AppLockPresentationObservation = AppLockPresentationObservation(),
+    admittedShortcutScene: @escaping @MainActor () -> UUID? = { nil }
+  ) {
+    self.presentationObservation = presentationObservation
     self.admittedShortcutScene = admittedShortcutScene
   }
 
@@ -51,7 +56,10 @@ struct RootView: View {
       } else if store.accounts.isEmpty {
         LoginView()
       } else {
-        AppNavigation(filesRequest: filesRequest, admittedScene: admittedShortcutScene) {
+        AppNavigation(
+          filesRequest: filesRequest, presentationObservation: presentationObservation,
+          admittedScene: admittedShortcutScene
+        ) {
           showSavedItems()
         }
       }

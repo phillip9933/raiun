@@ -11,11 +11,9 @@ final class DocumentEditorUndoUITests: XCTestCase {
     let content = app.staticTexts["undo-fixture.content"]
     let selection = app.staticTexts["undo-fixture.selection"]
     let bold = app.buttons["undo-fixture.bold"]
-    let more = app.buttons["undo-fixture.more"]
     expect(content, label: "Storm")
     expect(selection, label: "0:5")
-    XCTAssertTrue(more.isHittable)
-    more.tap()
+    openMore(in: app)
     let undo = app.buttons["undo-fixture.undo"]
     let redo = app.buttons["undo-fixture.redo"]
     XCTAssertTrue(undo.waitForExistence(timeout: 2))
@@ -27,14 +25,13 @@ final class DocumentEditorUndoUITests: XCTestCase {
     bold.tap()
     expect(content, label: "**Storm**")
     expect(selection, label: "2:7")
-    XCTAssertTrue(more.isHittable)
-    more.tap()
+    openMore(in: app)
     XCTAssertTrue(undo.waitForExistence(timeout: 2))
     XCTAssertTrue(undo.isHittable && undo.isEnabled, "Undo remains named and reachable in More.")
     undo.tap()
     expect(content, label: "Storm")
     expect(selection, label: "0:5")
-    more.tap()
+    openMore(in: app)
     XCTAssertTrue(redo.waitForExistence(timeout: 2))
     XCTAssertTrue(redo.isHittable && redo.isEnabled, "Redo remains named and reachable in More.")
     redo.tap()
@@ -116,13 +113,32 @@ final class DocumentEditorUndoUITests: XCTestCase {
 
   @MainActor
   private func openOrder(in app: XCUIApplication) {
-    let more = app.buttons["undo-fixture.more"]
-    XCTAssertTrue(more.waitForExistence(timeout: 5))
-    more.tap()
+    openMore(in: app)
     let rearrange = app.buttons["undo-fixture.rearrange"]
     XCTAssertTrue(rearrange.waitForExistence(timeout: 5))
     rearrange.tap()
     XCTAssertTrue(app.navigationBars["Rearrange actions"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  private func openMore(in app: XCUIApplication) {
+    let more = app.buttons["undo-fixture.more"]
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
+      object: more)
+    let result = XCTWaiter.wait(for: [ready], timeout: 5)
+    guard result == .completed else {
+      let screenshot = XCTAttachment(screenshot: app.screenshot())
+      screenshot.name = "synthetic-editor-toolbar-more-unavailable"
+      screenshot.lifetime = .keepAlways
+      add(screenshot)
+      let hierarchy = XCTAttachment(string: app.debugDescription)
+      hierarchy.name = "synthetic-editor-toolbar-more-hierarchy"
+      hierarchy.lifetime = .keepAlways
+      add(hierarchy)
+      return XCTFail("More editor actions must be visible and respond to touch.")
+    }
+    more.tap()
   }
 
   @MainActor

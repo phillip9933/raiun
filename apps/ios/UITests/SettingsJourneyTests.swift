@@ -189,7 +189,10 @@ final class SettingsJourneyTests: XCTestCase {
   private func auditAppearanceLanguage(expectedSystemSize: String) throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics",
+      "--ui-background-image-picker-test",
+    ]
     app.launch()
     defer { app.terminate() }
     try selectSettings(app)

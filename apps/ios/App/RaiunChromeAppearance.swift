@@ -226,6 +226,21 @@ struct RaiunWallpaperCanvas: View {
   }
 }
 
+/// Keep unselected tiles legible over the same canvas used by Files.
+struct RaiunFileTileSurface: View {
+  @Environment(\.raiunTheme) private var theme
+  @Environment(\.raiunWallpaper) private var photo
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+  var body: some View {
+    let opacity =
+      photo != nil && !reduceTransparency
+      ? theme.photoTintOpacity(dark: colorScheme == .dark, minimum: 0.42) : 1
+    theme.surface.opacity(opacity)
+  }
+}
+
 private struct RaiunWallpaperLayer: View {
   @Environment(\.raiunWallpaperViewport) private var viewport
   let photo: UIImage

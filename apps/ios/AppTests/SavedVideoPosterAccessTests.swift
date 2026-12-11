@@ -82,7 +82,7 @@ final class SavedVideoPosterAccessTests: XCTestCase {
 
   @MainActor
   func testGeneratedMP4ProducesBoundedPosterThroughDescriptorLoader() async throws {
-    let file = try await makeTinyMP4()
+    let file = try await Self.makeTinyMP4()
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     let size = try XCTUnwrap(
       FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber
@@ -117,7 +117,7 @@ final class SavedVideoPosterAccessTests: XCTestCase {
   }
 
   @MainActor
-  private func makeTinyMP4() async throws -> URL {
+  static func makeTinyMP4() async throws -> URL {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

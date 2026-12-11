@@ -73,6 +73,8 @@ private struct RecentsContent: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var query = ""
   @State private var searchPresented = false
   @State private var sort = RecentsCollectionSort.dateOpened
@@ -176,8 +178,21 @@ private struct RecentsContent: View {
             .listRowSeparator(.hidden)
           }
         } else {
-          ForEach(matchingEntries, id: \.self) { entry in recentListRow(entry) }
+          ForEach(matchingEntries, id: \.self) { entry in
+            recentListRow(entry)
+              .listRowBackground(theme.surface)
+              .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+              .listRowSeparatorTint(theme.divider)
+          }
         }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background {
+      if available && scenePhase == .active {
+        RaiunWallpaperCanvas()
+      } else {
+        theme.canvas
       }
     }
     .background {
@@ -369,7 +384,7 @@ private struct RecentsContent: View {
     }
     .padding(12)
     .frame(maxWidth: .infinity, minHeight: 164, alignment: .topLeading)
-    .background(theme.surface, in: RoundedRectangle(cornerRadius: 14))
+    .background { RaiunFileTileSurface().clipShape(.rect(cornerRadius: 14)) }
   }
 
   private func openedDate(_ entry: RecentFileLocator) -> some View {

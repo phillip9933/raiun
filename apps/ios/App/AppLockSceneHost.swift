@@ -3,6 +3,16 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// A redraw signal after UIKit has uncovered the admitted host. It grants no access.
+final class AppLockPresentationObservation: ObservableObject {
+  @Published private(set) var revision: UUID?
+
+  @MainActor
+  fileprivate func acknowledged(_ revision: UUID) {
+    self.revision = revision
+  }
+}
+
 /// UIKit presentation ownership only. AppLockController remains the sole authority.
 @MainActor
 enum AppLockSceneHost {
@@ -62,6 +72,7 @@ enum AppLockSceneHost {
     let scene: UIWindowScene
     let window: UIWindow
     let privacy: PrivacyWindow
+    let presentationObservation = AppLockPresentationObservation()
     private(set) var safe: HostingRoot
     private weak var owner: Owner?
     private weak var windowRoot: UIViewController?
@@ -71,6 +82,7 @@ enum AppLockSceneHost {
     private var shortcutSceneEpoch = UUID()
     private var content: HostingRoot?
     private var admitted: HostingRoot?
+    private var pendingPresentationAcknowledgement: UUID?
     #if DEBUG
       private var observedAdmission = false
       private var dockOwnerProbeCount = 0
@@ -330,6 +342,7 @@ enum AppLockSceneHost {
         admitted === content
         ? visibleRetainedGraph(content) : attached(content, to: window, covering: window.bounds)
       if acknowledged, presentationIsCurrent(content) {
+        let wasCovered = !privacy.isHidden
         admitted = content
         #if DEBUG
           observedAdmission = true
@@ -338,6 +351,19 @@ enum AppLockSceneHost {
         window.accessibilityElementsHidden = originalAccessibility
         privacy.isUserInteractionEnabled = false
         privacy.isHidden = true
+        if wasCovered {
+          // UIKit may complete acknowledgement during a SwiftUI layout pass.
+          let revision = UUID()
+          pendingPresentationAcknowledgement = revision
+          DispatchQueue.main.async { [weak self, weak content] in
+            guard let self, self.pendingPresentationAcknowledgement == revision else { return }
+            self.pendingPresentationAcknowledgement = nil
+            guard let content, self.admitted === content,
+              self.presentationIsCurrent(content), self.privacy.isHidden
+            else { return }
+            self.presentationObservation.acknowledged(revision)
+          }
+        }
         #if DEBUG
           logWindowDiagnostic(.admitted)
           observeCover(.admitted)
@@ -790,16 +816,21 @@ enum AppLockSceneHost {
           store.appLock.cancelSettingsChange(requestID, from: sceneID)
         })
       host.rootView = AnyView(
-        RootView(admittedShortcutScene: { [weak self, weak host] in
-          guard let self, let host else { return nil }
-          let admitted = self.admitted === host
-          let presentationCurrent = admitted && self.presentationIsCurrent(host)
-          #if DEBUG
-            self.recordDockOwnerProbe(admitted: admitted, presentationCurrent: presentationCurrent)
-          #endif
-          guard presentationCurrent, self.privacy.isHidden else { return nil }
-          return self.shortcutSceneEpoch
-        })
+        RootView(
+          presentationObservation: presentationObservation,
+          admittedShortcutScene: {
+            [weak self, weak host] in
+            guard let self, let host else { return nil }
+            let admitted = self.admitted === host
+            let presentationCurrent = admitted && self.presentationIsCurrent(host)
+            #if DEBUG
+              self.recordDockOwnerProbe(
+                admitted: admitted, presentationCurrent: presentationCurrent)
+            #endif
+            guard presentationCurrent, self.privacy.isHidden else { return nil }
+            return self.shortcutSceneEpoch
+          }
+        )
         .environmentObject(store).environmentObject(store.library)
         .environment(\.appLockSettingsActions, actions)
         .environment(\.raiunSceneID, sceneID)
@@ -818,8 +849,8 @@ enum AppLockSceneHost {
     #if DEBUG
       private func recordDockOwnerProbe(admitted: Bool, presentationCurrent: Bool) {
         let arguments = ProcessInfo.processInfo.arguments
-        guard arguments.contains("--ui-testing"), arguments.contains("--ui-dock-underlap-test"),
-          arguments.contains("--ui-storm-transfers-test"), dockOwnerProbeCount < 12
+        guard arguments.contains("--ui-testing"), arguments.contains("--ui-storm-transfers-test"),
+          dockOwnerProbeCount < 12
         else { return }
         let probe =
           "admitted-host=\(admitted) presentation-current=\(presentationCurrent) privacy-hidden=\(privacy.isHidden)"

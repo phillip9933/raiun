@@ -5,9 +5,12 @@ import SwiftUI
 struct ReceivedShareItems<Item: Identifiable, Row: View>: View {
   let items: [Item]
   let layout: BrowserFileLayout
+  var gridIdentifier = "received-shares.grid"
   @ViewBuilder var row: (Item) -> Row
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.raiunTheme) private var theme
+  @AppStorage(FileListAppearance.dividersKey)
+  private var showFileRowDividers = FileListAppearance.dividersDefault
 
   var body: some View {
     if layout == .tiles {
@@ -21,15 +24,20 @@ struct ReceivedShareItems<Item: Identifiable, Row: View>: View {
             .buttonStyle(.plain)
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+            .background { RaiunFileTileSurface().clipShape(.rect(cornerRadius: 12)) }
         }
       }
       .padding(.vertical, 4)
-      .listRowBackground(theme.canvas)
+      .listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
-      .accessibilityIdentifier("received-shares.grid")
+      .accessibilityIdentifier(gridIdentifier)
     } else {
-      ForEach(items) { row($0) }
+      ForEach(items) { item in
+        row(item)
+          .listRowBackground(theme.surface)
+          .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+          .listRowSeparatorTint(theme.divider)
+      }
     }
   }
 }

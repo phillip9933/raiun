@@ -21,6 +21,7 @@ final class AppStore: ObservableObject {
     set { accountsValue = newValue }
   }
   @Published private var selectedAccountValue: SavedAccount? = nil
+  @Published private(set) var browserSignInRevision = UUID()
   private(set) var selectedAccount: SavedAccount? {
     get { projectionIsCurrent ? selectedAccountValue : nil }
     set {
@@ -599,13 +600,16 @@ final class AppStore: ObservableObject {
     return true
   }
 
-  func selectSpace(_ space: CloudSpace) async {
-    guard contentIsReady, !recoveryRequired, spaces.contains(space) else { return }
+  @discardableResult
+  func selectSpace(_ space: CloudSpace) async -> Bool {
+    guard !Task.isCancelled, contentIsReady, !recoveryRequired, spaces.contains(space) else {
+      return false
+    }
     selectedSpace = space
     folder = space.davRoot
     breadcrumbs = [(space.name, space.davRoot, space.rootItemID)]
     items = []
-    await refreshFolder()
+    return await refreshFolder()
   }
 
   func openFolder(_ item: CloudItem) async {
@@ -665,11 +669,15 @@ final class AppStore: ObservableObject {
     await refreshFolder()
   }
 
-  func refreshFolder() async {
-    guard contentIsReady, !isUITest, let account = selectedAccount, let space = selectedSpace else {
-      return
+  @discardableResult
+  func refreshFolder() async -> Bool {
+    guard !Task.isCancelled, contentIsReady, let account = selectedAccount,
+      let space = selectedSpace
+    else {
+      return false
     }
-    guard let admission = try? appLock.captureAdmission() else { return }
+    if isUITest { return true }
+    guard let admission = try? appLock.captureAdmission() else { return false }
     favorites.cancel()
     let epoch = UUID()
     generation = epoch
@@ -680,14 +688,14 @@ final class AppStore: ObservableObject {
       let client = makeClient(account)
       let credential = try await credential(account)
       try appLock.require(admission)
-      guard generation == epoch, selectedAccount == account else { return }
+      guard generation == epoch, selectedAccount == account, !Task.isCancelled else { return false }
       let result = try await network {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
       guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
         selectedSpace == space, folder == requestedFolder, !Task.isCancelled
       else {
-        return
+        return false
       }
       items = result
       folderSignInFailureValue = nil
@@ -695,9 +703,10 @@ final class AppStore: ObservableObject {
       guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
         selectedSpace == space, folder == requestedFolder, !Task.isCancelled,
         !(error is CancellationError)
-      else { return }
+      else { return false }
       recordFolderReadFailure(error, for: account)
     }
+    return true
   }
 
   func recordFolderReadFailure(_ error: any Error, for account: SavedAccount) {
@@ -1137,6 +1146,7 @@ final class AppStore: ObservableObject {
       items = []
       breadcrumbs = []
       folder = nil
+      browserSignInRevision = UUID()
       return true
     } catch {
       if contentIsReady, generation == epoch, !(error is CancellationError) {

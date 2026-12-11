@@ -15,6 +15,7 @@ struct BrowserView: View {
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
   private let openAccounts: (@MainActor () -> Void)?
+  private let onChooseLocation: @MainActor () -> Void
   private let isSpacesTab: Bool
   private let clearQueryRequest: UUID?
   private let folderAddRequest: FolderAddRequest?
@@ -140,6 +141,7 @@ struct BrowserView: View {
     showSavedItems: (@MainActor () -> Void)? = nil,
     openNavigationMenu: (@MainActor () -> Void)? = nil,
     openAccounts: (@MainActor () -> Void)? = nil,
+    onChooseLocation: @escaping @MainActor () -> Void = {},
     isSpacesTab: Bool = false,
     clearQueryRequest: UUID? = nil,
     folderAddRequest: FolderAddRequest? = nil,
@@ -152,6 +154,7 @@ struct BrowserView: View {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
     self.openAccounts = openAccounts
+    self.onChooseLocation = onChooseLocation
     self.isSpacesTab = isSpacesTab
     self.clearQueryRequest = clearQueryRequest
     self.folderAddRequest = folderAddRequest
@@ -338,9 +341,10 @@ struct BrowserView: View {
       }
       if let context = inlineAccountSearch {
         SearchView(
-          context: context, includesSavedCopies: true, inline: true,
+          context: context, initialPattern: folderQuery, includesSavedCopies: true, inline: true,
           isPresentationCurrent: { inlineAccountSearch?.id == context.id }
         ) {
+          onChooseLocation()
           inlineAccountSearch = nil
           search = ""
         }
@@ -401,7 +405,9 @@ struct BrowserView: View {
         } else if usesCompactFilesChrome && !showsCompactSpacesRoot {
           compactLocationsHeader
         }
-        if !isSelectingFiles && !showsCompactSpacesRoot { browseToolbar }
+        if !isSelectingFiles && (!usesCompactFilesChrome || store.selectedSpace != nil) {
+          browseToolbar
+        }
       }
     }
     .background {
@@ -707,7 +713,10 @@ struct BrowserView: View {
     let accountPresentations = AnyView(
       spacePresentations
         .sheet(item: $accountSearch) { context in
-          SearchView(context: context, includesSavedCopies: true) { search = "" }
+          SearchView(context: context, initialPattern: folderQuery, includesSavedCopies: true) {
+            onChooseLocation()
+            search = ""
+          }
         }
         .sheet(item: $accountNotifications, onDismiss: showSharesFromNotification) { context in
           NotificationsView(context: context) {
@@ -826,6 +835,7 @@ struct BrowserView: View {
       guard scenePhase == .active else { return }
       search = ""
       searchFocused = false
+      onChooseLocation()
       store.showSpaceLocations()
     } label: {
       HStack(spacing: 8) {
@@ -890,6 +900,7 @@ struct BrowserView: View {
     searchFocused = false
     Task { @MainActor in
       guard currentToolbarScope == scope else { return }
+      if store.breadcrumbs.count <= 1 { onChooseLocation() }
       await store.goBack()
     }
   }
@@ -1761,6 +1772,7 @@ struct BrowserView: View {
   private func locationRow(_ space: CloudSpace) -> some View {
     HStack(spacing: 4) {
       Button {
+        onChooseLocation()
         Task { await store.selectSpace(space) }
       } label: {
         SpaceLocationLabel(space: space)
@@ -2602,7 +2614,7 @@ struct FileRow: View {
   }
 }
 
-private struct BrowserFileMetadata: View {
+struct BrowserFileMetadata: View {
   @Environment(\.raiunTheme) private var theme
   let item: CloudItem
   let display: BrowserFileDisplay?

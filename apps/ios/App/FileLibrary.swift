@@ -168,12 +168,10 @@ final class FileLibrary: ObservableObject {
       guard arguments.contains("--ui-testing"), arguments.contains("--ui-storm-transfers-test")
       else { return }
       let canInstall = accessController.contentIsReady && history.isEmpty && tasks.isEmpty
-      if arguments.contains("--ui-dock-underlap-test") {
-        NSLog(
-          "%@",
-          "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 install=\(canInstall) ready=\(accessController.contentIsReady) has-history=\(!history.isEmpty) has-tasks=\(!tasks.isEmpty)"
-        )
-      }
+      NSLog(
+        "%@",
+        "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 install=\(canInstall) ready=\(accessController.contentIsReady) has-history=\(!history.isEmpty) has-tasks=\(!tasks.isEmpty)"
+      )
       guard canInstall else { return }
       history = entries
     }

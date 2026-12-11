@@ -13,7 +13,10 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 The compact dock uses the Android destination names **Recents**,
 **Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
 **Transfers**. It initially pins the first five. **Menu** opens a drawer from
-the leading edge. Swipe from that edge on a root destination, or tap Menu.
+the leading edge. On a root destination, drag from the edge of the content.
+Drag the open drawer back toward the edge to dismiss it. A short drag returns
+it to its starting position. With Reduce Motion, the drawer fades with the drag.
+You can also tap Menu.
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
 available. In **Appearance → Bottom navigation**, use the switches to choose
@@ -22,9 +25,12 @@ use **Move up** or **Move down**. Save the new order. Regular-width
 iPad layouts use a native sidebar. **Personal** and **Spaces** use the Files browser, which
 shows the current account and server context. The top bar shows the Raiun
 wordmark, Menu, notifications and account controls. Open the folder filter
-from its search icon. Account search stays in the native toolbar while a
-folder is open. Below the top bar, the folder controls expose sort, layout
-and View and history. Add sits above the dock on iPhone and stays in the
+from its search icon. Account search uses the typed folder filter when you
+open it from the toolbar and stays within Files on iPhone. The compact folder
+toolbar below the top bar contains Sort, Layout and View and history. The
+Spaces list keeps its refresh control
+while Raiun opens Personal after sign-in or when you browse locations.
+Add sits above the dock on iPhone and stays in the
 folder toolbar on iPad. Cycle through the detailed list, condensed
 list and grid. Raiun remembers the chosen layout. Locations
 shows owner, description and usage when the server returns those details.
@@ -49,8 +55,14 @@ The compact top bar, dock and menus can each use **Opaque**, **Clear**,
 **Glass** or **Blurred**. Translucent finishes use the same landscape as
 Android when no other image is selected. Reduce Transparency uses the
 opaque surface. The native Photos picker can supply a background image for
-Files. The app stores one protected, resized copy in its local container
-outside backups. The original and its metadata stay in Photos.
+Files, Favorites, Recents, Shares and Offline. The app stores one protected,
+resized copy in its local container outside backups. The original and its
+metadata stay in Photos. These collections use a tinted photo behind opaque
+file rows. Grid tiles use the same tint as Files and become opaque with
+Reduce Transparency. The file list divider setting also applies to the
+collection rows. Layout settings apply to received shares, shared folder
+contents, outgoing shares and public links. Native appearance and capture
+checks for the updated collections are pending.
 
 In **Transfers**, **Cancel active transfers** opens a confirmation when the
 selected account has uploads or downloads in progress. The confirmation warns

@@ -10,8 +10,26 @@ breadcrumbs, quiet file row dividers and a compact transfer summary.
 iOS uses the matching artwork and palette with native toolbar, tab and
 sidebar controls.
 
-The second-generation iPhone SE running iOS 27.2.1 now runs the development
-build at `9c76e64e`. Its in-place USB install launched Files and showed all five
+### Android 2.0 beta.4 comparison
+
+The Android reference for this pass is the local 2.0.0-beta.4 source above
+Android 1.7.1 revision `361fdb7f`. The available rendered reference set
+includes earlier beta.3 screens. The iOS changes below have local Swift
+syntax and format checks. They require native verification.
+
+| Area | iOS implementation and verification |
+| --- | --- |
+| Personal toolbar and search | Files layout and history controls appear when there is an open folder. Space refresh and sign-in recovery remain available on the locations screen. Personal can retry its pending route after native admission and browser reauthentication. The folder search opens under the top bar. Search account uses the typed query and stays inline on iPhone. Android starts the account-wide lookup from its main search field. |
+| Collection appearance | Recents, Favorites, Shares, received folders and Offline use the account-admitted wallpaper and file layout settings. Rows keep a readable backing and use the divider preference. Grid tiles honor Reduce Transparency. Verify populated collections in clear, blurred and opaque appearances. |
+| Drawer | The drawer follows the leading-edge drag to open and a reverse drag to close. A short drag returns it to its starting position. Reduce Motion uses a proportional fade. Test short and long drags on the iPhone SE, including their interaction with Back in a nested folder. |
+| Protected presentation | The compact upload review and native picker now fill the screen. An earlier iOS 27.2 picker journey passed. The subsequent rerun could not confirm the native Cancel control. On iOS 18.5, both picker cancellations completed before the final return-to-folder assertion failed. The privacy window covers unverified presentations. A settled presentation signals Personal and the transfer summary once admission is available. The intermittent cover in Settings still needs device verification. |
+| Account settings | Account information and Server connection open inside the active settings navigation on iPhone. The regular-width iPad layout keeps its sheets. Native route and return checks are pending. |
+| Personal media | The installed build rendered the synthetic JPEG in Personal on the iPhone SE. It rendered a poster for the synthetic MP4 after Save offline. The cloud-only MP4 used the file icon. Both mobile clients request a server preview for cloud-only videos. The installed build also includes still GIF thumbnails and full-width media in Tiles. |
+| Offline media | Local source gives Offline Tiles a full-width preview area and uses the same protected local video renderer for saved MP4 and MOV files up to 64 MiB. Hosted and device verification of the Offline tab remains pending. |
+| Platform equivalents | App lock uses the iOS device authentication prompt and its configured biometric and passcode options. iOS also uses the system document picker and TestFlight or App Store distribution. Continuous Android sync still needs iOS background scheduling and device validation. An Android APK updater has no iOS in-app equivalent. |
+
+An earlier in-place USB install of `9c76e64e` on the second-generation
+iPhone SE running iOS 27.2.1 launched Files and showed all five
 dock tabs. The saved sign-in problem was still visible. On the same source, the
 iOS 26.5 SE simulator passed pin customization, saved dock reordering across
 relaunch, and the combined Folder & camera backup entry from Settings.
@@ -522,6 +540,15 @@ The app's File Provider remains in development.
 [iOS 18.5 HTTPS control](https://github.com/phillip9933/raiun/actions/runs/48502266905)
 · [iOS 27.2 HTTPS control](https://github.com/phillip9933/raiun/actions/runs/48497097173)
 · [Files metadata check](https://github.com/phillip9933/raiun/actions/runs/48499821440)
+
+Ordinary private downloads use an authenticated WebDAV GET. The documented
+`oc:downloadURL` property is unimplemented. The OpenCloud 9.2 Graph route
+registration omits the DriveItem `/content` route. A durable private download
+needs an authorization design for the iOS transfer service. A server-supported
+short-lived URL would bind the GET to the exact file version. The simulator
+rehearsal used a synthetic HTTPS object.
+[OpenCloud WebDAV API](https://docs.opencloud.eu/docs/dev/server/apis/http/webdav/)
+· [OpenCloud 9.2 Graph routes](https://github.com/opencloud-eu/opencloud/blob/v9.2.0/services/graph/pkg/service/v0/service.go)
 
 The durable iOS 27.2 Simulator control completed the HTTPS transfer. The
 protected write returned, but the file attribute lookup did not include

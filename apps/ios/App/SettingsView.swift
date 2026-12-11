@@ -20,11 +20,17 @@ struct SettingsView: View {
   @State private var requestingPhotoAccess = false
   @State private var cameraBackupScope: ScanDestinationScope?
   @State private var backupAccount: AccountSearchContext?
-  @State private var accountInformation: AccountSearchContext?
-  @State private var serverConnection: AccountSearchContext?
+  @State private var accountDetail: AccountDetail?
   #if RAIUN_VAULT_LINKED
     @State private var encryptedSpaces: EncryptedSpaceBrowser.Presentation?
   #endif
+
+  private struct AccountDetail: Identifiable {
+    enum Page { case information, connection }
+    let page: Page
+    let context: AccountSearchContext
+    var id: UUID { context.id }
+  }
 
   init(accountsOnly: Bool = false) {
     self.accountsOnly = accountsOnly
@@ -158,8 +164,8 @@ struct SettingsView: View {
   }
 
   private var accountsSection: some View {
-    let information: @MainActor () -> Void = { openAccountInformation() }
-    let connection: @MainActor () -> Void = { openServerConnection() }
+    let information: @MainActor () -> Void = { openAccountDetail(.information) }
+    let connection: @MainActor () -> Void = { openAccountDetail(.connection) }
     let switchAccount: @MainActor (SavedAccount) -> Void = { selectAccount($0) }
     let hasAccount = store.selectedAccount != nil
     return SettingsAccountsSection(
@@ -189,7 +195,7 @@ struct SettingsView: View {
   }
 
   private var accountPresentations: some View {
-    settingsForm
+    accountDetailNavigation
       .fullScreenCover(isPresented: $addAccount) { LoginView(showsCancel: true) }
       .sheet(item: $editingAccent) { account in
         AccountAccentView(account: account, choice: store.accountAccents[account.id]) { accent in
@@ -202,31 +208,40 @@ struct SettingsView: View {
       .sheet(item: $backupAccount) { session in
         FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
       }
-      .sheet(item: $accountInformation) { context in
-        NavigationStack {
-          AccountInformationView(context: context)
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { accountInformation = nil }
-              }
-            }
-        }
-      }
-      .sheet(item: $serverConnection) { context in
-        NavigationStack {
-          ServerConnectionSettingsView(context: context)
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Close") { serverConnection = nil }
-              }
-            }
-        }
-      }
       #if RAIUN_VAULT_LINKED
         .sheet(item: $encryptedSpaces) {
           EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
         }
       #endif
+  }
+
+  @ViewBuilder private var accountDetailNavigation: some View {
+    if horizontalSizeClass == .compact {
+      settingsForm.navigationDestination(isPresented: showsAccountDetail) {
+        if let accountDetail { accountDetailView(accountDetail) }
+      }
+    } else {
+      settingsForm.sheet(item: $accountDetail) { detail in
+        NavigationStack {
+          accountDetailView(detail).toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close") { accountDetail = nil }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func accountDetailView(_ detail: AccountDetail) -> some View {
+    switch detail.page {
+    case .information: AccountInformationView(context: detail.context)
+    case .connection: ServerConnectionSettingsView(context: detail.context)
+    }
+  }
+
+  private var showsAccountDetail: Binding<Bool> {
+    Binding(get: { accountDetail != nil }, set: { if !$0 { accountDetail = nil } })
   }
 
   private var showsRemoval: Binding<Bool> {
@@ -239,12 +254,11 @@ struct SettingsView: View {
     Task { await store.removeAccount(account) }
   }
 
-  private func openAccountInformation() {
-    accountInformation = store.searchContext()
-  }
-
-  private func openServerConnection() {
-    serverConnection = store.searchContext()
+  private func openAccountDetail(_ page: AccountDetail.Page) {
+    guard scenePhase == .active, let sceneID,
+      store.appLock.ownerSceneRevision(sceneID) != nil, let context = store.searchContext()
+    else { return }
+    accountDetail = AccountDetail(page: page, context: context)
   }
 
   private func openCameraBackup() {

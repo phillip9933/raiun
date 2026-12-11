@@ -375,6 +375,10 @@ jobs:
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
             navigation_selectors=(
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testDeactivationCoversSynchronouslyAndSameHostReturnNeedsNoNewLayout
+              -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl
+              -only-testing:RaiunUITests/RecentsJourneyTests/testRecentsDisplaysTheSelectedAppearanceBackground
+              -only-testing:RaiunUITests/SearchJourneyTests/testAccountSearchKeepsTheTypedFolderQuery
               -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces
             )
             if [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
@@ -483,6 +487,7 @@ jobs:
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles
                 -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
                 -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles
+                -only-testing:RaiunUITests/RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles
                 -only-testing:RaiunAppTests/OCNoteEditableBridgeTests/testExplicitEditQueuesFormattingAndSerializesOneSnapshotAtATime
               )
               if [[ "$RAIUN_VAULT_IOS" == "27.2" ]]; then
@@ -612,6 +617,7 @@ jobs:
             -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile \
             -only-testing:RaiunUITests/RaiunUITests/testFolderQuickFilterSuspendsDuringNameSearch \
             -only-testing:RaiunUITests/RaiunUITests/testTabsAndSearchWithSyntheticFiles \
+            -only-testing:RaiunUITests/RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles \
             -only-testing:RaiunUITests/RaiunUITests/testFolderSortReversesSizeAndKeepsFoldersFirst \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningPreferencesPersistSeparately \
             -only-testing:RaiunUITests/RaiunUITests/testFileOpeningChoiceRequiresExplicitAction \
@@ -623,10 +629,10 @@ jobs:
           xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
             --predicate 'eventMessage BEGINSWITH "RAIUN_UI_LOCK_WINDOW_DIAG " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_MODAL_REJECTION_V1 " OR eventMessage BEGINSWITH "RAIUN_UI_LOCK_PARTIAL_SHEET_V1 "' \
             > "$RAIUN_VAULT_EVIDENCE/lock-window-lifecycle.log" 2>&1 || true
+          xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
+            --predicate 'eventMessage BEGINSWITH "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 "' \
+            > "$RAIUN_VAULT_EVIDENCE/dock-transfer-admission.log" 2>&1 || true
           if [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
-            xcrun simctl spawn "$simulator" log show --last 30m --style compact --info --debug \
-              --predicate 'eventMessage BEGINSWITH "RAIUN_UI_DOCK_TRANSFER_FIXTURE_V1 "' \
-              > "$RAIUN_VAULT_EVIDENCE/dock-transfer-admission.log" 2>&1 || true
             python3 - "$simulator" <<'PY' || true
           import json
           import math
@@ -720,6 +726,7 @@ jobs:
                    "LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet",
                    "AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot",
                    "TranslucentDockUnderlapUITests/", "FavoritesJourneyTests/", "RecentsJourneyTests/",
+                   "RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
                    "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
@@ -729,7 +736,9 @@ jobs:
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-", "storm-glass-grid-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
-                                           "upload-picker-",
+                                           "upload-picker-", "upload-review-return-",
+                                           "settings-top-before-audit-", "synthetic-accessibility-issue",
+                                           "accessibility-issue-",
                                            "settings-scrolled-", "bottom-navigation-", "details-",
                                            "storm-settings-backup-hub", "native-scoped-quick-look-presentation",
                                            "app-lock-partial-page-sheet-", "synthetic-dock-underlap-",

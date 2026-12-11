@@ -257,11 +257,16 @@ final class CompactNavigationUITests: XCTestCase {
     let menu = app.buttons["navigation.menu"]
     let close = app.buttons["navigation.drawer.close"]
     let settings = app.buttons["navigation.settings"]
-    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.016, dy: 0.52))
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.52))
+    let widerStart = edge.withOffset(CGVector(dx: 30, dy: 0))
+    let shortEnd = edge.withOffset(CGVector(dx: 48, dy: 0))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
     if !menu.isHittable { captureHitFailure(app, name: "menu-button") }
     XCTAssertTrue(menu.isHittable)
-    start.press(forDuration: 0.08, thenDragTo: end)
+    widerStart.press(forDuration: 0.08, thenDragTo: shortEnd)
+    XCTAssertFalse(close.exists)
+    XCTAssertTrue(menu.isHittable)
+    widerStart.press(forDuration: 0.08, thenDragTo: end)
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     XCTAssertTrue(settings.isHittable)
     XCTAssertFalse(menu.isHittable)
@@ -270,6 +275,14 @@ final class CompactNavigationUITests: XCTestCase {
       settings.frame.minY, app.buttons["navigation.menu.transfers"].frame.maxY)
     XCTAssertTrue(app.staticTexts["Personal storage"].exists)
     capture(app, name: "storm-leading-navigation-drawer")
+    let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.52))
+    let dragBack = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.52))
+    dragStart.press(forDuration: 0.08, thenDragTo: dragBack)
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    XCTAssertTrue(menu.isHittable)
+    XCTAssertFalse(settings.exists)
+    menu.tap()
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.tap()
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
@@ -317,6 +330,10 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Couldn't load Spaces"].exists)
     XCTAssertFalse(app.staticTexts["No Spaces available"].exists)
     guard app.descendants(matching: .any)["navigation.dock"].exists else { return }
+    XCTAssertTrue(app.descendants(matching: .any)["files.top-search-bar"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["files.browse-toolbar"].exists)
+    XCTAssertFalse(app.buttons["files.view-history"].exists)
+    XCTAssertFalse(app.buttons["files.view-toggle"].exists)
 
     let close = app.buttons["navigation.drawer.close"]
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.52))
@@ -374,10 +391,15 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertFalse(app.switches["Use an app password"].exists)
     XCTAssertTrue(app.navigationBars["Sign in again"].exists)
     let privateBrowser = app.switches["login.private-browser"]
-    XCTAssertTrue(privateBrowser.isHittable)
+    XCTAssertTrue(privateBrowser.isHittable && privateBrowser.isEnabled)
     XCTAssertEqual(privateBrowser.value as? String, "0")
-    privateBrowser.tap()
-    XCTAssertEqual(privateBrowser.value as? String, "1")
+    // iOS 18 can expose the label and trailing switch as one full-width element.
+    privateBrowser.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    let switchedOn = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", "1"), object: privateBrowser)
+    let switchedOnResult = XCTWaiter.wait(for: [switchedOn], timeout: 5)
+    if switchedOnResult != .completed { captureHitFailure(app, name: "private-sign-in-switch") }
+    XCTAssertEqual(switchedOnResult, .completed)
     app.buttons["login.cancel"].tap()
     XCTAssertTrue(reauthorize.waitForExistence(timeout: 5))
     reauthorize.tap()

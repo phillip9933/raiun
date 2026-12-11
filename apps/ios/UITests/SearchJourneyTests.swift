@@ -4,6 +4,32 @@ import XCTest
 /// These journeys never establish live-server, preview or mutation acceptance.
 final class SearchJourneyTests: XCTestCase {
   @MainActor
+  func testAccountSearchKeepsTheTypedFolderQuery() throws {
+    continueAfterFailure = false
+    let app = launchSearchFixture()
+    defer { app.terminate() }
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
+
+    let folderQuery = try FilesToolbarNavigation.openFolderSearch(in: app)
+    folderQuery.tap()
+    folderQuery.typeText("Project plan\n")
+    waitForSearchSubmission(app, query: folderQuery, expected: "Project plan")
+
+    let accountQuery = openSearch(app)
+    XCTAssertEqual(accountQuery.value as? String, "Project plan")
+    let result = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
+      .containing(.staticText, identifier: "Show in folder").firstMatch
+    XCTAssertTrue(result.waitForExistence(timeout: 10))
+    if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertFalse(app.navigationBars["Search"].exists)
+    }
+
+    app.buttons["search.account.close"].tap()
+    XCTAssertTrue(folderQuery.waitForExistence(timeout: 5))
+    XCTAssertEqual(folderQuery.value as? String, "Project plan")
+  }
+
+  @MainActor
   func testSearchResultsRestoreVerifiedPersonalFolderFromSpaces() throws {
     continueAfterFailure = false
     let app = launchSearchFixture()

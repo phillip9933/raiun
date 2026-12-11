@@ -38,11 +38,20 @@ final class RaiunUITests: XCTestCase {
     allSpaces.tap()
 
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Spaces", in: app, timeout: 5))
-    XCTAssertTrue(app.buttons["files.location.personal"].exists)
+    let personal = app.buttons["files.location.personal"]
+    XCTAssertTrue(personal.exists)
     XCTAssertTrue(app.staticTexts["Alex Morgan"].exists)
     XCTAssertFalse(FilesBrowserChrome.isAt("Documents", in: app))
     XCTAssertFalse(app.textFields["files.search"].exists)
     capture(app, name: "light-spaces-from-folder-synthetic")
+
+    if FilesBrowserChrome.isCompact(in: app) {
+      XCTAssertFalse(app.buttons["files.view-history"].exists)
+      XCTAssertFalse(app.buttons["files.view-toggle"].exists)
+      personal.tap()
+      XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 5))
+      XCTAssertTrue(app.buttons["files.view-toggle"].isHittable)
+    }
   }
 
   @MainActor
@@ -403,12 +412,21 @@ final class RaiunUITests: XCTestCase {
       XCTAssertFalse(app.descendants(matching: .any)["screen.transfers"].exists)
     }
     capture(app, name: "light-settings-synthetic")
-    try auditSynthetic(app)
     if usesCompactDock {
       app.buttons["settings.close"].tap()
       XCTAssertTrue(
         app.descendants(matching: .any)["screen.transfers"].waitForExistence(timeout: 5))
     }
+  }
+
+  @MainActor
+  func testSettingsTopAccessibilityWithSyntheticFiles() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    try NavigationJourney.open("settings", in: app)
+    XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 5))
+    captureSyntheticState(app, name: "settings-top-before-audit")
+    try auditSynthetic(app)
   }
 
   @MainActor
@@ -556,13 +574,11 @@ final class RaiunUITests: XCTestCase {
       guard cancelResult == .completed, visibleControls.count == 1,
         let cancel = visibleControls.first, !choose.isHittable
       else {
-        let candidates = app.descendants(matching: .any).matching(
-          NSPredicate(format: "label IN %@", ["Cancel", "Done", "Browse", "Document Picker"])
-        ).allElementsBoundByIndex
-        captureUploadPickerFailure(
-          app, picker: documentPicker, cancelCandidates: candidates,
-          name: documentPicker.exists
-            ? "upload-picker-dismiss-control-unavailable" : "upload-picker-not-confirmed")
+        XCTAssertTrue(app.launchArguments.contains("--ui-upload-picker-test"))
+        let name =
+          documentPicker.exists
+          ? "upload-picker-dismiss-control-unavailable" : "upload-picker-not-confirmed"
+        captureSyntheticState(app, name: name)
         return XCTFail("A unique native picker dismissal control was not confirmed.")
       }
       cancel.tap()
@@ -577,7 +593,15 @@ final class RaiunUITests: XCTestCase {
     let dismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: choose)
     XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
-    XCTAssertTrue(app.staticTexts["Project plan.pdf"].exists)
+    let originalFile = app.buttons["files.item.project-plan"]
+    let returnedToFiles = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hittable == true"),
+      object: originalFile)
+    let returnResult = XCTWaiter.wait(for: [returnedToFiles], timeout: 5)
+    if returnResult != .completed {
+      captureSyntheticState(app, name: "upload-review-return-unavailable")
+    }
+    XCTAssertEqual(returnResult, .completed)
   }
 
   @MainActor
@@ -795,7 +819,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(dividers.waitForExistence(timeout: 5))
     XCTAssertTrue(dividers.isHittable)
     XCTAssertEqual(dividers.value as? String, "1")
-    captureSyntheticState(app, name: "storm-divider-switch-before-disable")
+    capture(app, name: "storm-divider-switch-before-disable-synthetic")
     tapStormDividerSwitch(dividers, expected: "0", in: app)
     let backToSettings = app.navigationBars["Appearance"].buttons["Settings"]
     XCTAssertTrue(backToSettings.waitForExistence(timeout: 5))
@@ -806,12 +830,13 @@ final class RaiunUITests: XCTestCase {
       XCTAssertTrue(closeSettings.waitForExistence(timeout: 5))
       XCTAssertTrue(closeSettings.isHittable)
       closeSettings.tap()
+    } else {
+      try NavigationJourney.open("personal", in: app)
     }
-    try NavigationJourney.open("personal", in: app)
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
     try NavigationJourney.open("settings", in: app)
-    if !appearanceForm.exists {
+    if usesCompactDock || !appearanceForm.exists {
       XCTAssertTrue(settings.waitForExistence(timeout: 5))
       for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
       XCTAssertTrue(appearance.isHittable)
@@ -882,30 +907,6 @@ final class RaiunUITests: XCTestCase {
     try NavigationJourney.requirePinned("personal", in: app)
     captureSyntheticState(app, name: "\(theme)-fixture-launch")
     return app
-  }
-
-  @MainActor
-  private func captureUploadPickerFailure(
-    _ app: XCUIApplication, picker: XCUIElement, cancelCandidates: [XCUIElement], name: String
-  ) {
-    XCTAssertTrue(app.launchArguments.contains("--ui-upload-picker-test"))
-    let controls = cancelCandidates.prefix(20).map { element in
-      "\(element.elementType): id=\(element.identifier), label=\(element.label), "
-        + "frame=\(element.frame), enabled=\(element.isEnabled), hittable=\(element.isHittable)"
-    }.joined(separator: "\n")
-    let report = XCTAttachment(
-      string: """
-        Upload picker diagnostic (synthetic UI fixture)
-        Native picker marker exists/hittable/frame: \(picker.exists) / \(picker.isHittable) / \(picker.frame)
-        App-lock heading present: \(app.staticTexts["app-lock.heading"].exists)
-        App-lock status present: \(app.staticTexts["app-lock.status"].exists)
-        Recognized native dismissal controls (maximum 20):
-        \(controls.isEmpty ? "none" : controls)
-        """)
-    report.name = "\(name)-ax-geometry-synthetic"
-    report.lifetime = .keepAlways
-    add(report)
-    capture(app, name: "\(name)-synthetic")
   }
 
   @MainActor
