@@ -71,12 +71,18 @@
       let presenter = LocalPreviewPresenter()
       let scope = LocalPreviewPresentationHost()
       let sheetMounted = expectation(description: "The search sheet appeared")
+      var didMount = false
       let host = UIHostingController(
         rootView: Text("Synthetic browser")
           .sheet(isPresented: .constant(true)) {
             Text("Synthetic search")
               .background(LocalPreviewAnchor(host: scope).frame(width: 0, height: 0))
-              .onAppear { sheetMounted.fulfill() }
+              .onAppear {
+                // The underlying sheet can appear again after Quick Look dismisses.
+                guard !didMount else { return }
+                didMount = true
+                sheetMounted.fulfill()
+              }
           })
       let window = UIWindow(windowScene: scene)
       window.rootViewController = host

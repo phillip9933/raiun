@@ -205,8 +205,10 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     XCTAssertEqual(changed.dateOrganization, "[YYYY]-[MM]-[DD]")
     XCTAssertTrue(changed.needsReview)
     XCTAssertEqual(changed.id, original.id)
+    let sourceEncoder = JSONEncoder()
+    sourceEncoder.outputFormatting = [.sortedKeys]
     XCTAssertEqual(
-      try JSONEncoder().encode(changed.source), try JSONEncoder().encode(original.source))
+      try sourceEncoder.encode(changed.source), try sourceEncoder.encode(original.source))
     XCTAssertEqual(changed.space, original.space)
     XCTAssertEqual(changed.destination, original.destination)
     XCTAssertEqual(changed.destinationItemID, original.destinationItemID)

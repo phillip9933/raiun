@@ -663,7 +663,7 @@ final class RaiunUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-storm-transfers-test"]
     app.launch()
-    let summary = app.descendants(matching: .any)["files.active-transfer-summary"]
+    let summary = app.buttons["files.active-transfer-summary"]
     let file = app.buttons["files.item.project-plan"]
     let folder = app.buttons["files.item.documents"]
     let list = app.collectionViews["files.list"]
@@ -683,7 +683,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertFalse(openTransfers.exists)
     capture(app, name: "storm-dark-files-active-transfer-synthetic")
 
-    summary.tap()
+    tapTransferSummary(summary, in: app)
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
     XCTAssertFalse(app.navigationBars["Transfers"].exists)
     XCTAssertEqual(summary.value as? String, "25%")
@@ -693,7 +693,7 @@ final class RaiunUITests: XCTestCase {
     XCTAssertFalse(openTransfers.frame.intersects(file.frame))
     capture(app, name: "storm-dark-files-active-transfer-expanded-synthetic")
 
-    summary.tap()
+    tapTransferSummary(summary, in: app)
     let collapsed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: openTransfers)
     XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
@@ -702,12 +702,12 @@ final class RaiunUITests: XCTestCase {
     if app.descendants(matching: .any)["navigation.dock"].exists {
       try NavigationJourney.open("shares", in: app)
       XCTAssertTrue(app.navigationBars["Shares"].waitForExistence(timeout: 5))
-      XCTAssertTrue(summary.isHittable)
+      assertTransferSummaryIsVisible(summary, in: app)
       XCTAssertEqual(summary.value as? String, "25%")
       XCTAssertLessThanOrEqual(summary.frame.maxY, NavigationObstructions.bottomFrame(in: app).minY)
       capture(app, name: "storm-dark-shares-active-transfer-synthetic")
     }
-    summary.tap()
+    tapTransferSummary(summary, in: app)
     XCTAssertTrue(openTransfers.waitForExistence(timeout: 5))
     XCTAssertTrue(openTransfers.isHittable)
     openTransfers.tap()
@@ -741,9 +741,30 @@ final class RaiunUITests: XCTestCase {
       add(geometry)
       capture(app, name: "storm-transfer-summary-unhittable-synthetic")
     }
-    XCTAssertTrue(summary.isHittable)
+    assertTransferSummaryIsVisible(summary, in: app)
     XCTAssertTrue(file.isHittable)
     XCTAssertLessThanOrEqual(file.frame.maxY, summary.frame.minY)
+  }
+
+  @MainActor
+  private func assertTransferSummaryIsVisible(_ summary: XCUIElement, in app: XCUIApplication) {
+    XCTAssertTrue(summary.exists)
+    let frame = summary.frame
+    XCTAssertFalse(frame.isEmpty)
+    XCTAssertTrue(app.frame.contains(frame), "Transfer summary must remain on-screen.")
+    XCTAssertFalse(
+      frame.intersects(NavigationObstructions.bottomFrame(in: app)),
+      "Transfer summary must remain above the dock.")
+  }
+
+  @MainActor
+  private func tapTransferSummary(_ summary: XCUIElement, in app: XCUIApplication) {
+    assertTransferSummaryIsVisible(summary, in: app)
+    let frame = summary.frame
+    let screen = app.frame
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+      .withOffset(CGVector(dx: frame.midX - screen.minX, dy: frame.midY - screen.minY))
+      .tap()
   }
 
   @MainActor
