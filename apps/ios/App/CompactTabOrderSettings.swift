@@ -95,8 +95,14 @@ struct CompactTabOrderSettings: View {
       }
       ToolbarItem(placement: .confirmationAction) {
         Button("Save") {
-          storedOrder = CompactTabOrder.encode(draft)
-          dismiss()
+          // Finish the list edit and dock update together before returning to Appearance.
+          var transaction = Transaction()
+          transaction.disablesAnimations = true
+          withTransaction(transaction) {
+            editMode = .inactive
+            storedOrder = CompactTabOrder.encode(draft)
+            dismiss()
+          }
         }
         .accessibilityIdentifier("settings.tab-order.save")
       }
