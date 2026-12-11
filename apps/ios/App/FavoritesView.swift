@@ -101,6 +101,14 @@ struct FavoritesView: View {
   }
 }
 
+private struct FavoriteActionsTarget: Equatable {
+  let contextID: UUID
+  let sceneID: AppLockSceneState.ID?
+  let request: FavoritesDisplayRequest
+  let layout: BrowserFileLayout
+  let locator: FavoriteLocator
+}
+
 private struct FavoritesContent: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.dynamicTypeSize) private var textSize
@@ -111,6 +119,7 @@ private struct FavoritesContent: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
@@ -118,6 +127,7 @@ private struct FavoritesContent: View {
   @State private var searchPresented = false
   @State private var visibleCount = 200
   @State private var sort = BrowserFolderSort()
+  @State private var shownActions: FavoriteActionsTarget?
   @State private var orderedFavorites: (request: FavoritesDisplayRequest, rows: [FavoriteRow])?
 
   init(
@@ -132,7 +142,7 @@ private struct FavoritesContent: View {
 
   private var available: Bool { store.searchContextIsCurrent(context) }
 
-  private var allowsSampleRowMenu: Bool {
+  private var allowsSampleRowActions: Bool {
     #if DEBUG
       FavoritesLayoutUITestFixture.enabled(in: store, context: context)
     #else
@@ -158,17 +168,150 @@ private struct FavoritesContent: View {
 
   var body: some View {
     let request = displayRequest
-    List {
-      Section {
-        if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
-          Text(context.account.displayName).font(.headline)
-          Text(context.account.server.host ?? "").font(.caption)
-            .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(theme.mutedText)
-            .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+    return
+      scopedContent
+      .refreshable {
+        if available && !model.busy {
+          await store.loadFavorites(context: context, savedFirst: false)
         }
-        status
       }
+      .task(id: context.id) { await store.loadFavorites(context: context) }
+      .task(id: request) {
+        guard let request, let listing = model.listing, listing.id == request.listingID,
+          orderedFavorites?.request != request
+        else { return }
+        guard let rows = try? await request.displayedRows(listing.rows), !Task.isCancelled,
+          displayRequest == request
+        else { return }
+        visibleCount = 200
+        orderedFavorites = (request, rows)
+      }
+      .onChange(of: query) { _, _ in
+        shownActions = nil
+        visibleCount = 200
+      }
+      .onChange(of: available) { _, current in
+        if !current {
+          clearSearch()
+          orderedFavorites = nil
+          model.cancel()
+        }
+      }
+      .onDisappear {
+        clearSearch()
+        orderedFavorites = nil
+        model.cancel()
+      }
+  }
+
+  private var scopedContent: some View {
+    selectionContent
+      .toolbar { favoritesToolbar }
+      .safeAreaInset(edge: .bottom) { closeControl }
+  }
+
+  private var selectionContent: some View {
+    navigationContent
+      .onChange(of: context.id) { _, _ in
+        clearSearch()
+        sort = BrowserFolderSort()
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase != .active {
+          clearSearch()
+          orderedFavorites = nil
+        }
+      }
+      .onChange(of: sceneID) { _, _ in shownActions = nil }
+      .onReceive(store.appLock.objectWillChange) { _ in shownActions = nil }
+      .onChange(of: displayRequest) { _, _ in shownActions = nil }
+      .onChange(of: fileDisplayPreferences.layout) { _, _ in shownActions = nil }
+      .onChange(of: searchPresented) { _, _ in shownActions = nil }
+      .onChange(of: model.busy) { _, busy in
+        if busy { shownActions = nil }
+      }
+  }
+
+  @ViewBuilder private var closeControl: some View {
+    if showsClose {
+      Button {
+        shownActions = nil
+        model.cancel()
+        dismiss()
+      } label: {
+        Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(Color(uiColor: .systemBackground))
+          .frame(maxWidth: .infinity, minHeight: 48)
+      }
+      .buttonStyle(.borderedProminent)
+      .tint(Color(uiColor: .label))
+      .accessibilityIdentifier("favorites.close")
+      .padding()
+      .background(.bar)
+    }
+  }
+
+  private var navigationContent: some View {
+    collection
+      .scrollContentBackground(.hidden)
+      .background {
+        if available && scenePhase == .active {
+          RaiunWallpaperCanvas()
+        } else {
+          theme.canvas
+        }
+      }
+      .navigationTitle("Favorites")
+      .searchable(
+        text: $query, isPresented: $searchPresented,
+        placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
+      )
+  }
+
+  @ToolbarContentBuilder private var favoritesToolbar: some ToolbarContent {
+    ToolbarItem(placement: .primaryAction) {
+      Menu {
+        Picker(
+          "Sort",
+          selection: Binding(
+            get: { currentSort.criterion },
+            set: { sort = BrowserFolderSort(criterion: $0, ascending: currentSort.ascending) })
+        ) {
+          ForEach(availableSorts, id: \.self) { criterion in
+            Text(criterion.title).tag(criterion)
+          }
+        }
+        Button(currentSort.ascending ? "Descending" : "Ascending") {
+          sort = BrowserFolderSort(
+            criterion: currentSort.criterion, ascending: !currentSort.ascending)
+        }
+      } label: {
+        Label("Sort", systemImage: "arrow.up.arrow.down")
+      }
+      .accessibilityIdentifier("favorites.sort")
+      .accessibilityValue(
+        Text(currentSort.criterion.title) + Text(verbatim: ", ")
+          + Text(currentSort.ascending ? "Ascending" : "Descending"))
+    }
+    ToolbarItem(placement: .primaryAction) {
+      Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
+        .disabled(!available || model.busy)
+        .accessibilityIdentifier("favorites.refresh")
+    }
+    if available && model.listing?.rows.isEmpty == false {
+      ToolbarItem(placement: .primaryAction) {
+        let next = fileDisplayPreferences.layout.next
+        Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
+          .accessibilityValue(Text(fileDisplayPreferences.layout.title))
+          .accessibilityIdentifier("favorites.view-toggle")
+          .disabled(model.busy)
+      }
+    }
+  }
+
+  private var collection: some View {
+    List {
+      accountSummary
       if !available {
         Text(AccountFavoritesError.unavailable.localizedDescription)
       } else {
@@ -179,154 +322,64 @@ private struct FavoritesContent: View {
               .accessibilityIdentifier("favorites.cancel")
           }
         }
-        if let failure = model.failure {
-          Section {
-            HStack(alignment: .top) {
-              if !textSize.isAccessibilitySize {
-                Image(systemName: "exclamationmark.triangle")
-                  .padding(.top, 2)
-                  .accessibilityHidden(true)
-              }
-              PreferredSizeNotice(text: failure, identifier: "favorites.error")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            PreferredSizeActionButton(
-              title: String(localized: "Refresh Favorites"), identifier: "favorites.refresh",
-              isEnabled: !model.busy, action: refresh
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-          }
+        if let failure = model.failure { failureSection(failure) }
+        if let listing = model.listing { listingSection(listing, request: displayRequest) }
+      }
+    }
+  }
+
+  private var accountSummary: some View {
+    Section {
+      if showsClose || UIDevice.current.userInterfaceIdiom != .phone {
+        Text(context.account.displayName).font(.headline)
+        Text(context.account.server.host ?? "").font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(theme.mutedText)
+          .accessibilityLabel("Server: \(context.account.server.host ?? "")")
+      }
+      status
+    }
+  }
+
+  private func failureSection(_ failure: String) -> some View {
+    Section {
+      HStack(alignment: .top) {
+        if !textSize.isAccessibilitySize {
+          Image(systemName: "exclamationmark.triangle")
+            .padding(.top, 2)
+            .accessibilityHidden(true)
         }
-        if let listing = model.listing {
-          let displayedRows = request == orderedFavorites?.request ? orderedFavorites?.rows : nil
-          Section {
-            if listing.rows.isEmpty {
-              Text(
-                model.provenance == .checked
-                  ? "No Favorites when last checked." : "The saved list has no Favorites."
-              )
-              .accessibilityIdentifier("favorites.empty")
-            } else if let displayedRows, displayedRows.isEmpty {
-              Text("No matching files")
-                .accessibilityIdentifier("favorites.no-matches")
-            } else if let displayedRows {
-              favoriteRows(displayedRows)
-            } else if !model.busy, request != nil {
-              ProgressView("Opening Favorites…")
-            }
-          }
-        }
+        PreferredSizeNotice(text: failure, identifier: "favorites.error")
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      PreferredSizeActionButton(
+        title: String(localized: "Refresh Favorites"), identifier: "favorites.refresh",
+        isEnabled: !model.busy, action: refresh
+      )
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .scrollContentBackground(.hidden)
-    .background {
-      if available && scenePhase == .active {
-        RaiunWallpaperCanvas()
-      } else {
-        theme.canvas
+  }
+
+  private func listingSection(_ listing: FavoritesListing, request: FavoritesDisplayRequest?)
+    -> some View
+  {
+    let displayedRows = request == orderedFavorites?.request ? orderedFavorites?.rows : nil
+    return Section {
+      if listing.rows.isEmpty {
+        Text(
+          model.provenance == .checked
+            ? "No Favorites when last checked." : "The saved list has no Favorites."
+        )
+        .accessibilityIdentifier("favorites.empty")
+      } else if let displayedRows, displayedRows.isEmpty {
+        Text("No matching files")
+          .accessibilityIdentifier("favorites.no-matches")
+      } else if let displayedRows {
+        favoriteRows(displayedRows)
+      } else if !model.busy, request != nil {
+        ProgressView("Opening Favorites…")
       }
-    }
-    .navigationTitle("Favorites")
-    .searchable(
-      text: $query, isPresented: $searchPresented,
-      placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
-    )
-    .onChange(of: context.id) { _, _ in
-      clearSearch()
-      sort = BrowserFolderSort()
-    }
-    .onChange(of: scenePhase) { _, phase in
-      if phase != .active {
-        clearSearch()
-        orderedFavorites = nil
-      }
-    }
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Menu {
-          Picker(
-            "Sort",
-            selection: Binding(
-              get: { currentSort.criterion },
-              set: { sort = BrowserFolderSort(criterion: $0, ascending: currentSort.ascending) })
-          ) {
-            ForEach(availableSorts, id: \.self) { criterion in
-              Text(criterion.title).tag(criterion)
-            }
-          }
-          Button(currentSort.ascending ? "Descending" : "Ascending") {
-            sort = BrowserFolderSort(
-              criterion: currentSort.criterion, ascending: !currentSort.ascending)
-          }
-        } label: {
-          Label("Sort", systemImage: "arrow.up.arrow.down")
-        }
-        .accessibilityIdentifier("favorites.sort")
-        .accessibilityValue(
-          Text(currentSort.criterion.title) + Text(verbatim: ", ")
-            + Text(currentSort.ascending ? "Ascending" : "Descending"))
-      }
-      ToolbarItem(placement: .primaryAction) {
-        Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
-          .disabled(!available || model.busy)
-          .accessibilityIdentifier("favorites.refresh")
-      }
-      if available && model.listing?.rows.isEmpty == false {
-        ToolbarItem(placement: .primaryAction) {
-          let next = fileDisplayPreferences.layout.next
-          Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
-            .accessibilityValue(Text(fileDisplayPreferences.layout.title))
-            .accessibilityIdentifier("favorites.view-toggle")
-            .disabled(model.busy)
-        }
-      }
-    }
-    .safeAreaInset(edge: .bottom) {
-      if showsClose {
-        Button {
-          model.cancel()
-          dismiss()
-        } label: {
-          Text("Close").font(.body).fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(Color(uiColor: .systemBackground))
-            .frame(maxWidth: .infinity, minHeight: 48)
-        }
-        .buttonStyle(.borderedProminent)
-        .tint(Color(uiColor: .label))
-        .accessibilityIdentifier("favorites.close")
-        .padding()
-        .background(.bar)
-      }
-    }
-    .refreshable {
-      if available && !model.busy {
-        await store.loadFavorites(context: context, savedFirst: false)
-      }
-    }
-    .task(id: context.id) { await store.loadFavorites(context: context) }
-    .task(id: request) {
-      guard let request, let listing = model.listing, listing.id == request.listingID,
-        orderedFavorites?.request != request
-      else { return }
-      guard let rows = try? await request.displayedRows(listing.rows), !Task.isCancelled,
-        displayRequest == request
-      else { return }
-      visibleCount = 200
-      orderedFavorites = (request, rows)
-    }
-    .onChange(of: query) { _, _ in visibleCount = 200 }
-    .onChange(of: available) { _, current in
-      if !current {
-        clearSearch()
-        orderedFavorites = nil
-        model.cancel()
-      }
-    }
-    .onDisappear {
-      clearSearch()
-      orderedFavorites = nil
-      model.cancel()
     }
   }
 
@@ -360,40 +413,33 @@ private struct FavoritesContent: View {
   }
 
   private func favoriteRow(_ row: FavoriteRow, layout: BrowserFileLayout) -> some View {
-    let remove: @MainActor () -> Void = {
-      Task { await store.removeFavorite(row.locator, context: context) }
-    }
-    return HStack(spacing: 4) {
-      Button {
-        Task {
-          if await store.showFavorite(row.locator, context: context) {
-            onLocated()
-            if showsClose { dismiss() }
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 4) {
+        Button {
+          shownActions = nil
+          Task {
+            if await store.showFavorite(row.locator, context: context) {
+              onLocated()
+              if showsClose { dismiss() }
+            }
           }
+        } label: {
+          favoriteLabel(row, layout: layout)
+            .frame(
+              maxWidth: .infinity, minHeight: layout == .condensed ? 44 : 48,
+              alignment: .leading
+            )
+            .contentShape(Rectangle())
         }
-      } label: {
-        favoriteLabel(row, layout: layout)
-          .frame(
-            maxWidth: .infinity, minHeight: layout == .condensed ? 44 : 48,
-            alignment: .leading
-          )
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .disabled(model.busy || store.isUITest)
+        .buttonStyle(.plain)
+        .disabled(model.busy || store.isUITest)
+        .contextMenu {
+          removeAction { removeFavorite(row) }
+        }
 
-      Menu {
-        removeAction(remove)
-      } label: {
-        Image(systemName: "ellipsis")
-          .font(.body.weight(.semibold))
-          .frame(width: 44, height: 44)
-          .contentShape(Rectangle())
+        rowActionsButton(row)
       }
-      .buttonStyle(.borderless)
-      .accessibilityLabel("Actions")
-      .accessibilityIdentifier("favorites.row.actions")
-      .disabled(model.busy || (store.isUITest && !allowsSampleRowMenu))
+      rowActionsPanel(row)
     }
     .padding(layout == .tiles ? 12 : 0)
     .frame(maxWidth: .infinity, minHeight: layout == .tiles ? 164 : nil, alignment: .topLeading)
@@ -402,9 +448,68 @@ private struct FavoritesContent: View {
         RaiunFileTileSurface().clipShape(.rect(cornerRadius: 14))
       }
     }
-    .contextMenu {
-      removeAction(remove)
+  }
+
+  private func actionsTarget(for row: FavoriteRow) -> FavoriteActionsTarget? {
+    guard !model.busy, !store.isUITest || allowsSampleRowActions,
+      let request = displayRequest, request == orderedFavorites?.request,
+      row.locator.accountID.utf8.elementsEqual(context.account.id.utf8)
+    else { return nil }
+    return FavoriteActionsTarget(
+      contextID: context.id, sceneID: sceneID, request: request,
+      layout: fileDisplayPreferences.layout, locator: row.locator)
+  }
+
+  private func rowActionsButton(_ row: FavoriteRow) -> some View {
+    let target = actionsTarget(for: row)
+    let expanded = target != nil && shownActions == target
+    return Button {
+      guard let target, actionsTarget(for: row) == target,
+        visibleRowMatches(row)
+      else { return }
+      shownActions = shownActions == target ? nil : target
+    } label: {
+      Image(systemName: expanded ? "chevron.up" : "ellipsis")
+        .font(.body.weight(.semibold))
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
+    .buttonStyle(.borderless)
+    .accessibilityLabel("Actions for \(row.title)")
+    .accessibilityAddTraits(expanded ? .isSelected : [])
+    .accessibilityIdentifier("favorites.row.actions")
+    .disabled(target == nil)
+  }
+
+  @ViewBuilder private func rowActionsPanel(_ row: FavoriteRow) -> some View {
+    if let target = actionsTarget(for: row), shownActions == target {
+      VStack(alignment: .leading, spacing: 4) {
+        removeAction {
+          guard shownActions == target, actionsTarget(for: row) == target,
+            visibleRowMatches(row)
+          else { return }
+          removeFavorite(row)
+        }
+        Button("Close actions") { shownActions = nil }
+      }
+      .buttonStyle(BrowserToolbarButtonStyle())
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(8)
+      .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("favorites.row.actions-panel")
+    }
+  }
+
+  private func visibleRowMatches(_ row: FavoriteRow) -> Bool {
+    orderedFavorites?.rows.prefix(visibleCount).contains { $0.locator == row.locator } == true
+  }
+
+  private func removeFavorite(_ row: FavoriteRow) {
+    shownActions = nil
+    guard !store.isUITest, !model.busy else { return }
+    Task { await store.removeFavorite(row.locator, context: context) }
   }
 
   @ViewBuilder private func favoriteLabel(_ row: FavoriteRow, layout: BrowserFileLayout)
@@ -491,12 +596,14 @@ private struct FavoritesContent: View {
   }
 
   private func clearSearch() {
+    shownActions = nil
     query = ""
     searchPresented = false
     visibleCount = 200
   }
 
   private func refresh() {
+    shownActions = nil
     Task { await store.loadFavorites(context: context, savedFirst: false) }
   }
 }

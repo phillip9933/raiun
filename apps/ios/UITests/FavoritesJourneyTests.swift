@@ -90,26 +90,39 @@ final class FavoritesJourneyTests: XCTestCase {
     XCTAssertTrue(app.buttons["favorites.refresh"].isHittable)
     XCTAssertTrue(app.buttons["favorites.sort"].isHittable)
 
-    let actions = app.buttons.matching(identifier: "favorites.row.actions").firstMatch
+    let actions = app.buttons.matching(identifier: "favorites.row.actions")
+      .matching(NSPredicate(format: "label == %@", "Actions for Autumn in Kyoto.jpg")).firstMatch
     XCTAssertTrue(actions.waitForExistence(timeout: 5))
     XCTAssertTrue(actions.isHittable && actions.isEnabled)
     XCTAssertGreaterThanOrEqual(actions.frame.width, 44)
     XCTAssertGreaterThanOrEqual(actions.frame.height, 44)
     actions.tap()
 
-    // Preserve the first post-tap screen even if the menu or cover changes before the wait ends.
+    // Preserve the first post-tap screen even if the panel or cover changes before the wait ends.
     capturePopulatedFavorites(app, stage: "\(stage)-after-tap")
-    let remove = app.buttons["Remove from Favorites"].firstMatch
+    let panel = app.descendants(matching: .any)["favorites.row.actions-panel"]
+    let remove = panel.buttons["Remove from Favorites"]
     let opening = app.staticTexts["Opening Raiun"]
     let preparing = app.staticTexts["Preparing protected app data…"]
     let outcome = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in remove.exists || opening.exists || preparing.exists },
       object: app)
     _ = XCTWaiter.wait(for: [outcome], timeout: 5)
-    capturePopulatedFavorites(app, stage: "\(stage)-menu-or-cover")
+    capturePopulatedFavorites(app, stage: "\(stage)-panel-or-cover")
     XCTAssertFalse(opening.exists || preparing.exists, "Protected-data cover opened after Actions.")
-    XCTAssertTrue(remove.exists, "The native Actions menu did not expose Remove from Favorites.")
+    XCTAssertTrue(remove.exists, "The inline panel did not expose Remove from Favorites.")
     XCTAssertFalse(remove.isEnabled, "The read-only fixture must keep Remove disabled.")
+    XCTAssertTrue(title.exists)
+    let close = panel.buttons["Close actions"]
+    XCTAssertTrue(close.exists && close.isHittable && close.isEnabled)
+    close.tap()
+    let dismissed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: panel)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    XCTAssertTrue(title.exists)
+    XCTAssertTrue(actions.isHittable && actions.isEnabled)
+    XCTAssertFalse(opening.exists || preparing.exists, "Protected-data cover opened after closing.")
+    capturePopulatedFavorites(app, stage: "\(stage)-after-close")
   }
 
   @MainActor

@@ -328,6 +328,7 @@ jobs:
               checkpoint_selectors=(
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
               )
             elif [[ "$RAIUN_IOS_VAULT_PREFS_RECHECK" == true ]]; then
               checkpoint_selectors=(
