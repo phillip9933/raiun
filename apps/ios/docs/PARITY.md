@@ -18,6 +18,26 @@ relaunch, and the combined Folder & camera backup entry from Settings.
 [Device archive](https://github.com/phillip9933/raiun/actions/runs/48703744466)
 · [Exact SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48703744639)
 
+The iOS 18.5 and 27.2 simulators each passed 57 focused backup and transfer
+cases, including unmetered upload admission and cached sign-in. The iOS 18.5
+device tests passed File Details and required a fresh unlock after opening
+Details and backgrounding. Favorites and Recents completed their return to
+Files during that run. Their strict text-size audits still reported failures.
+A later SE run passed both audits at the default size. The largest-size run
+stopped before reaching either collection, so a separate check now opens them
+directly at that size.
+[Backup results](https://github.com/phillip9933/raiun/actions/runs/48709178804)
+· [iOS 18.5 Files and App Lock](https://github.com/phillip9933/raiun/actions/runs/48709523431)
+· [SE text-size audits](https://github.com/phillip9933/raiun/actions/runs/48710424112)
+
+Tapping a recent file now resolves its current ordinary server location and
+opens it through the same Files action as a normal file row. **Show in folder**
+and **Open saved copy** remain available in Actions, with the saved copy
+offered when it has an exact match. Earlier native tests passed the saved-copy
+and preview lifetime checks. The new direct-open journey covers both the dock
+and the View and history entry and is pending Simulator acceptance.
+[Saved-copy results](https://github.com/phillip9933/raiun/actions/runs/48704288297)
+
 A development-signed USB smoke build at `3264842` installed and opened on
 a second-generation iPhone SE running iOS 27.2.1. The dark Welcome screen
 matched the previously verified Storm capture. The 120-pixel launcher icon
