@@ -55,21 +55,23 @@ final class OfflineActionsUITests: XCTestCase {
       XCTAssertEqual(actions.label, "Actions for Project plan.pdf")
       actions.tap()
 
-      let removeAction = app.buttons["Remove download"]
+      let panel = app.descendants(matching: .any)["offline.file-actions-panel"]
+      XCTAssertTrue(panel.waitForExistence(timeout: 5))
+      let removeAction = panel.buttons["offline.remove-download"]
       XCTAssertTrue(removeAction.waitForExistence(timeout: 5))
+      if !removeAction.isHittable { list.swipeUp() }
+      XCTAssertTrue(removeAction.isHittable)
       removeAction.tap()
 
-      let confirmation = app.staticTexts["Remove downloaded file?"]
+      let confirmation = panel.staticTexts["Remove downloaded file?"]
       XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
-      let cancel = app.buttons["Cancel"]
-      if cancel.exists {
-        cancel.tap()
-      } else {
-        // A regular-width confirmation may use a popover without a Cancel button.
-        app.navigationBars["Offline"].tap()
-      }
+      XCTAssertTrue(panel.buttons["offline.confirm-remove-download"].exists)
+      let cancel = panel.buttons["Cancel"]
+      if !cancel.isHittable { list.swipeUp() }
+      XCTAssertTrue(cancel.isHittable)
+      cancel.tap()
       let closed = XCTNSPredicateExpectation(
-        predicate: NSPredicate(format: "exists == false"), object: confirmation)
+        predicate: NSPredicate(format: "exists == false"), object: panel)
       XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
       XCTAssertTrue(actions.isHittable)
       app.terminate()

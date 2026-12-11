@@ -1,6 +1,5 @@
 import RaiunCore
 import SwiftUI
-import UIKit
 
 struct OfflineView: View {
   @EnvironmentObject private var store: AppStore
@@ -16,6 +15,7 @@ struct OfflineView: View {
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
+  @State private var shownFileActions: OfflineRecord?
   @State private var pendingRemoval: OfflineRecord?
   @State private var review: DownloadReview?
   @State private var pendingBatch: DownloadReview?
@@ -43,13 +43,6 @@ struct OfflineView: View {
 
   var body: some View {
     observedLibrary
-      .confirmationDialog(
-        "Remove downloaded file?", isPresented: showsSingleRemoval, titleVisibility: .visible
-      ) {
-        Button("Remove download", role: .destructive) { removeSingleDownload() }
-      } message: {
-        Text("This removes the saved copy from this device. The server file stays available.")
-      }
   }
 
   @ViewBuilder private var libraryContent: some View {
@@ -99,9 +92,12 @@ struct OfflineView: View {
             .accessibilityIdentifier("offline.grid")
           } else {
             ForEach(records) { record in
-              HStack(spacing: 4) {
-                offlineButton(record)
-                if review == nil { offlineActionsMenu(record) }
+              VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                  offlineButton(record)
+                  if review == nil { offlineActionsButton(record) }
+                }
+                offlineActionsPanel(record)
               }
               .listRowBackground(theme.surface)
               .listRowSeparator(showFileRowDividers ? .visible : .hidden)
@@ -225,7 +221,6 @@ struct OfflineView: View {
       .onChange(of: store.selectedAccount) { _, _ in
         offlineThumbnails.invalidate()
         query = ""
-        pendingRemoval = nil
         clearDownloadReview()
         clearSavedDownloadRefresh()
       }
@@ -233,6 +228,7 @@ struct OfflineView: View {
         offlineThumbnails.invalidate()
         pendingBatch = nil
         review?.selection.retainExisting(records)
+        if let shownFileActions, !records.contains(shownFileActions) { closeFileActions() }
       }
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
@@ -270,10 +266,6 @@ struct OfflineView: View {
       }
   }
 
-  private var showsSingleRemoval: Binding<Bool> {
-    Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
-  }
-
   private var showsRemovalResult: Binding<Bool> {
     Binding(get: { removalResult != nil }, set: { if !$0 { removalResult = nil } })
   }
@@ -284,7 +276,7 @@ struct OfflineView: View {
 
   private func removeSingleDownload() {
     guard let record = pendingRemoval else { return }
-    pendingRemoval = nil
+    closeFileActions()
     guard canUseOfflineActions, library.offline.contains(record) else { return }
     library.removeOffline(record)
   }
@@ -304,9 +296,12 @@ struct OfflineView: View {
   }
 
   private func offlineTile(_ record: OfflineRecord) -> some View {
-    ZStack(alignment: .topTrailing) {
-      offlineButton(record)
-      if review == nil { offlineActionsMenu(record) }
+    VStack(alignment: .leading, spacing: 4) {
+      ZStack(alignment: .topTrailing) {
+        offlineButton(record)
+        if review == nil { offlineActionsButton(record) }
+      }
+      offlineActionsPanel(record)
     }
   }
 
@@ -366,17 +361,49 @@ struct OfflineView: View {
     }
   }
 
-  private func offlineActionsMenu(_ record: OfflineRecord) -> some View {
-    OfflineActionsMenuButton(
-      title: String(localized: "Actions for \(record.item.name)"),
-      identifier: "offline.item-actions.\(record.id)", tint: theme.accent,
-      canUse: canUseOfflineActions,
-      showsRefresh: !store.isUITest,
-      canRefresh: refreshAccess == nil,
-      refresh: { startSavedDownloadRefresh(record) },
-      remove: { requestDownloadRemoval(record) }
-    )
-    .frame(width: itemActionsSize, height: itemActionsSize)
+  private func offlineActionsButton(_ record: OfflineRecord) -> some View {
+    let expanded = shownFileActions == record
+    return Button {
+      closeFileActions()
+      if !expanded && canUseOfflineActions && library.offline.contains(record) {
+        shownFileActions = record
+      }
+    } label: {
+      Label("Actions", systemImage: expanded ? "chevron.up" : "ellipsis.circle")
+        .labelStyle(.iconOnly)
+        .frame(width: itemActionsSize, height: itemActionsSize)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel("Actions for \(record.item.name)")
+    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    .accessibilityIdentifier("offline.item-actions.\(record.id)")
+    .disabled(!canUseOfflineActions)
+  }
+
+  @ViewBuilder private func offlineActionsPanel(_ record: OfflineRecord) -> some View {
+    if shownFileActions == record && canUseOfflineActions {
+      VStack(alignment: .leading, spacing: 4) {
+        if pendingRemoval == record {
+          Text("Remove downloaded file?").font(.headline)
+          Text("This removes the saved copy from this device. The server file stays available.")
+            .font(.caption).foregroundStyle(theme.mutedText)
+          Button("Remove download", role: .destructive) { removeSingleDownload() }
+            .accessibilityIdentifier("offline.confirm-remove-download")
+          Button("Cancel", role: .cancel, action: closeFileActions)
+        } else {
+          offlineActions(record)
+          Button("Close actions", action: closeFileActions)
+        }
+      }
+      .buttonStyle(BrowserToolbarButtonStyle())
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(8)
+      .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("offline.file-actions-panel")
+    }
   }
 
   private var canUseOfflineActions: Bool {
@@ -386,7 +413,13 @@ struct OfflineView: View {
 
   private func requestDownloadRemoval(_ record: OfflineRecord) {
     guard canUseOfflineActions, library.offline.contains(record) else { return }
+    shownFileActions = record
     pendingRemoval = record
+  }
+
+  private func closeFileActions() {
+    shownFileActions = nil
+    pendingRemoval = nil
   }
 
   @ViewBuilder private func offlineActions(_ record: OfflineRecord) -> some View {
@@ -527,6 +560,7 @@ struct OfflineView: View {
     guard canUseOfflineActions, refreshAccess == nil, let sceneID,
       let request = try? SavedDownloadRefreshAccess(record: record, store: store, scene: sceneID)
     else { return }
+    closeFileActions()
     refreshOutcome = nil
     refreshAccess = request
     refreshTask = Task {
@@ -561,7 +595,7 @@ struct OfflineView: View {
       let revision = store.appLock.ownerSceneRevision(sceneID),
       let admission = try? store.appLock.captureAdmission()
     else { return }
-    pendingRemoval = nil
+    closeFileActions()
     removalResult = nil
     review = DownloadReview(
       accountID: account.id, generation: store.contextGeneration, scene: sceneID,
@@ -591,7 +625,7 @@ struct OfflineView: View {
   private func clearDownloadReview() {
     review = nil
     pendingBatch = nil
-    pendingRemoval = nil
+    closeFileActions()
     removalResult = nil
   }
 
@@ -618,47 +652,6 @@ struct OfflineView: View {
   private func clearTextDrafts() {
     showTextDraftError = false
     textDraftAccess = nil
-  }
-}
-
-private struct OfflineActionsMenuButton: UIViewRepresentable {
-  let title: String
-  let identifier: String
-  let tint: Color
-  let canUse: Bool
-  let showsRefresh: Bool
-  let canRefresh: Bool
-  let refresh: @MainActor () -> Void
-  let remove: @MainActor () -> Void
-
-  func makeUIView(context: Context) -> UIButton {
-    let button = UIButton(type: .system)
-    let symbol = UIImage.SymbolConfiguration(pointSize: 20, weight: .regular)
-    button.setImage(UIImage(systemName: "ellipsis.circle", withConfiguration: symbol), for: .normal)
-    button.showsMenuAsPrimaryAction = true
-    return button
-  }
-
-  func updateUIView(_ button: UIButton, context: Context) {
-    button.accessibilityLabel = title
-    button.accessibilityIdentifier = identifier
-    button.tintColor = UIColor(tint)
-    button.isEnabled = canUse
-    var actions: [UIAction] = []
-    if showsRefresh {
-      actions.append(
-        UIAction(
-          title: String(localized: "Refresh saved copy"),
-          image: UIImage(systemName: "arrow.clockwise"),
-          attributes: canRefresh ? [] : .disabled
-        ) { _ in refresh() })
-    }
-    actions.append(
-      UIAction(
-        title: String(localized: "Remove download"), image: UIImage(systemName: "trash"),
-        attributes: .destructive
-      ) { _ in remove() })
-    button.menu = UIMenu(children: actions)
   }
 }
 
