@@ -367,8 +367,19 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertGreaterThanOrEqual(moveDown.frame.width, 44)
     XCTAssertGreaterThanOrEqual(moveDown.frame.height, 44)
     XCTAssertTrue(app.frame.contains(moveDown.frame))
-    XCTAssertFalse(recents.frame.intersects(moveDown.frame))
+    // UIKit can report the entire labelled row as the switch's accessibility frame.
+    // Check the action's actual effect and keep the layout evidence from before the tap.
+    capture(app, name: "bottom-navigation-inline-move-controls")
+    let frames = XCTAttachment(
+      string:
+        "Recents switch \(recents.frame), move up \(moveUp.frame), move down \(moveDown.frame)")
+    frames.name = "bottom-navigation-inline-move-frames"
+    frames.lifetime = .keepAlways
+    add(frames)
+    XCTAssertLessThanOrEqual(moveUp.frame.maxX, moveDown.frame.minX)
+    XCTAssertEqual(recents.value as? String, "1")
     moveDown.tap()
+    XCTAssertEqual(recents.value as? String, "1")
     XCTAssertLessThan(favorites.frame.minY, recents.frame.minY)
     capture(app, name: "bottom-navigation-inline-reordered-draft")
     cancel.tap()
