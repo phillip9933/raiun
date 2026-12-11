@@ -63,6 +63,17 @@ extension AppStore {
     }
   }
 
+  func locateAccountInventoryResource(
+    _ review: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    context: AccountSearchContext, scene: AppLockSceneState.ID, sceneRevision: UUID
+  ) async throws -> SearchLocation {
+    try await withAccountShareInventoryClient(context, in: scene, sceneRevision: sceneRevision) {
+      client, authorization, requireCurrent in
+      try await client.locateAccountShareResource(
+        review, in: inventory, credential: authorization, requireCurrent: requireCurrent)
+    }
+  }
+
   private func withAccountShareInventoryClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, sceneRevision: UUID,
     mutating: Bool = false,

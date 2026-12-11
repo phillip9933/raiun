@@ -81,10 +81,12 @@ struct BrowserFileDisplaySettings: View {
 
   var body: some View {
     Section {
-      Picker("File layout", selection: preferences.$layout) {
+      Picker(selection: preferences.$layout) {
         ForEach(BrowserFileLayout.allCases, id: \.self) { layout in
           Label(layout.title, systemImage: layout.image).tag(layout)
         }
+      } label: {
+        RaiunAppearanceRowLabel("File layout", icon: "list.bullet")
       }
       .accessibilityIdentifier("settings.file-display.layout")
       .raiunSettingsRowSurface()
@@ -116,7 +118,10 @@ struct BrowserFileDisplaySettings: View {
       .settingsProbeGeometry("File row dividers switch")
       .raiunSettingsRowSurface()
     } header: {
-      Text("File list display").foregroundStyle(theme.mutedText)
+      Text("File list display")
+        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .textCase(nil)
     }
   }
 }

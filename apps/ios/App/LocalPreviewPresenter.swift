@@ -111,12 +111,17 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
   @discardableResult
   func present(
     record: OfflineRecord, account: SavedAccount, admission: UUID,
+    scopedHost: LocalPreviewPresentationHost? = nil,
     current: @escaping @MainActor () -> Bool,
     fileURL: @escaping @MainActor () throws -> URL,
     onPresented: @escaping @MainActor (LocalPreviewReceipt) -> Void,
     onFinished: @escaping @MainActor () -> Void = {}
   ) throws -> LocalPreviewLifetime {
-    guard drains == 0 else { throw LocalPreviewError.unavailable }
+    let presentationHost = scopedHost == nil ? host : scopedHost?.controller
+    guard drains == 0, scopedHost == nil || (presentationHost != nil && ready(presentationHost))
+    else {
+      throw LocalPreviewError.unavailable
+    }
     invalidate()
     guard current(), protectedDataAvailable else { throw LocalPreviewError.unavailable }
     try RecentFilesStore.validatePresentationMetadata(
@@ -128,7 +133,7 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
       request: request, admission: admission, current: current, fileURL: fileURL,
       onPresented: onPresented, onFinished: onFinished)
     guard supports(session.dataSource.item) else { throw LocalPreviewError.unsupported }
-    guard current(), ready else { throw LocalPreviewError.unavailable }
+    guard current(), ready(presentationHost) else { throw LocalPreviewError.unavailable }
     active = session
     session.controller.delegate = self
     let completion: @MainActor @Sendable () -> Void = {
@@ -142,7 +147,7 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
         return session.lifetime
       }
     #endif
-    host?.present(session.controller, animated: true, completion: completion)
+    presentationHost?.present(session.controller, animated: true, completion: completion)
     session.controller.presentationController?.delegate = self
     return session.lifetime
   }
@@ -248,7 +253,7 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
     #endif
     return UIApplication.shared.isProtectedDataAvailable
   }
-  private var ready: Bool {
+  private func ready(_ host: UIViewController?) -> Bool {
     #if DEBUG
       if testDriver != nil { return true }
     #endif

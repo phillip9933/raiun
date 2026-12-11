@@ -558,7 +558,7 @@ struct BrowserView: View {
     let accountPresentations = AnyView(
       spacePresentations
         .sheet(item: $accountSearch) { context in
-          SearchView(context: context) { search = "" }
+          SearchView(context: context, includesSavedCopies: true) { search = "" }
         }
         .sheet(item: $accountFavorites) { context in
           FavoritesView(context: context) { search = "" }

@@ -233,6 +233,9 @@ jobs:
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
               -only-testing:RaiunUITests/DocumentEditorUndoUITests \
               -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+              -only-testing:RaiunAppTests/SavedCopySearchTests \
+              -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \
+              -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
               -only-testing:RaiunAppTests/OCNoteExportTests \
               -only-testing:RaiunAppTests/OfflineFileSortTests \
               -only-testing:RaiunAppTests/FavoritesMutationTests/testFolderFavoriteCanBeLocatedAndRemoved \
@@ -257,6 +260,9 @@ jobs:
             -only-testing:RaiunAppTests/BrowserThumbnailTests \
             -only-testing:RaiunAppTests/BrowserFileDisplayTests \
             -only-testing:RaiunAppTests/DocumentEditorToolsTests \
+            -only-testing:RaiunAppTests/SavedCopySearchTests \
+            -only-testing:RaiunAppTests/LocalPreviewPresenterTests/testUnmountedScopedHostNeverUsesDefaultPreviewRoute \
+            -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
             -only-testing:RaiunAppTests/OCNoteFormattingOrderTests \
             -only-testing:RaiunAppTests/OAuthSessionTests \
             -only-testing:RaiunAppTests/OfflineDownloadReviewTests \
@@ -384,6 +390,7 @@ jobs:
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
+                                           "upload-picker-",
                                            "settings-scrolled-", "bottom-navigation-")):
                       continue
                   name = attachment["exportedFileName"]

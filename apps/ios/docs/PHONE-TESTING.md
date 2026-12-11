@@ -1,12 +1,13 @@
 # iPhone test candidates
 
 The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `bd911fb1` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
+build at `35b92885` (`app.raiun.ios`, version `0.1.0`, build `1`). The app
 launched to Files with the five pinned tabs. The left-edge drawer opened
 Settings. Appearance showed English and all four choices for Dock, Top bar,
-and Menu.
-Closing Settings returned to Personal with preferences intact.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48669985378)
+and Menu. Bottom navigation showed five active switches alongside their
+reorder handles. Cancel discarded the draft. Closing Settings returned to
+Personal with preferences intact.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48675038979)
 
 On the earlier `6008ecc1`, **Add account** opened the prefilled connection
 form. **Cancel** returned to Personal. The smoke check did not submit

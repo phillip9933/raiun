@@ -63,6 +63,62 @@
 
   @MainActor
   final class LocalPreviewNativeTests: XCTestCase {
+    func testExactScopedAnchorPresentsInsideExistingSheet() async throws {
+      let h = try LocalPreviewHarness(test: self)
+      let scene = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+      let previousKey = scene.windows.first { $0.isKeyWindow }
+      let presenter = LocalPreviewPresenter()
+      let scope = LocalPreviewPresentationHost()
+      let sheetMounted = expectation(description: "The search sheet appeared")
+      let host = UIHostingController(
+        rootView: Text("Synthetic browser")
+          .sheet(isPresented: .constant(true)) {
+            Text("Synthetic search")
+              .background(LocalPreviewAnchor(host: scope).frame(width: 0, height: 0))
+              .onAppear { sheetMounted.fulfill() }
+          })
+      let window = UIWindow(windowScene: scene)
+      window.rootViewController = host
+      window.makeKeyAndVisible()
+      presenter.attach(host)
+      addTeardownBlock {
+        await presenter.invalidateAndWait()
+        await MainActor.run {
+          window.isHidden = true
+          window.rootViewController = nil
+          previousKey?.makeKey()
+        }
+      }
+      let mounted = await XCTWaiter().fulfillment(of: [sheetMounted], timeout: 5)
+      XCTAssertEqual(mounted, .completed)
+      guard mounted == .completed else { return }
+      let exactHost = try XCTUnwrap(scope.controller)
+      XCTAssertTrue(exactHost.viewIfLoaded?.window === window)
+      let existingSheet = try XCTUnwrap(host.presentedViewController)
+      if let transition = existingSheet.transitionCoordinator {
+        let ready = expectation(description: "Search presentation transition finished")
+        if !transition.animate(alongsideTransition: nil, completion: { _ in ready.fulfill() }) {
+          ready.fulfill()
+        }
+        let settled = await XCTWaiter().fulfillment(of: [ready], timeout: 3)
+        XCTAssertEqual(settled, .completed)
+        guard settled == .completed else { return }
+      }
+      let previewPresented = expectation(description: "The scoped preview appeared")
+      let lifetime = try presenter.present(
+        record: h.record, account: h.data.account, admission: UUID(), scopedHost: scope,
+        current: { true }, fileURL: { try h.catalog.fileURL(for: h.record) },
+        onPresented: { receipt in
+          XCTAssertEqual(receipt.request.record, h.record)
+          previewPresented.fulfill()
+        })
+      let visible = await XCTWaiter().fulfillment(of: [previewPresented], timeout: 8)
+      XCTAssertEqual(visible, .completed)
+      XCTAssertTrue(host.presentedViewController === existingSheet)
+      presenter.dismiss(lifetime)
+    }
+
     func testRealImmediateDismissalWaitsForPendingPresentationAndNeverRecordsReceipt() async throws
     {
       let h = try LocalPreviewHarness(test: self)

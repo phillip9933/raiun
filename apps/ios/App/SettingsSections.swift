@@ -23,7 +23,9 @@ struct SettingsAccountsSection: View {
             .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
             .accessibilityHidden(true)
           VStack(alignment: .leading) {
-            Text(account.displayName).settingsProbeGeometry("Account name")
+            Text(account.displayName).font(.body)
+              .fixedSize(horizontal: false, vertical: true)
+              .settingsProbeGeometry("Account name")
             Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityLabel("Server: \(account.server.host ?? "")")
@@ -281,7 +283,7 @@ struct RaiunAppearanceRowLabel: View {
           .frame(width: 22)
           .accessibilityHidden(true)
       }
-      Text(title).fixedSize(horizontal: false, vertical: true)
+      Text(title).font(.body).fixedSize(horizontal: false, vertical: true)
     }
   }
 }
@@ -316,6 +318,7 @@ struct SettingsAboutSection: View {
           .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
           .contentShape(Rectangle())
       }
+      .buttonStyle(.plain)
       .settingsProbeGeometry("Source and support")
       .raiunSettingsRowSurface()
 

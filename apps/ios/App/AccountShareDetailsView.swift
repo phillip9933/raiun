@@ -114,7 +114,7 @@ struct AccountShareDetailsView: View {
           }
         }
       }
-      if details.canLocatePublicLinkResource {
+      if details.canLocatePublicLinkResource || details.canLocateOrdinaryShareResource {
         Section {
           if locationLookup != nil {
             ProgressView("Locating shared item…")
@@ -170,7 +170,9 @@ struct AccountShareDetailsView: View {
   }
 
   private func locateReviewedItem(_ review: AccountShareInventoryDetails) {
-    guard locationLookup == nil, isCurrent(), review.canLocatePublicLinkResource else { return }
+    guard locationLookup == nil, isCurrent(),
+      review.canLocatePublicLinkResource || review.canLocateOrdinaryShareResource
+    else { return }
     let requested = attempt
     locationUnavailable = false
     locationLookup = Task { @MainActor in

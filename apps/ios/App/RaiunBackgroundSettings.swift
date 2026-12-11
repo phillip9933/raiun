@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 
 struct RaiunBackgroundSettings: View {
+  @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var background: RaiunBackgroundImageStore
   @State private var selectedPhoto: PhotosPickerItem?
   @State private var showingPreview = false
@@ -11,9 +12,9 @@ struct RaiunBackgroundSettings: View {
     Section {
       PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
         if hasImage {
-          Label("Replace image", systemImage: "photo")
+          RaiunAppearanceRowLabel("Replace image", icon: "photo")
         } else {
-          Label("Choose from photos", systemImage: "photo")
+          RaiunAppearanceRowLabel("Choose from photos", icon: "photo")
         }
       }
       .disabled(!background.isReady || background.isBusy)
@@ -42,8 +43,13 @@ struct RaiunBackgroundSettings: View {
       }
     } header: {
       Text("Background image")
+        .font(.subheadline.weight(.semibold)).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+        .textCase(nil)
     } footer: {
       Text("Stored only on this device.")
+        .font(.footnote).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .task(id: selectedPhoto) {
       guard let photo = selectedPhoto else { return }

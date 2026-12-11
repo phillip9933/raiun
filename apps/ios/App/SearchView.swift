@@ -1,15 +1,27 @@
 import RaiunCore
 import SwiftUI
 
+private struct SavedCopySearchScope {
+  let accountID: Data
+  let server: Data
+  let scene: AppLockSceneState.ID
+  let sceneRevision: UUID
+  let admission: AppLockController.Admission
+}
+
 struct SearchView: View {
   @Environment(\.raiunTheme) private var theme
   let context: AccountSearchContext
   let onLocated: () -> Void
   private let notice: LocalizedStringKey?
+  private let includesSavedCopies: Bool
   private let isPresentationCurrent: @MainActor () -> Bool
   private let canReturnAfterLocating: @MainActor () -> Bool
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var pattern = ""
   @State private var page: SearchPage?
   @State private var searching = false
@@ -18,17 +30,23 @@ struct SearchView: View {
   @State private var selectionTask: Task<Void, Never>?
   @State private var queryID = UUID()
   @State private var retryCount = 0
+  @State private var savedCopyScope: SavedCopySearchScope?
+  @State private var savedCopyFailure: LocalizedStringKey?
+  @State private var savedCopyHost = LocalPreviewPresentationHost()
+  @State private var savedCopyPreview: LocalPreviewLifetime?
   @FocusState private var focused: Bool
   @ScaledMetric(relativeTo: .body) private var queryLineMinimum = 24
 
   init(
     context: AccountSearchContext, initialPattern: String = "", notice: LocalizedStringKey? = nil,
+    includesSavedCopies: Bool = false,
     isPresentationCurrent: @escaping @MainActor () -> Bool = { true },
     canReturnAfterLocating: @escaping @MainActor () -> Bool = { true },
     onLocated: @escaping () -> Void
   ) {
     self.context = context
     self.notice = notice
+    self.includesSavedCopies = includesSavedCopies
     self.isPresentationCurrent = isPresentationCurrent
     self.canReturnAfterLocating = canReturnAfterLocating
     self.onLocated = onLocated
@@ -84,6 +102,7 @@ struct SearchView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("search.account.candidate-notice")
         }
+        savedCopyResults
         if !available {
           Text(AccountSearchError.unavailable.localizedDescription)
         } else if let failure {
@@ -98,7 +117,7 @@ struct SearchView: View {
             Text("Showing up to 50 matches. Refine your search to find more.")
               .foregroundStyle(theme.mutedText)
           }
-          if page.locators.isEmpty {
+          if page.locators.isEmpty && currentSavedCopyResults?.records.isEmpty != false {
             Text(
               page.isCapped
                 ? "No ordinary files in these results." : "No matching ordinary files.")
@@ -138,6 +157,14 @@ struct SearchView: View {
         if locating { ProgressView("Checking the file’s location…") }
       }
       .listStyle(.plain)
+      .background {
+        if includesSavedCopies {
+          LocalPreviewAnchor(host: savedCopyHost)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+        }
+      }
       .opaqueNavigationBarOnModernIOS()
       .scrollDismissesKeyboard(.interactively)
       .settingsProbeGeometry("Search results list")
@@ -169,13 +196,30 @@ struct SearchView: View {
           focused = false
           page = nil
           failure = nil
+          revokeSavedCopyScope()
         }
       }
+      .onChange(of: sceneID) { _, _ in
+        revokeSavedCopyScope()
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active {
+          captureSavedCopyScope()
+        } else {
+          revokeSavedCopyScope()
+        }
+      }
+      .onChange(of: query) { _, _ in savedCopyFailure = nil }
+      .onReceive(store.appLock.objectWillChange) { _ in
+        revokeSavedCopyScope()
+      }
+      .onAppear { captureSavedCopyScope() }
       .onDisappear {
         selectionTask?.cancel()
         focused = false
         pattern = ""
         page = nil
+        revokeSavedCopyScope()
       }
     }
   }
@@ -189,12 +233,122 @@ struct SearchView: View {
     #endif
   }
 
+  @ViewBuilder private var savedCopyResults: some View {
+    if let results = currentSavedCopyResults,
+      !results.records.isEmpty || savedCopyFailure != nil
+    {
+      Section {
+        if results.isCapped {
+          Text("Showing up to 50 saved copies. Refine your search to find more.")
+            .foregroundStyle(theme.mutedText)
+            .accessibilityIdentifier("search.account.saved-copy.cap")
+        }
+        ForEach(results.records.indices, id: \.self) { index in
+          let record = results.records[index]
+          Button {
+            openSavedCopy(record)
+          } label: {
+            HStack(alignment: .top, spacing: 14) {
+              Image(systemName: "doc")
+                .font(.system(size: 26)).foregroundStyle(theme.accent)
+                .frame(width: 34).accessibilityHidden(true)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(record.item.name).font(.body).foregroundStyle(.primary)
+                  .fixedSize(horizontal: false, vertical: true)
+                Text("Open saved copy").font(.caption)
+                  .foregroundStyle(theme.mutedText)
+                  .fixedSize(horizontal: false, vertical: true)
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+          .buttonStyle(.plain)
+          .disabled(!savedCopyScopeIsCurrent)
+          .accessibilityIdentifier("search.account.saved-copy.result.\(index)")
+        }
+        if let savedCopyFailure {
+          Text(savedCopyFailure)
+            .foregroundStyle(theme.mutedText)
+            .accessibilityIdentifier("search.account.saved-copy.error")
+        }
+      } header: {
+        Text("Saved on this device")
+          .accessibilityIdentifier("search.account.saved-copy.section")
+      }
+    }
+  }
+
+  private var currentSavedCopyResults: SavedCopySearchResults? {
+    guard savedCopyScopeIsCurrent else { return nil }
+    return SavedCopySearchResults.matching(
+      library.offline, accountID: context.account.id, query: query)
+  }
+
+  private var savedCopyScopeIsCurrent: Bool {
+    guard let scope = savedCopyScope, scenePhase == .active, sceneID == scope.scene,
+      store.searchContextIsCurrent(context), isPresentationCurrent(),
+      let account = store.selectedAccount,
+      scope.accountID == Data(context.account.id.utf8),
+      scope.server == Data(context.account.server.absoluteString.utf8),
+      account.id.utf8.elementsEqual(context.account.id.utf8),
+      account.server.absoluteString.utf8.elementsEqual(context.account.server.absoluteString.utf8),
+      store.appLock.ownerSceneRevision(scope.scene) == scope.sceneRevision,
+      store.appLock.accepts(scope.admission)
+    else { return false }
+    return true
+  }
+
+  private func captureSavedCopyScope() {
+    guard includesSavedCopies, !store.isUITest, available, scenePhase == .active, let sceneID,
+      let account = store.selectedAccount,
+      account.id.utf8.elementsEqual(context.account.id.utf8),
+      account.server.absoluteString.utf8.elementsEqual(context.account.server.absoluteString.utf8),
+      let sceneRevision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission(), store.appLock.accepts(admission)
+    else {
+      savedCopyScope = nil
+      return
+    }
+    savedCopyScope = SavedCopySearchScope(
+      accountID: Data(context.account.id.utf8),
+      server: Data(context.account.server.absoluteString.utf8),
+      scene: sceneID, sceneRevision: sceneRevision, admission: admission)
+  }
+
+  private func openSavedCopy(_ captured: OfflineRecord) {
+    guard savedCopyScopeIsCurrent,
+      let current = SavedCopySearchResults.currentRecord(
+        captured, in: library.offline, accountID: context.account.id, query: query),
+      savedCopyScopeIsCurrent
+    else {
+      savedCopyFailure = "This saved copy is no longer available."
+      return
+    }
+    do {
+      savedCopyPreview = try store.presentLocalPreview(current, scopedHost: savedCopyHost) {
+        savedCopyScopeIsCurrent
+      }
+      savedCopyFailure = nil
+    } catch {
+      savedCopyFailure = "Couldn’t open the saved copy. Check it in Offline and try again."
+    }
+  }
+
+  private func revokeSavedCopyScope() {
+    savedCopyScope = nil
+    savedCopyFailure = nil
+    if let savedCopyPreview {
+      self.savedCopyPreview = nil
+      store.localPreview.dismiss(savedCopyPreview)
+    }
+  }
+
   private func runSearch() async {
     guard !Task.isCancelled else { return }
     let requestID = UUID()
     queryID = requestID
     page = nil
     failure = nil
+    savedCopyFailure = nil
     guard !query.isEmpty, available else {
       searching = false
       return

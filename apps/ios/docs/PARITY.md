@@ -138,11 +138,21 @@ categories as Android. The labels keep their full width at accessibility
 text sizes.
 Bottom navigation keeps the pin switches visible while the native reorder
 handles are active. Save applies the draft and Cancel discards it.
+Appearance gives the background picker and file-list header explicit
+scaling and text colors. Settings gives the account name and Close
+control explicit scalable text. The native accessibility rerun is pending.
 
 The Files top bar finish now spans the search header, breadcrumbs and
 sort controls. The status area keeps a solid theme color. Unselected
 grid tiles over wallpaper use a lighter tint when Reduce Transparency
 is off. Selected tiles retain a stronger surface.
+
+Account-wide Search can find saved ordinary copies while an online search
+runs or the server is unavailable. Results under **Saved on this device**
+use the current account's offline catalog. Raiun checks the exact active
+scene and the current saved item before opening Quick Look. Saved results
+are separate from the online search used to locate shared items. Native
+preview and accessibility acceptance are pending.
 
 The ordinary TXT and Markdown editor offers **Save a copy to Files**.
 It snapshots the reviewed text, preserves its UTF-8 encoding mark and
@@ -657,9 +667,10 @@ the inventory. **Shared by me** can revoke an eligible direct user or
 group grant after confirmation. Raiun rechecks the reviewed grant and
 refreshes the inventory to verify that the grant is gone. If the
 outcome is uncertain, the detail screen offers a fresh check.
-An eligible public link offers **Locate shared item**. Raiun rechecks the
-reviewed share, looks for one exact resource identity in search, and verifies
-the containing folder before opening it in Files. **Revoke share** uses the
+Eligible public links and ordinary outgoing user or group shares offer
+**Locate shared item**. Raiun rechecks the reviewed share, looks for one
+exact resource identity in search and verifies the containing folder before
+opening it in Files. Public link **Revoke share** uses the
 same location check, then verifies the exact link and reloads the public
 links list to confirm its removal. Inventory editing, native testing and live
 acceptance remain open.

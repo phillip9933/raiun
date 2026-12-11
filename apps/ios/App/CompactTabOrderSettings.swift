@@ -80,6 +80,7 @@ struct CompactTabOrderSettings: View {
     .navigationTitle("Bottom navigation")
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(true)
+    .opaqueNavigationBarOnModernIOS()
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
         Button("Cancel") { dismiss() }

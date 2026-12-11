@@ -42,26 +42,85 @@ extension ItemSharingClient {
 
     try Task.checkCancellation()
     try await requireCurrent()
-    let page = try await SearchClient(account: account, transport: scoped).search(
+    return try await locateExactOrdinaryResource(
+      identity: identity, pattern: pattern, credential: credential,
+      transport: scoped, requireCurrent: requireCurrent)
+  }
+
+  /// Locates one reviewed direct user/group grant without changing server state.
+  /// The OCS path is only a bounded search seed; exact identity and ordinary
+  /// file/folder proof come from the account inventory, search locator and DAV.
+  public func locateAccountShareResource(
+    _ reviewed: AccountShareInventoryDetails, in inventory: AccountShareInventory,
+    credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void = {}
+  ) async throws -> SearchLocation {
+    guard let pattern = reviewed.ordinaryShareLocatePattern,
+      let identity = reviewed.grantIdentity,
+      Data(account.id.utf8) == identity.accountID,
+      Data(account.server.absoluteString.utf8) == identity.server,
+      Data(inventory.accountID.utf8) == identity.accountID,
+      Data(inventory.server.absoluteString.utf8) == identity.server,
+      inventory.rows.filter({
+        $0.id == reviewed.row.id && $0.wireShareID == identity.shareID
+          && $0.exactIdentity == identity
+      }).count == 1
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let scoped = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
+    let currentInventory = try await ItemSharingClient(account: account, transport: scoped)
+      .accountInventory(credential: credential, requireCurrent: requireCurrent)
+    try await requireCurrent()
+    guard Data(currentInventory.accountID.utf8) == identity.accountID,
+      Data(currentInventory.server.absoluteString.utf8) == identity.server
+    else { throw ItemSharingError.inventoryRowUnavailable }
+    let currentMatches = currentInventory.rows.filter { $0.exactIdentity == identity }
+    guard currentMatches.count == 1, let current = currentMatches.first,
+      current.kind == reviewed.row.kind,
+      Self.sameInventoryValue(current.path, reviewed.row.path),
+      Self.sameInventoryValue(current.recipientName, reviewed.row.recipientName),
+      Self.sameInventoryValue(current.label, reviewed.row.label),
+      Self.sameInventoryValue(current.expiration, reviewed.row.expiration),
+      current.verifiedPermissions == reviewed.permissions
+    else { throw ItemSharingError.inventoryRowUnavailable }
+
+    return try await locateExactOrdinaryResource(
+      identity: identity, pattern: pattern, credential: credential,
+      transport: scoped, requireCurrent: requireCurrent)
+  }
+
+  private func locateExactOrdinaryResource(
+    identity: AccountShareInventoryIdentity, pattern: String,
+    credential: AccessCredential, transport: any HTTPTransport,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> SearchLocation {
+    guard let identityAccountID = String(data: identity.accountID, encoding: .utf8) else {
+      throw ItemSharingError.inventoryRowUnavailable
+    }
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let page = try await SearchClient(account: account, transport: transport).search(
       pattern: pattern, credential: credential)
     try await requireCurrent()
-    guard page.accountID.utf8.elementsEqual(account.id.utf8),
+    guard page.accountID.utf8.elementsEqual(identityAccountID.utf8),
       page.pattern.utf8.elementsEqual(pattern.utf8), !page.isCapped
     else { throw ItemSharingError.inventoryRowUnavailable }
     let matches = page.locators.filter {
       Data($0.resourceID.utf8).elementsEqual(identity.resourceID)
     }
     guard matches.count == 1, let locator = matches.first,
-      locator.accountID.utf8.elementsEqual(identity.accountID),
+      locator.accountID.utf8.elementsEqual(identityAccountID.utf8),
       locator.isFolder == identity.isFolder
     else { throw ItemSharingError.inventoryRowUnavailable }
 
     try Task.checkCancellation()
     try await requireCurrent()
-    let location = try await SearchHydrator(account: account, transport: scoped).resolve(
+    let location = try await SearchHydrator(account: account, transport: transport).resolve(
       locator, credential: credential)
     try await requireCurrent()
-    guard location.accountID.utf8.elementsEqual(identity.accountID),
+    guard location.accountID.utf8.elementsEqual(identityAccountID.utf8),
       Data(location.item.id.utf8).elementsEqual(identity.resourceID),
       location.item.isFolder == identity.isFolder,
       location.item.isEncryptedBoundary == false,

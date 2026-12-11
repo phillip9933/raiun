@@ -141,6 +141,27 @@
       XCTAssertEqual(receipts, 0)
     }
 
+    func testUnmountedScopedHostNeverUsesDefaultPreviewRoute() throws {
+      let h = try LocalPreviewHarness(test: self)
+      let missingHost = LocalPreviewPresentationHost()
+      var resolutions = 0
+      XCTAssertThrowsError(
+        try h.presenter.present(
+          record: h.record, account: h.data.account,
+          admission: UUID(), scopedHost: missingHost, current: { true },
+          fileURL: {
+            resolutions += 1
+            return try h.catalog.fileURL(for: h.record)
+          },
+          onPresented: { _ in XCTFail("A missing host produced a receipt") }))
+      XCTAssertEqual(resolutions, 0)
+      XCTAssertTrue(h.driver.controllers.isEmpty)
+
+      try h.begin()
+      h.driver.appeared()
+      XCTAssertEqual(h.receipts.count, 1)
+    }
+
     func testReplacementPresentationCannotAcceptOldCompletion() async throws {
       let h = try LocalPreviewHarness(test: self)
       try h.begin()

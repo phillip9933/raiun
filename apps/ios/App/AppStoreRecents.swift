@@ -96,20 +96,28 @@ extension AppStore {
       })
   }
 
-  func presentLocalPreview(_ record: OfflineRecord) throws {
+  @discardableResult
+  func presentLocalPreview(
+    _ record: OfflineRecord, scopedHost: LocalPreviewPresentationHost? = nil,
+    whileCurrent: @escaping @MainActor () -> Bool = { true }
+  ) throws -> LocalPreviewLifetime {
     guard !isUITest else { throw AccountRecentsError.sampleAccount }
+    guard whileCurrent() else { throw LocalPreviewError.unavailable }
     onlinePreview.browserContextChanged()
     guard let account = selectedAccount else { throw LocalPreviewError.unavailable }
     try requireRecentsAccount(account)
     let admission = recents.admissionTicket
-    try localPreview.present(
-      record: record, account: account, admission: admission,
+    return try localPreview.present(
+      record: record, account: account, admission: admission, scopedHost: scopedHost,
       current: {
-        admission == self.recents.admissionTicket && self.recentsAccountIsCurrent(account)
+        whileCurrent() && admission == self.recents.admissionTicket
+          && self.recentsAccountIsCurrent(account)
       },
       fileURL: {
         try self.requireRecentsAccount(account)
-        guard admission == self.recents.admissionTicket else { throw LocalPreviewError.unavailable }
+        guard whileCurrent(), admission == self.recents.admissionTicket else {
+          throw LocalPreviewError.unavailable
+        }
         return try self.library.previewURL(record)
       },
       onPresented: { self.recordPreview($0) })

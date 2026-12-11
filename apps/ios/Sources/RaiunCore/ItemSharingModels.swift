@@ -128,6 +128,20 @@ public struct AccountShareInventoryDetails: Sendable {
   /// Whether this exact reviewed row has the minimum metadata for a fresh, exact-ID locate.
   public var canLocatePublicLinkResource: Bool { publicLinkLocatePattern != nil }
 
+  /// Only an ordinary user or group share with exact resource and file-type
+  /// metadata can be located from the account-wide inventory.
+  public var canLocateOrdinaryShareResource: Bool { ordinaryShareLocatePattern != nil }
+
+  var ordinaryShareLocatePattern: String? {
+    guard let identity = grantIdentity,
+      identity.kind == .user || identity.kind == .group,
+      identity.ordinaryRecipient, identity.recipientID != nil, identity.isFolder != nil,
+      let resourceID = String(data: identity.resourceID, encoding: .utf8),
+      !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return Self.safeLocatePattern(row.path)
+  }
+
   var publicLinkLocatePattern: String? {
     guard let identity = grantIdentity,
       identity.kind == .publicLink, identity.isFolder != nil,

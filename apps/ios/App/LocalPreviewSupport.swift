@@ -56,21 +56,50 @@ final class LocalPreviewDataSource: NSObject, QLPreviewControllerDataSource {
   { item }
 }
 
+@MainActor
+final class LocalPreviewPresentationHost {
+  fileprivate(set) weak var controller: UIViewController?
+}
+
 struct LocalPreviewAnchor: UIViewControllerRepresentable {
-  let presenter: LocalPreviewPresenter
-  func makeCoordinator() -> LocalPreviewPresenter { presenter }
+  enum Target {
+    case presenter(LocalPreviewPresenter)
+    case scopedHost(LocalPreviewPresentationHost)
+
+    @MainActor func attach(_ controller: UIViewController) {
+      switch self {
+      case .presenter(let presenter): presenter.attach(controller)
+      case .scopedHost(let host): host.controller = controller
+      }
+    }
+
+    @MainActor func detach(_ controller: UIViewController) {
+      switch self {
+      case .presenter(let presenter): presenter.detach(controller)
+      case .scopedHost(let host):
+        if host.controller === controller { host.controller = nil }
+      }
+    }
+  }
+
+  let target: Target
+
+  init(presenter: LocalPreviewPresenter) { target = .presenter(presenter) }
+  init(host: LocalPreviewPresentationHost) { target = .scopedHost(host) }
+
+  func makeCoordinator() -> Target { target }
   func makeUIViewController(context: Context) -> UIViewController {
     let controller = UIViewController()
     controller.view.backgroundColor = .clear
     controller.view.isUserInteractionEnabled = false
-    presenter.attach(controller)
+    target.attach(controller)
     return controller
   }
   func updateUIViewController(_ controller: UIViewController, context: Context) {
-    presenter.attach(controller)
+    target.attach(controller)
   }
   static func dismantleUIViewController(
-    _ controller: UIViewController, coordinator: LocalPreviewPresenter
+    _ controller: UIViewController, coordinator: Target
   ) {
     coordinator.detach(controller)
   }

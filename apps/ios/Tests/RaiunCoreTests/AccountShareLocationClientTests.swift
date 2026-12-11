@@ -49,6 +49,137 @@ final class AccountShareLocationClientTests: XCTestCase {
       })
   }
 
+  func testDirectGrantLocateRevalidatesInventoryAndHydratesExactOrdinaryFile() async throws {
+    let transport = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(),
+      SearchFixtures.capabilities(), SearchFixtures.spaces(),
+      SearchFixtures.report([SearchFixtures.row(targetURL.absoluteString, id: targetID)]),
+      SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        davRow(targetURL, id: targetID, name: "Current server name.txt"),
+      ]),
+    ])
+    let (snapshot, review) = ordinaryReviewFixture()
+    let scopeChecks = ObservedRequestCounts()
+
+    let location = try await ItemSharingClient(account: account, transport: transport)
+      .locateAccountShareResource(review, in: snapshot, credential: credential) {
+        await scopeChecks.record(await transport.recorded().count)
+      }
+
+    XCTAssertEqual(location.item.id, targetID)
+    XCTAssertEqual(location.item.name, "Current server name.txt")
+    XCTAssertEqual(location.space.id, SearchFixtures.space.id)
+    let requests = await transport.recorded()
+    XCTAssertEqual(
+      requests.map(\.httpMethod),
+      ["GET", "GET", "GET", "GET", "REPORT", "GET", "PROPFIND"])
+    XCTAssertFalse(
+      requests.contains { ["POST", "PUT", "PATCH", "DELETE"].contains($0.httpMethod ?? "") })
+    let observedCounts = await scopeChecks.values
+    XCTAssertEqual(observedCounts, Set(0...requests.count))
+  }
+
+  func testDirectGrantLocateRejectsChangedRecipientAndDuplicateResourceID() async throws {
+    let (snapshot, review) = ordinaryReviewFixture()
+    let changedRecipient = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(recipient: "Replacement recipient"),
+    ])
+    await assertOrdinaryShareUnlocatable(review, snapshot: snapshot, transport: changedRecipient)
+    let changedRequests = await changedRecipient.recorded()
+    XCTAssertEqual(changedRequests.count, 2)
+
+    let secondURL = SearchFixtures.otherSpace.davRoot.appendingPathComponent("Plan.txt")
+    let ambiguous = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(),
+      SearchFixtures.capabilities(),
+      SearchFixtures.spaces([SearchFixtures.space, SearchFixtures.otherSpace]),
+      SearchFixtures.report([
+        SearchFixtures.row(targetURL.absoluteString, id: targetID),
+        SearchFixtures.row(secondURL.absoluteString, id: targetID),
+      ]),
+    ])
+    await assertOrdinaryShareUnlocatable(review, snapshot: snapshot, transport: ambiguous)
+    let ambiguousRequests = await ambiguous.recorded()
+    XCTAssertEqual(ambiguousRequests.count, 5)
+  }
+
+  func testDirectGrantLocateRejectsWrongNodeTypeEncryptedDAVAndWithdrawnScope() async throws {
+    let (snapshot, review) = ordinaryReviewFixture()
+    let wrongType = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(), SearchFixtures.capabilities(),
+      SearchFixtures.spaces(),
+      SearchFixtures.report([
+        SearchFixtures.row(targetURL.absoluteString, id: targetID, folder: true)
+      ]),
+    ])
+    await assertOrdinaryShareUnlocatable(review, snapshot: snapshot, transport: wrongType)
+
+    let encrypted = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(), SearchFixtures.capabilities(),
+      SearchFixtures.spaces(),
+      SearchFixtures.report([
+        SearchFixtures.row(targetURL.absoluteString, id: targetID)
+      ]), SearchFixtures.spaces(),
+      listing([
+        davRow(SearchFixtures.space.davRoot, id: "root-id", folder: true),
+        encryptedDAVRow(targetURL, id: targetID),
+      ]),
+    ])
+    await assertOrdinaryShareUnlocatable(review, snapshot: snapshot, transport: encrypted)
+
+    let withdrawn = SearchFixtureTransport([
+      sharingCapabilities(), ordinaryInventory(), SearchFixtures.capabilities(),
+      SearchFixtures.spaces(),
+      SearchFixtures.report([
+        SearchFixtures.row(targetURL.absoluteString, id: targetID)
+      ]),
+    ])
+    do {
+      _ = try await ItemSharingClient(account: account, transport: withdrawn)
+        .locateAccountShareResource(review, in: snapshot, credential: credential) {
+          if await withdrawn.recorded().count == 5 { throw CancellationError() }
+        }
+      XCTFail("A withdrawn account/scene scope reached DAV hydration.")
+    } catch is CancellationError {}
+    let withdrawnRequests = await withdrawn.recorded()
+    XCTAssertEqual(withdrawnRequests.count, 5)
+  }
+
+  func testDirectGrantLocateEligibilityRequiresOrdinaryExactUserOrGroupAndSafeName() {
+    let (_, review) = ordinaryReviewFixture()
+    XCTAssertTrue(review.canLocateOrdinaryShareResource)
+    let nonOrdinary = details(
+      identity: ordinaryIdentity(ordinary: false), path: "/Plans/Plan.txt", recipient: "Alice")
+    let unknownKind = details(
+      identity: ordinaryIdentity(kind: .unsupported(99)), path: "/Plans/Plan.txt",
+      recipient: "Alice")
+    let unsafePath = details(
+      identity: ordinaryIdentity(), path: "https://other.test/Plan.txt", recipient: "Alice")
+    XCTAssertFalse(nonOrdinary.canLocateOrdinaryShareResource)
+    XCTAssertFalse(unknownKind.canLocateOrdinaryShareResource)
+    XCTAssertFalse(unsafePath.canLocateOrdinaryShareResource)
+  }
+
+  func testDirectGrantLocateTransportFailureStopsWithoutFallback() async throws {
+    let transport = SearchFixtureTransport([sharingCapabilities()])
+    let (snapshot, review) = ordinaryReviewFixture()
+
+    do {
+      _ = try await ItemSharingClient(account: account, transport: transport)
+        .locateAccountShareResource(review, in: snapshot, credential: credential)
+      XCTFail("A failed inventory transport must not produce a location.")
+    } catch let error as CloudError {
+      XCTAssertEqual(error, .network)
+    } catch {
+      XCTFail("Unexpected transport failure: \(error)")
+    }
+    let requests = await transport.recorded()
+    XCTAssertEqual(requests.count, 2)
+    XCTAssertTrue(requests.allSatisfy { $0.httpMethod == "GET" })
+  }
+
   func testMissingExactIDFailsBeforeDAVHydration() async throws {
     let transport = SearchFixtureTransport([
       SearchFixtures.capabilities(), inventory(),
@@ -270,6 +401,52 @@ final class AccountShareLocationClientTests: XCTestCase {
     }
   }
 
+  private func assertOrdinaryShareUnlocatable(
+    _ review: AccountShareInventoryDetails, snapshot: AccountShareInventory,
+    transport: SearchFixtureTransport, file: StaticString = #filePath, line: UInt = #line
+  ) async {
+    do {
+      _ = try await ItemSharingClient(account: account, transport: transport)
+        .locateAccountShareResource(review, in: snapshot, credential: credential)
+      XCTFail("An unproved direct-share location was returned.", file: file, line: line)
+    } catch let error as ItemSharingError {
+      XCTAssertEqual(error, .inventoryRowUnavailable, file: file, line: line)
+    } catch is CloudError {
+      // SearchHydrator reports encrypted or stale canonical DAV evidence as a typed refusal.
+    } catch is SearchHydrationError {
+      // A canonical resource that is encrypted or stale must stop before a location is returned.
+    } catch {
+      XCTFail("Unexpected direct-share location error: \(error)", file: file, line: line)
+    }
+  }
+
+  private func ordinaryReviewFixture() -> (AccountShareInventory, AccountShareInventoryDetails) {
+    let identity = ordinaryIdentity()
+    let row = AccountShareInventoryRow(
+      id: UUID(), kind: .user, path: "/Plans/Plan.txt", recipientName: "Alice",
+      label: nil, expiration: nil, wireShareID: identity.shareID,
+      exactIdentity: identity, verifiedPermissions: .recognizedBits(1))
+    let snapshot = AccountShareInventory(accountID: account.id, server: account.server, rows: [row])
+    let reviewed = AccountShareInventoryRow(
+      id: row.id, kind: row.kind, path: row.path, recipientName: row.recipientName,
+      label: row.label, expiration: row.expiration, wireShareID: identity.shareID,
+      exactIdentity: nil, verifiedPermissions: .unspecified)
+    return (
+      snapshot,
+      AccountShareInventoryDetails(
+        row: reviewed, permissions: .recognizedBits(1), grantIdentity: identity)
+    )
+  }
+
+  private func ordinaryIdentity(
+    kind: ItemShareKind = .user, ordinary: Bool = true
+  ) -> AccountShareInventoryIdentity {
+    AccountShareInventoryIdentity(
+      accountID: Data(account.id.utf8), server: Data(account.server.absoluteString.utf8),
+      shareID: Data(shareID.utf8), resourceID: Data(targetID.utf8), kind: kind,
+      recipientID: Data("alice-id".utf8), ordinaryRecipient: ordinary, isFolder: false)
+  }
+
   private func reviewFixture() -> (AccountShareInventory, AccountShareInventoryDetails) {
     let identity = identity()
     let row = AccountShareInventoryRow(
@@ -300,7 +477,19 @@ final class AccountShareLocationClientTests: XCTestCase {
     identity: AccountShareInventoryIdentity, path: String?
   ) -> AccountShareInventoryDetails {
     let row = AccountShareInventoryRow(
-      id: UUID(), kind: .publicLink, path: path, recipientName: nil,
+      id: UUID(), kind: identity.kind, path: path,
+      recipientName: identity.kind == .user || identity.kind == .group ? "Alice" : nil,
+      label: nil, expiration: nil, wireShareID: identity.shareID,
+      exactIdentity: nil, verifiedPermissions: .unspecified)
+    return AccountShareInventoryDetails(
+      row: row, permissions: .recognizedBits(1), grantIdentity: identity)
+  }
+
+  private func details(
+    identity: AccountShareInventoryIdentity, path: String?, recipient: String?
+  ) -> AccountShareInventoryDetails {
+    let row = AccountShareInventoryRow(
+      id: UUID(), kind: identity.kind, path: path, recipientName: recipient,
       label: nil, expiration: nil, wireShareID: identity.shareID,
       exactIdentity: nil, verifiedPermissions: .unspecified)
     return AccountShareInventoryDetails(
@@ -312,6 +501,16 @@ final class AccountShareLocationClientTests: XCTestCase {
     return SearchFixtures.json(
       """
       {"ocs":{"meta":{"status": "ok", "statuscode": 100, "message": "OK", "totalitems": "1"},"data":[{"id":"\(shareID)","share_type":3,"item_source":"\(source)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"name":"Reviewed link"}]}}
+      """)
+  }
+
+  private func ordinaryInventory(
+    resourceID: String? = nil, recipient: String = "Alice"
+  ) -> HTTPResponse {
+    let source = resourceID ?? targetID
+    return SearchFixtures.json(
+      """
+      {"ocs":{"meta":{"status":"ok","statuscode":100,"message":"OK","totalitems":"1"},"data":[{"id":"\(shareID)","share_type":0,"item_source":"\(source)","path":"/Plans/Plan.txt","item_type":"file","permissions":1,"share_with":"alice-id","share_with_displayname":"\(recipient)","share_with_user_type":0}]}}
       """)
   }
 
@@ -361,6 +560,16 @@ final class AccountShareLocationClientTests: XCTestCase {
     <d:getcontentlength>12</d:getcontentlength><d:getetag>&quot;v1&quot;</d:getetag>
     <d:getcontenttype>\(folder ? "httpd/unix-directory" : "text/plain")</d:getcontenttype>
     <v:integrity-id/>
+    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+    """
+  }
+
+  private func encryptedDAVRow(_ url: URL, id: String) -> String {
+    """
+    <d:response><d:href>\(url.absoluteString)</d:href><d:propstat><d:prop>
+    <oc:fileid>\(id)</oc:fileid><oc:name>Plan.txt</oc:name>
+    <d:resourcetype/><d:getcontentlength>12</d:getcontentlength>
+    <d:getetag>&quot;v1&quot;</d:getetag><v:integrity-id>encrypted-root</v:integrity-id>
     </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
     """
   }
