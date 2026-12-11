@@ -1562,18 +1562,40 @@ struct BrowserView: View {
         if case .failed(_, needsSignIn: true) = store.spaceDiscovery,
           let account = store.selectedAccount
         {
-          let canReauthorize = account.oauth?.verifiedServerUserID != nil
-          Button(canReauthorize ? LocalizedStringKey("Sign in again") : "Add account") {
-            guard scenePhase == .active, store.selectedAccount == account else { return }
-            addAccount = AddAccountRequest(
-              server: account.server, prefersAppPassword: account.oauth == nil,
-              reauthorizing: canReauthorize ? account : nil)
-          }
-          .buttonStyle(.bordered)
-          .accessibilityIdentifier(
-            canReauthorize ? "files.locations.sign-in-again" : "files.locations.add-account")
+          signInRecoveryButton(for: account)
         }
       }
+    }
+  }
+
+  private func signInRecoveryButton(for account: SavedAccount) -> some View {
+    let scope = currentToolbarScope
+    let canReauthorize = account.oauth?.verifiedServerUserID != nil
+    return Button(canReauthorize ? LocalizedStringKey("Sign in again") : "Add account") {
+      guard let scope, currentToolbarScope == scope, store.selectedAccount == account,
+        addAccount == nil
+      else { return }
+      addAccount = AddAccountRequest(
+        server: account.server, prefersAppPassword: account.oauth == nil,
+        reauthorizing: canReauthorize ? account : nil)
+    }
+    .buttonStyle(.bordered)
+    .disabled(scope == nil)
+    .accessibilityIdentifier(
+      canReauthorize ? "files.locations.sign-in-again" : "files.locations.add-account")
+  }
+
+  @ViewBuilder private func folderStatus(isEmpty: Bool) -> some View {
+    if let failure = store.folderSignInFailure, let account = store.selectedAccount {
+      VStack(spacing: 12) {
+        Text(failure)
+          .multilineTextAlignment(.center)
+        signInRecoveryButton(for: account)
+      }
+      .frame(maxWidth: .infinity)
+      .padding()
+    } else if isEmpty && !store.loading {
+      ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
     }
   }
 
@@ -1620,9 +1642,7 @@ struct BrowserView: View {
       let listedItems = visibleItems
       ScrollView {
         folderFilterControls
-        if listedItems.isEmpty && !store.loading {
-          ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
-        }
+        folderStatus(isEmpty: listedItems.isEmpty)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
           ForEach(listedItems) { item in
             if isSelectingFiles {
@@ -1660,10 +1680,8 @@ struct BrowserView: View {
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
           .listRowSeparator(.hidden)
-        if listedItems.isEmpty && !store.loading {
-          ContentUnavailableView(emptyFolderTitle, systemImage: "folder")
-            .listRowSeparator(.hidden)
-        }
+        folderStatus(isEmpty: listedItems.isEmpty)
+          .listRowSeparator(.hidden)
         ForEach(listedItems) { item in
           if isSelectingFiles {
             selectableFileRow(item)

@@ -173,9 +173,20 @@ final class OAuthSession {
     guard let state else { throw OAuthSessionError.invalidated }
     guard pending == nil else { throw OAuthSessionError.busy }
     try Self.validate(state, binding: binding)
+    guard let token = Self.currentAccessToken(in: state, now: now) else {
+      throw OAuthSessionError.refreshRequired
+    }
+    return try persistCachedAccessToken(token, state: state)
+  }
+
+  private static func currentAccessToken(in state: OIDAuthState, now: Date) -> String? {
     guard let response = state.lastTokenResponse, let token = response.accessToken,
       let expiry = response.accessTokenExpirationDate, expiry > now.addingTimeInterval(60)
-    else { throw OAuthSessionError.refreshRequired }
+    else { return nil }
+    return token
+  }
+
+  private func persistCachedAccessToken(_ token: String, state: OIDAuthState) throws -> String {
     let archive = try Self.encode(state, binding: binding)
     do {
       try prepareForUse()
@@ -197,6 +208,11 @@ final class OAuthSession {
     do { try Self.validate(state, binding: binding) } catch {
       invalidate()
       throw error
+    }
+    // AppAuth returns a still-fresh token on a later main-queue turn.
+    // Commit the current archive synchronously when there is no rotation.
+    if let token = Self.currentAccessToken(in: state, now: .now) {
+      return try persistCachedAccessToken(token, state: state)
     }
     let id = UUID()
     let cancellation = OAuthRefreshCancellation()

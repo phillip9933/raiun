@@ -9,7 +9,7 @@ import XCTest
 final class OAuthSessionTests: XCTestCase {
   private enum StorageFailure: Error { case unavailable }
 
-  func testMatchingArchiveUsesAppAuthAndPersistsBeforeReturningCachedToken() async throws {
+  func testMatchingArchivePersistsBeforeReturningCachedToken() async throws {
     let binding = makeBinding()
     let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
     var saved = archive
@@ -175,9 +175,42 @@ final class OAuthSessionTests: XCTestCase {
   }
 
   #if DEBUG
-    func testPreparationFailurePreventsTokenExecutionAndInvalidatesSession() async throws {
+    func testCancelledCachedTokenUseRestoresTheArchiveWithoutInvokingRefresh() async throws {
       let binding = makeBinding()
       let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      var saved = archive
+      var events: [String] = []
+      let session = try OAuthSession(
+        archive: archive, binding: binding,
+        prepareForUse: {
+          saved = Data()
+          events.append("prepare")
+          withUnsafeCurrentTask { $0?.cancel() }
+        },
+        persist: {
+          saved = $0
+          events.append("persist")
+        },
+        refreshExecutor: { _, complete in
+          XCTFail("A current token did not need the refresh callback")
+          complete(nil, OAuthSessionError.refreshFailed)
+        })
+
+      let operation = Task { try await session.freshAccessToken() }
+      do {
+        _ = try await operation.value
+        XCTFail("A canceled folder request received a token")
+      } catch { XCTAssertTrue(error is CancellationError) }
+
+      XCTAssertEqual(events, ["prepare", "persist"])
+      let restored = try OAuthSession(
+        archive: saved, binding: binding, prepareForUse: {}, persist: { _ in })
+      XCTAssertEqual(try restored.cachedAccessToken(), "synthetic-access-token")
+    }
+
+    func testPreparationFailurePreventsTokenExecutionAndInvalidatesSession() async throws {
+      let binding = makeBinding()
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var executed = false
       var persisted = false
       let session = try OAuthSession(
@@ -202,7 +235,7 @@ final class OAuthSessionTests: XCTestCase {
 
     func testCancellationDuringPreparationLeavesMarkerAndDoesNotExecuteRefresh() async throws {
       let binding = makeBinding()
-      let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var durableCredential = archive
       var executed = false
       var persisted = false
@@ -233,7 +266,7 @@ final class OAuthSessionTests: XCTestCase {
 
     func testRotatedRefreshTokenIsPersistedBeforeAccessTokenIsReturned() async throws {
       let binding = makeBinding()
-      let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var saved = archive
       let session = try OAuthSession(
         archive: archive, binding: binding,
@@ -241,7 +274,7 @@ final class OAuthSessionTests: XCTestCase {
         refreshExecutor: { state, complete in
           XCTAssertTrue(saved.isEmpty)
           do {
-            let response = try self.rotatedResponse(state)
+            let response = try self.rotatedResponse(state, expiresIn: 1)
             state.update(with: response, error: nil)
             complete(response.accessToken, nil)
           } catch { complete(nil, error) }
@@ -262,7 +295,7 @@ final class OAuthSessionTests: XCTestCase {
 
     func testPersistenceFailureDiscardsRotatedStateAndPreventsReuse() async throws {
       let binding = makeBinding()
-      let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var attemptedSave = false
       var durableCredential = archive
       let session = try OAuthSession(
@@ -304,7 +337,7 @@ final class OAuthSessionTests: XCTestCase {
     func testInvalidationRejectsLateRefreshWithoutSavingAndPreventsReuse() async throws {
       let held = HeldRefresh()
       let binding = makeBinding()
-      let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var saves = 0
       var durableCredential = archive
       let session = try OAuthSession(
@@ -339,7 +372,7 @@ final class OAuthSessionTests: XCTestCase {
     func testCancellationSignalRejectsQueuedRefreshBeforePersistence() async throws {
       let held = HeldRefresh()
       let binding = makeBinding()
-      let archive = try OAuthSession.bind(archive: rawArchive(), binding: binding)
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var saves = 0
       var durableCredential = archive
       let session = try OAuthSession(
@@ -392,12 +425,14 @@ final class OAuthSessionTests: XCTestCase {
       }
     }
 
-    private func rotatedResponse(_ state: OIDAuthState) throws -> OIDTokenResponse {
+    private func rotatedResponse(_ state: OIDAuthState, expiresIn: Int = 3_600) throws
+      -> OIDTokenResponse
+    {
       OIDTokenResponse(
         request: try XCTUnwrap(state.tokenRefreshRequest()),
         parameters: [
           "access_token": "synthetic-refreshed-access" as NSString,
-          "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: 3_600),
+          "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: expiresIn),
           "refresh_token": "synthetic-rotated-refresh" as NSString,
         ])
     }
@@ -432,14 +467,15 @@ final class OAuthSessionTests: XCTestCase {
 
   private func rawArchive(
     authorizationBinding: OAuthSessionBinding? = nil, tokenBinding: OAuthSessionBinding? = nil,
-    redirect: URL = OIDCConfiguration.redirectURI, includeAccessToken: Bool = true
+    redirect: URL = OIDCConfiguration.redirectURI, includeAccessToken: Bool = true,
+    expiresIn: Int = 3_600
   ) throws -> Data {
     let response = authorization(binding: authorizationBinding ?? makeBinding(), redirect: redirect)
     let tokenAuthorization =
       tokenBinding.map { authorization(binding: $0, redirect: redirect) } ?? response
     let tokenRequest = try XCTUnwrap(tokenAuthorization.tokenExchangeRequest())
     var parameters: [String: NSObject & NSCopying] = [
-      "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: 3_600),
+      "token_type": "Bearer" as NSString, "expires_in": NSNumber(value: expiresIn),
       "refresh_token": "synthetic-refresh-token" as NSString,
     ]
     if includeAccessToken { parameters["access_token"] = "synthetic-access-token" as NSString }

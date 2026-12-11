@@ -412,6 +412,7 @@ jobs:
           elif [[ "$RAIUN_IOS_BACKUP_NETWORK" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/OAuthSessionTests \
+              -only-testing:RaiunAppTests/AppStoreAppLockTests/testFolderSignInRecoveryKeepsLoadedSpacesAndFollowsTheSelectedScope \
               -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests \
               -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests \
               -only-testing:RaiunAppTests/ScanDestinationPickerTests \

@@ -126,6 +126,42 @@
       XCTAssertTrue(store.breadcrumbs.isEmpty)
     }
 
+    func testFolderSignInRecoveryKeepsLoadedSpacesAndFollowsTheSelectedScope() async throws {
+      let h = try AppLockHostedHarness(self)
+      let store = h.store
+      var account = UITestFiles.account
+      let identityProvider = URL(string: "https://identity.example.test")!
+      account.oauth = OAuthSessionBinding(
+        accountID: account.id, server: account.server, issuer: identityProvider.absoluteString,
+        clientID: "test", authorizationEndpoint: identityProvider.appendingPathComponent("auth"),
+        tokenEndpoint: identityProvider.appendingPathComponent("token"),
+        verifiedServerUserID: "test-owner")
+      store.adoptUITest(account: account, space: UITestFiles.space, items: UITestFiles.items)
+      store.recordFolderReadFailure(OAuthSessionError.busy, for: account)
+      XCTAssertNil(store.folderSignInFailure)
+      store.recordFolderReadFailure(CancellationError(), for: account)
+      XCTAssertNil(store.folderSignInFailure)
+      store.recordFolderReadFailure(OAuthSessionError.invalidArchive, for: UITestFiles.account)
+      XCTAssertNil(store.folderSignInFailure)
+
+      store.recordFolderReadFailure(OAuthSessionError.invalidArchive, for: account)
+      XCTAssertEqual(
+        store.folderSignInFailure, OAuthSessionError.invalidArchive.localizedDescription)
+      XCTAssertEqual(store.selectedAccount, account)
+      XCTAssertEqual(store.spaces, [UITestFiles.space])
+      XCTAssertEqual(store.items, UITestFiles.items)
+      guard case .loaded = store.spaceDiscovery else { return XCTFail("Spaces must stay loaded") }
+
+      store.showSpaceLocations()
+      XCTAssertNil(store.folderSignInFailure)
+      XCTAssertEqual(store.spaces, [UITestFiles.space])
+      await store.selectSpace(UITestFiles.space)
+      store.recordFolderReadFailure(OAuthSessionError.invalidArchive, for: account)
+      XCTAssertNotNil(store.folderSignInFailure)
+      h.access.lock()
+      XCTAssertNil(store.folderSignInFailure)
+    }
+
     func testProjectSpaceCreationFromFolderRequiresTheOriginalLocationAndOwner() throws {
       let harness = try AppLockHostedHarness(self)
       let store = harness.store

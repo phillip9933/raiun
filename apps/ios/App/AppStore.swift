@@ -23,7 +23,10 @@ final class AppStore: ObservableObject {
   @Published private var selectedAccountValue: SavedAccount? = nil
   private(set) var selectedAccount: SavedAccount? {
     get { projectionIsCurrent ? selectedAccountValue : nil }
-    set { selectedAccountValue = newValue }
+    set {
+      if selectedAccountValue != newValue { folderSignInFailureValue = nil }
+      selectedAccountValue = newValue
+    }
   }
   @Published private var accountAccentsValue: [String: AccountAccent] = [:]
   private(set) var accountAccents: [String: AccountAccent] {
@@ -39,10 +42,17 @@ final class AppStore: ObservableObject {
   var spaceDiscovery: SpaceDiscovery {
     projectionIsCurrent ? spaceDiscoveryValue : .notChecked
   }
+  @Published private var folderSignInFailureValue: String?
+  var folderSignInFailure: String? {
+    projectionIsCurrent ? folderSignInFailureValue : nil
+  }
   @Published private var selectedSpaceValue: CloudSpace? = nil
   private(set) var selectedSpace: CloudSpace? {
     get { projectionIsCurrent ? selectedSpaceValue : nil }
-    set { selectedSpaceValue = newValue }
+    set {
+      if selectedSpaceValue != newValue { folderSignInFailureValue = nil }
+      selectedSpaceValue = newValue
+    }
   }
   @Published private var itemsValue: [CloudItem] = []
   private(set) var items: [CloudItem] {
@@ -52,7 +62,10 @@ final class AppStore: ObservableObject {
   @Published private var folderValue: URL? = nil
   private(set) var folder: URL? {
     get { projectionIsCurrent ? folderValue : nil }
-    set { folderValue = newValue }
+    set {
+      if folderValue != newValue { folderSignInFailureValue = nil }
+      folderValue = newValue
+    }
   }
   @Published private var breadcrumbsValue: [(name: String, url: URL, itemID: String)] = []
   private(set) var breadcrumbs: [(name: String, url: URL, itemID: String)] {
@@ -671,13 +684,37 @@ final class AppStore: ObservableObject {
       let result = try await network {
         try await client.children(in: space, folder: requestedFolder, credential: credential)
       }
-      guard contentIsReady, generation == epoch, selectedSpace?.id == space.id,
-        folder == requestedFolder
+      guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
+        selectedSpace == space, folder == requestedFolder, !Task.isCancelled
       else {
         return
       }
       items = result
-    } catch { if contentIsReady, generation == epoch { message = userMessage(error) } }
+      folderSignInFailureValue = nil
+    } catch {
+      guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
+        selectedSpace == space, folder == requestedFolder, !Task.isCancelled,
+        !(error is CancellationError)
+      else { return }
+      recordFolderReadFailure(error, for: account)
+    }
+  }
+
+  func recordFolderReadFailure(_ error: any Error, for account: SavedAccount) {
+    guard selectedAccount == account, selectedSpace != nil, !(error is CancellationError) else {
+      return
+    }
+    let failure = userMessage(error)
+    if account.oauth != nil, let sessionError = error as? OAuthSessionError {
+      switch sessionError {
+      case .invalidArchive, .bindingMismatch, .invalidToken, .invalidated, .refreshFailed,
+        .persistenceFailed:
+        folderSignInFailureValue = failure
+        return
+      default: break
+      }
+    }
+    message = failure
   }
 
   func createFolder(name: String) async {
@@ -1090,6 +1127,7 @@ final class AppStore: ObservableObject {
       selectedAccount = account
       spaces = discovered
       spaceDiscoveryValue = .loaded
+      folderSignInFailureValue = nil
       selectedSpace = nil
       items = []
       breadcrumbs = []
