@@ -80,17 +80,24 @@ private struct FavoritesContent: View {
         }
         if let failure = model.failure {
           Section {
-            HStack(alignment: .firstTextBaseline) {
-              Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+            HStack(alignment: .top) {
+              Image(systemName: "exclamationmark.triangle")
+                .padding(.top, 2)
+                .accessibilityHidden(true)
               Text(failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("favorites.error")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
               refresh()
             } label: {
               Text("Refresh Favorites")
                 .fixedSize(horizontal: false, vertical: true)
-            }.disabled(model.busy)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(model.busy)
           }
         }
         if let listing = model.listing {

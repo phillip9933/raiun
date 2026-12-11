@@ -99,17 +99,26 @@ private struct RecentsContent: View {
         if model.busy { ProgressView("Opening Recents…") }
         if let failure = model.failure {
           Section {
-            HStack(alignment: .firstTextBaseline) {
-              Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+            HStack(alignment: .top) {
+              Image(systemName: "exclamationmark.triangle")
+                .padding(.top, 2)
+                .accessibilityHidden(true)
               Text(failure).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("recents.error")
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if model.canRetryFailure {
               Button {
                 reload()
               } label: {
-                Text("Try again").font(.body).fixedSize(horizontal: false, vertical: true)
-              }.disabled(model.busy)
+                Text("Try again")
+                  .font(.body)
+                  .fixedSize(horizontal: false, vertical: true)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .disabled(model.busy)
             }
           }
         }

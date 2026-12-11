@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-sheet-geometry]') && '-sheet-geometry' || contains(github.event.head_commit.message, '[ios-compact-file-actions]') && '-compact-file-actions' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-wallpaper-picker]') && '-wallpaper-picker' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-collections-a11y]') && '-collections-a11y' || contains(github.event.head_commit.message, '[ios-sheet-geometry]') && '-sheet-geometry' || contains(github.event.head_commit.message, '[ios-compact-file-actions]') && '-compact-file-actions' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-wallpaper-picker]') && '-wallpaper-picker' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
           ${{ fromJSON(
             contains(github.event.head_commit.message, '[ios-sheet-geometry]')
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"}]'
-            || ((contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') || contains(github.event.head_commit.message, '[ios-tab-order]') || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') || contains(github.event.head_commit.message, '[ios-compact-file-actions]')) && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
+            || ((contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') || contains(github.event.head_commit.message, '[ios-tab-order]') || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') || contains(github.event.head_commit.message, '[ios-compact-file-actions]') || contains(github.event.head_commit.message, '[ios-collections-a11y]')) && contains(github.event.head_commit.message, '[ios-compact-smoke]'))
               && '[{"runner":"macos-26","xcode":"26.6","device":"iPhone SE (3rd generation)","ios":"26.5"}]'
             || (contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]'))
               && '[{"runner":"macos-15","xcode":"16.4","device":"iPhone 16 Pro","ios":"18.5"},{"runner":"xcode-27","xcode":"27.2","device":"iPhone SE (3rd generation)","ios":"27.2"}]'
@@ -43,6 +43,7 @@ jobs:
       RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
       RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
+      RAIUN_IOS_COLLECTIONS_A11Y: ${{ contains(github.event.head_commit.message, '[ios-collections-a11y]') }}
       RAIUN_IOS_SHEET_GEOMETRY: ${{ contains(github.event.head_commit.message, '[ios-sheet-geometry]') }}
       RAIUN_IOS_COMPACT_FILE_ACTIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-file-actions]') }}
       RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
@@ -295,7 +296,13 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          if [[ "$RAIUN_IOS_SHEET_GEOMETRY" == true ]]; then
+          if [[ "$RAIUN_IOS_COLLECTIONS_A11Y" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \
+              -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_SHEET_GEOMETRY" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot \
               -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \
@@ -579,7 +586,7 @@ jobs:
                    "PreviewBoundaryJourneyTests/testCompactFileActionsCanPreviewAndCancelWithoutCoveringFiles",
                    "LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet",
                    "AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot",
-                   "TranslucentDockUnderlapUITests/",
+                   "TranslucentDockUnderlapUITests/", "FavoritesJourneyTests/", "RecentsJourneyTests/",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
                    "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
@@ -592,7 +599,9 @@ jobs:
                                            "upload-picker-",
                                            "settings-scrolled-", "bottom-navigation-", "details-",
                                            "storm-settings-backup-hub", "native-scoped-quick-look-presentation",
-                                           "app-lock-partial-page-sheet-", "synthetic-dock-underlap-")):
+                                           "app-lock-partial-page-sheet-", "synthetic-dock-underlap-",
+                                           "favorites-sample-", "recents-sample-",
+                                           "light-favorites-", "light-recents-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):
