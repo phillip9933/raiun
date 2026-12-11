@@ -1,6 +1,21 @@
 import RaiunCore
 import SwiftUI
 
+private struct RecentSavedCopyScope {
+  let id = UUID()
+  let contextID: UUID
+  let scene: AppLockSceneState.ID
+  let sceneRevision: UUID
+  let admission: AppLockController.Admission
+  let locator: RecentFileLocator
+  let record: OfflineRecord
+}
+
+private enum RecentSavedCopyFailure: Equatable {
+  case unavailable
+  case cannotOpen
+}
+
 struct RecentsView: View {
   let context: AccountSearchContext
   let showsClose: Bool
@@ -29,13 +44,19 @@ private struct RecentsContent: View {
   let showsClose: Bool
   let onLocated: () -> Void
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @State private var query = ""
   @State private var searchPresented = false
   @State private var actionTask: Task<Void, Never>?
   @State private var actionID = UUID()
+  @State private var savedCopyHost = LocalPreviewPresentationHost()
+  @State private var savedCopyScope: RecentSavedCopyScope?
+  @State private var savedCopyPreview: LocalPreviewLifetime?
+  @State private var savedCopyFailure: RecentSavedCopyFailure?
 
   init(
     context: AccountSearchContext, model: RecentsModel, showsClose: Bool,
@@ -129,6 +150,14 @@ private struct RecentsContent: View {
         }
       }
     }
+    .background {
+      if showsClose {
+        LocalPreviewAnchor(host: savedCopyHost)
+          .frame(width: 0, height: 0)
+          .accessibilityHidden(true)
+          .allowsHitTesting(false)
+      }
+    }
     .navigationTitle("Recents")
     .toolbar {
       if available && model.loaded && !model.entries.isEmpty {
@@ -147,7 +176,14 @@ private struct RecentsContent: View {
     )
     .onChange(of: context.id) { _, _ in clearSearch() }
     .onChange(of: scenePhase) { _, phase in
-      if phase != .active { clearSearch() }
+      if phase != .active {
+        clearSearch()
+        revokeSavedCopyScope()
+      }
+    }
+    .onChange(of: sceneID) { _, _ in revokeSavedCopyScope() }
+    .onChange(of: savedCopyScope.map(savedCopyScopeIsCurrent) == true) { _, current in
+      if !current { revokeSavedCopyScope() }
     }
     .safeAreaInset(edge: .bottom) {
       if showsClose {
@@ -174,11 +210,28 @@ private struct RecentsContent: View {
       if !current {
         clearSearch()
         actionTask?.cancel()
+        revokeSavedCopyScope()
+      }
+    }
+    .onReceive(store.appLock.objectWillChange) { _ in revokeSavedCopyScope() }
+    .alert(
+      "Open saved copy",
+      isPresented: Binding(
+        get: { savedCopyFailure != nil },
+        set: { if !$0 { savedCopyFailure = nil } })
+    ) {
+      Button("OK", role: .cancel) { savedCopyFailure = nil }
+    } message: {
+      if savedCopyFailure == .unavailable {
+        Text("This saved copy is no longer available.")
+      } else {
+        Text("Couldn’t open the saved copy. Check it in Offline and try again.")
       }
     }
     .onDisappear {
       clearSearch()
       actionTask?.cancel()
+      revokeSavedCopyScope()
     }
   }
 
@@ -209,7 +262,7 @@ private struct RecentsContent: View {
       }
       .buttonStyle(.plain)
       .disabled(model.busy)
-      .contextMenu { removeAction(entry) }
+      .contextMenu { recentActions(entry) }
       rowActions(entry)
     }
   }
@@ -239,7 +292,7 @@ private struct RecentsContent: View {
       }
       .buttonStyle(.plain)
       .disabled(model.busy)
-      .contextMenu { removeAction(entry) }
+      .contextMenu { recentActions(entry) }
       rowActions(entry)
     }
     .padding(12)
@@ -255,7 +308,7 @@ private struct RecentsContent: View {
 
   private func rowActions(_ entry: RecentFileLocator) -> some View {
     Menu {
-      removeAction(entry)
+      recentActions(entry)
     } label: {
       Image(systemName: "ellipsis")
         .font(.body.weight(.semibold))
@@ -266,6 +319,16 @@ private struct RecentsContent: View {
     .accessibilityLabel("Actions")
     .accessibilityIdentifier("recents.row.actions")
     .disabled(model.busy)
+  }
+
+  @ViewBuilder private func recentActions(_ entry: RecentFileLocator) -> some View {
+    if canOfferSavedCopy(for: entry) {
+      Button("Open saved copy", systemImage: "doc") {
+        start { openSavedCopy(entry) }
+      }
+      .disabled(model.busy)
+    }
+    removeAction(entry)
   }
 
   @ViewBuilder private func removeAction(_ entry: RecentFileLocator) -> some View {
@@ -281,6 +344,63 @@ private struct RecentsContent: View {
         onLocated()
         if showsClose { dismiss() }
       }
+    }
+  }
+
+  private func canOfferSavedCopy(for entry: RecentFileLocator) -> Bool {
+    guard !store.isUITest, available, scenePhase == .active, let account = store.selectedAccount,
+      let sceneID, store.appLock.ownerSceneRevision(sceneID) != nil
+    else { return false }
+    return RecentSavedCopy.uniqueRecord(for: entry, account: account, records: library.offline)
+      != nil
+  }
+
+  private func savedCopyScopeIsCurrent(_ scope: RecentSavedCopyScope) -> Bool {
+    guard savedCopyScope?.id == scope.id, context.id == scope.contextID, available,
+      scenePhase == .active, sceneID == scope.scene, let account = store.selectedAccount,
+      store.appLock.ownerSceneRevision(scope.scene) == scope.sceneRevision,
+      store.appLock.accepts(scope.admission),
+      RecentSavedCopy.remainsCurrent(scope.locator, among: model.entries)
+    else { return false }
+    return RecentSavedCopy.uniqueRecord(
+      for: scope.locator, account: account, records: library.offline)
+      == scope.record
+  }
+
+  private func openSavedCopy(_ entry: RecentFileLocator) {
+    guard !Task.isCancelled, !store.isUITest, savedCopyPreview?.isFinished != false,
+      available, model.entries.contains(entry), scenePhase == .active,
+      let sceneID, let sceneRevision = store.appLock.ownerSceneRevision(sceneID),
+      let admission = try? store.appLock.captureAdmission(), let account = store.selectedAccount,
+      let record = RecentSavedCopy.uniqueRecord(
+        for: entry, account: account, records: library.offline)
+    else {
+      savedCopyFailure = .unavailable
+      return
+    }
+    let scope = RecentSavedCopyScope(
+      contextID: context.id, scene: sceneID, sceneRevision: sceneRevision, admission: admission,
+      locator: entry, record: record)
+    savedCopyScope = scope
+    do {
+      savedCopyPreview = try store.presentLocalPreview(
+        record, scopedHost: showsClose ? savedCopyHost : nil
+      ) {
+        savedCopyScopeIsCurrent(scope)
+      }
+      savedCopyFailure = nil
+    } catch {
+      savedCopyScope = nil
+      savedCopyFailure = .cannotOpen
+    }
+  }
+
+  private func revokeSavedCopyScope() {
+    savedCopyScope = nil
+    savedCopyFailure = nil
+    if let savedCopyPreview {
+      self.savedCopyPreview = nil
+      store.localPreview.dismiss(savedCopyPreview)
     }
   }
 
