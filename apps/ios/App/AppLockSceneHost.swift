@@ -409,6 +409,15 @@ enum AppLockSceneHost {
           }
         #endif
         return acknowledged
+      case .retainedNavigation:
+        let acknowledged =
+          (current == nil || current?.completed == true)
+          && attached(host, to: window, covering: window.bounds)
+          && AppLockModalVisibility.hasVisibleAncestry(host.view, to: window)
+        #if DEBUG
+          if acknowledged { logWindowDiagnostic(.retainedNavigation) }
+        #endif
+        return acknowledged
       case .unavailable(let stage):
         #if DEBUG
           logWindowDiagnostic(.modalUnavailable, stage: stage)
@@ -453,7 +462,7 @@ enum AppLockSceneHost {
     #if DEBUG
       private enum WindowDiagnosticEvent: String {
         case covered, admitted, modalPending, modalCompleted, modalUnavailable
-        case partialRoot, noModalRoot, readiness, sceneInactive
+        case partialRoot, noModalRoot, retainedNavigation, readiness, sceneInactive
       }
 
       /// Synthetic UI-test diagnostics only. Record no account, view, or accessibility text.

@@ -507,7 +507,7 @@ struct AppNavigation: View {
       NavigationStack {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
-          openAccounts: compact ? { openSettings(.accounts) } : nil,
+          openAccounts: compact ? openAccounts : nil,
           isSpacesTab: source == .tab(.spaces),
           clearQueryRequest: clearQuery, folderAddRequest: folderAddRequest,
           consumeFolderAddRequest: consumeFolderAddRequest, sharedFolderSort: $folderSort,
@@ -595,6 +595,10 @@ struct AppNavigation: View {
     folderAddRequest = nil
     recentOpenRequest = nil
     settingsPage = page
+  }
+
+  private func openAccounts() {
+    openSettings(.accounts)
   }
 
   private func clearDrawerPresentations() {

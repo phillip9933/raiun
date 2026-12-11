@@ -361,16 +361,23 @@ jobs:
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_NAVIGATION_PARITY" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive \
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry \
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testCompletedReceiptDoesNotSuppressANewUncoordinatedTransitionFlag \
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAddAppearsOnAndroidDestinations \
               -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
               -only-testing:RaiunUITests/CompactNavigationUITests/testRootAccountSearchOpensInlineWithoutLeavingFiles \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
               -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
@@ -416,7 +423,8 @@ jobs:
               -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
               -only-testing:RaiunAppTests/OfflineVaultFileStoreTests \
               -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
               "${sheet_selectors[@]}" \
               -resultBundlePath "$result" test-without-building \
@@ -460,7 +468,8 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuAppearanceEachOfferFourFinishes \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
               -only-testing:RaiunUITests/CompactNavigationUITests/testGlassGridKeepsASelectedTileReadableAndSelectable \
               -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \

@@ -306,6 +306,7 @@
         case .visible: outcome = "visible"
         case .partial: outcome = "partial"
         case .noModal: outcome = "no-modal"
+        case .retainedNavigation: outcome = "retained-navigation"
         case .transitioning(_, _): outcome = "transitioning"
         case .unavailable(let stage): outcome = "unavailable:\(stage.rawValue)"
         }
@@ -497,6 +498,61 @@
       XCTAssertTrue(mounted.window.accessibilityElementsHidden)
       content.view.frame = correct
       coordinator.reconcile()
+      XCTAssertTrue(coordinator.privacy.isHidden)
+    }
+
+    func testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive() async throws {
+      let mounted = try Mounted(self)
+      let coordinator = try await open(mounted)
+      let host = try XCTUnwrap(
+        mounted.container.children.compactMap { $0 as? AppLockSceneHost.HostingRoot }.first)
+      let parentView = try XCTUnwrap(host.view.superview)
+      let hostFrame = host.view.frame
+      let start = UIViewController()
+      start.view.backgroundColor = .systemBackground
+      let navigation = UINavigationController(rootViewController: start)
+      host.addChild(navigation)
+      navigation.view.frame = host.view.bounds
+      host.view.addSubview(navigation.view)
+      navigation.didMove(toParent: host)
+      defer {
+        navigation.willMove(toParent: nil)
+        navigation.view.removeFromSuperview()
+        navigation.removeFromParent()
+      }
+      host.view.layoutIfNeeded()
+
+      let next = UIViewController()
+      next.view.backgroundColor = .systemBackground
+      navigation.pushViewController(next, animated: true)
+      let transition = try XCTUnwrap(navigation.transitionCoordinator)
+      let finished = expectation(description: "App-owned navigation completes")
+      transition.animate(alongsideTransition: nil) { _ in finished.fulfill() }
+      guard
+        case .retainedNavigation = AppLockModalVisibility.assess(
+          in: mounted.container, containing: host, window: mounted.window, completed: nil)
+      else {
+        XCTFail("A real push wholly inside the admitted host must be classified as owned.")
+        return
+      }
+      coordinator.reconcile()
+      XCTAssertTrue(coordinator.privacy.isHidden)
+      XCTAssertFalse(mounted.window.accessibilityElementsHidden)
+
+      host.view.removeFromSuperview()
+      coordinator.reconcile()
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+      parentView.addSubview(host.view)
+      host.view.frame = hostFrame
+
+      mounted.send(UIScene.willDeactivateNotification)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+      let finishedNormally = await XCTWaiter().fulfillment(of: [finished], timeout: 5)
+      XCTAssertEqual(finishedNormally, .completed)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      mounted.send(UIScene.didActivateNotification)
       XCTAssertTrue(coordinator.privacy.isHidden)
     }
 

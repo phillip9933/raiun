@@ -15,7 +15,7 @@ struct SettingsAccountsSection: View {
   var onAccountInformation: (@MainActor () -> Void)? = nil
   var onServerConnection: (@MainActor () -> Void)? = nil
   var selectedAccount: SavedAccount? = nil
-  var onSelectAccount: ((SavedAccount) -> Void)? = nil
+  var onSelectAccount: (@MainActor (SavedAccount) -> Void)? = nil
 
   var body: some View {
     Section {

@@ -22,7 +22,7 @@ enum AppLockModalVisibility {
   }
 
   enum Assessment {
-    case visible, partial, noModal
+    case visible, partial, noModal, retainedNavigation
     case transitioning(any UIViewControllerTransitionCoordinator, Set<ObjectIdentifier>)
     case unavailable(RejectionStage)
   }
@@ -88,6 +88,11 @@ enum AppLockModalVisibility {
       guard transitions.count == 1, let transition = transitions.values.first else {
         return .unavailable(.ambiguousTransitions)
       }
+      if leaf == nil, all.allSatisfy({ !$0.isBeingPresented && !$0.isBeingDismissed }),
+        isRetainedNavigation(transition, in: content, window: window, subjects: subjects)
+      {
+        return .retainedNavigation
+      }
       return .transitioning(transition, subjects)
     }
     guard let leaf else { return .noModal }
@@ -101,6 +106,25 @@ enum AppLockModalVisibility {
     guard window.bounds.contains(frame) else { return .unavailable(.leafBounds) }
     guard hasVisibleAncestry(view, to: window) else { return .unavailable(.leafVisibility) }
     return frame == window.bounds ? .visible : .partial
+  }
+
+  private static func isRetainedNavigation(
+    _ transition: any UIViewControllerTransitionCoordinator,
+    in content: UIViewController, window: UIWindow, subjects: Set<ObjectIdentifier>
+  ) -> Bool {
+    // A push or pop can animate inside the same full-window protected host.
+    // Require ownership of both endpoints and of the actual animation container.
+    guard let from = transition.viewController(forKey: .from),
+      let to = transition.viewController(forKey: .to), from !== to,
+      let navigation = to.parent as? UINavigationController, from.parent === navigation,
+      let owned = containment(content), owned.contains(where: { $0 === navigation }),
+      owned.contains(where: { $0 === from }), owned.contains(where: { $0 === to }),
+      subjects.isSubset(of: Set(owned.map(ObjectIdentifier.init))),
+      let view = navigation.viewIfLoaded, view.window === window,
+      transition.containerView.window === window,
+      transition.containerView.isDescendant(of: view), hasVisibleAncestry(view, to: window)
+    else { return false }
+    return true
   }
 
   static func hasVisibleAncestry(_ view: UIView, to window: UIWindow) -> Bool {

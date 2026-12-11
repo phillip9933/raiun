@@ -128,13 +128,17 @@ final class SettingsJourneyTests: XCTestCase {
   func testSettingsGroupsFolderAndCameraBackups() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub",
+      "--ui-lock-window-diagnostics",
+    ]
     app.launch()
     defer { app.terminate() }
     try selectSettings(app)
 
     let settings = app.collectionViews["screen.settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.staticTexts["settings.security.heading"].exists)
     let entry = app.buttons["settings.backups"]
     for _ in 0..<3 where !entry.isHittable { settings.swipeUp() }
     XCTAssertTrue(entry.isHittable)

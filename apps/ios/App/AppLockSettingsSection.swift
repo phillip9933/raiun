@@ -34,7 +34,7 @@ struct AppLockSettingsSection: View {
   @State private var needsActiveScene = false
 
   var body: some View {
-    Section {
+    Group {
       if let saved = access.confirmedSettings {
         let proposed = draft ?? saved
         Toggle(
@@ -93,10 +93,6 @@ struct AppLockSettingsSection: View {
             .raiunSettingsRowSurface()
         }
       }
-    } header: {
-      Text("App Lock")
-    } footer: {
-      Text("Use Face ID, Touch ID, or your device passcode to open Raiun after it locks.")
     }
     .onChange(of: access.confirmedSettings) { _, _ in
       draft = nil

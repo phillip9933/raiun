@@ -10,6 +10,7 @@ struct SettingsView: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.appLockSettingsActions) private var appLockSettingsActions
+  @Environment(\.scenePhase) private var scenePhase
   @AppStorage("appearance") private var appearance = "system"
   @State private var addAccount = false
   @State private var pendingRemoval: SavedAccount?
@@ -21,6 +22,9 @@ struct SettingsView: View {
   @State private var backupAccount: AccountSearchContext?
   @State private var accountInformation: AccountSearchContext?
   @State private var serverConnection: AccountSearchContext?
+  #if RAIUN_VAULT_LINKED
+    @State private var encryptedSpaces: EncryptedSpaceBrowser.Presentation?
+  #endif
 
   init(accountsOnly: Bool = false) {
     self.accountsOnly = accountsOnly
@@ -70,15 +74,47 @@ struct SettingsView: View {
     } header: {
       sectionHeading("Personalization")
     }
-    if let appLockSettingsActions, !store.isUITest {
-      AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
-    }
     Section {
+      if let appLockSettingsActions, !store.isUITest {
+        AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
+      }
+      #if RAIUN_VAULT_LINKED
+        if !store.isUITest {
+          Button(action: openEncryptedSpaces) {
+            #if compiler(>=6.2)
+              HStack(spacing: 12) {
+                entry(
+                  "Encrypted Spaces", detail: "Browse encrypted Spaces and manage biometric unlock",
+                  icon: "lock")
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                  .font(.footnote.weight(.semibold))
+                  .foregroundStyle(theme.mutedText)
+                  .accessibilityHidden(true)
+              }
+            #else
+              entry(
+                "Encrypted Spaces", detail: "Browse encrypted Spaces and manage biometric unlock",
+                icon: "lock")
+            #endif
+          }
+          .disabled(!canOpenEncryptedSpaces)
+          .accessibilityIdentifier("settings.encrypted-spaces")
+          .raiunSettingsRowSurface()
+        }
+      #endif
       settingsLink(
         "Permissions", detail: "Camera and photo library access", icon: "hand.raised",
         identifier: "settings.permissions-link"
       ) {
         SettingsPermissionsView()
+      }
+    } header: {
+      sectionHeading("Security")
+        .accessibilityIdentifier("settings.security.heading")
+    } footer: {
+      if appLockSettingsActions != nil && !store.isUITest {
+        Text("Use Face ID, Touch ID, or your device passcode to open Raiun after it locks.")
       }
     }
     Section {
@@ -124,6 +160,7 @@ struct SettingsView: View {
   private var accountsSection: some View {
     let information: @MainActor () -> Void = { openAccountInformation() }
     let connection: @MainActor () -> Void = { openServerConnection() }
+    let switchAccount: @MainActor (SavedAccount) -> Void = { selectAccount($0) }
     let hasAccount = store.selectedAccount != nil
     return SettingsAccountsSection(
       accounts: store.accounts, accentOverrides: store.accountAccents,
@@ -133,7 +170,7 @@ struct SettingsView: View {
       onAccountInformation: hasAccount ? information : nil,
       onServerConnection: hasAccount ? connection : nil,
       selectedAccount: accountsOnly ? store.selectedAccount : nil,
-      onSelectAccount: accountsOnly ? selectAccount : nil)
+      onSelectAccount: accountsOnly ? switchAccount : nil)
   }
 
   private func selectAccount(_ account: SavedAccount) {
@@ -177,6 +214,11 @@ struct SettingsView: View {
             }
         }
       }
+      #if RAIUN_VAULT_LINKED
+        .sheet(item: $encryptedSpaces) {
+          EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
+        }
+      #endif
   }
 
   private var showsRemoval: Binding<Bool> {
@@ -212,6 +254,22 @@ struct SettingsView: View {
     guard let sceneID else { return }
     cameraBackupScope = try? store.cameraBackupDestinationScope(scene: sceneID)
   }
+
+  #if RAIUN_VAULT_LINKED
+    private var canOpenEncryptedSpaces: Bool {
+      !store.isUITest && !store.loading && !store.recoveryRequired && !store.recoveryInProgress
+        && scenePhase == .active && store.contentIsReady && store.selectedAccount != nil
+        && sceneID != nil
+        && sceneID.flatMap { store.appLock.ownerSceneRevision($0) } != nil
+    }
+
+    private func openEncryptedSpaces() {
+      guard canOpenEncryptedSpaces, let sceneID, scenePhase == .active,
+        let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
+      else { return }
+      encryptedSpaces = presentation
+    }
+  #endif
 
   private var showsBackupHub: Bool {
     #if DEBUG
