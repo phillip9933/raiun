@@ -102,6 +102,14 @@
         arguments.contains("--ui-dock-underlap-test")
         ? UITestFiles.dockUnderlapItems : UITestFiles.items
       adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: items)
+      if arguments.contains("--ui-offline-actions"), selectedAccount == UITestFiles.account,
+        let plan = items.first(where: { $0.id == "project-plan" })
+      {
+        library.installOfflineActionsFixture(
+          OfflineRecord(
+            id: "offline-project-plan", accountID: UITestFiles.account.id,
+            item: plan, spaceID: UITestFiles.space.id, savedAt: .distantPast))
+      }
       if arguments.contains("--ui-recents-open-test"),
         let services = try? UITestFiles.recentOpenServices()
       {

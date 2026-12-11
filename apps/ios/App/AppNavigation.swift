@@ -287,14 +287,15 @@ struct AppNavigation: View {
       compactDestinationWithChrome
         .allowsHitTesting(!menuIsOpen)
         .accessibilityHidden(menuIsOpen)
-      if canDisplayMenu {
-        // Keep the scrim and drawer in place through preview, settlement and cancellation.
+      if menuIsAdmitted && (menuIsOpen || preview > 0) {
+        // Mount the drawer for the drag and open state so the closed menu has no controls.
         Button(action: closeMenu) {
           Rectangle().fill(.black.opacity(0.34 * progress)).ignoresSafeArea()
         }
         .buttonStyle(.plain)
         .allowsHitTesting(menuIsOpen)
         .accessibilityHidden(true)
+        .transition(.opacity)
 
         RaiunCompactDrawer(
           destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
@@ -306,13 +307,14 @@ struct AppNavigation: View {
         )
         .frame(width: width)
         .offset(x: reduceMotion ? 0 : direction * (distance - width))
-        .opacity(menuIsAdmitted ? (reduceMotion ? progress : 1) : 0)
+        .opacity(reduceMotion ? progress : 1)
         .simultaneousGesture(
           drawerGesture(width: width, direction: direction, opening: false),
           including: menuIsOpen ? .all : .none
         )
         .allowsHitTesting(menuIsOpen)
         .accessibilityHidden(!menuIsOpen)
+        .transition(reduceMotion ? .opacity : .move(edge: .leading))
       }
     }
     .overlay(alignment: .leading) {

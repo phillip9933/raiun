@@ -149,7 +149,7 @@ def inspect_bundle(bundle, checkout):
     markers = (b"--ui-accessibility-probe", b"--ui-upload-picker-test", b"--ui-search-results",
                b"RaiunSearchUITestTransport-v1", b"RaiunSettingsProbe: geometry-write-failed",
                b"--ui-text-copy-review-test", b"--ui-file-opening-choice-test",
-               b"--ui-storm-transfers-test",
+               b"--ui-storm-transfers-test", b"--ui-offline-actions",
                b"--ui-public-links", b"RaiunPublicLinksUITestTransport-v1",
                b"--ui-file-versions", b"RaiunFileVersionsUITestTransport-v1",
                b"--ui-trash-inventory", b"RaiunTrashUITestTransport-v1",

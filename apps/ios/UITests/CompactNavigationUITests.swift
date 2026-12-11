@@ -261,11 +261,9 @@ final class CompactNavigationUITests: XCTestCase {
     let widerStart = edge.withOffset(CGVector(dx: 30, dy: 0))
     let shortEnd = edge.withOffset(CGVector(dx: 48, dy: 0))
     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
-    if !menu.isHittable { captureHitFailure(app, name: "menu-button") }
-    XCTAssertTrue(menu.isHittable)
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-before-short-drag")
     widerStart.press(forDuration: 0.08, thenDragTo: shortEnd)
-    XCTAssertFalse(close.exists)
-    XCTAssertTrue(menu.isHittable)
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-after-short-drag")
     widerStart.press(forDuration: 0.08, thenDragTo: end)
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     XCTAssertTrue(settings.isHittable)
@@ -279,13 +277,13 @@ final class CompactNavigationUITests: XCTestCase {
     let dragBack = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.52))
     dragStart.press(forDuration: 0.08, thenDragTo: dragBack)
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
-    XCTAssertTrue(menu.isHittable)
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-after-reverse-drag")
     XCTAssertFalse(settings.exists)
     menu.tap()
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.tap()
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
-    XCTAssertTrue(menu.isHittable)
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-after-close-button")
     XCTAssertFalse(settings.exists)
   }
 
@@ -340,11 +338,28 @@ final class CompactNavigationUITests: XCTestCase {
     let vertical = app.coordinate(withNormalizedOffset: CGVector(dx: 0.026, dy: 0.82))
     let inward = app.coordinate(withNormalizedOffset: CGVector(dx: 0.63, dy: 0.52))
     start.press(forDuration: 0.08, thenDragTo: vertical)
-    XCTAssertFalse(close.exists)
+    assertDrawerClosed(in: app, underlyingControl: refresh, stage: "drawer-after-vertical-drag")
     start.press(forDuration: 0.08, thenDragTo: inward)
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.tap()
-    XCTAssertTrue(refresh.isHittable)
+    assertDrawerClosed(in: app, underlyingControl: refresh, stage: "drawer-returns-to-spaces")
+  }
+
+  @MainActor
+  private func assertDrawerClosed(
+    in app: XCUIApplication, underlyingControl: XCUIElement, stage: String,
+    file: StaticString = #filePath, line: UInt = #line
+  ) {
+    let close = app.buttons["navigation.drawer.close"]
+    let closed = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: close)
+    let disappeared = XCTWaiter.wait(for: [closed], timeout: 5) == .completed
+    let underlyingIsHittable = underlyingControl.isHittable
+    if !disappeared || !underlyingIsHittable { captureHitFailure(app, name: stage) }
+    XCTAssertTrue(
+      underlyingIsHittable, "The underlying screen must accept taps.", file: file, line: line)
+    XCTAssertTrue(
+      disappeared, "The closed drawer must leave the accessibility tree.", file: file, line: line)
   }
 
   @MainActor

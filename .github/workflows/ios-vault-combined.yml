@@ -326,6 +326,7 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod \
               -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile \
               -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \
+              -only-testing:RaiunUITests/OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid \
               -resultBundlePath "$result" test-without-building \
               2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
           elif [[ "$RAIUN_IOS_COLLECTIONS_A11Y" == true ]]; then
@@ -743,7 +744,9 @@ jobs:
                    "LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet",
                    "AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot",
                    "TranslucentDockUnderlapUITests/", "FavoritesJourneyTests/", "RecentsJourneyTests/",
+                   "OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid",
                    "RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles",
+                   "RaiunUITests/testStormFileRowDividersCanBeHidden",
                    "RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile",
                    "RaiunUITests/testStormTransferSummaryKeepsFilesReachable")):
                   continue
@@ -760,7 +763,9 @@ jobs:
                                            "storm-settings-backup-hub", "native-scoped-quick-look-presentation",
                                            "app-lock-partial-page-sheet-", "synthetic-dock-underlap-",
                                            "favorites-sample-", "recents-sample-",
-                                           "light-favorites-", "light-recents-")):
+                                           "light-favorites-", "light-recents-",
+                                           "storm-dark-files-dividers-", "storm-divider-switch-",
+                                           "offline-synthetic-actions-")):
                       continue
                   name = attachment["exportedFileName"]
                   if Path(name).name != name or Path(name).suffix not in (".png", ".txt"):

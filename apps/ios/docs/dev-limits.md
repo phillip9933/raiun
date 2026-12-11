@@ -6,6 +6,14 @@
 - **Scope:** Scroll a synthetic list under the translucent dock, keep covered rows and actions out of the accessibility tree and touch handling, and verify that the final row and Transfers remain reachable. The rehearsal changes no saved settings and uses no network or credentials.
 - **Verification:** The iOS 26.5 SE control launched with Glass and its ordinary sample files. The first underlap run reached the Files list and dock. It did not find the transfer summary, and its accessibility snapshot showed the list ending above the dock. The revised Debug-only overlay measures the dock and Add button clearance, and adds a separate no-transfer layout check. Both revised checks need native validation. [SE simulator results](https://github.com/phillip9933/raiun/actions/runs/48702315897)
 
+## DEV-LIMIT(IOS-029) Synthetic Offline actions
+
+- **Type:** UI fixture.
+- **Control:** Debug builds require both `--ui-testing` and `--ui-offline-actions`. The fixture requires the fixed sample account and a library without any admitted account.
+- **Scope:** Show one synthetic PDF row in memory. The fixture uses no file bytes, local catalog, credentials or network. The UI test cancels the removal prompt in Detailed list and Grid view.
+- **Release behaviour:** Offline shows the selected account's saved files.
+- **Verification:** Native simulator checks are pending. The bundle inspection requires the fixture flag in Debug and checks that Release excludes it.
+
 ## Validation status
 
 See [PARITY.md](PARITY.md) for current native results and pending candidates. Historical entry-specific results below retain their source identifiers. A current Release artifact must pass fixture-exclusion inspection before distribution. UI and accessibility failures remain open; no signing, live-server or physical-device acceptance is claimed.

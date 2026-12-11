@@ -5,6 +5,10 @@ import XCTest
 /// Covers the ordinary Debug sample-account boundary and native layout only.
 /// This does not establish positive Recents protocol or live-server acceptance.
 final class RecentsJourneyTests: XCTestCase {
+  private static let sampleLaunchArguments = [
+    "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics",
+  ]
+
   @MainActor
   func testCollectionsNoticesWrapAndAreReachableAtMaximumTextSize() throws {
     continueAfterFailure = false
@@ -12,7 +16,7 @@ final class RecentsJourneyTests: XCTestCase {
       ProcessInfo.processInfo.environment["RAIUN_COLLECTIONS_MAXIMUM_TEXT"] == "1",
       "Run after verifying maximum accessibility text size on the disposable Simulator.")
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launchArguments = Self.sampleLaunchArguments
     app.launch()
     defer { app.terminate() }
 
@@ -38,21 +42,22 @@ final class RecentsJourneyTests: XCTestCase {
     defer { app.terminate() }
 
     func backgroundRed(topBar: String) throws -> Int {
-      app.launchArguments = [
-        "--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics",
+      let appearanceArguments = [
         "-topBarAppearance", topBar, "-compactDockAppearance", "opaque",
         "-menuAppearance", "opaque",
       ]
+      app.launchArguments = Self.sampleLaunchArguments + appearanceArguments
       app.launch()
       try NavigationJourney.open("recents", in: app)
       XCTAssertTrue(app.staticTexts["recents.error"].waitForExistence(timeout: 10))
       try XCTSkipUnless(
         FilesBrowserChrome.isCompact(in: app),
         "The bundled wallpaper control uses the compact dock.")
-      capture(app, stage: "appearance-\(topBar)")
+      let screenshot = capture(
+        app, stage: "appearance-\(topBar)", additionalArguments: appearanceArguments)
 
       // The lower canvas stays clear of the header, error and compact dock.
-      let image = try XCTUnwrap(app.screenshot().image.cgImage)
+      let image = try XCTUnwrap(screenshot.image.cgImage)
       let region = CGRect(
         x: CGFloat(image.width) * 0.2, y: CGFloat(image.height) * 0.61,
         width: CGFloat(image.width) * 0.6, height: CGFloat(image.height) * 0.2
@@ -117,7 +122,7 @@ final class RecentsJourneyTests: XCTestCase {
   func testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"]
+    app.launchArguments = Self.sampleLaunchArguments
     app.launch()
     defer { app.terminate() }
 
@@ -170,9 +175,11 @@ final class RecentsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func capture(_ app: XCUIApplication, stage: String) {
-    XCTAssertEqual(
-      app.launchArguments, ["--ui-testing", "--ui-theme", "light", "--ui-lock-window-diagnostics"])
+  @discardableResult
+  private func capture(
+    _ app: XCUIApplication, stage: String, additionalArguments: [String] = []
+  ) -> XCUIScreenshot {
+    XCTAssertEqual(app.launchArguments, Self.sampleLaunchArguments + additionalArguments)
     let provenance = XCTAttachment(
       string: """
         mode=ordinary Debug synthetic sample account; IOS-001
@@ -185,14 +192,16 @@ final class RecentsJourneyTests: XCTestCase {
     provenance.name = "recents-\(stage)-synthetic-provenance"
     provenance.lifetime = .keepAlways
     add(provenance)
-    let screenshot = XCTAttachment(screenshot: app.screenshot())
-    screenshot.name = "light-recents-\(stage)-sample-synthetic"
-    screenshot.lifetime = .keepAlways
-    add(screenshot)
+    let screenshot = app.screenshot()
+    let screenshotAttachment = XCTAttachment(screenshot: screenshot)
+    screenshotAttachment.name = "light-recents-\(stage)-sample-synthetic"
+    screenshotAttachment.lifetime = .keepAlways
+    add(screenshotAttachment)
     let hierarchy = XCTAttachment(string: app.debugDescription)
     hierarchy.name = "light-recents-\(stage)-hierarchy-sample-synthetic"
     hierarchy.lifetime = .keepAlways
     add(hierarchy)
+    return screenshot
   }
 
   @MainActor

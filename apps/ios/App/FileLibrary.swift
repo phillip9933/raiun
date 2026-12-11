@@ -162,6 +162,16 @@ final class FileLibrary: ObservableObject {
         uploader: uploader, downloader: downloader)
     }
 
+    // DEV-LIMIT(IOS-029): One unsaved Offline item for the menu UI test.
+    func installOfflineActionsFixture(_ record: OfflineRecord) {
+      let arguments = ProcessInfo.processInfo.arguments
+      guard arguments.contains("--ui-testing"), arguments.contains("--ui-offline-actions"),
+        accessController.contentIsReady, activeAccountID == nil, admittedAccounts.isEmpty,
+        visibleOffline.isEmpty
+      else { return }
+      visibleOffline = [record]
+    }
+
     // DEV-LIMIT(IOS-026): Volatile transfer projections for the Storm UI test.
     func installStormTransferFixture(_ entries: [TransferEntry]) {
       let arguments = ProcessInfo.processInfo.arguments

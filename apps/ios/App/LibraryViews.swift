@@ -31,6 +31,8 @@ struct OfflineView: View {
     let admission: AppLockController.Admission
     var selection = OfflineDownloadSelection()
   }
+  private let itemActionsSize: CGFloat = 44
+
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
   @State private var noteAccess: LocalOCNoteAccess?
@@ -83,7 +85,7 @@ struct OfflineView: View {
               alignment: .leading, spacing: 12
             ) {
               ForEach(records) { record in
-                offlineButton(record)
+                offlineTile(record)
                   .padding(8)
                   .frame(maxWidth: .infinity, alignment: .leading)
                   .background { RaiunFileTileSurface().clipShape(.rect(cornerRadius: 12)) }
@@ -94,10 +96,13 @@ struct OfflineView: View {
             .accessibilityIdentifier("offline.grid")
           } else {
             ForEach(records) { record in
-              offlineButton(record)
-                .listRowBackground(theme.surface)
-                .listRowSeparator(showFileRowDividers ? .visible : .hidden)
-                .listRowSeparatorTint(theme.divider)
+              HStack(spacing: 4) {
+                offlineButton(record)
+                if review == nil { offlineActionsMenu(record) }
+              }
+              .listRowBackground(theme.surface)
+              .listRowSeparator(showFileRowDividers ? .visible : .hidden)
+              .listRowSeparatorTint(theme.divider)
             }
           }
         }
@@ -293,6 +298,13 @@ struct OfflineView: View {
     return display
   }
 
+  private func offlineTile(_ record: OfflineRecord) -> some View {
+    ZStack(alignment: .topTrailing) {
+      offlineButton(record)
+      if review == nil { offlineActionsMenu(record) }
+    }
+  }
+
   private func offlineButton(_ record: OfflineRecord) -> some View {
     Button {
       if var selection = review {
@@ -339,23 +351,45 @@ struct OfflineView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(review?.selection.records.contains(record) == true ? .isSelected : [])
     .contextMenu {
-      if review == nil {
-        if !store.isUITest {
-          Button("Refresh saved copy", systemImage: "arrow.clockwise") {
-            startSavedDownloadRefresh(record)
-          }
-          .disabled(refreshAccess != nil || scenePhase != .active)
-          .accessibilityIdentifier("offline.refresh-saved-copy")
-        }
-        Button("Remove download", systemImage: "trash", role: .destructive) {
-          pendingRemoval = record
-        }
-      }
+      if review == nil { offlineActions(record) }
     }
+  }
+
+  private func offlineActionsMenu(_ record: OfflineRecord) -> some View {
+    Menu {
+      offlineActions(record)
+    } label: {
+      Label("Actions", systemImage: "ellipsis.circle")
+        .labelStyle(.iconOnly)
+        .frame(width: itemActionsSize, height: itemActionsSize)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.borderless)
+    .accessibilityLabel(Text("Actions for \(record.item.name)"))
+    .accessibilityIdentifier("offline.item-actions.\(record.id)")
+    .disabled(
+      scenePhase != .active || !store.contentIsReady || store.recoveryRequired
+        || store.recoveryInProgress)
+  }
+
+  @ViewBuilder private func offlineActions(_ record: OfflineRecord) -> some View {
+    if !store.isUITest {
+      Button("Refresh saved copy", systemImage: "arrow.clockwise") {
+        startSavedDownloadRefresh(record)
+      }
+      .disabled(refreshAccess != nil || scenePhase != .active)
+      .accessibilityIdentifier("offline.refresh-saved-copy")
+    }
+    Button("Remove download", systemImage: "trash", role: .destructive) {
+      pendingRemoval = record
+    }
+    .accessibilityIdentifier("offline.remove-download")
   }
 
   private func offlineTileLabel(_ record: OfflineRecord) -> some View {
@@ -365,6 +399,8 @@ struct OfflineView: View {
         .foregroundStyle(.primary)
         .lineLimit(textSize.isAccessibilitySize ? nil : 3)
         .accessibilityLabel(Text(verbatim: record.item.name))
+        .padding(.trailing, review == nil ? itemActionsSize : 0)
+        .frame(minHeight: review == nil ? itemActionsSize : nil, alignment: .topLeading)
       Color.clear
         .aspectRatio(2, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: 112)

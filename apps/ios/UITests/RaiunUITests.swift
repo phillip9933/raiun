@@ -799,61 +799,63 @@ final class RaiunUITests: XCTestCase {
   @MainActor
   func testStormFileRowDividersCanBeHidden() throws {
     continueAfterFailure = false
-    let app = try launchFixture(theme: "dark")
-    let usesCompactDock = app.descendants(matching: .any)["navigation.dock"].exists
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launch()
+    defer { app.terminate() }
     let plan = app.buttons["files.item.project-plan"]
     XCTAssertTrue(plan.waitForExistence(timeout: 10))
+    let usesCompactDock = FilesBrowserChrome.isCompact(in: app)
     capture(app, name: "storm-dark-files-dividers-on-synthetic")
 
-    try NavigationJourney.open("settings", in: app)
-    let settings = app.collectionViews["screen.settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
-    let appearance = app.buttons["settings.appearance-link"]
-    for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
-    XCTAssertTrue(appearance.isHittable)
-    appearance.tap()
     let appearanceForm = app.collectionViews["screen.appearance"]
-    XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
-    let dividers = app.switches["settings.file-row-dividers"]
-    for _ in 0..<6 where !dividers.isHittable { appearanceForm.swipeUp() }
-    XCTAssertTrue(dividers.waitForExistence(timeout: 5))
-    XCTAssertTrue(dividers.isHittable)
-    XCTAssertEqual(dividers.value as? String, "1")
-    capture(app, name: "storm-divider-switch-before-disable-synthetic")
-    tapStormDividerSwitch(dividers, expected: "0", in: app)
+    func openAppearance() throws {
+      try NavigationJourney.open("settings", in: app)
+      if usesCompactDock || !appearanceForm.exists {
+        // Appearance is the first Settings row. Wait on the action itself.
+        let appearance = app.buttons["settings.appearance-link"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        appearance.tap()
+      }
+      XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
+    }
+
+    try openAppearance()
+    changeStormDividerSwitch(in: appearanceForm, app: app, from: "1", to: "0")
     let backToSettings = app.navigationBars["Appearance"].buttons["Settings"]
-    XCTAssertTrue(backToSettings.waitForExistence(timeout: 5))
-    XCTAssertTrue(backToSettings.isHittable)
     backToSettings.tap()
     if usesCompactDock {
       let closeSettings = app.buttons["settings.close"]
       XCTAssertTrue(closeSettings.waitForExistence(timeout: 5))
-      XCTAssertTrue(closeSettings.isHittable)
       closeSettings.tap()
     } else {
       try NavigationJourney.open("personal", in: app)
     }
     XCTAssertTrue(plan.waitForExistence(timeout: 5))
     capture(app, name: "storm-dark-files-dividers-off-synthetic")
-    try NavigationJourney.open("settings", in: app)
-    if usesCompactDock || !appearanceForm.exists {
-      XCTAssertTrue(settings.waitForExistence(timeout: 5))
-      for _ in 0..<3 where !appearance.isHittable { settings.swipeUp() }
-      XCTAssertTrue(appearance.isHittable)
-      appearance.tap()
-    }
-    XCTAssertTrue(appearanceForm.waitForExistence(timeout: 5))
-    for _ in 0..<6 where !dividers.isHittable { appearanceForm.swipeUp() }
-    XCTAssertTrue(dividers.isHittable)
-    XCTAssertEqual(dividers.value as? String, "0")
-    tapStormDividerSwitch(dividers, expected: "1", in: app)
+
+    try openAppearance()
+    changeStormDividerSwitch(in: appearanceForm, app: app, from: "0", to: "1")
   }
 
   @MainActor
-  private func tapStormDividerSwitch(
-    _ control: XCUIElement, expected: String, in app: XCUIApplication
+  private func changeStormDividerSwitch(
+    in appearance: XCUIElement, app: XCUIApplication, from initial: String, to expected: String
   ) {
-    XCTAssertTrue(control.isHittable)
+    // The divider switch is the final row. Scroll before resolving the virtualized control.
+    appearance.swipeUp()
+    let control = appearance.switches["settings.file-row-dividers"]
+    var hittable = control.isHittable
+    for _ in 0..<5 {
+      if hittable { break }
+      appearance.swipeUp()
+      hittable = control.isHittable
+    }
+    guard hittable else {
+      captureSyntheticState(app, name: "storm-divider-switch-unavailable")
+      return XCTFail("The file row divider switch must be hittable.")
+    }
+    XCTAssertEqual(control.value as? String, initial)
     // SwiftUI can report the whole row as the switch element. Tap the trailing switch itself.
     control.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
     let changed = XCTNSPredicateExpectation(
@@ -863,7 +865,6 @@ final class RaiunUITests: XCTestCase {
       captureSyntheticState(app, name: "storm-divider-switch-state-unverified")
     }
     XCTAssertEqual(outcome, .completed)
-    XCTAssertEqual(control.value as? String, expected)
   }
 
   @MainActor
