@@ -22,6 +22,9 @@ ASSETS = APP_ROOT / "App/Assets.xcassets"
 SVG = "{http://www.w3.org/2000/svg}"
 CANONICAL_SHA256 = "7e8fcaf262e60a93ce6fd0d1ae9769aa6a22ea40edb526a344dfa7dfa50e6e09"
 BACKGROUND = "#182326"
+# Android beta.4 uses a 22% inset in a 108dp adaptive layer and a 72dp
+# visible mask. Match the visible Android footprint in the square iOS asset.
+LAUNCHER_SCALE = (1 - 2 * 0.22) * (108 / 72)
 
 
 def canonical_path():
@@ -69,8 +72,10 @@ def main():
     if renderer is None:
         raise SystemExit("Use an existing rsvg-convert installation for maintainer regeneration.")
     path = canonical_path()
+    offset = (1 - LAUNCHER_SCALE) * 256
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
-           f'<path fill="#43DED7" transform="translate(-5.12,-5.12) scale(1.02)" d="{path}"/></svg>')
+           f'<path fill="#43DED7" transform="translate({offset:.2f},{offset:.2f}) '
+           f'scale({LAUNCHER_SCALE:.2f})" d="{path}"/></svg>')
     png = subprocess.check_output(
         [renderer, "--width", "1024", "--height", "1024", "--background-color", BACKGROUND],
         input=svg.encode(), env={**os.environ, "SOURCE_DATE_EPOCH": "0"})

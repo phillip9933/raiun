@@ -757,7 +757,10 @@ lightning cutouts remain legible at iPhone launcher sizes. Check the
 native Home Screen icon on device after installing the build.
 
 The iOS crest and launcher use the same single-outline Storm path as Android.
-The iOS palette and launcher placement are part of the generator. Run
+The launcher matches the visible mark size in Android 2.0.0-beta.4.
+Android insets the mark by 22% in a 108 dp layer viewed through a
+72 dp mask. The iOS asset uses the resulting 84% scale, centered on its square canvas.
+The in-app light and dark crests retain their existing proportions. Run
 `python3 apps/ios/scripts/generate_app_icon.py --check` from the repository
 root to compare all three assets. Reproduce the recorded export with
 `rsvg-convert` 2.63.4 and Cairo 1.18.6.
