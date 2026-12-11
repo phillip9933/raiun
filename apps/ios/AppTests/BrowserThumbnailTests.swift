@@ -89,6 +89,44 @@ final class BrowserThumbnailTests: XCTestCase {
     XCTAssertNotNil(thumbnails.images[replacement], "Unsupported local images retain DAV fallback")
   }
 
+  func testRevokedSavedVideoPosterIsNeverPublished() async throws {
+    let thumbnails = BrowserThumbnails()
+    let key = BrowserThumbnailKey(target(id: "clip"), savedRecordID: UUID().uuidString)
+    let image = try XCTUnwrap(FileThumbnailImage.decode(png()))
+    var current = true
+
+    await thumbnails.load(
+      key,
+      current: { current },
+      readSavedVideoPoster: {
+        current = false
+        return image
+      },
+      read: {
+        XCTFail("A revoked saved poster must not fall through to DAV")
+        return nil
+      })
+
+    XCTAssertNil(thumbnails.images[key])
+  }
+
+  func testAvailableSavedVideoPosterAvoidsTheServerThumbnailRead() async throws {
+    let thumbnails = BrowserThumbnails()
+    let key = BrowserThumbnailKey(target(id: "clip"), savedRecordID: UUID().uuidString)
+    let image = try XCTUnwrap(FileThumbnailImage.decode(png()))
+
+    await thumbnails.load(
+      key,
+      current: { true },
+      readSavedVideoPoster: { image },
+      read: {
+        XCTFail("A valid saved video poster must not request a DAV thumbnail")
+        return nil
+      })
+
+    XCTAssertNotNil(thumbnails.images[key])
+  }
+
   func testRemovingOrReplacingSavedRecordDiscardsInflightRead() async throws {
     for replacement in [nil, UUID().uuidString] {
       let thumbnails = BrowserThumbnails()

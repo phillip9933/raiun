@@ -46,6 +46,7 @@ final class BrowserThumbnails: ObservableObject {
 
   func load(
     _ key: BrowserThumbnailKey, current: @MainActor () -> Bool,
+    readSavedVideoPoster: @MainActor () async throws -> CGImage? = { nil },
     readSaved: @MainActor () async throws -> Data? = { nil },
     read: @MainActor () async throws -> Data?
   ) async {
@@ -57,7 +58,8 @@ final class BrowserThumbnails: ObservableObject {
     defer { release() }
     guard !Task.isCancelled, revision == expected, current() else { return }
     do {
-      var thumbnail: CGImage?
+      var thumbnail = try? await readSavedVideoPoster()
+      guard !Task.isCancelled, revision == expected, current() else { return }
       let saved = try? await readSaved()
       guard !Task.isCancelled, revision == expected, current() else { return }
       if let saved {
@@ -144,7 +146,12 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
         item: $0.item, scene: sceneID, store: store, maximumBytes: FileThumbnailClient.maximumBytes,
         records: library.offline)
     }
-    let key = target.map { BrowserThumbnailKey($0, savedRecordID: saved?.record.id) }
+    let savedVideo = target.flatMap {
+      SavedVideoPosterAccess(item: $0.item, scene: sceneID, store: store, records: library.offline)
+    }
+    let key = target.map {
+      BrowserThumbnailKey($0, savedRecordID: saved?.record.id ?? savedVideo?.record.id)
+    }
     let request = key.map { Request(key: $0, revision: thumbnails.revision) }
     Group {
       if let key, let preview = thumbnails.images[key] {
@@ -165,7 +172,9 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
         current: {
           scenePhase == .active && target.isCurrent(in: store)
             && (saved?.isCurrent(in: store, records: library.offline) ?? true)
+            && (savedVideo?.isCurrent(in: store, records: library.offline) ?? true)
         },
+        readSavedVideoPoster: { try await savedVideo?.poster(in: store) },
         readSaved: { try await saved?.thumbnailBytes(in: store) },
         read: { try await store.loadThumbnail(for: target) })
     }
