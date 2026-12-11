@@ -396,6 +396,13 @@ the iOS 18.5 phone at b6ebf438. Native journeys now require the direct Add actio
 and navigate through the explicit menu for history. Action permissions and
 account boundaries are unchanged. New captures and accessibility checks are pending.
 
+Files grid tiles place the name above the preview and file details below it.
+An available image or video preview fills the width of the tile. The preview
+preserves the image proportions and crops the edges as necessary. The file or
+folder icon stays centered in the same area while the preview loads or when it
+is unavailable. The grid adapts to the display width, and the preview height is
+limited to leave space for the name and file details at larger text sizes.
+
 
 ## Settings label sizing
 

@@ -1785,13 +1785,14 @@ struct BrowserView: View {
             fileSelectionIndicator(item, foreground: selectedContent)
           }
         }
-        gridGlyph(item, foreground: selectedContent)
-          .frame(maxWidth: .infinity)
-          .accessibilityHidden(true)
+        .padding(.horizontal, 12)
+        gridMedia(item, foreground: selectedContent)
         BrowserFileMetadata(item: item, display: fileDisplay, foreground: selectedContent)
+          .padding(.horizontal, 12)
       }
-      .padding(12)
+      .padding(.vertical, 12)
       .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+      .contentShape(Rectangle())
       .background {
         selectionBackground(for: item, tile: true).clipShape(.rect(cornerRadius: 14))
       }
@@ -1872,15 +1873,30 @@ struct BrowserView: View {
     .accessibilityIdentifier("files.item.\(item.id)")
   }
 
-  @ViewBuilder private func gridGlyph(_ item: CloudItem, foreground: Color? = nil) -> some View {
-    let fallback = Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
-      .font(.system(size: 40))
-      .foregroundStyle(foreground ?? (item.isFolder ? theme.folder : theme.fileIcon))
-    if !store.isUITest && FileThumbnailClient.supports(item) {
-      BrowserMediaThumbnail(item: item, thumbnails: thumbnails, width: 40, height: 40) { fallback }
-    } else {
-      fallback
-    }
+  private func gridMedia(_ item: CloudItem, foreground: Color?) -> some View {
+    Color.clear
+      .aspectRatio(2, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: 112)
+      .overlay {
+        GeometryReader { geometry in
+          let fallback = Image(systemName: item.isFolder ? "folder.fill" : "doc.fill")
+            .font(.system(size: 40))
+            .foregroundStyle(foreground ?? (item.isFolder ? theme.folder : theme.fileIcon))
+          Group {
+            if !store.isUITest && FileThumbnailClient.supports(item) {
+              BrowserMediaThumbnail(
+                item: item, thumbnails: thumbnails, width: geometry.size.width,
+                height: geometry.size.height
+              ) { fallback }
+            } else {
+              fallback
+            }
+          }
+          .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 
   private func inlineActionsRow(_ item: CloudItem, compact: Bool = false) -> some View {
