@@ -19,6 +19,16 @@ final class AccessibilityProbeTests: XCTestCase {
   }
 
   @MainActor
+  func testCompactDockAccessibility() throws {
+    try auditReference(
+      mode: "dock",
+      buttons: [
+        "navigation.recents", "navigation.favorites", "navigation.personal",
+        "navigation.shares", "navigation.spaces",
+      ])
+  }
+
+  @MainActor
   func testListSemanticTextAccessibility() throws {
     try auditReference(mode: "list")
   }

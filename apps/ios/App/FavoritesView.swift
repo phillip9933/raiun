@@ -9,6 +9,7 @@ struct PreferredSizeNotice: UIViewRepresentable {
   let identifier: String
   var textStyle: UIFont.TextStyle = .body
   var color: UIColor = .label
+  var alignment: NSTextAlignment = .natural
 
   func makeUIView(context: Context) -> UILabel {
     let label = UILabel()
@@ -22,6 +23,7 @@ struct PreferredSizeNotice: UIViewRepresentable {
   func updateUIView(_ label: UILabel, context: Context) {
     label.text = text
     label.textColor = color
+    label.textAlignment = alignment
     label.font = .preferredFont(forTextStyle: textStyle, compatibleWith: label.traitCollection)
     label.invalidateIntrinsicContentSize()
   }

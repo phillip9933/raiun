@@ -1,7 +1,9 @@
 import SwiftUI
 
 extension CompactTabDestination {
-  var title: LocalizedStringKey {
+  var title: LocalizedStringKey { LocalizedStringKey(titleResource.key) }
+
+  var titleResource: LocalizedStringResource {
     switch self {
     case .recents: "Recents"
     case .favorites: "Favorites"

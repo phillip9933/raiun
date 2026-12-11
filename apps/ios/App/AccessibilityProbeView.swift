@@ -8,7 +8,7 @@
   // DEV-LIMIT(IOS-005): Opt-in synthetic references; absent from Release.
   struct AccessibilityProbeView: View {
     enum Mode: String {
-      case plain, navigation, tabs, list, rows, search, browserStandalone, browserShell
+      case plain, navigation, tabs, dock, list, rows, search, browserStandalone, browserShell
       case rowsOneDynamic, rowsOneNotes, rowsFivePlain, rowsFiveIdentified
       case settingsAccounts, settingsAppearance, settingsAbout
 
@@ -87,6 +87,13 @@
       case .tabs:
         AppNavigation {
           content.navigationTitle("Reference")
+        }
+      case .dock:
+        VStack(spacing: 0) {
+          content
+          RaiunCompactDock(
+            destinations: CompactTabOrder.defaults, selected: .personal, appearance: .opaque,
+            select: { _ in })
         }
       case .list:
         NavigationStack {

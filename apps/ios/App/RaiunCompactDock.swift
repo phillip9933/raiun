@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RaiunCompactAddButton: View {
   static let size: CGFloat = 56
@@ -76,11 +77,12 @@ struct RaiunCompactDock: View {
           .frame(minWidth: 32, minHeight: 23)
           .background(isSelected ? theme.accent.opacity(0.16) : .clear, in: Capsule())
         if !dynamicTypeSize.isAccessibilitySize {
-          Text(destination.title)
-            .font(.caption2)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+          PreferredSizeNotice(
+            text: String(localized: destination.titleResource),
+            identifier: "navigation.caption.\(destination.rawValue)", textStyle: .caption2,
+            color: UIColor(isSelected ? theme.accent : theme.mutedText), alignment: .center
+          )
+          .fixedSize(horizontal: false, vertical: true)
         }
       }
       .frame(maxWidth: .infinity, minHeight: 44)
