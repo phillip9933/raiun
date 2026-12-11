@@ -35,13 +35,22 @@ Folder backup. A new camera setup starts with Photos, no date subfolders,
 and an unmetered connection. An older saved setup retains both media types
 and its year/month folders. The reviewed selection fixes both the eligible
 originals and their destination paths before Start backup.
+On iOS 18.5 and 27.2, all 58 selected hosted tests passed, including the
+media-filter and root-destination review. The overall run failed in a
+separate public-link package test because it used the wrong test accessor.
+That accessor is fixed. The Camera backup setup still needs a native
+signed-in journey and a physical backup of test media.
+[Simulator results](https://github.com/phillip9933/raiun/actions/runs/48715153651)
 
 Tapping a recent file now resolves its current ordinary server location and
 opens it through the same Files action as a normal file row. **Show in folder**
 and **Open saved copy** remain available in Actions, with the saved copy
 offered when it has an exact match. Earlier native tests passed the saved-copy
-and preview lifetime checks. The new direct-open journey covers both the dock
-and the View and history entry and is pending Simulator acceptance.
+and preview lifetime checks. The iOS 26.5 direct-open journey reached the
+normal sample preview boundary from the dock and View and history. A hosted
+test found that its fixture could also admit ordinary sample history. The
+fixture now admits only the explicitly selected synthetic account.
+[Simulator results](https://github.com/phillip9933/raiun/actions/runs/48714609495)
 [Saved-copy results](https://github.com/phillip9933/raiun/actions/runs/48704288297)
 
 A development-signed USB smoke build at `3264842` installed and opened on
