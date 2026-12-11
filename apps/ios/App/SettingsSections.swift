@@ -6,6 +6,7 @@ import UIKit
 // product layout. Actions and bindings are supplied by the owning Settings view.
 struct SettingsAccountsSection: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   let accounts: [SavedAccount]
   let accentOverrides: [String: AccountAccent]
   let isSampleAccount: Bool
@@ -21,32 +22,24 @@ struct SettingsAccountsSection: View {
   var body: some View {
     Section {
       ForEach(accounts) { account in
-        HStack {
-          Image(systemName: "person.crop.circle")
-            .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
-            .accessibilityHidden(true)
-          accountIdentity(account)
-          Spacer()
-          if selectedAccount == account {
-            Image(systemName: "checkmark.circle.fill")
-              .foregroundStyle(theme.accent)
-              .accessibilityLabel("Selected account")
-          } else if let onSelectAccount, !isSampleAccount {
-            Button("Switch account", systemImage: "arrow.left.arrow.right") {
-              onSelectAccount(account)
+        Group {
+          if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+              accountIdentity(account)
+              HStack {
+                accountIcon(account)
+                Spacer(minLength: 0)
+                accountControls(account)
+              }
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Switch to \(account.displayName)")
+          } else {
+            HStack {
+              accountIcon(account)
+              accountIdentity(account)
+              Spacer(minLength: 0)
+              accountControls(account)
+            }
           }
-          Button(role: .destructive) {
-            onRemove(account)
-          } label: {
-            Image(systemName: "person.crop.circle.badge.minus")
-          }.accessibilityLabel("Remove \(account.displayName)")
-            .buttonStyle(.borderless)
-            .disabled(isSampleAccount)
-            .settingsProbeGeometry("Remove account")
         }
         .raiunSettingsRowSurface()
         if !isSampleAccount {
@@ -93,7 +86,8 @@ struct SettingsAccountsSection: View {
 
   private func accountIdentity(_ account: SavedAccount) -> some View {
     VStack(alignment: .leading) {
-      Text(account.displayName)
+      Text(verbatim: account.displayName)
+        .font(.body)
         .fixedSize(horizontal: false, vertical: true)
         .settingsProbeGeometry("Account name")
       Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
@@ -101,6 +95,36 @@ struct SettingsAccountsSection: View {
         .accessibilityLabel("Server: \(account.server.host ?? "")")
         .settingsProbeGeometry("Server")
     }
+  }
+
+  private func accountIcon(_ account: SavedAccount) -> some View {
+    Image(systemName: "person.crop.circle")
+      .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
+      .accessibilityHidden(true)
+  }
+
+  @ViewBuilder private func accountControls(_ account: SavedAccount) -> some View {
+    if selectedAccount == account {
+      Image(systemName: "checkmark.circle.fill")
+        .foregroundStyle(theme.accent)
+        .accessibilityLabel("Selected account")
+    } else if let onSelectAccount, !isSampleAccount {
+      Button("Switch account", systemImage: "arrow.left.arrow.right") {
+        onSelectAccount(account)
+      }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Switch to \(account.displayName)")
+    }
+    Button(role: .destructive) {
+      onRemove(account)
+    } label: {
+      Image(systemName: "person.crop.circle.badge.minus")
+    }
+    .accessibilityLabel("Remove \(account.displayName)")
+    .buttonStyle(.borderless)
+    .disabled(isSampleAccount)
+    .settingsProbeGeometry("Remove account")
   }
 }
 

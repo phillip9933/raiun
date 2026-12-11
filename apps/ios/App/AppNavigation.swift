@@ -443,10 +443,18 @@ struct AppNavigation: View {
     NavigationStack {
       SettingsView(accountsOnly: page == .accounts).toolbar {
         let close = ToolbarItem(placement: .confirmationAction) {
-          Button("Close") { settingsPage = nil }
-            .foregroundStyle(Color.primary)
-            .tint(Color.primary)
-            .accessibilityIdentifier("settings.close")
+          Button {
+            settingsPage = nil
+          } label: {
+            Image(systemName: "xmark")
+              .font(.body.weight(.semibold))
+              .frame(minWidth: 44, minHeight: 44)
+              .contentShape(Rectangle())
+          }
+          .foregroundStyle(Color.primary)
+          .tint(Color.primary)
+          .accessibilityLabel("Close")
+          .accessibilityIdentifier("settings.close")
         }
         #if compiler(>=6.2)
           if #available(iOS 26, *) {
