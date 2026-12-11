@@ -105,7 +105,7 @@
       if arguments.contains("--ui-recents-open-test"),
         let services = try? UITestFiles.recentOpenServices()
       {
-        recents.installTestServices(services)
+        recents.installTestServices(services, sampleAccount: UITestFiles.account)
       }
       guard ProcessInfo.processInfo.arguments.contains("--ui-storm-transfers-test") else { return }
       let local = TransferEntry(

@@ -29,9 +29,24 @@ final class RecentsModel: ObservableObject {
   var disk: RecentsDisk?
 
   #if DEBUG
-    // DEV-LIMIT(IOS-011): Hosted tests supply isolated storage and hydration only.
-    private(set) var testServices: RecentsServices?
-    func installTestServices(_ services: RecentsServices) { testServices = services }
+    // DEV-LIMIT(IOS-011): Native tests supply isolated storage and hydration only.
+    private var testFixture: (services: RecentsServices, sampleAccount: SavedAccount?)?
+
+    func installTestServices(_ services: RecentsServices, sampleAccount: SavedAccount? = nil) {
+      testFixture = (services, sampleAccount)
+    }
+
+    func testServices(for account: SavedAccount, sampleMode: Bool) -> RecentsServices? {
+      guard let testFixture else { return nil }
+      if let sample = testFixture.sampleAccount {
+        guard sampleMode, sample == account, sample.id.utf8.elementsEqual(account.id.utf8),
+          sample.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+        else { return nil }
+      } else if sampleMode {
+        return nil
+      }
+      return testFixture.services
+    }
   #endif
 
   func contains(_ locator: RecentFileLocator) -> Bool { entries.contains(locator) }

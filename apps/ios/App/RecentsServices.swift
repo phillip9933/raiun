@@ -12,7 +12,7 @@ extension AppStore {
     try requireRecentsAccount(account)
     #if DEBUG
       // DEV-LIMIT(IOS-011): No Release storage or hydration override.
-      if let services = recents.testServices { return services }
+      if let services = recents.testServices(for: account, sampleMode: isUITest) { return services }
     #endif
     guard !isUITest else { throw AccountRecentsError.sampleAccount }
     let disk: RecentsDisk
