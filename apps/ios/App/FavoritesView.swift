@@ -33,6 +33,8 @@ private struct FavoritesContent: View {
   @State private var query = ""
   @State private var searchPresented = false
   @State private var visibleCount = 200
+  // Favorites are unresolved locators, so retain server order until name order is chosen.
+  @State private var nameSortAscending: Bool?
 
   private var available: Bool { store.searchContextIsCurrent(context) }
 
@@ -84,6 +86,13 @@ private struct FavoritesContent: View {
           let matchingRows = listing.rows.filter {
             name.isEmpty || $0.title.localizedCaseInsensitiveContains(name)
           }
+          let displayedRows =
+            nameSortAscending.map { ascending in
+              FavoriteNameSort.ordered(matchingRows, ascending: ascending) {
+                FavoriteNameSortKey(
+                  name: $0.title, spaceID: $0.id.spaceID, resourceID: $0.id.resourceID)
+              }
+            } ?? matchingRows
           Section {
             if listing.rows.isEmpty {
               Text(
@@ -96,7 +105,7 @@ private struct FavoritesContent: View {
               Text("No matching files")
                 .accessibilityIdentifier("favorites.no-matches")
             }
-            ForEach(matchingRows.prefix(visibleCount)) { row in
+            ForEach(displayedRows.prefix(visibleCount)) { row in
               let remove: @MainActor () -> Void = {
                 Task { await store.removeFavorite(row.locator, context: context) }
               }
@@ -142,8 +151,8 @@ private struct FavoritesContent: View {
                 .disabled(model.busy || store.isUITest)
               }
             }
-            if matchingRows.count > visibleCount {
-              Button("Show more (\(visibleCount) of \(matchingRows.count) shown)") {
+            if displayedRows.count > visibleCount {
+              Button("Show more (\(visibleCount) of \(displayedRows.count) shown)") {
                 visibleCount += 200
               }
             }
@@ -156,11 +165,41 @@ private struct FavoritesContent: View {
       text: $query, isPresented: $searchPresented,
       placement: .navigationBarDrawer(displayMode: .always), prompt: "Name"
     )
-    .onChange(of: context.id) { _, _ in clearSearch() }
+    .onChange(of: context.id) { _, _ in
+      clearSearch()
+      nameSortAscending = nil
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearSearch() }
     }
     .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Menu {
+          Section("Name") {
+            Button {
+              nameSortAscending = true
+            } label: {
+              if nameSortAscending == true {
+                Label("Ascending", systemImage: "checkmark")
+              } else {
+                Text("Ascending")
+              }
+            }
+            Button {
+              nameSortAscending = false
+            } label: {
+              if nameSortAscending == false {
+                Label("Descending", systemImage: "checkmark")
+              } else {
+                Text("Descending")
+              }
+            }
+          }
+        } label: {
+          Label("Sort", systemImage: "arrow.up.arrow.down")
+        }
+        .accessibilityIdentifier("favorites.sort")
+      }
       ToolbarItem(placement: .primaryAction) {
         Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
           .disabled(!available || model.busy)
