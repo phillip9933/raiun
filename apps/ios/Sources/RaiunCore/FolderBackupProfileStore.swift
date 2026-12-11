@@ -186,11 +186,29 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
   public let from: Date
   public let through: Date
   public let timeZoneIdentifier: String
+  public let unmeteredOnly: Bool
 
-  public init(from: Date, through: Date, timeZoneIdentifier: String) {
+  public init(
+    from: Date, through: Date, timeZoneIdentifier: String, unmeteredOnly: Bool = false
+  ) {
     self.from = from
     self.through = through
     self.timeZoneIdentifier = timeZoneIdentifier
+    self.unmeteredOnly = unmeteredOnly
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case from, through, timeZoneIdentifier, unmeteredOnly
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    from = try container.decode(Date.self, forKey: .from)
+    through = try container.decode(Date.self, forKey: .through)
+    timeZoneIdentifier = try container.decode(String.self, forKey: .timeZoneIdentifier)
+    unmeteredOnly =
+      container.contains(.unmeteredOnly)
+      ? try container.decode(Bool.self, forKey: .unmeteredOnly) : false
   }
 }
 

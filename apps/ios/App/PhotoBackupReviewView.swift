@@ -30,6 +30,8 @@ struct PhotoBackupReviewView: View {
   @State private var failure: LocalizedStringKey?
   @State private var loadedSetup = false
   @State private var savedSetup: PhotoBackupSetup?
+  @State private var unmeteredOnly = false
+  @State private var reviewedUnmeteredOnly: Bool?
   @State private var setupFailure = false
 
   private var destinationIsCurrent: Bool {
@@ -58,6 +60,7 @@ struct PhotoBackupReviewView: View {
             Text(verbatim: destination.folderName).font(.headline)
           }
           permissionSection
+          networkSection
           dateSection
           savedSetupSection
           if let reviewed { results(Summary(reviewed), canBackUp: !reviewed.candidates.isEmpty) }
@@ -97,6 +100,7 @@ struct PhotoBackupReviewView: View {
     }
     .onChange(of: from) { _, _ in invalidate() }
     .onChange(of: through) { _, _ in invalidate() }
+    .onChange(of: unmeteredOnly) { _, _ in invalidate() }
     .onChange(of: destinationIsCurrent) { _, available in
       if !available && !closed { close() }
     }
@@ -161,21 +165,21 @@ struct PhotoBackupReviewView: View {
 
   private var savedSetupSection: some View {
     Section {
-      Button("Save date range") {
+      Button("Save camera backup settings") {
         guard idle, window != nil else { return }
         updateSetup(
           PhotoBackupSetup(
             from: calendar.startOfDay(for: from), through: calendar.startOfDay(for: through),
-            timeZoneIdentifier: calendar.timeZone.identifier))
+            timeZoneIdentifier: calendar.timeZone.identifier, unmeteredOnly: unmeteredOnly))
       }
       .disabled(!idle || window == nil)
       if savedSetup != nil {
-        Button("Remove saved date range", role: .destructive) { updateSetup(nil) }
+        Button("Remove saved camera backup settings", role: .destructive) { updateSetup(nil) }
           .disabled(!idle)
       }
-      if setupFailure { Text("The camera backup date range could not be read or saved.") }
+      if setupFailure { Text("Could not read or save camera backup settings.") }
     } footer: {
-      Text("Save one date range per account. Reopen Camera backup from this folder to use it.")
+      Text("Reopen Camera backup from this folder to use the settings saved for this account.")
     }
   }
 
@@ -185,6 +189,7 @@ struct PhotoBackupReviewView: View {
     do {
       savedSetup = try store.photoBackupSetup(for: destination, choice: choice)
       setupFailure = false
+      if let savedSetup { unmeteredOnly = savedSetup.unmeteredOnly }
       guard let savedSetup, let timeZone = TimeZone(identifier: savedSetup.timeZoneIdentifier),
         savedSetup.through <= .now
       else { return }
@@ -210,6 +215,19 @@ struct PhotoBackupReviewView: View {
       setupFailure = false
     } catch {
       setupFailure = true
+    }
+  }
+
+  private var networkSection: some View {
+    Section {
+      Toggle("Unmetered network only", isOn: $unmeteredOnly)
+        .disabled(!idle)
+      Text("Require an unmetered connection to the server while this backup runs.")
+        .font(.caption)
+        .foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+    } header: {
+      Text("Network")
     }
   }
 
@@ -290,6 +308,7 @@ struct PhotoBackupReviewView: View {
 
   private func review() {
     guard idle, accessible, let window else { return }
+    let reviewedPolicy = unmeteredOnly
     clearResult()
     let token = generation
     operation = Task {
@@ -305,8 +324,9 @@ struct PhotoBackupReviewView: View {
         ) {
           current && generation == token
         }
-        guard current, generation == token else { return }
+        guard current, generation == token, unmeteredOnly == reviewedPolicy else { return }
         reviewed = review
+        self.reviewedUnmeteredOnly = reviewedPolicy
       } catch {
         guard current, generation == token, !Task.isCancelled else { return }
         switch error as? PhotoBackupReviewError {
@@ -322,10 +342,14 @@ struct PhotoBackupReviewView: View {
   }
 
   private func startBackup(_ review: PhotoBackupReview) {
-    guard idle, accessible, reviewed?.id == review.id, review.access == access else { return }
+    guard idle, accessible, reviewed?.id == review.id, review.access == access,
+      reviewedUnmeteredOnly == unmeteredOnly
+    else { return }
+    let policy = unmeteredOnly
     clearResult()
     do {
-      let work = try store.startPhotoBackup(review, destination: destination, choice: choice)
+      let work = try store.startPhotoBackup(
+        review, unmeteredOnly: policy, destination: destination, choice: choice)
       uploading = work
       Task {
         defer { uploading = nil }
@@ -346,6 +370,7 @@ struct PhotoBackupReviewView: View {
 
   private func clearResult() {
     reviewed = nil
+    reviewedUnmeteredOnly = nil
     confirming = false
     report = nil
     failure = nil

@@ -449,7 +449,8 @@ final class FileLibrary: ObservableObject {
 
   func uploadPhotoBackup(
     _ candidate: PhotoBackupReview.Candidate, access: PhotoBackupAccess, account: SavedAccount,
-    space: CloudSpace, current: @escaping @Sendable () -> Bool,
+    space: CloudSpace, networkPolicy: HTTPNetworkPolicy = .standard,
+    current: @escaping @Sendable () -> Bool,
     beforeSubmit: FileUploadStart? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential
   ) -> String? {
@@ -458,7 +459,8 @@ final class FileLibrary: ObservableObject {
       source: .photoBackup(candidate, access, current),
       name: candidate.destination.lastPathComponent, destination: candidate.destination,
       space: space, account: account, contentType: contentType ?? "application/octet-stream",
-      condition: .createOnly, credential: credential, sourceFinished: {}, acknowledged: nil,
+      condition: .createOnly, networkPolicy: networkPolicy, credential: credential,
+      sourceFinished: {}, acknowledged: nil,
       beforeSubmit: beforeSubmit)
   }
 

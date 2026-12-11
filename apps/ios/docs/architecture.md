@@ -475,16 +475,22 @@ uses visible local-library metadata for a maximum of 31 days, 500 assets and
 Original photo, video and both Live Photo components use their creation month
 for destination planning. The review holds metadata in memory.
 
-The user can save one date range per account in the protected local backup
-record. The range is available when the user opens Camera backup from the
+The user can save the date range and network preference per account in the
+protected local backup record. The settings are available when the user opens Camera backup from the
 same account, server, Space and folder. The binding uses the exact Space
 and folder identifiers and URLs. The record contains a digest of this
-destination, the dates and their time zone. It contains no source Photos
+destination, the dates, their time zone and the network preference. It contains no source Photos
 identifiers, URLs, access status or review results. The user can remove the
-range from that folder. Saving a range for another folder replaces it.
-Account removal clears the range with the other backup settings. Opening a
-saved range still requires a new review with current Photos access and a
+settings from that folder. Saving settings for another folder replaces them.
+Account removal clears the settings. Reopening a
+saved setup still requires a new review with current Photos access and a
 separate confirmation to start backup.
+
+Camera backup keeps its previous network behavior until the user selects
+**Unmetered network only**. Changing the selection requires a new review. The
+confirmed choice constrains every Raiun server request in the run and requires
+an admitted app password or an unexpired saved OAuth token. PhotoKit reads
+local originals with network access disabled in either mode.
 
 One retained foreground task verifies the account, Graph Space, ordinary DAV
 destination and reviewed base item ID. Each source is re-resolved by exact

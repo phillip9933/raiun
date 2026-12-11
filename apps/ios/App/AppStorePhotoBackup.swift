@@ -37,7 +37,8 @@ extension AppStore {
   }
 
   func startPhotoBackup(
-    _ review: PhotoBackupReview, destination: OrdinaryFolderDestination,
+    _ review: PhotoBackupReview, unmeteredOnly: Bool,
+    destination: OrdinaryFolderDestination,
     choice: ChosenScanDestination? = nil
   ) throws -> Task<FolderBackupSummary, Error> {
     let lease = PhotoBackupRunLease()
@@ -46,20 +47,23 @@ extension AppStore {
       revoke: { lease.revoke() },
       {
         try await self.runPhotoBackup(
-          review, destination: destination, choice: choice, lease: lease)
+          review, unmeteredOnly: unmeteredOnly, destination: destination, choice: choice,
+          lease: lease)
       })
   }
 
   private func runPhotoBackup(
-    _ review: PhotoBackupReview, destination: OrdinaryFolderDestination,
+    _ review: PhotoBackupReview, unmeteredOnly: Bool, destination: OrdinaryFolderDestination,
     choice: ChosenScanDestination?, lease: PhotoBackupRunLease
   ) async throws -> FolderBackupSummary {
     try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
     let saved = destination.session.account
-    let client = makeClient(saved)
+    let networkPolicy: HTTPNetworkPolicy = unmeteredOnly ? .unmeteredOnly : .standard
+    let client = OpenCloudClient(
+      account: try folderBackupsAccount(destination.session), networkPolicy: networkPolicy)
     let space = destination.space
     let base = destination.folder
-    let authorization = try await credential(saved)
+    let authorization = try await credential(saved, refreshOAuth: !unmeteredOnly)
     try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
     let live = try await network {
       try await self.requirePhotoBackup(
@@ -77,6 +81,7 @@ extension AppStore {
       guard
         let id = library.uploadPhotoBackup(
           candidate, access: review.access, account: saved, space: space,
+          networkPolicy: networkPolicy,
           current: { lease.isOpen },
           beforeSubmit: { [weak self] in
             guard let self else { throw CancellationError() }
@@ -87,7 +92,7 @@ extension AppStore {
             guard let self else { throw CancellationError() }
             try self.requirePhotoBackup(
               review, destination: destination, choice: choice, lease: lease)
-            let access = try await self.credential(saved)
+            let access = try await self.credential(saved, refreshOAuth: !unmeteredOnly)
             try self.requirePhotoBackup(
               review, destination: destination, choice: choice, lease: lease)
             try await self.network {

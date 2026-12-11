@@ -76,7 +76,8 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     let folder = space.davRoot.appendingPathComponent("Camera")
     let setup = PhotoBackupSetup(
       from: Date(timeIntervalSince1970: 1_767_225_600),
-      through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC")
+      through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC",
+      unmeteredOnly: true)
 
     try store.setPhotoBackupSetup(setup, for: first, space: space, folder: folder, itemID: "A")
     let reopened = FolderBackupProfileStore(library: library)
@@ -115,6 +116,24 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     try reopened.removeAccount(first.id)
     XCTAssertNil(
       try reopened.photoBackupSetup(for: first, space: space, folder: folder, itemID: "A"))
+  }
+
+  func testSavedCameraRangeWithoutNetworkPolicyDefaultsToStandard() throws {
+    let setup = PhotoBackupSetup(
+      from: Date(timeIntervalSince1970: 1_767_225_600),
+      through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC")
+    XCTAssertFalse(setup.unmeteredOnly)
+
+    var object = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
+    object.removeValue(forKey: "unmeteredOnly")
+    let legacyData = try JSONSerialization.data(withJSONObject: object)
+    let decoded = try JSONDecoder().decode(PhotoBackupSetup.self, from: legacyData)
+    XCTAssertFalse(decoded.unmeteredOnly)
+
+    object["unmeteredOnly"] = NSNull()
+    let malformedData = try JSONSerialization.data(withJSONObject: object)
+    XCTAssertThrowsError(try JSONDecoder().decode(PhotoBackupSetup.self, from: malformedData))
   }
 
   func testAProfileCannotMigrateItsBookmarkOrServerWhenTheFolderWasUnchanged() throws {
