@@ -85,7 +85,9 @@ final class BackgroundImageJourneyTests: XCTestCase {
     let back = app.navigationBars.buttons["Appearance"]
     XCTAssertTrue(back.isHittable)
     back.tap()
-    XCTAssertTrue(preview.waitForExistence(timeout: 5))
+    try waitForAppearanceAdmission(in: app)
+    XCTAssertTrue(remove.waitForExistence(timeout: 5))
+    XCTAssertTrue(remove.isHittable)
 
     remove.tap()
     let removed = XCTNSPredicateExpectation(
@@ -180,7 +182,7 @@ final class BackgroundImageJourneyTests: XCTestCase {
         Synthetic PhotosPicker acceptance diagnostic
         Stage: \(stage)
         App state: \(app.state.rawValue)
-        Cancel exists/hittable/frame: \(cancel.exists) / \(cancel.isHittable) / \(cancel.frame)
+        Cancel: \(describe(cancel))
         Navigation bar geometry: \(barSummary)
         Native photo images: \(photoSummary)
         """)
@@ -196,14 +198,13 @@ final class BackgroundImageJourneyTests: XCTestCase {
     screenshot.lifetime = .keepAlways
     add(screenshot)
     let elements = [
-      app.buttons["settings.background.choose"],
-      app.buttons["settings.background.preview"],
-      app.buttons["settings.background.remove"],
+      ("Choose photo", app.buttons["settings.background.choose"]),
+      ("Preview", app.buttons["settings.background.preview"]),
+      ("Remove", app.buttons["settings.background.remove"]),
+      ("Preview image", app.images["settings.background.preview.image"]),
     ]
-    let geometry = elements.map {
-      "\($0.identifier): exists=\($0.exists), enabled=\($0.isEnabled), "
-        + "frame=\($0.frame)"
-    }.joined(separator: "\n")
+    let geometry = elements.map { label, element in "\(label): \(describe(element))" }
+      .joined(separator: "\n")
     let attachment = XCTAttachment(
       string: "Synthetic background image controls\nStage: \(stage)\n\(geometry)")
     attachment.name = "background-image-\(stage)-geometry-synthetic"
@@ -214,5 +215,11 @@ final class BackgroundImageJourneyTests: XCTestCase {
     errorState.name = "background-image-\(stage)-error-state-synthetic"
     errorState.lifetime = .keepAlways
     add(errorState)
+  }
+
+  @MainActor
+  private func describe(_ element: XCUIElement) -> String {
+    guard element.exists else { return "absent" }
+    return "enabled=\(element.isEnabled), hittable=\(element.isHittable), frame=\(element.frame)"
   }
 }
