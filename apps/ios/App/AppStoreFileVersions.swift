@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import RaiunCore
 
-struct FileVersionsContext: Identifiable {
+struct FileVersionsContext: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace

@@ -41,6 +41,7 @@ jobs:
       RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
       RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
+      RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
       RAIUN_IOS_TAB_ORDER: ${{ contains(github.event.head_commit.message, '[ios-tab-order]') }}
       RAIUN_IOS_BACKUP_NETWORK: ${{ contains(github.event.head_commit.message, '[ios-backup-network]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') || contains(github.event.head_commit.message, '[ios-backup-network]') }}
@@ -289,7 +290,13 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          if [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
+          if [[ "$RAIUN_IOS_PHOTO_DETAILS" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/SavedPhotoDetailsAccessTests \
+              -only-testing:RaiunAppTests/SavedPhotoDetailsMetadataTests \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelsAndSavesOnCompactScreens \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \

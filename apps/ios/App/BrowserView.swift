@@ -94,6 +94,7 @@ struct BrowserView: View {
     let item: CloudItem
     let location: String
     let fileType: String
+    let savedPhoto: SavedPhotoDetailsAccess?
 
     var id: String { item.id }
   }
@@ -1905,7 +1906,8 @@ struct BrowserView: View {
       detail = ItemDetailsRequest(
         item: item, location: location,
         fileType: item.listedContentType
-          ?? (item.isFolder ? String(localized: "Folder") : String(localized: "File")))
+          ?? (item.isFolder ? String(localized: "Folder") : String(localized: "File")),
+        savedPhoto: SavedPhotoDetailsAccess(item: item, scene: sceneID, store: store))
     }
     FileActionButton(
       title: "Rename", systemImage: "pencil", inline: fullWidth,
@@ -2327,9 +2329,12 @@ private struct BrowserFileMetadata: View {
 private struct ItemDetailsView: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.scenePhase) private var scenePhase
   let request: BrowserView.ItemDetailsRequest
   @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
+  @State private var photo: SavedPhotoDetailsMetadata?
   private var item: CloudItem { request.item }
   var body: some View {
     NavigationStack {
@@ -2354,8 +2359,37 @@ private struct ItemDetailsView: View {
             detail("Modified", value: modified.formatted(date: .abbreviated, time: .shortened))
           }
         }
+        if scenePhase == .active, let photo,
+          request.savedPhoto?.isCurrent(in: store, records: library.offline) == true
+        {
+          photoSection(photo)
+        }
       }.navigationTitle("Details")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    }
+    .task(id: request.savedPhoto?.record.id) {
+      guard let scope = request.savedPhoto else { return }
+      let result = try? await store.readSavedPhotoDetails(scope)
+      guard !Task.isCancelled, scenePhase == .active,
+        scope.isCurrent(in: store, records: library.offline)
+      else { return }
+      photo = result
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { photo = nil }
+    }
+    .onReceive(store.appLock.objectWillChange) { _ in photo = nil }
+    .onDisappear { photo = nil }
+  }
+
+  private func photoSection(_ metadata: SavedPhotoDetailsMetadata) -> some View {
+    Section("Photo details") {
+      detail(
+        "Image dimensions",
+        value: "\(metadata.pixelWidth.formatted()) × \(metadata.pixelHeight.formatted())")
+      if let camera = metadata.cameraMake { detail("Camera make", value: camera) }
+      if let camera = metadata.cameraModel { detail("Camera model", value: camera) }
+      if let date = metadata.cameraDate { detail("Date taken", value: date) }
     }
   }
 

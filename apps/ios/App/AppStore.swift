@@ -1184,6 +1184,27 @@ final class AppStore: ObservableObject {
     }
   }
 
+  func readSavedPhotoDetails(_ scope: SavedPhotoDetailsAccess) async throws
+    -> SavedPhotoDetailsMetadata?
+  {
+    try await registeredOperation { _ in
+      guard scope.isCurrent(in: self, records: self.library.offline),
+        let bytes = scope.record.item.size
+      else { return nil }
+      let file = try self.library.previewURL(scope.record)
+      let reader = Task.detached(priority: .utility) {
+        try SavedPhotoDetailsAccess.readFile(file, expectedLength: bytes)
+      }
+      let result = try await withTaskCancellationHandler {
+        try await reader.value
+      } onCancel: {
+        reader.cancel()
+      }
+      try Task.checkCancellation()
+      return scope.isCurrent(in: self, records: self.library.offline) ? result : nil
+    }
+  }
+
   func exportLocalOCNote(
     bytes: Data, basename: String, selection: [URL], access: LocalOCNoteAccess, revision: UUID,
     requireCurrentAttempt: @escaping @Sendable () throws -> Void
