@@ -57,6 +57,7 @@ struct OfflineView: View {
               "Choose Save offline from a file’s details. Saved files belong to the selected account."
             ))
         }
+        .accessibilityIdentifier("screen.offline")
       } else {
         List {
           Section {
@@ -107,7 +108,7 @@ struct OfflineView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .accessibilityIdentifier("offline.file-list")
+        .accessibilityIdentifier("screen.offline")
       }
     }
   }
@@ -127,7 +128,7 @@ struct OfflineView: View {
           theme.canvas
         }
       }
-      .navigationTitle("Offline").accessibilityIdentifier("screen.offline")
+      .navigationTitle("Offline")
       .toolbar {
         if store.selectedAccount != nil && !store.isUITest {
           ToolbarItem(placement: .topBarTrailing) {
