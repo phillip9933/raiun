@@ -403,7 +403,8 @@ jobs:
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testDockHasRoomForAllFivePinnedDestinations \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPins \
               -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesFailureShowsRefreshAndDrawerStillOpensFromTheEdge \
               -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups \
               -resultBundlePath "$result" test-without-building \
@@ -493,7 +494,8 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \
               -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuAppearanceEachOfferFourFinishes \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testDockHasRoomForAllFivePinnedDestinations \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPins \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \

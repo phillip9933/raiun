@@ -396,7 +396,7 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  func testCancelKeepsTheCurrentPinsAndTheDockHasRoomForAllFive() throws {
+  func testDockHasRoomForAllFivePinnedDestinations() throws {
     continueAfterFailure = false
     let app = launch()
     defer { app.terminate() }
@@ -405,6 +405,15 @@ final class CompactNavigationUITests: XCTestCase {
     let dock = app.descendants(matching: .any)["navigation.dock"]
     assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "spaces"])
     capture(app, name: "storm-five-dock-items")
+  }
+
+  @MainActor
+  func testCancelKeepsTheCurrentPins() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+
     try openAppearance(in: app)
     let editor = app.buttons["settings.tab-order"]
     try revealAppearanceSetting(editor, in: app)
