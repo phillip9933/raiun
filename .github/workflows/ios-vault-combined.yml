@@ -346,6 +346,9 @@ jobs:
               -only-testing:RaiunAppTests/SavedVideoPosterAccessTests \
               -only-testing:RaiunAppTests/SavedPhotoDetailsAccessTests \
               -only-testing:RaiunAppTests/SavedPhotoDetailsMetadataTests \
+              -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAddAppearsOnAndroidDestinations \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testRootAccountSearchOpensInlineWithoutLeavingFiles \
               -only-testing:RaiunUITests/RecentsJourneyTests/testRecentOpensThroughFilesFromDockAndHistory \
               -only-testing:RaiunAppTests/LocalPreviewPresenterTests \
               -resultBundlePath "$result" test-without-building \

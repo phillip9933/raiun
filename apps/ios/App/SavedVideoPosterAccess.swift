@@ -122,8 +122,8 @@ struct SavedVideoPosterAccess: Sendable {
     let generator = SavedVideoImageGenerator(asset: asset)
     generator.value.maximumSize = CGSize(width: maximumDimension, height: maximumDimension)
     generator.value.appliesPreferredTrackTransform = true
-    let image = try await withTaskCancellationHandler {
-      try await withThrowingTaskGroup(of: CGImage.self) { group in
+    return try await withTaskCancellationHandler {
+      let image = try await withThrowingTaskGroup(of: CGImage.self) { group in
         group.addTask {
           try Task.checkCancellation()
           guard permit.isValid else { throw CancellationError() }
@@ -224,7 +224,7 @@ final class SavedVideoDescriptor: @unchecked Sendable {
     -> Bool
   {
     let brand = String(decoding: data, as: UTF8.self)
-    switch container {
+    return switch container {
     case .mov: brand == "qt  "
     case .mp4: ["isom", "iso2", "mp41", "mp42", "avc1", "M4V ", "dash"].contains(brand)
     }
