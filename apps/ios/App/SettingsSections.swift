@@ -16,6 +16,7 @@ struct SettingsAccountsSection: View {
   var onServerConnection: (@MainActor () -> Void)? = nil
   var selectedAccount: SavedAccount? = nil
   var onSelectAccount: (@MainActor (SavedAccount) -> Void)? = nil
+  var showsHeading = true
 
   var body: some View {
     Section {
@@ -84,7 +85,9 @@ struct SettingsAccountsSection: View {
       .settingsProbeGeometry("Add account")
       .raiunSettingsRowSurface(.primary)
     } header: {
-      Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
+      if showsHeading {
+        Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
+      }
     }
   }
 

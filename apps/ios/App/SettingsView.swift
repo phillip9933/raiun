@@ -170,7 +170,7 @@ struct SettingsView: View {
       onAccountInformation: hasAccount ? information : nil,
       onServerConnection: hasAccount ? connection : nil,
       selectedAccount: accountsOnly ? store.selectedAccount : nil,
-      onSelectAccount: accountsOnly ? switchAccount : nil)
+      onSelectAccount: accountsOnly ? switchAccount : nil, showsHeading: !accountsOnly)
   }
 
   private func selectAccount(_ account: SavedAccount) {
