@@ -118,6 +118,15 @@ struct AccountStorage {
     AccountAccentStorage(directory: try directory())
   }
 
+  #if RAIUN_VAULT_LINKED
+    func offlineVaultFileStore(account: SavedAccount) throws -> OfflineVaultFileStore {
+      guard try journal.permitsCredentialAccess(accountID: account.id),
+        try journal.read().contains(account)
+      else { throw LocalStorageError.credentialUnavailable }
+      return try OfflineVaultFileStore(library: FileLibraryDisk.root(), accountID: account.id)
+    }
+  #endif
+
   func savePassword(_ password: String, accountID: String) throws {
     guard try journal.permitsCredentialSave(accountID: accountID) else {
       throw LocalStorageError.credentialUnavailable

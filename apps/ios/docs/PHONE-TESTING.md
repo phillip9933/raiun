@@ -1,11 +1,17 @@
 # iPhone test candidates
 
-The second-generation iPhone SE running iOS 27.2.1 runs the development
-build at `33e2de35` (`app.raiun.ios`, version `0.1.0`, build `1`). In Bottom
-navigation, Move down moved Personal below Favorites and Recents in the draft.
+The second-generation iPhone SE running iOS 27.2.1 runs the USB development
+build at `69c9d120` (`app.raiun.ios`, version `0.1.0`, build `1`). It opened
+Files with Recents, Favorites, Personal, Shares, and Spaces visible. Raiun
+reported a saved sign-in problem, so authenticated file access still needs
+acceptance on the phone.
+[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48687197107)
+
+On `33e2de35`, Move down moved Personal below Favorites and Recents in the
+Bottom navigation draft.
 After Cancel, reopening the screen showed the original order. Closing Settings
 returned to Personal.
-[Verified arm64 archive](https://github.com/phillip9933/raiun/actions/runs/48679062697)
+[Navigation archive](https://github.com/phillip9933/raiun/actions/runs/48679062697)
 
 The preceding `35b92885` build launched to Files with the five pinned tabs.
 The left-edge drawer opened Settings. Appearance showed English and all four

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 
@@ -132,6 +133,91 @@ final class EncryptedFileContentTests: XCTestCase {
     XCTAssertNil(refusedEffects.0)
   }
 
+  func testEncryptedOfflineEnvelopeRoundTripsOnlyBoundCiphertext() async throws {
+    let (file, directory) = try await offlineIdentityInput(etag: "\"v1\"")
+    let identity = try EncryptedOfflineFileIdentity(
+      file: file, in: directory, account: EncryptedSpaceFixtures.account, sessionEpoch: epoch)
+    let key = SymmetricKey(data: Data(repeating: 0xA5, count: 32))
+    let content = EncryptedFileCiphertext(bytes: ciphertext, expectedPlaintextBytes: 1)
+
+    let sealed = try EncryptedOfflineFileEnvelope.seal(content, for: identity, using: key)
+    XCTAssertEqual(sealed.count, ciphertext.count + 28)
+    XCTAssertEqual(
+      EncryptedOfflineFileEnvelope.maximumStoredBytes,
+      EncryptedOfflineFileEnvelope.maximumCiphertextBytes + 28)
+    XCTAssertLessThanOrEqual(sealed.count, EncryptedOfflineFileEnvelope.maximumStoredBytes)
+    XCTAssertEqual(
+      try EncryptedOfflineFileEnvelope.open(sealed, for: identity, using: key).bytes, ciphertext)
+    XCTAssertEqual(identity.cacheName.count, 64)
+    XCTAssertFalse(identity.cacheName.contains("file-id"))
+  }
+
+  func testOfflineEnvelopeBindsRevisionIdentityAndEncryptionKey() async throws {
+    let (file, directory) = try await offlineIdentityInput(etag: "\"v1\"")
+    let (changedFile, changedDirectory) = try await offlineIdentityInput(etag: "\"v2\"")
+    let identity = try EncryptedOfflineFileIdentity(
+      file: file, in: directory, account: EncryptedSpaceFixtures.account, sessionEpoch: epoch)
+    let changedIdentity = try EncryptedOfflineFileIdentity(
+      file: changedFile, in: changedDirectory, account: EncryptedSpaceFixtures.account,
+      sessionEpoch: epoch)
+    XCTAssertEqual(identity.cacheName, changedIdentity.cacheName)
+
+    let key = SymmetricKey(data: Data(repeating: 0x3C, count: 32))
+    let sealed = try EncryptedOfflineFileEnvelope.seal(
+      EncryptedFileCiphertext(bytes: ciphertext, expectedPlaintextBytes: 1),
+      for: identity, using: key)
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileEnvelope.open(sealed, for: changedIdentity, using: key))
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileEnvelope.open(
+        sealed, for: identity, using: SymmetricKey(data: Data(repeating: 0x4D, count: 32))))
+
+    var modified = sealed
+    modified[modified.index(before: modified.endIndex)] ^= 1
+    XCTAssertThrowsError(try EncryptedOfflineFileEnvelope.open(modified, for: identity, using: key))
+  }
+
+  func testOfflineIdentityRequiresExactAccountEpochAndVaultScope() async throws {
+    let (file, directory) = try await offlineIdentityInput(etag: "\"v1\"")
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileIdentity(
+        file: file, in: directory,
+        account: CloudAccount(
+          id: "another-account", server: EncryptedSpaceFixtures.account.server,
+          displayName: "Other"), sessionEpoch: epoch))
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileIdentity(
+        file: file, in: directory, account: EncryptedSpaceFixtures.account, sessionEpoch: UUID()))
+
+    let otherProof = try await EncryptedSpaceRootProofClient(
+      account: EncryptedSpaceFixtures.account,
+      transport: SearchFixtureTransport([
+        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive(id: "other-vault")]),
+        EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
+      ])
+    ).fetch(for: EncryptedSpaceFixtures.locator(id: "other-vault"), credential: credential)
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileIdentity(
+        file: file, in: EncryptedDirectory(root: otherProof),
+        account: EncryptedSpaceFixtures.account, sessionEpoch: epoch))
+  }
+
+  func testOfflineEnvelopeRejectsCiphertextLengthAndFramingMismatch() async throws {
+    let (file, directory) = try await offlineIdentityInput(etag: "\"v1\"")
+    let identity = try EncryptedOfflineFileIdentity(
+      file: file, in: directory, account: EncryptedSpaceFixtures.account, sessionEpoch: epoch)
+    let key = SymmetricKey(data: Data(repeating: 0x91, count: 32))
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileEnvelope.seal(
+        EncryptedFileCiphertext(
+          bytes: Data(repeating: 0, count: ciphertext.count), expectedPlaintextBytes: 1),
+        for: identity, using: key))
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileEnvelope.seal(
+        EncryptedFileCiphertext(bytes: ciphertext, expectedPlaintextBytes: 2),
+        for: identity, using: key))
+  }
+
   private func response(
     status: Int = 200, url: URL? = nil, headers: [String: String] = ["ETag": "\"v1\""]
   ) -> FileDownloadMetadata {
@@ -152,6 +238,37 @@ final class EncryptedFileContentTests: XCTestCase {
   private func listedFile() async throws -> EncryptedFile {
     let row = try await listFile()
     return try XCTUnwrap(row.file)
+  }
+
+  private func offlineIdentityInput(etag: String) async throws -> (
+    EncryptedFile, EncryptedDirectory
+  ) {
+    let locator = EncryptedSpaceFixtures.locator()
+    let proof = try await EncryptedSpaceRootProofClient(
+      account: EncryptedSpaceFixtures.account,
+      transport: SearchFixtureTransport([
+        try EncryptedSpaceFixtures.page([EncryptedSpaceFixtures.drive()]),
+        EncryptedSpaceFixtures.response(EncryptedSpaceFixtures.xml()),
+      ])
+    ).fetch(for: locator, credential: credential)
+    let directory = EncryptedDirectory(root: proof)
+    let etagProperty = "<d:getetag>\(FileVersionsFixtures.escape(etag))</d:getetag>"
+    let xml = """
+      <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+        <d:response><d:href>\(EncryptedSpaceFixtures.root.absoluteString)</d:href><d:propstat><d:prop>
+          <oc:fileid>root</oc:fileid><d:resourcetype><d:collection/></d:resourcetype>
+        </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+        <d:response><d:href>\(fileURL.absoluteString)</d:href><d:propstat><d:prop>
+          <oc:fileid>file-id</oc:fileid><d:resourcetype/><d:getcontentlength>49</d:getcontentlength>
+          \(etagProperty)
+        </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+      </d:multistatus>
+      """
+    let rows = try await EncryptedSpaceDirectoryClient(
+      account: EncryptedSpaceFixtures.account,
+      transport: SearchFixtureTransport([EncryptedSpaceFixtures.response(xml)])
+    ).children(of: directory, credential: credential, sessionEpoch: epoch, requireSession: {})
+    return (try XCTUnwrap(rows.first?.file), directory)
   }
 
   private func listFile(

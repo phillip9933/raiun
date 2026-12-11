@@ -13,17 +13,19 @@
     @Environment(\.raiunSceneID) private var sceneID
     private var display = BrowserFileDisplayPreferences()
     @ObservedObject var model: EncryptedSpaceBrowser
-    @State private var biometricConfirmation: BiometricConfirmation?
+    @State private var confirmation: Confirmation?
     let presentation: EncryptedSpaceBrowser.Presentation
 
-    private enum BiometricConfirmation {
+    private enum Confirmation {
       case enroll
       case forget
+      case removeSavedCopy(UUID)
 
       var title: LocalizedStringKey {
         switch self {
         case .enroll: "Enable biometric unlock for this vault?"
         case .forget: "Forget biometric unlock for this vault?"
+        case .removeSavedCopy: "Remove download?"
         }
       }
     }
@@ -61,11 +63,11 @@
           }
         }
         .confirmationDialog(
-          biometricConfirmation?.title ?? "Biometric unlock",
+          confirmation?.title ?? "Biometric unlock",
           isPresented: Binding(
-            get: { biometricConfirmation != nil },
-            set: { if !$0 { biometricConfirmation = nil } }),
-          titleVisibility: .visible, presenting: biometricConfirmation
+            get: { confirmation != nil },
+            set: { if !$0 { confirmation = nil } }),
+          titleVisibility: .visible, presenting: confirmation
         ) { confirmation in
           switch confirmation {
           case .enroll:
@@ -74,6 +76,11 @@
             Button("Forget biometric unlock", role: .destructive) {
               model.forgetBiometrics(presentation.id, in: store)
             }
+          case .removeSavedCopy(let id):
+            Button("Remove download", role: .destructive) {
+              model.manageOfflineCopy(
+                of: id, remove: true, presentation: presentation.id, ownerScene: sceneID, in: store)
+            }
           }
           Button("Cancel", role: .cancel) {}
         }
@@ -81,6 +88,7 @@
       }
       .interactiveDismissDisabled()
       .onChange(of: scenePhase) { _, phase in
+        if phase != .active { confirmation = nil }
         if phase == .inactive,
           model.keepsBiometricAttemptCovered(presentation.id, owner: sceneID)
         {
@@ -137,7 +145,7 @@
           biometricMessage: model.biometricMessage,
           onBiometricUnlock: biometric
             ? { model.unlockWithBiometrics(presentation.id, in: store) } : nil,
-          onForgetBiometrics: biometric ? { biometricConfirmation = .forget } : nil
+          onForgetBiometrics: biometric ? { confirmation = .forget } : nil
         )
       case .directory(let rows, let nested):
         let visible = rows.filter { display.options.includes(name: $0.name) }
@@ -152,6 +160,7 @@
               model.up(presentation.id, in: store)
             }
           }
+          offlineStatus
           if visible.isEmpty {
             Text(rows.isEmpty ? "This folder is empty" : "No matching files")
           }
@@ -263,6 +272,31 @@
       }
     }
 
+    @ViewBuilder private var offlineStatus: some View {
+      if let status = model.offlineStatus {
+        let title: LocalizedStringKey =
+          switch status {
+          case .saving: "Saving vault file offline…"
+          case .saved: "Saved offline"
+          case .missing: "No current saved vault copy."
+          case .removed: "Saved vault copy removed."
+          case .unavailable: "Couldn’t access the saved vault copy."
+          }
+        if status == .saving {
+          ProgressView(title).accessibilityIdentifier("vault.offline.status")
+        } else {
+          Text(title).font(.footnote).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("vault.offline.status")
+          if status == .saved {
+            Text("Open saved files after verifying and unlocking the vault online.")
+              .font(.footnote).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+    }
+
     private func directoryRow(_ row: EncryptedSpaceBrowser.Row) -> some View {
       HStack(spacing: 8) {
         Group {
@@ -312,6 +346,23 @@
         #endif
         .accessibilityLabel("Details")
         .accessibilityIdentifier("vault.entry.details")
+      }
+      .contextMenu {
+        if row.canPreview {
+          Button("Keep offline", systemImage: "arrow.down.circle") {
+            model.manageOfflineCopy(
+              of: row.id, remove: false, presentation: presentation.id, ownerScene: sceneID,
+              in: store)
+          }
+          Button("Open saved copy", systemImage: "doc") {
+            model.preview(
+              row.id, presentation: presentation.id, in: store, ownerScene: sceneID, savedCopy: true
+            )
+          }
+          Button("Remove download", systemImage: "trash", role: .destructive) {
+            confirmation = .removeSavedCopy(row.id)
+          }
+        }
       }
     }
 
@@ -448,13 +499,13 @@
       let action = model.biometricAction(presentation.id, in: store)
       if action == .enroll {
         Button("Enable biometric unlock", systemImage: "touchid") {
-          biometricConfirmation = .enroll
+          confirmation = .enroll
         }
         .accessibilityIdentifier("vault.biometric.enroll")
       }
       if action == .forget {
         Button("Forget biometric unlock", systemImage: "nosign") {
-          biometricConfirmation = .forget
+          confirmation = .forget
         }
         .accessibilityIdentifier("vault.biometric.forget")
       }

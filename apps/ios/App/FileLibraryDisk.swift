@@ -42,6 +42,9 @@ enum FileLibraryDisk {
     // Repeat the durable tombstone before any other cleanup can fail.
     try FavoriteInventoryStore(root: root).removeAccount(accountID: accountID)
     try RecentFilesStore(root: root).removeAccount(accountID: accountID)
+    #if RAIUN_VAULT_LINKED
+      try OfflineVaultFileStore(library: root, accountID: accountID).removeAccount()
+    #endif
     try TextDraftStore(library: root).removeAccount(accountID)
     try FolderBackupProfileStore(library: root).removeAccount(accountID)
     try cleanupPreviews(accountID: accountID, root: root, removing: true)

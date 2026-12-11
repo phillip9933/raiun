@@ -117,7 +117,7 @@ final class LocalPreviewPresenter: NSObject, @preconcurrency QLPreviewController
     onPresented: @escaping @MainActor (LocalPreviewReceipt) -> Void,
     onFinished: @escaping @MainActor () -> Void = {}
   ) throws -> LocalPreviewLifetime {
-    let presentationHost = scopedHost == nil ? host : scopedHost?.controller
+    let presentationHost = scopedHost == nil ? host : scopedHost?.resolvedPresenter()
     guard drains == 0, scopedHost == nil || (presentationHost != nil && ready(presentationHost))
     else {
       throw LocalPreviewError.unavailable

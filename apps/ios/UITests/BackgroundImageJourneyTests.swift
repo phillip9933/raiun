@@ -38,13 +38,8 @@ final class BackgroundImageJourneyTests: XCTestCase {
     XCTAssertTrue(choose.isEnabled, "Wallpaper import requires the admitted active scene.")
     XCTAssertFalse(app.buttons["settings.background.preview"].exists)
     XCTAssertFalse(app.buttons["settings.background.remove"].exists)
-    backgroundAndReturn(app)
-    let storeReady = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"),
-      object: choose)
-    XCTAssertEqual(XCTWaiter.wait(for: [storeReady], timeout: 10), .completed)
 
-    // Verify that the real native picker has one eligible item before using it.
+    // Let the Photos library finish loading the runner-seeded synthetic asset before selection.
     choose.tap()
     let firstPicker = try uniqueSyntheticPhoto(in: app, stage: "initial-picker")
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
@@ -66,6 +61,14 @@ final class BackgroundImageJourneyTests: XCTestCase {
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     XCTAssertTrue(preview.isHittable)
     XCTAssertTrue(remove.isHittable)
+
+    // Revoke and reload the selected image after import, without backgrounding PhotosPicker.
+    backgroundAndReturn(app)
+    let previewReady = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hittable == true"), object: preview)
+    XCTAssertEqual(XCTWaiter.wait(for: [previewReady], timeout: 15), .completed)
+    XCTAssertTrue(remove.isHittable)
+    XCTAssertTrue(choose.isEnabled)
     capture(app, stage: "photo-applied")
 
     preview.tap()
@@ -97,6 +100,10 @@ final class BackgroundImageJourneyTests: XCTestCase {
     let confirmed = cancel.waitForExistence(timeout: 10)
     let nativeCollections = app.collectionViews.matching(
       NSPredicate(format: "NOT (identifier IN %@)", ["screen.settings", "screen.appearance"]))
+    let firstPhoto = nativeCollections.cells.firstMatch
+    let photoReady = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == true AND hittable == true"), object: firstPhoto)
+    _ = XCTWaiter.wait(for: [photoReady], timeout: 20)
     let photos = nativeCollections.cells.allElementsBoundByIndex.filter {
       $0.isHittable && $0.frame.intersects(app.frame)
     }

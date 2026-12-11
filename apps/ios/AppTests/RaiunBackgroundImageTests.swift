@@ -7,8 +7,26 @@ import XCTest
 @testable import Raiun
 
 final class RaiunBackgroundImageTests: XCTestCase {
+  @MainActor
   func testNormalizationAppliesOrientationBoundsPixelsAndDiscardsSourceMetadata() throws {
     let input = try sourceImage(width: 3000, height: 1500)
+    let inputSource = try XCTUnwrap(CGImageSourceCreateWithData(input as CFData, nil))
+    let inputProperties = try XCTUnwrap(
+      CGImageSourceCopyPropertiesAtIndex(inputSource, 0, nil) as? [CFString: Any])
+    let sourceGPS = try XCTUnwrap(
+      inputProperties[kCGImagePropertyGPSDictionary] as? [CFString: Any])
+    let sourceExif = try XCTUnwrap(
+      inputProperties[kCGImagePropertyExifDictionary] as? [CFString: Any])
+    let sourceTIFF = try XCTUnwrap(
+      inputProperties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+    XCTAssertEqual((sourceGPS[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue, 10.5)
+    XCTAssertEqual((inputProperties[kCGImagePropertyOrientation] as? NSNumber)?.intValue, 6)
+    XCTAssertEqual(
+      sourceExif[kCGImagePropertyExifDateTimeOriginal] as? String, "2018:02:03 04:05:06")
+    XCTAssertEqual(
+      sourceTIFF[kCGImagePropertyTIFFArtist] as? String, "Synthetic artist")
+    XCTAssertEqual(sourceTIFF[kCGImagePropertyTIFFDateTime] as? String, "2018:02:03 04:05:06")
+
     let jpeg = try RaiunBackgroundPhoto.normalize(input)
     let source = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
     XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.jpeg.identifier)
@@ -17,9 +35,20 @@ final class RaiunBackgroundImageTests: XCTestCase {
     XCTAssertEqual((properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 960)
     XCTAssertEqual((properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 1920)
     XCTAssertNil(properties[kCGImagePropertyGPSDictionary])
-    XCTAssertNil(properties[kCGImagePropertyExifDictionary])
+    if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+      // ImageIO may add only these regenerated, non-sensitive dimensions to the fresh JPEG.
+      XCTAssertEqual(exif.count, 3)
+      XCTAssertEqual((exif[kCGImagePropertyExifColorSpace] as? NSNumber)?.intValue, 1)
+      XCTAssertEqual((exif[kCGImagePropertyExifPixelXDimension] as? NSNumber)?.intValue, 960)
+      XCTAssertEqual((exif[kCGImagePropertyExifPixelYDimension] as? NSNumber)?.intValue, 1920)
+      XCTAssertNil(exif[kCGImagePropertyExifDateTimeOriginal])
+    }
+    XCTAssertNil(properties[kCGImagePropertyOrientation])
     let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
     XCTAssertNil(tiff?[kCGImagePropertyTIFFArtist])
+    XCTAssertNil(tiff?[kCGImagePropertyTIFFDateTime])
+    XCTAssertEqual(
+      try RaiunBackgroundPhoto.displayImage(jpeg).size, CGSize(width: 960, height: 1920))
     XCTAssertNotEqual(jpeg, input)
   }
 
@@ -158,7 +187,13 @@ final class RaiunBackgroundImageTests: XCTestCase {
       [
         kCGImagePropertyOrientation: 6,
         kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 10.5],
-        kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFArtist: "Synthetic artist"],
+        kCGImagePropertyExifDictionary: [
+          kCGImagePropertyExifDateTimeOriginal: "2018:02:03 04:05:06"
+        ],
+        kCGImagePropertyTIFFDictionary: [
+          kCGImagePropertyTIFFArtist: "Synthetic artist",
+          kCGImagePropertyTIFFDateTime: "2018:02:03 04:05:06",
+        ],
       ] as CFDictionary)
     XCTAssertTrue(CGImageDestinationFinalize(destination))
     return bytes as Data

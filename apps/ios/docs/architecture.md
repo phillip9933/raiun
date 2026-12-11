@@ -669,9 +669,9 @@ length from admitted object metadata and verifies each rclone block before
 supplying a temporary byte view through the actor. The bridge clears its
 plaintext buffers after use. Tapping an eligible `.txt` file decodes UTF-8
 into a literal on-screen preview after a fresh admission check. The view
-holds the decoded string for its presentation lifetime. The browser
-uses no file-write, export, Offline, biometric or clipboard route. The root
-proof verifies the codec key for the observed vault token. Individual EME
+holds the decoded string for its presentation lifetime. Vault previews keep
+decoded text and rendered pages in memory. The root proof verifies the codec
+key for the observed vault token. Individual EME
 names and the observed server snapshot have no separate authenticity proof.
 See [`DEV-LIMIT(IOS-020)`](dev-limits.md#dev-limitios-020-read-only-encrypted-space-browser).
 
@@ -685,3 +685,23 @@ returns the bytes. It checks caller admission before the GET, while reading
 and before it returns. The ETag identifies the version at the requested path
 under the server's HTTP contract. The codec must authenticate the content
 before the app uses it.
+
+#### Selected encrypted files on this device
+
+After an online vault check and unlock, a user can keep one listed file with
+**Keep offline**. The current text, image and PDF size limit applies. Raiun
+authenticates the vault ciphertext through the existing codec before saving.
+It stores the ciphertext inside an AES-GCM envelope with complete iOS file
+protection in private app storage outside backup. The filename is a digest of
+the exact account, server, vault, folder and resource identity. The envelope
+also authenticates the version and expected lengths. The device key is scoped
+to the account in Keychain. Decrypted filenames and preview bytes stay in
+memory.
+
+After a restart, Raiun needs a current online root check, directory listing,
+and vault unlock. **Open saved copy** then reads the exact listed version
+locally. A changed version or invalid envelope stops the local operation.
+App Lock, scene withdrawal and account change close the admitted vault.
+Account removal drains current vault work, removes the account's device key
+and deletes its vault files through the existing removal journal. Folder
+retention and a fully disconnected vault launch remain open.

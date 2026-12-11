@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +38,7 @@ jobs:
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
       RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_DOCK_UNDERLAP: ${{ contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') }}
+      RAIUN_IOS_FILES_FOCUSED_RECHECKS: ${{ contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
       RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
     defaults:
@@ -86,6 +87,9 @@ jobs:
       - name: Run standalone core tests on macOS
         if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
+      - name: Run encrypted offline envelope tests on macOS
+        if: env.RAIUN_IOS_FILES_FOCUSED_RECHECKS == 'true'
+        run: swift test --filter EncryptedFileContentTests 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
       - name: Build the Vault-linked app and test targets for Simulator
         id: simulator
         if: "!cancelled() && steps.resolve.outcome == 'success'"
@@ -204,7 +208,16 @@ jobs:
             -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
           )
           test_status=0
-          if [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
+          if [[ "$RAIUN_IOS_FILES_FOCUSED_RECHECKS" == true ]]; then
+            xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+              -only-testing:RaiunAppTests/LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet \
+              -only-testing:RaiunAppTests/OfflineVaultFileStoreTests \
+              -only-testing:RaiunAppTests/RaiunBackgroundImageTests \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder \
+              -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
+              -resultBundlePath "$result" test-without-building \
+              2>&1 | tee "$RAIUN_VAULT_EVIDENCE/simulator-test.log" || test_status=$?
+          elif [[ "$RAIUN_IOS_DOCK_UNDERLAP" == true ]]; then
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/TranslucentDockUnderlapUITests \
               -only-testing:RaiunAppTests/FavoritesNameSortTests \

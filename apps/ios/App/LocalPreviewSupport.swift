@@ -59,6 +59,21 @@ final class LocalPreviewDataSource: NSObject, QLPreviewControllerDataSource {
 @MainActor
 final class LocalPreviewPresentationHost {
   fileprivate(set) weak var controller: UIViewController?
+
+  func resolvedPresenter() -> UIViewController? {
+    guard let anchor = controller?.viewIfLoaded, let window = anchor.window,
+      let root = window.rootViewController
+    else { return nil }
+    var visible = root
+    while let presented = visible.presentedViewController { visible = presented }
+    // Present from the sheet that owns this anchor. UIKit can redirect a request
+    // from a zero-size child, especially during a compact modal adaptation.
+    guard visible !== root, !visible.isBeingPresented, !visible.isBeingDismissed,
+      let content = visible.viewIfLoaded, content.window === window,
+      anchor.isDescendant(of: content)
+    else { return nil }
+    return visible
+  }
 }
 
 struct LocalPreviewAnchor: UIViewControllerRepresentable {

@@ -159,6 +159,10 @@
       case unavailable, enroll, unlock, forget
     }
 
+    enum OfflineStatus: Equatable {
+      case saving, saved, missing, removed, unavailable
+    }
+
     private struct PendingBiometricPrompt {
       let request: VaultBiometricPromptGate.Request
       let authentication: BiometricKeychainRead
@@ -192,6 +196,7 @@
     @Published private var password = ""
     @Published private(set) var directoryPageIndex = 0
     @Published private(set) var pdfPageIsChanging = false
+    @Published private(set) var offlineStatus: OfflineStatus?
     private var admission: Admission?
     private var locatorRows: [UUID: Locator] = [:]
     private var pendingPassword: VaultPasswordBuffer?
@@ -643,66 +648,87 @@
     }
 
     func preview(
-      _ row: UUID, presentation: UUID, in store: AppStore, ownerScene: AppLockSceneState.ID? = nil
+      _ row: UUID, presentation: UUID, in store: AppStore, ownerScene: AppLockSceneState.ID? = nil,
+      savedCopy: Bool = false
     ) {
       guard let permit = admitted(presentation, in: store), operation == nil,
         case .directory = phase, let active = session,
         let entry = folderRows.first(where: { $0.row.id == row }), entry.row.canPreview,
-        let file = entry.file
+        let file = entry.file, let directory = directories.last
       else { return }
       let name = entry.row.name
+      let retained: EncryptedFileCiphertext?
+      if savedCopy {
+        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store) else { return }
+        do {
+          let (storage, identity) = try offlineAccess(
+            file, in: directory, permit: permit, store: store)
+          guard let saved = try storage.read(identity) else {
+            offlineStatus = .missing
+            return
+          }
+          try requireImage(permit, in: store)
+          retained = saved
+        } catch {
+          if canUseImage(permit, in: store) { offlineStatus = .unavailable }
+          return
+        }
+      } else {
+        retained = nil
+      }
+      offlineStatus = nil
       if Self.isVaultPDF(name) {
-        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
-          let directory = directories.last
-        else { return }
+        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store) else { return }
         previewPDF(
-          file, name: name, directory: directory, session: active, permit: permit, in: store)
+          file, name: name, directory: directory, session: active, retained: retained,
+          permit: permit, in: store)
         return
       }
       if let format = VaultStillImage.Format(fileName: name) {
-        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
-          let directory = directories.last
-        else { return }
+        guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store) else { return }
         previewImage(
           file, name: name, format: format, directory: directory, session: active,
-          permit: permit, in: store)
+          retained: retained, permit: permit, in: store)
         return
       }
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let ciphertext = try await store.encryptedFileCiphertext(
-            file, in: active.root, context: permit.context, sessionEpoch: permit.id
-          ) { try self.require(permit, in: store) }
-          try require(permit, in: store)
+          let ciphertext = try await previewCiphertext(
+            file, in: directory, retained: retained, permit: permit, store: store,
+            ownerSceneOnly: savedCopy)
+          try requirePreview(permit, in: store, ownerSceneOnly: savedCopy)
           let text = try await active.owner.withDecodedContent(
             ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
             scope: active.scope
           ) { (content: borrowing VaultContentBytes) in
             try content.plainText()
           }
-          try require(permit, in: store)
+          try requirePreview(permit, in: store, ownerSceneOnly: savedCopy)
           let content = TextPreview.render(text, name: name)
-          try require(permit, in: store)
+          try requirePreview(permit, in: store, ownerSceneOnly: savedCopy)
           phase = .preview(name: name, content: content)
         } catch {
-          if canUse(permit, in: store) { phase = .preview(name: name, content: nil) }
+          if (try? requirePreview(permit, in: store, ownerSceneOnly: savedCopy)) != nil {
+            phase = .preview(name: name, content: nil)
+          }
         }
       }
     }
 
     private func previewImage(
       _ file: EncryptedFile, name: String, format: VaultStillImage.Format,
-      directory: EncryptedDirectory, session: Session, permit: Admission, in store: AppStore
+      directory: EncryptedDirectory, session: Session, retained: EncryptedFileCiphertext?,
+      permit: Admission, in store: AppStore
     ) {
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let ciphertext = try await store.encryptedFileCiphertext(
-            file, in: directory, context: permit.context, sessionEpoch: permit.id
-          ) { try self.requireImage(permit, in: store) }
+          let ciphertext = try await previewCiphertext(
+            file, in: directory, retained: retained, permit: permit, store: store,
+            ownerSceneOnly: true)
           try requireImage(permit, in: store)
           let image = try await session.owner.withDecodedContent(
             ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
@@ -724,15 +750,15 @@
 
     private func previewPDF(
       _ file: EncryptedFile, name: String, directory: EncryptedDirectory, session: Session,
-      permit: Admission, in store: AppStore
+      retained: EncryptedFileCiphertext?, permit: Admission, in store: AppStore
     ) {
       phase = .loading
       operation = Task { @MainActor in
         defer { finish(permit) }
         do {
-          let ciphertext = try await store.encryptedFileCiphertext(
-            file, in: directory, context: permit.context, sessionEpoch: permit.id
-          ) { try self.requireImage(permit, in: store) }
+          let ciphertext = try await previewCiphertext(
+            file, in: directory, retained: retained, permit: permit, store: store,
+            ownerSceneOnly: true)
           try requireImage(permit, in: store)
           let firstPage = try await renderPDFPage(1, from: ciphertext, session: session)
           try requireImage(permit, in: store)
@@ -741,6 +767,87 @@
         } catch {
           if canUseImage(permit, in: store) { phase = .pdfPreview(name: name, page: nil) }
         }
+      }
+    }
+
+    func manageOfflineCopy(
+      of row: UUID, remove: Bool, presentation: UUID, ownerScene: AppLockSceneState.ID?,
+      in store: AppStore
+    ) {
+      guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
+        let permit = admitted(presentation, in: store), operation == nil,
+        case .directory = phase, let active = session, let directory = directories.last,
+        let entry = folderRows.first(where: { $0.row.id == row }), entry.row.canPreview,
+        let file = entry.file
+      else { return }
+      offlineStatus = remove ? nil : .saving
+      operation = Task { @MainActor in
+        defer { finish(permit) }
+        do {
+          let (storage, identity) = try offlineAccess(
+            file, in: directory, permit: permit, store: store)
+          if remove {
+            offlineStatus = try storage.remove(identity) ? .removed : .missing
+            return
+          }
+          let ciphertext = try await previewCiphertext(
+            file, in: directory, retained: nil, permit: permit, store: store, ownerSceneOnly: true)
+          try requireImage(permit, in: store)
+          try await active.owner.withDecodedContent(
+            ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
+            scope: active.scope
+          ) { (_: borrowing VaultContentBytes) in
+            // Verify the remote vault authentication before keeping the encrypted bytes.
+          }
+          try requireImage(permit, in: store)
+          try storage.save(ciphertext, for: identity)
+          offlineStatus = .saved
+        } catch {
+          if canUseImage(permit, in: store) { offlineStatus = .unavailable }
+        }
+      }
+    }
+
+    private func offlineAccess(
+      _ file: EncryptedFile, in directory: EncryptedDirectory, permit: Admission, store: AppStore
+    ) throws -> (OfflineVaultFileStore, EncryptedOfflineFileIdentity) {
+      try requireImage(permit, in: store)
+      guard !store.isUITest, store.searchContextIsCurrent(permit.context) else {
+        throw CancellationError()
+      }
+      let account = permit.context.account
+      let identity = try EncryptedOfflineFileIdentity(
+        file: file, in: directory,
+        account: CloudAccount(
+          id: account.id, server: account.server, displayName: account.displayName),
+        sessionEpoch: permit.id)
+      let storage = try AccountStorage().offlineVaultFileStore(account: account)
+      try requireImage(permit, in: store)
+      return (storage, identity)
+    }
+
+    private func previewCiphertext(
+      _ file: EncryptedFile, in directory: EncryptedDirectory, retained: EncryptedFileCiphertext?,
+      permit: Admission, store: AppStore, ownerSceneOnly: Bool = false
+    ) async throws -> EncryptedFileCiphertext {
+      if let retained {
+        try requireImage(permit, in: store)
+        return retained
+      }
+      return try await store.encryptedFileCiphertext(
+        file, in: directory, context: permit.context, sessionEpoch: permit.id
+      ) {
+        try self.requirePreview(permit, in: store, ownerSceneOnly: ownerSceneOnly)
+      }
+    }
+
+    private func requirePreview(
+      _ permit: Admission, in store: AppStore, ownerSceneOnly: Bool
+    ) throws {
+      if ownerSceneOnly {
+        try requireImage(permit, in: store)
+      } else {
+        try require(permit, in: store)
       }
     }
 
@@ -831,6 +938,7 @@
       clearPassword()
       locatorRows.removeAll()
       passwordProof = nil
+      offlineStatus = nil
       pdfCiphertext = nil
       pdfPageIsChanging = false
       directories.removeAll()
@@ -853,6 +961,7 @@
 
     private func move(to route: [EncryptedDirectory], permit: Admission, in store: AppStore) {
       guard operation == nil else { return }
+      offlineStatus = nil
       folderRows.removeAll()
       directoryPageIndex = 0
       phase = .loading

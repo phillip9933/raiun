@@ -56,8 +56,8 @@ enum EncryptedReadScope: Sendable {
 /// One root or a verified folder returned by the same vault's directory listing.
 public struct EncryptedDirectory: Sendable {
   let scope: EncryptedReadScope
-  fileprivate let url: URL
-  fileprivate let lineage: [Data]
+  let url: URL
+  let lineage: [Data]
 
   public init(root proof: EncryptedSpaceRootProof) {
     self.init(

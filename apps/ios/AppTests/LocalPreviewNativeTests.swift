@@ -111,6 +111,7 @@
         XCTAssertEqual(settled, .completed)
         guard settled == .completed else { return }
       }
+      XCTAssertTrue(scope.resolvedPresenter() === existingSheet)
       let previewPresented = expectation(description: "The scoped preview appeared")
       let lifetime = try presenter.present(
         record: h.record, account: h.data.account, admission: UUID(), scopedHost: scope,
@@ -122,6 +123,7 @@
       let visible = await XCTWaiter().fulfillment(of: [previewPresented], timeout: 8)
       XCTAssertEqual(visible, .completed)
       XCTAssertTrue(host.presentedViewController === existingSheet)
+      if visible == .completed { XCTAssertNil(scope.resolvedPresenter()) }
       presenter.dismiss(lifetime)
     }
 
