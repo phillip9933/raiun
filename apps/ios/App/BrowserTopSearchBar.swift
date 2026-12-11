@@ -43,6 +43,8 @@ struct BrowserTopSearchBar<AccountMenu: View>: View {
         .accessibilityLabel("Raiun")
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: "Raiun"))
     .accessibilityAddTraits(.isHeader)
   }
 

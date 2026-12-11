@@ -73,6 +73,9 @@ final class PreviewBoundaryJourneyTests: XCTestCase {
     let file = app.buttons["files.item.project-plan"]
     let ellipsis = app.buttons["files.actions.project-plan"]
     XCTAssertTrue(file.waitForExistence(timeout: 5) && file.isHittable)
+    XCTAssertTrue(file.label.contains("Project plan.pdf"))
+    XCTAssertTrue(app.buttons["files.item.documents"].label.contains("Documents"))
+    XCTAssertEqual(app.buttons["files.account-menu"].label, "Accounts")
     file.press(forDuration: 1)
 
     let panel = app.scrollViews["files.actions.options"]

@@ -47,6 +47,7 @@ struct BrowserAccountAvatar: View {
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
         .minimumScaleFactor(0.7)
+        .accessibilityHidden(true)
       } else {
         Image(systemName: "person")
           .font(.system(size: 13, weight: .semibold))

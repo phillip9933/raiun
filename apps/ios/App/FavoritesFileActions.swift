@@ -64,6 +64,7 @@ struct CompactFileActivationStyle: PrimitiveButtonStyle {
           }
         }
       )
+      .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { configuration.trigger() }
       .accessibilityAction(named: Text("Actions")) { openActions() }

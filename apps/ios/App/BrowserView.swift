@@ -299,6 +299,8 @@ struct BrowserView: View {
         .accessibilityHidden(target != nil)
       if let target { compactFileActionsPanel(target) }
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Files")
   }
 
   private var filesPage: some View {
@@ -381,6 +383,8 @@ struct BrowserView: View {
     .background {
       RaiunChromeBackground(finish: RaiunSurfaceFinish(rawValue: topBarFinish) ?? .opaque)
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("File browser controls")
   }
 
   private var browseSurface: some View {
@@ -1654,6 +1658,7 @@ struct BrowserView: View {
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
       .accessibilityIdentifier("files.list")
+      .accessibilityLabel("File list")
     }
   }
 
@@ -1902,6 +1907,7 @@ struct BrowserView: View {
   ) -> some View {
     if usesFileActionsPanel && !isSelectingFiles {
       button.buttonStyle(CompactFileActivationStyle { openFileActions(item) })
+        .accessibilityInputLabels([Text(verbatim: item.name)])
     } else {
       button.buttonStyle(.plain)
     }
