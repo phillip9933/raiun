@@ -526,6 +526,8 @@ struct TransfersView: View {
   @State private var historyClearTask: Task<Void, Never>?
   @State private var filters = TransferListFilters()
   @State private var dateDraft: TransferDateDraft?
+  @State private var textDraftAccess: NewTextDraftAccess?
+  @State private var showTextDraftError = false
 
   private struct TransferDateDraft {
     var start: Date
@@ -602,10 +604,15 @@ struct TransfersView: View {
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
           dateDraft = nil
+          clearTextDrafts()
           cancelDownloadRetry()
         }
       }
-      .onChange(of: sceneID) { _, _ in cancelDownloadRetry() }
+      .onChange(of: sceneID) { _, _ in
+        clearTextDrafts()
+        cancelDownloadRetry()
+      }
+      .onChange(of: store.selectedAccount?.id) { _, _ in clearTextDrafts() }
       .onChange(of: downloadRetryIsCurrent) { _, current in
         if !current { cancelDownloadRetry() }
       }
@@ -613,6 +620,12 @@ struct TransfersView: View {
         if phase != .active { clearPresentation() }
       }
       .onDisappear { clearPresentation() }
+      .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
+      .alert("Drafts", isPresented: $showTextDraftError) {
+        Button("Close", role: .cancel) {}
+      } message: {
+        Text(LocalTextDraftsView.listFailure)
+      }
       .confirmationDialog(
         pendingCancellation?.action.title ?? "Cancel active transfers?",
         isPresented: isPresentingCancellation,
@@ -718,6 +731,16 @@ struct TransfersView: View {
 
   @ToolbarContentBuilder private var transferToolbar: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
+      if store.selectedAccount != nil && !store.isUITest {
+        Button("Drafts", systemImage: "doc.text") { openTextDrafts() }
+          .disabled(
+            scenePhase != .active || sceneID == nil || !store.contentIsReady
+              || store.recoveryRequired || store.recoveryInProgress
+          )
+          .accessibilityIdentifier("transfers.text-drafts")
+      }
+    }
+    ToolbarItem(placement: .topBarTrailing) {
       if entries.contains(where: { $0.status.isActive }) {
         Button("Cancel active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
           .accessibilityIdentifier("transfers.cancel-active")
@@ -753,6 +776,22 @@ struct TransfersView: View {
     let now = Date()
     let calendar = Calendar.current
     return entries.filter { filters.matches($0, now: now, calendar: calendar) }
+  }
+
+  private func openTextDrafts() {
+    guard scenePhase == .active else { return }
+    do {
+      let access = try store.openLocalTextDrafts(ownerScene: sceneID)
+      guard store.isLocalTextDraftAccessCurrent(access) else { return }
+      textDraftAccess = access
+    } catch {
+      showTextDraftError = true
+    }
+  }
+
+  private func clearTextDrafts() {
+    showTextDraftError = false
+    textDraftAccess = nil
   }
 
   private var transferFilters: some View {
@@ -1065,6 +1104,7 @@ struct TransfersView: View {
     cancelDownloadRetry()
     dateDraft = nil
     pendingCancellation = nil
+    clearTextDrafts()
     historyClearTask?.cancel()
     historyClearTask = nil
   }

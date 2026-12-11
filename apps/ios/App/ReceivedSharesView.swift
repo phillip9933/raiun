@@ -15,6 +15,7 @@ struct ReceivedSharesView: View {
   @State private var pendingVisibility: VisibilityChange?
   @State private var activeVisibility: VisibilityChange?
   @State private var showHidden = false
+  @State private var selectedRootDetails: RootDetailsSelection?
   @AppStorage(BrowserFileLayout.storageKey) private var layout = BrowserFileLayout.list
 
   init(context: AccountSearchContext, showsClose: Bool = true) {
@@ -24,7 +25,7 @@ struct ReceivedSharesView: View {
 
   private enum Status {
     case loading
-    case loaded([ReceivedShare])
+    case loaded(Request, [ReceivedShare])
     case failed
     case changingVisibility
     case visibilityUncertain
@@ -34,6 +35,17 @@ struct ReceivedSharesView: View {
   private struct Request: Equatable, Sendable {
     let reloadID: UUID
     let scene: AppLockSceneState.ID?
+    let sceneRevision: UUID?
+    let appLockIdentity: UUID
+  }
+
+  private struct RootDetailsSelection: Identifiable {
+    let id = UUID()
+    let reloadID: UUID
+    let scene: AppLockSceneState.ID
+    let sceneRevision: UUID
+    let appLockIdentity: UUID
+    let entryID: Data
   }
 
   private struct VisibilityChange: Identifiable, Sendable {
@@ -41,6 +53,7 @@ struct ReceivedSharesView: View {
     let row: ReceivedShare
     let scene: AppLockSceneState.ID
     let sceneRevision: UUID
+    let appLockIdentity: UUID
     let reloadID: UUID
   }
 
@@ -51,8 +64,15 @@ struct ReceivedSharesView: View {
     return sceneID
   }
 
+  private var currentSceneRevision: UUID? {
+    guard let scene = currentScene else { return nil }
+    return store.appLock.activeSceneRevision(scene)
+  }
+
   var body: some View {
-    let request = Request(reloadID: reloadID, scene: currentScene)
+    let request = Request(
+      reloadID: reloadID, scene: currentScene, sceneRevision: currentSceneRevision,
+      appLockIdentity: store.appLock.presentationIdentity)
     presentation
       .task(id: request) { await load(request) }
       .task(id: activeVisibility?.id) {
@@ -71,12 +91,28 @@ struct ReceivedSharesView: View {
       }
       .onChange(of: currentScene) { _, scene in
         if scene == nil {
+          selectedRootDetails = nil
           clearVisibility()
           showHidden = false
           status = .loading
         }
       }
-      .onDisappear { clearVisibility() }
+      .onChange(of: reloadID) { _, _ in selectedRootDetails = nil }
+      .sheet(item: $selectedRootDetails) { selection in
+        if let details = currentRootDetails(selection) {
+          ReceivedShareDetailsView(name: details.name, isFolder: false, size: nil)
+        } else {
+          Text("Shared items are unavailable.")
+            .fixedSize(horizontal: false, vertical: true)
+            .padding()
+            .privacySensitive()
+        }
+      }
+      .onReceive(store.appLock.objectWillChange) { _ in selectedRootDetails = nil }
+      .onDisappear {
+        selectedRootDetails = nil
+        clearVisibility()
+      }
   }
 
   @ViewBuilder private var presentation: some View {
@@ -141,6 +177,9 @@ struct ReceivedSharesView: View {
   }
 
   @ViewBuilder private var inventory: some View {
+    let request = Request(
+      reloadID: reloadID, scene: currentScene, sceneRevision: currentSceneRevision,
+      appLockIdentity: store.appLock.presentationIdentity)
     switch status {
     case .loading:
       ProgressView("Checking shared items…")
@@ -157,7 +196,7 @@ struct ReceivedSharesView: View {
     case .visibilityFailed:
       Text("The folder could not be verified. Refresh shared items and try again.")
         .fixedSize(horizontal: false, vertical: true)
-    case .loaded(let rows):
+    case .loaded(let loadedRequest, let rows) where loadedRequest == request:
       let hasHiddenFolders = rows.contains { $0.isFolder && $0.isHidden }
       let displayed = rows.filter { showHidden || !$0.isFolder || !$0.isHidden }
       if hasHiddenFolders {
@@ -186,19 +225,30 @@ struct ReceivedSharesView: View {
           }
         } else {
           ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden, layout: layout)
+            .contextMenu {
+              Button("Details", systemImage: "info.circle") {
+                presentRootDetails(for: row.id, request: request)
+              }
+            }
         }
       }
+    case .loaded:
+      ProgressView("Checking shared items…")
     }
   }
 
   private func load(_ request: Request) async {
     guard !Task.isCancelled, request.reloadID == reloadID else { return }
+    selectedRootDetails = nil
     status = .loading
-    guard let scene = request.scene else { return }
+    guard let scene = request.scene, request.sceneRevision != nil,
+      currentSceneRevision == request.sceneRevision,
+      store.appLock.presentationIdentity == request.appLockIdentity
+    else { return }
     do {
       let rows = try await store.receivedShares(context, in: scene)
       guard canPublish(request, in: scene) else { return }
-      publish(rows)
+      publish(rows, request: request)
     } catch {
       guard canPublish(request, in: scene) else { return }
       status = .failed
@@ -206,16 +256,51 @@ struct ReceivedSharesView: View {
   }
 
   private func canPublish(_ request: Request, in scene: AppLockSceneState.ID) -> Bool {
-    !Task.isCancelled && request.reloadID == reloadID && currentScene == scene
+    !Task.isCancelled && request.reloadID == reloadID && request.scene == scene
+      && request.sceneRevision == currentSceneRevision
+      && request.appLockIdentity == store.appLock.presentationIdentity && currentScene == scene
   }
 
-  private func publish(_ rows: [ReceivedShare]) {
+  private func publish(_ rows: [ReceivedShare], request: Request) {
     status = .loaded(
+      request,
       rows.sorted {
         let order = $0.name.localizedStandardCompare($1.name)
         if order == .orderedSame { return $0.id.lexicographicallyPrecedes($1.id) }
         return order == .orderedAscending
       })
+  }
+
+  private func presentRootDetails(for entryID: Data, request: Request) {
+    guard let scene = request.scene, canPublish(request, in: scene),
+      let revision = request.sceneRevision,
+      case .loaded(let loadedRequest, let rows) = status,
+      loadedRequest == request
+    else { return }
+    guard let row = rootDetailsRow(for: entryID, in: rows) else { return }
+    selectedRootDetails = RootDetailsSelection(
+      reloadID: request.reloadID, scene: scene, sceneRevision: revision,
+      appLockIdentity: request.appLockIdentity, entryID: row.id)
+  }
+
+  private func currentRootDetails(_ selection: RootDetailsSelection) -> ReceivedShare? {
+    guard currentScene == selection.scene,
+      reloadID == selection.reloadID,
+      currentSceneRevision == selection.sceneRevision,
+      store.appLock.presentationIdentity == selection.appLockIdentity,
+      case .loaded(let loadedRequest, let rows) = status,
+      loadedRequest.reloadID == selection.reloadID,
+      loadedRequest.scene == selection.scene,
+      loadedRequest.sceneRevision == selection.sceneRevision,
+      loadedRequest.appLockIdentity == selection.appLockIdentity
+    else { return nil }
+    return rootDetailsRow(for: selection.entryID, in: rows)
+  }
+
+  private func rootDetailsRow(for id: Data, in rows: [ReceivedShare]) -> ReceivedShare? {
+    let matches = rows.filter { $0.id == id }
+    guard matches.count == 1, let match = matches.first, !match.isFolder else { return nil }
+    return match
   }
 
   private func visibilityLabel(for row: ReceivedShare) -> LocalizedStringKey {
@@ -227,7 +312,8 @@ struct ReceivedSharesView: View {
       let revision = store.appLock.activeSceneRevision(scene)
     else { return }
     pendingVisibility = VisibilityChange(
-      row: row, scene: scene, sceneRevision: revision, reloadID: reloadID)
+      row: row, scene: scene, sceneRevision: revision,
+      appLockIdentity: store.appLock.presentationIdentity, reloadID: reloadID)
   }
 
   private func confirmVisibility(_ change: VisibilityChange) {
@@ -250,7 +336,12 @@ struct ReceivedSharesView: View {
         !change.row.isHidden, for: change.row, context: context,
         in: change.scene, sceneRevision: change.sceneRevision)
       guard activeVisibility?.id == change.id, visibilityIsCurrent(change) else { return }
-      publish(rows)
+      publish(
+        rows,
+        request: Request(
+          reloadID: change.reloadID, scene: change.scene,
+          sceneRevision: change.sceneRevision,
+          appLockIdentity: change.appLockIdentity))
     } catch {
       guard activeVisibility?.id == change.id, visibilityIsCurrent(change) else { return }
       status =
@@ -262,6 +353,7 @@ struct ReceivedSharesView: View {
   private func visibilityIsCurrent(_ change: VisibilityChange) -> Bool {
     !Task.isCancelled && currentScene == change.scene && change.reloadID == reloadID
       && store.appLock.activeSceneRevision(change.scene) == change.sceneRevision
+      && store.appLock.presentationIdentity == change.appLockIdentity
   }
 
   private func clearVisibility() {
