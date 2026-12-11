@@ -17,7 +17,8 @@ the leading edge. Swipe from that edge on a root destination, or tap Menu.
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
 available. In **Appearance → Bottom navigation**, use the switches to choose
-three to five dock items. Drag the pinned rows into order and save. Regular-width
+three to five dock items. Drag the pinned rows, or select a pinned row and
+use **Move up** or **Move down**. Save the new order. Regular-width
 iPad layouts use a native sidebar. **Personal** and **Spaces** use the Files browser, which
 shows the current account and server context. The top bar shows the Raiun
 wordmark, Menu, notifications and account controls. Open the folder filter

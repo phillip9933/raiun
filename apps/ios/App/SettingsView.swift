@@ -32,20 +32,18 @@ struct SettingsView: View {
   private var settingsForm: some View {
     Form {
       Section {
-        NavigationLink {
+        settingsLink(
+          "Appearance", detail: "Theme, language and file list", icon: "paintpalette",
+          identifier: "settings.appearance-link"
+        ) {
           SettingsAppearanceView(appearance: $appearance)
-        } label: {
-          entry("Appearance", detail: "Theme, language and file list", icon: "paintpalette")
         }
-        .accessibilityIdentifier("settings.appearance-link")
-        .raiunSettingsRowSurface()
-        NavigationLink {
+        settingsLink(
+          "Opening files", detail: "Preview or ask before sharing", icon: "folder",
+          identifier: "settings.opening-files-link"
+        ) {
           FileOpeningSettingsView()
-        } label: {
-          entry("Opening files", detail: "Preview or ask before sharing", icon: "folder")
         }
-        .accessibilityIdentifier("settings.opening-files-link")
-        .raiunSettingsRowSurface()
       } header: {
         sectionHeading("Personalization")
       }
@@ -53,13 +51,12 @@ struct SettingsView: View {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
       Section {
-        NavigationLink {
+        settingsLink(
+          "Permissions", detail: "Camera and photo library access", icon: "hand.raised",
+          identifier: "settings.permissions-link"
+        ) {
           SettingsPermissionsView()
-        } label: {
-          entry("Permissions", detail: "Camera and photo library access", icon: "hand.raised")
         }
-        .accessibilityIdentifier("settings.permissions-link")
-        .raiunSettingsRowSurface()
       }
       Section {
         if !store.isUITest {
@@ -96,15 +93,13 @@ struct SettingsView: View {
           .accessibilityIdentifier("settings.camera-backup")
           .raiunSettingsRowSurface()
         }
-        NavigationLink {
+        settingsLink(
+          "Temporary local files", detail: "View local cleanup status",
+          icon: "clock.arrow.circlepath",
+          identifier: "settings.temporary-files-link"
+        ) {
           TemporaryFilesSettingsView(previews: store.onlinePreview)
-        } label: {
-          entry(
-            "Temporary local files", detail: "View local cleanup status",
-            icon: "clock.arrow.circlepath")
         }
-        .accessibilityIdentifier("settings.temporary-files-link")
-        .raiunSettingsRowSurface()
       } header: {
         sectionHeading("Data")
       }
@@ -194,6 +189,33 @@ struct SettingsView: View {
 
   private func openServerConnection() {
     serverConnection = store.searchContext()
+  }
+
+  private func settingsLink<Destination: View>(
+    _ title: LocalizedStringKey, detail: LocalizedStringKey, icon: String, identifier: String,
+    @ViewBuilder destination: @escaping () -> Destination
+  ) -> some View {
+    NavigationLink {
+      destination()
+    } label: {
+      #if compiler(>=6.2)
+        HStack(spacing: 12) {
+          entry(title, detail: detail, icon: icon)
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(theme.mutedText)
+            .accessibilityHidden(true)
+        }
+      #else
+        entry(title, detail: detail, icon: icon)
+      #endif
+    }
+    #if compiler(>=6.2)
+      .navigationLinkIndicatorVisibility(.hidden)
+    #endif
+    .accessibilityIdentifier(identifier)
+    .raiunSettingsRowSurface()
   }
 
   private func entry(
