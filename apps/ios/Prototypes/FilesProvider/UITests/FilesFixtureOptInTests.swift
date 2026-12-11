@@ -1,6 +1,6 @@
-import Darwin
 import Foundation
 import XCTest
+import notify
 
 final class FilesFixtureOptInTests: XCTestCase {
   @MainActor
