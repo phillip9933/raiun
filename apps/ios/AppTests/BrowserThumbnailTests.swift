@@ -66,6 +66,65 @@ final class BrowserThumbnailTests: XCTestCase {
     XCTAssertNil(thumbnails.images[first])
   }
 
+  func testReplacementLoadsAfterCanceledReadReleasesTheSameKey() async throws {
+    let thumbnails = BrowserThumbnails()
+    let reads = SuspendedReads()
+    let key = key(id: "media")
+    let bytes = try png()
+    let old = Task {
+      await thumbnails.load(
+        key, current: { true },
+        read: {
+          let data = await reads.read()
+          try Task.checkCancellation()
+          return data
+        })
+    }
+    await waitForRead(reads)
+    old.cancel()
+
+    var replacementReads = 0
+    await thumbnails.load(
+      key,
+      current: {
+        // Let the old task unwind only after the replacement enters load.
+        Task { reads.finish(bytes) }
+        return true
+      },
+      read: {
+        replacementReads += 1
+        return bytes
+      })
+    await old.value
+
+    XCTAssertEqual(replacementReads, 1)
+    XCTAssertNotNil(thumbnails.images[key])
+  }
+
+  func testOverlappingRequestReusesThumbnailPublishedByFirstRead() async throws {
+    let thumbnails = BrowserThumbnails()
+    let reads = SuspendedReads()
+    let key = key(id: "media")
+    let bytes = try png()
+    let first = Task {
+      await thumbnails.load(key, current: { true }, read: { await reads.read() })
+    }
+    await waitForRead(reads)
+
+    await thumbnails.load(
+      key,
+      current: {
+        Task { reads.finish(bytes) }
+        return true
+      },
+      read: {
+        XCTFail("The overlap must reuse the first thumbnail")
+        return nil
+      })
+    await first.value
+    XCTAssertNotNil(thumbnails.images[key])
+  }
+
   func testSavedImageLoadsFirstAndIsInvisibleThroughReplacementOrRemovalKeys() async throws {
     let thumbnails = BrowserThumbnails()
     let target = target(id: "media")
@@ -186,7 +245,7 @@ final class BrowserThumbnailTests: XCTestCase {
       if reads.started == 1 { return }
       try? await Task.sleep(for: .milliseconds(2))
     }
-    XCTFail("The saved thumbnail read did not start")
+    XCTFail("The thumbnail read did not start")
   }
 
   private func key(id: String) -> BrowserThumbnailKey {

@@ -37,9 +37,9 @@ final class BrowserThumbnails: ObservableObject {
   @Published private(set) var images: [BrowserThumbnailKey: CGImage] = [:]
   @Published private(set) var revision = UUID()
   private var orderedKeys: [BrowserThumbnailKey] = []
-  private var requested: [BrowserThumbnailKey: UUID] = [:]
-  private var active = 0
+  private var active: [BrowserThumbnailKey: UUID] = [:]
   private struct Waiting {
+    let key: BrowserThumbnailKey
     let id: UUID
     let continuation: CheckedContinuation<Bool, Never>
   }
@@ -50,7 +50,6 @@ final class BrowserThumbnails: ObservableObject {
     waiting.removeAll()
     images.removeAll()
     orderedKeys.removeAll()
-    requested.removeAll()
     revision = UUID()
     for wait in cancelled { wait.continuation.resume(returning: false) }
   }
@@ -61,13 +60,12 @@ final class BrowserThumbnails: ObservableObject {
     readSaved: @MainActor () async throws -> Data? = { nil },
     read: @MainActor () async throws -> Data?
   ) async {
-    guard current(), images[key] == nil, requested[key] == nil else { return }
+    guard current(), images[key] == nil else { return }
     let expected = revision
-    requested[key] = expected
-    defer { if requested[key] == expected { requested[key] = nil } }
-    guard await acquire() else { return }
-    defer { release() }
-    guard !Task.isCancelled, revision == expected, current() else { return }
+    let id = UUID()
+    guard await acquire(key, id: id) else { return }
+    defer { release(key, id: id) }
+    guard !Task.isCancelled, revision == expected, current(), images[key] == nil else { return }
     do {
       var thumbnail = try? await readSavedVideoPoster()
       guard !Task.isCancelled, revision == expected, current() else { return }
@@ -99,20 +97,21 @@ final class BrowserThumbnails: ObservableObject {
     }
   }
 
-  private func acquire() async -> Bool {
+  private func acquire(_ key: BrowserThumbnailKey, id: UUID) async -> Bool {
     guard !Task.isCancelled else { return false }
-    if active < 3 {
-      active += 1
+    if active.count < 3, active[key] == nil {
+      active[key] = id
       return true
     }
     guard waiting.count < 24 else { return false }
-    let id = UUID()
+    // A new layout can request this item before the previous view's task unwinds.
+    // Queue it until that task releases the key, then recheck the cache.
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         if Task.isCancelled {
           continuation.resume(returning: false)
         } else {
-          waiting.append(Waiting(id: id, continuation: continuation))
+          waiting.append(Waiting(key: key, id: id, continuation: continuation))
         }
       }
     } onCancel: {
@@ -120,12 +119,13 @@ final class BrowserThumbnails: ObservableObject {
     }
   }
 
-  private func release() {
-    if waiting.isEmpty {
-      active -= 1
-    } else {
-      waiting.removeFirst().continuation.resume(returning: true)
-    }
+  private func release(_ key: BrowserThumbnailKey, id: UUID) {
+    guard active[key] == id else { return }
+    active[key] = nil
+    guard let index = waiting.firstIndex(where: { active[$0.key] == nil }) else { return }
+    let next = waiting.remove(at: index)
+    active[next.key] = next.id
+    next.continuation.resume(returning: true)
   }
 
   private func cancelWaiting(_ id: UUID) {
