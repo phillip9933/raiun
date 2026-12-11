@@ -248,8 +248,6 @@ jobs:
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesSignInFailureCanOpenAddAccountForTheSameServer
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
                 -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToSettings
-                -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
-                -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles
@@ -271,6 +269,8 @@ jobs:
               -only-testing:RaiunUITests/CompactNavigationUITests/testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList \
               -only-testing:RaiunUITests/CompactNavigationUITests/testGlassGridKeepsASelectedTileReadableAndSelectable \
+              -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles \
+              -only-testing:RaiunUITests/RecentsJourneyTests/testSampleRecentsExplainsAccountRequirementAndClosesWithoutChangingFiles \
               -only-testing:RaiunUITests/CompactNavigationUITests/testFilesSearchStaysAboveTheListUntilClosed \
               -only-testing:RaiunUITests/RaiunUITests/testStormTransferSummaryKeepsFilesReachable \
               -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \

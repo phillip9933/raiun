@@ -354,6 +354,12 @@ colors. The other palettes derive a contrasting selection color from their
 secondary seed. Unselected tiles keep the lighter wallpaper tint when a
 translucent appearance is active.
 
+Favorites and Recents use the shared detailed, condensed, or grid layout
+and hide dot-prefixed names when **Hidden files** is off. Search matches the
+original names. Recents also honors **File extensions** without changing
+the saved names. Favorites keeps unresolved titles intact until a resource
+can be identified. Both retain **Show in folder** and removal actions.
+
 The iPhone Add menu anchors to its lower-right button while keeping the
 list visible. Rows and tiles show the current filtered folder and file
 counts. Account information opens from the account menu or Settings and

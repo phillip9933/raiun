@@ -23,6 +23,7 @@ struct FavoritesView: View {
 
 private struct FavoritesContent: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   let context: AccountSearchContext
   @ObservedObject var model: FavoritesModel
   let showsClose: Bool
@@ -30,6 +31,7 @@ private struct FavoritesContent: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
+  private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   @State private var query = ""
   @State private var searchPresented = false
   @State private var visibleCount = 200
@@ -84,7 +86,7 @@ private struct FavoritesContent: View {
         if let listing = model.listing {
           let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
           let matchingRows = listing.rows.filter {
-            name.isEmpty || $0.title.localizedCaseInsensitiveContains(name)
+            fileDisplayPreferences.options.includes(name: $0.title, matching: name)
           }
           let displayedRows =
             nameSortAscending.map { ascending in
@@ -105,50 +107,25 @@ private struct FavoritesContent: View {
               Text("No matching files")
                 .accessibilityIdentifier("favorites.no-matches")
             }
-            ForEach(displayedRows.prefix(visibleCount)) { row in
-              let remove: @MainActor () -> Void = {
-                Task { await store.removeFavorite(row.locator, context: context) }
+            if fileDisplayPreferences.layout == .tiles, !displayedRows.isEmpty {
+              LazyVGrid(
+                columns: textSize.isAccessibilitySize
+                  ? [GridItem(.flexible())]
+                  : [GridItem(.adaptive(minimum: 150), spacing: 12)],
+                alignment: .leading, spacing: 12
+              ) {
+                ForEach(displayedRows.prefix(visibleCount)) { row in
+                  favoriteRow(row, layout: .tiles)
+                }
               }
-              HStack(spacing: 4) {
-                Button {
-                  Task {
-                    if await store.showFavorite(row.locator, context: context) {
-                      onLocated()
-                      if showsClose { dismiss() }
-                    }
-                  }
-                } label: {
-                  HStack {
-                    Image(systemName: "star").accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                      Text(row.title).font(.body).foregroundStyle(.primary)
-                      Text(row.locator.space.name).font(.caption).foregroundStyle(
-                        theme.mutedText)
-                      Text("Show in folder").font(.caption).foregroundStyle(theme.mutedText)
-                    }.fixedSize(horizontal: false, vertical: true)
-                  }
-                  .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                  .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.busy)
-                .contextMenu {
-                  Button("Remove from Favorites", systemImage: "star.slash", action: remove)
-                    .disabled(model.busy || store.isUITest)
-                }
-                Menu {
-                  Button("Remove from Favorites", systemImage: "star.slash", action: remove)
-                    .disabled(model.busy || store.isUITest)
-                } label: {
-                  Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Actions")
-                .accessibilityIdentifier("favorites.row.actions")
-                .disabled(model.busy || store.isUITest)
+              .padding(.vertical, 8)
+              .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+              .listRowBackground(theme.canvas)
+              .listRowSeparator(.hidden)
+            } else {
+              ForEach(displayedRows.prefix(visibleCount)) { row in
+                favoriteRow(row, layout: fileDisplayPreferences.layout)
+                  .listRowBackground(theme.surface)
               }
             }
             if displayedRows.count > visibleCount {
@@ -205,6 +182,15 @@ private struct FavoritesContent: View {
           .disabled(!available || model.busy)
           .accessibilityIdentifier("favorites.refresh")
       }
+      if available && model.listing?.rows.isEmpty == false {
+        ToolbarItem(placement: .primaryAction) {
+          let next = fileDisplayPreferences.layout.next
+          Button(next.title, systemImage: next.image) { fileDisplayPreferences.layout = next }
+            .accessibilityValue(Text(fileDisplayPreferences.layout.title))
+            .accessibilityIdentifier("favorites.view-toggle")
+            .disabled(model.busy)
+        }
+      }
     }
     .safeAreaInset(edge: .bottom) {
       if showsClose {
@@ -240,6 +226,108 @@ private struct FavoritesContent: View {
       clearSearch()
       model.cancel()
     }
+  }
+
+  private func favoriteRow(_ row: FavoriteRow, layout: BrowserFileLayout) -> some View {
+    let remove: @MainActor () -> Void = {
+      Task { await store.removeFavorite(row.locator, context: context) }
+    }
+    return HStack(spacing: 4) {
+      Button {
+        Task {
+          if await store.showFavorite(row.locator, context: context) {
+            onLocated()
+            if showsClose { dismiss() }
+          }
+        }
+      } label: {
+        favoriteLabel(row, layout: layout)
+          .frame(
+            maxWidth: .infinity, minHeight: layout == .condensed ? 44 : 48,
+            alignment: .leading
+          )
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(model.busy)
+
+      Menu {
+        removeAction(remove)
+      } label: {
+        Image(systemName: "ellipsis")
+          .font(.body.weight(.semibold))
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Actions")
+      .accessibilityIdentifier("favorites.row.actions")
+      .disabled(model.busy || store.isUITest)
+    }
+    .padding(layout == .tiles ? 12 : 0)
+    .frame(maxWidth: .infinity, minHeight: layout == .tiles ? 164 : nil, alignment: .topLeading)
+    .background {
+      if layout == .tiles {
+        theme.surface.clipShape(.rect(cornerRadius: 14))
+      }
+    }
+    .contextMenu {
+      removeAction(remove)
+    }
+  }
+
+  @ViewBuilder private func favoriteLabel(_ row: FavoriteRow, layout: BrowserFileLayout)
+    -> some View
+  {
+    if layout == .tiles {
+      VStack(alignment: .leading, spacing: 8) {
+        Image(systemName: "star")
+          .font(.title2)
+          .foregroundStyle(theme.accent)
+          .frame(maxWidth: .infinity, minHeight: 40, alignment: .center)
+          .accessibilityHidden(true)
+        Text(verbatim: row.title)
+          .font(.body)
+          .foregroundStyle(.primary)
+          .lineLimit(textSize.isAccessibilitySize ? nil : 3)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel(Text(verbatim: row.title))
+        Text(row.locator.space.name)
+          .font(.caption)
+          .foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+        Text("Show in folder")
+          .font(.caption)
+          .foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      HStack(spacing: 8) {
+        Image(systemName: "star")
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: layout == .condensed ? 1 : 4) {
+          Text(verbatim: row.title)
+            .font(.body)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(verbatim: row.title))
+          Text(row.locator.space.name)
+            .font(.caption)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+          Text("Show in folder")
+            .font(.caption)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func removeAction(_ remove: @escaping @MainActor () -> Void) -> some View {
+    Button("Remove from Favorites", systemImage: "star.slash", action: remove)
+      .disabled(model.busy || store.isUITest)
   }
 
   @ViewBuilder private var status: some View {
