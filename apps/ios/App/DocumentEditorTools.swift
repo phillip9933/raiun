@@ -139,6 +139,7 @@ enum DocumentSourceEdit: String, CaseIterable {
   import SwiftUI
 
   struct DocumentEditorTools: View {
+    @Environment(\.raiunTheme) private var theme
     @Binding var text: String
     @Binding var selection: TextSelection?
     @Binding var history: DocumentEditorHistory
@@ -228,18 +229,22 @@ enum DocumentSourceEdit: String, CaseIterable {
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       .frame(height: 44)
-      .accessibilityIdentifier(identifier + ".tools")
       .sheet(isPresented: $isEditingOrder) { orderEditor }
     }
 
     private func toolbarButton(_ action: ToolbarAction) -> some View {
-      Button(action.title, systemImage: action.symbol, action: action.perform)
-        .disabled(!action.isEnabled)
-        .labelStyle(.iconOnly)
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .frame(width: 44, height: 44)
-        .accessibilityIdentifier(identifier + "." + action.id)
+      Button(action: action.perform) {
+        Image(systemName: action.symbol)
+          .font(.system(size: 17, weight: .semibold))
+          .foregroundStyle(action.isEnabled ? theme.accent : theme.mutedText)
+          .frame(width: 44, height: 44)
+          .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(!action.isEnabled)
+      .accessibilityLabel(Text(action.title))
+      .accessibilityIdentifier(identifier + "." + action.id)
     }
 
     private func moreMenu(hidden: [ToolbarAction]) -> some View {
@@ -325,7 +330,6 @@ enum DocumentSourceEdit: String, CaseIterable {
           }
         }
       }
-      .accessibilityIdentifier(identifier + ".order-editor")
       .presentationDetents([.large])
     }
 

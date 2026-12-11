@@ -50,7 +50,8 @@ final class DocumentEditorUndoUITests: XCTestCase {
     let bold = app.buttons["undo-fixture.bold"]
     let italic = app.buttons["undo-fixture.italic"]
     XCTAssertTrue(bold.waitForExistence(timeout: 5))
-    XCTAssertLessThan(bold.frame.minX, italic.frame.minX)
+    XCTAssertTrue(bold.isHittable && italic.isHittable)
+    XCTAssertLessThanOrEqual(bold.frame.maxX, italic.frame.minX)
     openOrder(in: app)
     app.buttons["undo-fixture.move-down.bold"].tap()
     app.buttons["undo-fixture.order-save"].tap()

@@ -36,6 +36,7 @@ jobs:
       RAIUN_VAULT_IOS: ${{ matrix.ios }}
       RAIUN_APP_LOCK_MENU_CONTROL: ${{ contains(github.event.head_commit.message, '[app-lock-menu-control]') }}
       RAIUN_SETTINGS_CONTROLS: ${{ contains(github.event.head_commit.message, '[settings-section-controls]') }}
+      RAIUN_IOS_WALLPAPER_PICKER: ${{ contains(github.event.head_commit.message, '[ios-wallpaper-picker]') }}
       RAIUN_IOS_COMPACT_SMOKE: ${{ contains(github.event.head_commit.message, '[ios-compact-smoke]') || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') || contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
       RAIUN_IOS_COMPACT_REGRESSIONS: ${{ contains(github.event.head_commit.message, '[ios-compact-regressions]') }}
     defaults:
@@ -412,6 +413,38 @@ jobs:
           (destination / "manifest.json").write_text(json.dumps(selected, indent=2) + "\n")
           PY
           fi
+          if [[ "$RAIUN_IOS_WALLPAPER_PICKER" == "true" && "$RAIUN_VAULT_IOS" == "27.2" ]]; then
+            wallpaper_status=0
+            wallpaper_result="$RUNNER_TEMP/RaiunWallpaperPicker.xcresult"
+            photo="App/Assets.xcassets/RaiunLandscape.imageset/RaiunLandscape.jpg"
+            if start_simulator "Wallpaper picker" >> "$phase_log" 2>&1 \
+              && xcrun simctl ui "$simulator" content_size large >> "$phase_log" 2>&1 \
+              && xcrun simctl addmedia "$simulator" "$photo" >> "$phase_log" 2>&1; then
+              shasum -a 256 "$photo" > "$RAIUN_VAULT_EVIDENCE/wallpaper-seed.sha256"
+              TEST_RUNNER_RAIUN_BACKGROUND_PICKER_ACCEPTANCE=1 \
+                xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
+                  -only-testing:RaiunUITests/BackgroundImageJourneyTests/testSyntheticPhotosPickerApplyPreviewRemove \
+                  -resultBundlePath "$wallpaper_result" test-without-building \
+                  2>&1 | tee "$RAIUN_VAULT_EVIDENCE/wallpaper-picker.log" || wallpaper_status=$?
+              if [[ -d "$wallpaper_result" ]]; then
+                xcrun xcresulttool get test-results tests --path "$wallpaper_result" \
+                  > "$RAIUN_VAULT_EVIDENCE/wallpaper-picker-tests.json" || wallpaper_status=1
+                jq -e '[.. | objects | select(.nodeType == "Test Case") | [.nodeIdentifier, .result]]
+                  == [["BackgroundImageJourneyTests/testSyntheticPhotosPickerApplyPreviewRemove()", "Passed"]]' \
+                  "$RAIUN_VAULT_EVIDENCE/wallpaper-picker-tests.json" \
+                  > "$RAIUN_VAULT_EVIDENCE/wallpaper-picker-acceptance.json" || wallpaper_status=1
+                xcrun xcresulttool export attachments --path "$wallpaper_result" \
+                  --output-path "$RAIUN_VAULT_EVIDENCE/wallpaper-picker-attachments" || wallpaper_status=1
+              else
+                wallpaper_status=1
+              fi
+            else
+              printf 'Synthetic wallpaper Simulator setup failed.\n' \
+                | tee "$RAIUN_VAULT_EVIDENCE/wallpaper-picker.log"
+              wallpaper_status=1
+            fi
+            if [[ "$test_status" == 0 ]]; then test_status="$wallpaper_status"; fi
+          fi
           if [[ "$RAIUN_IOS_COMPACT_SMOKE" != "true" && "$RAIUN_VAULT_IOS" == "27.2" ]]; then
             lock_status=0
             if start_simulator "App Lock" >> "$phase_log" 2>&1 \
@@ -599,6 +632,12 @@ jobs:
             ios-vault-combined-evidence/simulator-tests.json
             ios-vault-combined-evidence/lock-window-lifecycle.log
             ios-vault-combined-evidence/text-editor-surface-attachments/*
+            ios-vault-combined-evidence/wallpaper-seed.sha256
+            ios-vault-combined-evidence/wallpaper-picker*.log
+            ios-vault-combined-evidence/wallpaper-picker*.json
+            ios-vault-combined-evidence/wallpaper-picker-attachments/manifest.json
+            ios-vault-combined-evidence/wallpaper-picker-attachments/*.png
+            ios-vault-combined-evidence/wallpaper-picker-attachments/*.txt
             ios-vault-combined-evidence/compact-files-attachments/*
             ios-vault-combined-evidence/settings-large-text.log
             ios-vault-combined-evidence/settings-large-text-geometry-*

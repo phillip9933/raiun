@@ -136,7 +136,13 @@ struct AppNavigation: View {
 
   private var loadsWallpaper: Bool {
     #if DEBUG
-      if referenceContent != nil || store.isUITest { return false }
+      if referenceContent != nil { return false }
+      // This opt-in tests the native picker with runner-seeded synthetic media.
+      if store.isUITest
+        && !ProcessInfo.processInfo.arguments.contains("--ui-background-image-picker-test")
+      {
+        return false
+      }
     #endif
     return scenePhase == .active && store.contentIsReady
       && !store.recoveryRequired && !store.recoveryInProgress

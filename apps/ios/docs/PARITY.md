@@ -175,7 +175,10 @@ The editor toolbar candidate follows Android's order for plain text and
 Markdown. It uses the space available above the editor and keeps the
 remaining commands in More editor actions. Each editor remembers its own
 order. Rearrange actions has Save, Cancel and Reset. Reordering keeps the
-document and selection intact. Native menu and reorder checks are pending.
+document and selection intact. The first SE test found the toolbar had
+assigned its own identifier to all six controls. The follow-up keeps each
+action's own identifier and gives each button a separate 44-point hit area.
+The native menu and reorder rerun is pending.
 
 The biometric unlock candidate offers per-vault enrollment after a password
 unlock. iOS protects the saved wrapping key with the enrolled device
@@ -204,8 +207,10 @@ previews. It accepts up to 128 KiB of authenticated PDF content and up to
 100 pages. Each displayed bitmap is limited to 2,048 pixels per edge and
 four million pixels total. Raiun keeps the encrypted snapshot for page
 changes and releases the decrypted input after rendering. Password-protected
-PDFs and larger documents are outside the current preview scope. Native
-Quartz tests and physical page navigation are pending.
+PDFs and larger documents are outside the current preview scope. All six
+native Quartz tests passed on iOS 27.2, including rotated authenticated
+content and tamper rejection. Physical page navigation is pending.
+[Simulator results](https://github.com/phillip9933/raiun/actions/runs/48676479972)
 
 Offline uses Detailed list, Condensed list and Grid from the shared file
 display preference. Date created sorts on the metadata supplied with each
