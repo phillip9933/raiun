@@ -609,6 +609,15 @@ final class AppStore: ObservableObject {
     folder = space.davRoot
     breadcrumbs = [(space.name, space.davRoot, space.rootItemID)]
     items = []
+    #if DEBUG
+      // The ordinary sample has no DAV refresh after leaving the Spaces screen.
+      if fixturesInstalled, isUITest, selectedAccount == UITestFiles.account,
+        space == UITestFiles.space
+      {
+        items = UITestFiles.rootItems
+        return true
+      }
+    #endif
     return await refreshFolder()
   }
 
@@ -661,7 +670,7 @@ final class AppStore: ObservableObject {
         if selectedAccount == UITestFiles.account, selectedSpace == UITestFiles.space,
           folder == UITestFiles.root
         {
-          items = UITestFiles.items
+          items = UITestFiles.rootItems
         }
         return
       }

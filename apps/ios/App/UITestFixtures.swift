@@ -34,6 +34,11 @@
         size: 8_600, modifiedAt: nil, etag: "\"fixture-3\""),
     ]
 
+    static var rootItems: [CloudItem] {
+      ProcessInfo.processInfo.arguments.contains("--ui-dock-underlap-test")
+        ? dockUnderlapItems : items
+    }
+
     // DEV-LIMIT(IOS-028): enough synthetic items to scroll the dock test past several screens.
     static var dockUnderlapItems: [CloudItem] {
       items
@@ -118,9 +123,7 @@
           discovery: .failed(CloudError.invalidResponse.localizedDescription))
         return
       }
-      let items =
-        arguments.contains("--ui-dock-underlap-test")
-        ? UITestFiles.dockUnderlapItems : UITestFiles.items
+      let items = UITestFiles.rootItems
       adoptUITest(account: UITestFiles.account, space: UITestFiles.space, items: items)
       if arguments.contains("--ui-offline-actions"), selectedAccount == UITestFiles.account,
         let plan = items.first(where: { $0.id == "project-plan" })

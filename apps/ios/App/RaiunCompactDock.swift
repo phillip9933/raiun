@@ -72,13 +72,15 @@ struct RaiunCompactDock: View {
     } label: {
       VStack(spacing: 2) {
         Image(systemName: destination.systemImage)
-          .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
+          .font(.callout.weight(isSelected ? .semibold : .regular))
           .frame(minWidth: 32, minHeight: 23)
           .background(isSelected ? theme.accent.opacity(0.16) : .clear, in: Capsule())
-          .accessibilityHidden(true)
         if !dynamicTypeSize.isAccessibilitySize {
-          Text(destination.title).font(.caption2).lineLimit(1)
-            .minimumScaleFactor(0.75)
+          Text(destination.title)
+            .font(.caption2)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
       .frame(maxWidth: .infinity, minHeight: 44)
@@ -86,6 +88,9 @@ struct RaiunCompactDock: View {
     }
     .buttonStyle(.plain)
     .foregroundStyle(isSelected ? theme.accent : theme.mutedText)
+    .accessibilityShowsLargeContentViewer {
+      Label(destination.title, systemImage: destination.systemImage)
+    }
     .accessibilityLabel(Text(destination.title))
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("navigation.\(destination.rawValue)")

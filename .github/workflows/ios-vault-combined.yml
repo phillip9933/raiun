@@ -326,6 +326,8 @@ jobs:
             )
             if [[ "$RAIUN_IOS_FAVORITES_ROW_RECHECK" == true ]]; then
               checkpoint_selectors=(
+                -only-testing:RaiunUITests/CompactNavigationUITests/testDockHasRoomForAllFivePinnedDestinations
+                -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
                 -only-testing:RaiunUITests/FavoritesJourneyTests/testSampleFavoritesExplainsServerRequirementAndClosesWithoutChangingFiles
