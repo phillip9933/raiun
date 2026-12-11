@@ -36,7 +36,7 @@ public struct EncryptedOfflineFileIdentity: Sendable, Hashable {
     let prefix = parent + "/"
     let resource = Self.withoutTerminalSlash(file.url.absoluteString)
     guard resource.utf8.starts(with: prefix.utf8),
-      let leaf = String(validating: resource.utf8.dropFirst(prefix.utf8.count)),
+      let leaf = String(bytes: resource.utf8.dropFirst(prefix.utf8.count), encoding: .utf8),
       !leaf.isEmpty, !leaf.contains("/"), file.url.query == nil, file.url.fragment == nil
     else { throw EncryptedSpaceProofError.staleLocator }
 
