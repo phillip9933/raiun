@@ -56,6 +56,7 @@ jobs:
       RAIUN_IOS_PARITY_CHECKPOINT: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') }}
       RAIUN_IOS_PICKER_OFFLINE_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-picker-offline-recheck]') }}
       RAIUN_IOS_VAULT_PREFS_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-vault-prefs-recheck]') }}
+      RAIUN_IOS_SETTINGS_RETURN: ${{ contains(github.event.head_commit.message, '[ios-settings-return]') }}
       RAIUN_IOS_FAVORITES_ROW_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-favorites-row-recheck]') }}
       RAIUN_IOS_NAVIGATION_PARITY: ${{ contains(github.event.head_commit.message, '[ios-navigation-parity]') }}
       RAIUN_IOS_BACKUP_NETWORK: ${{ contains(github.event.head_commit.message, '[ios-backup-network]') }}
@@ -324,7 +325,24 @@ jobs:
               -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
               -only-testing:RaiunUITests/OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid
             )
-            if [[ "$RAIUN_IOS_FAVORITES_ROW_RECHECK" == true ]]; then
+            if [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
+              checkpoint_selectors=(
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testAnimatedBackInsideAdmittedNavigationKeepsContentVisible
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testDeactivationCoversSynchronouslyAndSameHostReturnNeedsNoNewLayout
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry
+                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot
+                -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSampleSharesDoesNotAdmitAccountInventory
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsHidesOnlySizeWhenDisabled
+                -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsHidesOnlyModifiedWhenDisabled
+                -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesListRefreshAndCloseAreReadOnly
+                -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFileLiteralDetailsAndCloseAreReadOnly
+                -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesUsesTheSelectedMenuAppearance
+              )
+            elif [[ "$RAIUN_IOS_FAVORITES_ROW_RECHECK" == true ]]; then
               checkpoint_selectors=(
                 -only-testing:RaiunUITests/AccessibilityProbeTests/testCompactDockAccessibility
                 -only-testing:RaiunUITests/CompactNavigationUITests/testDockHasRoomForAllFivePinnedDestinations
@@ -826,7 +844,7 @@ jobs:
           for entry in manifest:
               if not entry.get("testIdentifier", "").startswith(
                   ("CompactNavigationUITests/", "SettingsJourneyTests/",
-                   "PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType",
+                   "PreviewBoundaryJourneyTests/testFileDetails", "TrashJourneyTests/testDeleted",
                    "PreviewBoundaryJourneyTests/testCompactFileActionsCanPreviewAndCancelWithoutCoveringFiles",
                    "LocalPreviewNativeTests/testExactScopedAnchorPresentsInsideExistingSheet",
                    "AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot",
@@ -849,7 +867,7 @@ jobs:
                                            "upload-picker-", "upload-review-return-",
                                            "settings-top-before-audit-", "synthetic-accessibility-issue",
                                            "accessibility-issue-",
-                                           "settings-scrolled-", "bottom-navigation-", "details-",
+                                           "settings-scrolled-", "bottom-navigation-", "details-", "trash-",
                                            "storm-settings-backup-hub", "native-scoped-quick-look-presentation",
                                            "app-lock-partial-page-sheet-", "synthetic-dock-underlap-",
                                            "favorites-sample-", "recents-sample-",

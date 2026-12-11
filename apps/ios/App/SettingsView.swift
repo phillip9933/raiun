@@ -3,7 +3,16 @@ import Photos
 import SwiftUI
 import UIKit
 
+#if DEBUG
+  extension EnvironmentValues {
+    @Entry var syntheticCoverCount: Int? = nil
+  }
+#endif
+
 struct SettingsView: View {
+  #if DEBUG
+    @Environment(\.syntheticCoverCount) private var syntheticCoverCount
+  #endif
   private let accountsOnly: Bool
   @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
@@ -71,6 +80,10 @@ struct SettingsView: View {
       ) {
         SettingsAppearanceView(appearance: $appearance)
       }
+      #if DEBUG
+        .accessibilityValue(
+          Text(verbatim: String(syntheticCoverCount ?? 0)), isEnabled: syntheticCoverCount != nil)
+      #endif
       settingsLink(
         "Opening files", detail: "Preview or ask before sharing", icon: "folder",
         identifier: "settings.opening-files-link"

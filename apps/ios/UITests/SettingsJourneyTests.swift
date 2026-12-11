@@ -70,6 +70,40 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testAppearanceBackDoesNotShowOpeningRaiun() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+
+    let appearanceLink = app.buttons["settings.appearance-link"]
+    XCTAssertTrue(appearanceLink.waitForExistence(timeout: 5))
+    XCTAssertTrue(appearanceLink.isHittable)
+    let before = try XCTUnwrap(
+      (appearanceLink.value as? String).flatMap { UInt($0) },
+      "Expected the window cover transition count before opening Appearance.")
+    appearanceLink.tap()
+
+    let appearanceBar = app.navigationBars["Appearance"]
+    XCTAssertTrue(appearanceBar.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.collectionViews["screen.appearance"].waitForExistence(timeout: 5))
+    let backToSettings = appearanceBar.buttons["Settings"]
+    XCTAssertTrue(backToSettings.isHittable)
+    backToSettings.tap()
+
+    XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    XCTAssertTrue(appearanceLink.isHittable)
+    // The count also detects a cover that appeared and disappeared during the transition.
+    let after = try XCTUnwrap(
+      (appearanceLink.value as? String).flatMap { UInt($0) },
+      "Expected the window cover transition count after returning to Settings.")
+    XCTAssertEqual(after, before, "A window cover appeared during the Appearance round trip.")
+  }
+
+  @MainActor
   func testSettingsStartsWithAppearanceAndShowsNativePermissions() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

@@ -467,6 +467,9 @@ struct AppNavigation: View {
         #endif
       }
     }
+    #if DEBUG
+      .environment(\.syntheticCoverCount, presentationObservation.syntheticCoverCount)
+    #endif
   }
 
   private var personalStorage: CloudSpacePresentation? {

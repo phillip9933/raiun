@@ -7,6 +7,15 @@ import UIKit
 final class AppLockPresentationObservation: ObservableObject {
   @Published private(set) var revision: UUID?
 
+  #if DEBUG
+    // Passive counter. The existing acknowledgement publishes only after readmission.
+    fileprivate(set) var syntheticCoverCount: Int? = {
+      let args = ProcessInfo.processInfo.arguments
+      return args.contains("--ui-testing") && args.contains("--ui-lock-window-diagnostics")
+        ? 0 : nil
+    }()
+  #endif
+
   @MainActor
   fileprivate func acknowledged(_ revision: UUID) {
     self.revision = revision
@@ -244,6 +253,11 @@ enum AppLockSceneHost {
     }
 
     private func cover() {
+      #if DEBUG
+        if observedAdmission, privacy.isHidden {
+          presentationObservation.syntheticCoverCount? += 1
+        }
+      #endif
       if privacy.frame != scene.coordinateSpace.bounds {
         privacy.frame = scene.coordinateSpace.bounds
       }
@@ -467,6 +481,7 @@ enum AppLockSceneHost {
         modalTransition = record
         #if DEBUG
           logWindowDiagnostic(.modalPending)
+          logNavigationRejection(transition, subjects: subjects)
           observeCover(.modalTransition)
         #endif
         // The real completion may run even if registration returns false. Never retry it.
@@ -518,6 +533,31 @@ enum AppLockSceneHost {
         guard windowDiagnosticRecords.insert(record).inserted else { return }
         windowDiagnosticCount += 1
         NSLog("RAIUN_UI_LOCK_WINDOW_DIAG %@", record)
+      }
+
+      private func logNavigationRejection(
+        _ transition: any UIViewControllerTransitionCoordinator, subjects: Set<ObjectIdentifier>
+      ) {
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("--ui-testing"), args.contains("--ui-lock-window-diagnostics"),
+          windowDiagnosticCount < 32,
+          let from = transition.viewController(forKey: .from),
+          let to = transition.viewController(forKey: .to),
+          let nav = to.parent as? UINavigationController
+        else { return }
+        let flags = [
+          from.parent === nav, nav.children.contains { $0 === from }, from.isMovingFromParent,
+          from.viewIfLoaded?.window === window,
+          from.viewIfLoaded?.isDescendant(of: transition.containerView) == true,
+          nav.children.contains { $0 === to }, nav.topViewController === to,
+          nav.viewIfLoaded.map { transition.containerView.isDescendant(of: $0) } == true,
+          transition.containerView.window === window, transition.presentationStyle == .none,
+          nav.transitionCoordinator.map { ($0 as AnyObject) === (transition as AnyObject) } == true,
+          subjects.contains(ObjectIdentifier(nav)), subjects.contains(ObjectIdentifier(to)),
+          subjects.contains(ObjectIdentifier(from)), from.isBeingDismissed, to.isBeingPresented,
+        ]
+        windowDiagnosticCount += 1
+        NSLog("RAIUN_UI_LOCK_WINDOW_DIAG navigation,%@", flags.map { $0 ? "1" : "0" }.joined())
       }
 
       /// A separate small budget preserves the first post-transition denial after lifecycle chatter.

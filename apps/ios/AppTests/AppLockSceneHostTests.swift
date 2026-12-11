@@ -586,6 +586,60 @@
       XCTAssertTrue(coordinator.privacy.isHidden)
     }
 
+    func testAnimatedBackInsideAdmittedNavigationKeepsContentVisible() async throws {
+      let mounted = try Mounted(self)
+      let coordinator = try await open(mounted)
+      let host = try XCTUnwrap(
+        mounted.container.children.compactMap { $0 as? AppLockSceneHost.HostingRoot }.first)
+      let start = UIViewController()
+      let next = UIViewController()
+      let navigation = UINavigationController(rootViewController: start)
+      navigation.pushViewController(next, animated: false)
+      host.addChild(navigation)
+      navigation.view.frame = host.view.bounds
+      host.view.addSubview(navigation.view)
+      navigation.didMove(toParent: host)
+      defer {
+        navigation.willMove(toParent: nil)
+        navigation.view.removeFromSuperview()
+        navigation.removeFromParent()
+      }
+      host.view.layoutIfNeeded()
+      coordinator.reconcile()
+      XCTAssertTrue(coordinator.privacy.isHidden)
+      XCTAssertTrue(navigation.popViewController(animated: true) === next)
+      let transition = try XCTUnwrap(navigation.transitionCoordinator)
+      XCTAssertTrue(transition.viewController(forKey: .from) === next)
+      XCTAssertTrue(transition.viewController(forKey: .to) === start)
+      let finished = expectation(description: "Native Back transition completed")
+      let sampled = expectation(description: "Content visible during Back")
+      transition.animate(alongsideTransition: nil) { _ in finished.fulfill() }
+      DispatchQueue.main.async {
+        let context = transition
+        XCTAssertTrue(navigation.transitionCoordinator != nil)
+        coordinator.reconcile()
+        let flags = [
+          next.parent === navigation, navigation.children.contains { $0 === next },
+          next.isMovingFromParent, next.viewIfLoaded?.window === mounted.window,
+          next.viewIfLoaded?.isDescendant(of: context.containerView) == true,
+          start.parent === navigation, navigation.topViewController === start,
+          context.containerView.isDescendant(of: navigation.view),
+          context.containerView.window === mounted.window, context.presentationStyle == .none,
+        ]
+        XCTAssertTrue(coordinator.privacy.isHidden, "Back containment and attachment: \(flags)")
+        XCTAssertFalse(mounted.window.accessibilityElementsHidden)
+        sampled.fulfill()
+      }
+      let result = await XCTWaiter().fulfillment(of: [sampled, finished], timeout: 5)
+      XCTAssertEqual(result, .completed)
+      coordinator.reconcile()
+      XCTAssertTrue(coordinator.privacy.isHidden)
+      XCTAssertTrue(navigation.topViewController === start)
+      mounted.send(UIScene.willDeactivateNotification)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+    }
+
     func testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry()
       async throws
     {
