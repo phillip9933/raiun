@@ -1807,13 +1807,13 @@ struct BrowserView: View {
 
   private func fileCount(_ items: [CloudItem]) -> some View {
     let folders = items.count(where: \.isFolder)
-    let folderCount = Text("\(folders) folders")
-    let fileCount = Text("\(items.count - folders) files")
-    return Text("\(folderCount), \(fileCount)")
-      .font(.footnote).foregroundStyle(theme.mutedText)
-      .fixedSize(horizontal: false, vertical: true)
-      .accessibilityIdentifier("files.list-count")
-      .frame(maxWidth: .infinity, alignment: .leading)
+    let folderCount = String(localized: "\(folders) folders")
+    let fileCount = String(localized: "\(items.count - folders) files")
+    return PreferredSizeNotice(
+      text: "\(folderCount), \(fileCount)", identifier: "files.list-count",
+      textStyle: .footnote, color: UIColor(theme.mutedText)
+    )
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func canSelectRow(_ item: CloudItem) -> Bool {

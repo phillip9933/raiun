@@ -170,6 +170,7 @@ struct SearchView: View {
       if locating { ProgressView("Checking the file’s location…") }
     }
     .listStyle(.plain)
+    .accessibilityLabel("Search results")
     .background {
       if includesSavedCopies {
         LocalPreviewAnchor(host: savedCopyHost)
@@ -179,7 +180,6 @@ struct SearchView: View {
       }
     }
     .scrollDismissesKeyboard(.interactively)
-    .settingsProbeGeometry("Search results list")
     .searchFullProbeGeometry(
       enabled: recordsSyntheticGeometry, queryLineMinimum: queryLineMinimum
     )

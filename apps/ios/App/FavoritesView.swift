@@ -7,10 +7,11 @@ import UIKit
 struct PreferredSizeNotice: UIViewRepresentable {
   let text: String
   let identifier: String
+  var textStyle: UIFont.TextStyle = .body
+  var color: UIColor = .label
 
   func makeUIView(context: Context) -> UILabel {
     let label = UILabel()
-    label.font = .preferredFont(forTextStyle: .body)
     label.adjustsFontForContentSizeCategory = true
     label.numberOfLines = 0
     label.lineBreakMode = .byWordWrapping
@@ -20,7 +21,8 @@ struct PreferredSizeNotice: UIViewRepresentable {
 
   func updateUIView(_ label: UILabel, context: Context) {
     label.text = text
-    label.font = .preferredFont(forTextStyle: .body, compatibleWith: label.traitCollection)
+    label.textColor = color
+    label.font = .preferredFont(forTextStyle: textStyle, compatibleWith: label.traitCollection)
     label.invalidateIntrinsicContentSize()
   }
 

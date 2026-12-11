@@ -22,6 +22,8 @@ extension View {
     let queryLineMinimum: CGFloat
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var trace = SettingsProbeGeometryTrace(mode: "searchFull")
+    @State private var contentFrame: CGRect?
+    @State private var rowFrames: [String: CGRect] = [:]
 
     private var metrics: [String: Double] {
       ["queryLineMinimum": Double(queryLineMinimum)]
@@ -29,13 +31,18 @@ extension View {
 
     func body(content: Content) -> some View {
       content
-        .settingsProbeGeometry("Search content")
         .environment(\.settingsProbeGeometryEnabled, enabled)
+        .onGeometryChange(for: CGRect?.self) { [enabled] geometry in
+          enabled ? geometry.frame(in: .global) : nil
+        } action: { frame in
+          contentFrame = frame
+          updateFrames()
+        }
         .onPreferenceChange(SettingsProbeFrames.self) {
-          [trace, dynamicTypeSize, enabled, metrics] frames in
-          guard enabled else { return }
+          frames in
           Task { @MainActor in
-            trace.update(frames, dynamicTypeSize: dynamicTypeSize, metrics: metrics)
+            rowFrames = frames
+            updateFrames()
           }
         }
         .onAppear {
@@ -60,6 +67,16 @@ extension View {
             reason: "uikit-category-notification", dynamicTypeSize: dynamicTypeSize,
             metrics: metrics)
         }
+    }
+
+    private func updateFrames() {
+      guard enabled else { return }
+      var frames = rowFrames
+      if let contentFrame {
+        frames["Search content"] = contentFrame
+        frames["Search results list"] = contentFrame
+      }
+      trace.update(frames, dynamicTypeSize: dynamicTypeSize, metrics: metrics)
     }
   }
 #endif
