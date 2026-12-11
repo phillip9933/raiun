@@ -2,6 +2,24 @@ import XCTest
 
 final class TranslucentDockUnderlapUITests: XCTestCase {
   @MainActor
+  func testBaselineGlassDockLaunchesWithOrdinarySyntheticFiles() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "dark", "-compactDockAppearance", "glass",
+    ]
+    app.launch()
+    defer { app.terminate() }
+
+    let list = app.collectionViews["files.list"]
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    XCTAssertTrue(list.waitForExistence(timeout: 12))
+    XCTAssertTrue(dock.waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["files.item.documents"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+  }
+
+  @MainActor
   func testGlassDockShowsTheScrollViewportAndKeepsItsRowsReachable() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
