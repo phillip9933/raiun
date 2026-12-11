@@ -56,6 +56,7 @@ jobs:
       RAIUN_IOS_PARITY_CHECKPOINT: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') }}
       RAIUN_IOS_PICKER_OFFLINE_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-picker-offline-recheck]') }}
       RAIUN_IOS_VAULT_PREFS_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-vault-prefs-recheck]') }}
+      RAIUN_IOS_GLASS_CONTROLS: ${{ contains(github.event.head_commit.message, '[ios-glass-controls]') }}
       RAIUN_IOS_SETTINGS_RETURN: ${{ contains(github.event.head_commit.message, '[ios-settings-return]') }}
       RAIUN_IOS_FAVORITES_ROW_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-favorites-row-recheck]') }}
       RAIUN_IOS_NAVIGATION_PARITY: ${{ contains(github.event.head_commit.message, '[ios-navigation-parity]') }}
@@ -378,6 +379,18 @@ jobs:
                 -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden
               )
             fi
+            if [[ "$RAIUN_IOS_GLASS_CONTROLS" == true ]]; then
+              checkpoint_selectors+=(
+                -only-testing:RaiunAppTests/RaiunGlassTests
+                -only-testing:RaiunAppTests/OfflineImageThumbnailTests
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesListRowActions
+                -only-testing:RaiunUITests/FavoritesJourneyTests/testPopulatedFavoritesGridRowActions
+                -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists
+                -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuGlassAdjustIndependently
+                -only-testing:RaiunUITests/CompactNavigationUITests/testGlassGridKeepsASelectedTileReadableAndSelectable
+                -only-testing:RaiunUITests/RecentsJourneyTests/testRecentsDisplaysTheSelectedAppearanceBackground
+              )
+            fi
             if [[ "$RAIUN_IOS_RECENT_COPY" == true ]]; then
               checkpoint_selectors+=(
                 -only-testing:RaiunAppTests/RecentSavedCopyTests
@@ -579,7 +592,7 @@ jobs:
             fi
             xcodebuild "${test_arguments[@]}" -destination "platform=iOS Simulator,id=$simulator" \
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockAppearanceChoicePersists \
-              -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuAppearanceEachOfferFourFinishes \
+              -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuGlassAdjustIndependently \
               -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl \
               -only-testing:RaiunUITests/CompactNavigationUITests/testDockHasRoomForAllFivePinnedDestinations \
               -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPins \
@@ -863,6 +876,7 @@ jobs:
                   label = attachment.get("suggestedHumanReadableName", "")
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-", "storm-glass-grid-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
+                                           "storm-glass-independent-settings", "storm-blurred-custom-dock",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
                                            "upload-picker-", "upload-review-return-",
                                            "settings-top-before-audit-", "synthetic-accessibility-issue",

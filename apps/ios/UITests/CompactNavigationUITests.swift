@@ -476,11 +476,11 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertEqual(unpin.value as? String, "1")
     capture(app, name: "bottom-navigation-reorder-with-pin-switches")
     reorder.tap()
-    setTabSwitch(unpin, to: "0")
+    setSwitch(unpin, to: "0")
     revealTabSwitch(pinOffline, in: app)
     XCTAssertTrue(pinOffline.isEnabled)
     XCTAssertEqual(pinOffline.value as? String, "0")
-    setTabSwitch(pinOffline, to: "1")
+    setSwitch(pinOffline, to: "1")
     capture(app, name: "bottom-navigation-pins-and-order")
     app.buttons["settings.tab-order.cancel"].tap()
     try revealAppearanceSetting(editor, in: app)
@@ -626,15 +626,18 @@ final class CompactNavigationUITests: XCTestCase {
     let app = launch(extraArguments: ["--ui-lock-window-diagnostics"])
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
-    try openAppearance(in: app)
-    let dock = app.buttons["settings.dock-appearance"]
-    try revealAppearanceSetting(dock, in: app)
-    dock.tap()
-    let blur = app.buttons["settings.dock-appearance.blurred"]
-    XCTAssertTrue(blur.waitForExistence(timeout: 5))
-    blur.tap()
-    XCTAssertTrue(blur.isSelected)
-    app.navigationBars["Dock appearance"].buttons["Appearance"].tap()
+    try openGlass(in: app)
+    let dock = app.switches["settings.dock-appearance"]
+    let slider = app.sliders["settings.dock-appearance.opacity"]
+    XCTAssertTrue(dock.waitForExistence(timeout: 5))
+    if dock.value as? String == "1" { setSwitch(dock, to: "0") }
+    XCTAssertFalse(slider.exists)
+    setSwitch(dock, to: "1")
+    XCTAssertTrue(slider.waitForExistence(timeout: 5))
+    XCTAssertEqual(slider.normalizedSliderPosition, 0.5, accuracy: 0.01)
+    slider.adjust(toNormalizedSliderPosition: 1)
+    XCTAssertEqual(slider.normalizedSliderPosition, 1, accuracy: 0.01)
+    app.navigationBars["Glass"].buttons["Appearance"].tap()
     app.navigationBars["Appearance"].buttons["Settings"].tap()
     app.buttons["settings.close"].tap()
     capture(app, name: "storm-blurred-custom-dock")
@@ -647,41 +650,79 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(menu.isHittable)
     XCTAssertGreaterThan(navigationDock.frame.minY, menu.frame.maxY)
 
-    try openAppearance(in: app)
-    try revealAppearanceSetting(dock, in: app)
-    XCTAssertEqual(dock.value as? String, "Blurred")
-    dock.tap()
-    XCTAssertTrue(blur.waitForExistence(timeout: 5))
-    XCTAssertTrue(blur.isSelected)
-    let opaque = app.buttons["settings.dock-appearance.opaque"]
-    opaque.tap()
-    XCTAssertTrue(opaque.isSelected)
+    app.terminate()
+    app.launch()
+    try openGlass(in: app)
+    XCTAssertTrue(slider.waitForExistence(timeout: 5))
+    XCTAssertEqual(slider.normalizedSliderPosition, 1, accuracy: 0.01)
+    setSwitch(dock, to: "0")
+    XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
   }
 
   @MainActor
-  func testTopBarAndMenuAppearanceEachOfferFourFinishes() throws {
+  func testTopBarAndMenuGlassAdjustIndependently() throws {
     continueAfterFailure = false
     let app = launch()
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
-    try openAppearance(in: app)
-
-    for (key, title) in [("top-bar", "Top bar appearance"), ("menu", "Menu appearance")] {
+    try openGlass(in: app)
+    let dock = app.switches["settings.dock-appearance"]
+    XCTAssertTrue(dock.waitForExistence(timeout: 5))
+    if dock.value as? String == "1" { setSwitch(dock, to: "0") }
+    for key in ["top-bar", "menu"] {
       let prefix = "settings.\(key)-appearance"
-      let row = app.buttons[prefix]
-      try revealAppearanceSetting(row, in: app)
-      row.tap()
-
-      let titleBar = app.navigationBars[title]
-      XCTAssertTrue(titleBar.waitForExistence(timeout: 5))
-      for finish in ["opaque", "clear", "blurred", "glass"] {
-        XCTAssertTrue(app.buttons["\(prefix).\(finish)"].isHittable)
+      let control = app.switches[prefix]
+      let slider = app.sliders[prefix + ".opacity"]
+      try revealGlassControl(control, in: app)
+      if control.value as? String == "1" { setSwitch(control, to: "0") }
+      XCTAssertFalse(slider.exists)
+      setSwitch(control, to: "1")
+      XCTAssertTrue(slider.waitForExistence(timeout: 5))
+      XCTAssertEqual(slider.normalizedSliderPosition, 0.5, accuracy: 0.01)
+      try revealGlassControl(slider, in: app)
+      let positions: [CGFloat] = [0, 1, key == "menu" ? 0.75 : 0.25]
+      for value in positions {
+        slider.adjust(toNormalizedSliderPosition: value)
+        XCTAssertEqual(slider.normalizedSliderPosition, value, accuracy: 0.03)
       }
-      capture(app, name: "storm-\(key)-appearance-options")
-      let back = titleBar.buttons["Appearance"]
-      XCTAssertTrue(back.isHittable)
-      back.tap()
     }
+    capture(app, name: "storm-glass-independent-settings")
+    app.terminate()
+    app.launch()
+    try openGlass(in: app)
+    XCTAssertEqual(dock.value as? String, "0")
+    let expectedValues: [(String, CGFloat)] = [("menu", 0.75), ("top-bar", 0.25)]
+    for (key, expected) in expectedValues {
+      let prefix = "settings.\(key)-appearance"
+      let slider = app.sliders[prefix + ".opacity"]
+      try revealGlassControl(slider, in: app)
+      XCTAssertEqual(slider.normalizedSliderPosition, expected, accuracy: 0.03)
+      setSwitch(app.switches[prefix], to: "0")
+      XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
+    }
+  }
+
+  @MainActor
+  private func revealGlassControl(_ control: XCUIElement, in app: XCUIApplication) throws {
+    let form = app.collectionViews["settings.glass.controls"]
+    XCTAssertTrue(form.waitForExistence(timeout: 5))
+    for _ in 0..<3 where !control.isHittable {
+      if control.exists && control.frame.midY < form.frame.midY {
+        form.swipeDown()
+      } else {
+        form.swipeUp()
+      }
+    }
+    XCTAssertTrue(control.isHittable)
+  }
+
+  @MainActor
+  private func openGlass(in app: XCUIApplication) throws {
+    try openAppearance(in: app)
+    let link = app.buttons["settings.glass"]
+    try revealAppearanceSetting(link, in: app)
+    link.tap()
+    XCTAssertTrue(app.navigationBars["Glass"].waitForExistence(timeout: 5))
   }
 
   @MainActor
@@ -744,7 +785,7 @@ final class CompactNavigationUITests: XCTestCase {
     }
     try openAppearance(in: app)
     XCTAssertFalse(app.buttons["settings.tab-order"].exists)
-    XCTAssertFalse(app.buttons["settings.dock-appearance"].exists)
+    XCTAssertFalse(app.buttons["settings.glass"].exists)
     return true
   }
 
@@ -779,14 +820,14 @@ final class CompactNavigationUITests: XCTestCase {
     let removePin = app.switches["settings.tab-order.\(remove).pin"]
     let addPin = app.switches["settings.tab-order.\(add).pin"]
     revealTabSwitch(removePin, in: app)
-    setTabSwitch(removePin, to: "0")
+    setSwitch(removePin, to: "0")
     revealTabSwitch(addPin, in: app)
-    setTabSwitch(addPin, to: "1")
+    setSwitch(addPin, to: "1")
     app.buttons["settings.tab-order.save"].tap()
   }
 
   @MainActor
-  private func setTabSwitch(_ control: XCUIElement, to value: String) {
+  private func setSwitch(_ control: XCUIElement, to value: String) {
     XCTAssertTrue(control.isEnabled)
     // Some native lists expose the whole row as the accessibility element.
     // Tap the actual switch at the trailing side of a full-width row.

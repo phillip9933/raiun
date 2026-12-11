@@ -152,11 +152,8 @@ struct SettingsAppearanceView: View {
           .raiunSettingsRowSurface()
         }
         Section {
-          SettingsChromeAppearanceLink(surface: .dock)
-            .raiunSettingsRowSurface()
-          SettingsChromeAppearanceLink(surface: .topBar)
-            .raiunSettingsRowSurface()
-          SettingsChromeAppearanceLink(surface: .menu)
+          NavigationLink("Glass") { RaiunChromeAppearanceSettings() }
+            .accessibilityIdentifier("settings.glass")
             .raiunSettingsRowSurface()
         }
       }
@@ -197,45 +194,6 @@ struct SettingsAppearanceView: View {
     .accessibilityValue(Text(selection.palette.title))
     .accessibilityIdentifier("settings.color-palette")
   }
-}
-
-private struct SettingsChromeAppearanceLink: View {
-  @Environment(\.raiunTheme) private var theme
-  @Environment(\.dynamicTypeSize) private var textSize
-  @AppStorage private var preference: String
-  let surface: RaiunChromeSurface
-
-  init(surface: RaiunChromeSurface) {
-    self.surface = surface
-    _preference = AppStorage(wrappedValue: RaiunSurfaceFinish.opaque.rawValue, surface.storageKey)
-  }
-
-  var body: some View {
-    let selected = RaiunSurfaceFinish(rawValue: preference) ?? .opaque
-    let layout =
-      textSize >= .xxxLarge
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-    NavigationLink {
-      RaiunChromeAppearanceSettings(surface: surface)
-    } label: {
-      layout {
-        Text(surface.title)
-          .font(.body)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Text(selected.title)
-          .font(.subheadline)
-          .foregroundStyle(theme.mutedText)
-          .layoutPriority(1)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .contentShape(Rectangle())
-    }
-    .accessibilityLabel(Text(surface.title))
-    .accessibilityValue(Text(selected.title))
-    .accessibilityIdentifier(surface.accessibilityID)
-  }
-
 }
 
 struct SettingsAppearanceSection: View {

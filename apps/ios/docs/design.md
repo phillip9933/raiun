@@ -51,10 +51,14 @@ and dark surfaces for contrast. Storm retains the original iOS colors, and
 the privacy cover and app artwork retain their own Storm colors. The palette
 applies once saved, across windows and app launches.
 
-The compact top bar, dock and menus can each use **Opaque**, **Clear**,
-**Glass** or **Blurred**. Translucent finishes use the same landscape as
-Android when no other image is selected. Reduce Transparency uses the
-opaque surface. The native Photos picker can supply a background image for
+On iPhone, **Settings → Appearance → Glass** has independent switches for
+the dock, top bar and menus. Turning one on starts at 50%. A slider runs from
+Clear at 0% to Blurred at 100%. Changes save when the drag ends. Existing
+Opaque, Clear, Glass and Blurred preferences map to off, 0%, 50% and 100%.
+Raiun uses the Android landscape when no other image is selected. The custom
+surfaces use a continuous blur and a contrast-protected tint. Native navigation
+bars use the closest available material. Reduce Transparency keeps the
+surfaces opaque without changing the stored preferences. The native Photos picker can supply a background image for
 Files, Favorites, Recents, Shares and Offline. The app stores one protected,
 resized copy in its local container outside backups. The original and its
 metadata stay in Photos. These collections use a tinted photo behind opaque

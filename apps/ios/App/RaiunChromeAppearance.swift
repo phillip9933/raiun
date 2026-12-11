@@ -15,26 +15,65 @@ enum RaiunChromeSurface: String {
 
   var title: LocalizedStringKey {
     switch self {
-    case .topBar: "Top bar appearance"
-    case .dock: "Dock appearance"
-    case .menu: "Menu appearance"
+    case .topBar: "Top bar"
+    case .dock: "Dock"
+    case .menu: "Menus"
+    }
+  }
+
+  var sliderTitle: LocalizedStringKey {
+    switch self {
+    case .topBar: "Top bar opacity"
+    case .dock: "Dock opacity"
+    case .menu: "Menu opacity"
     }
   }
 
   var accessibilityID: String { "settings.\(rawValue)-appearance" }
 }
 
-enum RaiunSurfaceFinish: String, CaseIterable {
-  case opaque, clear, blurred, glass
+/// Opaque is distinct from enabled glass at zero. Keep the four original
+/// preference strings readable so an upgrade never changes a saved selection.
+struct RaiunSurfaceFinish: RawRepresentable, Equatable, Sendable {
+  let percent: Int?
+  static let opaque = Self(percent: nil)
+  static let clear = Self(percent: 0)
+  static let glass = Self(percent: 50)
+  static let blurred = Self(percent: 100)
 
-  var title: LocalizedStringKey {
-    switch self {
-    case .opaque: "Opaque"
-    case .clear: "Clear"
-    case .glass: "Glass"
-    case .blurred: "Blurred"
+  private init(percent: Int?) { self.percent = percent }
+
+  static func glass(percent: Int) -> Self {
+    Self(percent: min(100, max(0, percent)))
+  }
+
+  init?(rawValue: String) {
+    switch rawValue {
+    case "opaque": self = .opaque
+    case "clear": self = .clear
+    case "glass": self = .glass
+    case "blurred": self = .blurred
+    default:
+      guard rawValue.hasPrefix("glass-"), let value = Int(rawValue.dropFirst(6)),
+        (0...100).contains(value), rawValue == "glass-\(value)"
+      else { return nil }
+      self = .glass(percent: value)
     }
   }
+
+  var rawValue: String {
+    switch percent {
+    case nil: "opaque"
+    case 0: "clear"
+    case 50: "glass"
+    case 100: "blurred"
+    case let value?: "glass-\(value)"
+    }
+  }
+
+  var fraction: Double { Double(percent ?? 0) / 100 }
+  var minimumTint: Double { 0.69 + 0.17 * fraction }
+  var blurRadius: CGFloat { CGFloat(20 * fraction) }
 }
 
 struct RaiunChromeBackground: View {
@@ -51,34 +90,15 @@ struct RaiunChromeBackground: View {
   }
 
   @ViewBuilder private var surface: some View {
-    switch reduceTransparency ? .opaque : finish {
-    case .opaque:
+    if reduceTransparency || finish == .opaque {
       theme.surface
-    case .clear:
-      if let photo {
-        RaiunWallpaperLayer(photo: photo).overlay(photoTint(minimum: 0.67))
-      } else {
-        theme.surface.opacity(0.84)
-      }
-    case .glass:
-      photoOrMaterial(.ultraThin, blur: 6)
-        .overlay(photo == nil ? theme.surface.opacity(0.88) : photoTint(minimum: 0.72))
-        .overlay(Rectangle().strokeBorder(theme.divider.opacity(0.65)))
-    case .blurred:
-      photoOrMaterial(.regular, blur: 18)
-        .overlay(photo == nil ? theme.surface.opacity(0.90) : photoTint(minimum: 0.76))
-    }
-  }
-
-  private func photoTint(minimum: Double) -> Color {
-    theme.surface.opacity(theme.photoTintOpacity(dark: colorScheme == .dark, minimum: minimum))
-  }
-
-  @ViewBuilder private func photoOrMaterial(_ material: Material, blur: CGFloat) -> some View {
-    if let photo {
-      RaiunWallpaperLayer(photo: photo, blur: blur)
+    } else if let photo {
+      let tint = theme.photoTintOpacity(dark: colorScheme == .dark, minimum: finish.minimumTint)
+      RaiunWallpaperLayer(photo: photo, blur: finish.blurRadius)
+        .overlay(theme.surface.opacity(tint))
     } else {
-      Rectangle().fill(material)
+      // No admitted wallpaper is available. Keep the underlying content private.
+      theme.surface
     }
   }
 }
@@ -103,8 +123,29 @@ struct RaiunMenuBackground: View {
 }
 
 struct RaiunChromeAppearanceSettings: View {
+  var body: some View {
+    Form {
+      ForEach([RaiunChromeSurface.dock, .topBar, .menu], id: \.self) { surface in
+        Section {
+          GlassControl(surface: surface)
+            .raiunSettingsRowSurface()
+        }
+      }
+    }
+    .scrollContentBackground(.hidden)
+    .background { RaiunSettingsBackground() }
+    .navigationTitle("Glass")
+    .navigationBarTitleDisplayMode(.inline)
+    .accessibilityIdentifier("settings.glass.controls")
+    .opaqueNavigationBarOnModernIOS()
+  }
+}
+
+private struct GlassControl: View {
   @Environment(\.raiunTheme) private var theme
   @AppStorage private var stored: String
+  @State private var draft: Double?
+  @State private var dragging = false
   let surface: RaiunChromeSurface
 
   init(surface: RaiunChromeSurface) {
@@ -112,38 +153,72 @@ struct RaiunChromeAppearanceSettings: View {
     _stored = AppStorage(wrappedValue: RaiunSurfaceFinish.opaque.rawValue, surface.storageKey)
   }
 
+  private var finish: RaiunSurfaceFinish { RaiunSurfaceFinish(rawValue: stored) ?? .opaque }
+
+  private var enabled: Binding<Bool> {
+    Binding(
+      get: { finish.percent != nil },
+      set: { on in
+        dragging = false
+        draft = nil
+        stored = (on ? RaiunSurfaceFinish.glass : .opaque).rawValue
+      })
+  }
+
   var body: some View {
-    List {
-      ForEach(RaiunSurfaceFinish.allCases, id: \.self) { finish in
-        let selected = finish == (RaiunSurfaceFinish(rawValue: stored) ?? .opaque)
-        Button {
-          stored = finish.rawValue
-        } label: {
-          HStack {
-            Text(finish.title).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            if selected {
-              Image(systemName: "checkmark")
-                .foregroundStyle(theme.accent)
-                .accessibilityHidden(true)
-            }
-          }
-          .frame(minHeight: 44)
-          .contentShape(Rectangle())
+    Toggle(isOn: enabled) {
+      HStack(spacing: 8) {
+        Text(surface.title).fixedSize(horizontal: false, vertical: true)
+        if let percent = finish.percent {
+          Text((draft ?? Double(percent)) / 100, format: .percent.precision(.fractionLength(0)))
+            .monospacedDigit()
+            .foregroundStyle(theme.mutedText)
+            .layoutPriority(1)
+            .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("\(surface.accessibilityID).\(finish.rawValue)")
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-        .raiunSettingsRowSurface()
       }
     }
-    .environment(\.defaultMinListRowHeight, 52)
-    .scrollContentBackground(.hidden)
-    .background { RaiunSettingsBackground() }
-    .navigationTitle(surface.title)
-    .navigationBarTitleDisplayMode(.inline)
-    .opaqueNavigationBarOnModernIOS()
+    .frame(minHeight: 44)
+    .accessibilityIdentifier(surface.accessibilityID)
+    if let percent = finish.percent {
+      VStack(spacing: 0) {
+        Slider(
+          value: Binding(
+            get: { draft ?? Double(percent) },
+            set: { value in
+              if dragging { draft = value } else { save(Int(value.rounded())) }
+            }),
+          in: 0...100, step: 1,
+          onEditingChanged: { editing in
+            dragging = editing
+            if !editing, let draft { save(Int(draft.rounded())) }
+          }
+        )
+        .accessibilityLabel(Text(surface.sliderTitle))
+        .accessibilityIdentifier(surface.accessibilityID + ".opacity")
+        .accessibilityAdjustableAction { direction in
+          switch direction {
+          case .increment: save(percent + 1)
+          case .decrement: save(percent - 1)
+          @unknown default: break
+          }
+        }
+        HStack {
+          Text("Clear")
+          Spacer()
+          Text("Blurred")
+        }
+        .font(.caption)
+        .foregroundStyle(theme.mutedText)
+        .accessibilityHidden(true)
+      }
+    }
+  }
+
+  private func save(_ percent: Int) {
+    draft = nil
+    guard finish.percent != nil else { return }
+    stored = RaiunSurfaceFinish.glass(percent: percent).rawValue
   }
 }
 
@@ -165,11 +240,15 @@ struct RaiunDestinationBarAppearance: ViewModifier {
 
   private var barStyle: AnyShapeStyle {
     let finish = RaiunSurfaceFinish(rawValue: stored) ?? .opaque
-    switch reduceTransparency ? .opaque : finish {
-    case .opaque: return AnyShapeStyle(theme.surface)
-    case .clear: return AnyShapeStyle(theme.surface.opacity(0.84))
-    case .glass: return AnyShapeStyle(.ultraThinMaterial)
-    case .blurred: return AnyShapeStyle(.regularMaterial)
+    guard !reduceTransparency, let percent = finish.percent else {
+      return AnyShapeStyle(theme.surface)
+    }
+    // Native navigation bars support material steps rather than a blur radius.
+    switch percent {
+    case 0: return AnyShapeStyle(theme.surface.opacity(0.84))
+    case 1...33: return AnyShapeStyle(.ultraThinMaterial)
+    case 34...66: return AnyShapeStyle(.thinMaterial)
+    default: return AnyShapeStyle(.regularMaterial)
     }
   }
 }
