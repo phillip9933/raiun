@@ -28,6 +28,7 @@ extension CompactTabDestination {
 
 struct CompactTabOrderSettings: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.raiunTheme) private var theme
   @AppStorage(CompactTabOrder.storageKey) private var storedOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyOrder = ""
@@ -39,8 +40,14 @@ struct CompactTabOrderSettings: View {
       Section {
         ForEach(draft, id: \.self) { destination in
           row(destination, pinned: true)
-            .accessibilityAction(named: Text("Move up")) { move(destination, by: -1) }
-            .accessibilityAction(named: Text("Move down")) { move(destination, by: 1) }
+            .accessibilityActions {
+              if !editMode.isEditing && draft.first != destination {
+                Button("Move up") { move(destination, by: -1) }
+              }
+              if !editMode.isEditing && draft.last != destination {
+                Button("Move down") { move(destination, by: 1) }
+              }
+            }
         }
         .onMove { offsets, index in draft.move(fromOffsets: offsets, toOffset: index) }
       } header: {
@@ -101,12 +108,14 @@ struct CompactTabOrderSettings: View {
   }
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
-    HStack {
+    let layout =
+      dynamicTypeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: 4))
+    return layout {
+      pinToggle(destination, pinned: pinned)
       if pinned && editMode.isEditing {
-        reorderMenu(destination)
-        pinToggle(destination, pinned: pinned).labelsHidden()
-      } else {
-        pinToggle(destination, pinned: pinned)
+        reorderButtons(destination)
       }
     }
     .frame(minHeight: 44)
@@ -133,28 +142,32 @@ struct CompactTabOrderSettings: View {
     .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).pin")
   }
 
-  private func reorderMenu(_ destination: CompactTabDestination) -> some View {
-    Menu {
-      Button("Move up", systemImage: "arrow.up") { move(destination, by: -1) }
-        .disabled(draft.first == destination)
-        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-up")
-      Button("Move down", systemImage: "arrow.down") { move(destination, by: 1) }
-        .disabled(draft.last == destination)
-        .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-down")
-    } label: {
-      HStack(spacing: 8) {
-        destinationLabel(destination)
-        Image(systemName: "chevron.up.chevron.down")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(theme.accent)
-          .accessibilityHidden(true)
+  private func reorderButtons(_ destination: CompactTabDestination) -> some View {
+    HStack(spacing: 0) {
+      Button {
+        move(destination, by: -1)
+      } label: {
+        Label("Move up", systemImage: "arrow.up")
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
       }
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-      .contentShape(Rectangle())
+      .disabled(draft.first == destination)
+      .accessibilityLabel(Text("Move \(Text(destination.title)) up"))
+      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-up")
+      Button {
+        move(destination, by: 1)
+      } label: {
+        Label("Move down", systemImage: "arrow.down")
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .disabled(draft.last == destination)
+      .accessibilityLabel(Text("Move \(Text(destination.title)) down"))
+      .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-down")
     }
-    .buttonStyle(.plain)
-    .accessibilityLabel(Text(destination.title))
-    .accessibilityIdentifier("settings.tab-order.\(destination.rawValue).move-menu")
+    .labelStyle(.iconOnly)
+    .buttonStyle(.borderless)
+    .tint(theme.accent)
   }
 
   private func destinationLabel(_ destination: CompactTabDestination) -> some View {

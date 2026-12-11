@@ -337,57 +337,41 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  func testTabMoveMenuChangesTheDraftAndCancelKeepsTheSavedOrder() throws {
+  func testInlineTabReorderCancelsAndSavesOnCompactScreens() throws {
     continueAfterFailure = false
     let app = launch(extraArguments: ["--ui-lock-window-diagnostics"])
     defer { app.terminate() }
     if try checkSidebarIfPresent(app) { return }
+
     try openAppearance(in: app)
     let editor = app.buttons["settings.tab-order"]
+    let reorder = app.buttons["settings.tab-order.reorder"]
+    let recents = app.switches["settings.tab-order.recents.pin"]
+    let favorites = app.switches["settings.tab-order.favorites.pin"]
+    let moveDown = app.buttons["settings.tab-order.recents.move-down"]
+    let moveUp = app.buttons["settings.tab-order.recents.move-up"]
+    let cancel = app.buttons["settings.tab-order.cancel"]
+    let save = app.buttons["settings.tab-order.save"]
+
     try revealAppearanceSetting(editor, in: app)
     editor.tap()
-    let reorder = app.buttons["settings.tab-order.reorder"]
     XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+    XCTAssertFalse(moveDown.exists)
     reorder.tap()
 
-    let recents = app.buttons["settings.tab-order.recents.move-menu"]
-    let favorites = app.buttons["settings.tab-order.favorites.move-menu"]
-    XCTAssertTrue(recents.waitForExistence(timeout: 5))
-    XCTAssertTrue(recents.isHittable && favorites.isHittable)
-    XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
-    recents.tap()
-    capture(app, name: "tab-order-reorder-native-menu")
-    let identifiedMoveDown = app.descendants(matching: .any).matching(
-      identifier: "settings.tab-order.recents.move-down")
-    let nativeMoveDown = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label ==[c] %@", "Move down"))
-    let moveDown: XCUIElement
-    if identifiedMoveDown.firstMatch.waitForExistence(timeout: 5) {
-      XCTAssertEqual(identifiedMoveDown.count, 1)
-      moveDown = identifiedMoveDown.firstMatch
-    } else {
-      XCTAssertTrue(nativeMoveDown.firstMatch.waitForExistence(timeout: 5))
-      XCTAssertEqual(
-        nativeMoveDown.count, 1,
-        "Expected one visible native Move down action after opening Recents' reorder menu.")
-      moveDown = nativeMoveDown.firstMatch
-      XCTAssertTrue(
-        moveDown.elementType == .button || moveDown.elementType == .menuItem,
-        "The native Move down label did not resolve to an actionable menu control.")
-      let receipt = XCTAttachment(
-        string:
-          "identifier-count=\(identifiedMoveDown.count) native-label-count=\(nativeMoveDown.count) element-type=\(String(describing: moveDown.elementType)) label=\(moveDown.label)"
-      )
-      receipt.name = "tab-order-reorder-native-action"
-      receipt.lifetime = .keepAlways
-      add(receipt)
-    }
     XCTAssertTrue(moveDown.waitForExistence(timeout: 5))
     XCTAssertTrue(moveDown.isHittable && moveDown.isEnabled)
+    XCTAssertFalse(moveUp.isEnabled)
+    XCTAssertTrue(recents.isHittable && favorites.isHittable)
+    XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
+    XCTAssertGreaterThanOrEqual(moveDown.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(moveDown.frame.height, 44)
+    XCTAssertTrue(app.frame.contains(moveDown.frame))
+    XCTAssertFalse(recents.frame.intersects(moveDown.frame))
     moveDown.tap()
     XCTAssertLessThan(favorites.frame.minY, recents.frame.minY)
-    capture(app, name: "bottom-navigation-tap-reordered-draft")
-    app.buttons["settings.tab-order.cancel"].tap()
+    capture(app, name: "bottom-navigation-inline-reordered-draft")
+    cancel.tap()
 
     try revealAppearanceSetting(editor, in: app)
     editor.tap()
@@ -395,6 +379,29 @@ final class CompactNavigationUITests: XCTestCase {
     reorder.tap()
     XCTAssertTrue(recents.waitForExistence(timeout: 5))
     XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
+    moveDown.tap()
+    XCTAssertLessThan(favorites.frame.minY, recents.frame.minY)
+    save.tap()
+
+    app.navigationBars["Appearance"].buttons["Settings"].tap()
+    app.buttons["settings.close"].tap()
+    let dock = app.descendants(matching: .any)["navigation.dock"]
+    let swappedOrder = ["favorites", "recents", "personal", "shares", "spaces"]
+    assertDock(dock, keys: swappedOrder)
+    app.terminate()
+    app.launch()
+    assertDock(dock, keys: swappedOrder)
+
+    try openAppearance(in: app)
+    try revealAppearanceSetting(editor, in: app)
+    editor.tap()
+    XCTAssertTrue(reorder.waitForExistence(timeout: 5))
+    reorder.tap()
+    XCTAssertTrue(moveUp.waitForExistence(timeout: 5))
+    XCTAssertTrue(moveUp.isHittable && moveUp.isEnabled)
+    moveUp.tap()
+    XCTAssertLessThan(recents.frame.minY, favorites.frame.minY)
+    save.tap()
   }
 
   @MainActor
