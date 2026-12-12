@@ -65,12 +65,12 @@ final class SearchJourneyTests: XCTestCase {
     let app = launchSearchFixture()
     defer { app.terminate() }
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
-    let locations =
-      FilesBrowserChrome.isCompact(in: app)
-      ? app.buttons["files.all-spaces"] : app.buttons["Back"]
+    let compact = FilesBrowserChrome.isCompact(in: app)
+    let locations = compact ? app.buttons["files.all-spaces"] : app.buttons["Back"]
     XCTAssertTrue(locations.waitForExistence(timeout: 5))
     XCTAssertTrue(locations.isHittable)
     locations.tap()
+    if compact { XCTAssertTrue(locations.waitForNonExistence(timeout: 15)) }
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Spaces", in: app, timeout: 5))
     if FilesBrowserChrome.isCompact(in: app) {
       XCTAssertTrue(app.buttons["files.locations.refresh"].exists)

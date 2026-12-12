@@ -42,6 +42,39 @@
   /// not .all accessibility audits, VoiceOver or live-server acceptance.
   @MainActor
   final class LibraryRenderingTests: XCTestCase {
+    #if targetEnvironment(simulator)
+      func testScanReviewUsesCurrentFolderWithoutStartingUpload() async throws {
+        let h = try AppLockHostedHarness(self)
+        h.store.adoptUITest(
+          account: UITestFiles.account, space: UITestFiles.space, items: [], sampleMode: false)
+        let destination = try XCTUnwrap(h.store.folderDestination())
+        XCTAssertEqual(destination.folderName, "Personal")
+        let page = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 180)).image { ctx in
+          UIColor.white.setFill()
+          ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 180))
+          ("Synthetic page" as NSString).draw(
+            at: CGPoint(x: 8, y: 8),
+            withAttributes: [
+              .foregroundColor: UIColor.black
+            ])
+        }
+        let pdf = try await ScanEncoder.encode(
+          format: .pdf, pageCount: 1, pageAt: { _ in page }, checkAdmission: {})
+        for (name, style) in themes {
+          let ready = expectation(description: "Scan review mounted")
+          let view = DocumentScanView(destination: destination, samplePage: page, pdf: pdf)
+            .environmentObject(h.store)
+            .environment(\.raiunSceneID, h.scene)
+            .tint(RaiunTheme.accent)
+            .onAppear { ready.fulfill() }
+          try await capture(
+            AnyView(view), name: "scan-save-form-\(name)", style: style, ready: ready)
+          XCTAssertTrue(h.store.library.transfers.isEmpty)
+          XCTAssertTrue(h.store.folderDestinationIsCurrent(destination))
+        }
+      }
+    #endif
+
     func testFavoritesPositiveNativeRendersInLightAndDark() async throws {
       for (name, style) in themes {
         let h = try FavoritesHarness(test: self)

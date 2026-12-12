@@ -1,6 +1,216 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Permanent link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanenter Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace permanente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien permanent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定リンク"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligação permanente"
+          }
+        }
+      }
+    },
+    "Open permanent link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanenten Link öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir enlace permanente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir un lien permanent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定リンクを開く"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir ligação permanente"
+          }
+        }
+      }
+    },
+    "Paste a link to a file or folder listed in this folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge einen Link zu einer Datei oder einem Ordner in diesem Ordner ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pega un enlace a un archivo o carpeta de esta carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collez un lien vers un fichier ou un dossier de ce dossier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダ内のファイルまたはフォルダへのリンクを貼り付けてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cole uma ligação para um ficheiro ou uma pasta nesta pasta."
+          }
+        }
+      }
+    },
+    "Could not verify this link. Check the account and open the containing folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Link konnte nicht überprüft werden. Prüfe das Konto und öffne den übergeordneten Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido verificar el enlace. Comprueba la cuenta y abre la carpeta que contiene el elemento."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier ce lien. Vérifiez le compte et ouvrez le dossier contenant l’élément."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクを確認できませんでした。アカウントを確認し、項目が含まれるフォルダを開いてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar esta ligação. Verifique a conta e abra a pasta que contém o item."
+          }
+        }
+      }
+    },
+    "Share link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link teilen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartir enlace"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le lien"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクを共有"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partilhar ligação"
+          }
+        }
+      }
+    },
+    "Open this item on another device after signing in. The link contains the server address and item ID. If you share it, the app you choose can see both. The link gives no new permissions and does not include unsaved edits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne das Element nach der Anmeldung auf einem anderen Gerät. Der Link enthält die Serveradresse und die Element-ID. Beim Teilen kann die ausgewählte App beides sehen. Der Link erteilt keine Berechtigungen und enthält keine ungespeicherten Änderungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre este elemento en otro dispositivo tras iniciar sesión. El enlace contiene la dirección del servidor y el ID del elemento. Si lo compartes, la aplicación que elijas podrá ver ambos datos. El enlace no concede permisos ni incluye cambios sin guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez cet élément sur un autre appareil après connexion. Le lien contient l’adresse du serveur et l’identifiant de l’élément. Si vous le partagez, l’application choisie pourra voir ces deux informations. Le lien ne donne aucun droit et ne contient pas les modifications non enregistrées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の端末でログインしてこの項目を開けます。リンクにはサーバーアドレスと項目 ID が含まれます。共有すると、選択したアプリにこれらの情報が渡ります。リンクを共有しても、権限は付与されず、未保存の編集内容も送信されません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este item noutro dispositivo após iniciar sessão. A ligação contém o endereço do servidor e o ID do item. Se a partilhar, a aplicação escolhida poderá ver ambos. A ligação não concede permissões nem inclui alterações por guardar."
+          }
+        }
+      }
+    },
     "Retry unsent pages": {
       "extractionState": "manual",
       "localizations": {

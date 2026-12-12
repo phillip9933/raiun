@@ -14,7 +14,7 @@ struct DocumentScanView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @State private var format: CaptureFormat = .pdf
   @State private var name = ""
-  @State private var flow = DocumentScanFlow<VNDocumentCameraScan>()
+  @State private var flow = DocumentScanFlow<CapturedPages>()
   @State private var encoding: Task<Void, Never>?
   @State private var encoded: EncodedScan?
   @State private var jpegPages: [Data]?
@@ -35,6 +35,25 @@ struct DocumentScanView: View {
   private enum CaptureFormat: Hashable {
     case pdf, jpeg, jpegBatch
   }
+
+  private struct CapturedPages {
+    let pageCount: Int
+    let pageAt: @MainActor (Int) -> UIImage
+  }
+
+  init(destination: OrdinaryFolderDestination) {
+    self.destination = destination
+  }
+
+  #if DEBUG && targetEnvironment(simulator)
+    /// Hosted rendering only. The simulator has no VisionKit document camera.
+    init(destination: OrdinaryFolderDestination, samplePage: UIImage, pdf: EncodedScan) {
+      self.destination = destination
+      _flow = State(initialValue: .review(CapturedPages(pageCount: 1, pageAt: { _ in samplePage })))
+      _name = State(initialValue: "Scan 2026-12-12")
+      _encoded = State(initialValue: pdf)
+    }
+  #endif
 
   private var uploadDestination: OrdinaryFolderDestination {
     chosenDestination?.target ?? destination
@@ -70,15 +89,7 @@ struct DocumentScanView: View {
         Color.clear.onAppear { close() }
       }
     }
-    .sheet(isPresented: $showDestinationPicker) {
-      if let destinationScope {
-        ScanDestinationPicker(scope: destinationScope) { choice in
-          guard ready, store.scanDestinationIsCurrent(choice.target, choice: choice) else { return }
-          chosenDestination = choice
-          failure = nil
-        }
-      }
-    }
+    .privacySensitive()
     .interactiveDismissDisabled(batchTask != nil)
     .alert("Discard these scanned files?", isPresented: $confirmDiscard) {
       Button("Keep scan", role: .cancel) {}
@@ -116,7 +127,7 @@ struct DocumentScanView: View {
     }
   }
 
-  private func problem(_ reason: DocumentScanFlow<VNDocumentCameraScan>.Problem) -> some View {
+  private func problem(_ reason: DocumentScanFlow<CapturedPages>.Problem) -> some View {
     ContentUnavailableView {
       Label("Scan", systemImage: "doc.viewfinder")
     } description: {
@@ -137,28 +148,41 @@ struct DocumentScanView: View {
   private func saveForm(pageCount: Int) -> some View {
     NavigationStack {
       Form {
-        if review == nil { captureControls(pageCount: pageCount) }
+        if review == nil { captureControls(pageCount: pageCount).raiunSettingsRowSurface() }
         Section("Destination") {
-          destinationRow("Account", value: destination.session.account.displayName)
-          destinationRow("Server", value: destination.session.account.server.host ?? "")
           destinationRow("Space", value: uploadDestination.space.name)
           destinationRow("Folder", value: uploadDestination.folderName)
-          Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
-            .disabled(
-              !ready || sceneID == nil || encoding != nil
-                || review != nil || batchTask != nil || batchFinished
-            )
-            .accessibilityIdentifier("scan.destination.change")
+          if review == nil {
+            Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
+              .disabled(!ready || sceneID == nil || encoding != nil)
+              .accessibilityIdentifier("scan.destination.change")
+          }
+          destinationRow("Account", value: destination.session.account.displayName)
+          destinationRow("Server", value: destination.session.account.server.host ?? "")
         }
+        .raiunSettingsRowSurface()
         if let review {
-          batchReview(review)
+          batchReview(review).raiunSettingsRowSurface()
         }
         if let failure {
           Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
         }
       }
+      .scrollContentBackground(.hidden)
+      .background { RaiunMenuBackground() }
       .navigationTitle("Scan")
       .navigationBarTitleDisplayMode(.inline)
+      .navigationDestination(isPresented: $showDestinationPicker) {
+        if let destinationScope {
+          ScanDestinationPicker(scope: destinationScope, embedded: true) { choice in
+            guard ready, store.scanDestinationIsCurrent(choice.target, choice: choice) else {
+              return
+            }
+            chosenDestination = choice
+            failure = nil
+          }
+        }
+      }
       .safeAreaInset(edge: .bottom) {
         footer.controlSize(.large).padding().background(.bar)
       }
@@ -172,6 +196,7 @@ struct DocumentScanView: View {
         if pageCount == 1 { Text("JPEG").tag(CaptureFormat.jpeg) }
         Text("JPEG batch").tag(CaptureFormat.jpegBatch)
       }
+      .pickerStyle(.inline)
       .disabled(!ready || encoding != nil)
       if format == .jpeg {
         Text("JPEG uses one page. For more pages, use PDF or JPEG batch.")
@@ -325,8 +350,9 @@ struct DocumentScanView: View {
 
   private func accept(_ scan: VNDocumentCameraScan, id: UUID) {
     guard case .camera(id) = flow else { return }
+    let pages = CapturedPages(pageCount: scan.pageCount, pageAt: { scan.imageOfPage(at: $0) })
     flow.finish(
-      id, pages: scan, count: scan.pageCount, maximum: ScanEncoder.maximumPageCount,
+      id, pages: pages, count: scan.pageCount, maximum: ScanEncoder.maximumPageCount,
       active: ready)
     guard case .review = flow else { return }
     name = defaultFileName()
@@ -349,14 +375,14 @@ struct DocumentScanView: View {
         }
         if choice == .jpegBatch {
           let pages = try await ScanEncoder.encodeJPEGBatch(
-            pageCount: scan.pageCount, pageAt: { scan.imageOfPage(at: $0) },
+            pageCount: scan.pageCount, pageAt: scan.pageAt,
             checkAdmission: checkAdmission)
           try checkAdmission()
           jpegPages = pages
         } else {
           let result = try await ScanEncoder.encode(
             format: choice == .pdf ? .pdf : .jpeg, pageCount: scan.pageCount,
-            pageAt: { scan.imageOfPage(at: $0) }, checkAdmission: checkAdmission)
+            pageAt: scan.pageAt, checkAdmission: checkAdmission)
           try checkAdmission()
           encoded = result
         }

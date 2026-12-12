@@ -3,7 +3,7 @@ import RaiunCore
 import UIKit
 import UniformTypeIdentifiers
 
-/// Holds an ordinary, explicitly selected file copy for one UIKit activity.
+/// Holds an explicitly selected ordinary file copy or verified link for one UIKit activity.
 @MainActor
 final class FileCopyShareDataProvider {
   enum AdmissionError: Error, Equatable {
@@ -16,7 +16,7 @@ final class FileCopyShareDataProvider {
 
   static let maximumBytes = OrdinaryFileCopyReader.maximumBytes
 
-  let suggestedName: String
+  let suggestedName: String?
   let typeIdentifier: String
   private var content: Data?
   private var isCurrentOwner: (@MainActor @Sendable () -> Bool)?
@@ -36,6 +36,15 @@ final class FileCopyShareDataProvider {
     typeIdentifier = type.identifier
     // Copy even Data created with externally owned, mutable backing storage.
     content = data.withUnsafeBytes { Data($0) }
+    self.isCurrentOwner = isCurrentOwner
+  }
+
+  /// Share only the verified address. No filename, file bytes or rich preview.
+  init(link: PermanentFileLink, isCurrentOwner: @escaping @MainActor @Sendable () -> Bool) throws {
+    guard isCurrentOwner() else { throw AdmissionError.unavailable }
+    suggestedName = nil
+    typeIdentifier = UTType.utf8PlainText.identifier
+    content = Data(link.urlForUserAction().absoluteString.utf8)
     self.isCurrentOwner = isCurrentOwner
   }
 
@@ -62,7 +71,7 @@ final class FileCopyShareDataProvider {
   func makeItemProvider() -> NSItemProvider {
     let provider = NSItemProvider()
     provider.suggestedName = suggestedName
-    provider.preferredPresentationStyle = .attachment
+    provider.preferredPresentationStyle = suggestedName == nil ? .inline : .attachment
     provider.registerDataRepresentation(forTypeIdentifier: typeIdentifier, visibility: .all) {
       [weak self] completion in
       Task { @MainActor in

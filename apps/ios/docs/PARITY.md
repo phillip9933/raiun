@@ -33,10 +33,15 @@ encrypted camera backup, offline encrypted editing and cross-device
 continuity. Track these separately while the Android
 implementation evolves. None has passed iOS acceptance.
 
-**Copy permanent link** now requests the selected item's private link from
-the server. The iOS client checks its identity and the installation path
-before copying. Six synthetic protocol tests passed in a portable harness.
-The native request, confirmation and clipboard still need device checks.
+**Permanent link** requests the selected item's private link from the server.
+Copy keeps it on this device for five minutes. With App Lock off, **Share link**
+offers only its text to the system share sheet. **Open permanent link** checks
+for one matching ID in the current folder and verifies the entire address
+against the server response before opening. The pasted address is never
+requested directly. Android can look up other folders in its local account
+catalog. The iOS lookup is limited to the current folder. Ten protocol cases
+and one synthetic share response passed in a portable harness. Live retrieval,
+the clipboard, the system share sheet and handoff still need device checks.
 
 The [Home and search run](https://github.com/phillip9933/raiun/actions/runs/48916827302)
 at `0d194a78` passed 43 of 45 focused tests on iOS 18.5. The Search

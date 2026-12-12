@@ -352,11 +352,13 @@ jobs:
                 -only-testing:RaiunAppTests/LocalFileChecksTests
                 -only-testing:RaiunAppTests/LocalImageTextSearchTests
                 -only-testing:RaiunAppTests/DocumentScanFlowTests
+                -only-testing:RaiunAppTests/LibraryRenderingTests/testScanReviewUsesCurrentFolderWithoutStartingUpload
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testReviewedScanNamesAreBoundedAndValidateEveryDestination
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testScanRetryKeepsOnlyUnsentSuffixAfterSecondPagePreflightFailure
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testScanBatchStopsAfterOccupiedOrUncertainSecondPage
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testStoppingDuringSecondScanHEADWaitsForSettlementAndRefusesPUT
                 -only-testing:RaiunAppTests/PermanentLinkCopyTests
+                -only-testing:RaiunAppTests/FileCopyShareDataProviderTests
                 -only-testing:RaiunAppTests/ScanEncoderTests
                 -only-testing:RaiunAppTests/ScanDestinationPickerTests
                 -only-testing:RaiunAppTests/LocalFileChecksAccessTests
@@ -382,6 +384,7 @@ jobs:
                 -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces
                 -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
                 -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesListRefreshAndCloseAreReadOnly
+                -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesUsesTheSelectedMenuAppearance
                 -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFileLiteralDetailsAndCloseAreReadOnly
                 -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesByteDistinctUnicodeRowsAreBothPresented
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType

@@ -36,6 +36,7 @@ struct BrowserView: View {
   @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var localChecksScope: BrowserToolbarScope?
+  @State private var openLinkScope: BrowserToolbarScope?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
   @State private var selectionScope: BrowserToolbarScope?
@@ -286,7 +287,10 @@ struct BrowserView: View {
       })
     return
       navigation
-      .modifier(PermanentLinkConfirmation(pending: $permanentLink, blocked: drawerOpen))
+      .modifier(
+        PermanentLinkConfirmation(
+          pending: $permanentLink, blocked: drawerOpen, presenter: fileCopyShare)
+      )
       .confirmationDialog(
         "Remove selected downloads?",
         isPresented: Binding(
@@ -337,7 +341,19 @@ struct BrowserView: View {
   private var filesLayout: some View {
     let target = fileActionsPanelTarget
     return ZStack {
-      if let scope = localChecksScope, scope == currentToolbarScope,
+      if let scope = openLinkScope, scope == currentToolbarScope,
+        store.folderSignInFailure == nil
+      {
+        BrowserOpenPermanentLink(
+          scope: scope,
+          isCurrent: { openLinkScope == scope && currentToolbarScope == scope && !drawerOpen },
+          close: { openLinkScope = nil },
+          open: { item in
+            guard openLinkScope == scope, currentToolbarScope == scope, !drawerOpen else { return }
+            openLinkScope = nil
+            activate(item)
+          })
+      } else if let scope = localChecksScope, scope == currentToolbarScope,
         store.folderSignInFailure == nil
       {
         localChecks(scope)
@@ -569,6 +585,7 @@ struct BrowserView: View {
         }
         .onChange(of: drawerOpen) { _, open in
           if open {
+            openLinkScope = nil
             localChecksScope = nil
             searchFocused = false
             inlineAccountSearch = nil
@@ -579,6 +596,7 @@ struct BrowserView: View {
           }
         }
         .onChange(of: clearQueryRequest) { _, _ in
+          openLinkScope = nil
           localChecksScope = nil
           clearFileSelection()
           searchExpanded = false
@@ -594,6 +612,7 @@ struct BrowserView: View {
           openRequestedRecentFile()
         }
         .onChange(of: currentToolbarScope) { _, scope in
+          if openLinkScope != scope { openLinkScope = nil }
           if localChecksScope != scope { localChecksScope = nil }
           if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
           if selectionScope != scope { clearFileSelection() }
@@ -601,12 +620,16 @@ struct BrowserView: View {
           if favoriteBatch?.scope != scope { closeFavoriteBatch() }
         }
         .onChange(of: store.items) { _, _ in
+          openLinkScope = nil
           localChecksScope = nil
           pendingLocalRemoval = nil
           if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
         }
         .onChange(of: store.folderSignInFailure) { _, failure in
-          if failure != nil { localChecksScope = nil }
+          if failure != nil {
+            openLinkScope = nil
+            localChecksScope = nil
+          }
         }
         .onChange(of: currentFilterScope) { _, scope in
           if folderFilter?.scope != scope { folderFilter = nil }
@@ -659,6 +682,7 @@ struct BrowserView: View {
         .onAppear { filesVisible = true }
         .onDisappear {
           filesVisible = false
+          openLinkScope = nil
           localChecksScope = nil
           clearFileSelection()
           withdrawFileBatch()
@@ -1469,6 +1493,18 @@ struct BrowserView: View {
         }
         .disabled(fileBatchIsRunning)
         .accessibilityIdentifier("files.local-checks")
+        if !store.isUITest, let space = store.selectedSpace,
+          space.isPersonal == true || space.isProject == true
+        {
+          Button("Open permanent link", systemImage: "link") {
+            performToolbarAction(scope) {
+              searchFocused = false
+              openLinkScope = scope.scope
+            }
+          }
+          .disabled(fileBatchIsRunning)
+          .accessibilityIdentifier("files.open-permanent-link")
+        }
       }
     }
   }
@@ -2299,7 +2335,7 @@ struct BrowserView: View {
     }
     if !store.isUITest, PermanentLinkCopy.supports(item, space: store.selectedSpace) {
       FileActionButton(
-        title: "Copy permanent link", systemImage: "link", inline: fullWidth, dispatch: dispatch
+        title: "Permanent link", systemImage: "link", inline: fullWidth, dispatch: dispatch
       ) {
         guard scenePhase == .active, !drawerOpen, current() else { return }
         permanentLink = PermanentLinkCopy(item: item, scene: sceneID, store: store)

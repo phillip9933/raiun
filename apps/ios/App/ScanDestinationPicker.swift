@@ -40,7 +40,7 @@ struct ScanDestinationPicker: View {
     }
     var confirmTitle: LocalizedStringKey {
       switch self {
-      case .scan: "Scan in this folder"
+      case .scan: "Use this folder"
       case .cameraBackup: "Back up in this folder"
       case .folderBackup: "Use this folder"
       }

@@ -14,6 +14,69 @@ final class PermanentFileLinkTests: XCTestCase {
 
   private var expectedLink: String { "\(server.absoluteString)/f/\(id)" }
 
+  func testPastedLinkMatchesOneCurrentItemByExactDecodedID() throws {
+    let encodedLink = expectedLink.replacingOccurrences(of: "!", with: "%21")
+    let selected = try PermanentFileLinkClient.candidate(
+      for: "  \(encodedLink)\n", server: server, items: [item(id: "other"), item()])
+    XCTAssertEqual(selected, item())
+
+    let composed = item(id: "\u{00e9}")
+    let decomposed = item(id: "e\u{0301}", isFolder: true)
+    let selectedFolder = try PermanentFileLinkClient.candidate(
+      for: "\(server.absoluteString)/f/e%CC%81", server: server, items: [composed, decomposed])
+    XCTAssertTrue(selectedFolder.isFolder)
+    XCTAssertEqual(Array(selectedFolder.id.utf8), Array(decomposed.id.utf8))
+  }
+
+  func testMissingAndAmbiguousIDsFailBeforeOrdinaryBoundaryChecks() throws {
+    let encrypted = item(name: "Vault", encrypted: true)
+    for candidates in [
+      [item(id: "other")], [item(), encrypted], [encrypted, item()], [item(), item()],
+    ] {
+      XCTAssertThrowsError(
+        try PermanentFileLinkClient.candidate(for: expectedLink, server: server, items: candidates)
+      ) { XCTAssertEqual($0 as? CloudError, .preconditionRequired) }
+    }
+    for item in [
+      encrypted, item(name: "archive.vault"),
+      item(url: parent.appendingPathComponent("Nested.vault/Example.txt")),
+    ] {
+      XCTAssertThrowsError(
+        try PermanentFileLinkClient.candidate(for: expectedLink, server: server, items: [item])
+      ) { XCTAssertEqual($0 as? CloudError, .vaultUnsupported) }
+    }
+  }
+
+  func testPastedLinkRejectsUnsafeShapesAndEnforcesInputLimitBeforeTrimming() throws {
+    let atLimit =
+      String(repeating: "\u{2003}", count: 4_096 - expectedLink.utf16.count) + expectedLink
+    XCTAssertEqual(
+      try PermanentFileLinkClient.candidate(for: atLimit, server: server, items: [item()]), item())
+    for value in [
+      "", " " + atLimit, "http://cloud.example.test:8443/cloud/f/\(id)",
+      "https://other.example.test:8443/cloud/f/\(id)", "https://cloud.example.test/cloud/f/\(id)",
+      "https://alice@cloud.example.test:8443/cloud/f/\(id)",
+      "https://cloud.example.test:8443/f/\(id)",
+      expectedLink + "?grant=fixture", expectedLink + "#fragment", expectedLink + "/",
+      "\(server.absoluteString)/f/%2e%2e", "\(server.absoluteString)/f/%252f", "/cloud/f/\(id)",
+    ] {
+      XCTAssertThrowsError(
+        try PermanentFileLinkClient.candidate(for: value, server: server, items: [item()])
+      ) { XCTAssertEqual($0 as? CloudError, .invalidEndpoint) }
+    }
+  }
+
+  func testReturnedLinkMatchesTheExactTrimmedPasteWithoutNormalizing() async throws {
+    let encodedLink = expectedLink.replacingOccurrences(of: "!", with: "%21")
+    let verified = try await retrieve(xml: xml(link: encodedLink))
+    XCTAssertTrue(verified.matches(input: "\t\(encodedLink)\r\n"))
+    XCTAssertFalse(verified.matches(input: expectedLink))
+    XCTAssertFalse(
+      verified.matches(
+        input: encodedLink.replacingOccurrences(of: "cloud.example", with: "Cloud.example")))
+    XCTAssertFalse(verified.matches(input: String(repeating: " ", count: 4_096) + encodedLink))
+  }
+
   func testCopiesOnlyServerPropertyFromOneScopedBoundedRead() async throws {
     let item = item()
     let encodedLink = expectedLink.replacingOccurrences(of: "!", with: "%21")

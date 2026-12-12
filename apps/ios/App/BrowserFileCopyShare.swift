@@ -94,7 +94,7 @@ final class BrowserFileCopyShare: ObservableObject {
         let copy = try await store.prepareFileCopy(access)
         try Task.checkCancellation()
         guard self.request == ticket, store.fileCopyIsCurrent(access) else { return }
-        try self.present(copy, access: access, store: store, ticket: ticket)
+        try self.present(.file(copy, access), store: store, ticket: ticket)
       } catch is CancellationError {
       } catch {
         if self.request == ticket, store.fileCopyIsCurrent(access) {
@@ -114,23 +114,50 @@ final class BrowserFileCopyShare: ObservableObject {
     payload = nil
   }
 
-  private func present(
-    _ copy: OrdinaryFileCopy, access: FileCopyAccess, store: AppStore, ticket: UUID
-  ) throws {
+  func shareLink(_ link: PermanentFileLink, access: PermanentLinkCopy, in store: AppStore) throws {
+    guard request == nil, access.canShare(in: store) else { throw CancellationError() }
+    let ticket = UUID()
+    request = ticket
+    do {
+      try present(.link(link, access), store: store, ticket: ticket)
+    } catch {
+      if request == ticket { invalidate() }
+      throw error
+    }
+  }
+
+  private enum Item {
+    case file(OrdinaryFileCopy, FileCopyAccess)
+    case link(PermanentFileLink, PermanentLinkCopy)
+  }
+
+  private func present(_ item: Item, store: AppStore, ticket: UUID) throws {
     guard let anchorView = anchor?.viewIfLoaded, let window = anchorView.window,
       let host = window.rootViewController, host.presentedViewController == nil,
       host.viewIfLoaded?.window === window
     else { throw FileCopyShareDataProvider.AdmissionError.unavailable }
-    let payload = try FileCopyShareDataProvider(
-      data: copy.bytes, name: copy.name,
-      isCurrentOwner: { [weak self, weak store, weak window] in
-        self?.request == ticket && store?.fileCopyIsCurrent(access) == true
-          && window?.windowScene?.activationState == .foregroundActive
-      })
+    let current: @MainActor @Sendable (AppStore) -> Bool
+    switch item {
+    case .file(_, let access): current = { $0.fileCopyIsCurrent(access) }
+    case .link(_, let access): current = { access.canShare(in: $0) }
+    }
+    let owner: @MainActor @Sendable () -> Bool = { [weak self, weak store, weak window] in
+      guard let store else { return false }
+      return self?.request == ticket && current(store)
+        && window?.windowScene?.activationState == .foregroundActive
+    }
+    let payload: FileCopyShareDataProvider
+    switch item {
+    case .file(let copy, _):
+      payload = try FileCopyShareDataProvider(
+        data: copy.bytes, name: copy.name, isCurrentOwner: owner)
+    case .link(let link, _):
+      payload = try FileCopyShareDataProvider(link: link, isCurrentOwner: owner)
+    }
     let activity = try payload.makeActivityViewController { [weak self, weak store] outcome in
       guard let self, self.request == ticket else { return }
       self.invalidate()
-      if outcome == .failed, let store, store.fileCopyIsCurrent(access) {
+      if outcome == .failed, let store, current(store) {
         store.message = String(localized: "The copy could not be shared.")
       }
     }

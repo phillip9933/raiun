@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Explicit Copy only. The action never creates a share or infers a URL from an item ID.
+/// The action never grants access or infers a URL from an item ID.
 struct PermanentLinkCopy: Identifiable, Sendable {
   let id = UUID()
   private let target: FileActionsTarget
@@ -45,7 +45,15 @@ struct PermanentLinkCopy: Identifiable, Sendable {
   }
 
   @MainActor
-  func copy(in store: AppStore, active: @MainActor () -> Bool) async throws {
+  func canShare(in store: AppStore) -> Bool {
+    store.ordinaryFileCopyAvailable && isCurrent(in: store)
+      && UIApplication.shared.applicationState == .active
+      && UIApplication.shared.isProtectedDataAvailable
+  }
+
+  @MainActor
+  func retrieve(in store: AppStore, active: @MainActor () -> Bool) async throws -> PermanentFileLink
+  {
     let saved = target.session.account
     let client = PermanentFileLinkClient(account: store.makeClient(saved).account)
     let check: @MainActor @Sendable () throws -> Void = {
@@ -64,9 +72,7 @@ struct PermanentLinkCopy: Identifiable, Sendable {
     }
     try check()
     guard active() else { throw CancellationError() }
-    UIPasteboard.general.setItems(
-      [[UTType.url.identifier: link.urlForUserAction()]],
-      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+    return link
   }
 }
 
@@ -75,32 +81,56 @@ struct PermanentLinkConfirmation: ViewModifier {
   @Environment(\.scenePhase) private var phase
   @Binding var pending: PermanentLinkCopy?
   @State private var confirmed: PermanentLinkCopy?
+  @State private var shareID: UUID?
   let blocked: Bool
+  let presenter: BrowserFileCopyShare
 
   func body(content: Content) -> some View {
     content
       .alert(
-        "Copy permanent link",
+        "Permanent link",
         isPresented: Binding(
           get: { pending != nil }, set: { if !$0 { pending = nil } }),
         presenting: pending
       ) { request in
         Button("Cancel", role: .cancel) {}
+        if request.canShare(in: store) {
+          Button("Share link") {
+            guard phase == .active, !blocked, request.canShare(in: store) else { return }
+            shareID = request.id
+            confirmed = request
+          }
+        }
         Button("Copy permanent link") {
-          if phase == .active, !blocked, request.isCurrent(in: store) { confirmed = request }
+          guard phase == .active, !blocked, request.isCurrent(in: store) else { return }
+          shareID = nil
+          confirmed = request
         }
       } message: { _ in
         Text(
-          "Open this item on another device after signing in. The link contains the server address and item ID. It gives no new permissions and does not include unsaved edits."
+          "Open this item on another device after signing in. The link contains the server address and item ID. If you share it, the app you choose can see both. The link gives no new permissions and does not include unsaved edits."
         )
       }
       .task(id: confirmed?.id) {
         guard let request = confirmed else { return }
         defer { if confirmed?.id == request.id { confirmed = nil } }
         do {
-          try await request.copy(in: store) {
+          let share = shareID == request.id
+          let link = try await request.retrieve(in: store) {
             phase == .active && !blocked && confirmed?.id == request.id
+              && (!share || request.canShare(in: store))
           }
+          try Task.checkCancellation()
+          guard phase == .active, !blocked, confirmed?.id == request.id,
+            request.isCurrent(in: store)
+          else { return }
+          if share {
+            try presenter.shareLink(link, access: request, in: store)
+            return
+          }
+          UIPasteboard.general.setItems(
+            [[UTType.url.identifier: link.urlForUserAction()]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
           store.message = String(
             localized: "Link copied on this device. The clipboard copy expires in five minutes.")
         } catch is CancellationError {
@@ -123,5 +153,6 @@ struct PermanentLinkConfirmation: ViewModifier {
   private func clear() {
     pending = nil
     confirmed = nil
+    shareID = nil
   }
 }

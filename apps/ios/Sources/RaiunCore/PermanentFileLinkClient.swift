@@ -6,11 +6,17 @@ public struct PermanentFileLink: Sendable {
 
   /// Call only after rechecking the owning account and scene for the explicit user action.
   public func urlForUserAction() -> URL { url }
+
+  public func matches(input: String) -> Bool {
+    guard let input = PermanentFileLinkClient.pastedValue(input) else { return false }
+    return url.absoluteString.utf8.elementsEqual(input.utf8)
+  }
 }
 
 /// Reads permanent links only for currently admitted ordinary browser items.
 public struct PermanentFileLinkClient: Sendable {
   static let maximumResponseBytes = 64 * 1_024
+  private static let maximumPasteLength = 4_096
   private static let maximumURLBytes = 16_384
   private let account: CloudAccount
   private let transport: any HTTPTransport
@@ -18,6 +24,27 @@ public struct PermanentFileLinkClient: Sendable {
   public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
     self.account = account
     self.transport = transport
+  }
+
+  /// Matches one ordinary item in the caller's current listing. The caller must
+  /// still retrieve its verified link before opening it under current admission.
+  public static func candidate(for input: String, server: URL, items: [CloudItem]) throws
+    -> CloudItem
+  {
+    guard let input = pastedValue(input) else { throw CloudError.invalidEndpoint }
+    let policy = try EndpointPolicy(server: server)
+    let reference = try webReference(input, policy: policy)
+    let matches = Array(items.lazy.filter { $0.id.utf8.elementsEqual(reference.id.utf8) }.prefix(2))
+    guard matches.count == 1, let item = matches.first else {
+      throw CloudError.preconditionRequired
+    }
+    guard !item.isEncryptedBoundary, !isVaultType(item.listedContentType) else {
+      throw CloudError.vaultUnsupported
+    }
+    try policy.sameOrigin(item.url)
+    try policy.refuseVault(item.url)
+    try EndpointPolicy.validateName(item.name)
+    return item
   }
 
   public func retrieve(
@@ -35,9 +62,7 @@ public struct PermanentFileLinkClient: Sendable {
     try policy.resource(item.url, in: space.davRoot, allowRoot: false)
     let child = try policy.child(name: item.name, parent: parent, root: space.davRoot)
     guard Self.sameItemURL(item.url, child, isFolder: item.isFolder),
-      (1...4_096).contains(item.id.utf8.count),
-      item.id == item.id.trimmingCharacters(in: .whitespacesAndNewlines),
-      item.id != ".", item.id != "..", item.id.rangeOfCharacter(from: Self.invalidID) == nil
+      Self.isValidID(item.id)
     else { throw CloudError.invalidResponse }
     let etag = item.isFolder ? nil : try OpenCloudClient.strongETag(item.etag)
     var request = URLRequest(url: item.url)
@@ -101,9 +126,9 @@ public struct PermanentFileLinkClient: Sendable {
       })
     else { throw CloudError.invalidResponse }
     try response.requireWhitespace()
-    let reference = try response.only("href")
-    guard reference.children.isEmpty else { throw CloudError.invalidResponse }
-    let href = try davURL(reference.text, relativeTo: item.url)
+    let hrefNode = try response.only("href")
+    guard hrefNode.children.isEmpty else { throw CloudError.invalidResponse }
+    let href = try davURL(hrefNode.text, relativeTo: item.url)
     try policy.resource(href, in: space.davRoot, allowRoot: false)
     guard sameItemURL(href, item.url, isFolder: item.isFolder) else {
       throw CloudError.preconditionRequired
@@ -134,7 +159,11 @@ public struct PermanentFileLinkClient: Sendable {
     guard let link = values[ownCloud + "|privatelink"], link.children.isEmpty else {
       throw CloudError.invalidResponse
     }
-    return PermanentFileLink(url: try webURL(link.text, id: item.id, policy: policy))
+    let reference = try webReference(link.text, policy: policy)
+    guard reference.id.utf8.elementsEqual(item.id.utf8) else {
+      throw CloudError.invalidEndpoint
+    }
+    return PermanentFileLink(url: reference.url)
   }
 
   private static func requireOrdinary(
@@ -198,7 +227,21 @@ public struct PermanentFileLinkClient: Sendable {
     return result
   }
 
-  private static func webURL(_ raw: String, id: String, policy: EndpointPolicy) throws -> URL {
+  fileprivate static func pastedValue(_ input: String) -> String? {
+    guard input.utf16.prefix(maximumPasteLength + 1).count <= maximumPasteLength else { return nil }
+    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+  }
+
+  private static func isValidID(_ id: String) -> Bool {
+    (1...4_096).contains(id.utf8.count)
+      && id == id.trimmingCharacters(in: .whitespacesAndNewlines)
+      && id != "." && id != ".." && id.rangeOfCharacter(from: invalidID) == nil
+  }
+
+  private static func webReference(_ raw: String, policy: EndpointPolicy) throws
+    -> (url: URL, id: String)
+  {
     let (components, url) = try reference(raw)
     try policy.sameOrigin(url)
     let base = policy.server.cloudPathSegments
@@ -208,9 +251,9 @@ public struct PermanentFileLinkClient: Sendable {
       zip(base, segments).allSatisfy({ expected, segment in
         segment.removingPercentEncoding?.utf8.elementsEqual(expected.utf8) == true
       }),
-      segments.last?.removingPercentEncoding?.utf8.elementsEqual(id.utf8) == true
+      let id = segments.last?.removingPercentEncoding, isValidID(id)
     else { throw CloudError.invalidEndpoint }
-    return url
+    return (url, id)
   }
 
   private static func sameItemURL(_ lhs: URL, _ rhs: URL, isFolder: Bool) -> Bool {

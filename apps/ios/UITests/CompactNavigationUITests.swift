@@ -283,7 +283,10 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
     field.typeText("\n")
     XCTAssertTrue(empty.waitForExistence(timeout: 5))
-    app.buttons["files.local-checks.done"].tap()
+    let done = app.buttons["files.local-checks.done"]
+    XCTAssertTrue(done.isHittable)
+    done.tap()
+    XCTAssertTrue(done.waitForNonExistence(timeout: 15))
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
     XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
   }

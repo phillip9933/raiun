@@ -1,4 +1,5 @@
 import Foundation
+import RaiunCore
 import UIKit
 import UniformTypeIdentifiers
 import XCTest
@@ -9,6 +10,55 @@ import XCTest
 final class FileCopyShareDataProviderTests: XCTestCase {
   @MainActor private final class Owner {
     var isAdmitted = true
+  }
+
+  private struct LinkFixture: HTTPTransport {
+    func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+      let response = """
+        <d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone">
+          <d:response><d:href>/dav/spaces/space/item.txt</d:href>
+            <d:propstat><d:prop>
+              <d:resourcetype/><d:getcontenttype>text/plain</d:getcontenttype>
+              <oc:fileid>item</oc:fileid><d:getetag>"v1"</d:getetag>
+              <oc:privatelink>https://cloud.example.test/f/item</oc:privatelink>
+            </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+            <d:propstat><d:prop><v:integrity-id/></d:prop>
+              <d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
+          </d:response>
+        </d:multistatus>
+        """
+      return HTTPResponse(status: 207, body: Data(response.utf8), url: request.url)
+    }
+  }
+
+  func testVerifiedLinkSharesOnlyPlainTextAndRevokesOnOwnerLoss() async throws {
+    let server = try XCTUnwrap(URL(string: "https://cloud.example.test"))
+    let parent = server.appendingPathComponent("dav/spaces/space")
+    let account = CloudAccount(id: "test", server: server, displayName: "Test")
+    let space = CloudSpace(
+      id: "space", name: "Space", davRoot: parent, rootItemID: "root", isPersonal: true)
+    let file = CloudItem(
+      id: "item", name: "item.txt", url: parent.appendingPathComponent("item.txt"),
+      isFolder: false, size: 2, modifiedAt: nil, etag: "\"v1\"")
+    let link = try await PermanentFileLinkClient(account: account, transport: LinkFixture())
+      .retrieve(
+        for: file, parent: parent, in: space, credential: .bearer("fixture-only"),
+        requireCurrent: {})
+    let owner = Owner()
+    let session = try FileCopyShareDataProvider(link: link) { owner.isAdmitted }
+    let provider = session.makeItemProvider()
+    XCTAssertNil(provider.suggestedName)
+    XCTAssertEqual(provider.preferredPresentationStyle, .inline)
+    XCTAssertEqual(provider.registeredTypeIdentifiers, [UTType.utf8PlainText.identifier])
+    let (bytes, error) = await load(provider, type: session.typeIdentifier)
+    XCTAssertNil(error)
+    XCTAssertEqual(bytes, Data("https://cloud.example.test/f/item".utf8))
+    owner.isAdmitted = false
+    let (denied, failure) = await load(provider, type: session.typeIdentifier)
+    XCTAssertNil(denied)
+    XCTAssertNotNil(failure)
+    XCTAssertThrowsError(try FileCopyShareDataProvider(link: link) { false })
+    withExtendedLifetime(session) {}
   }
 
   func testNativeDataProviderReturnsExactBytesAndSuggestsAttachmentName() async throws {
