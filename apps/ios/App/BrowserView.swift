@@ -35,7 +35,18 @@ struct BrowserView: View {
   @State private var searchExpanded = false
   @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
-  @State private var localChecksScope: BrowserToolbarScope?
+  @State private var fileCheck: FileCheck?
+
+  private enum FileCheck: Equatable {
+    case local(BrowserToolbarScope)
+    case cloud(BrowserToolbarScope)
+
+    var scope: BrowserToolbarScope {
+      switch self {
+      case .local(let scope), .cloud(let scope): scope
+      }
+    }
+  }
   @State private var openLinkScope: BrowserToolbarScope?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
@@ -354,10 +365,19 @@ struct BrowserView: View {
             openLinkScope = nil
             activate(item)
           })
-      } else if let scope = localChecksScope, scope == currentToolbarScope,
+      } else if let fileCheck, fileCheck.scope == currentToolbarScope,
         store.folderSignInFailure == nil
       {
-        localChecks(scope)
+        switch fileCheck {
+        case .local(let scope): localChecks(scope)
+        case .cloud(let scope):
+          BrowserCloudDuplicates(
+            items: visibleItems, scene: scope.scene,
+            isCurrent: {
+              self.fileCheck == .cloud(scope) && currentToolbarScope == scope && !drawerOpen
+            },
+            close: { self.fileCheck = nil })
+        }
       } else {
         filesPage
           .allowsHitTesting(target == nil)
@@ -373,16 +393,16 @@ struct BrowserView: View {
     BrowserLocalChecks(
       items: visibleItems,
       isCurrent: {
-        localChecksScope == scope && currentToolbarScope == scope && !drawerOpen
+        fileCheck == .local(scope) && currentToolbarScope == scope && !drawerOpen
       },
-      close: { localChecksScope = nil },
+      close: { fileCheck = nil },
       open: { item in
-        guard currentToolbarScope == scope, localChecksScope == scope, !drawerOpen,
+        guard currentToolbarScope == scope, fileCheck == .local(scope), !drawerOpen,
           !item.isFolder, !item.isEncryptedBoundary,
           visibleItems.contains(where: { FileVersionsContext.sameCapturedItem($0, item) }),
           store.fileVersionsContext(for: item) != nil
         else { return }
-        localChecksScope = nil
+        fileCheck = nil
         activate(item)
       })
   }
@@ -587,7 +607,7 @@ struct BrowserView: View {
         .onChange(of: drawerOpen) { _, open in
           if open {
             openLinkScope = nil
-            localChecksScope = nil
+            fileCheck = nil
             searchFocused = false
             inlineAccountSearch = nil
             toolbarPresentation = nil
@@ -598,7 +618,7 @@ struct BrowserView: View {
         }
         .onChange(of: clearQueryRequest) { _, _ in
           openLinkScope = nil
-          localChecksScope = nil
+          fileCheck = nil
           clearFileSelection()
           searchExpanded = false
           search = ""
@@ -614,7 +634,7 @@ struct BrowserView: View {
         }
         .onChange(of: currentToolbarScope) { _, scope in
           if openLinkScope != scope { openLinkScope = nil }
-          if localChecksScope != scope { localChecksScope = nil }
+          if fileCheck?.scope != scope { fileCheck = nil }
           if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
           if selectionScope != scope { clearFileSelection() }
           if fileBatch?.scope != scope { withdrawFileBatch() }
@@ -622,14 +642,14 @@ struct BrowserView: View {
         }
         .onChange(of: store.items) { _, _ in
           openLinkScope = nil
-          localChecksScope = nil
+          fileCheck = nil
           pendingLocalRemoval = nil
           if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
         }
         .onChange(of: store.folderSignInFailure) { _, failure in
           if failure != nil {
             openLinkScope = nil
-            localChecksScope = nil
+            fileCheck = nil
           }
         }
         .onChange(of: currentFilterScope) { _, scope in
@@ -686,7 +706,7 @@ struct BrowserView: View {
         .onDisappear {
           filesVisible = false
           openLinkScope = nil
-          localChecksScope = nil
+          fileCheck = nil
           clearFileSelection()
           withdrawFileBatch()
           closeFavoriteBatch()
@@ -1493,7 +1513,7 @@ struct BrowserView: View {
         Button("Check local files", systemImage: "doc.text.magnifyingglass") {
           performToolbarAction(scope) {
             searchFocused = false
-            localChecksScope = scope.scope
+            fileCheck = .local(scope.scope)
           }
         }
         .disabled(fileBatchIsRunning)
@@ -1501,6 +1521,14 @@ struct BrowserView: View {
         if !store.isUITest, let space = store.selectedSpace,
           space.isPersonal == true || space.isProject == true
         {
+          Button("Find cloud duplicates", systemImage: "square.on.square") {
+            performToolbarAction(scope) {
+              searchFocused = false
+              fileCheck = .cloud(scope.scope)
+            }
+          }
+          .disabled(fileBatchIsRunning || scope.scope.folderID == nil)
+          .accessibilityIdentifier("files.cloud-duplicates")
           Button("Open permanent link", systemImage: "link") {
             performToolbarAction(scope) {
               searchFocused = false

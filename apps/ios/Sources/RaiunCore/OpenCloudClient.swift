@@ -309,6 +309,31 @@ public struct OpenCloudClient: Sendable {
       credential: credential, includeCreationDate: true)
   }
 
+  /// Read-only duplicate hints for the displayed files of one ordinary folder.
+  public func compareCloudFiles(
+    _ files: [CloudItem], folder: URL, folderID: String, in space: CloudSpace,
+    credential: AccessCredential, requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> CloudDuplicateReport {
+    try Task.checkCancellation()
+    try await requireCurrent()
+    let review = try CloudDuplicateReview(
+      files, folder: folder, space: space, policy: EndpointPolicy(server: account.server))
+    if review.candidates.isEmpty { return try review.report() }
+    let scoped = OpenCloudClient(
+      account: account,
+      transport: ScopedReadTransport(base: transport, requireCurrent: requireCurrent),
+      networkPolicy: networkPolicy)
+    try await scoped.verifyNewTextDraftFolder(
+      folder, expectedID: folderID, in: space, credential: credential)
+    _ = try await scoped.listing(
+      folder, space: space, children: true, expectedID: folderID, credential: credential,
+      requireExactSelf: true, inspectChecksums: review.accept)
+    let report = try review.report()
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return report
+  }
+
   /// Plans one explicit foreground download without reading file content or saving state.
   /// The owner must keep its account, scene and lock admission current throughout.
   public func reviewOrdinaryFolderOffline(
@@ -829,14 +854,17 @@ public struct OpenCloudClient: Sendable {
     _ url: URL, space: CloudSpace, children: Bool, expectedID: String?,
     credential: AccessCredential, requireOrdinaryMetadata: Bool = false,
     requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false,
-    includeCreationDate: Bool = false
+    includeCreationDate: Bool = false,
+    inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(url, in: space.davRoot)
     var propfind = try request(url, method: "PROPFIND", credential: credential)
     propfind.setValue(children ? "1" : "0", forHTTPHeaderField: "Depth")
     propfind.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
-    propfind.httpBody = Data(Self.properties(includeCreationDate: includeCreationDate).utf8)
+    propfind.httpBody = Data(
+      Self.properties(includeCreationDate: includeCreationDate, checksums: inspectChecksums != nil)
+        .utf8)
     let response = try await execute(propfind, expected: [207])
     if requireExactSelf {
       guard response.contentRange == nil else { throw CloudError.invalidResponse }
@@ -849,7 +877,7 @@ public struct OpenCloudClient: Sendable {
       response.body, requested: url, root: space.davRoot, policy: policy,
       children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata,
       graphRootID: graphRootID, requireExactSelf: requireExactSelf,
-      encryptedFoldersOnly: encryptedFoldersOnly)
+      encryptedFoldersOnly: encryptedFoldersOnly, inspectChecksums: inspectChecksums)
   }
 
   private func request(_ url: URL, method: String, credential: AccessCredential) throws
@@ -894,13 +922,13 @@ public struct OpenCloudClient: Sendable {
     return value
   }
 
-  private static func properties(includeCreationDate: Bool) -> String {
+  private static func properties(includeCreationDate: Bool, checksums: Bool) -> String {
     let created = includeCreationDate ? "<d:creationdate/>" : ""
     return """
       <?xml version="1.0" encoding="utf-8"?>
       <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop>
       <d:resourcetype/><d:getcontentlength/><d:getcontenttype/><d:getetag/><d:getlastmodified/>\(created)
-      <oc:fileid/><oc:id/><oc:name/><oc:size/><oc:permissions/><v:integrity-id/>
+      <oc:fileid/><oc:id/><oc:name/><oc:size/><oc:permissions/><v:integrity-id/>\(checksums ? "<oc:checksums/>" : "")
       </d:prop></d:propfind>
       """
   }

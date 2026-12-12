@@ -6,8 +6,21 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ### December 12 Android follow-up
 
-The comparison uses the Android working copy described in
-`apps/android/docs/SHARED-DESIGN.md`, including changes after beta 8.
+The comparison includes the Android beta 9 working copy. The iOS
+**Find cloud duplicates** command compares the displayed files in one
+ordinary Personal or project folder. It asks for checksums only during
+that check and reports possible matches without downloading or changing
+the files. The comparison requires the same file ID, path, size and
+strong version tag. Matching checksums must agree with every other
+algorithm shared by the group. Missing or incomparable evidence can
+leave results incomplete. A check accepts at most 2,048 files and a
+16 MiB DAV response. The existing local check still hashes downloaded
+copies on the device. Android can compare files in different folders.
+Cross-folder checks, live folder acceptance and native UI validation
+remain open on iOS.
+
+[Android design reference](../../android/docs/SHARED-DESIGN.md)
+
 [0ef5ce95](https://github.com/phillip9933/raiun/actions/runs/48936811596)
 passed 148 of 148 focused tests on each of iOS 18.5 and 27.2. The matching
 [development build](https://github.com/phillip9933/raiun/actions/runs/48936811517)

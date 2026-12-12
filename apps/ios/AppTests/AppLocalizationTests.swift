@@ -18,7 +18,7 @@ final class AppLocalizationTests: XCTestCase {
       for key in [
         "Security", "Selected account", "Date opened", "Newest first", "Oldest first",
         "Customize Home", "Reset folder view and sort", "Filter server results",
-        "Send draft", "Continue a draft", "Your draft code",
+        "Send draft", "Continue a draft", "Your draft code", "Find cloud duplicates",
       ] {
         let text = localized.localizedString(forKey: key, value: nil, table: nil)
         XCTAssertFalse(text.isEmpty)

@@ -99,7 +99,8 @@ enum DavMultistatus {
     _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
     children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false,
     graphRootID: String? = nil, requireExactSelf: Bool = false,
-    encryptedFoldersOnly: Bool = false
+    encryptedFoldersOnly: Bool = false,
+    inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
     guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
@@ -142,7 +143,7 @@ enum DavMultistatus {
         paths.insert(parts.joined(separator: "/")).inserted
       else { throw CloudError.invalidResponse }
       let properties = try successfulProperties(response)
-      if requireOrdinaryMetadata { try requireMarkerEvidence(response) }
+      if requireOrdinaryMetadata || inspectChecksums != nil { try requireMarkerEvidence(response) }
       let resourceType = try required(properties, "resourcetype")
       let collections = resourceType.direct("collection")
       guard collections.count <= 1 else { throw CloudError.invalidResponse }
@@ -200,9 +201,66 @@ enum DavMultistatus {
         permissions: optional(properties, "permissions", "http://owncloud.org/ns"),
         listedContentType: contentType.flatMap(mediaType),
         listedCreationDate: creationDate(properties["DAV:|creationdate"]))
-      if !children || !isSelf { result.append(item) }
+      if !children || !isSelf {
+        if let inspectChecksums, !folder {
+          try inspectChecksums(item, checksums(response))
+        }
+        result.append(item)
+      }
     }
     guard foundSelf else { throw CloudError.invalidResponse }
+    return result
+  }
+
+  /// Only an explicit duplicate check reads checksum hints. Never store them on CloudItem.
+  private static func checksums(_ response: XMLNode) throws -> [String: String] {
+    let namespace = "http://owncloud.org/ns"
+    var seen = false
+    var result: [String: String] = [:]
+    for stat in response.direct("propstat") {
+      for property in try stat.only("prop").direct("checksums", namespace) {
+        guard !seen, property.text.allSatisfy(\.isWhitespace), property.children.count <= 32
+        else { throw CloudError.invalidResponse }
+        seen = true
+        let code = try statusCode(stat.only("status").text)
+        if code == 404 {
+          guard property.children.isEmpty else { throw CloudError.invalidResponse }
+          continue
+        }
+        guard code == 200 else { throw CloudError.http(code) }
+        for entry in property.children {
+          guard entry.namespace == namespace, entry.name == "checksum", entry.children.isEmpty,
+            entry.text.utf8.count <= 4_096
+          else { throw CloudError.invalidResponse }
+          let tokens = entry.text.split(whereSeparator: \.isWhitespace)
+          guard !tokens.isEmpty else { throw CloudError.invalidResponse }
+          for token in tokens {
+            let parts = token.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty,
+              parts[0].allSatisfy({
+                $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0))
+              })
+            else { throw CloudError.invalidResponse }
+            let algorithm: String
+            let length: Int
+            switch parts[0].uppercased() {
+            case "SHA256", "SHA-256": (algorithm, length) = ("SHA-256", 64)
+            case "SHA1", "SHA-1": (algorithm, length) = ("SHA-1", 40)
+            case "MD5": (algorithm, length) = ("MD5", 32)
+            default: continue
+            }
+            guard parts[1].utf8.count == length,
+              parts[1].allSatisfy({ $0.isASCII && $0.isHexDigit })
+            else { throw CloudError.invalidResponse }
+            let digest = parts[1].lowercased()
+            if let previous = result[algorithm], previous != digest {
+              throw CloudError.invalidResponse
+            }
+            result[algorithm] = digest
+          }
+        }
+      }
+    }
     return result
   }
 

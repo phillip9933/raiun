@@ -1,6 +1,76 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Find cloud duplicates": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud-Duplikate finden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar duplicados en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher les doublons dans le cloud"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウド上の重複ファイルを検索"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar duplicados na nuvem"
+          }
+        }
+      }
+    },
+    "Raiun compares server checksums for files shown in this folder. Review matches before removing any copies.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun vergleicht die Prüfsummen auf dem Server für die hier angezeigten Dateien. Prüfe die Treffer, bevor du Kopien entfernst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun compara las sumas de verificación del servidor de los archivos que se muestran en esta carpeta. Revisa las coincidencias antes de eliminar copias."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun compare les sommes de contrôle fournies par le serveur pour les fichiers affichés dans ce dossier. Vérifiez les résultats avant de supprimer des copies."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダに表示されているファイルのチェックサムをサーバーの情報に基づいて比較します。コピーを削除する前に、一致したファイルを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun compara as somas de verificação do servidor para os ficheiros apresentados nesta pasta. Reveja os resultados antes de remover cópias."
+          }
+        }
+      }
+    },
     "The encrypted copy could not be confirmed.": {
       "extractionState": "manual",
       "localizations": {
