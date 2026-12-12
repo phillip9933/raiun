@@ -24,6 +24,7 @@ struct AppNavigation: View {
   private struct PersonalRequest: Equatable {
     let id = UUID()
     var opensAdd = false
+    var requiresRoot = false
   }
 
   private struct PersonalLanding: Equatable {
@@ -45,6 +46,8 @@ struct AppNavigation: View {
   @ObservedObject private var presentationObservation: AppLockPresentationObservation
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
+  @AppStorage(BrowserHomeLayout.storageKey) private var homeLayout = ""
+  @State private var showsHomeBackups = false
   @AppStorage(RaiunChromeSurface.dock.storageKey)
   private var dockAppearance = RaiunSurfaceFinish.opaque.rawValue
   @AppStorage(RaiunChromeSurface.menu.storageKey)
@@ -87,6 +90,11 @@ struct AppNavigation: View {
     self.presentationObservation = presentationObservation
     self.admittedScene = admittedScene
     self.showSavedItems = showSavedItems
+    let savedLayout = UserDefaults.standard.string(forKey: BrowserHomeLayout.storageKey) ?? ""
+    if filesRequest == nil, BrowserHomeLayout(stored: savedLayout).startOnHome {
+      _selection = State(initialValue: .tab(.home))
+      _personalRequest = State(initialValue: nil)
+    }
     #if DEBUG
       referenceContent = nil
     #endif
@@ -108,9 +116,13 @@ struct AppNavigation: View {
       .environmentObject(wallpaper)
       .environment(\.raiunWallpaper, visibleWallpaper)
       .onChange(of: filesRequest) { _, _ in showLocatedFile() }
+      .onReceive(SavedShortcutRequest.requests) { request in
+        openShortcut(request)
+      }
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
+        showsHomeBackups = false
         drawerTrash = nil
         folderAddRequest = nil
         recentOpenRequest = nil
@@ -147,7 +159,9 @@ struct AppNavigation: View {
       .onDisappear { wallpaper.revoke() }
       .task(id: personalLanding) {
         guard let landing = personalLanding, !Task.isCancelled else { return }
-        if store.selectedSpace?.id != landing.space.id {
+        if store.selectedSpace?.id != landing.space.id
+          || (landing.request.requiresRoot && store.folder != landing.space.davRoot)
+        {
           personalRootNeedsRefresh = true
           guard await store.selectSpace(landing.space) else { return }
         } else if personalRootNeedsRefresh, store.breadcrumbs.count == 1 {
@@ -527,6 +541,24 @@ struct AppNavigation: View {
     selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
   }
 
+  private func openShortcut(_ request: SavedShortcutRequest) {
+    guard request.route != .savedItems, !store.isUITest, canOpenMenu, !showsMenu,
+      drawerTrash == nil, !showsHomeBackups, store.message == nil, store.library.message == nil,
+      store.searchContext() != nil, (try? store.appLock.captureAdmission()) != nil,
+      request.claim()
+    else { return }
+    switch request.route {
+    case .home: select(.home)
+    case .recents: select(.recents)
+    case .offline: select(.offline)
+    case .newItem:
+      guard store.spaces.filter({ $0.isPersonal == true }).count == 1 else { return }
+      select(.personal)
+      personalRequest = PersonalRequest(opensAdd: true, requiresRoot: true)
+    case .savedItems: return
+    }
+  }
+
   private func cancelPersonalLanding() {
     personalRequest = nil
     personalRootNeedsRefresh = false
@@ -574,6 +606,22 @@ struct AppNavigation: View {
   @ViewBuilder private func appDestination(compact: Bool) -> some View {
     let source = selection
     switch source {
+    case .tab(.home):
+      NavigationStack {
+        BrowserHome(
+          layout: Binding(
+            get: { BrowserHomeLayout(stored: homeLayout) },
+            set: { homeLayout = $0.stored }),
+          presentationID: admittedScene(), canInteract: { canUseHome }, open: openFromHome
+        )
+        .id(store.contextGeneration)
+        .toolbar { if compact { menuItem } }
+        .modifier(RaiunDestinationBarAppearance(enabled: compact))
+        .navigationDestination(isPresented: $showsHomeBackups) {
+          SettingsView(backupsOnly: true)
+        }
+      }
+      .onDisappear { showsHomeBackups = false }
     case .tab(.personal), .tab(.spaces):
       NavigationStack {
         BrowserView(
@@ -614,6 +662,24 @@ struct AppNavigation: View {
       }
     case .settings:
       NavigationStack { SettingsView() }
+    }
+  }
+
+  private var canUseHome: Bool {
+    selection == .tab(.home) && canOpenMenu && !showsMenu && drawerTrash == nil
+      && !showsHomeBackups
+  }
+
+  private func openFromHome(_ destination: BrowserHomeDestination) {
+    guard canUseHome else { return }
+    switch destination {
+    case .personal: select(.personal)
+    case .offline: select(.offline)
+    case .spaces: select(.spaces)
+    case .transfers: select(.transfers)
+    case .recents: select(.recents)
+    case .favorites: select(.favorites)
+    case .backups: showsHomeBackups = true
     }
   }
 

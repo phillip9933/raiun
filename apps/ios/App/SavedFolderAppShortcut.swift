@@ -30,19 +30,33 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
       ],
       shortTitle: "Saved Items",
       systemImageName: "bookmark")
+    AppShortcut(
+      intent: RaiunHomeIntent(), phrases: ["Open Home in \(.applicationName)"],
+      shortTitle: "Home", systemImageName: "house")
+    AppShortcut(
+      intent: RaiunRecentsIntent(), phrases: ["Open Recents in \(.applicationName)"],
+      shortTitle: "Recents", systemImageName: "clock")
+    AppShortcut(
+      intent: RaiunOfflineIntent(), phrases: ["Open Offline in \(.applicationName)"],
+      shortTitle: "Offline", systemImageName: "arrow.down.circle")
+    AppShortcut(
+      intent: RaiunNewIntent(), phrases: ["Start a new item in \(.applicationName)"],
+      shortTitle: "New", systemImageName: "plus.circle")
   }
 }
 
-/// A list request delivered synchronously to an admitted scene.
+/// A shortcut is delivered synchronously, with no replay to future scenes.
 @MainActor
 final class SavedShortcutRequest {
+  enum Route: Equatable { case savedItems, home, recents, offline, newItem }
+  let route: Route
   static let requests = PassthroughSubject<SavedShortcutRequest, Never>()
   private var claimed = false
 
-  private init() {}
+  private init(route: Route) { self.route = route }
 
-  static func deliver() {
-    requests.send(SavedShortcutRequest())
+  static func deliver(_ route: Route = .savedItems) {
+    requests.send(SavedShortcutRequest(route: route))
   }
 
   func claim() -> Bool {

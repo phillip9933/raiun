@@ -34,6 +34,12 @@ tab order keys and the three glass preferences. Relaunches omit the second
 flag and read the saved values. Physical devices and Release builds exclude
 the reset.
 
+Synthetic simulator launches also reset Home to its default layout. The
+Home persistence test adds `--ui-keep-home-layout` only on relaunch to check
+the saved section order and start screen. The synthetic browser keeps its
+folder display overrides in memory. The store tests use an isolated suite
+to check persistence.
+
 `--ui-testing` installs a fixed synthetic account, Space and file list using the reserved `.invalid` domain. Fixture mode skips saved-account restoration and blocks account refresh network work. UI fixtures do not use a personal server or Keychain credential. Ordinary fixture launches report the account-wide Search sample boundary without sending a request. The separate IOS-009 opt-in uses in-memory protocol responses; neither route establishes live-server acceptance. `--ui-theme light|dark` selects Debug capture conditions only. Text size is controlled by the Simulator system setting, so accessibility audits can change it. The earlier forced large-text modifier has been removed. Fixtures are not server responses and do not establish protocol acceptance. The initial CI large-text audit timed out; the accessibility audit reported Dynamic Type unsupported.
 
 The synthetic account shows its automatic color. Account color changes require
@@ -216,6 +222,11 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
 
 
 ## DEV-LIMIT(IOS-019) Saved folder shortcut requires an admitted scene
+
+- **Home**, **Recents**, **Offline** and **New** use the same foreground
+  requirement. New opens Add at the root of Personal. It does not create
+  a file. A shortcut that arrives before admission is discarded. Open
+  Raiun, complete any unlock step and run the shortcut again.
 
 - **Open Saved Folders** in Shortcuts opens Raiun. The action can show the
   in-app prompt only when a connected account and an admitted scene are ready.

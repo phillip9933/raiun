@@ -17,6 +17,10 @@ struct RaiunApp: App {
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
         UserDefaults.standard.removeObject(forKey: BrowserFileLayout.storageKey)
         #if targetEnvironment(simulator)
+          // A failed Home test must not change the starting screen of another journey.
+          if !ProcessInfo.processInfo.arguments.contains("--ui-keep-home-layout") {
+            UserDefaults.standard.removeObject(forKey: BrowserHomeLayout.storageKey)
+          }
           // DEV-LIMIT(IOS-001): Only the initial launch of a compact UI journey.
           if ProcessInfo.processInfo.arguments.contains("--ui-fresh-compact-settings") {
             let keys = [

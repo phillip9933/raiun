@@ -2,7 +2,7 @@ import Foundation
 
 /// Stable identifiers are independent of translated labels and visible positions.
 enum CompactTabDestination: String, CaseIterable, Hashable {
-  case recents, favorites, personal, shares, spaces, offline, transfers
+  case recents, favorites, personal, shares, spaces, offline, transfers, home
 }
 
 enum CompactTabOrder {

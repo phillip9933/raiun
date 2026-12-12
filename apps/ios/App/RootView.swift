@@ -65,6 +65,7 @@ struct RootView: View {
       }
     }
     .onReceive(SavedShortcutRequest.requests) { request in
+      guard request.route == .savedItems else { return }
       showSavedItems(request)
     }
     .task(id: shortcutToOpen?.id) {

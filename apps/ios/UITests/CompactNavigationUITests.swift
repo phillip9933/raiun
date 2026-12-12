@@ -181,6 +181,72 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testHomeOpensFromMenuAndPersistsOnlySavedLayout() throws {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-backup-settings-hub"])
+    defer { app.terminate() }
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    try NavigationJourney.open("home", in: app)
+    let page = app.scrollViews["home.page"]
+    let customize = app.buttons["home.customize"]
+    let start = app.switches["home.customize.startOnHome"]
+    let quick = app.buttons["home.quick.personal"]
+    XCTAssertTrue(page.waitForExistence(timeout: 5))
+    XCTAssertTrue(quick.isHittable)
+    XCTAssertTrue(app.buttons["home.quick.transfers"].isHittable)
+    capture(app, name: "home-default-sections")
+    customize.tap()
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    XCTAssertEqual(start.value as? String, "0")
+    setSwitch(start, to: "1")
+    app.buttons["home.customize.cancel"].tap()
+    XCTAssertTrue(customize.waitForExistence(timeout: 5))
+    customize.tap()
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    XCTAssertEqual(start.value as? String, "0")
+    setSwitch(start, to: "1")
+    let move = app.buttons["home.customize.quickAccess.move-down"]
+    XCTAssertTrue(move.isHittable)
+    move.tap()
+    capture(app, name: "home-customize-reordered")
+    app.buttons["home.customize.save"].tap()
+    XCTAssertTrue(page.waitForExistence(timeout: 5))
+    app.terminate()
+    app.launchArguments.append("--ui-keep-home-layout")
+    app.launch()
+    XCTAssertTrue(page.waitForExistence(timeout: 10))
+    XCTAssertLessThan(app.buttons["home.open.recents"].frame.maxY, quick.frame.minY)
+    XCTAssertTrue(quick.isHittable)
+    quick.tap()
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+  }
+
+  @MainActor
+  func testResetFolderViewAndSortRestoresBothDefaults() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    let layout = app.buttons["files.view-toggle"]
+    let sort = app.buttons["files.folder-sort"]
+    XCTAssertTrue(layout.waitForExistence(timeout: 10))
+    XCTAssertEqual(layout.value as? String, "Detailed list")
+    layout.tap()
+    XCTAssertEqual(layout.value as? String, "Condensed list")
+    sort.tap()
+    app.buttons["files.folder-sort.size"].tap()
+    XCTAssertEqual(sort.value as? String, "Size Ascending")
+    sort.tap()
+    let reset = app.buttons["files.reset-folder-view-sort"]
+    XCTAssertTrue(reset.waitForExistence(timeout: 5))
+    if !reset.isHittable { app.scrollViews["files.folder-sort.actions"].swipeUp() }
+    XCTAssertTrue(reset.isHittable)
+    reset.tap()
+    XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(layout.value as? String, "Detailed list")
+    XCTAssertEqual(sort.value as? String, "Name Ascending")
+  }
+
+  @MainActor
   func testFolderSortSurvivesVisitingSettings() throws {
     continueAfterFailure = false
     let app = launch()

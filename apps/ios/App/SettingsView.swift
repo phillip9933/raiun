@@ -14,6 +14,7 @@ struct SettingsView: View {
     @Environment(\.syntheticCoverCount) private var syntheticCoverCount
   #endif
   private let accountsOnly: Bool
+  private let backupsOnly: Bool
   @Environment(\.raiunTheme) private var theme
   @EnvironmentObject private var store: AppStore
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -41,8 +42,9 @@ struct SettingsView: View {
     var id: UUID { context.id }
   }
 
-  init(accountsOnly: Bool = false) {
+  init(accountsOnly: Bool = false, backupsOnly: Bool = false) {
     self.accountsOnly = accountsOnly
+    self.backupsOnly = backupsOnly
   }
 
   var body: some View {
@@ -148,15 +150,7 @@ struct SettingsView: View {
           "Folder & camera backup", detail: "Set up and manage backups", icon: "externaldrive",
           identifier: "settings.backups"
         ) {
-          BackupSettingsHub(
-            photoAccessNeedsPermission: photoAccess == .notDetermined,
-            folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
-            cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
-              && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
-            onFolderBackups: {
-              if !store.isUITest { backupAccount = store.searchContext() }
-            },
-            onCameraBackup: openCameraBackup)
+          backupHub
         }
         .disabled(store.loading || store.recoveryRequired)
       }
@@ -234,8 +228,22 @@ struct SettingsView: View {
       #endif
   }
 
+  private var backupHub: some View {
+    BackupSettingsHub(
+      photoAccessNeedsPermission: photoAccess == .notDetermined,
+      folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
+      cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
+        && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
+      onFolderBackups: {
+        if !store.isUITest { backupAccount = store.searchContext() }
+      },
+      onCameraBackup: openCameraBackup)
+  }
+
   @ViewBuilder private var accountDetailNavigation: some View {
-    if horizontalSizeClass == .compact {
+    if backupsOnly && showsBackupHub {
+      backupHub
+    } else if horizontalSizeClass == .compact {
       settingsForm.navigationDestination(isPresented: showsAccountDetail) {
         if let accountDetail { accountDetailView(accountDetail) }
       }
