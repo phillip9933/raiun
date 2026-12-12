@@ -53,6 +53,15 @@ contrast, Dynamic Type and the detail journey time limit need rechecking.
 The iOS 18.5 build stopped at the File Details initializer, made explicit
 in `7a00a508`.
 
+The [combined check at `36c0fa6b`](https://github.com/phillip9933/raiun/actions/runs/48910754448)
+passed 67 of 68 tests on iOS 18.5. Both Back checks, tab persistence,
+glass controls, grid selection and Deleted files details passed. The list
+audit reported eight Dynamic Type issues and three clipping issues without
+identifying individual elements. The candidate lets names and original
+locations wrap without a two-line limit. A repeat audit is pending.
+The iOS 27.2 simulator runtime became unavailable before test launch.
+No cases ran on that lane. The physical SE still needs a Back recheck.
+
 An earlier in-place USB install of `9c76e64e` on the second-generation
 iPhone SE running iOS 27.2.1 launched Files and showed all five
 dock tabs. The saved sign-in problem was still visible. On the same source, the

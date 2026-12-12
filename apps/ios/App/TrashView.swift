@@ -358,7 +358,6 @@ private struct TrashRowSummary: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(verbatim: entry.name).font(.body).foregroundStyle(.primary)
-        .lineLimit(2).truncationMode(.middle)
       Text(entry.isFolder ? "Folder" : "File")
         .font(.caption).foregroundStyle(.primary)
       Text(verbatim: TrashMetadata.encryption(entry))
@@ -366,9 +365,13 @@ private struct TrashRowSummary: View {
       if let location = entry.originalPath {
         Text(verbatim: "Original location: \(location)")
           .font(.caption).foregroundStyle(.primary)
-          .lineLimit(2).truncationMode(.middle)
       }
     }
+    // The name and original path distinguish otherwise identical deleted items.
+    // Let the row grow with the user's text size, including inside a NavigationLink.
+    .lineLimit(nil)
+    .fixedSize(horizontal: false, vertical: true)
+    .multilineTextAlignment(.leading)
   }
 }
 
