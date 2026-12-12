@@ -132,29 +132,38 @@ final class RaiunUITests: XCTestCase {
   func testFolderQuickFilterSuspendsDuringNameSearch() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
+    defer { app.terminate() }
     let type = app.buttons["files.filter.type"]
     let photo = app.staticTexts["Autumn in Kyoto.jpg"]
     let plan = app.staticTexts["Project plan.pdf"]
+    // Each accessibility query can take several seconds on the SE. Wait on
+    // the changing element itself, then verify the whole filtered state.
+    let selectedPDF = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND value == %@", "files.filter.type", "PDF")
+    ).firstMatch
+    @MainActor func assertPDFOnly(file: StaticString = #filePath, line: UInt = #line) {
+      XCTAssertTrue(selectedPDF.waitForExistence(timeout: 15), file: file, line: line)
+      XCTAssertEqual(type.value as? String, "PDF", file: file, line: line)
+      XCTAssertTrue(plan.waitForExistence(timeout: 10), file: file, line: line)
+      XCTAssertTrue(photo.waitForNonExistence(timeout: 10), file: file, line: line)
+    }
     XCTAssertTrue(type.waitForExistence(timeout: 10))
     type.tap()
     let pdf = app.buttons["files.filter.type.pdf"]
     assertOptionIsHittable(pdf, in: app, captureName: "folder-pdf-option-unavailable")
     pdf.tap()
-    waitForTransition("Apply the PDF filter") {
-      type.value as? String == "PDF" && plan.exists && !photo.exists
-    }
+    assertPDFOnly()
     capture(app, name: "light-files-pdf-quick-filter-synthetic")
 
     let query = try FilesToolbarNavigation.openFolderSearch(in: app)
     query.tap()
     query.typeText("Autumn")
-    waitForTransition("Suspend the PDF filter during search") {
-      photo.exists && !plan.exists && !type.exists
-    }
+    XCTAssertTrue(photo.waitForExistence(timeout: 15))
+    XCTAssertTrue(plan.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(type.waitForNonExistence(timeout: 10))
     query.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Autumn".count))
-    waitForTransition("Restore the PDF filter after clearing search") {
-      type.exists && type.value as? String == "PDF" && plan.exists && !photo.exists
-    }
+    assertPDFOnly()
+    capture(app, name: "light-files-restored-pdf-filter-synthetic")
   }
 
   @MainActor
