@@ -181,7 +181,9 @@ enum AppLockModalVisibility {
     }
     // A detached source is valid only for this exact, previously observed Back.
     // A modal, reparented view or foreign coordinator still needs the privacy cover.
-    guard from.parent == nil, history?.witnessed(navigation, from: from, to: to) == true,
+    // UIKit can briefly leave the original parent pointer after removing the child.
+    guard from.parent == nil || from.parent === navigation,
+      history?.witnessed(navigation, from: from, to: to) == true,
       navigation.topViewController === to, transition.presentationStyle == .none,
       let current = navigation.transitionCoordinator,
       (current as AnyObject) === (transition as AnyObject),

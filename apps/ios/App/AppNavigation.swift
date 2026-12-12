@@ -263,12 +263,16 @@ struct AppNavigation: View {
         compactSettings(settingsPage)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(theme.canvas)
+      } else if let context = drawerTrash {
+        TrashView(context: context) {
+          if drawerTrash?.id == context.id { drawerTrash = nil }
+        }
+        .id(context.id)
       } else {
         compactDestinationAndDrawer(width: min(340, viewport.size.width * 0.82))
       }
     }
     .background(theme.canvas.ignoresSafeArea())
-    .sheet(item: $drawerTrash) { TrashView(context: $0) }
     #if RAIUN_VAULT_LINKED
       .sheet(item: $drawerVault) {
         EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
@@ -575,6 +579,7 @@ struct AppNavigation: View {
         BrowserView(
           showSavedItems: showSavedItems, openNavigationMenu: compact ? openMenu : nil,
           openAccounts: compact ? openAccounts : nil,
+          openDeletedFiles: compact ? openDeletedFiles : nil,
           onChooseLocation: cancelPersonalLanding,
           isSpacesTab: source == .tab(.spaces),
           clearQueryRequest: clearQuery, folderAddRequest: folderAddRequest,
@@ -686,11 +691,13 @@ struct AppNavigation: View {
 
   private var drawerTrashAction: (() -> Void)? {
     guard store.selectedSpace != nil, !store.loading else { return nil }
-    return {
-      guard canOpenMenu, let context = store.trashContext() else { return }
-      closeMenu()
-      drawerTrash = context
-    }
+    return openDeletedFiles
+  }
+
+  private func openDeletedFiles() {
+    guard canOpenMenu, drawerTrash == nil, let context = store.trashContext() else { return }
+    withAnimation(nil) { showsMenu = false }
+    drawerTrash = context
   }
 
   private var drawerVaultAction: (() -> Void)? {

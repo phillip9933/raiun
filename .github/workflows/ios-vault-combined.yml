@@ -329,6 +329,7 @@ jobs:
             if [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
                 -only-testing:RaiunAppTests/AppLockSceneHostTests
+                -only-testing:RaiunAppTests/TrashViewLifecycleTests
                 -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests
                 -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSampleSharesDoesNotAdmitAccountInventory
@@ -373,6 +374,16 @@ jobs:
                 -only-testing:RaiunUITests/RaiunUITests/testSettingsTopAccessibilityWithSyntheticFiles
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
                 -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden
+              )
+            fi
+            if [[ "$RAIUN_IOS_TAB_ORDER" == true ]]; then
+              checkpoint_selectors+=(
+                -only-testing:RaiunAppTests/CompactTabOrderTests
+                -only-testing:RaiunAppTests/BrowserThumbnailTests
+                -only-testing:RaiunUITests/CompactNavigationUITests/testCancelKeepsTheCurrentPins
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSavedPinsSurviveLaunchAndUnpinnedDestinationsStayInMenu
+                -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder
+                -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderSaveSurvivesRelaunchAndCanBeReversed
               )
             fi
             if [[ "$RAIUN_IOS_GLASS_CONTROLS" == true ]]; then

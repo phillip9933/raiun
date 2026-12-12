@@ -135,13 +135,20 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(select.waitForExistence(timeout: 5))
     XCTAssertTrue(select.isHittable)
     select.tap()
+    XCTAssertTrue(app.buttons["files.selection.clear"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["0 selected"].exists)
     let tile = app.buttons["files.item.project-plan"]
     XCTAssertTrue(tile.waitForExistence(timeout: 5))
+    XCTAssertTrue(FilesReachability.reveal(tile, in: grid, app: app))
+    XCTAssertTrue(tile.isEnabled)
+    capture(app, name: "storm-glass-grid-before-selection")
     let name = tile.label
     XCTAssertTrue(name.contains("Project plan"))
     XCTAssertTrue(tile.isHittable)
     XCTAssertFalse(tile.isSelected)
     tile.tap()
+    capture(app, name: "storm-glass-grid-after-selection")
+    XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
     XCTAssertTrue(tile.isSelected)
     XCTAssertEqual(tile.label, name)
     XCTAssertTrue(app.buttons["files.selection.clear"].isHittable)
@@ -672,6 +679,7 @@ final class CompactNavigationUITests: XCTestCase {
     let dock = app.switches["settings.dock-appearance"]
     XCTAssertTrue(dock.waitForExistence(timeout: 5))
     if dock.value as? String == "1" { setSwitch(dock, to: "0") }
+    var savedPercent: [String: Int] = [:]
     for key in ["top-bar", "menu"] {
       let prefix = "settings.\(key)-appearance"
       let control = app.switches[prefix]
@@ -686,7 +694,18 @@ final class CompactNavigationUITests: XCTestCase {
       let positions: [CGFloat] = [0, 1, key == "menu" ? 0.75 : 0.25]
       for value in positions {
         slider.adjust(toNormalizedSliderPosition: value)
-        XCTAssertEqual(slider.normalizedSliderPosition, value, accuracy: 0.03)
+        // The control stores integer percentages. XCTest moves by physical pixels.
+        let target = Int((value * 100).rounded())
+        var actual = Int((slider.normalizedSliderPosition * 100).rounded())
+        if abs(target - actual) > 3 {
+          // The thumb's travel can be shorter than the full AX frame. Compensate
+          // once for that measured offset, then require the same three-point bound.
+          let correction = CGFloat(target - actual) / 100
+          slider.adjust(toNormalizedSliderPosition: min(1, max(0, value + correction)))
+          actual = Int((slider.normalizedSliderPosition * 100).rounded())
+        }
+        XCTAssertLessThanOrEqual(abs(actual - target), 3)
+        savedPercent[key] = actual
       }
     }
     capture(app, name: "storm-glass-independent-settings")
@@ -694,12 +713,12 @@ final class CompactNavigationUITests: XCTestCase {
     app.launch()
     try openGlass(in: app)
     XCTAssertEqual(dock.value as? String, "0")
-    let expectedValues: [(String, CGFloat)] = [("menu", 0.75), ("top-bar", 0.25)]
-    for (key, expected) in expectedValues {
+    for key in ["menu", "top-bar"] {
+      let expected = try XCTUnwrap(savedPercent[key])
       let prefix = "settings.\(key)-appearance"
       let slider = app.sliders[prefix + ".opacity"]
       try revealGlassControl(slider, in: app)
-      XCTAssertEqual(slider.normalizedSliderPosition, expected, accuracy: 0.03)
+      XCTAssertEqual(Int((slider.normalizedSliderPosition * 100).rounded()), expected)
       setSwitch(app.switches[prefix], to: "0")
       XCTAssertTrue(slider.waitForNonExistence(timeout: 5))
     }
@@ -832,9 +851,12 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   private func setSwitch(_ control: XCUIElement, to value: String) {
     XCTAssertTrue(control.isEnabled)
-    // Some native lists expose the whole row as the accessibility element.
-    // Tap the actual switch at the trailing side of a full-width row.
-    let horizontal: CGFloat = control.frame.width >= 120 ? 0.91 : 0.5
+    // UIKit can expose the full List cell as the switch. For pinned rows the
+    // trailing 44 points belong to the drag handle. Tap the switch before it.
+    let frame = control.frame
+    let hasHandle = value == "0" && control.identifier.hasPrefix("settings.tab-order.")
+    let inset: CGFloat = hasHandle ? 82 : 38
+    let horizontal: CGFloat = frame.width >= 120 ? 1 - inset / frame.width : 0.5
     control.coordinate(withNormalizedOffset: CGVector(dx: horizontal, dy: 0.5)).tap()
     let changed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "value == %@", value), object: control)

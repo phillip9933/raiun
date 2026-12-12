@@ -7,6 +7,7 @@ struct TrashView: View {
   let context: TrashContext
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
+  private let closePage: (@MainActor () -> Void)?
   @Environment(\.scenePhase) private var scenePhase
   @StateObject private var controller: TrashController
   @State private var path: [Data] = []
@@ -22,8 +23,9 @@ struct TrashView: View {
   #endif
 
   @MainActor
-  init(context: TrashContext) {
+  init(context: TrashContext, closePage: (@MainActor () -> Void)? = nil) {
     self.context = context
+    self.closePage = closePage
     _controller = StateObject(wrappedValue: TrashController())
     #if DEBUG
       testServices = nil
@@ -40,6 +42,7 @@ struct TrashView: View {
       initialTaskObserved: @escaping @MainActor (ScenePhase) -> Void
     ) {
       precondition(testController.phase == .idle, "RaiunTrashViewHostedTest-v1")
+      closePage = nil
       self.context = context
       _controller = StateObject(wrappedValue: testController)
       self.testServices = testServices
@@ -99,11 +102,13 @@ struct TrashView: View {
               .raiunSettingsRowSurface()
           } else if let listing = controller.listing {
             Section {
-              Text("Deleted items when last checked")
-                .font(.body.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .raiunSettingsRowSurface()
+              PreferredSizeNotice(
+                text: String(localized: "Deleted items when last checked"),
+                identifier: "trash.inventory-heading", textStyle: .headline
+              )
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityAddTraits(.isHeader)
+              .raiunSettingsRowSurface()
               if listing.entries.isEmpty {
                 Text("No deleted files were reported when this Space was checked.")
                   .fixedSize(horizontal: false, vertical: true)
@@ -214,8 +219,7 @@ struct TrashView: View {
         initialTaskObserved?(scenePhase)
       #endif
       guard store.trashContextIsCurrent(context) else {
-        invalidate()
-        dismiss()
+        close()
         return
       }
       // Initial inactive rendering must not consume the one idle load opportunity.
@@ -230,8 +234,7 @@ struct TrashView: View {
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
-        invalidate()
-        dismiss()
+        close()
       }
     }
     .onDisappear { invalidate() }
@@ -325,7 +328,7 @@ struct TrashView: View {
 
   private func close() {
     invalidate()
-    dismiss()
+    if let closePage { closePage() } else { dismiss() }
   }
 }
 
@@ -350,7 +353,6 @@ private struct TrashDisplayRow: Identifiable {
 }
 
 private struct TrashRowSummary: View {
-  @Environment(\.raiunTheme) private var theme
   let entry: TrashEntry
 
   var body: some View {
@@ -358,12 +360,12 @@ private struct TrashRowSummary: View {
       Text(verbatim: entry.name).font(.body).foregroundStyle(.primary)
         .lineLimit(2).truncationMode(.middle)
       Text(entry.isFolder ? "Folder" : "File")
-        .font(.caption).foregroundStyle(theme.mutedText)
+        .font(.caption).foregroundStyle(.primary)
       Text(verbatim: TrashMetadata.encryption(entry))
-        .font(.caption).foregroundStyle(theme.mutedText)
+        .font(.caption).foregroundStyle(.primary)
       if let location = entry.originalPath {
         Text(verbatim: "Original location: \(location)")
-          .font(.caption).foregroundStyle(theme.mutedText)
+          .font(.caption).foregroundStyle(.primary)
           .lineLimit(2).truncationMode(.middle)
       }
     }
@@ -444,7 +446,7 @@ private struct TrashDetailsView: View {
           Text(
             "These are server-reported details. The original location is not a restore destination."
           )
-          .font(.caption).foregroundStyle(theme.mutedText)
+          .font(.caption).foregroundStyle(.primary)
           if !store.isUITest, let listing = controller.listing {
             Button(role: .destructive) {
               guard store.trashPurges.state(for: context) == .ready else { return }

@@ -15,6 +15,7 @@ struct BrowserView: View {
   private let showSavedItems: (@MainActor () -> Void)?
   private let openNavigationMenu: (@MainActor () -> Void)?
   private let openAccounts: (@MainActor () -> Void)?
+  private let openDeletedFiles: (@MainActor () -> Void)?
   private let onChooseLocation: @MainActor () -> Void
   private let isSpacesTab: Bool
   private let clearQueryRequest: UUID?
@@ -141,6 +142,7 @@ struct BrowserView: View {
     showSavedItems: (@MainActor () -> Void)? = nil,
     openNavigationMenu: (@MainActor () -> Void)? = nil,
     openAccounts: (@MainActor () -> Void)? = nil,
+    openDeletedFiles: (@MainActor () -> Void)? = nil,
     onChooseLocation: @escaping @MainActor () -> Void = {},
     isSpacesTab: Bool = false,
     clearQueryRequest: UUID? = nil,
@@ -154,6 +156,7 @@ struct BrowserView: View {
     self.showSavedItems = showSavedItems
     self.openNavigationMenu = openNavigationMenu
     self.openAccounts = openAccounts
+    self.openDeletedFiles = openDeletedFiles
     self.onChooseLocation = onChooseLocation
     self.isSpacesTab = isSpacesTab
     self.clearQueryRequest = clearQueryRequest
@@ -1355,7 +1358,13 @@ struct BrowserView: View {
         .accessibilityIdentifier("files.space-members")
       }
       Button("Deleted files", systemImage: "trash") {
-        performToolbarAction(scope) { spaceTrash = store.trashContext() }
+        performToolbarAction(scope) {
+          if let openDeletedFiles {
+            openDeletedFiles()
+          } else {
+            spaceTrash = store.trashContext()
+          }
+        }
       }
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.deleted-files")

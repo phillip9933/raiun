@@ -162,12 +162,11 @@ final class TrashJourneyTests: XCTestCase {
     }
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", theme, "--ui-trash-inventory", mode]
-    if let menuAppearance {
-      app.launchArguments += [
-        "-topBarAppearance", "opaque", "-compactDockAppearance", "opaque",
-        "-menuAppearance", menuAppearance,
-      ]
-    }
+    // Keep the default inventory deterministic even after an interrupted Glass journey.
+    app.launchArguments += [
+      "-topBarAppearance", "opaque", "-compactDockAppearance", "opaque",
+      "-menuAppearance", menuAppearance ?? "opaque",
+    ]
     app.launch()
     return app
   }
@@ -206,7 +205,8 @@ final class TrashJourneyTests: XCTestCase {
   @MainActor
   private func open(_ app: XCUIApplication, useFolderToolbar: Bool = false) throws {
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
-    if !useFolderToolbar, FilesBrowserChrome.isCompact(in: app) {
+    let compact = FilesBrowserChrome.isCompact(in: app)
+    if !useFolderToolbar, compact {
       try NavigationJourney.open("deleted-files", in: app)
     } else {
       let menu = app.buttons["files.view-history"]
@@ -221,8 +221,14 @@ final class TrashJourneyTests: XCTestCase {
       XCTAssertTrue(deleted.isEnabled)
       deleted.tap()
     }
-    XCTAssertTrue(app.navigationBars["Deleted files"].waitForExistence(timeout: 5))
-    capture(app, stage: "opened-before-close-guard")
+    let opened = app.navigationBars["Deleted files"].waitForExistence(timeout: 5)
+    capture(app, stage: opened ? "opened-before-close-guard" : "opening-failed")
+    XCTAssertTrue(opened)
+    XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+    if compact {
+      XCTAssertFalse(FilesBrowserChrome.isCompact(in: app), "The covered dock must be absent.")
+      XCTAssertFalse(app.buttons["navigation.menu"].exists)
+    }
     XCTAssertTrue(app.buttons["trash.close"].isHittable)
   }
 
