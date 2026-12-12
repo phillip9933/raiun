@@ -1,3 +1,4 @@
+import RaiunCore
 import SwiftUI
 
 struct TemporaryFilesSettingsView: View {
@@ -8,6 +9,8 @@ struct TemporaryFilesSettingsView: View {
   @ObservedObject var previews: OnlinePreviewModel
   @ObservedObject private var pickerCopies = UploadPickerCopies.shared
   @State private var retryFailed = false
+  @State private var confirmation: AccountSearchContext?
+  @State private var outcome: LocalizedStringKey?
 
   var body: some View {
     Form {
@@ -30,13 +33,69 @@ struct TemporaryFilesSettingsView: View {
         Text("Raiun removes temporary preview and import copies after use.")
           .foregroundStyle(theme.mutedText)
       }
+      Section {
+        Button("Clear temporary copies now", systemImage: "trash", role: .destructive) {
+          guard account != nil, !previews.busy else { return }
+          confirmation = store.searchContext()
+        }
+        .disabled(
+          account == nil || previews.busy || store.loading || store.folderBackupRuns.running
+        )
+        .accessibilityIdentifier("settings.temporary-files.clear")
+        if let outcome {
+          Text(outcome).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.temporary-files.result")
+        }
+      } footer: {
+        Text("Offline files, active transfers and cloud originals are kept.")
+      }
+      .raiunSettingsRowSurface()
     }
     .scrollContentBackground(.hidden)
-    .background(theme.canvas)
+    .background { RaiunSettingsBackground() }
     .navigationTitle("Temporary local files")
     .opaqueNavigationBarOnModernIOS()
-    .onChange(of: store.selectedAccount) { _, _ in retryFailed = false }
-    .onChange(of: scenePhase) { _, _ in retryFailed = false }
+    .confirmationDialog(
+      "Clear temporary copies?",
+      isPresented: Binding(
+        get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+      titleVisibility: .visible, presenting: confirmation
+    ) { context in
+      Button("Clear temporary copies", role: .destructive) { clear(context) }
+        .disabled(store.isUITest)
+      Button("Cancel", role: .cancel) {}
+    } message: { _ in
+      Text("Remove unused previews and failed import copies for this account on this device.")
+    }
+    .onChange(of: store.selectedAccount) { _, _ in reset() }
+    .onChange(of: store.contextGeneration) { _, _ in reset() }
+    .onChange(of: scenePhase) { _, _ in reset() }
+  }
+
+  private func reset() {
+    confirmation = nil
+    outcome = nil
+    retryFailed = false
+  }
+
+  private func clear(_ context: AccountSearchContext) {
+    guard !store.isUITest, store.searchContextIsCurrent(context), account == context.account,
+      !previews.busy, !store.loading, !store.folderBackupRuns.running
+    else { return }
+    let id = context.account.id
+    do {
+      let result = try previews.clearUnusedPreviews(
+        accountID: id, files: PreviewFiles(root: FileLibraryDisk.root()))
+      // Only failed receipts are eligible. Other picker copies can still be in use.
+      try pickerCopies.retryFailed(accountID: id)
+      retryFailed = false
+      outcome =
+        result.more
+        ? "More temporary copies remain. Clear again to continue."
+        : "Temporary cleanup complete."
+    } catch {
+      outcome = "Cleanup is still pending. Unlock your device and try again."
+    }
   }
 
   private var account: SavedAccount? {
@@ -53,6 +112,7 @@ struct TemporaryFilesSettingsView: View {
 
   private func retryCleanup(for target: SavedAccount) {
     guard target == account, !store.isUITest, !previews.busy else { return }
+    outcome = nil
     if previews.hasFailedCleanup(accountID: target.id) { previews.retryCleanup() }
     if pickerCopies.hasFailedCleanup(accountID: target.id) {
       do { try pickerCopies.retryFailed(accountID: target.id) } catch {

@@ -71,6 +71,14 @@ struct FolderBackupSetupView: View {
     NavigationStack {
       Form {
         if current {
+          Section("Source folder") {
+            if source != nil {
+              Text(verbatim: sourceName).fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Choose folder in Files") { selecting = true }.disabled(!canChooseDestination)
+            Text("Raiun keeps access to the selected folder for this backup profile.")
+              .font(.caption).foregroundStyle(theme.mutedText)
+          }
           Section("Destination") {
             if let selectedDestination {
               Text(verbatim: selectedDestination.session.account.displayName)
@@ -84,14 +92,6 @@ struct FolderBackupSetupView: View {
             }
             .disabled(!canChooseDestination || sceneID == nil)
             .accessibilityIdentifier("backup.destination.change")
-          }
-          Section("Source folder") {
-            if source != nil {
-              Text(verbatim: sourceName).fixedSize(horizontal: false, vertical: true)
-            }
-            Button("Choose folder in Files") { selecting = true }.disabled(!ready)
-            Text("Raiun keeps access to the selected folder for this backup profile.")
-              .font(.caption).foregroundStyle(theme.mutedText)
           }
           Section {
             FolderBackupMediaTypePicker(selection: $mediaType)
@@ -171,15 +171,19 @@ struct FolderBackupSetupView: View {
   }
 
   private func picked(_ result: Result<URL, any Error>) {
-    guard current, destinationCurrent, work == nil, let destination = selectedDestination else {
-      return
+    guard current, work == nil else { return }
+    // The source grant belongs to the account. Choosing a destination is
+    // independent and still requires a fresh scope before the profile is saved.
+    let saved: SavedAccount
+    switch entry {
+    case .files(let folder): saved = folder.session.account
+    case .settings(let scope): saved = scope.session.account
     }
     let url: URL
     do { url = try result.get() } catch {
       failure = "The source folder could not be selected. Try opening Files again."
       return
     }
-    let saved = destination.session.account
     let account = CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName)
     failure = nil
     work = Task {
@@ -194,7 +198,7 @@ struct FolderBackupSetupView: View {
           capture.cancel()
         }
         try Task.checkCancellation()
-        guard current, destinationCurrent else { return }
+        guard current else { return }
         source = bookmark
         sourceName = url.lastPathComponent
       } catch {

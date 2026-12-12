@@ -9,6 +9,12 @@ import UIKit
   }
 #endif
 
+#if RAIUN_VAULT_LINKED
+  extension EnvironmentValues {
+    @Entry var showSettingsVault: (@MainActor (EncryptedSpaceBrowser.Presentation) -> Void)? = nil
+  }
+#endif
+
 struct SettingsView: View {
   #if DEBUG
     @Environment(\.syntheticCoverCount) private var syntheticCoverCount
@@ -29,9 +35,9 @@ struct SettingsView: View {
   @State private var photoAccess = PHPhotoLibrary.authorizationStatus(for: .readWrite)
   @State private var requestingPhotoAccess = false
   @State private var cameraBackupScope: ScanDestinationScope?
-  @State private var backupAccount: AccountSearchContext?
   @State private var accountDetail: AccountDetail?
   #if RAIUN_VAULT_LINKED
+    @Environment(\.showSettingsVault) private var showSettingsVault
     @State private var encryptedSpaces: EncryptedSpaceBrowser.Presentation?
   #endif
 
@@ -100,7 +106,7 @@ struct SettingsView: View {
         AppLockSettingsSection(access: store.appLock, actions: appLockSettingsActions)
       }
       #if RAIUN_VAULT_LINKED
-        if !store.isUITest {
+        if !store.isUITest || syntheticVaultReturn {
           Button(action: openEncryptedSpaces) {
             #if compiler(>=6.2)
               HStack(spacing: 12) {
@@ -122,6 +128,8 @@ struct SettingsView: View {
           .disabled(!canOpenEncryptedSpaces)
           .accessibilityIdentifier("settings.encrypted-spaces")
           .raiunSettingsRowSurface()
+        }
+        if !store.isUITest {
           settingsLink(
             "Encrypted preferences", detail: "Manage saved vault biometric unlocks",
             icon: "touchid", identifier: "settings.encrypted-preferences"
@@ -136,6 +144,24 @@ struct SettingsView: View {
       ) {
         SettingsPermissionsView()
       }
+      Button {
+        openAccountDetail(.connection)
+      } label: {
+        HStack(spacing: 12) {
+          entry(
+            "Wi-Fi & certificates", detail: "Check your connection and test a client certificate",
+            icon: "wifi")
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.forward")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(theme.mutedText)
+            .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+      }
+      .disabled(store.selectedAccount == nil || store.loading || store.recoveryRequired)
+      .accessibilityIdentifier("settings.server-connection")
+      .raiunSettingsRowSurface()
     } header: {
       sectionHeading("Security")
         .accessibilityIdentifier("settings.security.heading")
@@ -155,7 +181,7 @@ struct SettingsView: View {
         .disabled(store.loading || store.recoveryRequired)
       }
       settingsLink(
-        "Temporary local files", detail: "View local cleanup status",
+        "Temporary local files", detail: "Review and clear temporary copies",
         icon: "clock.arrow.circlepath",
         identifier: "settings.temporary-files-link"
       ) {
@@ -164,7 +190,6 @@ struct SettingsView: View {
     } header: {
       sectionHeading("Data")
     }
-    accountsSection
     SettingsAboutSection()
   }
 
@@ -178,7 +203,6 @@ struct SettingsView: View {
 
   private var accountsSection: some View {
     let information: @MainActor () -> Void = { openAccountDetail(.information) }
-    let connection: @MainActor () -> Void = { openAccountDetail(.connection) }
     let switchAccount: @MainActor (SavedAccount) -> Void = { selectAccount($0) }
     let hasAccount = store.selectedAccount != nil
     return SettingsAccountsSection(
@@ -187,9 +211,8 @@ struct SettingsView: View {
       onEditAccent: { editingAccent = $0 },
       onRemove: { pendingRemoval = $0 }, onAdd: { addAccount = true },
       onAccountInformation: hasAccount ? information : nil,
-      onServerConnection: hasAccount ? connection : nil,
-      selectedAccount: accountsOnly ? store.selectedAccount : nil,
-      onSelectAccount: accountsOnly ? switchAccount : nil, showsHeading: !accountsOnly)
+      selectedAccount: store.selectedAccount,
+      onSelectAccount: switchAccount, showsHeading: false)
   }
 
   private func selectAccount(_ account: SavedAccount) {
@@ -218,9 +241,6 @@ struct SettingsView: View {
       .sheet(item: $cameraBackupScope) { scope in
         CameraBackupSettingsFlow(scope: scope)
       }
-      .sheet(item: $backupAccount) { session in
-        FolderBackupProfilesView(session: session, runs: store.folderBackupRuns)
-      }
       #if RAIUN_VAULT_LINKED
         .sheet(item: $encryptedSpaces) {
           EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: $0)
@@ -231,17 +251,14 @@ struct SettingsView: View {
   private var backupHub: some View {
     BackupSettingsHub(
       photoAccessNeedsPermission: photoAccess == .notDetermined,
-      folderEnabled: !store.isUITest && !store.loading && !store.recoveryRequired,
       cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
         && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
-      onFolderBackups: {
-        if !store.isUITest { backupAccount = store.searchContext() }
-      },
+      requestingPhotoAccess: requestingPhotoAccess,
       onCameraBackup: openCameraBackup)
   }
 
   @ViewBuilder private var accountDetailNavigation: some View {
-    if backupsOnly && showsBackupHub {
+    if backupsOnly {
       backupHub
     } else if horizontalSizeClass == .compact {
       settingsForm.navigationDestination(isPresented: showsAccountDetail) {
@@ -305,18 +322,38 @@ struct SettingsView: View {
   }
 
   #if RAIUN_VAULT_LINKED
+    private var syntheticVaultReturn: Bool {
+      #if DEBUG
+        store.isUITest && ProcessInfo.processInfo.arguments.contains("--ui-vault-settings-return")
+      #else
+        false
+      #endif
+    }
+
     private var canOpenEncryptedSpaces: Bool {
-      !store.isUITest && !store.loading && !store.recoveryRequired && !store.recoveryInProgress
+      return (!store.isUITest || syntheticVaultReturn) && !store.loading && !store.recoveryRequired
+        && !store.recoveryInProgress
         && scenePhase == .active && store.contentIsReady && store.selectedAccount != nil
         && sceneID != nil
         && sceneID.flatMap { store.appLock.ownerSceneRevision($0) } != nil
     }
 
     private func openEncryptedSpaces() {
-      guard canOpenEncryptedSpaces, let sceneID, scenePhase == .active,
-        let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
+      guard canOpenEncryptedSpaces, let sceneID, scenePhase == .active else { return }
+      #if DEBUG
+        // Exercise the actual screen and exit with no admission or network activity.
+        if syntheticVaultReturn {
+          showSettingsVault?(.init(id: UUID(), isFolderInventory: false))
+          return
+        }
+      #endif
+      guard let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
       else { return }
-      encryptedSpaces = presentation
+      if let showSettingsVault {
+        showSettingsVault(presentation)
+      } else {
+        encryptedSpaces = presentation
+      }
     }
   #endif
 
@@ -372,51 +409,26 @@ struct SettingsView: View {
 }
 
 private struct BackupSettingsHub: View {
-  @Environment(\.raiunTheme) private var theme
+  @EnvironmentObject private var store: AppStore
+  @State private var session: AccountSearchContext?
   let photoAccessNeedsPermission: Bool
-  let folderEnabled: Bool
   let cameraEnabled: Bool
-  let onFolderBackups: () -> Void
+  let requestingPhotoAccess: Bool
   let onCameraBackup: () -> Void
 
   var body: some View {
-    Form {
-      Section {
-        Button(action: onFolderBackups) {
-          Label("Folder backups", systemImage: "externaldrive")
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .disabled(!folderEnabled)
-        .accessibilityIdentifier("settings.backups.folder")
-        .raiunSettingsRowSurface()
-
-        Button(action: onCameraBackup) {
-          Label {
-            VStack(alignment: .leading, spacing: 4) {
-              Text("Camera backup")
-              if photoAccessNeedsPermission {
-                Text("Allow Photos access").font(.caption).foregroundStyle(theme.mutedText)
-              }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-          } icon: {
-            Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
-          }
-          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-          .contentShape(Rectangle())
-        }
-        .disabled(!cameraEnabled)
-        .accessibilityIdentifier("settings.backups.camera")
-        .raiunSettingsRowSurface()
+    Group {
+      if let session, store.searchContextIsCurrent(session) {
+        FolderBackupProfilesView(
+          session: session, runs: store.folderBackupRuns,
+          photoAccessNeedsPermission: photoAccessNeedsPermission,
+          cameraEnabled: cameraEnabled, requestingPhotoAccess: requestingPhotoAccess,
+          onCameraBackup: onCameraBackup)
+      } else {
+        Text("Select an account")
       }
     }
-    .scrollContentBackground(.hidden)
-    .background { RaiunSettingsBackground() }
-    .navigationTitle("Folder & camera backup")
-    .navigationBarTitleDisplayMode(.inline)
-    .accessibilityIdentifier("settings.backups.hub")
-    .opaqueNavigationBarOnModernIOS()
+    .onAppear { if session == nil { session = store.searchContext() } }
   }
 }
 
@@ -441,6 +453,14 @@ private struct SettingsPermissionsView: View {
           "Scanning uses the camera. Camera backup uses the photo library. You can pick a background without giving Raiun photo library access."
         )
         .foregroundStyle(theme.mutedText)
+      }
+      Section("Photo and video metadata") {
+        Text(
+          "Backups keep original files. They can include the capture date and GPS location. Raiun does not need your current location to back them up."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("settings.permissions.metadata")
+        .raiunSettingsRowSurface()
       }
       Section {
         if let settings = URL(string: UIApplication.openSettingsURLString) {

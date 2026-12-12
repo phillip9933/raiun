@@ -14,106 +14,124 @@ struct SettingsAccountsSection: View {
   let onRemove: (SavedAccount) -> Void
   let onAdd: () -> Void
   var onAccountInformation: (@MainActor () -> Void)? = nil
-  var onServerConnection: (@MainActor () -> Void)? = nil
   var selectedAccount: SavedAccount? = nil
   var onSelectAccount: (@MainActor (SavedAccount) -> Void)? = nil
   var showsHeading = true
 
   var body: some View {
     Section {
-      ForEach(accounts) { account in
-        let layout =
-          textSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-          : AnyLayout(HStackLayout())
-        layout {
-          HStack(alignment: textSize.isAccessibilitySize ? .top : .center) {
-            accountIcon(account)
-            accountIdentity(account)
-          }
-          .layoutPriority(1)
-          HStack {
-            Spacer(minLength: 0)
-            accountControls(account)
-          }
-        }
-        .raiunSettingsRowSurface()
-        if !isSampleAccount {
-          Button {
-            onEditAccent(account)
-          } label: {
-            Label("Account color", systemImage: "paintpalette")
-          }
-          .accessibilityLabel("Account color for \(account.displayName)")
-          .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
-          .raiunSettingsRowSurface(.secondary)
-        }
-      }
-      if let onAccountInformation, !isSampleAccount {
-        Button("Account information", systemImage: "person.text.rectangle") {
-          onAccountInformation()
-        }
-        .accessibilityIdentifier("settings.account-information")
-        .raiunSettingsRowSurface()
-      }
-      if let onServerConnection, !isSampleAccount {
-        Button("Server connection", systemImage: "network") { onServerConnection() }
-          .accessibilityIdentifier("settings.server-connection")
-          .raiunSettingsRowSurface()
-      }
       Button(action: onAdd) {
-        HStack {
-          Image(systemName: "person.badge.plus").accessibilityHidden(true)
-          Text("Add account")
-            .fixedSize(horizontal: false, vertical: true)
-            .settingsProbeGeometry("Add account label")
+        HStack(spacing: 12) {
+          Image(systemName: "plus").frame(width: 32).accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Add account").settingsProbeGeometry("Add account label")
+            Text("Sign in to another OpenCloud server")
+              .font(.subheadline).foregroundStyle(theme.mutedText)
+          }
+          .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.body)
+        .foregroundStyle(Color.primary)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
       }
+      .accessibilityLabel("Add account")
+      .accessibilityHint("Sign in to another OpenCloud server")
       .accessibilityIdentifier("settings.account.add")
       .settingsProbeGeometry("Add account")
-      .raiunSettingsRowSurface(.primary)
+      .raiunSettingsRowSurface()
     } header: {
       if showsHeading {
         Text("Accounts").foregroundStyle(theme.mutedText).settingsProbeGeometry("Accounts")
       }
     }
-  }
-
-  private func accountIdentity(_ account: SavedAccount) -> some View {
-    VStack(alignment: .leading) {
-      PreferredSizeNotice(text: account.displayName, identifier: "settings.account.display-name")
-        .settingsProbeGeometry("Account name")
-      Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityLabel("Server: \(account.server.host ?? "")")
-        .settingsProbeGeometry("Server")
+    ForEach(accounts) { account in
+      Section {
+        let selected = selectedAccount == account
+        let layout =
+          textSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+          : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+          HStack(alignment: .top, spacing: 10) {
+            avatar(account)
+            accountIdentity(account)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          HStack(spacing: 0) {
+            if textSize.isAccessibilitySize { Spacer(minLength: 0) }
+            accountControls(account, selected: selected)
+          }
+        }
+        .listRowBackground(selected ? theme.selectedTile : theme.settingsCard)
+      }
     }
   }
 
-  private func accountIcon(_ account: SavedAccount) -> some View {
-    Image(systemName: "person.crop.circle")
-      .foregroundStyle((accentOverrides[account.id] ?? .automatic(for: account.id)).indicator)
-      .accessibilityHidden(true)
+  private func accountIdentity(_ account: SavedAccount) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      PreferredSizeNotice(text: account.displayName, identifier: "settings.account.display-name")
+        .settingsProbeGeometry("Account name")
+      if !account.username.isEmpty && account.username != account.displayName {
+        Text(verbatim: account.username).font(.subheadline).foregroundStyle(theme.mutedText)
+      }
+      Text(verbatim: account.server.host ?? "").font(.subheadline).foregroundStyle(theme.mutedText)
+        .accessibilityLabel("Server: \(account.server.host ?? "")")
+        .settingsProbeGeometry("Server")
+      if selectedAccount == account, let onAccountInformation, !isSampleAccount {
+        Button("Account information", action: onAccountInformation)
+          .font(.subheadline).buttonStyle(.borderless)
+          .frame(minHeight: 44)
+          .accessibilityIdentifier("settings.account-information")
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
   }
 
-  @ViewBuilder private func accountControls(_ account: SavedAccount) -> some View {
-    if selectedAccount == account {
-      Image(systemName: "checkmark.circle.fill")
-        .foregroundStyle(theme.accent)
-        .accessibilityLabel("Selected account")
-    } else if let onSelectAccount, !isSampleAccount {
-      Button("Switch account", systemImage: "arrow.left.arrow.right") {
-        onSelectAccount(account)
+  @ViewBuilder private func avatar(_ account: SavedAccount) -> some View {
+    let accent = accentOverrides[account.id] ?? .automatic(for: account.id)
+    let initial =
+      account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+      .first.map { String($0).uppercased() } ?? "?"
+    let badge = Text(verbatim: initial)
+      .font(.body).lineLimit(1).minimumScaleFactor(0.5)
+      .frame(width: 32, height: 32)
+      .overlay { Circle().strokeBorder(accent.indicator, lineWidth: 2) }
+      .foregroundStyle(Color.primary)
+    if isSampleAccount {
+      badge.accessibilityHidden(true)
+    } else {
+      Button {
+        onEditAccent(account)
+      } label: {
+        badge.frame(width: 44, height: 44).contentShape(Rectangle())
       }
-      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Account color for \(account.displayName)")
+      .accessibilityValue(Text(accentOverrides[account.id]?.label ?? "Automatic"))
+    }
+  }
+
+  @ViewBuilder private func accountControls(_ account: SavedAccount, selected: Bool) -> some View {
+    if selected {
+      Image(systemName: "largecircle.fill.circle")
+        .foregroundStyle(theme.accent)
+        .frame(width: 44, height: 44)
+        .accessibilityLabel("Selected account")
+        .accessibilityAddTraits(.isSelected)
+    } else if let onSelectAccount, !isSampleAccount {
+      Button {
+        onSelectAccount(account)
+      } label: {
+        Image(systemName: "circle").foregroundStyle(theme.mutedText)
+          .frame(width: 44, height: 44).contentShape(Rectangle())
+      }
       .buttonStyle(.borderless)
       .accessibilityLabel("Switch to \(account.displayName)")
     }
     Button(role: .destructive) {
       onRemove(account)
     } label: {
-      Image(systemName: "person.crop.circle.badge.minus")
+      Image(systemName: "trash.fill").frame(width: 44, height: 44).contentShape(Rectangle())
     }
     .accessibilityLabel("Remove \(account.displayName)")
     .buttonStyle(.borderless)

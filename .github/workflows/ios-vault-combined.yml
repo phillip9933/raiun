@@ -398,6 +398,23 @@ jobs:
               )
             elif [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
+                -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testRevocationClosesProjectionBeforeDrainAndOldSheetCannotCloseNewPresentation
+                -only-testing:RaiunUITests/SettingsJourneyTests/testClosingEncryptedSpacesRestoresSettingsWithoutStartupCover
+                -only-testing:RaiunAppTests/OnlinePreviewTests
+                -only-testing:RaiunAppTests/UploadPickerCopyTests
+                -only-testing:RaiunAppTests/ClientCertificateInputTests
+                -only-testing:RaiunAppTests/ScanDestinationPickerTests
+                -only-testing:RaiunAppTests/FolderBackupHealthTests
+                -only-testing:RaiunAppTests/FolderBackupExclusionsAdmissionTests
+                -only-testing:RaiunAppTests/FolderBackupMediaTypeAdmissionTests
+                -only-testing:RaiunUITests/CompactNavigationUITests/testCompactAvatarOpensAccountsDirectlyAndReturnsToFiles
+                -only-testing:RaiunUITests/CompactNavigationUITests/testClosingDrawerAcrossAnActionDoesNotOpenIt
+                -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions
+                -only-testing:RaiunUITests/SettingsJourneyTests/testSecurityHasConnectionToolsWithoutDuplicateAccountControls
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToAccounts
+                -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsGroupsFolderAndCameraBackups
+                -only-testing:RaiunUITests/SettingsJourneyTests/testDrawerOpensBackupProfilesDirectly
+                -only-testing:RaiunUITests/SettingsJourneyTests/testTemporaryFilesSettingsShowsScopedCleanupStatus
                 -only-testing:RaiunAppTests/AppLockSceneHostTests
                 -only-testing:RaiunAppTests/TrashViewLifecycleTests
                 -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests
@@ -657,7 +674,7 @@ jobs:
               regression_selectors+=(
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSpacesSignInFailureCanOpenAddAccountForTheSameServer
                 -only-testing:RaiunUITests/CompactNavigationUITests/testVerifiedAccountSignInKeepsItsServerAndSignInMethod
-                -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToSettings
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToAccounts
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testFileDetailsShowsListedLocationAndType
                 -only-testing:RaiunUITests/PreviewBoundaryJourneyTests/testSamplePreviewExplainsServerRequirementWithoutSavingFiles
@@ -779,7 +796,7 @@ jobs:
             -only-testing:RaiunUITests/DocumentEditorUndoUITests \
             -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceLanguageAtDefaultTextSize \
             -only-testing:RaiunUITests/SettingsJourneyTests/testSettingsStartsWithAppearanceAndShowsNativePermissions \
-            -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToSettings \
+            -only-testing:RaiunUITests/SettingsJourneyTests/testAddAccountUsesFullScreenAndCancelReturnsToAccounts \
             -only-testing:RaiunUITests/SettingsJourneyTests/testTemporaryFilesSettingsShowsScopedCleanupStatus \
             -only-testing:RaiunUITests/RaiunUITests/testNormalLaunchRequiresSignIn \
             -only-testing:RaiunUITests/RaiunUITests/testStormFileRowDividersCanBeHidden \

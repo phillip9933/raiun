@@ -383,6 +383,32 @@
       XCTAssertTrue(h.library.transfers.isEmpty)
     }
 
+    func testManualClearProtectsActivePreviewAndOtherAccounts() async throws {
+      let h = try OnlineHarness(test: self)
+      let other = UUID().uuidString.lowercased()
+      let untouched = try h.files.reserve(accountID: other, name: "other.txt", expectedLength: 0)
+      try h.start()
+      try await wait { h.driver.url != nil }
+      h.driver.appear()
+      let url = try XCTUnwrap(h.driver.url)
+      XCTAssertThrowsError(
+        try h.model.clearUnusedPreviews(accountID: h.data.accountID, files: h.files))
+      XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+      h.model.cancel()
+      h.driver.finishDismissal()
+      await h.model.drain()
+      _ = try h.files.reserve(accountID: h.data.accountID, name: "stale.txt", expectedLength: 0)
+      let result = try h.model.clearUnusedPreviews(accountID: h.data.accountID, files: h.files)
+      XCTAssertEqual(result.removed, 1)
+      XCTAssertFalse(result.more)
+      XCTAssertTrue(
+        FileManager.default.fileExists(
+          atPath: untouched.destination.deletingLastPathComponent().path))
+      try h.files.discard(untouched)
+      XCTAssertEqual(
+        try h.model.clearUnusedPreviews(accountID: h.data.accountID, files: h.files).removed, 0)
+    }
+
     func testStartupOrphanCleanupDoesNotTombstoneAndJournalRemovalDoes() throws {
       let h = try OnlineHarness(test: self)
       _ = try h.files.reserve(

@@ -5,6 +5,11 @@ struct FolderBackupProfilesView: View {
   @Environment(\.raiunTheme) private var theme
   let session: AccountSearchContext
   @ObservedObject var runs: FolderBackupRunCoordinator
+  let photoAccessNeedsPermission: Bool
+  let cameraEnabled: Bool
+  let requestingPhotoAccess: Bool
+  let onCameraBackup: () -> Void
+  @State private var managedID: UUID?
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -59,74 +64,97 @@ struct FolderBackupProfilesView: View {
   }
 
   var body: some View {
-    NavigationStack {
-      List {
-        if current {
-          Section {
-            Text(verbatim: session.account.displayName)
-            Text(verbatim: session.account.server.host ?? "")
-              .font(.caption).foregroundStyle(theme.mutedText)
-          }
-          if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
-          if task != nil {
-            ProgressView("Checking the selected folder…")
-            Button("Cancel check", role: .cancel) { task?.cancel() }
-          }
-          if let snapshot {
-            if snapshot.profiles.isEmpty {
-              Text("No folder backups yet.")
-                .fixedSize(horizontal: false, vertical: true)
+    List {
+      if current || store.isUITest {
+        Section {
+          Button(action: onCameraBackup) {
+            Label {
+              VStack(alignment: .leading, spacing: 4) {
+                Text("Camera backup")
+                if photoAccessNeedsPermission {
+                  Text("Allow Photos access").font(.caption).foregroundStyle(theme.mutedText)
+                }
+              }
+              .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+              Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
             }
-            ForEach(snapshot.profiles) { profile in profileSection(profile) }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
           }
+          .disabled(!cameraEnabled || !ready)
+          .accessibilityIdentifier("settings.backups.camera")
+          .raiunSettingsRowSurface()
+        }
+        if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
+        if task != nil {
+          ProgressView("Checking the selected folder…")
+          Button("Cancel check", role: .cancel) { task?.cancel() }
+        }
+        if store.isUITest || snapshot?.profiles.isEmpty == true {
+          Section("Folder backups") {
+            Text(
+              "No backup folders configured. Use + to choose a source folder and its cloud destination."
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.backups.empty")
+            .raiunSettingsRowSurface()
+          }
+        } else if let snapshot {
+          ForEach(snapshot.profiles) { profile in profileSection(profile) }
         }
       }
-      .navigationTitle("Folder backups")
-      .navigationBarTitleDisplayMode(.inline)
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        if current {
-          RaiunCompactAddButton(
-            title: "Set up folder backup", identifier: "backup.profiles.add",
-            isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
-        }
+    }
+    .scrollContentBackground(.hidden)
+    .background { RaiunSettingsBackground() }
+    .accessibilityIdentifier("settings.backups.hub")
+    .navigationTitle("Folder & camera backup")
+    .navigationBarTitleDisplayMode(.inline)
+    .opaqueNavigationBarOnModernIOS()
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if current || store.isUITest {
+        RaiunCompactAddButton(
+          title: "Add backup", identifier: "settings.backups.folder",
+          isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
       }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
-        ToolbarItem(placement: .primaryAction) {
-          Button("Refresh", systemImage: "arrow.clockwise") { load() }.disabled(!ready)
-        }
+    }
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        Button("Refresh", systemImage: "arrow.clockwise") { load() }
+          .disabled(!ready)
+          .accessibilityIdentifier("settings.backups.refresh")
       }
-      .alert(item: $profileAction) { action in
-        switch action {
-        case .remove(let profile):
-          Alert(
-            title: Text("Remove backup profile?"),
-            message: Text("Raiun will forget the saved backup settings for \(profile.name)."),
-            primaryButton: .destructive(Text("Remove")) { remove(profile) },
-            secondaryButton: .cancel())
-        case .confirmDestination(let profile, let destination, let revision):
-          Alert(
-            title: Text("Confirm backup destination?"),
-            message: Text("Use the open folder \(destination.folderName) for \(profile.name)."),
-            primaryButton: .default(Text("Confirm")) {
-              confirmDestination(profile, destination: destination, revision: revision)
-            },
-            secondaryButton: .cancel())
-        }
+    }
+    .alert(item: $profileAction) { action in
+      switch action {
+      case .remove(let profile):
+        Alert(
+          title: Text("Remove backup profile?"),
+          message: Text("Raiun will forget the saved backup settings for \(profile.name)."),
+          primaryButton: .destructive(Text("Remove")) { remove(profile) },
+          secondaryButton: .cancel())
+      case .confirmDestination(let profile, let destination, let revision):
+        Alert(
+          title: Text("Confirm backup destination?"),
+          message: Text("Use the open folder \(destination.folderName) for \(profile.name)."),
+          primaryButton: .default(Text("Confirm")) {
+            confirmDestination(profile, destination: destination, revision: revision)
+          },
+          secondaryButton: .cancel())
       }
-      .confirmationDialog(
-        "Back up the reviewed files?",
-        isPresented: Binding(
-          get: { approval != nil }, set: { if !$0 { approval = nil } }),
-        titleVisibility: .visible, presenting: approval
-      ) { profile in
-        Button("Start backup") { startBackup(profile) }
-        Button("Cancel", role: .cancel) {}
-      } message: { profile in
-        Text(
-          "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are."
-        )
-      }
+    }
+    .confirmationDialog(
+      "Back up the reviewed files?",
+      isPresented: Binding(
+        get: { approval != nil }, set: { if !$0 { approval = nil } }),
+      titleVisibility: .visible, presenting: approval
+    ) { profile in
+      Button("Start backup") { startBackup(profile) }
+      Button("Cancel", role: .cancel) {}
+    } message: { profile in
+      Text(
+        "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are."
+      )
     }
     .sheet(item: $setupScope) { scope in
       FolderBackupSetupView(settingsScope: scope) {
@@ -188,7 +216,10 @@ struct FolderBackupProfilesView: View {
     }
     .task(id: ready) { if ready && snapshot == nil { load() } }
     .onChange(of: current) { _, valid in if !valid && !exited { close() } }
-    .onChange(of: scenePhase) { _, phase in if phase != .active { close() } }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .inactive && requestingPhotoAccess { return }
+      if phase != .active { close() }
+    }
     .onDisappear { invalidate() }
   }
 
@@ -203,82 +234,108 @@ struct FolderBackupProfilesView: View {
 
   private func profileSection(_ profile: FolderBackupProfile) -> some View {
     Section {
-      Text(verbatim: profile.name).font(.headline).fixedSize(horizontal: false, vertical: true)
-      Text(verbatim: profile.space.name)
-      Text(verbatim: profile.destination.lastPathComponent)
-        .font(.caption).foregroundStyle(theme.mutedText)
-      if profile.paused {
-        Text("Paused").font(.caption).foregroundStyle(theme.mutedText)
-      }
-      if let destination = store.backupConfirmationDestination(for: profile),
-        let revision = snapshot?.revision
-      {
-        Button("Confirm destination") {
-          profileAction = .confirmDestination(profile, destination, revision)
-        }
-        .disabled(!ready)
-      } else if profile.destinationItemID == nil {
-        Text("Open the backup destination in Files, then return here to confirm it.")
+      let expanded = managedID == profile.id
+      Button {
+        guard ready else { return }
+        managedID = expanded ? nil : profile.id
+      } label: {
+        HStack(spacing: 12) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: profile.name).font(.headline).foregroundStyle(Color.primary)
+            Text(verbatim: profile.space.name + " · " + profile.destination.lastPathComponent)
+            Text(profile.mediaType.title)
+            if profile.unmeteredOnly { Text("Unmetered network only") }
+            if profile.paused { Text("Paused") }
+            if profile.needsReview && inspected?.plan.profileID != profile.id {
+              Text("Review again")
+            }
+          }
+          .font(.subheadline)
+          .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
-      }
-      if let inspected, inspected.plan.profileID == profile.id {
-        Text("\(inspected.plan.candidates.count) files to back up")
-        Text("\(inspected.plan.excludedEntries) excluded entries")
-        Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
-        if profile.mediaType != .allFiles {
-          Text("\(inspected.plan.filteredFiles) files outside the selected type")
+          Spacer(minLength: 0)
+          Text(expanded ? LocalizedStringKey("Done") : "Manage")
+            .foregroundStyle(theme.accent)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        Button("Back up now") { approval = profile }
-          .disabled(!ready || inspected.plan.candidates.isEmpty)
-      }
-      foregroundStatus(profile.id)
-      Button {
-        guard ready, let revision = snapshot?.revision else { return }
-        approval = nil
-        dateOrganizationEdit = ProfileEdit(profile: profile, revision: revision)
-      } label: {
-        LabeledContent("Date folders") {
-          Text(FolderBackupDateOrganizationPicker.label(for: profile.dateOrganization))
-        }
+        .contentShape(Rectangle())
       }
       .disabled(!ready)
-      .accessibilityIdentifier("backup.edit-date-organization.\(profile.id)")
-      let hasReview = inspected?.plan.profileID == profile.id
-      let showReminder = profile.needsReview && !hasReview
-      let reviewTitle: LocalizedStringKey = showReminder ? "Review again" : "Review source files"
-      Button(reviewTitle) { inspect(profile) }
-        .disabled(!ready || profile.paused || profile.destinationItemID == nil)
-      if showReminder {
-        Button("Dismiss review reminder") { dismissReviewReminder(profile) }.disabled(!ready)
-      }
-      Button {
-        guard ready, let revision = snapshot?.revision else { return }
-        approval = nil
-        mediaTypeEdit = ProfileEdit(profile: profile, revision: revision)
-      } label: {
-        LabeledContent("Files to back up") { Text(profile.mediaType.title) }
-      }
-      .disabled(!ready)
-      .accessibilityIdentifier("backup.edit-media-type.\(profile.id)")
-      Button("Edit exclusions") {
-        guard ready, let revision = snapshot?.revision else { return }
-        approval = nil
-        exclusionsEdit = ProfileEdit(profile: profile, revision: revision)
-      }
-      .disabled(!ready)
-      .accessibilityIdentifier("backup.edit-exclusions.\(profile.id)")
-      Toggle(
-        "Unmetered network only",
-        isOn: Binding(
-          get: { profile.unmeteredOnly },
-          set: { setUnmeteredOnly($0, profile: profile) })
-      )
-      .disabled(!ready)
-      .accessibilityIdentifier("backup.unmetered.\(profile.id)")
-      Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
-      Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
-        .disabled(!ready)
+      .accessibilityIdentifier("backup.manage.\(profile.id)")
+      .raiunSettingsRowSurface()
+      if expanded { profileControls(profile) }
     }
+  }
+
+  @ViewBuilder private func profileControls(_ profile: FolderBackupProfile) -> some View {
+    if let destination = store.backupConfirmationDestination(for: profile),
+      let revision = snapshot?.revision
+    {
+      Button("Confirm destination") {
+        profileAction = .confirmDestination(profile, destination, revision)
+      }
+      .disabled(!ready)
+    } else if profile.destinationItemID == nil {
+      Text("Open the backup destination in Files, then return here to confirm it.")
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    if let inspected, inspected.plan.profileID == profile.id {
+      Text("\(inspected.plan.candidates.count) files to back up")
+      Text("\(inspected.plan.excludedEntries) excluded entries")
+      Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
+      if profile.mediaType != .allFiles {
+        Text("\(inspected.plan.filteredFiles) files outside the selected type")
+      }
+      Button("Back up now") { approval = profile }
+        .disabled(!ready || inspected.plan.candidates.isEmpty)
+    }
+    foregroundStatus(profile.id)
+    Button {
+      guard ready, let revision = snapshot?.revision else { return }
+      approval = nil
+      dateOrganizationEdit = ProfileEdit(profile: profile, revision: revision)
+    } label: {
+      LabeledContent("Date folders") {
+        Text(FolderBackupDateOrganizationPicker.label(for: profile.dateOrganization))
+      }
+    }
+    .disabled(!ready)
+    .accessibilityIdentifier("backup.edit-date-organization.\(profile.id)")
+    let hasReview = inspected?.plan.profileID == profile.id
+    let showReminder = profile.needsReview && !hasReview
+    let reviewTitle: LocalizedStringKey = showReminder ? "Review again" : "Review source files"
+    Button(reviewTitle) { inspect(profile) }
+      .disabled(!ready || profile.paused || profile.destinationItemID == nil)
+    if showReminder {
+      Button("Dismiss review reminder") { dismissReviewReminder(profile) }.disabled(!ready)
+    }
+    Button {
+      guard ready, let revision = snapshot?.revision else { return }
+      approval = nil
+      mediaTypeEdit = ProfileEdit(profile: profile, revision: revision)
+    } label: {
+      LabeledContent("Files to back up") { Text(profile.mediaType.title) }
+    }
+    .disabled(!ready)
+    .accessibilityIdentifier("backup.edit-media-type.\(profile.id)")
+    Button("Edit exclusions") {
+      guard ready, let revision = snapshot?.revision else { return }
+      approval = nil
+      exclusionsEdit = ProfileEdit(profile: profile, revision: revision)
+    }
+    .disabled(!ready)
+    .accessibilityIdentifier("backup.edit-exclusions.\(profile.id)")
+    Toggle(
+      "Unmetered network only",
+      isOn: Binding(
+        get: { profile.unmeteredOnly },
+        set: { setUnmeteredOnly($0, profile: profile) })
+    )
+    .disabled(!ready)
+    .accessibilityIdentifier("backup.unmetered.\(profile.id)")
+    Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
+    Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
+      .disabled(!ready)
   }
 
   @ViewBuilder private func foregroundStatus(_ profileID: UUID) -> some View {
@@ -465,6 +522,7 @@ struct FolderBackupProfilesView: View {
 
   private func invalidate() {
     exited = true
+    managedID = nil
     task?.cancel()
     uploading?.cancel()
     snapshot = nil

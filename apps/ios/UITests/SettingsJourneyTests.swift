@@ -104,6 +104,35 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testClosingEncryptedSpacesRestoresSettingsWithoutStartupCover() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics",
+      "--ui-vault-settings-return",
+    ]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+    let entry = app.buttons["settings.encrypted-spaces"]
+    let appearance = app.buttons["settings.appearance-link"]
+    XCTAssertTrue(entry.waitForExistence(timeout: 5))
+    let before = try XCTUnwrap((appearance.value as? String).flatMap { UInt($0) })
+    entry.tap()
+    let close = app.buttons["vault.browser.close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Vault closed"].exists)
+    XCTAssertFalse(appearance.exists)
+    close.tap()
+    XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+    XCTAssertTrue(appearance.isHittable)
+    XCTAssertFalse(app.staticTexts["Opening Raiun"].exists)
+    XCTAssertFalse(close.exists)
+    let after = try XCTUnwrap((appearance.value as? String).flatMap { UInt($0) })
+    XCTAssertEqual(after, before, "A privacy cover appeared on the Encrypted Spaces round trip.")
+  }
+
+  @MainActor
   func testSettingsStartsWithAppearanceAndShowsNativePermissions() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -126,6 +155,7 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Permissions"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.descendants(matching: .any)["settings.permissions.camera"].exists)
     XCTAssertTrue(app.descendants(matching: .any)["settings.permissions.photos"].exists)
+    XCTAssertTrue(app.staticTexts["settings.permissions.metadata"].exists)
     XCTAssertTrue(nativeLink("Open iOS Settings", in: app).exists)
     let fixture = XCTAttachment(screenshot: app.screenshot())
     fixture.name = "storm-settings-permissions"
@@ -134,15 +164,51 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
-  func testAddAccountUsesFullScreenAndCancelReturnsToSettings() throws {
+  func testSecurityHasConnectionToolsWithoutDuplicateAccountControls() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-fresh-compact-settings"]
+    app.launch()
+    defer { app.terminate() }
+    try selectSettings(app)
+    let settings = app.collectionViews["screen.settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["settings.account.add"].exists)
+    let connection = app.buttons["settings.server-connection"]
+    for _ in 0..<3 where !connection.isHittable { settings.swipeUp() }
+    XCTAssertTrue(connection.isHittable)
+    connection.tap()
+    XCTAssertTrue(app.navigationBars["Wi-Fi & certificates"].waitForExistence(timeout: 5))
+    for id in ["server-connection.test", "server-connection.client-certificate"] {
+      let test = app.buttons[id]
+      XCTAssertTrue(test.waitForExistence(timeout: 5))
+      XCTAssertFalse(test.isEnabled, "Sample accounts must never initiate a network test.")
+    }
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "storm-settings-connection-synthetic"
+    image.lifetime = .keepAlways
+    add(image)
+    app.navigationBars.buttons["Settings"].tap()
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.swipeUp()
+    XCTAssertFalse(app.buttons["settings.account.add"].exists)
+    XCTAssertFalse(app.staticTexts["settings.account.display-name"].exists)
+  }
+
+  @MainActor
+  func testAddAccountUsesFullScreenAndCancelReturnsToAccounts() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-lock-window-diagnostics"]
     app.launch()
     defer { app.terminate() }
-    try selectSettings(app)
-
-    let settings = app.collectionViews["screen.settings"]
+    let avatar = app.buttons["files.account-menu"]
+    if avatar.waitForExistence(timeout: 5) {
+      avatar.tap()
+    } else {
+      try NavigationJourney.open("accounts", in: app)
+    }
+    let settings = app.collectionViews["screen.accounts"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
     let addAccount = app.buttons["settings.account.add"]
     for _ in 0..<4 where !addAccount.isHittable { settings.swipeUp() }
@@ -155,7 +221,22 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(cancel.isHittable)
     cancel.tap()
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.navigationBars["Settings"].exists)
+    XCTAssertTrue(app.navigationBars["Accounts"].exists)
+  }
+
+  @MainActor
+  func testDrawerOpensBackupProfilesDirectly() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub"]
+    app.launch()
+    defer { app.terminate() }
+    try NavigationJourney.open("backups", in: app)
+    XCTAssertTrue(app.collectionViews["settings.backups.hub"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["settings.backups.empty"].exists)
+    XCTAssertFalse(app.buttons["settings.appearance-link"].exists)
+    app.buttons["settings.close"].tap()
+    XCTAssertTrue(app.buttons["files.account-menu"].waitForExistence(timeout: 5))
   }
 
   @MainActor
@@ -185,7 +266,10 @@ final class SettingsJourneyTests: XCTestCase {
     let camera = app.buttons["settings.backups.camera"]
     XCTAssertTrue(folders.exists && camera.exists)
     XCTAssertFalse(folders.isEnabled || camera.isEnabled)
-    XCTAssertLessThan(folders.frame.minY, camera.frame.minY)
+    XCTAssertEqual(folders.label, "Add backup")
+    XCTAssertTrue(app.staticTexts["settings.backups.empty"].exists)
+    XCTAssertTrue(app.buttons["settings.backups.refresh"].exists)
+    XCTAssertLessThan(camera.frame.maxY, folders.frame.minY)
     let image = XCTAttachment(screenshot: app.screenshot())
     image.name = "storm-settings-backup-hub"
     image.lifetime = .keepAlways
@@ -212,6 +296,15 @@ final class SettingsJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Temporary local files"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["settings.temporary-files.ready"].exists)
     XCTAssertFalse(app.buttons["settings.temporary-files.retry"].exists)
+    let clear = app.buttons["settings.temporary-files.clear"]
+    XCTAssertTrue(clear.isHittable)
+    clear.tap()
+    let confirm = app.buttons["Clear temporary copies"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    XCTAssertFalse(confirm.isEnabled)
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(clear.isHittable)
+    XCTAssertFalse(app.staticTexts["settings.temporary-files.result"].exists)
   }
 
   @MainActor

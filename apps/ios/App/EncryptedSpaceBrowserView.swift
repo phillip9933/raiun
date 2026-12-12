@@ -15,6 +15,7 @@
     @ObservedObject var model: EncryptedSpaceBrowser
     @State private var confirmation: Confirmation?
     let presentation: EncryptedSpaceBrowser.Presentation
+    let closeScreen: (@MainActor () -> Void)?
 
     private enum Confirmation {
       case enroll
@@ -30,7 +31,11 @@
       }
     }
 
-    init(model: EncryptedSpaceBrowser, presentation: EncryptedSpaceBrowser.Presentation) {
+    init(
+      model: EncryptedSpaceBrowser, presentation: EncryptedSpaceBrowser.Presentation,
+      closeScreen: (@MainActor () -> Void)? = nil
+    ) {
+      self.closeScreen = closeScreen
       self.model = model
       self.presentation = presentation
     }
@@ -58,8 +63,9 @@
           ToolbarItem(placement: .cancellationAction) {
             Button("Close") {
               model.revoke(presentation.id)
-              dismiss()
+              if let closeScreen { closeScreen() } else { dismiss() }
             }
+            .accessibilityIdentifier("vault.browser.close")
           }
         }
         .confirmationDialog(

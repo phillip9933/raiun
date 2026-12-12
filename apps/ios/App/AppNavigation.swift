@@ -13,7 +13,7 @@ struct FolderAddRequest: Identifiable {
 struct AppNavigation: View {
   private enum Destination: Hashable {
     case tab(CompactTabDestination)
-    case settings
+    case settings, accounts
 
     var tab: CompactTabDestination? {
       if case .tab(let tab) = self { return tab }
@@ -74,7 +74,7 @@ struct AppNavigation: View {
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
   private let showSavedItems: @MainActor () -> Void
-  private enum SettingsPage { case settings, accounts }
+  private enum SettingsPage { case settings, accounts, backups }
   private var showsSettings: Bool { settingsPage != nil }
   #if DEBUG
     private let referenceContent: AnyView?
@@ -214,7 +214,7 @@ struct AppNavigation: View {
 
   private var canDisplayMenu: Bool {
     scenePhase == .active && store.contentIsReady && !store.recoveryRequired
-      && !store.recoveryInProgress && selection != .settings && !showsSettings
+      && !store.recoveryInProgress && selection.tab != nil && !showsSettings
   }
 
   private var canOpenMenu: Bool { canDisplayMenu && admittedScene() != nil }
@@ -253,6 +253,10 @@ struct AppNavigation: View {
             }
             .accessibilityIdentifier("navigation.\(destination.rawValue)")
           }
+          NavigationLink(value: Destination.accounts) {
+            sidebarLabel("Accounts", systemImage: "person.crop.circle")
+          }
+          .accessibilityIdentifier("navigation.accounts")
           NavigationLink(value: Destination.settings) {
             sidebarLabel("Settings", systemImage: "gearshape")
           }
@@ -320,6 +324,7 @@ struct AppNavigation: View {
           selected: selection.tab,
           finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
+          openBackups: { openSettings(.backups) },
           openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
           isOpen: menuIsOpen, isSliding: drawerDrag != 0,
           mayActivateRow: { showsMenu && canOpenMenu && drawerDrag == 0 },
@@ -459,9 +464,17 @@ struct AppNavigation: View {
       appearance: RaiunSurfaceFinish(rawValue: dockAppearance) ?? .opaque, select: select)
   }
 
-  private func compactSettings(_ page: SettingsPage) -> some View {
+  @ViewBuilder private func compactSettings(_ page: SettingsPage) -> some View {
+    #if RAIUN_VAULT_LINKED
+      SettingsVaultHost { settingsStack(page) }
+    #else
+      settingsStack(page)
+    #endif
+  }
+
+  private func settingsStack(_ page: SettingsPage) -> some View {
     NavigationStack {
-      SettingsView(accountsOnly: page == .accounts).toolbar {
+      SettingsView(accountsOnly: page == .accounts, backupsOnly: page == .backups).toolbar {
         let close = ToolbarItem(placement: .confirmationAction) {
           Button {
             settingsPage = nil
@@ -504,10 +517,10 @@ struct AppNavigation: View {
         guard let change else { return }
         switch change {
         case .tab(let destination): select(destination)
-        case .settings:
+        case .settings, .accounts:
           folderAddRequest = nil
           recentOpenRequest = nil
-          selection = .settings
+          selection = change
         }
       })
   }
@@ -599,6 +612,8 @@ struct AppNavigation: View {
         content
       case .tab(let tab):
         Text(tab.title).font(.body)
+      case .accounts:
+        Text("Accounts").font(.body)
       case .settings:
         Text("Settings reference").font(.body)
       }
@@ -662,6 +677,8 @@ struct AppNavigation: View {
         .environment(\.raiunCompactNavigationMenu, compact ? openMenu : nil)
         .id(tab)
       }
+    case .accounts:
+      NavigationStack { SettingsView(accountsOnly: true) }
     case .settings:
       NavigationStack { SettingsView() }
     }
@@ -1012,3 +1029,24 @@ private struct ActiveTransferSummaryCard: View {
     }
   }
 }
+
+#if RAIUN_VAULT_LINKED
+  /// Keep the same admitted window when moving between two full-screen
+  /// destinations. Only the active navigation stack is mounted.
+  private struct SettingsVaultHost<Content: View>: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var vault: EncryptedSpaceBrowser.Presentation?
+    let content: () -> Content
+
+    var body: some View {
+      if let current = vault {
+        EncryptedSpaceBrowserView(model: store.encryptedSpaceBrowser, presentation: current) {
+          if vault?.id == current.id { vault = nil }
+        }
+        .id(current.id)
+      } else {
+        content().environment(\.showSettingsVault, { vault = $0 })
+      }
+    }
+  }
+#endif

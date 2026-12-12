@@ -110,7 +110,11 @@ and accessibility checks remain pending.
 
 Planned screen groups from Android source:
 
-- Sign-in, account list, account details, and server-connection settings.
+- On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
+- Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. It does not read the network name or save a certificate. Permissions explains that original media can include GPS data.
+- On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
+- **Backup & sync** in the drawer and **Folder & camera backup** in Settings open the same profile list. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls. Review files before starting a foreground copy.
+- Temporary local files offers a confirmed cleanup for the selected account. Active previews block the action. Offline files and active import copies stay in place.
 - Personal files, search, favorites, recents, offline files, trash, and file details/previews.
 - Spaces list, Space members, and encrypted Space flows.
 - Shares, guest invitation management, and shared-resource browsing.

@@ -1,3 +1,4 @@
+import Network
 import RaiunCore
 import SwiftUI
 
@@ -11,6 +12,32 @@ struct ServerConnectionSettingsView: View {
   @State private var pending: Request?
   @State private var completed: Completed?
   @State private var showsCertificateTest = false
+  @State private var network: NetworkKind?
+
+  private enum NetworkKind: Sendable {
+    case wifi, cellular, other, unavailable
+
+    init(_ path: NWPath) {
+      if path.status != .satisfied {
+        self = .unavailable
+      } else if path.usesInterfaceType(.wifi) {
+        self = .wifi
+      } else if path.usesInterfaceType(.cellular) {
+        self = .cellular
+      } else {
+        self = .other
+      }
+    }
+
+    var title: LocalizedStringKey {
+      switch self {
+      case .wifi: "Wi-Fi"
+      case .cellular: "Cellular"
+      case .other: "Other network"
+      case .unavailable: "No connection"
+      }
+    }
+  }
 
   private struct Scope: Equatable {
     let contextID: UUID
@@ -39,7 +66,7 @@ struct ServerConnectionSettingsView: View {
   var body: some View {
     let current = scope
     Form {
-      if current != nil {
+      if current != nil || (store.isUITest && store.searchContextIsCurrent(context)) {
         Section("Server") {
           Text(verbatim: context.account.server.absoluteString)
             .fixedSize(horizontal: false, vertical: true)
@@ -47,6 +74,10 @@ struct ServerConnectionSettingsView: View {
         }
         .raiunSettingsRowSurface()
         Section {
+          if let network, current != nil {
+            LabeledContent("Current network") { Text(network.title) }
+              .accessibilityIdentifier("server-connection.network")
+          }
           Text("Raiun uses the system network connection and verifies HTTPS certificates.")
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -57,7 +88,7 @@ struct ServerConnectionSettingsView: View {
             completed = nil
             pending = Request(scope: current)
           }
-          .disabled(pending != nil && completed?.request != pending)
+          .disabled(current == nil || (pending != nil && completed?.request != pending))
           .accessibilityIdentifier("server-connection.test")
           if let pending, pending.scope == current {
             if let completed, completed.request == pending {
@@ -80,6 +111,7 @@ struct ServerConnectionSettingsView: View {
             Label("Test client certificate", systemImage: "checkmark.shield")
               .fixedSize(horizontal: false, vertical: true)
           }
+          .disabled(current == nil)
           .accessibilityIdentifier("server-connection.client-certificate")
           .raiunSettingsRowSurface()
         }
@@ -92,7 +124,7 @@ struct ServerConnectionSettingsView: View {
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
     .tint(theme.accent)
-    .navigationTitle("Server connection")
+    .navigationTitle("Wi-Fi & certificates")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("screen.server-connection")
     .opaqueNavigationBarOnModernIOS()
@@ -105,7 +137,24 @@ struct ServerConnectionSettingsView: View {
       reset()
     }
     .onChange(of: current) { _, next in
+      network = nil
       if pending?.scope != next { reset() }
+    }
+    .task(id: current) {
+      guard let current else { return }
+      // Show the interface type only. No SSID, location or network probe.
+      let monitor = NWPathMonitor()
+      let (updates, continuation) = AsyncStream<NetworkKind>.makeStream(
+        bufferingPolicy: .bufferingNewest(1))
+      monitor.pathUpdateHandler = { path in
+        continuation.yield(NetworkKind(path))
+      }
+      monitor.start(queue: DispatchQueue(label: "app.raiun.ios.connection-status"))
+      defer { monitor.cancel() }
+      for await update in updates {
+        guard !Task.isCancelled, current == scope else { return }
+        network = update
+      }
     }
     .task(id: pending) {
       guard let pending, pending.scope == scope else { return }

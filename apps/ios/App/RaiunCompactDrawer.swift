@@ -11,6 +11,7 @@ struct RaiunCompactDrawer: View {
   let select: (CompactTabDestination) -> Void
   let openDeletedFiles: (() -> Void)?
   let openVaults: (() -> Void)?
+  let openBackups: () -> Void
   let openSettings: () -> Void
   let personalStorage: CloudSpacePresentation?
   let isOpen: Bool
@@ -46,6 +47,8 @@ struct RaiunCompactDrawer: View {
               }
               .accessibilityIdentifier("navigation.menu.\(tab.rawValue)")
             }
+            drawerButton("Backup & sync", image: "externaldrive", action: openBackups)
+              .accessibilityIdentifier("navigation.menu.backups")
             if let openDeletedFiles {
               drawerButton("Deleted files", image: "trash", action: openDeletedFiles)
                 .accessibilityIdentifier("navigation.menu.deleted-files")

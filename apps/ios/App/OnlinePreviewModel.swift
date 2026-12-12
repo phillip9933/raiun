@@ -164,6 +164,17 @@ final class OnlinePreviewModel: ObservableObject {
     failedCleanup?.owned.accountID == accountID
   }
 
+  /// Ordinary and historical previews share this owner. Keep admission and
+  /// the bounded sweep synchronous so a new viewer cannot take a lease midway.
+  func clearUnusedPreviews(accountID: String, files: PreviewFiles) throws -> PreviewCleanupResult {
+    guard !busy else { throw OnlinePreviewError.busy }
+    if hasFailedCleanup(accountID: accountID) {
+      retryCleanup()
+      guard !hasFailedCleanup(accountID: accountID) else { throw PreviewFilesError.storage }
+    }
+    return try files.cleanupOrphans(accountID: accountID, maximumSessions: 32)
+  }
+
   func retryCleanup() {
     guard !busy, let failedCleanup else { return }
     do {
