@@ -67,6 +67,7 @@ struct SearchResultFilterControls: View {
   @Binding var filters: SearchResultFilters
   let onExpand: () -> Void
   @State private var expanded = false
+  @State private var openFilter: String?
 
   init(filters: Binding<SearchResultFilters>, onExpand: @escaping () -> Void) {
     _filters = filters
@@ -125,7 +126,7 @@ struct SearchResultFilterControls: View {
       .accessibilityIdentifier("search.account.filters")
     }
     .onChange(of: expanded) { _, current in
-      if current { onExpand() }
+      if current { onExpand() } else { openFilter = nil }
     }
   }
 
@@ -134,24 +135,53 @@ struct SearchResultFilterControls: View {
     label: @escaping (Choice) -> LocalizedStringKey
   ) -> some View {
     let current = selection.wrappedValue.map(label) ?? "Any"
-    return Menu {
-      Picker(title, selection: selection) {
-        Text("Any").tag(Optional<Choice>.none)
-        ForEach(Array(Choice.allCases), id: \.self) { choice in
-          Text(label(choice)).tag(Optional(choice))
+    let showingOptions = openFilter == id
+    // Stay in the search list. Presenting a second system menu here can
+    // interrupt the compact search session during a window transition.
+    return VStack(alignment: .leading, spacing: 0) {
+      Button {
+        openFilter = showingOptions ? nil : id
+      } label: {
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(title).foregroundStyle(theme.mutedText)
+            Text(current).foregroundStyle(theme.accent)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+          Spacer()
+          Image(systemName: showingOptions ? "chevron.up" : "chevron.down")
+            .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+      }
+      .accessibilityLabel(Text(title))
+      .accessibilityValue(Text(current))
+      .accessibilityIdentifier("search.account.filters.\(id)")
+      if showingOptions {
+        ForEach([Optional<Choice>.none] + Choice.allCases.map { Optional($0) }, id: \.self) {
+          option in
+          let selected = selection.wrappedValue == option
+          Button {
+            selection.wrappedValue = option
+            openFilter = nil
+          } label: {
+            HStack {
+              Text(option.map(label) ?? "Any").fixedSize(horizontal: false, vertical: true)
+              Spacer()
+              if selected {
+                Image(systemName: "checkmark").foregroundStyle(theme.accent)
+                  .accessibilityHidden(true)
+              }
+            }
+            .padding(.leading, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
-      .pickerStyle(.inline)
-    } label: {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(title).foregroundStyle(theme.mutedText)
-        Text(current)
-      }
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
-    .accessibilityLabel(Text(title))
-    .accessibilityValue(Text(current))
-    .accessibilityIdentifier("search.account.filters.\(id)")
+    .buttonStyle(.plain)
   }
 }

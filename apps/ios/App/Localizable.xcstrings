@@ -1,6 +1,356 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numériser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャン"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digitalizar"
+          }
+        }
+      }
+    },
+    "Discard these scanned files?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese gescannten Dateien verwerfen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descartar estos archivos escaneados?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer ces fichiers numérisés ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのスキャンファイルを破棄しますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar estes ficheiros digitalizados?"
+          }
+        }
+      }
+    },
+    "Keep scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan behalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar escaneo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver la numérisation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャンを保持"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter digitalização"
+          }
+        }
+      }
+    },
+    "Scans that have not been queued for upload will be removed from this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scans, deren Upload noch nicht vorgemerkt wurde, werden von diesem Gerät entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los escaneos que aún no estén en cola para subir se eliminarán de este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les numérisations qui n’ont pas été mises en attente d’envoi seront supprimées de cet appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップロード待機リストに未追加のスキャンを、この端末から削除します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As digitalizações que não tenham sido colocadas em fila para envio serão removidas deste dispositivo."
+          }
+        }
+      }
+    },
+    "Document scanning requires a supported iPhone or iPad camera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Scannen ist eine unterstützte iPhone- oder iPad-Kamera erforderlich."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para escanear documentos se necesita una cámara compatible de iPhone o iPad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le scan de documents nécessite un appareil photo d’iPhone ou d’iPad compatible."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書類のスキャンには対応するiPhoneまたはiPadのカメラが必要です。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para digitalizar documentos, é necessária uma câmara compatível do iPhone ou iPad."
+          }
+        }
+      }
+    },
+    "Camera access is unavailable. Allow camera access for Raiun in Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Kamerazugriff. Erlaube Raiun in den Einstellungen den Zugriff auf die Kamera."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede acceder a la cámara. Permite que Raiun acceda a ella en Ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La caméra est inaccessible. Autorisez Raiun à utiliser la caméra dans Réglages."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラにアクセスできません。設定でRaiunにカメラへのアクセスを許可してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível aceder à câmara. Permita o acesso à câmara para a aplicação Raiun nas Definições."
+          }
+        }
+      }
+    },
+    "The camera could not finish the scan. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kamera konnte den Scan nicht abschließen. Versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cámara no pudo completar el escaneo. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appareil photo n’a pas pu terminer le scan. Réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキャンを完了できませんでした。もう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A câmara não conseguiu concluir a digitalização. Tente novamente."
+          }
+        }
+      }
+    },
+    "Copy permanent link": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanenten Link kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar enlace permanente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le lien permanent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定リンクをコピー"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar ligação permanente"
+          }
+        }
+      }
+    },
+    "Open this item on another device after signing in. The link contains the server address and item ID. It gives no new permissions and does not include unsaved edits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne das Element nach der Anmeldung auf einem anderen Gerät. Der Link enthält Serveradresse und Element-ID. Er erteilt keine Berechtigungen und enthält keine ungespeicherten Änderungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre este elemento en otro dispositivo tras iniciar sesión. El enlace contiene la dirección del servidor y el ID del elemento. No concede permisos ni incluye cambios sin guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez cet élément sur un autre appareil après connexion. Le lien contient l’adresse du serveur et l’identifiant de l’élément. Il ne donne aucun droit et ne contient pas les modifications non enregistrées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の端末でログインしてこの項目を開けます。リンクにはサーバーアドレスと項目 ID が含まれます。権限の付与や未保存の編集の転送は行いません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este item noutro dispositivo após iniciar sessão. A ligação contém o endereço do servidor e o ID do item. Não concede permissões nem inclui alterações por guardar."
+          }
+        }
+      }
+    },
+    "Could not verify the permanent link. Refresh the folder and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der permanente Link konnte nicht überprüft werden. Aktualisiere den Ordner und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo verificar el enlace permanente. Actualiza la carpeta e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier le lien permanent. Actualisez le dossier et réessayez."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定リンクを確認できませんでした。フォルダを更新して、もう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a ligação permanente. Atualize a pasta e tente novamente."
+          }
+        }
+      }
+    },
     "Media timeline": {
       "extractionState": "manual",
       "localizations": {

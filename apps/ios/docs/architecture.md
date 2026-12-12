@@ -355,10 +355,22 @@ reconciled against the exact returned permission record. Email delivery still re
 remain pending. Source, native testing and live server acceptance are tracked
 separately.
 
+### Permanent links
+
+After confirmation, Raiun checks the selected ordinary item with a
+depth-zero WebDAV request to its existing server. Only a verified server
+link from that response can reach the clipboard. The account, scene,
+folder and item must still be current. The clipboard entry is local to
+this device and expires after five minutes. Copying creates no permission.
+
 ### Ordinary document scans
 
 Files records the current account, Space, folder and DAV folder ID before it
-opens Apple's document camera. The encoder redraws each page before export.
+opens Apple's document camera directly in the full-screen scan flow. The
+completed camera scan stays in memory while the save form is open so the
+user can change formats without taking the pictures again. Changing
+formats clears the previous encoding before starting the next one. The
+encoder redraws each page before export.
 Select PDF for one document, JPEG for one page, or JPEG batch for up to 20
 separate files. A JPEG batch has a 6 MiB limit for each file, a 32 MiB limit for
 all files, and a 64 MP limit for all rendered pages. These files stay in memory

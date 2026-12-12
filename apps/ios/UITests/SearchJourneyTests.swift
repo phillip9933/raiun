@@ -20,7 +20,10 @@ final class SearchJourneyTests: XCTestCase {
     let type = app.buttons["search.account.filters.type"]
     XCTAssertTrue(type.waitForExistence(timeout: 5))
     type.tap()
-    app.buttons["Folders"].tap()
+    let folders = app.buttons["Folders"]
+    XCTAssertTrue(folders.waitForExistence(timeout: 5))
+    XCTAssertTrue(folders.isHittable)
+    folders.tap()
     XCTAssertTrue(pdf.waitForNonExistence(timeout: 5))
     let reset = app.buttons["search.account.filters.reset"]
     XCTAssertTrue(reset.isEnabled)
@@ -323,7 +326,7 @@ final class SearchJourneyTests: XCTestCase {
   ) {
     let keyboardDismissed = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed)
+    XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 12), .completed)
     XCTAssertEqual(
       query.value as? String, expected, "Return must submit rather than insert a newline.")
   }

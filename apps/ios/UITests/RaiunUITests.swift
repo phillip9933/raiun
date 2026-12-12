@@ -531,6 +531,9 @@ final class RaiunUITests: XCTestCase {
   @MainActor
   func testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile() {
     continueAfterFailure = false
+    // This journey starts the remote Files service and exercises two distinct
+    // presentations. The SE runner can spend over 30s starting Files alone.
+    executionTimeAllowance = 240
     let app = XCUIApplication()
     app.launchArguments = [
       "--ui-testing", "--ui-theme", "light", "--ui-upload-picker-test",
@@ -573,7 +576,7 @@ final class RaiunUITests: XCTestCase {
       let cancel = controls.firstMatch
       let presented = XCTNSPredicateExpectation(
         predicate: NSPredicate(format: "exists == true AND enabled == true"), object: cancel)
-      let cancelResult = XCTWaiter.wait(for: [presented], timeout: 30)
+      let cancelResult = XCTWaiter.wait(for: [presented], timeout: 60)
       guard cancelResult == .completed, controls.count == 1, !choose.isHittable else {
         let name =
           documentPicker.exists

@@ -14,7 +14,7 @@ struct DocumentScanView: View {
   @Environment(\.raiunSceneID) private var sceneID
   @State private var format: CaptureFormat = .pdf
   @State private var name = ""
-  @State private var capture: Capture?
+  @State private var flow = DocumentScanFlow<VNDocumentCameraScan>()
   @State private var encoding: Task<Void, Never>?
   @State private var encoded: EncodedScan?
   @State private var jpegPages: [Data]?
@@ -29,14 +29,10 @@ struct DocumentScanView: View {
   @State private var destinationScope: ScanDestinationScope?
   @State private var chosenDestination: ChosenScanDestination?
   @State private var showDestinationPicker = false
+  @State private var confirmDiscard = false
 
   private enum CaptureFormat: Hashable {
     case pdf, jpeg, jpegBatch
-  }
-
-  private struct Capture: Identifiable {
-    let id = UUID()
-    let format: CaptureFormat
   }
 
   private var uploadDestination: OrdinaryFolderDestination {
@@ -55,44 +51,21 @@ struct DocumentScanView: View {
   private var canName: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   var body: some View {
-    NavigationStack {
-      Form {
-        Section("Destination") {
-          destinationRow("Account", value: destination.session.account.displayName)
-          destinationRow("Server", value: destination.session.account.server.host ?? "")
-          destinationRow("Space", value: uploadDestination.space.name)
-          destinationRow("Folder", value: uploadDestination.folderName)
-          Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
-            .disabled(
-              !ready || sceneID == nil || encoding != nil || capture != nil
-                || review != nil || batchTask != nil || batchFinished
-            )
-            .accessibilityIdentifier("scan.destination.change")
-        }
-        if let review {
-          batchReview(review)
+    ZStack {
+      switch flow {
+      case .camera(let id):
+        if current && !exited {
+          camera(id)
         } else {
-          captureControls
+          Color.clear.onAppear { close() }
         }
-        if let failure {
-          Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
-        }
+      case .problem(let reason):
+        problem(reason)
+      case .review(let scan):
+        saveForm(pageCount: scan.pageCount)
+      case .closed:
+        Color.clear.onAppear { close() }
       }
-      .navigationTitle("Scan document")
-      .navigationBarTitleDisplayMode(.inline)
-      .safeAreaInset(edge: .bottom) {
-        footer.controlSize(.large).padding().background(.bar)
-      }
-    }
-    .fullScreenCover(item: $capture) { request in
-      DocumentScanCamera(
-        didScan: { accept($0, request: request) },
-        didCancel: { finishCamera(request) },
-        didFail: {
-          if finishCamera(request) { failure = "The camera could not finish the scan. Try again." }
-        }
-      )
-      .ignoresSafeArea()
     }
     .sheet(isPresented: $showDestinationPicker) {
       if let destinationScope {
@@ -104,27 +77,99 @@ struct DocumentScanView: View {
       }
     }
     .interactiveDismissDisabled(batchTask != nil)
+    .alert("Discard these scanned files?", isPresented: $confirmDiscard) {
+      Button("Keep scan", role: .cancel) {}
+      Button("Discard scan", role: .destructive, action: close)
+    } message: {
+      Text("Scans that have not been queued for upload will be removed from this device.")
+    }
     .onChange(of: current) { _, isCurrent in
       if !isCurrent { close() }
     }
     .onChange(of: scenePhase) { _, phase in
-      // The system camera permission prompt may temporarily make the scene inactive
-      // during capture. Discard buffered content on any loss of activation.
-      if phase == .background || (phase == .inactive && capture == nil) { close() }
+      // The first system camera permission prompt can temporarily deactivate this scene.
+      if phase == .background || (phase == .inactive && !flow.capturing) { close() }
     }
     .onDisappear {
-      if capture == nil && !showDestinationPicker { discard() }
+      if !showDestinationPicker { discard() }
     }
   }
 
-  private var captureControls: some View {
+  @ViewBuilder
+  private func camera(_ id: UUID) -> some View {
+    let authorization = AVCaptureDevice.authorizationStatus(for: .video)
+    if !VNDocumentCameraViewController.isSupported {
+      problem(.unsupported)
+    } else if authorization == .denied || authorization == .restricted {
+      problem(.denied)
+    } else {
+      DocumentScanCamera(
+        didScan: { accept($0, id: id) },
+        didCancel: { flow.cancel(id) },
+        didFail: { flow.fail(id, reason: .failed) }
+      )
+      .id(id)
+      .ignoresSafeArea()
+    }
+  }
+
+  private func problem(_ reason: DocumentScanFlow<VNDocumentCameraScan>.Problem) -> some View {
+    ContentUnavailableView {
+      Label("Scan", systemImage: "doc.viewfinder")
+    } description: {
+      switch reason {
+      case .unsupported: Text("Document scanning requires a supported iPhone or iPad camera.")
+      case .denied: Text("Camera access is unavailable. Allow camera access for Raiun in Settings.")
+      case .failed: Text("The camera could not finish the scan. Try again.")
+      case .pageCount: Text(verbatim: ScanEncodingError.pageCount.localizedDescription)
+      }
+    } actions: {
+      if reason == .failed || reason == .pageCount {
+        Button("Retry") { if ready { flow = .init() } }
+      }
+      Button("Cancel", role: .cancel, action: close)
+    }
+  }
+
+  private func saveForm(pageCount: Int) -> some View {
+    NavigationStack {
+      Form {
+        if review == nil { captureControls(pageCount: pageCount) }
+        Section("Destination") {
+          destinationRow("Account", value: destination.session.account.displayName)
+          destinationRow("Server", value: destination.session.account.server.host ?? "")
+          destinationRow("Space", value: uploadDestination.space.name)
+          destinationRow("Folder", value: uploadDestination.folderName)
+          Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
+            .disabled(
+              !ready || sceneID == nil || encoding != nil
+                || review != nil || batchTask != nil || batchFinished
+            )
+            .accessibilityIdentifier("scan.destination.change")
+        }
+        if let review {
+          batchReview(review)
+        }
+        if let failure {
+          Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .navigationTitle("Scan")
+      .navigationBarTitleDisplayMode(.inline)
+      .safeAreaInset(edge: .bottom) {
+        footer.controlSize(.large).padding().background(.bar)
+      }
+    }
+  }
+
+  private func captureControls(pageCount: Int) -> some View {
     Section {
-      Picker("Format", selection: $format) {
+      Picker("Format", selection: Binding(get: { format }, set: prepare)) {
         Text("PDF").tag(CaptureFormat.pdf)
-        Text("JPEG").tag(CaptureFormat.jpeg)
+        if pageCount == 1 { Text("JPEG").tag(CaptureFormat.jpeg) }
         Text("JPEG batch").tag(CaptureFormat.jpegBatch)
       }
-      .disabled(encoded != nil || jpegPages != nil || encoding != nil)
+      .disabled(!ready || encoding != nil)
       if format == .jpeg {
         Text("JPEG uses one page. For more pages, use PDF or JPEG batch.")
           .font(.caption).foregroundStyle(theme.mutedText)
@@ -135,16 +180,13 @@ struct DocumentScanView: View {
         Text(verbatim: fileName(encoded))
           .font(.body).fixedSize(horizontal: false, vertical: true)
         scanSize(pages: encoded.pageCount, bytes: encoded.data.count)
-        discardButton
       } else if let jpegPages {
         scanName
         scanSize(pages: jpegPages.count, bytes: jpegPages.reduce(0) { $0 + $1.count })
-        discardButton
       } else if encoding != nil {
         ProgressView("Preparing scan…")
       } else {
-        Button("Open camera", systemImage: "camera", action: openCamera)
-          .disabled(!ready)
+        Button("Retry") { prepare(format) }.disabled(!ready)
       }
     }
   }
@@ -154,14 +196,6 @@ struct DocumentScanView: View {
     return TextField(title, text: $name)
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
-  }
-
-  private var discardButton: some View {
-    Button("Discard scan", role: .destructive) {
-      encoded = nil
-      jpegPages = nil
-      failure = nil
-    }
   }
 
   private func openDestinationPicker() {
@@ -240,7 +274,7 @@ struct DocumentScanView: View {
     } else if batchFinished {
       Button("Close", action: close).buttonStyle(.bordered).frame(maxWidth: .infinity)
     } else {
-      let cancel = Button("Cancel", role: .cancel, action: close).buttonStyle(.bordered)
+      let cancel = Button("Cancel", role: .cancel) { confirmDiscard = true }.buttonStyle(.bordered)
       let submit = Button(submitLabel, action: upload).buttonStyle(.borderedProminent)
         .disabled(!ready || (encoded == nil && jpegPages == nil) || !canName)
       if textSize.isAccessibilitySize {
@@ -276,37 +310,31 @@ struct DocumentScanView: View {
     }
   }
 
-  private func openCamera() {
-    guard ready, capture == nil, encoding == nil, encoded == nil, jpegPages == nil else { return }
-    guard VNDocumentCameraViewController.isSupported else {
-      failure = "Document scanning requires a supported iPhone or iPad camera."
-      return
-    }
-    let authorization = AVCaptureDevice.authorizationStatus(for: .video)
-    guard authorization != .denied, authorization != .restricted else {
-      failure = "Camera access is unavailable. Allow camera access for Raiun in Settings."
-      return
-    }
+  private func accept(_ scan: VNDocumentCameraScan, id: UUID) {
+    guard case .camera(id) = flow else { return }
+    flow.finish(
+      id, pages: scan, count: scan.pageCount, maximum: ScanEncoder.maximumPageCount,
+      active: ready)
+    guard case .review = flow else { return }
+    name = defaultFileName()
+    prepare(.pdf)
+  }
+
+  private func prepare(_ choice: CaptureFormat) {
+    guard case .review(let scan) = flow, ready, encoding == nil, review == nil,
+      batchTask == nil, !batchFinished, choice != .jpeg || scan.pageCount == 1
+    else { return }
+    format = choice
+    encoded = nil
+    jpegPages = nil
     failure = nil
-    capture = Capture(format: format)
-  }
-
-  @discardableResult
-  private func finishCamera(_ request: Capture) -> Bool {
-    guard capture?.id == request.id else { return false }
-    capture = nil
-    return true
-  }
-
-  private func accept(_ scan: VNDocumentCameraScan, request: Capture) {
-    guard finishCamera(request), ready else { return }
     encoding = Task { @MainActor in
       defer { encoding = nil }
       do {
         let checkAdmission: @MainActor () throws -> Void = {
           guard ready else { throw CancellationError() }
         }
-        if request.format == .jpegBatch {
+        if choice == .jpegBatch {
           let pages = try await ScanEncoder.encodeJPEGBatch(
             pageCount: scan.pageCount, pageAt: { scan.imageOfPage(at: $0) },
             checkAdmission: checkAdmission)
@@ -314,12 +342,11 @@ struct DocumentScanView: View {
           jpegPages = pages
         } else {
           let result = try await ScanEncoder.encode(
-            format: request.format == .pdf ? .pdf : .jpeg, pageCount: scan.pageCount,
+            format: choice == .pdf ? .pdf : .jpeg, pageCount: scan.pageCount,
             pageAt: { scan.imageOfPage(at: $0) }, checkAdmission: checkAdmission)
           try checkAdmission()
           encoded = result
         }
-        name = defaultFileName()
       } catch is CancellationError {
         return
       } catch let error as ScanEncodingError {
@@ -402,7 +429,7 @@ struct DocumentScanView: View {
   }
 
   private func discard() {
-    capture = nil
+    flow = .closed
     encoding?.cancel()
     encoded = nil
     jpegPages = nil
@@ -415,6 +442,7 @@ struct DocumentScanView: View {
   }
 
   private func close() {
+    guard !exited else { return }
     exited = true
     discard()
     dismiss()

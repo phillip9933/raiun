@@ -758,10 +758,22 @@ final class CompactNavigationUITests: XCTestCase {
     app.terminate()
     app.launch()
     assertDock(dock, keys: ["recents", "favorites", "personal", "shares", "offline"])
+  }
 
-    // Restore the initial pins for other synthetic journeys on this Simulator.
+  @MainActor
+  func testReversingSavedPinsRestoresSpacesToTheDock() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
     try openAppearance(in: app)
+    try changePins(in: app, remove: "spaces", add: "offline")
     try changePins(in: app, remove: "offline", add: "spaces")
+    app.navigationBars["Appearance"].buttons["Settings"].tap()
+    app.buttons["settings.close"].tap()
+    assertDock(
+      app.descendants(matching: .any)["navigation.dock"],
+      keys: ["recents", "favorites", "personal", "shares", "spaces"])
   }
 
   @MainActor
@@ -827,18 +839,26 @@ final class CompactNavigationUITests: XCTestCase {
       try revealGlassControl(slider, in: app)
       let positions: [CGFloat] = [0, 1, key == "menu" ? 0.75 : 0.25]
       for value in positions {
-        slider.adjust(toNormalizedSliderPosition: value)
-        // The control stores integer percentages. XCTest moves by physical pixels.
-        let target = Int((value * 100).rounded())
-        var actual = Int((slider.normalizedSliderPosition * 100).rounded())
-        if abs(target - actual) > 3 {
-          // The thumb's travel can be shorter than the full AX frame. Compensate
-          // once for that measured offset, then require the same three-point bound.
-          let correction = CGFloat(target - actual) / 100
-          slider.adjust(toNormalizedSliderPosition: min(1, max(0, value + correction)))
-          actual = Int((slider.normalizedSliderPosition * 100).rounded())
+        if value == 0 || value == 1 {
+          slider.adjust(toNormalizedSliderPosition: value)
+        } else {
+          // Start at the high end verified above. Drag along the thumb's travel
+          // rather than applying an absolute correction to a moving thumb.
+          let width = slider.frame.width
+          XCTAssertGreaterThan(width, 100)
+          let inset: CGFloat = 18
+          let from = slider.coordinate(
+            withNormalizedOffset: CGVector(dx: 1 - inset / width, dy: 0.5))
+          let to = slider.coordinate(
+            withNormalizedOffset: CGVector(
+              dx: (inset + value * (width - 2 * inset)) / width, dy: 0.5))
+          from.press(
+            forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.35)
         }
-        XCTAssertLessThanOrEqual(abs(actual - target), 3)
+        let target = Int((value * 100).rounded())
+        let actual = Int((slider.normalizedSliderPosition * 100).rounded())
+        XCTAssertLessThanOrEqual(
+          abs(actual - target), 3, "\(key) expected \(target), saw \(actual)")
         savedPercent[key] = actual
       }
     }
@@ -929,7 +949,7 @@ final class CompactNavigationUITests: XCTestCase {
     app.launchArguments = arguments + ["--ui-fresh-compact-settings"]
     app.launch()
     // A second launch must read what Save wrote, even if the test later fails.
-    app.launchArguments = arguments
+    app.launchArguments = arguments + ["--ui-keep-pins"]
     return app
   }
 

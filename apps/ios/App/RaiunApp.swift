@@ -21,10 +21,13 @@ struct RaiunApp: App {
           if !ProcessInfo.processInfo.arguments.contains("--ui-keep-home-layout") {
             UserDefaults.standard.removeObject(forKey: BrowserHomeLayout.storageKey)
           }
-          // DEV-LIMIT(IOS-001): Only the initial launch of a compact UI journey.
+          // DEV-LIMIT(IOS-001): Isolate other journeys even if a pin test stops after Save.
+          if !ProcessInfo.processInfo.arguments.contains("--ui-keep-pins") {
+            UserDefaults.standard.removeObject(forKey: CompactTabOrder.storageKey)
+            UserDefaults.standard.removeObject(forKey: CompactTabOrder.legacyStorageKey)
+          }
           if ProcessInfo.processInfo.arguments.contains("--ui-fresh-compact-settings") {
             let keys = [
-              CompactTabOrder.storageKey, CompactTabOrder.legacyStorageKey,
               RaiunChromeSurface.topBar.storageKey, RaiunChromeSurface.dock.storageKey,
               RaiunChromeSurface.menu.storageKey,
             ]

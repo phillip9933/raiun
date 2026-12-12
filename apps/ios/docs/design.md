@@ -253,9 +253,11 @@ revoking existing invitations remains pending.
 
 ### Scan a document
 
-Files → Add → Scan document shows the account, server, Space and folder.
-Choose **PDF**, **JPEG**, or **JPEG batch**, then review the pages in the
-native camera. A batch shows the final file names, page count, total size
+Files → Add → **Scan** opens the native camera immediately. Cancel returns
+to the folder. After reviewing the pages in the camera, choose the name,
+format and destination. The current folder and PDF are the defaults.
+Choose **JPEG** for a single page or **JPEG batch** for separate files.
+A batch shows the final file names, page count, total size
 and destination before **Upload all**. Select **Edit file name** to return to
 the name field and review the names again. During the upload, **Stop upload**
 stays in the footer. Each file then shows whether it was uploaded, its name

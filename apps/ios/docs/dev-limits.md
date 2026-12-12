@@ -51,11 +51,11 @@ See [PARITY.md](PARITY.md) for current native results and pending candidates. Hi
 - **Verification:** Release bundle inspection passed on all three lanes at `2c48cd5`; the current `62a0aa2` iOS 26 unsigned Release Simulator/device-SDK builds and bundle inspections also passed. iOS 18.5 phone/tablet tests completed; iOS 26 app tests failed compilation and iOS 27 app/test compilation failed. This is not a signed distribution or physical-device install result.
 - **Status:** Open; Debug-only.
 
-On the Debug simulator, compact navigation tests pair `--ui-testing` with
-`--ui-fresh-compact-settings` on the first launch. This clears only the two
-tab order keys and the three glass preferences. Relaunches omit the second
-flag and read the saved values. Physical devices and Release builds exclude
-the reset.
+On the Debug simulator, `--ui-testing` resets the two pin order keys unless
+the test requests `--ui-keep-pins` on relaunch. Compact navigation tests
+also use `--ui-fresh-compact-settings` on the first launch to clear the
+three glass preferences. Physical devices and Release builds exclude the
+reset.
 
 Synthetic simulator launches also reset Home to its default layout. The
 Home persistence test adds `--ui-keep-home-layout` only on relaunch to check

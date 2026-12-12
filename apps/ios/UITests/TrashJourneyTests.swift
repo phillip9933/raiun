@@ -26,6 +26,7 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertFalse(app.buttons["Restore"].exists)
     XCTAssertFalse(app.buttons["Delete permanently"].exists)
     capture(app, stage: "populated")
+    try exposeAccountForAudit(in: list, navigationTitle: "Deleted files", app: app)
     audit(app, stage: "populated")
     app.buttons["trash.refresh"].tap()
     // This observes the rendered row again, not proof of a new network request.
@@ -74,6 +75,7 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertFalse(app.buttons["Restore"].exists)
     XCTAssertFalse(app.buttons["Download"].exists)
     capture(app, stage: "literal-details")
+    try exposeAccountForAudit(in: details, navigationTitle: "Deleted item", app: app)
     audit(app, stage: "literal-details")
     try closeAndCheckFiles(app)
   }
@@ -397,6 +399,33 @@ final class TrashJourneyTests: XCTestCase {
 
   private enum DetailError: Error { case unavailable }
   private enum LaunchError: Error { case invalidTheme }
+
+  /// A scrolled label can be behind the navigation bar yet still in the AX tree.
+  /// Check the lower values first, then audit the complete account block at rest.
+  @MainActor
+  private func exposeAccountForAudit(
+    in scroll: XCUIElement, navigationTitle: String, app: XCUIApplication
+  ) throws {
+    let name = scroll.staticTexts["Alex Morgan"].firstMatch
+    let title = app.navigationBars[navigationTitle]
+    let top = title.frame.maxY
+    if !name.exists || name.frame.minY < top || !name.isHittable {
+      scroll.swipeDown()
+    }
+    let viewport = CGRect(
+      x: scroll.frame.minX, y: top, width: scroll.frame.width,
+      height: app.buttons["trash.close"].frame.minY - top)
+    let labels =
+      navigationTitle == "Deleted item"
+      ? ["Account", "Alex Morgan", "Server", "Server: cloud.example.invalid", "Personal"]
+      : ["Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"]
+    for label in labels {
+      let field = scroll.staticTexts[label].firstMatch
+      XCTAssertTrue(field.waitForExistence(timeout: 5))
+      XCTAssertTrue(viewport.contains(field.frame) && field.isHittable, label)
+    }
+    capture(app, stage: "audit-" + navigationTitle)
+  }
 
   @MainActor
   @discardableResult

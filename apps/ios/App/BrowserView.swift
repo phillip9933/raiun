@@ -81,6 +81,7 @@ struct BrowserView: View {
   @State private var textEditing: FileActionsTarget?
   @State private var cloudNote: CloudOCNoteSelection?
   @State private var documentApps: FileActionsTarget?
+  @State private var permanentLink: PermanentLinkCopy?
   @State private var fileOpeningChoice: FileOpeningChoiceTarget?
   @State private var pendingFileOpeningChoice: PendingFileOpeningChoice?
   @AppStorage(FileOpeningPreferenceKey.text) private var askBeforeSharingText = false
@@ -285,6 +286,7 @@ struct BrowserView: View {
       })
     return
       navigation
+      .modifier(PermanentLinkConfirmation(pending: $permanentLink, blocked: drawerOpen))
       .confirmationDialog(
         "Remove selected downloads?",
         isPresented: Binding(
@@ -745,7 +747,7 @@ struct BrowserView: View {
         .sheet(item: $folderOfflineDownload) { access in
           FolderOfflineDownloadSheet(access: access, downloads: store.ordinaryFileDownloads)
         }
-        .sheet(item: $scanDestination) { DocumentScanView(destination: $0) }
+        .fullScreenCover(item: $scanDestination) { DocumentScanView(destination: $0) }
         .sheet(item: $draftDestination) {
           PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
         }
@@ -1519,9 +1521,14 @@ struct BrowserView: View {
       }
       .disabled(scenePhase != .active || store.folderDestination() == nil)
       .accessibilityIdentifier("files.new-note-draft")
-      Button("Scan document", systemImage: "doc.viewfinder") {
-        performToolbarAction(presentation) { scanDestination = store.folderDestination() }
+      Button("Scan", systemImage: "doc.viewfinder") {
+        performToolbarAction(presentation) {
+          guard scenePhase == .active else { return }
+          scanDestination = store.folderDestination()
+        }
       }
+      .disabled(scenePhase != .active || store.folderDestination() == nil)
+      .accessibilityIdentifier("files.add.scan")
       Button("Create Space", systemImage: "externaldrive.badge.plus") {
         performToolbarAction(presentation) { openProjectSpaceCreation() }
       }
@@ -2289,6 +2296,16 @@ struct BrowserView: View {
           || item.isEncryptedBoundary
       )
       .accessibilityIdentifier("files.preview")
+    }
+    if !store.isUITest, PermanentLinkCopy.supports(item, space: store.selectedSpace) {
+      FileActionButton(
+        title: "Copy permanent link", systemImage: "link", inline: fullWidth, dispatch: dispatch
+      ) {
+        guard scenePhase == .active, !drawerOpen, current() else { return }
+        permanentLink = PermanentLinkCopy(item: item, scene: sceneID, store: store)
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.copy-permanent-link")
     }
     if store.ordinaryFileCopyAvailable,
       (try? OrdinaryFileCopyReader.validateSource(item)) != nil
