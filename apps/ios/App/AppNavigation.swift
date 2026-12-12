@@ -321,7 +321,9 @@ struct AppNavigation: View {
           finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
           openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
-          isOpen: menuIsOpen, dismiss: closeMenu
+          isOpen: menuIsOpen, isSliding: drawerDrag != 0,
+          mayActivateRow: { showsMenu && canOpenMenu && drawerDrag == 0 },
+          dismiss: closeMenu
         )
         .frame(width: width)
         .offset(x: reduceMotion ? 0 : direction * (distance - width))

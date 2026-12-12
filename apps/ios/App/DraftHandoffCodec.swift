@@ -61,12 +61,13 @@ enum DraftHandoffCodec {
   ) throws -> SealedDraftHandoff {
     let aad = try authenticationData(serverURL: serverURL, driveID: driveID)
     try validateName(name)
-    guard text.utf8.prefix(maxTextBytes + 1).count <= maxTextBytes else {
-      throw DraftHandoffError.textTooLarge
-    }
+    let textLength = text.utf8.prefix(maxTextBytes + 1).count
+    guard textLength <= maxTextBytes else { throw DraftHandoffError.textTooLarge }
     let nameLength = name.utf8.count
-    var payload = Data([UInt8(nameLength >> 8), UInt8(truncatingIfNeeded: nameLength)])
+    var payload = Data(capacity: nameLengthBytes + nameLength + textLength)
     defer { payload.resetBytes(in: payload.indices) }
+    payload.append(UInt8(nameLength >> 8))
+    payload.append(UInt8(truncatingIfNeeded: nameLength))
     payload.append(contentsOf: name.utf8)
     payload.append(contentsOf: text.utf8)
 

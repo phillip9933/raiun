@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 
@@ -9,6 +10,19 @@ final class DraftHandoffCodecTests: XCTestCase {
   private let fixtureCode = "1011-1213-1415-1617-1819-1a1b-1c1d-1e1f"
   private let fixtureName = "下書き 📝.Markdown"
   private let fixtureText = "\u{feff}one\r\n日本語 e\u{301} 🗂\n\0"
+
+  func testOpensSharedNodeInteroperabilityVector() throws {
+    // Matches Android core/sync/src/test/resources/draft-handoff-v1.properties.
+    let base64 =
+      "UkRIRgEQERITFBUWFxgZGhvEIucXhKktV/Rc0NuqQ8gefs4V4UL5Ye3kolx/R8emjTtCkx9jPFoW49zT6+"
+      + "TReQu0HraNq+ESlQ=="
+    let opened = try DraftHandoffCodec.open(
+      serverURL: "https://cloud.example.invalid/subpath", driveID: "synthetic$personal!root",
+      bytes: XCTUnwrap(Data(base64Encoded: base64)), code: "0001-0203-0405-0607-0809-0a0b-0c0d-0e0f"
+    )
+    XCTAssertEqual(Data(opened.name.utf8), Data("下書き.md".utf8))
+    XCTAssertEqual(Data(opened.text.utf8), Data("# Draft\r\nRaiun · 雲 ⚡\n".utf8))
+  }
 
   func testAndroidV1KnownAnswerPreservesExactUTF8AndAcceptsBothCodeFormats() throws {
     // Independently generated with Java JCE AES/GCM/NoPadding and opened by Android's codec.
@@ -106,6 +120,27 @@ final class DraftHandoffCodecTests: XCTestCase {
       XCTAssertThrowsError(try open(bytes, code: fixtureCode)) {
         XCTAssertEqual($0 as? DraftHandoffError, expected)
       }
+    }
+  }
+
+  func testAuthenticatedOversizedTextIsRefusedEvenWhenTheEnvelopeFits() throws {
+    let header = Data([0x52, 0x44, 0x48, 0x46, 0x01])
+    var aad = header
+    for binding in [server, drive] {
+      var length = UInt32(binding.utf8.count).bigEndian
+      withUnsafeBytes(of: &length) { aad.append(contentsOf: $0) }
+      aad.append(contentsOf: binding.utf8)
+    }
+    let key = SymmetricKey(data: Data(16..<32))
+    let nonceBytes = Data(0..<12)
+    let nonce = try AES.GCM.Nonce(data: nonceBytes)
+    let name = Data("note.txt".utf8)
+    let payload = Data([0, UInt8(name.count)]) + name + Data(count: 256 * 1_024 + 1)
+    let box = try AES.GCM.seal(payload, using: key, nonce: nonce, authenticating: aad)
+    let bytes = header + nonceBytes + box.ciphertext + box.tag
+    XCTAssertTrue(DraftHandoffCodec.hasEnvelope(bytes))
+    XCTAssertThrowsError(try open(bytes, code: fixtureCode)) {
+      XCTAssertEqual($0 as? DraftHandoffError, .invalidPayload)
     }
   }
 

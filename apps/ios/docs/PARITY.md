@@ -7,12 +7,24 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 ### December 12 Android follow-up
 
 The comparison uses the Android working copy described in
-`apps/android/docs/SHARED-DESIGN.md`. The new iOS controls need native
-validation. The installed build predates these changes.
+`apps/android/docs/SHARED-DESIGN.md`, including changes after beta 8.
+[0ef5ce95](https://github.com/phillip9933/raiun/actions/runs/48936811596)
+passed 148 of 148 focused tests on each of iOS 18.5 and 27.2. The matching
+[development build](https://github.com/phillip9933/raiun/actions/runs/48936811517)
+was installed in place on an iPhone SE running 27.2.1. Across nine transitions
+through Accounts, Search, the drawer, Settings and Appearance, none of 193
+readable samples showed the startup message. The Add menu showed Scan and
+closed normally. No physical capture or upload was attempted.
+
+The SE drawer followed the finger through 30 distinct intermediate positions.
+One reverse drag over a live row also opened Encrypted Spaces. The follow-up
+disables row actions while sliding and rechecks the drawer state at activation.
+The new regression starts the closing swipe on Transfers. Verify the live
+drawer separately because the hosted test fixture does not offer Vaults.
 
 | Android reference | Current iOS implementation | Remaining checks |
 | --- | --- | --- |
-| BrowserHome and HomeLayoutDialog | Optional Home in the drawer, dock or sidebar. Save the start screen, order and visible sections. Home uses the current account’s admitted Recents and Favorites data. | Cold Home does not fetch remote favorites. Check the new screen, layout persistence and large text on SE. |
+| BrowserHome and HomeLayoutDialog | Optional Home in the drawer, dock or sidebar. Save the start screen, order and visible sections. Home uses the current account’s admitted Recents and Favorites data. | Cold Home does not fetch remote favorites. Both simulators passed Cancel, Save, relaunch and Personal. Check large text on a device. |
 | RaiunShortcutsWidget | App Shortcuts for Home, Recents, Offline and New. Only a ready scene can act on a request. | Check Shortcuts discovery, device and app lock, and routing from a cold launch. No widget is included. |
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
@@ -20,7 +32,7 @@ validation. The installed build predates these changes.
 | Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Show elapsed time on saved MP4 and MOV tiles when the poster reader can load it. Invalidation and eviction remove the duration with the poster. | Verify duration, playback, touch targets and return to the previous view on SE. A server thumbnail alone carries no duration. The timeline does not use EXIF capture dates. |
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
 | On-device recognition | Optional English and Japanese text recognition in downloaded JPEG, PNG and PDF files. The switch starts off. | The synthetic recognition checks passed in both simulators on `725c5a9c`. Physical testing with synthetic files remains open. Encrypted documents are excluded. |
-| DraftContinuation and DraftHandoffCodec | Send draft creates a separate encrypted file in Personal from a saved text, Markdown or OpenCloud note draft. Opening the package in the Personal root requests the code and creates a new local draft. | Check the v1 wire fixtures, native screens, and Android to iOS transfers in both directions. Sending edits of existing server files and vault drafts remains open. |
+| DraftContinuation and DraftHandoffCodec | Send draft creates a separate encrypted file in Personal from a saved text, Markdown or OpenCloud note draft. Opening the package in the Personal root requests the code and creates a new local draft. | Twelve native checks passed per simulator, including a Java v1 fixture. Test the native screens and transfers between signed-in devices in both directions. Sending edits of existing server files and vault drafts remains open. |
 
 The [compact text run](https://github.com/phillip9933/raiun/actions/runs/48931302166)
 at `725c5a9c` passed 135 of 136 focused cases on each simulator. The iOS 18.5

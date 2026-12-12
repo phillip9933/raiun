@@ -380,6 +380,7 @@ jobs:
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
                 -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList
                 -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl
+                -only-testing:RaiunUITests/CompactNavigationUITests/testClosingDrawerAcrossAnActionDoesNotOpenIt
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSavedPinsSurviveLaunchAndUnpinnedDestinationsStayInMenu
                 -only-testing:RaiunUITests/CompactNavigationUITests/testReversingSavedPinsRestoresSpacesToTheDock
                 -only-testing:RaiunUITests/CompactNavigationUITests/testTopBarAndMenuGlassAdjustIndependently

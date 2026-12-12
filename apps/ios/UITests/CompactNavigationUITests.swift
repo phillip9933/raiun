@@ -491,6 +491,31 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testClosingDrawerAcrossAnActionDoesNotOpenIt() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    if try checkSidebarIfPresent(app) { return }
+    assertPersonalReady(in: app)
+    let menu = app.buttons["navigation.menu"]
+    menu.tap()
+    let row = app.buttons["navigation.menu.transfers"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    XCTAssertTrue(row.isHittable)
+    let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+    let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+    start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-from-action")
+    assertPersonalReady(in: app)
+    XCTAssertTrue(app.buttons["files.item.project-plan"].isHittable)
+    menu.tap()
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    XCTAssertTrue(row.isEnabled)
+    app.buttons["navigation.drawer.close"].tap()
+    assertDrawerClosed(in: app, underlyingControl: menu, stage: "drawer-reopened-after-action-drag")
+  }
+
+  @MainActor
   func testRootAccountSearchOpensInlineWithoutLeavingFiles() throws {
     continueAfterFailure = false
     let app = launch(extraArguments: ["--ui-space-discovery-failure"])

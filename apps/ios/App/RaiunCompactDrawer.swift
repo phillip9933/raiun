@@ -14,6 +14,8 @@ struct RaiunCompactDrawer: View {
   let openSettings: () -> Void
   let personalStorage: CloudSpacePresentation?
   let isOpen: Bool
+  let isSliding: Bool
+  let mayActivateRow: () -> Bool
   let dismiss: () -> Void
 
   private static let communityURL = URL(string: "https://github.com/orgs/opencloud-eu/discussions")!
@@ -57,6 +59,9 @@ struct RaiunCompactDrawer: View {
           }
           .frame(minHeight: max(0, viewport.size.height - 16))
           .padding(8)
+          // A moving row can remain under the finger for the entire close
+          // gesture. Cancel its press without disabling the outer drag.
+          .disabled(isSliding || !isOpen)
         }
         .accessibilityIdentifier("navigation.drawer.items")
       }
@@ -110,7 +115,11 @@ struct RaiunCompactDrawer: View {
     _ title: LocalizedStringKey, image: String, selected: Bool = false,
     action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
+    Button {
+      // The drag can finish before SwiftUI delivers the button action.
+      guard mayActivateRow() else { return }
+      action()
+    } label: {
       drawerLabel(title, image: image)
         .background(selected ? theme.accent.opacity(0.12) : .clear, in: Capsule())
     }
