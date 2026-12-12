@@ -1,6 +1,531 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "The encrypted copy could not be confirmed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die verschlüsselte Kopie konnte nicht bestätigt werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar la copia cifrada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de confirmer la copie chiffrée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化されたコピーを確認できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar a cópia encriptada."
+          }
+        }
+      }
+    },
+    "Continue on another device": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf einem anderen Gerät fortfahren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar en otro dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer sur un autre appareil"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のデバイスで続ける"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar noutro dispositivo"
+          }
+        }
+      }
+    },
+    "Save an encrypted copy in Personal. The original and your local draft stay unchanged. The next screen shows a code you’ll need to open the copy on another device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere eine verschlüsselte Kopie in Personal. Das Original und dein lokaler Entwurf bleiben unverändert. Auf dem nächsten Bildschirm wird ein Code angezeigt, den du zum Öffnen der Kopie auf einem anderen Gerät brauchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda una copia cifrada en Personal. El original y tu borrador local no cambian. La siguiente pantalla mostrará un código que necesitarás para abrir la copia en otro dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez une copie chiffrée dans Personal. L’original et votre brouillon local restent inchangés. L’écran suivant affichera un code nécessaire pour ouvrir la copie sur un autre appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal に暗号化したコピーを保存します。元のファイルとこのデバイスの下書きは変更されません。次の画面にコードが表示されます。別のデバイスでコピーを開くときに必要です。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde uma cópia encriptada em Personal. O original e o seu rascunho local mantêm-se inalterados. O ecrã seguinte mostrará um código necessário para abrir a cópia noutro dispositivo."
+          }
+        }
+      }
+    },
+    "Create encrypted copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselte Kopie erstellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear copia cifrada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer une copie chiffrée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化したコピーを作成"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar cópia encriptada"
+          }
+        }
+      }
+    },
+    "Your draft code": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurfscode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de tu borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code de votre brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きコード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código do seu rascunho"
+          }
+        }
+      }
+    },
+    "Open %@ in Personal on your other device with the same account. Enter this code there. Keep it separate from the file.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne %@ in Personal auf deinem anderen Gerät mit demselben Konto. Gib dort diesen Code ein. Bewahre ihn getrennt von der Datei auf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre %@ en Personal en tu otro dispositivo con la misma cuenta. Introduce allí este código. Guárdalo por separado del archivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez %@ dans Personal sur votre autre appareil avec le même compte. Saisissez-y ce code. Conservez-le séparément du fichier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のデバイスで同じアカウントを使って Personal の %@ を開き、このコードを入力してください。コードはファイルとは別に保管してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra %@ em Personal no outro dispositivo com a mesma conta. Introduza aí este código. Guarde-o separado do ficheiro."
+          }
+        }
+      }
+    },
+    "This code won’t be shown again. The encrypted file stays in Personal until you delete it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Code wird nicht erneut angezeigt. Die verschlüsselte Datei bleibt in Personal, bis du sie löschst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código no volverá a mostrarse. El archivo cifrado permanecerá en Personal hasta que lo elimines."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce code ne sera plus affiché. Le fichier chiffré reste dans Personal jusqu’à sa suppression."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコードは再表示されません。暗号化ファイルは削除するまで Personal に残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código não voltará a ser apresentado. O ficheiro encriptado fica em Personal até o eliminar."
+          }
+        }
+      }
+    },
+    "Continue a draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf fortsetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar un borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer un brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きを続ける"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar um rascunho"
+          }
+        }
+      }
+    },
+    "Enter the code from your other device. This creates a separate local draft in Personal. No existing files will change.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib den Code von deinem anderen Gerät ein. Dadurch wird ein separater lokaler Entwurf in Personal erstellt. Vorhandene Dateien bleiben unverändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce el código de tu otro dispositivo. Esto creará un borrador local independiente en Personal. No se cambiará ningún archivo existente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez le code de votre autre appareil. Un brouillon local distinct sera créé dans Personal. Aucun fichier existant ne sera modifié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のデバイスに表示されたコードを入力してください。Personal に別のローカル下書きを作成します。既存のファイルは変更されません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduza o código do outro dispositivo. Será criado um rascunho local separado em Personal. Nenhum ficheiro existente será alterado."
+          }
+        }
+      }
+    },
+    "Draft code": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurfscode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código del borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code du brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きコード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código do rascunho"
+          }
+        }
+      }
+    },
+    "Open draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きを開く"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir rascunho"
+          }
+        }
+      }
+    },
+    "Check the code and that this is the original file in Personal for the same account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe den Code und ob dies die Originaldatei in Personal für dasselbe Konto ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba el código y que este sea el archivo original de Personal para la misma cuenta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez le code et qu’il s’agit du fichier original dans Personal pour le même compte."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コードと、同じアカウントの Personal にある元のファイルかどうかを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique o código e se este é o ficheiro original em Personal da mesma conta."
+          }
+        }
+      }
+    },
+    "Open this encrypted draft from the top level of Personal on the original account.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne diesen verschlüsselten Entwurf auf dem ursprünglichen Konto in Personal auf oberster Ebene."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre este borrador cifrado desde el nivel superior de Personal con la cuenta original."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez ce brouillon chiffré à la racine de Personal avec le compte d’origine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元のアカウントで Personal の最上位からこの暗号化下書きを開いてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este rascunho encriptado no nível superior de Personal com a conta original."
+          }
+        }
+      }
+    },
+    "%@ (draft)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (Entwurf)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (borrador)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (brouillon)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（下書き）"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (rascunho)"
+          }
+        }
+      }
+    },
+    "Send draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf senden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar borrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer le brouillon"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きを送る"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar rascunho"
+          }
+        }
+      }
+    },
     "Search this account": {
       "extractionState": "manual",
       "localizations": {

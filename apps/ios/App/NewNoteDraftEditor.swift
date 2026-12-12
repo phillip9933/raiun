@@ -31,6 +31,8 @@ struct NewNoteDraftEditor: View {
   @State private var publication: NewNotePublicationMarker?
   @State private var checkingPublication = false
   @State private var uploadUncertain = false
+  @State private var sendingTo: CloudSpace?
+  @Environment(\.isSceneCaptured) private var captured
   @State private var closing = false
 
   private static let emptyNote = Data(#"{"type":"doc","content":[{"type":"paragraph"}]}"#.utf8)
@@ -73,6 +75,11 @@ struct NewNoteDraftEditor: View {
       }
     }
     .interactiveDismissDisabled()
+    .sheet(item: $sendingTo) { personal in
+      if let revision, current {
+        SendDraftView(session: session, revision: revision, personal: personal)
+      }
+    }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { save(andClose: true) }
         .disabled(!inputAdmitted || !canSave)
@@ -127,6 +134,22 @@ struct NewNoteDraftEditor: View {
             uploadTask.cancel()
           }
           .accessibilityIdentifier("note-draft.stop-upload")
+        }
+        if let personal = store.draftHandoffPersonal, revision != nil,
+          store.draftUploadDestination(session) != nil
+        {
+          Button("Send draft") {
+            nameFocused = false
+            snapshot { bytes in
+              guard let bytes, bytes == baseline, !nameChanged else {
+                message = "Save the draft before uploading."
+                return
+              }
+              sendingTo = personal
+            }
+          }
+          .disabled(!inputAdmitted || captured || publication != nil || uploadUncertain)
+          .accessibilityIdentifier("note-draft.send")
         }
         if let message {
           Text(message)

@@ -353,6 +353,8 @@ jobs:
                 -only-testing:RaiunAppTests/LocalFileChecksTests
                 -only-testing:RaiunAppTests/LocalImageTextSearchTests
                 -only-testing:RaiunAppTests/DocumentScanFlowTests
+                -only-testing:RaiunAppTests/DraftHandoffCodecTests
+                -only-testing:RaiunAppTests/DraftHandoffTests
                 -only-testing:RaiunAppTests/LibraryRenderingTests/testScanReviewUsesCurrentFolderWithoutStartingUpload
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testReviewedScanNamesAreBoundedAndValidateEveryDestination
                 -only-testing:RaiunAppTests/FileLibraryUploadTests/testScanRetryKeepsOnlyUnsentSuffixAfterSecondPagePreflightFailure

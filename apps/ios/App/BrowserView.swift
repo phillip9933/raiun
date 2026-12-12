@@ -81,6 +81,7 @@ struct BrowserView: View {
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
   @State private var cloudNote: CloudOCNoteSelection?
+  @State private var draftHandoff: DraftHandoffSelection?
   @State private var documentApps: FileActionsTarget?
   @State private var permanentLink: PermanentLinkCopy?
   @State private var fileOpeningChoice: FileOpeningChoiceTarget?
@@ -654,6 +655,7 @@ struct BrowserView: View {
           projectSpaceEdit = nil
           draftDestination = nil
           cloudNote = nil
+          draftHandoff = nil
           fileOpeningChoice = nil
           pendingFileOpeningChoice = nil
         }
@@ -675,6 +677,7 @@ struct BrowserView: View {
             projectSpaceEdit = nil
             draftDestination = nil
             cloudNote = nil
+            draftHandoff = nil
             fileOpeningChoice = nil
             pendingFileOpeningChoice = nil
           }
@@ -776,6 +779,7 @@ struct BrowserView: View {
           PrepareNewTextDraftView(destination: $0.folder, kind: $0.kind)
         }
         .sheet(item: $cloudNote) { LocalOCNoteView(cloudSelection: $0) }
+        .sheet(item: $draftHandoff) { ReceiveDraftView(selection: $0) }
         .sheet(item: $backupDestination) { FolderBackupSetupView(destination: $0) }
         .sheet(item: $photoBackupDestination) { destination in
           PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
@@ -2598,6 +2602,17 @@ struct BrowserView: View {
   }
 
   private func preview(_ item: CloudItem) {
+    if item.name.lowercased().hasSuffix(".raiundraft") {
+      guard scenePhase == .active, draftHandoff == nil else { return }
+      if let selection = DraftHandoffSelection(item: item, scene: sceneID, store: store) {
+        draftHandoff = selection
+      } else {
+        store.message = String(
+          localized:
+            "Open this encrypted draft from the top level of Personal on the original account.")
+      }
+      return
+    }
     guard CloudOCNoteSelection.usesNoteViewer(item) else {
       store.preview(item)
       return

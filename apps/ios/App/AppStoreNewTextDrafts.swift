@@ -357,6 +357,36 @@ extension AppStore {
     return receipt.result
   }
 
+  func sendSavedDraft(
+    _ session: NewTextDraftSession, revision: UUID, to personal: CloudSpace
+  ) async throws -> DraftHandoffCode {
+    let review = try reviewDraftUpload(session, revision: revision)
+    let saved = try checkedDraftUpload(review, session: session)
+    guard let text = String(data: saved.body, encoding: .utf8),
+      Data(text.utf8) == saved.body, handoffPersonalIsCurrent(personal)
+    else { throw TextDraftError.changed }
+    let account = session.access.account
+    let sealed = try DraftHandoffCodec.seal(
+      serverURL: DraftHandoffBinding.server(account.server), driveID: personal.id,
+      name: review.filename, text: text)
+    // Block replacement, removal or publication of the source while sending.
+    // This copy does not set or clear the source's normal publication marker.
+    let lease = ScanBatchAdmission()
+    activeDraftUploads[review.draftID] = lease
+    defer {
+      lease.revoke()
+      activeDraftUploads[review.draftID] = nil
+    }
+    return try await publishDraftHandoff(
+      sealed, account: account, source: review.destination, personal: personal, lease: lease
+    ) { [weak self] in
+      guard let self, self.activeDraftUploads[review.draftID] === lease,
+        self.handoffPersonalIsCurrent(personal),
+        try self.checkedDraftUpload(review, session: session).body == saved.body
+      else { throw TextDraftError.changed }
+    }
+  }
+
   private func checkedDraftUpload(
     _ review: DraftUploadReview, session: NewTextDraftSession
   ) throws -> SavedNewTextDraft {

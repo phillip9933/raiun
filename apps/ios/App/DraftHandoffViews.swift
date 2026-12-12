@@ -1,0 +1,212 @@
+import RaiunCore
+import SwiftUI
+
+struct SendDraftView: View {
+  let session: NewTextDraftSession
+  let revision: UUID
+  let personal: CloudSpace
+
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.isSceneCaptured) private var captured
+  @State private var operation: Task<Void, Never>?
+  @State private var result: DraftHandoffCode?
+  @State private var failed = false
+  @State private var closed = false
+
+  private var admitted: Bool {
+    !closed && phase == .active && !captured && store.isLocalTextDraftSessionCurrent(session)
+      && store.handoffPersonalIsCurrent(personal)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        if admitted {
+          if let result {
+            Section {
+              Text(verbatim: result.code)
+                .font(.title3.monospaced())
+                .fixedSize(horizontal: false, vertical: true)
+                .privacySensitive()
+              Text(
+                "Open \(result.filename) in Personal on your other device with the same account. Enter this code there. Keep it separate from the file."
+              )
+            }
+            Section {
+              Text(
+                "This code won’t be shown again. The encrypted file stays in Personal until you delete it."
+              )
+            }
+          } else if failed {
+            Text("The encrypted copy could not be confirmed.")
+            Text("Check Transfers and the destination for the files that were sent.")
+          } else {
+            Section {
+              Text(
+                "Save an encrypted copy in Personal. The original and your local draft stay unchanged. The next screen shows a code you’ll need to open the copy on another device."
+              )
+              if operation != nil {
+                ProgressView()
+              } else {
+                Button("Create encrypted copy", action: send)
+                  .accessibilityIdentifier("draft-handoff.confirm")
+              }
+            }
+          }
+        }
+      }
+      .navigationTitle(Text(title))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(closeLabel, action: close)
+        }
+      }
+    }
+    .interactiveDismissDisabled(operation != nil || result != nil)
+    .privacySensitive()
+    .onChange(of: admitted, initial: true) { _, allowed in
+      if !allowed { close() }
+    }
+    .onDisappear { clear() }
+  }
+
+  private var title: LocalizedStringKey {
+    result == nil ? "Continue on another device" : "Your draft code"
+  }
+
+  private var closeLabel: LocalizedStringKey { result == nil && !failed ? "Cancel" : "Done" }
+
+  private func send() {
+    guard admitted, operation == nil, result == nil, !failed else { return }
+    operation = Task { @MainActor in
+      defer { operation = nil }
+      do {
+        let code = try await store.sendSavedDraft(session, revision: revision, to: personal)
+        guard admitted, !Task.isCancelled else { return }
+        result = code
+      } catch {
+        if admitted && !Task.isCancelled { failed = true }
+      }
+    }
+  }
+
+  private func clear() {
+    closed = true
+    operation?.cancel()
+    operation = nil
+    result = nil
+  }
+
+  private func close() {
+    guard !closed else { return }
+    clear()
+    dismiss()
+  }
+}
+
+struct ReceiveDraftView: View {
+  let selection: DraftHandoffSelection
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.isSceneCaptured) private var captured
+  @State private var code = ""
+  @State private var operation: Task<Void, Never>?
+  @State private var draft: NewTextDraftSession?
+  @State private var failed = false
+  @State private var closed = false
+
+  private var admitted: Bool {
+    !closed && phase == .active && !captured && selection.isCurrent(in: store)
+  }
+
+  var body: some View {
+    NavigationStack {
+      if admitted {
+        if let draft {
+          LocalDraftEditor(session: draft, title: "Continue a draft", close: close)
+        } else {
+          prompt
+        }
+      }
+    }
+    .privacySensitive()
+    .interactiveDismissDisabled(operation != nil)
+    .onChange(of: admitted, initial: true) { _, allowed in
+      if !allowed { close() }
+    }
+    .onDisappear { clear() }
+  }
+
+  private var prompt: some View {
+    Form {
+      Section {
+        Text(
+          "Enter the code from your other device. This creates a separate local draft in Personal. No existing files will change."
+        )
+        SecureField("Draft code", text: $code)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .disabled(operation != nil)
+          .accessibilityIdentifier("draft-handoff.code")
+          .onChange(of: code) { _, value in
+            if value.utf8.count > 39 { code = "" }
+          }
+          .onSubmit(receive)
+        if failed {
+          Text(
+            "Check the code and that this is the original file in Personal for the same account.")
+        }
+        if operation == nil {
+          Button("Open draft", action: receive)
+            .disabled(!DraftHandoffCodec.isValidCode(code))
+        } else {
+          ProgressView()
+        }
+      }
+    }
+    .navigationTitle("Continue a draft")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Cancel", role: .cancel, action: close)
+      }
+    }
+  }
+
+  private func receive() {
+    guard admitted, operation == nil, draft == nil, DraftHandoffCodec.isValidCode(code) else {
+      return
+    }
+    let submitted = code
+    code = ""
+    failed = false
+    operation = Task { @MainActor in
+      defer { operation = nil }
+      do {
+        let opened = try await store.receiveDraftHandoff(selection, code: submitted)
+        guard admitted, !Task.isCancelled else { return }
+        draft = opened
+      } catch {
+        if admitted && !Task.isCancelled { failed = true }
+      }
+    }
+  }
+
+  private func clear() {
+    closed = true
+    operation?.cancel()
+    operation = nil
+    code = ""
+    draft = nil
+  }
+
+  private func close() {
+    guard !closed else { return }
+    clear()
+    dismiss()
+  }
+}

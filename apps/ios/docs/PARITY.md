@@ -19,7 +19,26 @@ validation. The installed build predates these changes.
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
 | Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Show elapsed time on saved MP4 and MOV tiles when the poster reader can load it. Invalidation and eviction remove the duration with the poster. | Verify duration, playback, touch targets and return to the previous view on SE. A server thumbnail alone carries no duration. The timeline does not use EXIF capture dates. |
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
-| On-device recognition | Optional English and Japanese text recognition in downloaded JPEG, PNG and PDF files. The switch starts off. | Verify synthetic PDF recognition in both simulator runtimes, then on SE with test files. Encrypted documents are excluded. |
+| On-device recognition | Optional English and Japanese text recognition in downloaded JPEG, PNG and PDF files. The switch starts off. | The synthetic recognition checks passed in both simulators on `725c5a9c`. Physical testing with synthetic files remains open. Encrypted documents are excluded. |
+| DraftContinuation and DraftHandoffCodec | Send draft creates a separate encrypted file in Personal from a saved text, Markdown or OpenCloud note draft. Opening the package in the Personal root requests the code and creates a new local draft. | Check the v1 wire fixtures, native screens, and Android to iOS transfers in both directions. Sending edits of existing server files and vault drafts remains open. |
+
+The [compact text run](https://github.com/phillip9933/raiun/actions/runs/48931302166)
+at `725c5a9c` passed 135 of 136 focused cases on each simulator. The iOS 18.5
+failure was in the positive Search results accessibility audit. On iOS 27.2,
+the recording showed Personal after relaunching Home and tapping the shortcut,
+but the location predicate timed out. Both runs passed the Add menu checks
+and synthetic scan review. The simulator does not exercise the camera.
+
+Draft transfer uses the Android v1 server and Personal drive binding. The
+sender checks the saved revision and creates a random .raiundraft file with
+a create-only upload. The code appears after acknowledgement. Closing the
+sheet, losing activity or starting capture drops the displayed code. Keep it
+separate from the file. A code can open the same file again. Each import
+creates a new local draft. The app never removes the remote file automatically.
+An interrupted upload can leave an encrypted file without a recoverable code.
+On iOS the original folder must be open to send. A received name outside the
+local editor’s rules gets a unique basename. The editor checks the document
+contents before saving.
 
 Recognition shares a budget of eight files, 32 MiB, 32 million pixels and
 20 seconds per search. Each file may use up to 8 MiB and six seconds. PDFs
@@ -40,7 +59,7 @@ Camera capture, folder selection and actual transfers still need an SE check.
 Recovery after relaunch and scanning into encrypted folders remain open.
 
 The Android work following beta 6 also covers manual two-way folder sync,
-encrypted camera backup, offline encrypted editing and cross-device
+encrypted camera backup, offline encrypted editing and additional cross-device
 continuity. Track these separately while the Android
 implementation evolves. None has passed iOS acceptance.
 

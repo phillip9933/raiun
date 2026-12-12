@@ -132,20 +132,46 @@ public struct OpenCloudClient: Sendable {
     try Task.checkCancellation()
   }
 
+  /// Draft packages never go to a shared project, even if its root previously
+  /// appeared as Personal. Check every Graph page and the live DAV root.
+  public func verifyDraftHandoffRoot(
+    _ space: CloudSpace, credential: AccessCredential
+  ) async throws {
+    guard space.isPersonal == true, space.isProject != true,
+      try await matchesOrdinarySpace(
+        space, credential: credential, personalOnly: true,
+        admits: { $0.driveType?.isPersonal == true && $0.root?.deleted == nil })
+    else { throw OrdinaryPlacementError.unverifiedMetadata }
+    try await checkExactOrdinaryFolder(
+      space.davRoot, expectedID: space.rootItemID, in: space, credential: credential)
+    try Task.checkCancellation()
+  }
+
   private func matchesOrdinarySpace(
-    _ captured: CloudSpace, credential: AccessCredential, admits: (Drive) -> Bool
+    _ captured: CloudSpace, credential: AccessCredential, personalOnly: Bool = false,
+    admits: (Drive) -> Bool
   ) async throws -> Bool {
     // Include encrypted and trashed entries in the uniqueness check. A second
     // drive must not be able to advertise the same physical DAV root.
     let matches: [(id: String, root: DriveRoot, ordinary: Bool)] = try await listGraphSpaces(
       credential: credential, requireCompleteResponse: true
     ) { drive, policy in
-      guard let root = drive.root else { return nil }
+      // A second Personal drive or a duplicate identifier makes the target ambiguous.
+      let candidate =
+        personalOnly
+        && (drive.driveType?.isPersonal == true || drive.id.utf8.elementsEqual(captured.id.utf8))
+      guard let root = drive.root else {
+        if candidate { throw OrdinaryPlacementError.unverifiedMetadata }
+        return nil
+      }
       let rootParts = root.webDavUrl.cloudPathSegments
       let capturedParts = captured.davRoot.cloudPathSegments
       guard rootParts.count == capturedParts.count,
         zip(rootParts, capturedParts).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) })
-      else { return nil }
+      else {
+        if candidate { throw OrdinaryPlacementError.unverifiedMetadata }
+        return nil
+      }
       try policy.davRoot(root.webDavUrl)
       return (
         drive.id, root,

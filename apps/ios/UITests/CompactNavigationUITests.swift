@@ -229,7 +229,7 @@ final class CompactNavigationUITests: XCTestCase {
     continueAfterFailure = false
     let app = launch(extraArguments: ["--ui-backup-settings-hub"])
     defer { app.terminate() }
-    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    assertPersonalReady(in: app)
     try NavigationJourney.open("home", in: app)
     let page = app.scrollViews["home.page"]
     let customize = app.buttons["home.customize"]
@@ -262,7 +262,7 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertLessThan(app.buttons["home.open.recents"].frame.maxY, quick.frame.minY)
     XCTAssertTrue(quick.isHittable)
     quick.tap()
-    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    assertPersonalReady(in: app)
   }
 
   @MainActor
@@ -303,7 +303,7 @@ final class CompactNavigationUITests: XCTestCase {
     continueAfterFailure = false
     let app = launch()
     defer { app.terminate() }
-    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    assertPersonalReady(in: app)
     app.buttons["files.view-history"].tap()
     let checks = app.buttons["files.local-checks"]
     let panel = app.scrollViews["files.view-history.actions"]
@@ -331,12 +331,23 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(done.isHittable)
     done.tap()
     XCTAssertTrue(done.waitForNonExistence(timeout: 15))
-    // Wait on one element. Multiple remote queries inside a predicate can
-    // exhaust its timeout before XCTest checks the location on a busy SE.
-    let toolbar = app.descendants(matching: .any)["files.top-search-bar"]
-    XCTAssertTrue(toolbar.waitForExistence(timeout: 15))
-    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
+    assertPersonalReady(in: app)
     XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+  }
+
+  @MainActor
+  private func assertPersonalReady(
+    in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    // Match the destination in a single query. Running the entire chrome check
+    // inside a polling predicate can time out mid-query on the SE.
+    let personal = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND value == %@", "files.all-spaces", "Personal")
+    ).firstMatch
+    let found = personal.waitForExistence(timeout: 15)
+    let complete = found && FilesBrowserChrome.isAt("Personal", in: app)
+    if !complete { captureHitFailure(app, name: "personal-after-transition") }
+    XCTAssertTrue(complete, "Expected the complete Personal browser", file: file, line: line)
   }
 
   @MainActor

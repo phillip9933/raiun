@@ -287,7 +287,7 @@ struct LocalTextDraftsView: View {
   }
 }
 
-private struct LocalDraftEditor: View {
+struct LocalDraftEditor: View {
   let session: NewTextDraftSession
   let title: LocalizedStringKey
   let close: @MainActor () -> Void
@@ -320,6 +320,8 @@ private struct NewTextDraftEditor: View {
   @State private var showSaved = false
   @State private var confirmClose = false
   @State private var publishing = false
+  @State private var sendingTo: CloudSpace?
+  @Environment(\.isSceneCaptured) private var captured
   @State private var markdownPreview: [MarkdownPreviewBlock]?
   @State private var rejectedFields: Set<Field> = []
   @State private var closing = false
@@ -384,6 +386,11 @@ private struct NewTextDraftEditor: View {
       }
     }
     .interactiveDismissDisabled(dirty || publishing)
+    .sheet(item: $sendingTo) { personal in
+      if let revision, current, !dirty, !publishing {
+        SendDraftView(session: session, revision: revision, personal: personal)
+      }
+    }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { if save() { exit() } }
         .disabled(!rejectedFields.isEmpty)
@@ -480,6 +487,14 @@ private struct NewTextDraftEditor: View {
         PlainTextDraftPublicationSection(
           session: session, revision: revision, current: current, dirty: dirty,
           dismissKeyboard: { focused = nil }, publishing: $publishing)
+        if let personal = store.draftHandoffPersonal, store.draftUploadDestination(session) != nil {
+          Button("Send draft") {
+            focused = nil
+            sendingTo = personal
+          }
+          .disabled(!current || captured || dirty || publishing)
+          .accessibilityIdentifier("text-draft.send")
+        }
       }
     }
     .scrollDismissesKeyboard(.interactively)
