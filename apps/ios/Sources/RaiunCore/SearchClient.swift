@@ -9,6 +9,40 @@ public struct SearchLocator: Hashable, Sendable {
   public let url: URL
   public let name: String
   public let isFolder: Bool
+  /// Optional server hints for refining the displayed search page only.
+  public let listedFileType: CloudItem.ListedFileType?
+  public let size: Int64?
+  public let modifiedAt: Date?
+
+  init(
+    accountID: String, space: CloudSpace, resourceID: String, url: URL, name: String,
+    isFolder: Bool, listedFileType: CloudItem.ListedFileType? = nil, size: Int64? = nil,
+    modifiedAt: Date? = nil
+  ) {
+    self.accountID = accountID
+    self.space = space
+    self.resourceID = resourceID
+    self.url = url
+    self.name = name
+    self.isFolder = isFolder
+    self.listedFileType = listedFileType
+    self.size = size
+    self.modifiedAt = modifiedAt
+  }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.accountID == rhs.accountID && lhs.space == rhs.space && lhs.resourceID == rhs.resourceID
+      && lhs.url == rhs.url && lhs.name == rhs.name && lhs.isFolder == rhs.isFolder
+  }
+
+  public func hash(into hasher: inout Hasher) {
+    hasher.combine(accountID)
+    hasher.combine(space)
+    hasher.combine(resourceID)
+    hasher.combine(url)
+    hasher.combine(name)
+    hasher.combine(isFolder)
+  }
 }
 
 /// General search is capped and cannot establish inventory completeness or absence.
@@ -139,7 +173,7 @@ public struct SearchClient: Sendable {
       .replacingOccurrences(of: "'", with: "&apos;")
     return """
       <?xml version="1.0" encoding="utf-8"?>
-      <oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop><v:integrity-id/><oc:id/><oc:fileid/><oc:name/><d:resourcetype/><d:getcontenttype/></d:prop><oc:search><oc:pattern>\(escaped)</oc:pattern><oc:limit>\(requestLimit)</oc:limit></oc:search></oc:search-files>
+      <oc:search-files xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:v="ocrclone"><d:prop><v:integrity-id/><oc:id/><oc:fileid/><oc:name/><d:resourcetype/><d:getcontenttype/><d:getcontentlength/><d:getlastmodified/></d:prop><oc:search><oc:pattern>\(escaped)</oc:pattern><oc:limit>\(requestLimit)</oc:limit></oc:search></oc:search-files>
       """
   }
 }

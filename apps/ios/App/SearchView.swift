@@ -31,6 +31,7 @@ struct SearchView: View {
   @State private var selectionTask: Task<Void, Never>?
   @State private var queryID = UUID()
   @State private var retryCount = 0
+  @State private var filters = SearchResultFilters()
   @State private var savedCopyScope: SavedCopySearchScope?
   @State private var savedCopyFailure: LocalizedStringKey?
   @State private var savedCopyHost = LocalPreviewPresentationHost()
@@ -115,6 +116,10 @@ struct SearchView: View {
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("search.account.candidate-notice")
       }
+      if available && !query.isEmpty {
+        SearchResultFilterControls(filters: $filters) { focused = false }
+          .disabled(locating)
+      }
       savedCopyResults
       if !available {
         Text(AccountSearchError.unavailable.localizedDescription)
@@ -124,45 +129,9 @@ struct SearchView: View {
         Button("Retry search") { retryCount += 1 }
           .disabled(locating)
       } else if searching {
-        ProgressView("Searching…")
-      } else if let page {
-        if page.isCapped {
-          Text("Showing up to 50 matches. Refine your search to find more.")
-            .foregroundStyle(theme.mutedText)
-        }
-        if page.locators.isEmpty && currentSavedCopyResults?.records.isEmpty != false {
-          Text(
-            page.isCapped
-              ? "No ordinary files in these results." : "No matching ordinary files.")
-        }
-        ForEach(page.locators, id: \.self) { locator in
-          Button {
-            locate(locator)
-          } label: {
-            HStack(alignment: .top, spacing: 14) {
-              // Match the ordinary file row: decorative icons must not take
-              // width away from filenames as Dynamic Type increases.
-              Image(systemName: locator.isFolder ? "folder" : "doc")
-                .font(.system(size: 26)).foregroundStyle(theme.accent)
-                .frame(width: 34).accessibilityHidden(true)
-                .settingsProbeGeometry("Search result icon")
-              VStack(alignment: .leading, spacing: 4) {
-                Text(locator.name).font(.body).foregroundStyle(.primary)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .settingsProbeGeometry("Search result title")
-                Text(locator.space.name).font(.caption)
-                  .foregroundStyle(theme.mutedText)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .settingsProbeGeometry("Search result space")
-                Text("Show in folder").font(.caption)
-                  .foregroundStyle(theme.mutedText)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .settingsProbeGeometry("Search result action")
-              }.frame(maxWidth: .infinity, alignment: .leading)
-                .settingsProbeGeometry("Search result column")
-            }
-          }.disabled(locating).settingsProbeGeometry("Search result row")
-        }
+        ProgressView("Searching the server…")
+      } else if let page, page.pattern == query {
+        serverResults(page)
       } else {
         Text("Search ordinary files and folders across this account’s Spaces.")
           .foregroundStyle(theme.mutedText)
@@ -209,6 +178,7 @@ struct SearchView: View {
         focused = false
         page = nil
         failure = nil
+        filters = SearchResultFilters()
         revokeSavedCopyScope()
       }
     }
@@ -222,7 +192,10 @@ struct SearchView: View {
         revokeSavedCopyScope()
       }
     }
-    .onChange(of: query) { _, _ in savedCopyFailure = nil }
+    .onChange(of: query) { _, current in
+      savedCopyFailure = nil
+      if current.isEmpty { filters = SearchResultFilters() }
+    }
     .onReceive(store.appLock.objectWillChange) { _ in
       revokeSavedCopyScope()
     }
@@ -235,8 +208,66 @@ struct SearchView: View {
       focused = false
       pattern = ""
       page = nil
+      filters = SearchResultFilters()
       revokeSavedCopyScope()
     }
+  }
+
+  private func serverResults(_ page: SearchPage) -> some View {
+    let locators = filters.apply(to: page.locators, now: .now)
+    return Section {
+      if page.isCapped {
+        Text("Showing up to 50 matches. Refine your search to find more.")
+          .foregroundStyle(theme.mutedText)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("search.account.server.cap")
+      }
+      if locators.isEmpty {
+        if !page.locators.isEmpty {
+          Text("No server results match these filters.")
+            .accessibilityIdentifier("search.account.server.filtered-empty")
+        } else {
+          Text(
+            page.isCapped
+              ? "No ordinary files in these results." : "No matching ordinary files.")
+        }
+      }
+      ForEach(locators, id: \.self) { locator in
+        serverResultRow(locator)
+      }
+    } header: {
+      Text("Server results")
+        .accessibilityIdentifier("search.account.server.section")
+    }
+  }
+
+  private func serverResultRow(_ locator: SearchLocator) -> some View {
+    Button {
+      locate(locator)
+    } label: {
+      HStack(alignment: .top, spacing: 14) {
+        // Match the ordinary file row: decorative icons must not take
+        // width away from filenames as Dynamic Type increases.
+        Image(systemName: locator.isFolder ? "folder" : "doc")
+          .font(.system(size: 26)).foregroundStyle(theme.accent)
+          .frame(width: 34).accessibilityHidden(true)
+          .settingsProbeGeometry("Search result icon")
+        VStack(alignment: .leading, spacing: 4) {
+          Text(locator.name).font(.body).foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .settingsProbeGeometry("Search result title")
+          Text(locator.space.name).font(.caption)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .settingsProbeGeometry("Search result space")
+          Text("Show in folder").font(.caption)
+            .foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .settingsProbeGeometry("Search result action")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+          .settingsProbeGeometry("Search result column")
+      }
+    }.disabled(locating).settingsProbeGeometry("Search result row")
   }
 
   private var recordsSyntheticGeometry: Bool {

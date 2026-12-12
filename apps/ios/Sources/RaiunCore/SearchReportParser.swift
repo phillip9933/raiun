@@ -23,6 +23,10 @@ enum SearchReportParser {
     var paths = Set<[Data]>()
     var identities = Set<[Data]>()
     var locators: [SearchLocator] = []
+    let dateFormatter = DateFormatter()
+    dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+    dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+    dateFormatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
     for response in document.children {
       try Task.checkCancellation()
       try response.requireWhitespace()
@@ -70,16 +74,32 @@ enum SearchReportParser {
       if isRoot { continue }
       try policy.resource(url, in: space.davRoot)
       try EndpointPolicy.validateName(name)
+      let isFolder = !resourceType.children.isEmpty
+      let size = properties.presentationHint("getcontentlength", maximumBytes: 19).flatMap {
+        $0.utf8.allSatisfy { (48...57).contains($0) } ? Int64($0) : nil
+      }
+      let modifiedAt = properties.presentationHint("getlastmodified", maximumBytes: 64)
+        .flatMap(dateFormatter.date(from:))
       locators.append(
         SearchLocator(
           accountID: account.id, space: space, resourceID: resourceID, url: url,
-          name: name, isFolder: !resourceType.children.isEmpty))
+          name: name, isFolder: isFolder, listedFileType: isFolder ? nil : listedFileType(mime),
+          size: isFolder ? nil : size, modifiedAt: modifiedAt))
     }
     try Task.checkCancellation()
     return SearchPage(
       accountID: account.id, pattern: pattern,
       locators: Array(locators.prefix(SearchClient.displayLimit)),
       isCapped: document.children.count > SearchClient.displayLimit)
+  }
+
+  private static func listedFileType(_ mime: String) -> CloudItem.ListedFileType? {
+    let type = mime.prefix { $0 != ";" }.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = type.split(separator: "/", omittingEmptySubsequences: false)
+    guard type.utf8.count <= 255, parts.count == 2, !parts[1].isEmpty,
+      type.utf8.allSatisfy({ (33...126).contains($0) })
+    else { return nil }
+    return CloudItem.ListedFileType(mediaType: type.lowercased())
   }
 
   static func validateSpaces(_ spaces: [CloudSpace], policy: EndpointPolicy) throws {
@@ -193,6 +213,18 @@ private struct SearchProperties {
       !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     else { throw CloudError.invalidResponse }
     return text.isEmpty ? nil : text
+  }
+
+  // A missing or unusable display hint cannot grant access or invalidate a locator.
+  func presentationHint(_ name: String, maximumBytes: Int) -> String? {
+    guard let property = values[Self.key(name, "DAV:")], property.status == 200,
+      property.node.children.isEmpty, property.node.text.utf8.count <= maximumBytes
+    else { return nil }
+    let text = property.node.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty,
+      !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    else { return nil }
+    return text
   }
 
   func marker(_ name: String, namespace: String = "DAV:") throws -> String {

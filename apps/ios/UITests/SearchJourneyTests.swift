@@ -4,6 +4,33 @@ import XCTest
 /// These journeys never establish live-server, preview or mutation acceptance.
 final class SearchJourneyTests: XCTestCase {
   @MainActor
+  func testFolderFilterHidesServerPDFAndResetRestoresIt() throws {
+    continueAfterFailure = false
+    let app = launchSearchFixture()
+    defer { app.terminate() }
+    XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
+    let query = openSearch(app)
+    query.tap()
+    query.typeText("Project plan\n")
+    waitForSearchSubmission(app, query: query, expected: "Project plan")
+    let pdf = app.buttons.containing(.staticText, identifier: "Project plan.pdf")
+      .containing(.staticText, identifier: "Show in folder").firstMatch
+    XCTAssertTrue(pdf.waitForExistence(timeout: 10))
+    app.descendants(matching: .any)["search.account.filters"].firstMatch.tap()
+    let type = app.buttons["search.account.filters.type"]
+    XCTAssertTrue(type.waitForExistence(timeout: 5))
+    type.tap()
+    app.buttons["Folders"].tap()
+    XCTAssertTrue(pdf.waitForNonExistence(timeout: 5))
+    let reset = app.buttons["search.account.filters.reset"]
+    XCTAssertTrue(reset.isEnabled)
+    capture(app, stage: "folders-only")
+    reset.tap()
+    XCTAssertTrue(pdf.waitForExistence(timeout: 5))
+    XCTAssertEqual(query.value as? String, "Project plan")
+  }
+
+  @MainActor
   func testAccountSearchKeepsTheTypedFolderQuery() throws {
     continueAfterFailure = false
     let app = launchSearchFixture()

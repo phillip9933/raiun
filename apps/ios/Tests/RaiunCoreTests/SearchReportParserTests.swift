@@ -44,6 +44,54 @@ final class SearchReportParserTests: XCTestCase {
     XCTAssertThrowsError(try parse(rows + [row("/dav/spaces/storage-id/extra", id: "extra")]))
   }
 
+  func testPreservesReportedTypeSizeAndDateWithoutChangingLocatorIdentity() throws {
+    let date = "<d:getlastmodified>Sat, 12 Dec 2026 01:02:03 GMT</d:getlastmodified>"
+    let image = row("/dav/spaces/storage-id/photo", id: "image", mime: "IMAGE/PNG; quality=high")
+    let enriched = image.replacingOccurrences(
+      of: "</d:prop>", with: "<d:getcontentlength>1000000</d:getcontentlength>\(date)</d:prop>")
+    let folder = row(
+      "/dav/spaces/storage-id/folder", id: "folder", folder: true, mime: "image/png"
+    ).replacingOccurrences(
+      of: "</d:prop>", with: "<d:getcontentlength>42</d:getcontentlength>\(date)</d:prop>")
+    let page = try parse([enriched, folder])
+    let imageLocator = try XCTUnwrap(page.locators.first)
+    let folderLocator = try XCTUnwrap(page.locators.last)
+
+    XCTAssertEqual(imageLocator.listedFileType, .image)
+    XCTAssertEqual(imageLocator.size, 1_000_000)
+    XCTAssertEqual(
+      imageLocator.modifiedAt, try Date.ISO8601FormatStyle().parse("2026-12-12T01:02:03Z"))
+    XCTAssertNil(folderLocator.listedFileType)
+    XCTAssertNil(folderLocator.size)
+    XCTAssertEqual(folderLocator.modifiedAt, imageLocator.modifiedAt)
+    let originalLocator = try XCTUnwrap(try parse([image]).locators.first)
+    XCTAssertEqual(Set([imageLocator, originalLocator]).count, 1)
+  }
+
+  func testUnusablePresentationHintsDoNotBecomeFilterMetadataOrRemoveResults() throws {
+    let missing = row("/dav/spaces/storage-id/missing", id: "missing", mime: "image/")
+    let invalid = row(
+      "/dav/spaces/storage-id/invalid", id: "invalid", mime: "application/pdf-other"
+    ).replacingOccurrences(
+      of: "</d:prop>",
+      with:
+        "<d:getcontentlength>9223372036854775808</d:getcontentlength><d:getlastmodified>\(String(repeating: "x", count: 65))</d:getlastmodified></d:prop>"
+    )
+    let absent = row("/dav/spaces/storage-id/absent", id: "absent").replacingOccurrences(
+      of: "</d:response>",
+      with:
+        "<d:propstat><d:prop><d:getcontentlength/><d:getlastmodified/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>"
+    )
+    let page = try parse([missing, invalid, absent])
+
+    XCTAssertEqual(page.locators.map(\.resourceID), ["missing", "invalid", "absent"])
+    for locator in page.locators {
+      XCTAssertNil(locator.listedFileType)
+      XCTAssertNil(locator.size)
+      XCTAssertNil(locator.modifiedAt)
+    }
+  }
+
   func testAllEncryptedMarkersAreExcludedAfterOriginAndOwnershipValidation() throws {
     let rows = [
       row("/dav/spaces/storage-id/Secret.VAULT/file", id: "path"),

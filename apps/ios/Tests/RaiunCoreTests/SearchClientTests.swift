@@ -35,6 +35,8 @@ final class SearchClientTests: XCTestCase {
         "<oc:pattern>plan &amp; &lt;notes&gt; &quot;draft&quot; &apos;one&apos;</oc:pattern>"))
     XCTAssertTrue(report.contains("<oc:limit>51</oc:limit>"))
     XCTAssertTrue(report.contains("<v:integrity-id/>"))
+    XCTAssertTrue(report.contains("<d:getcontentlength/>"))
+    XCTAssertTrue(report.contains("<d:getlastmodified/>"))
     let bounds = await transport.recordedBounds()
     XCTAssertEqual(bounds, [1_048_576, 16_777_216, 2_097_152])
   }
