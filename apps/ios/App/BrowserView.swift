@@ -86,6 +86,7 @@ struct BrowserView: View {
   @AppStorage(FileOpeningPreferenceKey.pdf) private var askBeforeSharingPDF = false
   @AppStorage(FileOpeningPreferenceKey.image) private var askBeforeSharingImages = false
   private var fileDisplayPreferences = BrowserFileDisplayPreferences()
+  private let folderPreferences = BrowserFolderPreferences.shared
   @AppStorage(FileListAppearance.dividersKey)
   private var showFileRowDividers = FileListAppearance.dividersDefault
   @State private var addAccount: AddAccountRequest?
@@ -168,7 +169,7 @@ struct BrowserView: View {
     self.consumeRecentOpenRequest = consumeRecentOpenRequest
   }
 
-  private var folderSort: Binding<BrowserFolderSort> { sharedFolderSort ?? $localFolderSort }
+  private var defaultFolderSort: Binding<BrowserFolderSort> { sharedFolderSort ?? $localFolderSort }
 
   private func showSharesFromNotification() {
     guard let context = notificationShares else { return }
@@ -205,7 +206,27 @@ struct BrowserView: View {
   }
 
   private var fileDisplay: BrowserFileDisplay { fileDisplayPreferences.options }
-  private var fileLayout: BrowserFileLayout { fileDisplayPreferences.layout }
+  private var fileLayout: BrowserFileLayout {
+    folderDisplayOverrides.layout ?? fileDisplayPreferences.layout
+  }
+
+  private var folderSort: BrowserFolderSort {
+    folderDisplayOverrides.sort ?? defaultFolderSort.wrappedValue
+  }
+
+  private var folderDisplayOverrides: BrowserFolderDisplayOverrides {
+    folderPreferences.overrides(for: currentFolderPreferenceScope)
+  }
+
+  private var currentFolderPreferenceScope: BrowserFolderPreferenceScope? {
+    guard store.contentIsReady, folderQuery.isEmpty, let account = store.selectedAccount,
+      let space = store.selectedSpace, store.spaces.contains(space),
+      let folder = store.folder, let breadcrumb = store.breadcrumbs.last,
+      breadcrumb.url.absoluteString.utf8.elementsEqual(folder.absoluteString.utf8)
+    else { return nil }
+    return BrowserFolderPreferenceScope(
+      accountID: account.id, space: space, folderID: breadcrumb.itemID)
+  }
 
   private var folderQuery: String {
     search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : search
@@ -241,7 +262,7 @@ struct BrowserView: View {
     let matching = store.items.filter {
       display.includes($0, matching: query) && filter.includes($0, at: now)
     }
-    return folderSort.wrappedValue.sorted(matching) {
+    return folderSort.sorted(matching) {
       .init(createdAt: $0.listedCreationDate, mimeType: $0.listedContentType)
     }
   }
@@ -1257,10 +1278,7 @@ struct BrowserView: View {
         switch presentation.kind {
         case .history: historyActions(presentation)
         case .add: addActions(presentation)
-        case .sort:
-          FolderSortOptions(sort: folderSort.wrappedValue) { selection in
-            performToolbarAction(presentation) { folderSort.wrappedValue = selection }
-          }
+        case .sort: folderSortActions(presentation)
         }
         Button("Close") { toolbarPresentation = nil }
           .accessibilityIdentifier(presentation.kind.closeID)
@@ -1279,6 +1297,40 @@ struct BrowserView: View {
     }
     .clipShape(.rect(cornerRadius: compactAdd ? 18 : 0))
     .accessibilityIdentifier(presentation.kind.panelID)
+  }
+
+  @ViewBuilder private func folderSortActions(_ presentation: BrowserToolbarPresentation)
+    -> some View
+  {
+    let scope = currentFolderPreferenceScope
+    let overrides = folderPreferences.overrides(for: scope)
+    let sort = overrides.sort ?? defaultFolderSort.wrappedValue
+    FolderSortOptions(sort: sort) { selection in
+      guard currentFolderPreferenceScope == scope, folderDisplayOverrides == overrides,
+        folderSort == sort, store.folderSignInFailure == nil
+      else { return }
+      performToolbarAction(presentation) {
+        if let scope {
+          var updated = overrides
+          updated.sort = selection
+          folderPreferences.set(updated, for: scope)
+        } else {
+          defaultFolderSort.wrappedValue = selection
+        }
+      }
+    }
+    if let scope, !overrides.isEmpty {
+      Button("Reset folder view and sort", systemImage: "arrow.counterclockwise") {
+        guard currentFolderPreferenceScope == scope, folderDisplayOverrides == overrides,
+          store.folderSignInFailure == nil
+        else { return }
+        performToolbarAction(presentation) {
+          folderPreferences.set(BrowserFolderDisplayOverrides(), for: scope)
+        }
+      }
+      .disabled(store.folderSignInFailure != nil)
+      .accessibilityIdentifier("files.reset-folder-view-sort")
+    }
   }
 
   @ViewBuilder private func historyActions(_ scope: BrowserToolbarPresentation) -> some View {
@@ -1471,24 +1523,37 @@ struct BrowserView: View {
   }
 
   private var browseToolbar: some View {
-    BrowserBrowseToolbar(
+    let toolbarScope = currentToolbarScope
+    let preferenceScope = currentFolderPreferenceScope
+    let overrides = folderPreferences.overrides(for: preferenceScope)
+    let layout = overrides.layout ?? fileDisplayPreferences.layout
+    return BrowserBrowseToolbar(
       compact: usesCompactFilesChrome, hasFolder: store.selectedSpace != nil,
-      showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: fileLayout,
+      showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: layout,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
-      historyEnabled: currentToolbarScope != nil,
-      addEnabled: addActionsAvailable && currentToolbarScope != nil,
+      historyEnabled: toolbarScope != nil,
+      addEnabled: addActionsAvailable && toolbarScope != nil,
       openHistory: { toggleToolbar(.history) }, openAdd: { toggleToolbar(.add) },
       openParent: usesCompactFilesChrome && store.breadcrumbs.count > 1 ? goToParent : nil,
       openAccountSearch: usesCompactFilesChrome && store.selectedSpace != nil
         ? openAccountSearch : nil,
       toggleLayout: {
-        guard currentToolbarScope != nil else { return }
+        guard let toolbarScope, currentToolbarScope == toolbarScope,
+          currentFolderPreferenceScope == preferenceScope, folderDisplayOverrides == overrides,
+          fileLayout == layout, store.folderSignInFailure == nil
+        else { return }
         searchFocused = false
         toolbarPresentation = nil
         actions.dismiss()
         inlineActions.clear()
-        fileDisplayPreferences.layout = fileLayout.next
+        if let preferenceScope {
+          var updated = overrides
+          updated.layout = layout.next
+          folderPreferences.set(updated, for: preferenceScope)
+        } else {
+          fileDisplayPreferences.layout = layout.next
+        }
       },
       locationControl: { if hasCompactPersonalRoot { allSpacesButton(iconOnly: true) } },
       sortControl: { folderSortButton })
@@ -1496,7 +1561,7 @@ struct BrowserView: View {
 
   @ViewBuilder private var folderSortButton: some View {
     if currentFilterScope != nil {
-      let sort = folderSort.wrappedValue
+      let sort = folderSort
       Button {
         toggleToolbar(.sort)
       } label: {
