@@ -387,6 +387,7 @@ jobs:
                 -only-testing:RaiunUITests/SearchJourneyTests/testFolderFilterHidesServerPDFAndResetRestoresIt
                 -only-testing:RaiunUITests/SearchJourneyTests/testAccountSearchKeepsTheTypedFolderQuery
                 -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces
+                -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestorePersonalWithGlassTopBar
                 -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
                 -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesListRefreshAndCloseAreReadOnly
                 -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesUsesTheSelectedMenuAppearance

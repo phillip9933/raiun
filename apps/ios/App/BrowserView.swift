@@ -492,15 +492,20 @@ struct BrowserView: View {
         topSearchBar
       }
       if inlineAccountSearch == nil {
-        if store.selectedSpace != nil {
-          if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
-          folderBreadcrumb
-        } else if usesCompactFilesChrome && !showsCompactSpacesRoot {
-          compactLocationsHeader
+        // Keep the selected glass treatment on the top bar. The location, sort
+        // and filter labels below it need a stable surface over any wallpaper.
+        VStack(spacing: 0) {
+          if store.selectedSpace != nil {
+            if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
+            folderBreadcrumb
+          } else if usesCompactFilesChrome && !showsCompactSpacesRoot {
+            compactLocationsHeader
+          }
+          if !isSelectingFiles && (!usesCompactFilesChrome || store.selectedSpace != nil) {
+            browseToolbar
+          }
         }
-        if !isSelectingFiles && (!usesCompactFilesChrome || store.selectedSpace != nil) {
-          browseToolbar
-        }
+        .background(theme.surface)
       }
     }
     .background {

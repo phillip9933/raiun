@@ -987,8 +987,8 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   private func revealGlassControl(_ control: XCUIElement, in app: XCUIApplication) throws {
     let form = app.collectionViews["settings.glass.controls"]
-    XCTAssertTrue(form.waitForExistence(timeout: 5))
-    for _ in 0..<3 where !control.isHittable {
+    for _ in 0..<3 {
+      if control.isHittable { return }
       if control.exists && control.frame.midY < form.frame.midY {
         form.swipeDown()
       } else {
@@ -1005,6 +1005,7 @@ final class CompactNavigationUITests: XCTestCase {
     try revealAppearanceSetting(link, in: app)
     link.tap()
     XCTAssertTrue(app.navigationBars["Glass"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.collectionViews["settings.glass.controls"].waitForExistence(timeout: 5))
   }
 
   @MainActor

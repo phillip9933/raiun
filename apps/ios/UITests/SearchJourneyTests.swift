@@ -69,8 +69,18 @@ final class SearchJourneyTests: XCTestCase {
 
   @MainActor
   func testSearchResultsRestoreVerifiedPersonalFolderFromSpaces() throws {
+    try verifyRestoredPersonalFolder(glass: false)
+  }
+
+  @MainActor
+  func testSearchResultsRestorePersonalWithGlassTopBar() throws {
+    try verifyRestoredPersonalFolder(glass: true)
+  }
+
+  @MainActor
+  private func verifyRestoredPersonalFolder(glass: Bool) throws {
     continueAfterFailure = false
-    let app = launchSearchFixture()
+    let app = launchSearchFixture(glass: glass)
     defer { app.terminate() }
     XCTAssertTrue(app.buttons["files.item.project-plan"].waitForExistence(timeout: 10))
     let compact = FilesBrowserChrome.isCompact(in: app)
@@ -305,9 +315,14 @@ final class SearchJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func launchSearchFixture() -> XCUIApplication {
+  private func launchSearchFixture(glass: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "light", "--ui-search-results"]
+    app.launchArguments = [
+      "--ui-testing", "--ui-theme", "light", "--ui-search-results", "--ui-fresh-compact-settings",
+    ]
+    if glass {
+      app.launchArguments += ["-topBarAppearance", "glass-25", "-menuAppearance", "glass-75"]
+    }
     app.launch()
     return app
   }

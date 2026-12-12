@@ -161,9 +161,11 @@ enum NavigationJourney {
   static func open(_ key: String, in app: XCUIApplication) throws {
     let direct = app.descendants(matching: .any).matching(identifier: "navigation.\(key)")
     let menu = app.buttons["navigation.menu"]
-    let ready = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in direct.firstMatch.exists || menu.exists }, object: nil)
-    if XCTWaiter.wait(for: [ready], timeout: 10) != .completed {
+    // One AX query per poll, including during slow simulator relaunches.
+    let ready = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier IN %@", ["navigation.\(key)", "navigation.menu"])
+    ).firstMatch
+    if !ready.waitForExistence(timeout: 10) {
       captureSyntheticNavigationFailure(app, context: "navigation-unavailable")
     }
     if let button = try visibleControl(in: direct) {
