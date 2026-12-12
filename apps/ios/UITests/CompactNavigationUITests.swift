@@ -225,7 +225,6 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  @MainActor
   func testLegacyHomePreferenceOpensPersonalAndDrawerHasOneBackupEntry() throws {
     continueAfterFailure = false
     let app = launch(extraArguments: ["--ui-legacy-home-layout"])
