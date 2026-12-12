@@ -25,11 +25,13 @@ struct PreferredSizeNotice: UIViewRepresentable {
   }
 
   func updateUIView(_ label: UILabel, context: Context) {
-    label.text = text
-    label.textColor = color
-    label.textAlignment = alignment
-    label.font = .preferredFont(forTextStyle: textStyle, compatibleWith: label.traitCollection)
-    label.invalidateIntrinsicContentSize()
+    // UILabel invalidates its own size on text and font changes. Invalidating it
+    // on every pass can keep a self-sizing list in a layout cycle.
+    if !(label.text ?? "").utf8.elementsEqual(text.utf8) { label.text = text }
+    if label.textColor != color { label.textColor = color }
+    if label.textAlignment != alignment { label.textAlignment = alignment }
+    let font = UIFont.preferredFont(forTextStyle: textStyle, compatibleWith: label.traitCollection)
+    if label.font != font { label.font = font }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {

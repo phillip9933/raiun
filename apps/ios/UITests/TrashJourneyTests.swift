@@ -55,22 +55,20 @@ final class TrashJourneyTests: XCTestCase {
     // The viewport is unchanged until a drag. Avoid repeating six remote AX queries
     // for each field on a stationary screen, especially on the SE.
     var viewport = detailViewport(details, app: app)
+    var visibleText = try detailTextFrames(details)
     for value in [
       "Alex Morgan", "Server: cloud.example.invalid", "Personal", longName, longPath,
       "Size unknown", "Deletion time unknown", "Encryption status unknown",
     ] {
       let text = details.staticTexts[value].firstMatch
-      if text.exists {
-        let snapshot = try text.snapshot()
-        if viewport.contains(snapshot.frame), text.isHittable {
-          XCTAssertEqual(
-            snapshot.label, value, "The detail must expose the complete literal metadata.")
-          continue
-        }
+      if let frame = visibleText[value], viewport.contains(frame), text.isHittable {
+        XCTAssertEqual(text.label, value, "The detail must expose the complete literal metadata.")
+        continue
       }
       try revealDetailValue(text, in: details, app: app)
       XCTAssertEqual(text.label, value, "The detail must expose the complete literal metadata.")
       viewport = detailViewport(details, app: app)
+      visibleText = try detailTextFrames(details)
     }
     XCTAssertFalse(app.buttons["Restore"].exists)
     XCTAssertFalse(app.buttons["Download"].exists)
@@ -390,6 +388,18 @@ final class TrashJourneyTests: XCTestCase {
   }
 
   @MainActor
+  private func detailTextFrames(_ details: XCUIElement) throws -> [String: CGRect] {
+    let snapshot = try details.snapshot()
+    var nodes = snapshot.children
+    var frames = [String: CGRect]()
+    while let node = nodes.popLast() {
+      if node.elementType == .staticText { frames[node.label] = node.frame }
+      nodes.append(contentsOf: node.children)
+    }
+    return frames
+  }
+
+  @MainActor
   private func detailViewport(_ scroll: XCUIElement, app: XCUIApplication) -> CGRect {
     let frame = scroll.frame
     let top = max(frame.minY, app.navigationBars["Deleted item"].frame.maxY) + 8
@@ -421,7 +431,7 @@ final class TrashJourneyTests: XCTestCase {
       : ["Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"]
     for label in labels {
       let field = scroll.staticTexts[label].firstMatch
-      XCTAssertTrue(field.waitForExistence(timeout: 5))
+      XCTAssertTrue(field.exists || field.waitForExistence(timeout: 5))
       XCTAssertTrue(viewport.contains(field.frame) && field.isHittable, label)
     }
     capture(app, stage: "audit-" + navigationTitle)

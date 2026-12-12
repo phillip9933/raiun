@@ -916,7 +916,7 @@ struct BrowserView: View {
         onOpen: acceptRecentOpen == nil ? nil : closeRecentsAndOpenFile
       ) { search = "" }
     case .details(let request):
-      ItemDetailsView(request: request) { referenceRoute = nil }
+      ItemDetailsView(request: request, display: fileDisplay) { referenceRoute = nil }
     case nil:
       EmptyView()
     }
@@ -2909,45 +2909,37 @@ private struct ItemDetailsView: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.scenePhase) private var scenePhase
-  private var fileDisplayPreferences = BrowserFileDisplayPreferences()
   let request: BrowserView.ItemDetailsRequest
+  let display: BrowserFileDisplay
   let close: () -> Void
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @State private var photo: SavedPhotoDetailsMetadata?
   private var item: CloudItem { request.item }
 
-  init(request: BrowserView.ItemDetailsRequest, close: @escaping () -> Void) {
+  init(
+    request: BrowserView.ItemDetailsRequest, display: BrowserFileDisplay,
+    close: @escaping () -> Void
+  ) {
     self.request = request
+    self.display = display
     self.close = close
   }
 
   var body: some View {
     Form {
-      Section {
-        FileRow(
-          item: item,
-          display: BrowserFileDisplay(
-            showSize: fileDisplayPreferences.showSize, showModified: false))
-      }
-      if !item.isFolder {
-        Section {
-          Button("Save offline", systemImage: "arrow.down.circle") {
-            Task { await store.download(item, scene: sceneID) }
-            close()
-          }.disabled(store.isUITest)
-        }
-      }
+      // The browser row would repeat the name and size in a second set of
+      // self-sizing labels. Keep a single native field for each detail.
       Section {
         detail("Name", value: item.name)
         detail("Location", value: request.location, identifier: "files.details.location-value")
         detail("File type", value: request.fileType, identifier: "files.details.type-value")
-        if fileDisplayPreferences.showSize, let size = item.size {
+        if display.showSize, let size = item.size {
           detail(
             "Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file),
             identifier: "files.details.size-value")
         }
-        if fileDisplayPreferences.showModified, let modified = item.modifiedAt {
+        if display.showModified, let modified = item.modifiedAt {
           detail(
             "Modified", value: modified.formatted(date: .abbreviated, time: .shortened),
             identifier: "files.details.modified-value")
@@ -2957,6 +2949,14 @@ private struct ItemDetailsView: View {
         request.savedPhoto?.isCurrent(in: store, records: library.offline) == true
       {
         photoSection(photo)
+      }
+      if !item.isFolder {
+        Section {
+          Button("Save offline", systemImage: "arrow.down.circle") {
+            Task { await store.download(item, scene: sceneID) }
+            close()
+          }.disabled(store.isUITest)
+        }
       }
     }
     .navigationTitle("Details")
