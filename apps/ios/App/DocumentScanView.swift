@@ -38,7 +38,7 @@ struct DocumentScanView: View {
 
   private struct CapturedPages {
     let pageCount: Int
-    let pageAt: @MainActor (Int) -> UIImage
+    let pageAt: @MainActor (Int) throws -> UIImage
   }
 
   init(destination: OrdinaryFolderDestination) {
@@ -191,13 +191,14 @@ struct DocumentScanView: View {
 
   private func captureControls(pageCount: Int) -> some View {
     Section {
-      Picker("Format", selection: Binding(get: { format }, set: prepare)) {
-        Text("PDF").tag(CaptureFormat.pdf)
-        if pageCount == 1 { Text("JPEG").tag(CaptureFormat.jpeg) }
-        Text("JPEG batch").tag(CaptureFormat.jpegBatch)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) { formatChoices(pageCount) }.fixedSize()
+        VStack(alignment: .leading, spacing: 4) { formatChoices(pageCount) }
       }
-      .pickerStyle(.inline)
+      .buttonStyle(.borderless)
       .disabled(!ready || encoding != nil)
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel("Format")
       if format == .jpeg {
         Text("JPEG uses one page. For more pages, use PDF or JPEG batch.")
           .font(.caption).foregroundStyle(theme.mutedText)
@@ -217,6 +218,27 @@ struct DocumentScanView: View {
         Button("Retry") { prepare(format) }.disabled(!ready)
       }
     }
+  }
+
+  @ViewBuilder private func formatChoices(_ pageCount: Int) -> some View {
+    formatButton(.pdf, "PDF")
+    if pageCount == 1 { formatButton(.jpeg, "JPEG") }
+    formatButton(.jpegBatch, "JPEG batch")
+  }
+
+  private func formatButton(_ choice: CaptureFormat, _ title: LocalizedStringKey) -> some View {
+    Button {
+      if choice != format { prepare(choice) }
+    } label: {
+      HStack(spacing: 5) {
+        Image(systemName: format == choice ? "checkmark.circle.fill" : "circle")
+          .accessibilityHidden(true)
+        Text(title).fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(minWidth: 44, minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .accessibilityAddTraits(choice == format ? .isSelected : [])
   }
 
   private var scanName: some View {
