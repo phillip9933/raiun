@@ -97,6 +97,7 @@ enum AppLockSceneHost {
       private var dockOwnerProbeCount = 0
       private var lastDockOwnerProbe: String?
     #endif
+    private let navigationHistory = AppLockModalVisibility.NavigationHistory()
     private var modalTransition: ModalTransition?
     private var retirement: Retirement?
     private var disposed = false
@@ -253,6 +254,7 @@ enum AppLockSceneHost {
     }
 
     private func cover() {
+      navigationHistory.clear()
       #if DEBUG
         if observedAdmission, privacy.isHidden {
           presentationObservation.syntheticCoverCount? += 1
@@ -411,7 +413,8 @@ enum AppLockSceneHost {
       let current = modalTransition
       let completion = current?.completed == true ? current?.completion : nil
       switch AppLockModalVisibility.assess(
-        in: root, containing: host, window: window, completed: completion)
+        in: root, containing: host, window: window, completed: completion,
+        navigationHistory: navigationHistory)
       {
       case .visible:
         #if DEBUG

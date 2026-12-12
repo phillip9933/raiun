@@ -328,11 +328,7 @@ jobs:
             )
             if [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
-                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedNavigationStaysVisibleOnlyWhileTheAdmittedHostIsAttachedAndActive
-                -only-testing:RaiunAppTests/AppLockSceneHostTests/testAnimatedBackInsideAdmittedNavigationKeepsContentVisible
-                -only-testing:RaiunAppTests/AppLockSceneHostTests/testDeactivationCoversSynchronouslyAndSameHostReturnNeedsNoNewLayout
-                -only-testing:RaiunAppTests/AppLockSceneHostTests/testReturnDuringRealModalTransitionUsesItsCompletionWithoutAQueuedLayoutRetry
-                -only-testing:RaiunAppTests/AppLockSceneHostTests/testOwnedPartialPageSheetRequiresCurrentVisibleAttachedAdmittedRoot
+                -only-testing:RaiunAppTests/AppLockSceneHostTests
                 -only-testing:RaiunAppTests/ReceivedShareLayoutRenderingTests
                 -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
                 -only-testing:RaiunUITests/CompactNavigationUITests/testSampleSharesDoesNotAdmitAccountInventory

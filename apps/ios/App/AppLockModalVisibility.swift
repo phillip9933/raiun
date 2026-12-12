@@ -8,6 +8,48 @@ enum AppLockModalVisibility {
     let subjects: Set<ObjectIdentifier>
   }
 
+  /// UIKit removes a popped controller from children before its view finishes animating.
+  /// Keep only weak evidence of an adjacent pair seen in the admitted navigation stack.
+  @MainActor
+  final class NavigationHistory {
+    private final class Pair {
+      weak var navigation: UINavigationController?
+      weak var top: UIViewController?
+      weak var previous: UIViewController?
+
+      @MainActor
+      init?(_ navigation: UINavigationController) {
+        let stack = navigation.viewControllers
+        guard stack.count >= 2, let top = stack.last, top.parent === navigation,
+          stack[stack.count - 2].parent === navigation
+        else { return nil }
+        self.navigation = navigation
+        self.top = top
+        previous = stack[stack.count - 2]
+      }
+    }
+
+    private var pairs: [Pair] = []
+
+    func clear() { pairs.removeAll() }
+
+    fileprivate func observe(_ controllers: [UIViewController], window: UIWindow) {
+      pairs = controllers.compactMap { node in
+        guard let navigation = node as? UINavigationController,
+          let view = navigation.viewIfLoaded, view.window === window,
+          AppLockModalVisibility.hasVisibleAncestry(view, to: window)
+        else { return nil }
+        return Pair(navigation)
+      }
+    }
+
+    fileprivate func witnessed(
+      _ navigation: UINavigationController, from: UIViewController, to: UIViewController
+    ) -> Bool {
+      pairs.contains { $0.navigation === navigation && $0.top === from && $0.previous === to }
+    }
+  }
+
   enum RejectionStage: String, CaseIterable {
     case initialContainment = "initial-containment"
     case presentationParentCycle = "presentation-parent-cycle"
@@ -29,7 +71,7 @@ enum AppLockModalVisibility {
 
   static func assess(
     in root: UIViewController, containing content: UIViewController, window: UIWindow,
-    completed: Completion?
+    completed: Completion?, navigationHistory: NavigationHistory? = nil
   ) -> Assessment {
     guard let initial = containment(root), initial.contains(where: { $0 === content }) else {
       return .unavailable(.initialContainment)
@@ -89,13 +131,19 @@ enum AppLockModalVisibility {
         return .unavailable(.ambiguousTransitions)
       }
       if leaf == nil, all.allSatisfy({ !$0.isBeingPresented && !$0.isBeingDismissed }),
-        isRetainedNavigation(transition, in: content, window: window, subjects: subjects)
+        isRetainedNavigation(
+          transition, in: content, window: window, subjects: subjects, history: navigationHistory)
       {
         return .retainedNavigation
       }
       return .transitioning(transition, subjects)
     }
-    guard let leaf else { return .noModal }
+    guard let leaf else {
+      if let navigationHistory, let owned = containment(content) {
+        navigationHistory.observe(owned, window: window)
+      }
+      return .noModal
+    }
     guard let view = leaf.viewIfLoaded, view.window === window, !window.bounds.isEmpty else {
       return .unavailable(.leafAttachment)
     }
@@ -110,19 +158,37 @@ enum AppLockModalVisibility {
 
   private static func isRetainedNavigation(
     _ transition: any UIViewControllerTransitionCoordinator,
-    in content: UIViewController, window: UIWindow, subjects: Set<ObjectIdentifier>
+    in content: UIViewController, window: UIWindow, subjects: Set<ObjectIdentifier>,
+    history: NavigationHistory?
   ) -> Bool {
     // A push or pop can animate inside the same full-window protected host.
     // Require ownership of both endpoints and of the actual animation container.
     guard let from = transition.viewController(forKey: .from),
       let to = transition.viewController(forKey: .to), from !== to,
-      let navigation = to.parent as? UINavigationController, from.parent === navigation,
+      let navigation = to.parent as? UINavigationController,
       let owned = containment(content), owned.contains(where: { $0 === navigation }),
-      owned.contains(where: { $0 === from }), owned.contains(where: { $0 === to }),
+      owned.contains(where: { $0 === to }),
       subjects.isSubset(of: Set(owned.map(ObjectIdentifier.init))),
       let view = navigation.viewIfLoaded, view.window === window,
       transition.containerView.window === window,
       transition.containerView.isDescendant(of: view), hasVisibleAncestry(view, to: window)
+    else { return false }
+    if from.parent === navigation, owned.contains(where: { $0 === from }) {
+      if navigation.viewControllers.contains(where: { $0 === from }) {
+        history?.observe(owned, window: window)
+      }
+      return true
+    }
+    // A detached source is valid only for this exact, previously observed Back.
+    // A modal, reparented view or foreign coordinator still needs the privacy cover.
+    guard from.parent == nil, history?.witnessed(navigation, from: from, to: to) == true,
+      navigation.topViewController === to, transition.presentationStyle == .none,
+      let current = navigation.transitionCoordinator,
+      (current as AnyObject) === (transition as AnyObject),
+      !from.isBeingPresented, !from.isBeingDismissed,
+      from.presentingViewController == nil, from.presentedViewController == nil,
+      let departing = from.viewIfLoaded, departing.window === window,
+      departing.isDescendant(of: transition.containerView)
     else { return false }
     return true
   }

@@ -100,7 +100,7 @@ struct TrashView: View {
           } else if let listing = controller.listing {
             Section {
               Text("Deleted items when last checked")
-                .font(.headline)
+                .font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .raiunSettingsRowSurface()
@@ -433,7 +433,7 @@ private struct TrashDetailsView: View {
               $0 == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
             } ?? "Size unknown")
           VStack(alignment: .leading, spacing: 4) {
-            Text("Deleted").font(.caption).foregroundStyle(theme.mutedText)
+            Text("Deleted").font(.caption).foregroundStyle(.primary)
             if let date = entry.deletedAt {
               Text(date, format: .dateTime.year().month().day().hour().minute())
             } else {
@@ -518,7 +518,7 @@ private struct TrashDetailsView: View {
 
   private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: title).font(.caption).foregroundStyle(theme.mutedText)
+      Text(verbatim: title).font(.caption).foregroundStyle(.primary)
       Text(verbatim: value).font(.body).fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
     }

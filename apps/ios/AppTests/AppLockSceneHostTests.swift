@@ -607,6 +607,13 @@
       host.view.layoutIfNeeded()
       coordinator.reconcile()
       XCTAssertTrue(coordinator.privacy.isHidden)
+      let cleared = AppLockModalVisibility.NavigationHistory()
+      guard
+        case .noModal = AppLockModalVisibility.assess(
+          in: mounted.container, containing: host, window: mounted.window, completed: nil,
+          navigationHistory: cleared)
+      else { return XCTFail("Expected the admitted stack at rest.") }
+      cleared.clear()
       XCTAssertTrue(navigation.popViewController(animated: true) === next)
       let transition = try XCTUnwrap(navigation.transitionCoordinator)
       XCTAssertTrue(transition.viewController(forKey: .from) === next)
@@ -626,6 +633,20 @@
           context.containerView.isDescendant(of: navigation.view),
           context.containerView.window === mounted.window, context.presentationStyle == .none,
         ]
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        if version.majorVersion == 27 && version.minorVersion == 2 {
+          XCTAssertNil(next.parent, "The SE regression must exercise a detached source.")
+          XCTAssertTrue(next.viewIfLoaded?.isDescendant(of: context.containerView) == true)
+        }
+        if next.parent == nil {
+          let result = AppLockModalVisibility.assess(
+            in: mounted.container, containing: host, window: mounted.window, completed: nil,
+            navigationHistory: cleared)
+          switch result {
+          case .transitioning, .unavailable: break
+          default: XCTFail("A detached source without prior ownership must still be covered.")
+          }
+        }
         XCTAssertTrue(coordinator.privacy.isHidden, "Back containment and attachment: \(flags)")
         XCTAssertFalse(mounted.window.accessibilityElementsHidden)
         sampled.fulfill()

@@ -40,6 +40,17 @@ The Back flash reproduced in nine of 24 sampled frames between 223 and
 631 ms. The Share extension, live account renewal, remote browsing through
 the iOS Files app and sustained background transfers remain unverified.
 
+A [native Back probe](https://github.com/phillip9933/raiun/actions/runs/48899999736)
+at `5730e4b2` reproduced a cover during the Appearance round trip on iOS 27.2.
+UIKit had removed the outgoing controller from its parent while its view
+was still in the navigation animation container. The follow-up remembers
+the last adjacent controllers weakly and clears that evidence on cover.
+The same run passed the three File Details preference checks, shared layout
+rendering and the Deleted files background comparison. Deleted files
+contrast, Dynamic Type and the detail journey time limit need rechecking.
+The iOS 18.5 build stopped at the File Details initializer, made explicit
+in `7a00a508`.
+
 An earlier in-place USB install of `9c76e64e` on the second-generation
 iPhone SE running iOS 27.2.1 launched Files and showed all five
 dock tabs. The saved sign-in problem was still visible. On the same source, the

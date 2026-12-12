@@ -13,7 +13,7 @@ final class TrashJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = try launch("populated")
     defer { app.terminate() }
-    try open(app)
+    try open(app, useFolderToolbar: true)
     let list = app.collectionViews["trash.list"]
     XCTAssertTrue(list.waitForExistence(timeout: 5))
     for scope in ["Alex Morgan", "Server: cloud.example.invalid", "Space: Personal"] {
@@ -51,13 +51,25 @@ final class TrashJourneyTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Deleted item"].waitForExistence(timeout: 5))
     let details = app.scrollViews["trash.details"]
     XCTAssertTrue(details.waitForExistence(timeout: 5))
+    // The viewport is unchanged until a drag. Avoid repeating six remote AX queries
+    // for each field on a stationary screen, especially on the SE.
+    var viewport = detailViewport(details, app: app)
     for value in [
       "Alex Morgan", "Server: cloud.example.invalid", "Personal", longName, longPath,
       "Size unknown", "Deletion time unknown", "Encryption status unknown",
     ] {
       let text = details.staticTexts[value].firstMatch
+      if text.exists {
+        let snapshot = try text.snapshot()
+        if viewport.contains(snapshot.frame), text.isHittable {
+          XCTAssertEqual(
+            snapshot.label, value, "The detail must expose the complete literal metadata.")
+          continue
+        }
+      }
       try revealDetailValue(text, in: details, app: app)
       XCTAssertEqual(text.label, value, "The detail must expose the complete literal metadata.")
+      viewport = detailViewport(details, app: app)
     }
     XCTAssertFalse(app.buttons["Restore"].exists)
     XCTAssertFalse(app.buttons["Download"].exists)
@@ -192,9 +204,9 @@ final class TrashJourneyTests: XCTestCase {
   }
 
   @MainActor
-  private func open(_ app: XCUIApplication) throws {
+  private func open(_ app: XCUIApplication, useFolderToolbar: Bool = false) throws {
     XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
-    if FilesBrowserChrome.isCompact(in: app) {
+    if !useFolderToolbar, FilesBrowserChrome.isCompact(in: app) {
       try NavigationJourney.open("deleted-files", in: app)
     } else {
       let menu = app.buttons["files.view-history"]
@@ -203,6 +215,9 @@ final class TrashJourneyTests: XCTestCase {
       menu.tap()
       let deleted = app.buttons["files.deleted-files"]
       XCTAssertTrue(deleted.waitForExistence(timeout: 5))
+      let panel = app.scrollViews["files.view-history.actions"]
+      for _ in 0..<3 where !deleted.isHittable && panel.exists { panel.swipeUp() }
+      XCTAssertTrue(deleted.isHittable)
       XCTAssertTrue(deleted.isEnabled)
       deleted.tap()
     }
@@ -368,10 +383,10 @@ final class TrashJourneyTests: XCTestCase {
 
   @MainActor
   private func detailViewport(_ scroll: XCUIElement, app: XCUIApplication) -> CGRect {
-    let top = max(scroll.frame.minY, app.navigationBars["Deleted item"].frame.maxY) + 8
-    let bottom = min(scroll.frame.maxY, app.buttons["trash.close"].frame.minY) - 8
-    return CGRect(
-      x: scroll.frame.minX, y: top, width: scroll.frame.width, height: max(0, bottom - top))
+    let frame = scroll.frame
+    let top = max(frame.minY, app.navigationBars["Deleted item"].frame.maxY) + 8
+    let bottom = min(frame.maxY, app.buttons["trash.close"].frame.minY) - 8
+    return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, bottom - top))
   }
 
   private enum DetailError: Error { case unavailable }
