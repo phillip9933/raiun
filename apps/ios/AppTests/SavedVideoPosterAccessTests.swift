@@ -129,7 +129,8 @@ final class SavedVideoPosterAccessTests: XCTestCase {
     return data
   }
 
-  @MainActor
+  // Only the completed URL crosses back to the test's actor. AVFoundation
+  // owns the writer's completion queue and no UIKit work is required here.
   static func makeTinyMP4() async throws -> URL {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -163,20 +164,26 @@ final class SavedVideoPosterAccessTests: XCTestCase {
       CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &optionalBuffer),
       kCVReturnSuccess)
     let buffer = try XCTUnwrap(optionalBuffer)
-    XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
-    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-    let address = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
-    address.initializeMemory(as: UInt8.self, repeating: 0, count: CVPixelBufferGetDataSize(buffer))
-    for pixel in 0..<(32 * 32) {
-      address.storeBytes(of: UInt8(255), toByteOffset: pixel * 4, as: UInt8.self)
+    guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
+      throw NSError(domain: "SavedVideoPosterTests", code: 2)
+    }
+    do {
+      defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+      let address = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+      address.initializeMemory(
+        as: UInt8.self, repeating: 0, count: CVPixelBufferGetDataSize(buffer))
+      let stride = CVPixelBufferGetBytesPerRow(buffer)
+      for row in 0..<32 {
+        for column in 0..<32 {
+          address.storeBytes(
+            of: UInt8(255), toByteOffset: row * stride + column * 4, as: UInt8.self)
+        }
+      }
     }
     XCTAssertTrue(adaptor.append(buffer, withPresentationTime: .zero))
     XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: 1, timescale: 30)))
     input.markAsFinished()
-    await withCheckedContinuation { continuation in
-      // AVFoundation can complete on a private queue. Only resume the continuation here.
-      writer.finishWriting { @Sendable in continuation.resume() }
-    }
+    await writer.finishWriting()
     guard writer.status == .completed else {
       throw writer.error ?? NSError(domain: "SavedVideoPosterTests", code: 1)
     }
