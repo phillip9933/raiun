@@ -157,6 +157,8 @@ def inspect_bundle(bundle, checkout):
                b"RaiunTrashViewHostedTest-v1",
                b"--ui-app-lock", b"RaiunAppLockUITestFixture-v1",
                b"--ui-observe-app-lock-cover", b"RaiunAppLockCoverObservation-v2")
+    if bundle.parent.name.endswith("-iphonesimulator") or not debug:
+        markers += (b"--ui-fresh-compact-settings",)
     for marker in markers:
         if any(marker in content for content in code) != debug:
             raise ValueError(f"Synthetic test boundary differs from build configuration: {marker.decode()}")

@@ -154,6 +154,7 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(app.buttons["files.selection.clear"].isHittable)
     capture(app, name: "storm-glass-grid-selected-tile")
     tile.tap()
+    XCTAssertTrue(app.staticTexts["0 selected"].waitForExistence(timeout: 5))
     XCTAssertFalse(tile.isSelected)
     app.buttons["files.selection.clear"].tap()
     XCTAssertTrue(grid.exists)
@@ -791,8 +792,11 @@ final class CompactNavigationUITests: XCTestCase {
   @MainActor
   private func launch(extraArguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"] + extraArguments
+    let arguments = ["--ui-testing", "--ui-theme", "dark"] + extraArguments
+    app.launchArguments = arguments + ["--ui-fresh-compact-settings"]
     app.launch()
+    // A second launch must read what Save wrote, even if the test later fails.
+    app.launchArguments = arguments
     return app
   }
 
@@ -880,17 +884,23 @@ final class CompactNavigationUITests: XCTestCase {
     _ dock: XCUIElement, keys: [String], file: StaticString = #filePath, line: UInt = #line
   ) {
     XCTAssertTrue(dock.waitForExistence(timeout: 10), file: file, line: line)
-    let buttons = dock.buttons.allElementsBoundByIndex
-    XCTAssertEqual(buttons.count, keys.count, file: file, line: line)
-    // Looking up a frame asks XCTest for a new accessibility snapshot.
-    let measured = buttons.map {
-      (identifier: $0.identifier, frame: $0.frame, isHittable: $0.isHittable)
+    // Read one coherent hierarchy for layout. Hittability still requires a live
+    // query for each button, but identifiers and frames do not.
+    guard let snapshot = try? dock.snapshot() else {
+      return XCTFail("Could not inspect the active dock.", file: file, line: line)
     }
+    var pending = snapshot.children
+    var measured: [(identifier: String, frame: CGRect)] = []
+    while let node = pending.popLast() {
+      if node.elementType == .button { measured.append((node.identifier, node.frame)) }
+      pending.append(contentsOf: node.children)
+    }
+    XCTAssertEqual(measured.count, keys.count, file: file, line: line)
     let ordered = measured.sorted { $0.frame.midX < $1.frame.midX }
     XCTAssertEqual(
       ordered.map { $0.identifier }, keys.map { "navigation." + $0 }, file: file, line: line)
     for button in ordered {
-      XCTAssertTrue(button.isHittable, file: file, line: line)
+      XCTAssertTrue(dock.buttons[button.identifier].isHittable, file: file, line: line)
       XCTAssertGreaterThanOrEqual(button.frame.height, 44, file: file, line: line)
     }
   }

@@ -28,6 +28,12 @@ See [PARITY.md](PARITY.md) for current native results and pending candidates. Hi
 - **Verification:** Release bundle inspection passed on all three lanes at `2c48cd5`; the current `62a0aa2` iOS 26 unsigned Release Simulator/device-SDK builds and bundle inspections also passed. iOS 18.5 phone/tablet tests completed; iOS 26 app tests failed compilation and iOS 27 app/test compilation failed. This is not a signed distribution or physical-device install result.
 - **Status:** Open; Debug-only.
 
+On the Debug simulator, compact navigation tests pair `--ui-testing` with
+`--ui-fresh-compact-settings` on the first launch. This clears only the two
+tab order keys and the three glass preferences. Relaunches omit the second
+flag and read the saved values. Physical devices and Release builds exclude
+the reset.
+
 `--ui-testing` installs a fixed synthetic account, Space and file list using the reserved `.invalid` domain. Fixture mode skips saved-account restoration and blocks account refresh network work. UI fixtures do not use a personal server or Keychain credential. Ordinary fixture launches report the account-wide Search sample boundary without sending a request. The separate IOS-009 opt-in uses in-memory protocol responses; neither route establishes live-server acceptance. `--ui-theme light|dark` selects Debug capture conditions only. Text size is controlled by the Simulator system setting, so accessibility audits can change it. The earlier forced large-text modifier has been removed. Fixtures are not server responses and do not establish protocol acceptance. The initial CI large-text audit timed out; the accessibility audit reported Dynamic Type unsupported.
 
 The synthetic account shows its automatic color. Account color changes require

@@ -16,6 +16,17 @@ struct RaiunApp: App {
       // Each synthetic browser journey starts in the standard layout.
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
         UserDefaults.standard.removeObject(forKey: BrowserFileLayout.storageKey)
+        #if targetEnvironment(simulator)
+          // DEV-LIMIT(IOS-001): Only the initial launch of a compact UI journey.
+          if ProcessInfo.processInfo.arguments.contains("--ui-fresh-compact-settings") {
+            let keys = [
+              CompactTabOrder.storageKey, CompactTabOrder.legacyStorageKey,
+              RaiunChromeSurface.topBar.storageKey, RaiunChromeSurface.dock.storageKey,
+              RaiunChromeSurface.menu.storageKey,
+            ]
+            for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+          }
+        #endif
       }
     }
   #endif

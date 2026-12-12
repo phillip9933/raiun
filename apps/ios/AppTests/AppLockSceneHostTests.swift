@@ -633,12 +633,11 @@
           context.containerView.isDescendant(of: navigation.view),
           context.containerView.window === mounted.window, context.presentationStyle == .none,
         ]
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        if version.majorVersion == 27 && version.minorVersion == 2 {
-          XCTAssertNil(next.parent, "The SE regression must exercise a detached source.")
-          XCTAssertTrue(next.viewIfLoaded?.isDescendant(of: context.containerView) == true)
-        }
-        if next.parent == nil {
+        // The parent pointer can lag behind UIKit's authoritative child list.
+        let removed = !navigation.children.contains { $0 === next }
+        XCTAssertTrue(removed, "The regression must exercise the departed source.")
+        XCTAssertTrue(next.viewIfLoaded?.isDescendant(of: context.containerView) == true)
+        if removed {
           let result = AppLockModalVisibility.assess(
             in: mounted.container, containing: host, window: mounted.window, completed: nil,
             navigationHistory: cleared)
