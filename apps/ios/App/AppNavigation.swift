@@ -1045,7 +1045,7 @@ private struct ActiveTransferSummaryCard: View {
         }
         .id(current.id)
       } else {
-        content().environment(\.showSettingsVault, { vault = $0 })
+        content().environment(\.settingsVaultRoute, $vault)
       }
     }
   }

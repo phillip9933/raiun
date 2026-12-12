@@ -11,7 +11,7 @@ import UIKit
 
 #if RAIUN_VAULT_LINKED
   extension EnvironmentValues {
-    @Entry var showSettingsVault: (@MainActor (EncryptedSpaceBrowser.Presentation) -> Void)? = nil
+    @Entry var settingsVaultRoute: Binding<EncryptedSpaceBrowser.Presentation?>? = nil
   }
 #endif
 
@@ -37,7 +37,7 @@ struct SettingsView: View {
   @State private var cameraBackupScope: ScanDestinationScope?
   @State private var accountDetail: AccountDetail?
   #if RAIUN_VAULT_LINKED
-    @Environment(\.showSettingsVault) private var showSettingsVault
+    @Environment(\.settingsVaultRoute) private var settingsVaultRoute
     @State private var encryptedSpaces: EncryptedSpaceBrowser.Presentation?
   #endif
 
@@ -343,14 +343,14 @@ struct SettingsView: View {
       #if DEBUG
         // Exercise the actual screen and exit with no admission or network activity.
         if syntheticVaultReturn {
-          showSettingsVault?(.init(id: UUID(), isFolderInventory: false))
+          settingsVaultRoute?.wrappedValue = .init(id: UUID(), isFolderInventory: false)
           return
         }
       #endif
       guard let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
       else { return }
-      if let showSettingsVault {
-        showSettingsVault(presentation)
+      if let settingsVaultRoute {
+        settingsVaultRoute.wrappedValue = presentation
       } else {
         encryptedSpaces = presentation
       }
