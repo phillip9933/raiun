@@ -35,6 +35,7 @@ struct BrowserView: View {
   @State private var searchExpanded = false
   @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
+  @State private var localChecksScope: BrowserToolbarScope?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
   @State private var selectionScope: BrowserToolbarScope?
@@ -233,7 +234,8 @@ struct BrowserView: View {
   }
 
   private var currentFilterScope: FolderQuickFilterScope? {
-    guard store.contentIsReady, let account = store.selectedAccount,
+    guard store.contentIsReady, store.folderSignInFailure == nil,
+      let account = store.selectedAccount,
       let space = store.selectedSpace,
       let folder = store.folder
     else { return nil }
@@ -252,6 +254,10 @@ struct BrowserView: View {
   private var emptyFolderTitle: LocalizedStringKey {
     folderQuery.isEmpty && !activeFolderFilter.isActive && store.items.isEmpty
       ? "This folder is empty" : "No matching files"
+  }
+
+  private var showsPhotoTimeline: Bool {
+    activeFolderFilter.photoTimeline && !isSelectingFiles
   }
 
   private var visibleItems: [CloudItem] {
@@ -329,13 +335,37 @@ struct BrowserView: View {
   private var filesLayout: some View {
     let target = fileActionsPanelTarget
     return ZStack {
-      filesPage
-        .allowsHitTesting(target == nil)
-        .accessibilityHidden(target != nil)
-      if let target { compactFileActionsPanel(target) }
+      if let scope = localChecksScope, scope == currentToolbarScope,
+        store.folderSignInFailure == nil
+      {
+        localChecks(scope)
+      } else {
+        filesPage
+          .allowsHitTesting(target == nil)
+          .accessibilityHidden(target != nil)
+        if let target { compactFileActionsPanel(target) }
+      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Files")
+  }
+
+  private func localChecks(_ scope: BrowserToolbarScope) -> some View {
+    BrowserLocalChecks(
+      items: visibleItems,
+      isCurrent: {
+        localChecksScope == scope && currentToolbarScope == scope && !drawerOpen
+      },
+      close: { localChecksScope = nil },
+      open: { item in
+        guard currentToolbarScope == scope, localChecksScope == scope, !drawerOpen,
+          !item.isFolder, !item.isEncryptedBoundary,
+          visibleItems.contains(where: { FileVersionsContext.sameCapturedItem($0, item) }),
+          store.fileVersionsContext(for: item) != nil
+        else { return }
+        localChecksScope = nil
+        activate(item)
+      })
   }
 
   private var filesPage: some View {
@@ -537,6 +567,7 @@ struct BrowserView: View {
         }
         .onChange(of: drawerOpen) { _, open in
           if open {
+            localChecksScope = nil
             searchFocused = false
             inlineAccountSearch = nil
             toolbarPresentation = nil
@@ -546,6 +577,7 @@ struct BrowserView: View {
           }
         }
         .onChange(of: clearQueryRequest) { _, _ in
+          localChecksScope = nil
           clearFileSelection()
           searchExpanded = false
           search = ""
@@ -560,14 +592,19 @@ struct BrowserView: View {
           openRequestedRecentFile()
         }
         .onChange(of: currentToolbarScope) { _, scope in
+          if localChecksScope != scope { localChecksScope = nil }
           if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
           if selectionScope != scope { clearFileSelection() }
           if fileBatch?.scope != scope { withdrawFileBatch() }
           if favoriteBatch?.scope != scope { closeFavoriteBatch() }
         }
         .onChange(of: store.items) { _, _ in
+          localChecksScope = nil
           pendingLocalRemoval = nil
           if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
+        }
+        .onChange(of: store.folderSignInFailure) { _, failure in
+          if failure != nil { localChecksScope = nil }
         }
         .onChange(of: currentFilterScope) { _, scope in
           if folderFilter?.scope != scope { folderFilter = nil }
@@ -620,6 +657,7 @@ struct BrowserView: View {
         .onAppear { filesVisible = true }
         .onDisappear {
           filesVisible = false
+          localChecksScope = nil
           clearFileSelection()
           withdrawFileBatch()
           closeFavoriteBatch()
@@ -1420,6 +1458,16 @@ struct BrowserView: View {
       }
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.deleted-files")
+      if scope.scope.folder != nil && store.folderSignInFailure == nil {
+        Button("Check local files", systemImage: "doc.text.magnifyingglass") {
+          performToolbarAction(scope) {
+            searchFocused = false
+            localChecksScope = scope.scope
+          }
+        }
+        .disabled(fileBatchIsRunning)
+        .accessibilityIdentifier("files.local-checks")
+      }
     }
   }
 
@@ -1530,6 +1578,7 @@ struct BrowserView: View {
     return BrowserBrowseToolbar(
       compact: usesCompactFilesChrome, hasFolder: store.selectedSpace != nil,
       showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: layout,
+      showsPhotoTimeline: showsPhotoTimeline,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
       historyEnabled: toolbarScope != nil,
@@ -1547,7 +1596,11 @@ struct BrowserView: View {
         toolbarPresentation = nil
         actions.dismiss()
         inlineActions.clear()
-        if let preferenceScope {
+        if showsPhotoTimeline, let scope = currentFilterScope {
+          var filter = activeFolderFilter
+          filter.photoTimeline = false
+          folderFilter = ScopedFolderQuickFilter(scope: scope, selection: filter)
+        } else if let preferenceScope {
           var updated = overrides
           updated.layout = layout.next
           folderPreferences.set(updated, for: preferenceScope)
@@ -1560,7 +1613,10 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private var folderSortButton: some View {
-    if currentFilterScope != nil {
+    if showsPhotoTimeline {
+      Label("Date modified", systemImage: "arrow.down")
+        .accessibilityValue(Text("Descending"))
+    } else if currentFilterScope != nil {
       let sort = folderSort
       Button {
         toggleToolbar(.sort)
@@ -1733,6 +1789,18 @@ struct BrowserView: View {
       }
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
+    } else if showsPhotoTimeline, let scope = currentToolbarScope {
+      FolderPhotoTimeline(
+        items: visibleItems, display: fileDisplay, thumbnails: thumbnails,
+        canInteract: { currentToolbarScope == scope && showsPhotoTimeline && !drawerOpen },
+        onOpen: { item in
+          guard currentToolbarScope == scope, showsPhotoTimeline, !drawerOpen,
+            visibleItems.contains(item),
+            !item.isEncryptedBoundary, !item.isFolder,
+            item.listedFileType == .image
+          else { return }
+          activate(item)
+        }, header: { folderFilterControls })
     } else if fileLayout == .tiles {
       let listedItems = visibleItems
       ScrollView {

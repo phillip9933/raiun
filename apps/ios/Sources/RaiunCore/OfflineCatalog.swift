@@ -37,6 +37,7 @@ public struct OfflineCatalog {
   }
 
   private let root: URL
+  private let unresolvedRoot: URL
   private let persist: (Data, URL) throws -> Void
   private static let maximumFolderPins = 100
 
@@ -45,6 +46,7 @@ public struct OfflineCatalog {
   }
 
   init(root: URL, persist: @escaping (Data, URL) throws -> Void) {
+    unresolvedRoot = root
     self.root =
       root.deletingLastPathComponent().resolvingSymlinksInPath()
       .appendingPathComponent(root.lastPathComponent, isDirectory: true).standardizedFileURL
@@ -137,6 +139,52 @@ public struct OfflineCatalog {
     let file = storedURL(record, account: account)
     try validateFile(file, expectedSize: record.item.size)
     return file
+  }
+
+  /// Looks up already published copies without creating directories or replaying cleanup.
+  /// A returned URL remains a candidate. Consumers must verify the opened descriptor.
+  public func inspectionURLs(
+    for records: [OfflineRecord], accountID: String
+  ) throws -> [String: URL] {
+    guard !records.isEmpty else { return [:] }
+    guard UUID(uuidString: accountID) != nil, unresolvedRoot.isFileURL,
+      unresolvedRoot.query == nil, unresolvedRoot.fragment == nil,
+      root.path != "/", !root.lastPathComponent.isEmpty
+    else { throw OfflineCatalogError.invalidPath }
+    for record in records {
+      try validate(record)
+      guard record.accountID.utf8.elementsEqual(accountID.utf8) else {
+        throw OfflineCatalogError.invalidRecord
+      }
+    }
+    let account = root.appendingPathComponent(canonical(accountID), isDirectory: true)
+    let files = account.appendingPathComponent("files", isDirectory: true)
+    let parent = unresolvedRoot.deletingLastPathComponent()
+    for directory in [parent.deletingLastPathComponent(), parent, root, account, files] {
+      let type = try FileManager.default.attributesOfItem(atPath: directory.path)[.type]
+      guard type as? FileAttributeType == .typeDirectory else {
+        throw OfflineCatalogError.invalidPath
+      }
+    }
+    let snapshot = try load(account: account, accountID: accountID, forInspection: true)
+    guard !snapshot.removingAccount else { throw OfflineCatalogError.invalidRecord }
+    let registered = Dictionary(
+      uniqueKeysWithValues: snapshot.records.map { (canonical($0.id), $0) })
+    var urls: [String: URL] = [:]
+    for record in records {
+      try Task.checkCancellation()
+      guard let current = registered[canonical(record.id)], current == record,
+        current.id.utf8.elementsEqual(record.id.utf8),
+        current.accountID.utf8.elementsEqual(record.accountID.utf8),
+        current.spaceID.utf8.elementsEqual(record.spaceID.utf8),
+        current.item.id.utf8.elementsEqual(record.item.id.utf8),
+        current.item.name.utf8.elementsEqual(record.item.name.utf8),
+        current.item.etag.map({ Data($0.utf8) }) == record.item.etag.map({ Data($0.utf8) }),
+        current.item.url.absoluteString.utf8.elementsEqual(record.item.url.absoluteString.utf8)
+      else { continue }
+      urls[record.id] = storedURL(record, account: account)
+    }
+    return urls
   }
 
   /// A replacement uses a fresh UUID and leaves the old file and entry intact
@@ -249,11 +297,18 @@ public struct OfflineCatalog {
     return snapshot
   }
 
-  private func load(account: URL, accountID: String) throws -> Snapshot {
+  private func load(account: URL, accountID: String, forInspection: Bool = false) throws -> Snapshot
+  {
     let file = account.appendingPathComponent("catalog.json")
     guard FileManager.default.fileExists(atPath: file.path) else { return Snapshot() }
-    try validateFile(file, expectedSize: nil)
-    let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+    let bytes: Data
+    if forInspection {
+      bytes = try Self.readInspectionIndex(file)
+    } else {
+      try validateFile(file, expectedSize: nil)
+      bytes = try Data(contentsOf: file)
+    }
+    let snapshot = try JSONDecoder().decode(Snapshot.self, from: bytes)
     guard snapshot.version == 1,
       Set(snapshot.records.map { canonical($0.id) }).count == snapshot.records.count,
       (snapshot.folderPins?.count ?? 0) <= Self.maximumFolderPins,
@@ -290,6 +345,24 @@ public struct OfflineCatalog {
       throw OfflineCatalogError.invalidCatalog
     }
     return snapshot
+  }
+
+  private static func readInspectionIndex(_ file: URL) throws -> Data {
+    try Task.checkCancellation()
+    let fd = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+    guard fd >= 0 else { throw OfflineCatalogError.invalidCatalog }
+    defer { _ = Darwin.close(fd) }
+    var info = stat()
+    let maximumBytes = 8 * 1_024 * 1_024
+    guard Darwin.fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      info.st_nlink == 1, info.st_size > 0, info.st_size <= Int64(maximumBytes)
+    else { throw OfflineCatalogError.invalidCatalog }
+    // Catalog writes replace the index atomically. Read a single, bounded snapshot from the fd.
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+    guard let bytes = try handle.read(upToCount: Int(info.st_size) + 1), bytes.count == info.st_size
+    else { throw OfflineCatalogError.invalidCatalog }
+    try Task.checkCancellation()
+    return bytes
   }
 
   private func save(_ snapshot: Snapshot, account: URL) throws {

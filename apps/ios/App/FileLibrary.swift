@@ -1087,6 +1087,21 @@ final class FileLibrary: ObservableObject {
     return try catalog().fileURL(for: record)
   }
 
+  /// Resolves the private catalog location without creating it or invoking recovery.
+  func offlineInspectionRoot(accountID: String, admission: AppLockController.Admission) throws
+    -> URL
+  {
+    try requireAdmission(accountID, admission: admission)
+    guard activeAccountID?.utf8.elementsEqual(accountID.utf8) == true else {
+      throw CancellationError()
+    }
+    let library =
+      try storageRoot
+      ?? AccountStorage().directory(createIfMissing: false)
+      .appendingPathComponent("Library", isDirectory: true)
+    return library.appendingPathComponent("Offline", isDirectory: true)
+  }
+
   private func updateProgress(
     id: String, admission: AppLockController.Admission, received: Int64
   ) {

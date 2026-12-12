@@ -222,6 +222,65 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testTimelineUsesCurrentFolderAndRestoresList() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    let type = app.buttons["files.filter.type"]
+    XCTAssertTrue(type.waitForExistence(timeout: 10))
+    type.tap()
+    app.buttons["files.filter.photo-timeline"].tap()
+    let timeline = app.scrollViews["files.photo-timeline"]
+    XCTAssertTrue(timeline.waitForExistence(timeout: 5))
+    let photo = app.buttons["files.photo-timeline.item.travel-photo"]
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    XCTAssertTrue(photo.isHittable)
+    XCTAssertEqual(photo.label, "Autumn in Kyoto.jpg")
+    XCTAssertFalse(app.buttons["files.photo-timeline.item.project-plan"].exists)
+    XCTAssertTrue(app.staticTexts["files.photo-timeline.day"].exists)
+    capture(app, name: "folder-photo-timeline")
+    app.buttons["files.filter.show-files"].tap()
+    XCTAssertTrue(type.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.collectionViews["files.list"].exists)
+    XCTAssertEqual(app.buttons["files.view-toggle"].value as? String, "Detailed list")
+    XCTAssertFalse(timeline.exists)
+  }
+
+  @MainActor
+  func testLocalChecksOnEmptyDownloadSetDoNotChangeFolder() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    app.buttons["files.view-history"].tap()
+    let checks = app.buttons["files.local-checks"]
+    let panel = app.scrollViews["files.view-history.actions"]
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    if !checks.isHittable { panel.swipeUp() }
+    XCTAssertTrue(checks.isHittable)
+    checks.tap()
+    let duplicates = app.buttons["files.local-checks.duplicates"]
+    let empty = app.staticTexts["files.local-checks.empty"]
+    XCTAssertTrue(duplicates.waitForExistence(timeout: 5))
+    duplicates.tap()
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    capture(app, name: "local-checks-no-downloads")
+    let images = app.switches["files.local-checks.images"]
+    XCTAssertEqual(images.value as? String, "0")
+    setSwitch(images, to: "1")
+    XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
+    let field = app.textFields["files.local-checks.query"]
+    field.tap()
+    field.typeText("fixture")
+    XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
+    field.typeText("\n")
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    app.buttons["files.local-checks.done"].tap()
+    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+  }
+
+  @MainActor
   func testResetFolderViewAndSortRestoresBothDefaults() throws {
     continueAfterFailure = false
     let app = launch()

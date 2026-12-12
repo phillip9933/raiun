@@ -30,6 +30,18 @@ choices. Open Sort and choose **Reset folder view and sort** to use the
 defaults again. In account search, use **Filter server results** to narrow
 the current result page by type, size or date. Saved copies stay separate.
 
+In a folder, choose **File type → Photo timeline** to see photos grouped
+by the day they were last modified. Undated photos appear last. Tap
+**Show files** to return to the previous layout, sort and file type.
+The date filter applies to both views.
+
+Choose **View and history → Check local files** to find duplicates or
+search inside downloaded text files on the current page. Turn on **Read
+images on device** to include English and Japanese text in downloaded JPEG
+and PNG images. This choice resets when you close the panel. The check
+reads local copies only and warns if it cannot finish all checks.
+Tap a result to open it normally, or **Done** to return to the folder.
+
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
 available. In **Appearance → Bottom navigation**, use the switches to choose

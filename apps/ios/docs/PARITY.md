@@ -17,6 +17,14 @@ validation. The installed build predates these changes.
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
+| Photo timeline | Group photos in the current folder by local modification day. Use the existing thumbnail and preview controls. | Verify thumbnails, touch targets and the return to the previous view on SE. The timeline does not use EXIF capture dates. |
+| Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
+| On-device image search | Optional English and Japanese text recognition in saved JPEG and PNG files. The switch starts off. | Check synthetic image recognition in both simulator runtimes, then on SE with a saved test image. |
+
+The Android work following beta 6 also covers manual two-way folder sync,
+encrypted camera backup, offline encrypted editing and cross-device
+continuity. Track these separately while the Android
+implementation evolves. None has passed iOS acceptance.
 
 Android 1.7.1 is the released feature baseline. The Android 2.0 beta design
 handoff adds the balanced Storm mark, light and dark teal roles, horizontal
@@ -75,6 +83,12 @@ identifying individual elements. The candidate lets names and original
 locations wrap without a two-line limit. A repeat audit is pending.
 The iOS 27.2 simulator runtime became unavailable before test launch.
 No cases ran on that lane. The physical SE still needs a Back recheck.
+
+On [the next run](https://github.com/phillip9933/raiun/actions/runs/48915238630)
+at `1312e9a8`, iOS 18.5 passed 66 of 68 checks. The same list audit failed.
+The second failure was a queue assertion in the synthetic MP4 writer's
+completion handler. The fixture now resumes the waiting task from a
+sendable closure. Both poster tests still require an actual decoded frame.
 
 An earlier in-place USB install of `9c76e64e` on the second-generation
 iPhone SE running iOS 27.2.1 launched Files and showed all five

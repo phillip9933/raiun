@@ -1,5 +1,28 @@
 # Development limits
 
+## Folder timeline and local checks
+
+The synthetic browser displays photo placeholders and uses an empty set
+of private downloads. Its UI checks exercise navigation and empty results.
+Use separate synthetic file fixtures to test reading and comparison.
+
+Local checks take up to 128 matching saved files from the visible page.
+Duplicate detection compares equal-sized files and reads at most 64 MiB
+per file and 256 MiB per run. Text search reads up to 256 KiB per UTF-8
+file, with a query of at most 256 characters and 1,024 UTF-8 bytes.
+The reader requires the current account, folder, scene, version and
+catalog record. It does not download files or repair the offline catalog.
+Interrupted, limited or unreadable scans cannot prove that no matches exist.
+Native checks with saved test files and scene retirement are pending.
+
+Optional image search uses Vision on one saved JPEG or PNG at a time.
+It accepts up to eight images per query, with limits of 8 MiB and 12 million
+source pixels per image and 32 MiB and 32 million pixels in total. The
+recognizer receives a thumbnail with a longest side of at most 2,048 pixels.
+It requests cancellation after six seconds on an image or 20 seconds for
+the image scan. Cancellation waits for the current operation to finish.
+Recognized text stays in memory. The panel shows matching filenames only.
+
 ## DEV-LIMIT(IOS-028) Translucent dock scrolling rehearsal
 
 - **Control:** `DEBUG`, the fixed UI-test account, and `--ui-dock-underlap-test` are required. Normal builds reserve separate space above the dock.

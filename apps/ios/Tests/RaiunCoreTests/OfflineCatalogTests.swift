@@ -62,6 +62,33 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testInspectionLookupNeverCreatesOrRepairsCatalogEntries() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let saved = record()
+      XCTAssertTrue(try catalog.inspectionURLs(for: [], accountID: account).isEmpty)
+      XCTAssertThrowsError(try catalog.inspectionURLs(for: [saved], accountID: account))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+
+      let savedFile = try catalog.commit(saved, downloadedFile: stage(saved, in: catalog))
+      let parent = savedFile.deletingLastPathComponent()
+      let index = parent.deletingLastPathComponent().appendingPathComponent("catalog.json")
+      let snapshot = try Data(contentsOf: index)
+      let orphan = parent.appendingPathComponent("\(UUID().uuidString.lowercased()).txt")
+      try Data("orphan".utf8).write(to: orphan)
+      XCTAssertEqual(
+        try catalog.inspectionURLs(for: [saved], accountID: account), [saved.id: savedFile])
+      XCTAssertThrowsError(try catalog.inspectionURLs(for: [saved], accountID: otherAccount))
+      try FileManager.default.removeItem(at: savedFile)
+
+      // Unavailable paths are refused by the descriptor consumer. Lookup does not prune orphans.
+      XCTAssertEqual(
+        try catalog.inspectionURLs(for: [saved], accountID: account), [saved.id: savedFile])
+      XCTAssertEqual(try Data(contentsOf: index), snapshot)
+      XCTAssertEqual(try Data(contentsOf: orphan), Data("orphan".utf8))
+    }
+  }
+
   func testCrossAccountSourceAndTraversalAreRejected() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)

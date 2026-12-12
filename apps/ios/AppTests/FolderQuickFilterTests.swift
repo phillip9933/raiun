@@ -7,6 +7,18 @@ import XCTest
 final class FolderQuickFilterTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
+  func testTimelineTemporarilyOverridesTypeAndRetainsDateAndOrdinaryFileChecks() {
+    var filter = FolderQuickFilter(type: .pdf, modified: .week)
+    filter.photoTimeline = true
+    XCTAssertTrue(filter.includes(item(type: .image, age: 20), at: now))
+    XCTAssertFalse(filter.includes(item(type: .pdf, age: 20), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 8 * 86_400), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 20, encrypted: true), at: now))
+    filter.photoTimeline = false
+    XCTAssertTrue(filter.includes(item(type: .pdf, age: 20), at: now))
+    XCTAssertFalse(filter.includes(item(type: .image, age: 20), at: now))
+  }
+
   func testTypeAndDateMustBothMatchAndOnlyOrdinaryFilesQualify() {
     let filter = FolderQuickFilter(type: .image, modified: .week)
     XCTAssertTrue(filter.includes(item(type: .image, age: 0), at: now))

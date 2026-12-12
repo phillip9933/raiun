@@ -35,13 +35,15 @@ struct FolderQuickFilter: Equatable {
 
   var type: CloudItem.ListedFileType?
   var modified: Modified?
+  var photoTimeline = false
 
-  var isActive: Bool { type != nil || modified != nil }
+  var isActive: Bool { photoTimeline || type != nil || modified != nil }
 
   func includes(_ item: CloudItem, at now: Date) -> Bool {
     guard isActive else { return true }
     guard !item.isFolder, !item.isEncryptedBoundary else { return false }
-    if let type, item.listedFileType != type { return false }
+    let effectiveType = photoTimeline ? .image : type
+    if let effectiveType, item.listedFileType != effectiveType { return false }
     if let modified {
       guard let date = item.modifiedAt else { return false }
       return (0...modified.interval).contains(now.timeIntervalSince(date))
@@ -86,10 +88,21 @@ struct FolderQuickFilterControls: View {
 
   @ViewBuilder private var controls: some View {
     if showFilters {
-      control(
-        filter.type?.filterLabel ?? "File type", name: "File type",
-        selection: filter.type?.filterLabel ?? "Any", icon: "line.3.horizontal.decrease.circle",
-        id: "files.filter.type", control: .type)
+      if filter.photoTimeline {
+        Button("Show files", systemImage: "list.bullet") {
+          expanded = nil
+          filter.photoTimeline = false
+        }
+        .font(.callout)
+        .frame(minHeight: 44)
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("files.filter.show-files")
+      } else {
+        control(
+          filter.type?.filterLabel ?? "File type", name: "File type",
+          selection: filter.type?.filterLabel ?? "Any", icon: "line.3.horizontal.decrease.circle",
+          id: "files.filter.type", control: .type)
+      }
       control(
         filter.modified?.label ?? "Date modified", name: "Date modified",
         selection: filter.modified?.label ?? "Any", icon: "line.3.horizontal.decrease.circle",
@@ -127,6 +140,9 @@ struct FolderQuickFilterControls: View {
         .fixedSize(horizontal: false, vertical: true)
       switch control {
       case .type:
+        option("Photo timeline", id: "files.filter.photo-timeline", selected: false) {
+          filter.photoTimeline = true
+        }
         option("Any", id: "files.filter.type.any", selected: filter.type == nil) {
           filter.type = nil
         }
