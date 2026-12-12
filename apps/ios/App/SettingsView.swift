@@ -171,15 +171,6 @@ struct SettingsView: View {
       }
     }
     Section {
-      if showsBackupHub {
-        settingsLink(
-          "Folder & camera backup", detail: "Set up and manage backups", icon: "externaldrive",
-          identifier: "settings.backups"
-        ) {
-          backupHub
-        }
-        .disabled(store.loading || store.recoveryRequired)
-      }
       settingsLink(
         "Temporary local files", detail: "Review and clear temporary copies",
         icon: "clock.arrow.circlepath",
@@ -356,15 +347,6 @@ struct SettingsView: View {
       }
     }
   #endif
-
-  private var showsBackupHub: Bool {
-    #if DEBUG
-      if store.isUITest {
-        return ProcessInfo.processInfo.arguments.contains("--ui-backup-settings-hub")
-      }
-    #endif
-    return !store.isUITest
-  }
 
   private func settingsLink<Destination: View>(
     _ title: LocalizedStringKey, detail: LocalizedStringKey, icon: String, identifier: String,

@@ -17,8 +17,10 @@ struct RaiunApp: App {
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
         UserDefaults.standard.removeObject(forKey: BrowserFileLayout.storageKey)
         #if targetEnvironment(simulator)
-          // A failed Home test must not change the starting screen of another journey.
-          if !ProcessInfo.processInfo.arguments.contains("--ui-keep-home-layout") {
+          if ProcessInfo.processInfo.arguments.contains("--ui-legacy-home-layout") {
+            UserDefaults.standard.set(
+              "1|1|quickAccess,recents", forKey: BrowserHomeLayout.storageKey)
+          } else {
             UserDefaults.standard.removeObject(forKey: BrowserHomeLayout.storageKey)
           }
           // DEV-LIMIT(IOS-001): Isolate other journeys even if a pin test stops after Save.

@@ -372,7 +372,7 @@ jobs:
                 -only-testing:RaiunAppTests/AppStoreAppLockTests/testFolderSignInRecoveryKeepsLoadedSpacesAndFollowsTheSelectedScope
                 -only-testing:RaiunAppTests/SearchResultFiltersTests
                 -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests
-                -only-testing:RaiunUITests/CompactNavigationUITests/testHomeOpensFromMenuAndPersistsOnlySavedLayout
+                -only-testing:RaiunUITests/CompactNavigationUITests/testLegacyHomePreferenceOpensPersonalAndDrawerHasOneBackupEntry
                 -only-testing:RaiunUITests/CompactNavigationUITests/testAddShowsScanBeforeFolderAndOffersFileFormatsInline
                 -only-testing:RaiunUITests/CompactNavigationUITests/testTimelineUsesCurrentFolderAndRestoresList
                 -only-testing:RaiunUITests/CompactNavigationUITests/testLocalChecksOnEmptyDownloadSetDoNotChangeFolder
@@ -398,6 +398,9 @@ jobs:
               )
             elif [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
+                -only-testing:RaiunAppTests/CompactTabOrderTests
+                -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests
+                -only-testing:RaiunUITests/CompactNavigationUITests/testLegacyHomePreferenceOpensPersonalAndDrawerHasOneBackupEntry
                 -only-testing:RaiunAppTests/EncryptedSpaceBrowserTests/testRevocationClosesProjectionBeforeDrainAndOldSheetCannotCloseNewPresentation
                 -only-testing:RaiunUITests/SettingsJourneyTests/testClosingEncryptedSpacesRestoresSettingsWithoutStartupCover
                 -only-testing:RaiunAppTests/OnlinePreviewTests

@@ -2,7 +2,7 @@ import Foundation
 
 /// Stable identifiers are independent of translated labels and visible positions.
 enum CompactTabDestination: String, CaseIterable, Hashable {
-  case recents, favorites, personal, shares, spaces, offline, transfers, home
+  case recents, favorites, personal, shares, spaces, offline, transfers
 }
 
 enum CompactTabOrder {
@@ -17,7 +17,16 @@ enum CompactTabOrder {
 
   static func destinations(from stored: String, legacy: String = "") -> [CompactTabDestination] {
     if !stored.isEmpty {
-      return normalize(parse(stored))
+      let pins = parse(stored)
+      // A previous three-item dock could include Home. Keep the other two in order.
+      if stored.split(separator: ",").contains("home"), Set(pins).count == minCount - 1,
+        let replacement = [CompactTabDestination.personal, .recents, .favorites].first(where: {
+          !pins.contains($0)
+        })
+      {
+        return normalize(pins + [replacement])
+      }
+      return normalize(pins)
     }
     // The former untouched four-tab layout is not a user customization.
     guard !legacy.isEmpty, legacy != "files,offline,transfers,settings" else { return defaults }

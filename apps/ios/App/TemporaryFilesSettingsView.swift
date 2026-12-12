@@ -34,14 +34,27 @@ struct TemporaryFilesSettingsView: View {
           .foregroundStyle(theme.mutedText)
       }
       Section {
-        Button("Clear temporary copies now", systemImage: "trash", role: .destructive) {
-          guard account != nil, !previews.busy else { return }
-          confirmation = store.searchContext()
+        if let context = confirmation {
+          Text("Clear temporary copies?").font(.headline)
+          Text("Remove unused previews and failed import copies for this account on this device.")
+            .fixedSize(horizontal: false, vertical: true)
+          Button("Cancel", role: .cancel) { confirmation = nil }
+            .accessibilityIdentifier("settings.temporary-files.cancel")
+          Button("Clear temporary copies", role: .destructive) {
+            confirmation = nil
+            clear(context)
+          }
+          .disabled(store.isUITest || !canClear || !store.searchContextIsCurrent(context))
+          .accessibilityIdentifier("settings.temporary-files.confirm")
+        } else {
+          Button("Clear temporary copies now", systemImage: "trash", role: .destructive) {
+            guard canClear else { return }
+            outcome = nil
+            confirmation = store.searchContext()
+          }
+          .disabled(!canClear)
+          .accessibilityIdentifier("settings.temporary-files.clear")
         }
-        .disabled(
-          account == nil || previews.busy || store.loading || store.folderBackupRuns.running
-        )
-        .accessibilityIdentifier("settings.temporary-files.clear")
         if let outcome {
           Text(outcome).fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("settings.temporary-files.result")
@@ -55,21 +68,14 @@ struct TemporaryFilesSettingsView: View {
     .background { RaiunSettingsBackground() }
     .navigationTitle("Temporary local files")
     .opaqueNavigationBarOnModernIOS()
-    .confirmationDialog(
-      "Clear temporary copies?",
-      isPresented: Binding(
-        get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-      titleVisibility: .visible, presenting: confirmation
-    ) { context in
-      Button("Clear temporary copies", role: .destructive) { clear(context) }
-        .disabled(store.isUITest)
-      Button("Cancel", role: .cancel) {}
-    } message: { _ in
-      Text("Remove unused previews and failed import copies for this account on this device.")
-    }
     .onChange(of: store.selectedAccount) { _, _ in reset() }
     .onChange(of: store.contextGeneration) { _, _ in reset() }
     .onChange(of: scenePhase) { _, _ in reset() }
+  }
+
+  private var canClear: Bool {
+    account != nil && store.searchContext() != nil && !previews.busy
+      && !store.folderBackupRuns.running
   }
 
   private func reset() {

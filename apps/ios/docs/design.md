@@ -12,18 +12,16 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 The compact dock uses the Android destination names **Recents**,
 **Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
-**Transfers**, with **Home** available as an optional destination.
+**Transfers**.
 The dock initially pins the first five. **Menu** opens a drawer from
 the leading edge. On a root destination, drag from the edge of the content.
 Drag the open drawer back toward the edge to dismiss it. A short drag returns
 it to its starting position. With Reduce Motion, the drawer fades with the drag.
 You can also tap Menu.
 
-Personal remains the start screen until you select **Start on Home** in
-**Customize Home**. Use the arrows to change section order or the switches
-to hide sections. At least one section must stay visible. Save applies the
-layout on this device. Cancel discards the draft. Quick access leads to
-Personal, Offline, Spaces and Transfers.
+Personal opens on launch. A previous Home shortcut opens Personal.
+Removing Home preserves the order of the other pins and fills an empty
+slot only if fewer than three pins remain.
 
 Ordinary Personal and project folders can remember separate layout and sort
 choices. Open Sort and choose **Reset folder view and sort** to use the
@@ -113,7 +111,7 @@ Planned screen groups from Android source:
 - On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
 - Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. It does not read the network name or save a certificate. Permissions explains that original media can include GPS data.
 - On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
-- **Backup & sync** in the drawer and **Folder & camera backup** in Settings open the same profile list. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls. Review files before starting a foreground copy.
+- Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. **Two-way sync** explains why no changes are downloaded in this build. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls. Review files before starting a foreground copy.
 - Temporary local files offers a confirmed cleanup for the selected account. Active previews block the action. Offline files and active import copies stay in place.
 - Personal files, search, favorites, recents, offline files, trash, and file details/previews.
 - Spaces list, Space members, and encrypted Space flows.
@@ -318,7 +316,7 @@ the original strict `.all` checkpoints and functional checks.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet shows ordinary/public OCS share metadata and the item and account. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection. View and download are enabled. Edit and reshare are optional. Folders also offer add and delete. The create form resets its permissions when reopened. The edit form starts with the selected direct ordinary grant's current permissions. **Save** checks the grant again. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Guest invitation management has its own form. Guest recipients use the server web client. Native results and live acceptance are tracked in [PARITY.md](PARITY.md).
 4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
-5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. Settings shows the saved profiles and pause controls. After an interruption, choose **Review again** to scan the folder again, or dismiss the reminder. Camera backup uses a separate Photos permission and date review for locally available originals. Choose **Save camera backup settings** to keep the date range and network preference for the current account. Reopen Camera backup from the same folder, then review the current Photos selection. Confirm a foreground run and use Transfers to check uploaded, occupied and stopped destinations. Scheduling remains pending.
+5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. **Backups** shows the saved profiles and pause controls. After an interruption, choose **Review again** to scan the folder again, or dismiss the reminder. Camera backup uses a separate Photos permission and date review for locally available originals. Choose **Save camera backup settings** to keep the date range and network preference for the current account. Reopen Camera backup from the same folder, then review the current Photos selection. Confirm a foreground run and use Transfers to check uploaded, occupied and stopped destinations. Scheduling remains pending.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
 
 Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.

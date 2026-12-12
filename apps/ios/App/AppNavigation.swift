@@ -13,7 +13,7 @@ struct FolderAddRequest: Identifiable {
 struct AppNavigation: View {
   private enum Destination: Hashable {
     case tab(CompactTabDestination)
-    case settings, accounts
+    case settings, accounts, backups
 
     var tab: CompactTabDestination? {
       if case .tab(let tab) = self { return tab }
@@ -46,8 +46,6 @@ struct AppNavigation: View {
   @ObservedObject private var presentationObservation: AppLockPresentationObservation
   @AppStorage(CompactTabOrder.storageKey) private var compactTabOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyTabOrder = ""
-  @AppStorage(BrowserHomeLayout.storageKey) private var homeLayout = ""
-  @State private var showsHomeBackups = false
   @AppStorage(RaiunChromeSurface.dock.storageKey)
   private var dockAppearance = RaiunSurfaceFinish.opaque.rawValue
   @AppStorage(RaiunChromeSurface.menu.storageKey)
@@ -90,11 +88,6 @@ struct AppNavigation: View {
     self.presentationObservation = presentationObservation
     self.admittedScene = admittedScene
     self.showSavedItems = showSavedItems
-    let savedLayout = UserDefaults.standard.string(forKey: BrowserHomeLayout.storageKey) ?? ""
-    if filesRequest == nil, BrowserHomeLayout(stored: savedLayout).startOnHome {
-      _selection = State(initialValue: .tab(.home))
-      _personalRequest = State(initialValue: nil)
-    }
     #if DEBUG
       referenceContent = nil
     #endif
@@ -122,7 +115,6 @@ struct AppNavigation: View {
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.selectedAccount) { _, _ in
         closeMenu()
-        showsHomeBackups = false
         drawerTrash = nil
         folderAddRequest = nil
         recentOpenRequest = nil
@@ -253,6 +245,10 @@ struct AppNavigation: View {
             }
             .accessibilityIdentifier("navigation.\(destination.rawValue)")
           }
+          NavigationLink(value: Destination.backups) {
+            sidebarLabel("Backup & sync", systemImage: "externaldrive")
+          }
+          .accessibilityIdentifier("navigation.backups")
           NavigationLink(value: Destination.accounts) {
             sidebarLabel("Accounts", systemImage: "person.crop.circle")
           }
@@ -517,7 +513,7 @@ struct AppNavigation: View {
         guard let change else { return }
         switch change {
         case .tab(let destination): select(destination)
-        case .settings, .accounts:
+        case .settings, .accounts, .backups:
           folderAddRequest = nil
           recentOpenRequest = nil
           selection = change
@@ -558,12 +554,12 @@ struct AppNavigation: View {
 
   private func openShortcut(_ request: SavedShortcutRequest) {
     guard request.route != .savedItems, !store.isUITest, canOpenMenu, !showsMenu,
-      drawerTrash == nil, !showsHomeBackups, store.message == nil, store.library.message == nil,
+      drawerTrash == nil, store.message == nil, store.library.message == nil,
       store.searchContext() != nil, (try? store.appLock.captureAdmission()) != nil,
       request.claim()
     else { return }
     switch request.route {
-    case .home: select(.home)
+    case .home: select(.personal)
     case .recents: select(.recents)
     case .offline: select(.offline)
     case .newItem:
@@ -612,6 +608,8 @@ struct AppNavigation: View {
         content
       case .tab(let tab):
         Text(tab.title).font(.body)
+      case .backups:
+        Text("Backup & sync").font(.body)
       case .accounts:
         Text("Accounts").font(.body)
       case .settings:
@@ -623,22 +621,6 @@ struct AppNavigation: View {
   @ViewBuilder private func appDestination(compact: Bool) -> some View {
     let source = selection
     switch source {
-    case .tab(.home):
-      NavigationStack {
-        BrowserHome(
-          layout: Binding(
-            get: { BrowserHomeLayout(stored: homeLayout) },
-            set: { homeLayout = $0.stored }),
-          presentationID: admittedScene(), canInteract: { canUseHome }, open: openFromHome
-        )
-        .id(store.contextGeneration)
-        .toolbar { if compact { menuItem } }
-        .modifier(RaiunDestinationBarAppearance(enabled: compact))
-        .navigationDestination(isPresented: $showsHomeBackups) {
-          SettingsView(backupsOnly: true)
-        }
-      }
-      .onDisappear { showsHomeBackups = false }
     case .tab(.personal), .tab(.spaces):
       NavigationStack {
         BrowserView(
@@ -677,28 +659,12 @@ struct AppNavigation: View {
         .environment(\.raiunCompactNavigationMenu, compact ? openMenu : nil)
         .id(tab)
       }
+    case .backups:
+      NavigationStack { SettingsView(backupsOnly: true) }
     case .accounts:
       NavigationStack { SettingsView(accountsOnly: true) }
     case .settings:
       NavigationStack { SettingsView() }
-    }
-  }
-
-  private var canUseHome: Bool {
-    selection == .tab(.home) && canOpenMenu && !showsMenu && drawerTrash == nil
-      && !showsHomeBackups
-  }
-
-  private func openFromHome(_ destination: BrowserHomeDestination) {
-    guard canUseHome else { return }
-    switch destination {
-    case .personal: select(.personal)
-    case .offline: select(.offline)
-    case .spaces: select(.spaces)
-    case .transfers: select(.transfers)
-    case .recents: select(.recents)
-    case .favorites: select(.favorites)
-    case .backups: showsHomeBackups = true
     }
   }
 

@@ -10,6 +10,7 @@ struct FolderBackupProfilesView: View {
   let requestingPhotoAccess: Bool
   let onCameraBackup: () -> Void
   @State private var managedID: UUID?
+  @State private var showingSync = false
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -67,62 +68,56 @@ struct FolderBackupProfilesView: View {
     List {
       if current || store.isUITest {
         Section {
-          Button(action: onCameraBackup) {
-            Label {
-              VStack(alignment: .leading, spacing: 4) {
-                Text("Camera backup")
-                if photoAccessNeedsPermission {
-                  Text("Allow Photos access").font(.caption).foregroundStyle(theme.mutedText)
-                }
-              }
+          Picker("Backup & sync", selection: $showingSync) {
+            Text("Backups").tag(false)
+            Text("Two-way sync").tag(true)
+          }
+          .pickerStyle(.segmented)
+          .disabled(task != nil || uploading != nil || runs.running || requestingPhotoAccess)
+          .listRowBackground(Color.clear)
+          .listRowInsets(EdgeInsets())
+        } footer: {
+          if !showingSync {
+            Text("Copy new files to the cloud. Existing files stay as they are.")
+              .textCase(nil)
+          }
+        }
+        if showingSync {
+          Section {
+            Label("Two-way sync is unavailable on iOS.", systemImage: "arrow.triangle.2.circlepath")
               .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-              Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-          }
-          .disabled(!cameraEnabled || !ready)
-          .accessibilityIdentifier("settings.backups.camera")
-          .raiunSettingsRowSurface()
-        }
-        if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
-        if task != nil {
-          ProgressView("Checking the selected folder…")
-          Button("Cancel check", role: .cancel) { task?.cancel() }
-        }
-        if store.isUITest || snapshot?.profiles.isEmpty == true {
-          Section("Folder backups") {
+              .accessibilityIdentifier("settings.sync.unavailable")
+              .raiunSettingsRowSurface()
+          } footer: {
             Text(
-              "No backup folders configured. Use + to choose a source folder and its cloud destination."
+              "Your backups only copy files to the cloud. They never download changes to your device."
             )
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("settings.backups.empty")
-            .raiunSettingsRowSurface()
           }
-        } else if let snapshot {
-          ForEach(snapshot.profiles) { profile in profileSection(profile) }
+        } else {
+          backupRows
         }
       }
     }
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
     .accessibilityIdentifier("settings.backups.hub")
-    .navigationTitle("Folder & camera backup")
+    .navigationTitle("Backup & sync")
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if current || store.isUITest {
+      if !showingSync && (current || store.isUITest) {
         RaiunCompactAddButton(
           title: "Add backup", identifier: "settings.backups.folder",
           isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
       }
     }
     .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button("Refresh", systemImage: "arrow.clockwise") { load() }
-          .disabled(!ready)
-          .accessibilityIdentifier("settings.backups.refresh")
+      if !showingSync {
+        ToolbarItem(placement: .primaryAction) {
+          Button("Refresh", systemImage: "arrow.clockwise") { load() }
+            .disabled(!ready)
+            .accessibilityIdentifier("settings.backups.refresh")
+        }
       }
     }
     .alert(item: $profileAction) { action in
@@ -221,6 +216,46 @@ struct FolderBackupProfilesView: View {
       if phase != .active { close() }
     }
     .onDisappear { invalidate() }
+  }
+
+  @ViewBuilder private var backupRows: some View {
+    Section {
+      Button(action: onCameraBackup) {
+        Label {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Camera backup")
+            if photoAccessNeedsPermission {
+              Text("Allow Photos access").font(.caption).foregroundStyle(theme.mutedText)
+            }
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+          Image(systemName: "photo.on.rectangle").accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .disabled(!cameraEnabled || !ready)
+      .accessibilityIdentifier("settings.backups.camera")
+      .raiunSettingsRowSurface()
+    }
+    if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
+    if task != nil {
+      ProgressView("Checking the selected folder…")
+      Button("Cancel check", role: .cancel) { task?.cancel() }
+    }
+    if store.isUITest || snapshot?.profiles.isEmpty == true {
+      Section("Folder backups") {
+        Text(
+          "No backup folders configured. Use + to choose a source folder and its cloud destination."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("settings.backups.empty")
+        .raiunSettingsRowSurface()
+      }
+    } else if let snapshot {
+      ForEach(snapshot.profiles) { profile in profileSection(profile) }
+    }
   }
 
   private func openSetup() {

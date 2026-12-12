@@ -3,15 +3,17 @@ import XCTest
 @testable import Raiun
 
 final class CompactTabOrderTests: XCTestCase {
-  func testHomeIsOptionalAndDoesNotDisplaceAnExistingPin() {
-    XCTAssertFalse(CompactTabOrder.defaults.contains(.home))
+  func testRetiredHomePreservesOtherPinsAndMinimumDockSize() {
+    XCTAssertNil(CompactTabDestination(rawValue: "home"))
     XCTAssertEqual(
-      CompactTabOrder.toggling(.home, in: CompactTabOrder.defaults), CompactTabOrder.defaults)
-    let otherPins = CompactTabOrder.toggling(.spaces, in: CompactTabOrder.defaults)
-    let withHome = CompactTabOrder.toggling(.home, in: otherPins)
-    XCTAssertEqual(withHome, [.recents, .favorites, .personal, .shares, .home])
-    XCTAssertEqual(CompactTabOrder.destinations(from: CompactTabOrder.encode(withHome)), withHome)
-    XCTAssertEqual(CompactTabOrder.toggling(.home, in: withHome), otherPins)
+      CompactTabOrder.destinations(from: "offline,home,transfers"),
+      [.offline, .transfers, .personal])
+    XCTAssertEqual(
+      CompactTabOrder.destinations(from: "personal,home,recents"),
+      [.personal, .recents, .favorites])
+    XCTAssertEqual(
+      CompactTabOrder.destinations(from: "spaces,home,offline,shares"),
+      [.spaces, .offline, .shares])
   }
 
   func testDefaultsMatchAndroidAndInvalidStorageUsesDefaults() {

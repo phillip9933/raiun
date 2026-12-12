@@ -12,7 +12,6 @@ extension CompactTabDestination {
     case .spaces: "Spaces"
     case .offline: "Offline"
     case .transfers: "Transfers"
-    case .home: "Home"
     }
   }
 
@@ -25,7 +24,6 @@ extension CompactTabDestination {
     case .spaces: "externaldrive.badge.icloud"
     case .offline: "arrow.down.circle"
     case .transfers: "arrow.up.arrow.down"
-    case .home: "house"
     }
   }
 }

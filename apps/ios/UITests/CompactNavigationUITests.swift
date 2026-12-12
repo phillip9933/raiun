@@ -225,44 +225,16 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
-  func testHomeOpensFromMenuAndPersistsOnlySavedLayout() throws {
+  @MainActor
+  func testLegacyHomePreferenceOpensPersonalAndDrawerHasOneBackupEntry() throws {
     continueAfterFailure = false
-    let app = launch(extraArguments: ["--ui-backup-settings-hub"])
+    let app = launch(extraArguments: ["--ui-legacy-home-layout"])
     defer { app.terminate() }
     assertPersonalReady(in: app)
-    try NavigationJourney.open("home", in: app)
-    let page = app.scrollViews["home.page"]
-    let customize = app.buttons["home.customize"]
-    let start = app.switches["home.customize.startOnHome"]
-    let quick = app.buttons["home.quick.personal"]
-    XCTAssertTrue(page.waitForExistence(timeout: 5))
-    XCTAssertTrue(quick.isHittable)
-    XCTAssertTrue(app.buttons["home.quick.transfers"].isHittable)
-    capture(app, name: "home-default-sections")
-    customize.tap()
-    XCTAssertTrue(start.waitForExistence(timeout: 5))
-    XCTAssertEqual(start.value as? String, "0")
-    setSwitch(start, to: "1")
-    app.buttons["home.customize.cancel"].tap()
-    XCTAssertTrue(customize.waitForExistence(timeout: 5))
-    customize.tap()
-    XCTAssertTrue(start.waitForExistence(timeout: 5))
-    XCTAssertEqual(start.value as? String, "0")
-    setSwitch(start, to: "1")
-    let move = app.buttons["home.customize.quickAccess.move-down"]
-    XCTAssertTrue(move.isHittable)
-    move.tap()
-    capture(app, name: "home-customize-reordered")
-    app.buttons["home.customize.save"].tap()
-    XCTAssertTrue(page.waitForExistence(timeout: 5))
-    app.terminate()
-    app.launchArguments.append("--ui-keep-home-layout")
-    app.launch()
-    XCTAssertTrue(page.waitForExistence(timeout: 10))
-    XCTAssertLessThan(app.buttons["home.open.recents"].frame.maxY, quick.frame.minY)
-    XCTAssertTrue(quick.isHittable)
-    quick.tap()
-    assertPersonalReady(in: app)
+    app.buttons["navigation.menu"].tap()
+    XCTAssertTrue(app.buttons["navigation.drawer.close"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["navigation.menu.home"].exists)
+    XCTAssertEqual(app.buttons.matching(identifier: "navigation.menu.backups").count, 1)
   }
 
   @MainActor

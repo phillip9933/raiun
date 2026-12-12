@@ -228,7 +228,7 @@ final class SettingsJourneyTests: XCTestCase {
   func testDrawerOpensBackupProfilesDirectly() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub"]
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
     app.launch()
     defer { app.terminate() }
     try NavigationJourney.open("backups", in: app)
@@ -244,7 +244,7 @@ final class SettingsJourneyTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = [
-      "--ui-testing", "--ui-theme", "dark", "--ui-backup-settings-hub",
+      "--ui-testing", "--ui-theme", "dark",
       "--ui-lock-window-diagnostics",
     ]
     app.launch()
@@ -254,13 +254,12 @@ final class SettingsJourneyTests: XCTestCase {
     let settings = app.collectionViews["screen.settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
     XCTAssertTrue(settings.staticTexts["settings.security.heading"].exists)
-    let entry = app.buttons["settings.backups"]
-    for _ in 0..<3 where !entry.isHittable { settings.swipeUp() }
-    XCTAssertTrue(entry.isHittable)
+    XCTAssertFalse(app.buttons["settings.backups"].exists)
     XCTAssertFalse(app.buttons["settings.backups.folder"].exists)
     XCTAssertFalse(app.buttons["settings.backups.camera"].exists)
-    entry.tap()
-
+    app.buttons["settings.close"].tap()
+    try NavigationJourney.open("backups", in: app)
+    XCTAssertTrue(app.navigationBars["Backup & sync"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.collectionViews["settings.backups.hub"].waitForExistence(timeout: 5))
     let folders = app.buttons["settings.backups.folder"]
     let camera = app.buttons["settings.backups.camera"]
@@ -274,8 +273,17 @@ final class SettingsJourneyTests: XCTestCase {
     image.name = "storm-settings-backup-hub"
     image.lifetime = .keepAlways
     add(image)
-    app.navigationBars.buttons["Settings"].tap()
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    let tabs = app.segmentedControls.firstMatch
+    tabs.buttons["Two-way sync"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["settings.sync.unavailable"].waitForExistence(timeout: 5))
+    XCTAssertFalse(
+      folders.exists || camera.exists || app.buttons["settings.backups.refresh"].exists)
+    tabs.buttons["Backups"].tap()
+    XCTAssertTrue(camera.waitForExistence(timeout: 5))
+    XCTAssertTrue(folders.exists)
+    app.buttons["settings.close"].tap()
+    XCTAssertTrue(app.buttons["files.account-menu"].waitForExistence(timeout: 5))
   }
 
   @MainActor
@@ -299,10 +307,12 @@ final class SettingsJourneyTests: XCTestCase {
     let clear = app.buttons["settings.temporary-files.clear"]
     XCTAssertTrue(clear.isHittable)
     clear.tap()
-    let confirm = app.buttons["Clear temporary copies"]
+    let confirm = app.buttons["settings.temporary-files.confirm"]
     XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+    XCTAssertEqual(confirm.label, "Clear temporary copies")
     XCTAssertFalse(confirm.isEnabled)
-    app.buttons["Cancel"].tap()
+    app.buttons["settings.temporary-files.cancel"].tap()
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
     XCTAssertTrue(clear.isHittable)
     XCTAssertFalse(app.staticTexts["settings.temporary-files.result"].exists)
   }

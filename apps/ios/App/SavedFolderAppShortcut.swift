@@ -31,8 +31,8 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
       shortTitle: "Saved Items",
       systemImageName: "bookmark")
     AppShortcut(
-      intent: RaiunHomeIntent(), phrases: ["Open Home in \(.applicationName)"],
-      shortTitle: "Home", systemImageName: "house")
+      intent: RaiunHomeIntent(), phrases: ["Open Personal in \(.applicationName)"],
+      shortTitle: "Personal", systemImageName: "folder")
     AppShortcut(
       intent: RaiunRecentsIntent(), phrases: ["Open Recents in \(.applicationName)"],
       shortTitle: "Recents", systemImageName: "clock")

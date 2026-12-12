@@ -4,7 +4,7 @@ import Foundation
 // The system can display these actions before a scene is ready. No account,
 // folder or file identifiers are part of the action or its parameters.
 struct RaiunHomeIntent: AppIntent {
-  static let title: LocalizedStringResource = "Open Home"
+  static let title: LocalizedStringResource = "Open Personal"
   @available(*, deprecated)
   static var openAppWhenRun: Bool { true }
   #if compiler(>=6.2)
