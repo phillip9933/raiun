@@ -345,9 +345,35 @@ final class CompactNavigationUITests: XCTestCase {
       NSPredicate(format: "identifier == %@ AND value == %@", "files.all-spaces", "Personal")
     ).firstMatch
     let found = personal.waitForExistence(timeout: 15)
-    let complete = found && FilesBrowserChrome.isAt("Personal", in: app)
+    let complete = found && hasPersonalChrome(in: app)
     if !complete { captureHitFailure(app, name: "personal-after-transition") }
     XCTAssertTrue(complete, "Expected the complete Personal browser", file: file, line: line)
+  }
+
+  /// Keep the FilesBrowserChrome checks together. Querying these seven attributes
+  /// independently made one SE run spend 34 seconds just reading the initial toolbar.
+  @MainActor
+  private func hasPersonalChrome(in app: XCUIApplication) -> Bool {
+    guard let snapshot = try? app.snapshot() else { return false }
+    var pending = snapshot.children
+    var dock = false
+    var search = false
+    var toolbar = false
+    var location = false
+    while let node = pending.popLast() {
+      switch node.identifier {
+      case "navigation.dock": dock = true
+      case "files.top-search-bar": search = true
+      case "files.browse-toolbar": toolbar = true
+      case "files.all-spaces" where node.elementType == .button:
+        location = node.label == "All spaces" && node.value as? String == "Personal"
+      default: break
+      }
+      pending.append(contentsOf: node.children)
+    }
+    // Keep XCTest's native matching rules for the system navigation bar.
+    let personalBar = app.navigationBars["Personal"].exists
+    return dock ? search && toolbar && location && !personalBar : personalBar
   }
 
   @MainActor
