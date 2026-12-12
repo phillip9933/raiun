@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') && '-parity-checkpoint' || contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-collections-a11y]') && '-collections-a11y' || contains(github.event.head_commit.message, '[ios-sheet-geometry]') && '-sheet-geometry' || contains(github.event.head_commit.message, '[ios-compact-file-actions]') && '-compact-file-actions' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-wallpaper-picker]') && '-wallpaper-picker' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
+  group: combined-vault-${{ github.ref }}${{ contains(github.event.head_commit.message, '[ios-home-search]') && '-home-search' || contains(github.event.head_commit.message, '[ios-parity-checkpoint]') && '-parity-checkpoint' || contains(github.event.head_commit.message, '[ios-backup-network]') && '-backup-network' || contains(github.event.head_commit.message, '[ios-collections-a11y]') && '-collections-a11y' || contains(github.event.head_commit.message, '[ios-sheet-geometry]') && '-sheet-geometry' || contains(github.event.head_commit.message, '[ios-compact-file-actions]') && '-compact-file-actions' || (contains(github.event.head_commit.message, '[ios-tab-order]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-tab-order-ios26' || contains(github.event.head_commit.message, '[ios-tab-order]') && '-tab-order' || (contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && contains(github.event.head_commit.message, '[ios-compact-smoke]')) && '-files-focused-ios26' || contains(github.event.head_commit.message, '[ios-files-focused-rechecks]') && '-files-focused' || contains(github.event.head_commit.message, '[ios-wallpaper-picker]') && '-wallpaper-picker' || contains(github.event.head_commit.message, '[ios-dock-underlap-probe]') && '-dock-underlap' || contains(github.event.head_commit.message, '[ios-compact-regressions]') && '-compact-regressions' || contains(github.event.head_commit.message, '[ios-compact-smoke-se]') && '-compact-smoke-se' || contains(github.event.head_commit.message, '[ios-compact-smoke]') && '-compact-smoke' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +53,7 @@ jobs:
       RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
       RAIUN_IOS_RECENT_COPY: ${{ contains(github.event.head_commit.message, '[ios-recent-copy]') }}
       RAIUN_IOS_TAB_ORDER: ${{ contains(github.event.head_commit.message, '[ios-tab-order]') }}
+      RAIUN_IOS_HOME_SEARCH: ${{ contains(github.event.head_commit.message, '[ios-home-search]') }}
       RAIUN_IOS_PARITY_CHECKPOINT: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') }}
       RAIUN_IOS_PICKER_OFFLINE_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-picker-offline-recheck]') }}
       RAIUN_IOS_VAULT_PREFS_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-vault-prefs-recheck]') }}
@@ -326,7 +327,29 @@ jobs:
               -only-testing:RaiunUITests/RaiunUITests/testUploadPickerOpensCancelsAndReopensWithoutSelectingAFile
               -only-testing:RaiunUITests/OfflineActionsUITests/testSavedDownloadActionsAreVisibleInListAndGrid
             )
-            if [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
+            if [[ "$RAIUN_IOS_HOME_SEARCH" == true ]]; then
+              checkpoint_selectors+=(
+                -only-testing:RaiunAppTests/AppLocalizationTests
+                -only-testing:RaiunAppTests/CompactTabOrderTests
+                -only-testing:RaiunAppTests/BrowserHomeLayoutTests
+                -only-testing:RaiunAppTests/BrowserHomePreviewTests
+                -only-testing:RaiunAppTests/BrowserFolderPreferencesTests
+                -only-testing:RaiunAppTests/FolderBackupHealthTests
+                -only-testing:RaiunAppTests/SearchResultFiltersTests
+                -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests
+                -only-testing:RaiunUITests/CompactNavigationUITests/testHomeOpensFromMenuAndPersistsOnlySavedLayout
+                -only-testing:RaiunUITests/CompactNavigationUITests/testResetFolderViewAndSortRestoresBothDefaults
+                -only-testing:RaiunUITests/CompactNavigationUITests/testFolderSortSurvivesVisitingSettings
+                -only-testing:RaiunUITests/CompactNavigationUITests/testFilesShowsSearchSortAndViewControlsAboveTheList
+                -only-testing:RaiunUITests/CompactNavigationUITests/testMenuOpensFromTheLeadingEdgeAndClosesWithItsOwnControl
+                -only-testing:RaiunUITests/CompactNavigationUITests/testSavedPinsSurviveLaunchAndUnpinnedDestinationsStayInMenu
+                -only-testing:RaiunUITests/SearchJourneyTests/testFolderFilterHidesServerPDFAndResetRestoresIt
+                -only-testing:RaiunUITests/SearchJourneyTests/testAccountSearchKeepsTheTypedFolderQuery
+                -only-testing:RaiunUITests/SearchJourneyTests/testSearchResultsRestoreVerifiedPersonalFolderFromSpaces
+                -only-testing:RaiunUITests/SettingsJourneyTests/testAppearanceBackDoesNotShowOpeningRaiun
+                -only-testing:RaiunUITests/TrashJourneyTests/testDeletedFilesListRefreshAndCloseAreReadOnly
+              )
+            elif [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
                 -only-testing:RaiunAppTests/AppLockSceneHostTests
                 -only-testing:RaiunAppTests/TrashViewLifecycleTests

@@ -12,11 +12,24 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 The compact dock uses the Android destination names **Recents**,
 **Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
-**Transfers**. It initially pins the first five. **Menu** opens a drawer from
+**Transfers**, with **Home** available as an optional destination.
+The dock initially pins the first five. **Menu** opens a drawer from
 the leading edge. On a root destination, drag from the edge of the content.
 Drag the open drawer back toward the edge to dismiss it. A short drag returns
 it to its starting position. With Reduce Motion, the drawer fades with the drag.
 You can also tap Menu.
+
+Personal remains the start screen until you select **Start on Home** in
+**Customize Home**. Use the arrows to change section order or the switches
+to hide sections. At least one section must stay visible. Save applies the
+layout on this device. Cancel discards the draft. Quick access leads to
+Personal, Offline, Spaces and Transfers.
+
+Ordinary Personal and project folders can remember separate layout and sort
+choices. Open Sort and choose **Reset folder view and sort** to use the
+defaults again. In account search, use **Filter server results** to narrow
+the current result page by type, size or date. Saved copies stay separate.
+
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
 available. In **Appearance → Bottom navigation**, use the switches to choose

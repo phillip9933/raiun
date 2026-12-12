@@ -4,6 +4,20 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ## Current iOS validation
 
+### December 12 Android follow-up
+
+The comparison uses the Android working copy described in
+`apps/android/docs/SHARED-DESIGN.md`. The new iOS controls need native
+validation. The installed build predates these changes.
+
+| Android reference | Current iOS implementation | Remaining checks |
+| --- | --- | --- |
+| BrowserHome and HomeLayoutDialog | Optional Home in the drawer, dock or sidebar. Save the start screen, order and visible sections. Home uses the current account’s admitted Recents and Favorites data. | Cold Home does not fetch remote favorites. Check the new screen, layout persistence and large text on SE. |
+| RaiunShortcutsWidget | App Shortcuts for Home, Recents, Offline and New. Only a ready scene can act on a request. | Check Shortcuts discovery, device and app lock, and routing from a cold launch. No widget is included. |
+| Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
+| Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
+| Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
+
 Android 1.7.1 is the released feature baseline. The Android 2.0 beta design
 handoff adds the balanced Storm mark, light and dark teal roles, horizontal
 breadcrumbs, quiet file row dividers and a compact transfer summary.
