@@ -53,7 +53,7 @@ struct OfflineImageThumbnailAccess {
   }
 
   @MainActor
-  func poster(in store: AppStore) async throws -> CGImage? {
+  func poster(in store: AppStore) async throws -> SavedVideoPoster? {
     try await SavedVideoPosterAccess.poster(for: record, in: store) {
       isCurrent(in: store, records: store.library.offline)
     }

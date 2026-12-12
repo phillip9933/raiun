@@ -159,7 +159,7 @@ final class BrowserThumbnailTests: XCTestCase {
       current: { current },
       readSavedVideoPoster: {
         current = false
-        return image
+        return SavedVideoPoster(image: image, duration: 5)
       },
       read: {
         XCTFail("A revoked saved poster must not fall through to DAV")
@@ -167,6 +167,7 @@ final class BrowserThumbnailTests: XCTestCase {
       })
 
     XCTAssertNil(thumbnails.images[key])
+    XCTAssertNil(thumbnails.videoDurations[key])
   }
 
   func testAvailableSavedVideoPosterAvoidsTheServerThumbnailRead() async throws {
@@ -177,7 +178,7 @@ final class BrowserThumbnailTests: XCTestCase {
     await thumbnails.load(
       key,
       current: { true },
-      readSavedVideoPoster: { image },
+      readSavedVideoPoster: { SavedVideoPoster(image: image, duration: 72) },
       readSaved: {
         XCTFail("A decoded video poster must not be replaced with a still image")
         return nil
@@ -188,6 +189,9 @@ final class BrowserThumbnailTests: XCTestCase {
       })
 
     XCTAssertNotNil(thumbnails.images[key])
+    XCTAssertEqual(thumbnails.videoDurations[key], 72)
+    thumbnails.invalidate()
+    XCTAssertTrue(thumbnails.videoDurations.isEmpty)
   }
 
   func testServerThumbnailRejectsOversizedDimensionsWithoutRelaxingSavedPhotoPolicy() async throws {

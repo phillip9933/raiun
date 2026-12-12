@@ -63,7 +63,7 @@ struct BrowserLocalChecks: View {
           }
           .disabled(request != nil)
           .raiunSettingsRowSurface()
-          Toggle("Read images on device · English and Japanese", isOn: $includeImages)
+          Toggle("Read images and PDFs on device · English and Japanese", isOn: $includeImages)
             .fixedSize(horizontal: false, vertical: true)
             .disabled(request != nil)
             .accessibilityIdentifier("files.local-checks.images")

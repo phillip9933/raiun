@@ -1,6 +1,41 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Read images and PDFs on device · English and Japanese": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder und PDFs auf dem Gerät lesen · Englisch und Japanisch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leer imágenes y PDF en el dispositivo · Inglés y japonés"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire les images et les PDF sur l’appareil · Anglais et japonais"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末上で画像と PDF の文字を読み取る · 英語と日本語"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler imagens e PDF no dispositivo · Inglês e japonês"
+          }
+        }
+      }
+    },
     "New file": {
       "extractionState": "manual",
       "localizations": {

@@ -18,7 +18,7 @@ final class LocalImageTextSearchTests: XCTestCase {
 
   @MainActor
   func testRecognizesSyntheticDownloadedInvoice() async throws {
-    let bytes = try XCTUnwrap(invoice().jpegData(compressionQuality: 0.9))
+    let bytes = try XCTUnwrap(Self.invoice().jpegData(compressionQuality: 0.9))
     var budget = LocalImageTextSearch.Budget()
     try budget.reserve(bytes: Int64(bytes.count))
     let prepared = try LocalImageTextSearch.prepare(bytes, format: .jpeg, budget: &budget)
@@ -31,7 +31,7 @@ final class LocalImageTextSearchTests: XCTestCase {
 
   @MainActor
   func testRecognizesJapaneseInvoiceTitle() async throws {
-    let bytes = try XCTUnwrap(invoice(title: "請求書 1042").pngData())
+    let bytes = try XCTUnwrap(Self.invoice(title: "請求書 1042").pngData())
     var budget = LocalImageTextSearch.Budget()
     try budget.reserve(bytes: Int64(bytes.count))
     let prepared = try LocalImageTextSearch.prepare(bytes, format: .png, budget: &budget)
@@ -44,7 +44,7 @@ final class LocalImageTextSearchTests: XCTestCase {
 
   @MainActor
   func testImageSourceMustMatchTheListedFormatBeforeRecognition() throws {
-    let png = try XCTUnwrap(invoice().pngData())
+    let png = try XCTUnwrap(Self.invoice().pngData())
     var budget = LocalImageTextSearch.Budget()
     try budget.reserve(bytes: Int64(png.count))
 
@@ -72,8 +72,8 @@ final class LocalImageTextSearchTests: XCTestCase {
     assertLimit { try count.reserve(bytes: 1) }
 
     var bytes = LocalImageTextSearch.Budget()
-    assertLimit { try bytes.reserve(bytes: LocalImageTextSearch.maximumImageBytes + 1) }
-    for _ in 0..<4 { try bytes.reserve(bytes: LocalImageTextSearch.maximumImageBytes) }
+    assertLimit { try bytes.reserve(bytes: LocalImageTextSearch.maximumSourceBytes + 1) }
+    for _ in 0..<4 { try bytes.reserve(bytes: LocalImageTextSearch.maximumSourceBytes) }
     assertLimit { try bytes.reserve(bytes: 1) }
 
     var pixels = LocalImageTextSearch.Budget()
@@ -84,7 +84,77 @@ final class LocalImageTextSearchTests: XCTestCase {
   }
 
   @MainActor
-  private func invoice(title: String = "INVOICE 1042") -> UIImage {
+  func testPDFRejectsEncryptedMalformedOversizeAndInvalidGeometry() async throws {
+    let oversized = try Self.makePDF(pageCount: LocalPDFTextSearch.maximumPages + 1)
+    let encrypted = try Self.makePDF(pageCount: 1, encrypted: true)
+    let hugePage = try Self.makePDF(pageCount: 1, pageSize: CGSize(width: 20_000, height: 400))
+    for bytes in [encrypted, Data("not a PDF".utf8), hugePage, oversized] {
+      var budget = LocalImageTextSearch.Budget()
+      try budget.reserve(bytes: Int64(bytes.count))
+      do {
+        _ = try await LocalPDFTextSearch.contains(
+          "invoice", in: bytes, budget: &budget, requireCurrent: {})
+        XCTFail("An unsupported PDF was scanned")
+      } catch LocalPDFTextSearch.Failure.invalidPDF {
+        XCTAssertNotEqual(bytes, oversized)
+      } catch LocalImageTextSearch.Failure.limitReached {
+        XCTAssertEqual(bytes, oversized)
+      }
+    }
+  }
+
+  @MainActor
+  func testPDFStopsWhenTheCapturedScopeExpiresBeforeRendering() async throws {
+    let bytes = try Self.makePDF(pageCount: 2)
+    var budget = LocalImageTextSearch.Budget()
+    try budget.reserve(bytes: Int64(bytes.count))
+    var admissions = 0
+    do {
+      _ = try await LocalPDFTextSearch.contains(
+        "invoice", in: bytes, budget: &budget,
+        requireCurrent: {
+          admissions += 1
+          if admissions == 2 { throw CancellationError() }
+        })
+      XCTFail("A retired PDF search was allowed to publish")
+    } catch is CancellationError {
+      XCTAssertEqual(admissions, 2)
+    }
+  }
+
+  @MainActor
+  static func makePDF(
+    pageCount: Int, pageSize: CGSize = CGSize(width: 1_200, height: 400),
+    encrypted: Bool = false, invoiceOnLastPage: Bool = false
+  ) throws -> Data {
+    let output = NSMutableData()
+    let consumer = try XCTUnwrap(CGDataConsumer(data: output as CFMutableData))
+    var box = CGRect(origin: .zero, size: pageSize)
+    let options: [CFString: Any]? =
+      encrypted
+      ? [
+        kCGPDFContextUserPassword: "synthetic-user",
+        kCGPDFContextOwnerPassword: "synthetic-owner",
+        kCGPDFContextEncryptionKeyLength: 128,
+      ] : nil
+    let context = try XCTUnwrap(
+      CGContext(consumer: consumer, mediaBox: &box, options.map { $0 as CFDictionary }))
+    for page in 1...pageCount {
+      context.beginPDFPage(nil)
+      context.setFillColor(CGColor(gray: 1, alpha: 1))
+      context.fill(box)
+      if invoiceOnLastPage, page == pageCount {
+        let raster = try XCTUnwrap(Self.invoice().cgImage)
+        context.draw(raster, in: box)
+      }
+      context.endPDFPage()
+    }
+    context.closePDF()
+    return output as Data
+  }
+
+  @MainActor
+  private static func invoice(title: String = "INVOICE 1042") -> UIImage {
     let area = CGSize(width: 1_200, height: 400)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

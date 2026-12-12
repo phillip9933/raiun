@@ -4,6 +4,7 @@ import SwiftUI
 /// An alternate folder layout. The browser still owns the listing, scope and file opening.
 struct FolderPhotoTimeline<Header: View>: View {
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.calendar) private var calendar
   @Environment(\.timeZone) private var timeZone
   @Environment(\.locale) private var locale
@@ -14,7 +15,7 @@ struct FolderPhotoTimeline<Header: View>: View {
   let items: [CloudItem]
   let includeVideos: Bool
   let display: BrowserFileDisplay
-  let thumbnails: BrowserThumbnails
+  @ObservedObject var thumbnails: BrowserThumbnails
   let canInteract: @MainActor () -> Bool
   let onOpen: @MainActor (CloudItem) -> Void
   @ViewBuilder let header: () -> Header
@@ -116,6 +117,7 @@ struct FolderPhotoTimeline<Header: View>: View {
 
   private func tile(_ item: CloudItem) -> some View {
     let isVideo = FolderPhotoTimelineDay.isVideo(item)
+    let duration = isVideo ? savedDuration(item) : nil
     return Button {
       guard isAdmitted,
         FolderPhotoTimelineDay.includes(item, display: display, includeVideos: includeVideos),
@@ -127,7 +129,7 @@ struct FolderPhotoTimeline<Header: View>: View {
       onOpen(item)
     } label: {
       VStack(alignment: .leading, spacing: 4) {
-        media(item, isVideo: isVideo)
+        media(item, isVideo: isVideo, duration: duration)
         Text(verbatim: display.name(for: item))
           .font(.subheadline)
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -142,11 +144,23 @@ struct FolderPhotoTimeline<Header: View>: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(verbatim: item.name))
+    .accessibilityValue(Text(verbatim: duration?.formatted(.units(width: .wide)) ?? ""))
     .accessibilityHint(isVideo ? Text("Play video") : Text(verbatim: ""))
     .accessibilityIdentifier("files.photo-timeline.item.\(item.id)")
   }
 
-  private func media(_ item: CloudItem, isVideo: Bool) -> some View {
+  private func savedDuration(_ item: CloudItem) -> Duration? {
+    guard isAdmitted, let target = store.thumbnailTarget(for: item),
+      let access = SavedVideoPosterAccess(
+        item: item, scene: sceneID, store: store, records: library.offline),
+      access.isCurrent(in: store, records: library.offline)
+    else { return nil }
+    let key = BrowserThumbnailKey(target, savedRecordID: access.record.id)
+    guard let seconds = thumbnails.videoDurations[key] else { return nil }
+    return .seconds(seconds)
+  }
+
+  private func media(_ item: CloudItem, isVideo: Bool, duration: Duration?) -> some View {
     Color.clear
       .aspectRatio(1, contentMode: .fit)
       .frame(maxHeight: 200)
@@ -170,12 +184,24 @@ struct FolderPhotoTimeline<Header: View>: View {
       }
       .overlay(alignment: .bottomLeading) {
         if isVideo {
-          Image(systemName: "play.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.primary)
-            .frame(width: 24, height: 24)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 4))
-            .padding(4)
+          HStack(spacing: 4) {
+            Image(systemName: "play.fill")
+            if let duration {
+              Text(
+                duration,
+                format: .time(
+                  pattern: duration >= .seconds(3_600) ? .hourMinuteSecond : .minuteSecond)
+              )
+              .monospacedDigit()
+              .lineLimit(1)
+            }
+          }
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(Color.primary)
+          .padding(.horizontal, 6)
+          .frame(minWidth: 24, minHeight: 24)
+          .background(theme.surface, in: RoundedRectangle(cornerRadius: 4))
+          .padding(4)
         }
       }
       .allowsHitTesting(false)

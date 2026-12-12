@@ -35,6 +35,7 @@ struct BrowserThumbnailKey: Hashable, Sendable {
 @MainActor
 final class BrowserThumbnails: ObservableObject {
   @Published private(set) var images: [BrowserThumbnailKey: CGImage] = [:]
+  private(set) var videoDurations: [BrowserThumbnailKey: Int] = [:]
   @Published private(set) var revision = UUID()
   private var orderedKeys: [BrowserThumbnailKey] = []
   private var active: [BrowserThumbnailKey: UUID] = [:]
@@ -48,6 +49,7 @@ final class BrowserThumbnails: ObservableObject {
   func invalidate() {
     let cancelled = waiting
     waiting.removeAll()
+    videoDurations.removeAll()
     images.removeAll()
     orderedKeys.removeAll()
     revision = UUID()
@@ -56,7 +58,7 @@ final class BrowserThumbnails: ObservableObject {
 
   func load(
     _ key: BrowserThumbnailKey, current: @MainActor () -> Bool,
-    readSavedVideoPoster: @MainActor () async throws -> CGImage? = { nil },
+    readSavedVideoPoster: @MainActor () async throws -> SavedVideoPoster? = { nil },
     readSaved: @MainActor () async throws -> Data? = { nil },
     read: @MainActor () async throws -> Data?
   ) async {
@@ -67,7 +69,8 @@ final class BrowserThumbnails: ObservableObject {
     defer { release(key, id: id) }
     guard !Task.isCancelled, revision == expected, current(), images[key] == nil else { return }
     do {
-      var thumbnail = try? await readSavedVideoPoster()
+      let poster = try? await readSavedVideoPoster()
+      var thumbnail = poster?.image
       guard !Task.isCancelled, revision == expected, current() else { return }
       if thumbnail == nil {
         let saved = try? await readSaved()
@@ -83,8 +86,13 @@ final class BrowserThumbnails: ObservableObject {
         thumbnail = await decode(data, source: .server)
       }
       guard let thumbnail, !Task.isCancelled, revision == expected, current() else { return }
-      if orderedKeys.count == 16 { images[orderedKeys.removeFirst()] = nil }
+      if orderedKeys.count == 16 {
+        let oldest = orderedKeys.removeFirst()
+        videoDurations[oldest] = nil
+        images[oldest] = nil
+      }
       orderedKeys.append(key)
+      videoDurations[key] = poster?.duration
       images[key] = thumbnail
     } catch {
       // An unavailable server thumbnail leaves the existing file glyph visible.

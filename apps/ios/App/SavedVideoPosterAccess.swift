@@ -5,6 +5,18 @@ import Foundation
 import RaiunCore
 import UniformTypeIdentifiers
 
+struct SavedVideoPoster: Sendable {
+  let image: CGImage
+  let duration: Int?
+
+  static func seconds(_ value: Double) -> Int? {
+    guard value.isFinite, value > 0, let seconds = Int(exactly: value.rounded(.down)) else {
+      return nil
+    }
+    return max(1, seconds)
+  }
+}
+
 /// Admits only an exact, already-saved ordinary MP4 or QuickTime copy.
 struct SavedVideoPosterAccess: Sendable {
   static let maximumSourceBytes: Int64 = 64 * 1_024 * 1_024
@@ -65,7 +77,7 @@ struct SavedVideoPosterAccess: Sendable {
   }
 
   @MainActor
-  func poster(in store: AppStore) async throws -> CGImage? {
+  func poster(in store: AppStore) async throws -> SavedVideoPoster? {
     try await Self.poster(for: record, in: store) {
       isCurrent(in: store, records: store.library.offline)
     }
@@ -75,7 +87,7 @@ struct SavedVideoPosterAccess: Sendable {
   @MainActor
   static func poster(
     for record: OfflineRecord, in store: AppStore, current: @MainActor () -> Bool
-  ) async throws -> CGImage? {
+  ) async throws -> SavedVideoPoster? {
     guard !Task.isCancelled, current(), Self.isCandidate(record.item),
       let size = record.item.size, let container = Self.container(for: record.item.name)
     else { return nil }
@@ -115,7 +127,7 @@ struct SavedVideoPosterAccess: Sendable {
 
   nonisolated static func makePoster(
     file: URL, expectedLength: Int64, container: Container, permit: SavedVideoPosterReadPermit
-  ) async throws -> CGImage? {
+  ) async throws -> SavedVideoPoster? {
     try Task.checkCancellation()
     let descriptor = try SavedVideoDescriptor.open(
       file, expectedLength: expectedLength, container: container)
@@ -138,32 +150,38 @@ struct SavedVideoPosterAccess: Sendable {
     generator.value.maximumSize = CGSize(width: maximumDimension, height: maximumDimension)
     generator.value.appliesPreferredTrackTransform = true
     return try await withTaskCancellationHandler {
-      let image = try await withThrowingTaskGroup(of: CGImage.self) { group in
+      let poster = try await withThrowingTaskGroup(of: SavedVideoPoster.self) { group in
         group.addTask {
           try Task.checkCancellation()
           guard permit.isValid else { throw CancellationError() }
-          return try await generator.value.image(at: .zero).image
+          let image = try await generator.value.image(at: .zero).image
+          try Task.checkCancellation()
+          guard permit.isValid else { throw CancellationError() }
+          // The same descriptor, byte limit, revocation and timer cover both reads.
+          let time = try? await generator.value.asset.load(.duration)
+          return SavedVideoPoster(
+            image: image, duration: time.flatMap { SavedVideoPoster.seconds($0.seconds) })
         }
         group.addTask {
           try await Task.sleep(for: maximumGenerationDuration)
           permit.revoke()
-          generator.value.cancelAllCGImageGeneration()
+          generator.cancel()
           throw SavedVideoPosterError.generationTimedOut
         }
         defer { group.cancelAll() }
-        guard let image = try await group.next() else {
+        guard let poster = try await group.next() else {
           throw SavedVideoPosterError.generationTimedOut
         }
-        return image
+        return poster
       }
       try Task.checkCancellation()
-      guard permit.isValid,
-        image.width <= maximumDimension, image.height <= maximumDimension
+      guard permit.isValid, descriptor.isUnchanged,
+        poster.image.width <= maximumDimension, poster.image.height <= maximumDimension
       else { return nil }
-      return image
+      return poster
     } onCancel: {
       permit.revoke()
-      generator.value.cancelAllCGImageGeneration()
+      generator.cancel()
     }
   }
 }
@@ -173,6 +191,11 @@ private final class SavedVideoImageGenerator: @unchecked Sendable {
   let value: AVAssetImageGenerator
 
   init(asset: AVAsset) { value = AVAssetImageGenerator(asset: asset) }
+
+  func cancel() {
+    value.cancelAllCGImageGeneration()
+    value.asset.cancelLoading()
+  }
 }
 
 /// A small synchronous cancellation latch usable by AVFoundation's delegate queue.
@@ -197,9 +220,23 @@ final class SavedVideoDescriptor: @unchecked Sendable {
   let value: Int32
   let length: Int64
 
-  private init(value: Int32, length: Int64) {
+  private let modified: timespec
+  private let changed: timespec
+
+  private init(value: Int32, info: stat) {
     self.value = value
-    self.length = length
+    length = info.st_size
+    modified = info.st_mtimespec
+    changed = info.st_ctimespec
+  }
+
+  var isUnchanged: Bool {
+    var info = stat()
+    return Darwin.fstat(value, &info) == 0 && info.st_nlink == 1 && info.st_size == length
+      && info.st_mtimespec.tv_sec == modified.tv_sec
+      && info.st_mtimespec.tv_nsec == modified.tv_nsec
+      && info.st_ctimespec.tv_sec == changed.tv_sec
+      && info.st_ctimespec.tv_nsec == changed.tv_nsec
   }
 
   deinit { _ = Darwin.close(value) }
@@ -223,7 +260,7 @@ final class SavedVideoDescriptor: @unchecked Sendable {
       _ = Darwin.close(value)
       throw SavedVideoPosterError.invalidSource
     }
-    let descriptor = SavedVideoDescriptor(value: value, length: info.st_size)
+    let descriptor = SavedVideoDescriptor(value: value, info: info)
     let header = try descriptor.read(offset: 0, count: 12)
     let boxLength = header.prefix(4).reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
     guard header.count == 12, boxLength >= 16, Int64(boxLength) <= info.st_size,

@@ -17,9 +17,15 @@ validation. The installed build predates these changes.
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
-| Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Use the existing thumbnail and preview controls. | Verify thumbnails, playback, touch targets and the return to the previous view on SE. The timeline does not use EXIF capture dates. |
+| Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Show elapsed time on saved MP4 and MOV tiles when the poster reader can load it. Invalidation and eviction remove the duration with the poster. | Verify duration, playback, touch targets and return to the previous view on SE. A server thumbnail alone carries no duration. The timeline does not use EXIF capture dates. |
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
-| On-device image search | Optional English and Japanese text recognition in saved JPEG and PNG files. The switch starts off. | Check synthetic image recognition in both simulator runtimes, then on SE with a saved test image. |
+| On-device recognition | Optional English and Japanese text recognition in downloaded JPEG, PNG and PDF files. The switch starts off. | Verify synthetic PDF recognition in both simulator runtimes, then on SE with test files. Encrypted documents are excluded. |
+
+Recognition shares a budget of eight files, 32 MiB, 32 million pixels and
+20 seconds per search. Each file may use up to 8 MiB and six seconds. PDFs
+are limited to 20 pages with up to three million pixels per rendered page.
+Cancellation waits for a synchronous Core Graphics call to return. The
+raster size limit does not bound all internal PDF processing memory.
 
 The folder Add menu starts with New file, Upload file, Scan and Create folder.
 New file opens the three format choices inline with their extensions. Back

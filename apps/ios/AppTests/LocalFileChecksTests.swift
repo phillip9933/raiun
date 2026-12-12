@@ -88,7 +88,7 @@ final class LocalFileChecksTests: XCTestCase {
 
   func testOCRImageSizeCapReportsIncompleteCoverage() async throws {
     let image = candidate(
-      "large.jpg", size: LocalImageTextSearch.maximumImageBytes + 1, mime: "image/jpeg")
+      "large.jpg", size: LocalImageTextSearch.maximumSourceBytes + 1, mime: "image/jpeg")
     let result = try await LocalFileChecks.run(
       .textIncludingImages("invoice"), candidates: [image], urls: [:], isLimited: false
     ) { _ in }
@@ -96,6 +96,39 @@ final class LocalFileChecksTests: XCTestCase {
     XCTAssertTrue(result.groups.isEmpty)
     XCTAssertEqual(result.skipped, 1)
     XCTAssertTrue(result.isLimited)
+  }
+
+  @MainActor
+  func testOCRFindsRasterTextOnSecondPDFPageOnlyWithOptInAndListedMIME() async throws {
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bytes = try LocalImageTextSearchTests.makePDF(pageCount: 2, invoiceOnLastPage: true)
+    let length = Int64(bytes.count)
+    let pdf = candidate("document", size: length, mime: " APPLICATION/PDF; test=1")
+    let untyped = candidate("untyped.pdf", size: length)
+    let malformed = candidate("malformed.pdf", size: 7, mime: "application/pdf")
+    let oversize = candidate(
+      "oversize.pdf", size: LocalImageTextSearch.maximumSourceBytes + 1, mime: "application/pdf")
+    let candidates = [pdf, untyped, malformed, oversize]
+    let url = try write(bytes, named: "scan", in: root)
+    let urls = try [
+      pdf.record.id: url,
+      untyped.record.id: url,
+      malformed.record.id: write(Data("invalid".utf8), named: "invalid", in: root),
+    ]
+
+    let plain = try await LocalFileChecks.run(
+      .text("invoice"), candidates: candidates, urls: urls, isLimited: false
+    ) { _ in }
+    XCTAssertTrue(plain.groups.isEmpty)
+    XCTAssertEqual(plain.skipped, 0)
+
+    let ocr = try await LocalFileChecks.run(
+      .textIncludingImages("invoice"), candidates: candidates, urls: urls, isLimited: false
+    ) { _ in }
+    XCTAssertEqual(ocr.groups, [[pdf.item]])
+    XCTAssertEqual(ocr.skipped, 2)
+    XCTAssertTrue(ocr.isLimited)
   }
 
   func testReadRejectsSymbolicLinksHardLinksAndUnexpectedLengths() async throws {

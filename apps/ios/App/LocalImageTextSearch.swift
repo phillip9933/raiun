@@ -31,7 +31,7 @@ enum LocalImageTextSearch {
     case invalidImage, limitReached
   }
 
-  static let maximumImageBytes: Int64 = 8 * 1_024 * 1_024
+  static let maximumSourceBytes: Int64 = 8 * 1_024 * 1_024
   static let maximumImagePixels = 12_000_000
   private static let maximumSourceDimension = 8_192
   private static let maximumDimension = 2_048
@@ -67,7 +67,7 @@ enum LocalImageTextSearch {
       let now = ContinuousClock.now
       let deadline = runDeadline ?? now.advanced(by: .seconds(20))
       guard bytes > 0 else { throw Failure.invalidImage }
-      guard remainingCount > 0, bytes <= maximumImageBytes, bytes <= remainingBytes,
+      guard remainingCount > 0, bytes <= maximumSourceBytes, bytes <= remainingBytes,
         now < deadline
       else { throw Failure.limitReached }
       remainingCount -= 1
@@ -76,11 +76,17 @@ enum LocalImageTextSearch {
     }
 
     mutating func reserve(pixels: Int) throws -> ContinuousClock.Instant {
-      let now = ContinuousClock.now
-      guard let runDeadline, now < runDeadline, pixels > 0, pixels <= maximumImagePixels,
-        pixels <= remainingPixels
-      else { throw Failure.limitReached }
+      let deadline = try operationDeadline()
+      guard pixels > 0, pixels <= maximumImagePixels, pixels <= remainingPixels else {
+        throw Failure.limitReached
+      }
       remainingPixels -= pixels
+      return deadline
+    }
+
+    func operationDeadline() throws -> ContinuousClock.Instant {
+      let now = ContinuousClock.now
+      guard let runDeadline, now < runDeadline else { throw Failure.limitReached }
       return min(runDeadline, now.advanced(by: .seconds(6)))
     }
   }
@@ -90,7 +96,7 @@ enum LocalImageTextSearch {
   {
     try Task.checkCancellation()
     let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-    guard !bytes.isEmpty, Int64(bytes.count) <= maximumImageBytes,
+    guard !bytes.isEmpty, Int64(bytes.count) <= maximumSourceBytes,
       let source = CGImageSourceCreateWithData(bytes as CFData, sourceOptions),
       let identifier = CGImageSourceGetType(source),
       identifier as String == format.identifier, CGImageSourceGetCount(source) == 1,

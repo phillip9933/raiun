@@ -49,7 +49,7 @@ enum LocalFileChecks {
   static func run(
     _ mode: Mode, candidates: [Candidate], urls: [String: URL], isLimited: Bool,
     requireScope: @escaping @MainActor @Sendable () throws -> Void = {},
-    requireCurrent: @MainActor @Sendable (Candidate) throws -> Void
+    requireCurrent: @escaping @MainActor @Sendable (Candidate) throws -> Void
   ) async throws -> Result {
     let mode = try mode.validated()
     var limited = isLimited || candidates.count > maximumCandidates
@@ -59,7 +59,7 @@ enum LocalFileChecks {
     var matchingText: [CloudItem] = []
     var digests: [Data: [CloudItem]] = [:]
     var digestOrder: [Data] = []
-    var imageBudget = LocalImageTextSearch.Budget()
+    var recognitionBudget = LocalImageTextSearch.Budget()
     for (candidate, job) in workItems {
       try Task.checkCancellation()
       try await requireCurrent(candidate)
@@ -78,10 +78,13 @@ enum LocalFileChecks {
       }
       let outcome: Outcome
       do {
-        if case .image = job { try imageBudget.reserve(bytes: size) }
+        switch job {
+        case .image, .pdf: try recognitionBudget.reserve(bytes: size)
+        case .text, .digest: break
+        }
         remaining -= size
         outcome = try await inspect(
-          url, candidate: candidate, job: job, size: size, imageBudget: &imageBudget,
+          url, candidate: candidate, job: job, size: size, recognitionBudget: &recognitionBudget,
           requireScope: requireScope, requireCurrent: requireCurrent)
       } catch is CancellationError {
         throw CancellationError()
@@ -127,6 +130,10 @@ enum LocalFileChecks {
     case .text(let query), .textIncludingImages(let query):
       return candidates.compactMap { candidate in
         let mime = candidate.item.listedContentType
+        if LocalPDFTextSearch.supports(listedMIME: mime) {
+          guard case .textIncludingImages = mode else { return nil }
+          return (candidate, .pdf(query))
+        }
         if case .textIncludingImages = mode,
           let format = LocalImageTextSearch.Format(listedMIME: mime)
         {
@@ -145,12 +152,13 @@ enum LocalFileChecks {
     case digest
     case text(String)
     case image(String, LocalImageTextSearch.Format)
+    case pdf(String)
 
     var maximumBytes: Int64 {
       switch self {
       case .digest: maximumDuplicateBytes
       case .text: Int64(TextEditorDocument.maximumBytes)
-      case .image: LocalImageTextSearch.maximumImageBytes
+      case .image, .pdf: LocalImageTextSearch.maximumSourceBytes
       }
     }
   }
@@ -162,9 +170,9 @@ enum LocalFileChecks {
 
   private static func inspect(
     _ url: URL, candidate: Candidate, job: Job, size: Int64,
-    imageBudget: inout LocalImageTextSearch.Budget,
+    recognitionBudget: inout LocalImageTextSearch.Budget,
     requireScope: @escaping @MainActor @Sendable () throws -> Void,
-    requireCurrent: @MainActor @Sendable (Candidate) throws -> Void
+    requireCurrent: @escaping @MainActor @Sendable (Candidate) throws -> Void
   ) async throws
     -> Outcome
   {
@@ -193,7 +201,7 @@ enum LocalFileChecks {
       count += Int64(data.count)
       switch job {
       case .digest: hasher.update(data: data)
-      case .text, .image: bytes.append(data)
+      case .text, .image, .pdf: bytes.append(data)
       }
     }
     try Task.checkCancellation()
@@ -211,9 +219,18 @@ enum LocalFileChecks {
       return .text(document.text.range(of: query, options: .caseInsensitive) != nil)
     case .image(let query, let format):
       try await requireCurrent(candidate)
-      let prepared = try LocalImageTextSearch.prepare(bytes, format: format, budget: &imageBudget)
+      let prepared = try LocalImageTextSearch.prepare(
+        bytes, format: format, budget: &recognitionBudget)
       let matched = try await LocalImageTextSearch.contains(
         query, in: prepared.image, deadline: prepared.deadline, requireScope: requireScope)
+      guard try stamp(fd, at: file, expectedSize: size) == opened else {
+        throw OfflineCatalogError.invalidFile
+      }
+      return .text(matched)
+    case .pdf(let query):
+      let matched = try await LocalPDFTextSearch.contains(
+        query, in: bytes, budget: &recognitionBudget,
+        requireCurrent: { try requireCurrent(candidate) })
       guard try stamp(fd, at: file, expectedSize: size) == opened else {
         throw OfflineCatalogError.invalidFile
       }

@@ -14,11 +14,13 @@ final class SavedVideoPosterAccessTests: XCTestCase {
     let original = try Data(contentsOf: source)
     let descriptor = try SavedVideoDescriptor.open(
       source, expectedLength: Int64(original.count), container: .mp4)
+    XCTAssertTrue(descriptor.isUnchanged)
 
     try FileManager.default.removeItem(at: source)
     let replacement = fixture(
       brand: "isom", payload: Data(repeating: 0x55, count: original.count - 12))
     try replacement.write(to: source)
+    XCTAssertFalse(descriptor.isUnchanged)
 
     XCTAssertEqual(try descriptor.read(offset: 0, count: 12), original.prefix(12))
     XCTAssertEqual(
@@ -92,9 +94,20 @@ final class SavedVideoPosterAccessTests: XCTestCase {
       file: file, expectedLength: size, container: .mp4,
       permit: SavedVideoPosterReadPermit())
 
-    let poster = try XCTUnwrap(image)
+    let preview = try XCTUnwrap(image)
+    XCTAssertEqual(preview.duration, 1)
+    let poster = preview.image
     XCTAssertLessThanOrEqual(poster.width, SavedVideoPosterAccess.maximumDimension)
     XCTAssertLessThanOrEqual(poster.height, SavedVideoPosterAccess.maximumDimension)
+  }
+
+  func testOnlyFinitePositiveDurationsCanAppearOnATimelineTile() {
+    for value in [Double.nan, .infinity, -.infinity, 0, -1, .greatestFiniteMagnitude] {
+      XCTAssertNil(SavedVideoPoster.seconds(value))
+    }
+    XCTAssertEqual(SavedVideoPoster.seconds(0.05), 1)
+    XCTAssertEqual(SavedVideoPoster.seconds(59.99), 59)
+    XCTAssertEqual(SavedVideoPoster.seconds(3_661.01), 3_661)
   }
 
   private func temporaryMP4() throws -> URL {
