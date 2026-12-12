@@ -10,12 +10,16 @@ struct PreferredSizeNotice: UIViewRepresentable {
   var textStyle: UIFont.TextStyle = .body
   var color: UIColor = .label
   var alignment: NSTextAlignment = .natural
+  var reservesTitleWrap = false
 
   func makeUIView(context: Context) -> UILabel {
     let label = UILabel()
     label.adjustsFontForContentSizeCategory = true
     label.numberOfLines = 0
     label.lineBreakMode = .byWordWrapping
+    if reservesTitleWrap {
+      label.setContentCompressionResistancePriority(.required, for: .vertical)
+    }
     label.accessibilityIdentifier = identifier
     return label
   }
@@ -30,8 +34,21 @@ struct PreferredSizeNotice: UIViewRepresentable {
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite else { return nil }
-    let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-    return CGSize(width: width, height: ceil(height))
+    let measured = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    var height = ceil(measured.height)
+    if reservesTitleWrap, width > 0, let font = uiView.font {
+      // A List can reuse the old cell height while Dynamic Type reflows the
+      // filename. Reserve a second line if larger standard text needs one.
+      let next = UIFont.preferredFont(
+        forTextStyle: textStyle,
+        compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge))
+      if font.pointSize < next.pointSize,
+        (text as NSString).size(withAttributes: [.font: next]).width > width
+      {
+        height = max(height, ceil(2 * font.lineHeight))
+      }
+    }
+    return CGSize(width: width, height: height)
   }
 }
 

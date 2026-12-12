@@ -331,7 +331,11 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(done.isHittable)
     done.tap()
     XCTAssertTrue(done.waitForNonExistence(timeout: 15))
-    XCTAssertTrue(FilesBrowserChrome.waitForLocation("Personal", in: app, timeout: 10))
+    // Wait on one element. Multiple remote queries inside a predicate can
+    // exhaust its timeout before XCTest checks the location on a busy SE.
+    let toolbar = app.descendants(matching: .any)["files.top-search-bar"]
+    XCTAssertTrue(toolbar.waitForExistence(timeout: 15))
+    XCTAssertTrue(FilesBrowserChrome.isAt("Personal", in: app))
     XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
   }
 
@@ -539,9 +543,7 @@ final class CompactNavigationUITests: XCTestCase {
     file: StaticString = #filePath, line: UInt = #line
   ) {
     let close = app.buttons["navigation.drawer.close"]
-    let closed = XCTNSPredicateExpectation(
-      predicate: NSPredicate(format: "exists == false"), object: close)
-    let disappeared = XCTWaiter.wait(for: [closed], timeout: 5) == .completed
+    let disappeared = close.waitForNonExistence(timeout: 15)
     let underlyingIsHittable = underlyingControl.isHittable
     if !disappeared || !underlyingIsHittable { captureHitFailure(app, name: stage) }
     XCTAssertTrue(

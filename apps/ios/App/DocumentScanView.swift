@@ -153,13 +153,25 @@ struct DocumentScanView: View {
       Form {
         if review == nil { captureControls(pageCount: pageCount).raiunSettingsRowSurface() }
         Section("Destination") {
-          destinationRow("Space", value: uploadDestination.space.name)
-          destinationRow("Folder", value: uploadDestination.folderName)
           if review == nil {
-            Button("Change scan destination", systemImage: "folder", action: openDestinationPicker)
-              .disabled(!ready || sceneID == nil || encoding != nil)
-              .accessibilityIdentifier("scan.destination.change")
+            Button(action: openDestinationPicker) {
+              VStack(alignment: .leading, spacing: 4) {
+                Label("Change scan destination", systemImage: "folder")
+                  .font(.subheadline)
+                Text(verbatim: uploadDestination.folderName).foregroundStyle(.primary)
+              }
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Change scan destination")
+            .accessibilityValue(Text(verbatim: uploadDestination.folderName))
+            .disabled(!ready || sceneID == nil || encoding != nil)
+            .accessibilityIdentifier("scan.destination.change")
+          } else {
+            destinationRow("Folder", value: uploadDestination.folderName)
           }
+          destinationRow("Space", value: uploadDestination.space.name)
           destinationRow("Account", value: destination.session.account.displayName)
           destinationRow("Server", value: destination.session.account.server.host ?? "")
         }

@@ -2787,9 +2787,11 @@ struct FileRow: View {
         glyph
       }
       VStack(alignment: .leading, spacing: condensed ? 2 : 4) {
-        PreferredSizeNotice(text: display?.name(for: item) ?? item.name, identifier: "")
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityLabel(Text(verbatim: item.name))
+        PreferredSizeNotice(
+          text: display?.name(for: item) ?? item.name, identifier: "", reservesTitleWrap: true
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(Text(verbatim: item.name))
         BrowserFileMetadata(item: item, display: display)
       }
       Spacer(minLength: 4)

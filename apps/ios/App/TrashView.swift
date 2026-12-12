@@ -404,6 +404,7 @@ struct TrashScopeSection: View {
 
 private struct TrashDetailsView: View {
   @Environment(\.raiunTheme) private var theme
+  @Environment(\.dynamicTypeSize) private var textSize
   let context: TrashContext
   let identity: Data
   @ObservedObject var controller: TrashController
@@ -430,9 +431,10 @@ private struct TrashDetailsView: View {
               "Server", context.session.account.server.host ?? "",
               spokenLabel: "Server: \(context.session.account.server.host ?? "")")
             value("Space", controller.listing?.space.name ?? context.space.name)
-            value("Name", entry.name)
+            value("Name", entry.name, stacked: true)
             value("Kind", entry.isFolder ? "Folder" : "File")
-            value("Original location", entry.originalPath ?? "Original location unknown")
+            value(
+              "Original location", entry.originalPath ?? "Original location unknown", stacked: true)
             value(
               "Size",
               entry.size.map {
@@ -526,20 +528,23 @@ private struct TrashDetailsView: View {
     }
   }
 
-  private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {
-    let label = Text(verbatim: title).font(.caption).foregroundStyle(.primary)
-    let detail = Text(verbatim: value).font(.body)
-      .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
-    return ViewThatFits(in: .horizontal) {
-      HStack(alignment: .firstTextBaseline, spacing: 12) {
-        label.fixedSize()
-        Spacer(minLength: 0)
-        detail.fixedSize()
-      }
-      VStack(alignment: .leading, spacing: 4) {
-        label
-        detail.fixedSize(horizontal: false, vertical: true)
-      }
+  private func value(
+    _ title: String, _ value: String, spokenLabel: String? = nil, stacked: Bool = false
+  ) -> some View {
+    // Keep the same two accessible elements as text grows. Only their layout changes.
+    let vertical = stacked || textSize > .xLarge
+    let layout =
+      vertical
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+    return layout {
+      Text(verbatim: title).font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+      Text(verbatim: value).font(.body)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: vertical ? .leading : .trailing)
+        .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
     }
   }
 }
