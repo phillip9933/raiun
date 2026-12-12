@@ -344,6 +344,7 @@ jobs:
               checkpoint_selectors+=(
                 -only-testing:RaiunAppTests/AppLocalizationTests
                 -only-testing:RaiunAppTests/CompactTabOrderTests
+                -only-testing:RaiunAppTests/RaiunGlassTests
                 -only-testing:RaiunAppTests/BrowserHomeLayoutTests
                 -only-testing:RaiunAppTests/BrowserHomePreviewTests
                 -only-testing:RaiunAppTests/BrowserFolderPreferencesTests

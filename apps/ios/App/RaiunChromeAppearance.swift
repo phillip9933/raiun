@@ -205,17 +205,17 @@ private struct GlassControl: View {
         }
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 4) {
-            Text("Clear").fixedSize()
+            stop(Text("Clear"), percent: 0, current: percent)
             Spacer(minLength: 0)
             presets(percent)
             Spacer(minLength: 0)
-            Text("Blurred").fixedSize()
+            stop(Text("Blurred"), percent: 100, current: percent)
           }
           VStack(spacing: 0) {
             HStack {
-              Text("Clear")
+              stop(Text("Clear"), percent: 0, current: percent)
               Spacer()
-              Text("Blurred")
+              stop(Text("Blurred"), percent: 100, current: percent)
             }
             ViewThatFits(in: .horizontal) {
               HStack { presets(percent) }
@@ -229,23 +229,29 @@ private struct GlassControl: View {
     }
   }
 
+  private func stop(_ label: some View, percent: Int, current: Int) -> some View {
+    Button {
+      save(percent)
+    } label: {
+      label
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(current == percent ? theme.onSelectedTile : theme.accent)
+        .padding(.horizontal, 4)
+        .frame(minWidth: 44, minHeight: 44)
+        .background(current == percent ? theme.selectedTile : .clear, in: Capsule())
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(current == percent ? .isSelected : [])
+    .accessibilityIdentifier(surface.accessibilityID + ".preset.\(percent)")
+  }
+
   private func presets(_ current: Int) -> some View {
     ForEach([25, 50, 75], id: \.self) { value in
-      Button {
-        save(value)
-      } label: {
+      stop(
         Text(Double(value) / 100, format: .percent.precision(.fractionLength(0)))
-          .monospacedDigit()
-          .fixedSize()
-          .foregroundStyle(current == value ? theme.onSelectedTile : theme.accent)
-          .padding(.horizontal, 4)
-          .frame(minWidth: 44, minHeight: 44)
-          .background(current == value ? theme.selectedTile : .clear, in: Capsule())
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityAddTraits(current == value ? .isSelected : [])
-      .accessibilityIdentifier(surface.accessibilityID + ".preset.\(value)")
+          .monospacedDigit().fixedSize(),
+        percent: value, current: current)
     }
   }
 

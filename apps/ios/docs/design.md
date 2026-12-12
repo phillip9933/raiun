@@ -79,7 +79,9 @@ applies once saved, across windows and app launches.
 
 On iPhone, **Settings → Appearance → Glass** has independent switches for
 the dock, top bar and menus. Turning one on starts at 50%. A slider runs from
-Clear at 0% to Blurred at 100%. Changes save when the drag ends. Existing
+Clear at 0% to Blurred at 100%. Tap Clear, Blurred or a quarter stop for
+an exact value. Changes save when the drag ends. The location, sort and
+filter rows below the glass header use a solid surface for legibility. Existing
 Opaque, Clear, Glass and Blurred preferences map to off, 0%, 50% and 100%.
 Raiun uses the Android landscape when no other image is selected. The custom
 surfaces use a continuous blur and a contrast-protected tint. Native navigation

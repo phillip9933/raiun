@@ -151,7 +151,9 @@ final class FileCopyShareDataProviderTests: XCTestCase {
 
   private func load(_ provider: NSItemProvider, type: String) async -> (Data?, (any Error)?) {
     await withCheckedContinuation { continuation in
-      _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+      // Foundation may deliver either outcome on a background queue. Do not
+      // inherit the XCTestCase's main-actor isolation in this callback.
+      _ = provider.loadDataRepresentation(forTypeIdentifier: type) { @Sendable data, error in
         continuation.resume(returning: (data, error))
       }
     }

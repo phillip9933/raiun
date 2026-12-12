@@ -492,8 +492,8 @@ struct BrowserView: View {
         topSearchBar
       }
       if inlineAccountSearch == nil {
-        // Keep the selected glass treatment on the top bar. The location, sort
-        // and filter labels below it need a stable surface over any wallpaper.
+        // Keep the selected glass treatment on the top bar. The location and
+        // sort labels below it need a stable surface over any wallpaper.
         VStack(spacing: 0) {
           if store.selectedSpace != nil {
             if !hasCompactPersonalRoot { allSpacesButton(iconOnly: false) }
@@ -1637,6 +1637,7 @@ struct BrowserView: View {
           }),
         showFilters: folderQuery.isEmpty
       )
+      .background(theme.surface)
       .id(scope)
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
     }

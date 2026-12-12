@@ -950,19 +950,20 @@ final class CompactNavigationUITests: XCTestCase {
       try revealGlassControl(slider, in: app)
       let positions: [CGFloat] = [0, 1, key == "menu" ? 0.75 : 0.25]
       for value in positions {
+        // The system thumb stretches during a drag. Check continuous adjustment
+        // separately from exact selection of the stops, including the two ends.
         if value == 0 || value == 1 {
           slider.adjust(toNormalizedSliderPosition: value)
+          XCTAssertEqual(slider.normalizedSliderPosition, value, accuracy: 0.011)
         } else {
-          // The system thumb stretches during a drag. Check continuous adjustment
-          // separately from exact selection and persistence of the quarter stops.
           slider.adjust(toNormalizedSliderPosition: 0.5)
           XCTAssertTrue((0.25...0.75).contains(slider.normalizedSliderPosition))
-          let preset = app.buttons[prefix + ".preset.\(Int(value * 100))"]
-          try revealGlassControl(preset, in: app)
-          preset.tap()
-          XCTAssertTrue(preset.isSelected)
         }
         let target = Int((value * 100).rounded())
+        let preset = app.buttons[prefix + ".preset.\(target)"]
+        try revealGlassControl(preset, in: app)
+        preset.tap()
+        XCTAssertTrue(preset.isSelected)
         let actual = Int((slider.normalizedSliderPosition * 100).rounded())
         XCTAssertEqual(actual, target, key)
         savedPercent[key] = actual
