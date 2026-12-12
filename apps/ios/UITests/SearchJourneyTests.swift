@@ -31,6 +31,14 @@ final class SearchJourneyTests: XCTestCase {
     reset.tap()
     XCTAssertTrue(pdf.waitForExistence(timeout: 5))
     XCTAssertEqual(query.value as? String, "Project plan")
+    let clear = app.buttons["search.account.clear"]
+    XCTAssertTrue(clear.isHittable)
+    clear.tap()
+    XCTAssertTrue(pdf.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(query.exists)
+    XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.descendants(matching: .any)["search.account.filters"].exists)
+    XCTAssertTrue(["", "Search"].contains(query.value as? String ?? ""))
   }
 
   @MainActor

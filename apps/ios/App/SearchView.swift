@@ -82,31 +82,51 @@ struct SearchView: View {
             .foregroundStyle(theme.mutedText)
             .accessibilityLabel("Server: \(context.account.server.host ?? "")")
         }
-        // A query is one line; a vertical TextField inserts a newline on Return.
-        TextField(
-          "Search this account", text: $pattern,
-          prompt: Text("Search").foregroundStyle(theme.mutedText)
-        )
-        .font(.body)
-        .settingsProbeGeometry("Search query raw")
-        .textFieldStyle(.plain)
-        .settingsProbeGeometry("Search query fixed")
-        .frame(minHeight: queryLineMinimum)
-        .settingsProbeGeometry("Search query line frame")
-        .padding(12)
+        HStack(spacing: 4) {
+          // A vertical TextField would insert a newline on Return.
+          TextField(
+            "Search this account", text: $pattern,
+            prompt: Text("Search").foregroundStyle(theme.mutedText)
+          )
+          .font(.body)
+          .settingsProbeGeometry("Search query raw")
+          .textFieldStyle(.plain)
+          .fixedSize(horizontal: false, vertical: true)
+          .settingsProbeGeometry("Search query fixed")
+          .frame(minHeight: queryLineMinimum)
+          .settingsProbeGeometry("Search query line frame")
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .submitLabel(.search).focused($focused)
+          .onSubmit { focused = false }
+          .accessibilityLabel("Search this account")
+          .accessibilityIdentifier("search.account.query")
+          if !pattern.isEmpty {
+            Button {
+              pattern = ""
+              focused = true
+            } label: {
+              Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(theme.mutedText)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Clear search")
+            .accessibilityIdentifier("search.account.clear")
+          }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, pattern.isEmpty ? 12 : 4)
+        .padding(.vertical, 4)
         .settingsProbeGeometry("Search query padded")
-        // Keep the outer border around the scaled line and both 12-point insets.
         .frame(minHeight: max(48, queryLineMinimum + 24))
         .background(
           Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12)
         )
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.mutedText, lineWidth: 1))
         .settingsProbeGeometry("Search query background")
-        .textInputAutocapitalization(.never).autocorrectionDisabled()
-        .submitLabel(.search).focused($focused)
-        .onSubmit { focused = false }
         .disabled(!available || locating)
-        .accessibilityIdentifier("search.account.query")
+        .accessibilityElement(children: .contain)
       }.padding().settingsProbeGeometry("Search header")
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
@@ -217,12 +237,21 @@ struct SearchView: View {
     return Section {
       // A pinned section header gets a compact system height on iOS 18.
       // Give this heading a self-sizing row so it can wrap at large sizes.
-      PreferredSizeNotice(
-        text: String(localized: "Server results"), identifier: "search.account.server.section",
-        textStyle: .subheadline
-      )
-      .frame(minHeight: 32, alignment: .leading)
-      .accessibilityAddTraits(.isHeader)
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text("Server results")
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("search.account.server.section")
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityValue(Text(locators.count, format: .number))
+        Spacer(minLength: 0)
+        Text(locators.count, format: .number)
+          .monospacedDigit().fixedSize()
+          .accessibilityHidden(true)
+      }
+      .font(.subheadline)
+      .foregroundStyle(.primary)
+      .padding(.vertical, 6)
+      .accessibilityElement(children: .contain)
       .listRowBackground(Color(.secondarySystemBackground))
       if page.isCapped {
         Text("Showing up to 50 matches. Refine your search to find more.")
