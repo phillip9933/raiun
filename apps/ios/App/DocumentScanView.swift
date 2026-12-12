@@ -68,7 +68,10 @@ struct DocumentScanView: View {
     return store.scanDestinationIsCurrent(uploadDestination, choice: chosenDestination)
   }
   private var ready: Bool { current && scenePhase == .active && !exited }
-  private var canName: Bool { !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private var canName: Bool {
+    let base = ScanFileName.base(name)
+    return !base.isEmpty && base != "." && base != ".."
+  }
 
   var body: some View {
     ZStack {
@@ -427,7 +430,8 @@ struct DocumentScanView: View {
       } else {
         do {
           review = try store.reviewScanBatch(
-            baseName: name, count: jpegPages.count, destination: uploadDestination,
+            baseName: ScanFileName.base(name), count: jpegPages.count,
+            destination: uploadDestination,
             choice: chosenDestination)
         } catch {
           failure = String(localized: "Choose a valid base file name and check the destination.")
@@ -490,7 +494,7 @@ struct DocumentScanView: View {
   }
 
   private func fileName(_ scan: EncodedScan) -> String {
-    name.trimmingCharacters(in: .whitespacesAndNewlines) + "." + scan.format.fileExtension
+    ScanFileName.base(name) + "." + scan.format.fileExtension
   }
 
   private func defaultFileName() -> String {

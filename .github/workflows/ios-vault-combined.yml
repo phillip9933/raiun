@@ -370,6 +370,7 @@ jobs:
                 -only-testing:RaiunAppTests/SearchResultFiltersTests
                 -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests
                 -only-testing:RaiunUITests/CompactNavigationUITests/testHomeOpensFromMenuAndPersistsOnlySavedLayout
+                -only-testing:RaiunUITests/CompactNavigationUITests/testAddShowsScanBeforeFolderAndOffersFileFormatsInline
                 -only-testing:RaiunUITests/CompactNavigationUITests/testTimelineUsesCurrentFolderAndRestoresList
                 -only-testing:RaiunUITests/CompactNavigationUITests/testLocalChecksOnEmptyDownloadSetDoNotChangeFolder
                 -only-testing:RaiunUITests/RaiunUITests/testFolderQuickFilterSuspendsDuringNameSearch
@@ -953,6 +954,7 @@ jobs:
                   if not label.startswith(("compact-files-hit-test-", "storm-personal-", "storm-glass-grid-",
                                            "storm-leading-navigation-drawer", "storm-transfer-summary-",
                                            "storm-glass-independent-settings", "storm-blurred-custom-dock",
+                                           "compact-folder-add", "compact-new-file-formats",
                                            "upload-form-unavailable", "upload-add-action-unavailable",
                                            "upload-picker-", "upload-review-return-",
                                            "settings-top-before-audit-", "synthetic-accessibility-issue",

@@ -22,6 +22,50 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testAddShowsScanBeforeFolderAndOffersFileFormatsInline() {
+    continueAfterFailure = false
+    let app = launch(extraArguments: ["--ui-upload-picker-test"])
+    defer { app.terminate() }
+    let add = app.buttons["files.add"]
+    XCTAssertTrue(add.waitForExistence(timeout: 10))
+    add.tap()
+    let panel = app.scrollViews["files.add.actions"]
+    XCTAssertTrue(panel.waitForExistence(timeout: 5))
+    var bottom = panel.frame.minY
+    for (id, label) in [
+      ("new-file", "New file"), ("upload", "Upload file"), ("scan", "Scan"),
+      ("create-folder", "Create folder"),
+    ] {
+      let action = panel.buttons["files.add." + id]
+      XCTAssertTrue(action.waitForExistence(timeout: 5))
+      XCTAssertEqual(action.label, label)
+      XCTAssertGreaterThanOrEqual(action.frame.minY, bottom)
+      XCTAssertLessThanOrEqual(action.frame.maxY, panel.frame.maxY)
+      bottom = action.frame.maxY
+    }
+    // The upload fixture must never admit camera capture or a real draft.
+    XCTAssertFalse(panel.buttons["files.add.scan"].isEnabled)
+    capture(app, name: "compact-folder-add")
+    panel.buttons["files.add.new-file"].tap()
+    let back = panel.buttons["files.new-file.back"]
+    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    for (id, format) in [
+      ("text", "Text (.txt)"), ("markdown", "Markdown (.md)"), ("note", "OpenCloud Note (.ocnote)"),
+    ] {
+      let choice = panel.buttons["files.new-\(id)-draft"]
+      XCTAssertTrue(choice.exists)
+      XCTAssertEqual(choice.label, format)
+      XCTAssertFalse(choice.isEnabled)
+    }
+    capture(app, name: "compact-new-file-formats")
+    back.tap()
+    XCTAssertTrue(panel.buttons["files.add.upload"].waitForExistence(timeout: 5))
+    XCTAssertFalse(back.exists)
+    add.tap()
+    XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+  }
+
+  @MainActor
   func testCompactAddAppearsOnAndroidDestinations() {
     continueAfterFailure = false
     let app = launch(extraArguments: ["--ui-upload-picker-test"])

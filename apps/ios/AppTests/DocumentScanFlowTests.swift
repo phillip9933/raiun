@@ -4,6 +4,16 @@ import XCTest
 @testable import Raiun
 
 final class DocumentScanFlowTests: XCTestCase {
+  func testScanNameUsesOneFormatSuffixAndPreservesTheRestOfTheName() {
+    for input in [" Notes.v2.PDF ", "Notes.v2.jpg", "Notes.v2.JpEg", "Notes.v2"] {
+      XCTAssertEqual(ScanFileName.base(input), "Notes.v2")
+    }
+    XCTAssertEqual(ScanFileName.base("領収書.12.31.pdf"), "領収書.12.31")
+    XCTAssertEqual(ScanFileName.base("Notes.pdf.bak"), "Notes.pdf.bak")
+    XCTAssertTrue(ScanFileName.base(" .pdf ").isEmpty)
+    XCTAssertTrue(ScanFileName.base("  ").isEmpty)
+  }
+
   func testStartsAtCameraAndOnlyCompletedCaptureCanPresentSaveOptions() {
     var flow = DocumentScanFlow<String>()
     guard case .camera(let id) = flow else { return XCTFail("Expected camera first") }

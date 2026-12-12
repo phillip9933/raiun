@@ -1354,7 +1354,7 @@ struct BrowserView: View {
     }
     .background {
       if compactAdd {
-        RoundedRectangle(cornerRadius: 18).fill(theme.surface)
+        RaiunMenuBackground()
           .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(theme.divider) }
       } else {
         RaiunMenuBackground()
@@ -1512,7 +1512,12 @@ struct BrowserView: View {
 
   @ViewBuilder private func addActions(_ presentation: BrowserToolbarPresentation) -> some View {
     if store.selectedSpace != nil {
-      folderAddActions(presentation)
+      BrowserFolderAddMenu(
+        canCreate: scenePhase == .active && store.folderDestination() != nil,
+        choose: { kind in
+          performToolbarAction(presentation) { createDraft(kind) }
+        },
+        actions: { folderAddActions(presentation) })
     } else if !store.isUITest {
       Button("Create Space", systemImage: "externaldrive.badge.plus") {
         performToolbarAction(presentation) { openProjectSpaceCreation() }
@@ -1524,10 +1529,6 @@ struct BrowserView: View {
   @ViewBuilder private func folderAddActions(_ presentation: BrowserToolbarPresentation)
     -> some View
   {
-    Button("New folder", systemImage: "folder.badge.plus") {
-      performToolbarAction(presentation) { newFolder = true }
-    }
-    .disabled(store.isUITest)
     Button("Upload file", systemImage: "arrow.up.doc") {
       performToolbarAction(presentation) {
         guard let account = store.selectedAccount, let space = store.selectedSpace else { return }
@@ -1542,30 +1543,20 @@ struct BrowserView: View {
       }
     }
     .accessibilityIdentifier("files.add.upload")
+    Button("Scan", systemImage: "doc.viewfinder") {
+      performToolbarAction(presentation) {
+        guard scenePhase == .active else { return }
+        scanDestination = store.folderDestination()
+      }
+    }
+    .disabled(scenePhase != .active || store.folderDestination() == nil)
+    .accessibilityIdentifier("files.add.scan")
+    Button("Create folder", systemImage: "folder.badge.plus") {
+      performToolbarAction(presentation) { newFolder = true }
+    }
+    .disabled(store.isUITest)
+    .accessibilityIdentifier("files.add.create-folder")
     if !store.isUITest {
-      Button("New text draft", systemImage: "square.and.pencil") {
-        performToolbarAction(presentation) { createDraft(.plainText) }
-      }
-      .disabled(scenePhase != .active || store.folderDestination() == nil)
-      .accessibilityIdentifier("files.new-text-draft")
-      Button("New Markdown draft", systemImage: "doc.text") {
-        performToolbarAction(presentation) { createDraft(.markdown) }
-      }
-      .disabled(scenePhase != .active || store.folderDestination() == nil)
-      .accessibilityIdentifier("files.new-markdown-draft")
-      Button("New OpenCloud note draft", systemImage: "note.text") {
-        performToolbarAction(presentation) { createDraft(.openCloudNote) }
-      }
-      .disabled(scenePhase != .active || store.folderDestination() == nil)
-      .accessibilityIdentifier("files.new-note-draft")
-      Button("Scan", systemImage: "doc.viewfinder") {
-        performToolbarAction(presentation) {
-          guard scenePhase == .active else { return }
-          scanDestination = store.folderDestination()
-        }
-      }
-      .disabled(scenePhase != .active || store.folderDestination() == nil)
-      .accessibilityIdentifier("files.add.scan")
       Button("Create Space", systemImage: "externaldrive.badge.plus") {
         performToolbarAction(presentation) { openProjectSpaceCreation() }
       }

@@ -21,6 +21,11 @@ validation. The installed build predates these changes.
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
 | On-device image search | Optional English and Japanese text recognition in saved JPEG and PNG files. The switch starts off. | Check synthetic image recognition in both simulator runtimes, then on SE with a saved test image. |
 
+The folder Add menu starts with New file, Upload file, Scan and Create folder.
+New file opens the three format choices inline with their extensions. Back
+returns to Add without creating a draft. The compact menu uses the selected
+menu background. Check the ordering, wrapping and return path on the SE.
+
 The scan action goes straight to the document camera. The save form allows
 changing the destination after capture. JPEG batches offer an explicit
 foreground retry for pages known to be unsent after a preflight failure.

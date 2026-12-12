@@ -1,5 +1,18 @@
 import Foundation
 
+/// The save form displays the final extension separately. Keep dots inside
+/// the name when switching between a PDF and one or more JPEG files.
+enum ScanFileName {
+  static func base(_ input: String) -> String {
+    let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    let suffixes = [".pdf", ".jpg", ".jpeg"]
+    guard let suffix = suffixes.first(where: { name.lowercased().hasSuffix($0) }) else {
+      return name
+    }
+    return String(name.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
 /// The camera is the first screen. Only its current capture may open the save form.
 enum DocumentScanFlow<Pages> {
   enum Problem { case unsupported, denied, failed, pageCount }

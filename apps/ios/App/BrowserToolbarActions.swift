@@ -1,4 +1,5 @@
 import Foundation
+import RaiunCore
 import SwiftUI
 
 struct BrowserToolbarScope: Equatable {
@@ -54,6 +55,35 @@ struct BrowserToolbarButtonStyle: ButtonStyle {
       .contentShape(Rectangle())
       .foregroundStyle(isEnabled ? theme.accent : theme.mutedText)
       .opacity(configuration.isPressed ? 0.6 : 1)
+  }
+}
+
+/// Keep the format list inside the Add panel. Dismissing the panel also discards
+/// the picker, and no draft exists until the user chooses a format.
+struct BrowserFolderAddMenu<Actions: View>: View {
+  let canCreate: Bool
+  let choose: @MainActor (NewTextDraftKind) -> Void
+  @ViewBuilder let actions: () -> Actions
+  @State private var choosingFormat = false
+
+  var body: some View {
+    if choosingFormat {
+      Button("Back", systemImage: "chevron.backward") { choosingFormat = false }
+        .accessibilityIdentifier("files.new-file.back")
+      Group {
+        Button("Text (.txt)", systemImage: "square.and.pencil") { choose(.plainText) }
+          .accessibilityIdentifier("files.new-text-draft")
+        Button("Markdown (.md)", systemImage: "doc.text") { choose(.markdown) }
+          .accessibilityIdentifier("files.new-markdown-draft")
+        Button("OpenCloud Note (.ocnote)", systemImage: "note.text") { choose(.openCloudNote) }
+          .accessibilityIdentifier("files.new-note-draft")
+      }
+      .disabled(!canCreate)
+    } else {
+      Button("New file", systemImage: "doc.badge.plus") { choosingFormat = true }
+        .accessibilityIdentifier("files.add.new-file")
+      actions()
+    }
   }
 }
 
