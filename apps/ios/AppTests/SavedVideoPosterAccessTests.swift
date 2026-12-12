@@ -161,7 +161,8 @@ final class SavedVideoPosterAccessTests: XCTestCase {
     XCTAssertTrue(adaptor.append(buffer, withPresentationTime: CMTime(value: 1, timescale: 30)))
     input.markAsFinished()
     await withCheckedContinuation { continuation in
-      writer.finishWriting { continuation.resume() }
+      // AVFoundation can complete on a private queue. Only resume the continuation here.
+      writer.finishWriting { @Sendable in continuation.resume() }
     }
     guard writer.status == .completed else {
       throw writer.error ?? NSError(domain: "SavedVideoPosterTests", code: 1)
