@@ -17,7 +17,7 @@ validation. The installed build predates these changes.
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
-| Photo timeline | Group photos in the current folder by local modification day. Use the existing thumbnail and preview controls. | Verify thumbnails, touch targets and the return to the previous view on SE. The timeline does not use EXIF capture dates. |
+| Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Use the existing thumbnail and preview controls. | Verify thumbnails, playback, touch targets and the return to the previous view on SE. The timeline does not use EXIF capture dates. |
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
 | On-device image search | Optional English and Japanese text recognition in saved JPEG and PNG files. The switch starts off. | Check synthetic image recognition in both simulator runtimes, then on SE with a saved test image. |
 
@@ -25,6 +25,19 @@ The Android work following beta 6 also covers manual two-way folder sync,
 encrypted camera backup, offline encrypted editing and cross-device
 continuity. Track these separately while the Android
 implementation evolves. None has passed iOS acceptance.
+
+Android's latest local source also offers permanent links using the server's
+private link property. iOS still needs to retrieve and verify that property
+for the selected item before offering Copy. A public share would change
+access and is a separate action.
+
+The [Home and search run](https://github.com/phillip9933/raiun/actions/runs/48916827302)
+at `0d194a78` passed 43 of 45 focused tests on iOS 18.5. The Search
+journey reported contrast and text scaling issues in results and after
+returning to Personal. Deleted files still reported eight Dynamic Type
+issues and three clipping issues with unlimited wrapping. The next
+candidate uses preferred system font sizes and multiline labels in
+these views. Both strict audits remain required.
 
 Android 1.7.1 is the released feature baseline. The Android 2.0 beta design
 handoff adds the balanced Storm mark, light and dark teal roles, horizontal

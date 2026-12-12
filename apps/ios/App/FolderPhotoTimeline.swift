@@ -12,6 +12,7 @@ struct FolderPhotoTimeline<Header: View>: View {
   @Environment(\.raiunSceneID) private var sceneID
   @Environment(\.raiunTheme) private var theme
   let items: [CloudItem]
+  let includeVideos: Bool
   let display: BrowserFileDisplay
   let thumbnails: BrowserThumbnails
   let canInteract: @MainActor () -> Bool
@@ -33,13 +34,22 @@ struct FolderPhotoTimeline<Header: View>: View {
     return local
   }
 
+  private var timelineTitle: LocalizedStringKey {
+    includeVideos ? "Folder photos and videos · Date modified" : "Folder photos · Date modified"
+  }
+
+  private var emptyTitle: LocalizedStringKey {
+    includeVideos ? "No photos or videos match in this folder" : "No photos match in this folder"
+  }
+
   var body: some View {
     ScrollView {
       header()
       if isAdmitted {
-        let days = FolderPhotoTimelineDay.grouped(items, display: display, calendar: localCalendar)
+        let days = FolderPhotoTimelineDay.grouped(
+          items, display: display, calendar: localCalendar, includeVideos: includeVideos)
         VStack(alignment: .leading, spacing: 12) {
-          Text("Folder photos · Date modified")
+          Text(timelineTitle)
             .font(.subheadline)
             .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
@@ -47,7 +57,7 @@ struct FolderPhotoTimeline<Header: View>: View {
             .raiunAdmitDockRow()
           if days.isEmpty {
             ContentUnavailableView(
-              "No photos match in this folder", systemImage: "photo.on.rectangle"
+              emptyTitle, systemImage: "photo.on.rectangle"
             )
             .accessibilityIdentifier("files.photo-timeline.empty")
             .raiunAdmitDockRow()
@@ -105,8 +115,10 @@ struct FolderPhotoTimeline<Header: View>: View {
   }
 
   private func tile(_ item: CloudItem) -> some View {
-    Button {
-      guard isAdmitted, FolderPhotoTimelineDay.includes(item, display: display),
+    let isVideo = FolderPhotoTimelineDay.isVideo(item)
+    return Button {
+      guard isAdmitted,
+        FolderPhotoTimelineDay.includes(item, display: display, includeVideos: includeVideos),
         let session = store.searchContext(), let space = store.selectedSpace,
         let folder = store.folder,
         FileActionsTarget(session: session, space: space, folder: folder, item: item)
@@ -115,7 +127,7 @@ struct FolderPhotoTimeline<Header: View>: View {
       onOpen(item)
     } label: {
       VStack(alignment: .leading, spacing: 4) {
-        media(item)
+        media(item, isVideo: isVideo)
         Text(verbatim: display.name(for: item))
           .font(.subheadline)
           .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -130,16 +142,17 @@ struct FolderPhotoTimeline<Header: View>: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(Text(verbatim: item.name))
+    .accessibilityHint(isVideo ? Text("Play video") : Text(verbatim: ""))
     .accessibilityIdentifier("files.photo-timeline.item.\(item.id)")
   }
 
-  private func media(_ item: CloudItem) -> some View {
+  private func media(_ item: CloudItem, isVideo: Bool) -> some View {
     Color.clear
       .aspectRatio(1, contentMode: .fit)
       .frame(maxHeight: 200)
       .overlay {
         GeometryReader { geometry in
-          let placeholder = Image(systemName: "photo")
+          let placeholder = Image(systemName: isVideo ? "film" : "photo")
             .font(.system(size: 32))
             .foregroundStyle(theme.fileIcon)
           Group {
@@ -153,6 +166,16 @@ struct FolderPhotoTimeline<Header: View>: View {
             }
           }
           .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+      }
+      .overlay(alignment: .bottomLeading) {
+        if isVideo {
+          Image(systemName: "play.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .frame(width: 24, height: 24)
+            .background(theme.surface, in: RoundedRectangle(cornerRadius: 4))
+            .padding(4)
         }
       }
       .allowsHitTesting(false)

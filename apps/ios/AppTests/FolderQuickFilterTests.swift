@@ -9,12 +9,18 @@ final class FolderQuickFilterTests: XCTestCase {
 
   func testTimelineTemporarilyOverridesTypeAndRetainsDateAndOrdinaryFileChecks() {
     var filter = FolderQuickFilter(type: .pdf, modified: .week)
-    filter.photoTimeline = true
+    filter.timeline = .photos
     XCTAssertTrue(filter.includes(item(type: .image, age: 20), at: now))
     XCTAssertFalse(filter.includes(item(type: .pdf, age: 20), at: now))
     XCTAssertFalse(filter.includes(item(type: .image, age: 8 * 86_400), at: now))
     XCTAssertFalse(filter.includes(item(type: .image, age: 20, encrypted: true), at: now))
-    filter.photoTimeline = false
+    XCTAssertFalse(filter.includes(item(type: .video, age: 20), at: now))
+    filter.timeline = .media
+    XCTAssertTrue(filter.includes(item(type: .video, age: 20), at: now))
+    XCTAssertTrue(filter.includes(item(type: .image, age: 20), at: now))
+    XCTAssertFalse(filter.includes(item(type: .audio, age: 20), at: now))
+    XCTAssertFalse(filter.includes(item(type: .video, age: 20, encrypted: true), at: now))
+    filter.timeline = nil
     XCTAssertTrue(filter.includes(item(type: .pdf, age: 20), at: now))
     XCTAssertFalse(filter.includes(item(type: .image, age: 20), at: now))
   }

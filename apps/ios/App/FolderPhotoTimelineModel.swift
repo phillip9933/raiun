@@ -12,10 +12,11 @@ struct FolderPhotoTimelineDay: Identifiable {
   var id: Date? { date }
 
   static func grouped(
-    _ items: [CloudItem], display: BrowserFileDisplay, calendar: Calendar
+    _ items: [CloudItem], display: BrowserFileDisplay, calendar: Calendar,
+    includeVideos: Bool = false
   ) -> [Self] {
     let eligible = items.compactMap { item -> (photo: Photo, modified: Date?)? in
-      guard includes(item, display: display) else { return nil }
+      guard includes(item, display: display, includeVideos: includeVideos) else { return nil }
       return (Photo(item: item), modificationDate(of: item))
     }
     // Preserve the incoming order for equal timestamps, including unknown dates.
@@ -32,15 +33,24 @@ struct FolderPhotoTimelineDay: Identifiable {
     return groups
   }
 
-  static func includes(_ item: CloudItem, display: BrowserFileDisplay) -> Bool {
+  static func includes(
+    _ item: CloudItem, display: BrowserFileDisplay, includeVideos: Bool = false
+  ) -> Bool {
     guard !item.isFolder, !item.isEncryptedBoundary, display.includes(item, matching: ""),
       !item.name.lowercased().hasSuffix(".vault"),
-      let mediaType = item.listedContentType?.split(
-        separator: ";", maxSplits: 1, omittingEmptySubsequences: false
-      ).first,
-      mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("image/")
+      !item.url.pathComponents.contains(where: { $0.lowercased().hasSuffix(".vault") }),
+      let mediaType = normalizedMediaType(item)
     else { return false }
-    return !item.url.pathComponents.contains { $0.lowercased().hasSuffix(".vault") }
+    return mediaType.hasPrefix("image/") || (includeVideos && mediaType.hasPrefix("video/"))
+  }
+
+  static func isVideo(_ item: CloudItem) -> Bool {
+    normalizedMediaType(item)?.hasPrefix("video/") == true
+  }
+
+  private static func normalizedMediaType(_ item: CloudItem) -> String? {
+    item.listedContentType?.prefix { $0 != ";" }
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
   }
 
   private static func modificationDate(of item: CloudItem) -> Date? {

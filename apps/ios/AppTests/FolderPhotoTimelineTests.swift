@@ -61,12 +61,36 @@ final class FolderPhotoTimelineTests: XCTestCase {
     XCTAssertTrue(grouped(Array(candidates.dropLast(2))).isEmpty)
   }
 
+  func testMediaTimelineAddsOnlyVisibleOrdinaryVideosInDateOrder() {
+    let movie = photo(
+      "recording", modified: instant("2026-12-12T14:00:00Z"), mediaType: " ViDeO/MP4; codecs=avc1 ")
+    let still = photo("still.jpg", modified: instant("2026-12-12T08:00:00Z"))
+    let candidates = [
+      still, movie, photo(".hidden.mp4", mediaType: "video/mp4"),
+      photo("encrypted.mp4", mediaType: "video/mp4", encrypted: true),
+      photo("nested.mp4", mediaType: "video/mp4", parent: "example.vault"),
+      photo("folder", mediaType: "video/mp4", directory: true),
+      photo("audio.mp4", mediaType: "audio/mp4"), photo("unclassified.mp4", mediaType: nil),
+      photo("malformed.mp4", mediaType: ";video/mp4"),
+    ]
+    XCTAssertTrue(FolderPhotoTimelineDay.isVideo(movie))
+    XCTAssertFalse(FolderPhotoTimelineDay.isVideo(still))
+    XCTAssertEqual(names(grouped(candidates)), [["still.jpg"]])
+    XCTAssertEqual(names(grouped(candidates, includeVideos: true)), [["recording", "still.jpg"]])
+    XCTAssertEqual(
+      names(
+        grouped(candidates, display: BrowserFileDisplay(showHidden: true), includeVideos: true)),
+      [["recording", "still.jpg"], [".hidden.mp4"]])
+  }
+
   private func grouped(
-    _ items: [CloudItem], zone: String = "UTC", display: BrowserFileDisplay = BrowserFileDisplay()
+    _ items: [CloudItem], zone: String = "UTC", display: BrowserFileDisplay = BrowserFileDisplay(),
+    includeVideos: Bool = false
   ) -> [FolderPhotoTimelineDay] {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: zone)!
-    return FolderPhotoTimelineDay.grouped(items, display: display, calendar: calendar)
+    return FolderPhotoTimelineDay.grouped(
+      items, display: display, calendar: calendar, includeVideos: includeVideos)
   }
 
   private func names(_ days: [FolderPhotoTimelineDay]) -> [[String]] {

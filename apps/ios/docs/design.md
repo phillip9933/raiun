@@ -31,7 +31,8 @@ defaults again. In account search, use **Filter server results** to narrow
 the current result page by type, size or date. Saved copies stay separate.
 
 In a folder, choose **File type → Photo timeline** to see photos grouped
-by the day they were last modified. Undated photos appear last. Tap
+by the day they were last modified. **Media timeline** also includes
+videos marked with a play icon. Undated items appear last. Tap
 **Show files** to return to the previous layout, sort and file type.
 The date filter applies to both views.
 

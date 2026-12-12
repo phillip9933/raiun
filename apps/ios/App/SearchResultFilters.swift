@@ -73,6 +73,13 @@ struct SearchResultFilterControls: View {
     self.onExpand = onExpand
   }
 
+  private var filterTitle: String {
+    if filters.activeCount > 0 {
+      return String(localized: "Filter server results (\(filters.activeCount))")
+    }
+    return String(localized: "Filter server results")
+  }
+
   var body: some View {
     DisclosureGroup(isExpanded: $expanded) {
       VStack(alignment: .leading) {
@@ -106,18 +113,15 @@ struct SearchResultFilterControls: View {
           .accessibilityIdentifier("search.account.filters.reset")
       }
     } label: {
-      Label {
-        if filters.activeCount > 0 {
-          Text("Filter server results (\(filters.activeCount))")
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-          Text("Filter server results")
-            .fixedSize(horizontal: false, vertical: true)
-        }
-      } icon: {
-        Image(systemName: "line.3.horizontal.decrease.circle").accessibilityHidden(true)
+      HStack(spacing: 8) {
+        Image(systemName: "line.3.horizontal.decrease.circle")
+          .foregroundStyle(theme.accent)
+          .accessibilityHidden(true)
+        PreferredSizeNotice(text: filterTitle, identifier: "search.account.filters")
+          .layoutPriority(1)
       }
       .frame(minHeight: 44)
+      .accessibilityLabel(Text(verbatim: filterTitle))
       .accessibilityIdentifier("search.account.filters")
     }
     .onChange(of: expanded) { _, current in

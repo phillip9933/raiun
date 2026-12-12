@@ -256,8 +256,8 @@ struct BrowserView: View {
       ? "This folder is empty" : "No matching files"
   }
 
-  private var showsPhotoTimeline: Bool {
-    activeFolderFilter.photoTimeline && !isSelectingFiles
+  private var activeTimeline: FolderQuickFilter.Timeline? {
+    isSelectingFiles ? nil : activeFolderFilter.timeline
   }
 
   private var visibleItems: [CloudItem] {
@@ -1578,7 +1578,7 @@ struct BrowserView: View {
     return BrowserBrowseToolbar(
       compact: usesCompactFilesChrome, hasFolder: store.selectedSpace != nil,
       showsAdd: store.selectedSpace != nil && !usesCompactAdd, layout: layout,
-      showsPhotoTimeline: showsPhotoTimeline,
+      timeline: activeTimeline,
       historySelected: toolbarPresentation?.kind == .history,
       addSelected: toolbarPresentation?.kind == .add,
       historyEnabled: toolbarScope != nil,
@@ -1596,9 +1596,9 @@ struct BrowserView: View {
         toolbarPresentation = nil
         actions.dismiss()
         inlineActions.clear()
-        if showsPhotoTimeline, let scope = currentFilterScope {
+        if activeTimeline != nil, let scope = currentFilterScope {
           var filter = activeFolderFilter
-          filter.photoTimeline = false
+          filter.timeline = nil
           folderFilter = ScopedFolderQuickFilter(scope: scope, selection: filter)
         } else if let preferenceScope {
           var updated = overrides
@@ -1613,7 +1613,7 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private var folderSortButton: some View {
-    if showsPhotoTimeline {
+    if activeTimeline != nil {
       Label("Date modified", systemImage: "arrow.down")
         .accessibilityValue(Text("Descending"))
     } else if currentFilterScope != nil {
@@ -1789,15 +1789,14 @@ struct BrowserView: View {
       }
       .scrollContentBackground(.hidden)
       .background { RaiunWallpaperCanvas() }
-    } else if showsPhotoTimeline, let scope = currentToolbarScope {
+    } else if let timeline = activeTimeline, let scope = currentToolbarScope {
       FolderPhotoTimeline(
-        items: visibleItems, display: fileDisplay, thumbnails: thumbnails,
-        canInteract: { currentToolbarScope == scope && showsPhotoTimeline && !drawerOpen },
+        items: visibleItems, includeVideos: timeline == .media, display: fileDisplay,
+        thumbnails: thumbnails,
+        canInteract: { currentToolbarScope == scope && activeTimeline == timeline && !drawerOpen },
         onOpen: { item in
-          guard currentToolbarScope == scope, showsPhotoTimeline, !drawerOpen,
-            visibleItems.contains(item),
-            !item.isEncryptedBoundary, !item.isFolder,
-            item.listedFileType == .image
+          guard currentToolbarScope == scope, activeTimeline == timeline, !drawerOpen,
+            visibleItems.contains(item), !item.isEncryptedBoundary, !item.isFolder
           else { return }
           activate(item)
         }, header: { folderFilterControls })
@@ -2742,8 +2741,8 @@ struct FileRow: View {
         glyph
       }
       VStack(alignment: .leading, spacing: condensed ? 2 : 4) {
-        Text(verbatim: display?.name(for: item) ?? item.name)
-          .font(.body).foregroundStyle(.primary)
+        PreferredSizeNotice(text: display?.name(for: item) ?? item.name, identifier: "")
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityLabel(Text(verbatim: item.name))
         BrowserFileMetadata(item: item, display: display)
       }
@@ -2780,43 +2779,32 @@ struct BrowserFileMetadata: View {
 
   var body: some View {
     Group {
-      if let kind, let modified {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 4) {
-            kind
-            Text(verbatim: "·").accessibilityHidden(true)
-            modified
-          }
-          .fixedSize()
-          VStack(alignment: .leading, spacing: 2) {
-            kind
-            modified
-          }
-        }
-      } else {
-        kind
-        modified
+      let fields = [kind, modified].compactMap { $0 }
+      if !fields.isEmpty {
+        PreferredSizeNotice(
+          text: fields.joined(separator: " · "), identifier: "", textStyle: .caption1,
+          color: UIColor(foreground ?? theme.mutedText)
+        )
+        .fixedSize(horizontal: false, vertical: true)
       }
     }
-    .font(.caption)
-    .foregroundStyle(foreground ?? theme.mutedText)
   }
 
-  private var kind: Text? {
-    if item.isFolder { return Text("Folder") }
-    guard let size = item.size else { return Text("File") }
+  private var kind: String? {
+    if item.isFolder { return String(localized: "Folder") }
+    guard let size = item.size else { return String(localized: "File") }
     guard display?.showSize != false else { return nil }
-    return Text(verbatim: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+    return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
   }
 
-  private var modified: Text? {
+  private var modified: String? {
     guard display?.showModified == true, let date = item.modifiedAt,
       date.timeIntervalSince1970 > 0
     else { return nil }
     let format: Date.FormatStyle =
       (0..<86_400).contains(Date.now.timeIntervalSince(date))
       ? .dateTime.hour().minute() : .dateTime.year().month().day()
-    return Text(date, format: format)
+    return date.formatted(format)
   }
 }
 

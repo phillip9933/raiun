@@ -35,15 +35,27 @@ struct FolderQuickFilter: Equatable {
 
   var type: CloudItem.ListedFileType?
   var modified: Modified?
-  var photoTimeline = false
+  enum Timeline {
+    case photos, media
 
-  var isActive: Bool { photoTimeline || type != nil || modified != nil }
+    var title: LocalizedStringKey { self == .media ? "Media timeline" : "Photo timeline" }
+  }
+  var timeline: Timeline?
+
+  var isActive: Bool { timeline != nil || type != nil || modified != nil }
 
   func includes(_ item: CloudItem, at now: Date) -> Bool {
     guard isActive else { return true }
     guard !item.isFolder, !item.isEncryptedBoundary else { return false }
-    let effectiveType = photoTimeline ? .image : type
-    if let effectiveType, item.listedFileType != effectiveType { return false }
+    if let timeline {
+      // The browser has already applied the user's hidden-file setting.
+      guard
+        FolderPhotoTimelineDay.includes(
+          item, display: BrowserFileDisplay(showHidden: true), includeVideos: timeline == .media)
+      else { return false }
+    } else if let type, item.listedFileType != type {
+      return false
+    }
     if let modified {
       guard let date = item.modifiedAt else { return false }
       return (0...modified.interval).contains(now.timeIntervalSince(date))
@@ -88,10 +100,10 @@ struct FolderQuickFilterControls: View {
 
   @ViewBuilder private var controls: some View {
     if showFilters {
-      if filter.photoTimeline {
+      if filter.timeline != nil {
         Button("Show files", systemImage: "list.bullet") {
           expanded = nil
-          filter.photoTimeline = false
+          filter.timeline = nil
         }
         .font(.callout)
         .frame(minHeight: 44)
@@ -141,7 +153,10 @@ struct FolderQuickFilterControls: View {
       switch control {
       case .type:
         option("Photo timeline", id: "files.filter.photo-timeline", selected: false) {
-          filter.photoTimeline = true
+          filter.timeline = .photos
+        }
+        option("Media timeline", id: "files.filter.media-timeline", selected: false) {
+          filter.timeline = .media
         }
         option("Any", id: "files.filter.type.any", selected: filter.type == nil) {
           filter.type = nil

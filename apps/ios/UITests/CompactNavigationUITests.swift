@@ -244,6 +244,14 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(app.collectionViews["files.list"].exists)
     XCTAssertEqual(app.buttons["files.view-toggle"].value as? String, "Detailed list")
     XCTAssertFalse(timeline.exists)
+    type.tap()
+    app.buttons["files.filter.media-timeline"].tap()
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    let layout = app.buttons["files.view-toggle"]
+    XCTAssertEqual(layout.value as? String, "Media timeline")
+    layout.tap()
+    XCTAssertTrue(app.collectionViews["files.list"].waitForExistence(timeout: 5))
+    XCTAssertEqual(layout.value as? String, "Detailed list")
   }
 
   @MainActor

@@ -63,7 +63,7 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
   let hasFolder: Bool
   let showsAdd: Bool
   let layout: BrowserFileLayout
-  let showsPhotoTimeline: Bool
+  let timeline: FolderQuickFilter.Timeline?
   let historySelected: Bool
   let addSelected: Bool
   let historyEnabled: Bool
@@ -95,11 +95,11 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
       }
       if hasFolder {
         control(
-          showsPhotoTimeline ? "Show files" : layout.next.title,
-          systemImage: showsPhotoTimeline ? layout.image : layout.next.image, action: toggleLayout
+          timeline != nil ? "Show files" : layout.next.title,
+          systemImage: timeline != nil ? layout.image : layout.next.image, action: toggleLayout
         )
         .disabled(!historyEnabled)
-        .accessibilityValue(Text(showsPhotoTimeline ? "Photo timeline" : layout.title))
+        .accessibilityValue(Text(timeline?.title ?? layout.title))
         .accessibilityIdentifier("files.view-toggle")
       }
       control("View and history", systemImage: "ellipsis.circle", action: openHistory)

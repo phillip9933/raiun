@@ -236,8 +236,11 @@ struct SearchView: View {
         serverResultRow(locator)
       }
     } header: {
-      Text("Server results")
-        .accessibilityIdentifier("search.account.server.section")
+      PreferredSizeNotice(
+        text: String(localized: "Server results"), identifier: "search.account.server.section",
+        textStyle: .subheadline
+      )
+      .accessibilityAddTraits(.isHeader)
     }
   }
 

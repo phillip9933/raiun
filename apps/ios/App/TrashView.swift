@@ -357,21 +357,21 @@ private struct TrashRowSummary: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: entry.name).font(.body).foregroundStyle(.primary)
-      Text(entry.isFolder ? "Folder" : "File")
-        .font(.caption).foregroundStyle(.primary)
-      Text(verbatim: TrashMetadata.encryption(entry))
-        .font(.caption).foregroundStyle(.primary)
+      PreferredSizeNotice(text: entry.name, identifier: "")
+      PreferredSizeNotice(
+        text: entry.isFolder ? String(localized: "Folder") : String(localized: "File"),
+        identifier: "", textStyle: .caption1)
+      PreferredSizeNotice(
+        text: TrashMetadata.encryption(entry), identifier: "", textStyle: .caption1)
       if let location = entry.originalPath {
-        Text(verbatim: "Original location: \(location)")
-          .font(.caption).foregroundStyle(.primary)
+        PreferredSizeNotice(
+          text: "Original location: \(location)", identifier: "", textStyle: .caption1)
       }
     }
     // The name and original path distinguish otherwise identical deleted items.
     // Let the row grow with the user's text size, including inside a NavigationLink.
-    .lineLimit(nil)
     .fixedSize(horizontal: false, vertical: true)
-    .multilineTextAlignment(.leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
