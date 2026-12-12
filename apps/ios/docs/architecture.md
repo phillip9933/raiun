@@ -386,8 +386,13 @@ context change or App Lock stops the active transfer and clears unsent bytes.
 
 A confirmed upload stays in the destination. If a PUT can have reached the
 server, the result can be unknown. Check **Transfers** and the destination.
-The batch closes on loss of its context and has no background or restart
-resume.
+Only an explicit pre-submission failure can offer **Retry unsent pages**.
+The view releases the camera capture at batch handoff. It can retain the
+failed and subsequent encoded pages in memory, with their original names,
+destination and admission. A retry repeats the folder and create-only checks.
+Cancellation, uncertain writes, occupied names and pending local recovery
+do not offer retry. The batch closes on loss of its context and has no
+background or restart resume.
 [Apple's native document camera](https://developer.apple.com/documentation/visionkit/vndocumentcameraviewcontroller)
 supplies capture and page review. Native codec, camera, accessibility and live
 server acceptance for JPEG batches remain pending.

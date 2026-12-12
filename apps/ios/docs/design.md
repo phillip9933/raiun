@@ -263,10 +263,14 @@ the name field and review the names again. During the upload, **Stop upload**
 stays in the footer. Each file then shows whether it was uploaded, its name
 was in use, it did not send, or its result is unknown.
 
-The controls stack at accessibility text sizes. This screen uses the current
-ordinary folder. Changing the destination here and scanning to encrypted
-folders remain pending. Native appearance and VoiceOver checks for the batch
-remain pending.
+If a page fails before submission, **Retry unsent pages** retries that page
+and the remaining pages with their original names. Closing discards the
+unsent pages. If the server might have received a file, check Transfers and
+the destination before scanning again.
+
+The controls stack at accessibility text sizes. **Change scan destination**
+chooses another ordinary folder before batch review. Scanning to encrypted
+folders and native appearance and VoiceOver checks for the batch remain pending.
 
 ### Read-only Version history
 

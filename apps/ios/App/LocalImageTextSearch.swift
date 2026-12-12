@@ -35,7 +35,27 @@ enum LocalImageTextSearch {
   static let maximumImagePixels = 12_000_000
   private static let maximumSourceDimension = 8_192
   private static let maximumDimension = 2_048
-  static let recognitionLanguages = ["en-US", "ja-JP"]
+  // Vision prioritizes the first language. Mixed documents can contain a
+  // short Japanese heading above otherwise English invoice details.
+  static func recognitionLanguages(for query: String) -> [String] {
+    query.unicodeScalars.contains(where: isJapaneseScript)
+      ? ["ja-JP", "en-US"] : ["en-US", "ja-JP"]
+  }
+
+  private static func isJapaneseScript(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xFF66...0xFF9F: true
+    default: false
+    }
+  }
+
+  static func matches(_ text: String, query: String) -> Bool {
+    if text.range(of: query, options: .caseInsensitive) != nil { return true }
+    // Some recognition results put spaces between individual Japanese glyphs.
+    // Keep word boundaries intact for Latin, mixed, and explicitly spaced queries.
+    guard !query.isEmpty, query.unicodeScalars.allSatisfy(isJapaneseScript) else { return false }
+    return text.filter { !$0.isWhitespace }.contains(query)
+  }
 
   struct Budget {
     private var remainingCount = 8
@@ -104,7 +124,7 @@ enum LocalImageTextSearch {
     try Task.checkCancellation()
     try await requireScope()
     guard ContinuousClock.now < deadline else { throw Failure.limitReached }
-    let recognizer = Recognition()
+    let recognizer = Recognition(query: query)
     let matched = try await withThrowingTaskGroup(of: Bool.self) { group in
       group.addTask {
         try await withTaskCancellationHandler {
@@ -135,10 +155,10 @@ enum LocalImageTextSearch {
   private final class Recognition: @unchecked Sendable {
     private let request = VNRecognizeTextRequest()
 
-    init() {
+    init(query: String) {
       request.revision = VNRecognizeTextRequestRevision3
       request.recognitionLevel = .accurate
-      request.recognitionLanguages = recognitionLanguages
+      request.recognitionLanguages = recognitionLanguages(for: query)
       request.usesLanguageCorrection = true
     }
 
@@ -149,7 +169,7 @@ enum LocalImageTextSearch {
       for observation in request.results ?? [] {
         try Task.checkCancellation()
         if let text = observation.topCandidates(1).first?.string,
-          text.range(of: query, options: .caseInsensitive) != nil
+          matches(text, query: query)
         {
           return true
         }

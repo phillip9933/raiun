@@ -21,6 +21,13 @@ validation. The installed build predates these changes.
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
 | On-device image search | Optional English and Japanese text recognition in saved JPEG and PNG files. The switch starts off. | Check synthetic image recognition in both simulator runtimes, then on SE with a saved test image. |
 
+The scan action goes straight to the document camera. The save form allows
+changing the destination after capture. JPEG batches offer an explicit
+foreground retry for pages known to be unsent after a preflight failure.
+The Linux harness covered 168 combinations with a simulated transfer service.
+Camera capture, folder selection and actual transfers still need an SE check.
+Recovery after relaunch and scanning into encrypted folders remain open.
+
 The Android work following beta 6 also covers manual two-way folder sync,
 encrypted camera backup, offline encrypted editing and cross-device
 continuity. Track these separately while the Android

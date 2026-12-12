@@ -20,6 +20,7 @@ struct DocumentScanView: View {
   @State private var jpegPages: [Data]?
   @State private var review: ScanBatchReview?
   @State private var batch: ScanBatchUpload?
+  @State private var retry: ScanBatchRetry?
   @State private var batchTask: Task<Void, Never>?
   @State private var outcomes: [ScanBatchUpload.Outcome] = []
   @State private var batchFinished = false
@@ -63,6 +64,8 @@ struct DocumentScanView: View {
         problem(reason)
       case .review(let scan):
         saveForm(pageCount: scan.pageCount)
+      case .batch:
+        saveForm(pageCount: review?.targets.count ?? 0)
       case .closed:
         Color.clear.onAppear { close() }
       }
@@ -271,6 +274,16 @@ struct DocumentScanView: View {
     if batchTask != nil {
       Button("Stop upload", role: .destructive, action: stopBatch)
         .buttonStyle(.bordered).disabled(stopping).frame(maxWidth: .infinity)
+    } else if let retry {
+      VStack {
+        Button("Retry unsent pages") {
+          startBatch(retry.pages, review: retry.review)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!ready)
+        Button("Close") { confirmDiscard = true }.buttonStyle(.bordered)
+      }
+      .frame(maxWidth: .infinity)
     } else if batchFinished {
       Button("Close", action: close).buttonStyle(.bordered).frame(maxWidth: .infinity)
     } else {
@@ -387,6 +400,9 @@ struct DocumentScanView: View {
   }
 
   private func startBatch(_ pages: [Data], review: ScanBatchReview) {
+    guard ready, batchTask == nil, let original = self.review else { return }
+    let prefix = Array(outcomes.prefix { $0 == .uploaded })
+    guard prefix.count + review.targets.count == original.targets.count else { return }
     let target = uploadDestination
     let choice = chosenDestination
     guard let sceneID,
@@ -397,18 +413,26 @@ struct DocumentScanView: View {
       return
     }
     batch = operation
+    flow = .batch
+    retry = nil
+    batchFinished = false
+    failure = nil
+    outcomes = prefix
     jpegPages = nil
     batchTask = Task { @MainActor in
       defer {
         batch = nil
         batchTask = nil
       }
-      await store.uploadScanBatch(
+      let remaining = await store.uploadScanBatch(
         review, destination: target, operation: operation, choice: choice
       ) {
-        if ready && batch === operation { outcomes = $0 }
+        if ready && batch === operation { outcomes = prefix + $0 }
       }
-      if ready && batch === operation { batchFinished = true }
+      if ready && batch === operation {
+        retry = remaining
+        batchFinished = true
+      }
     }
   }
 
@@ -434,6 +458,7 @@ struct DocumentScanView: View {
     encoded = nil
     jpegPages = nil
     review = nil
+    retry = nil
     outcomes = []
     batch?.stop()
     batch = nil

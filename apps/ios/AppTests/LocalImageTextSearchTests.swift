@@ -5,6 +5,17 @@ import XCTest
 @testable import Raiun
 
 final class LocalImageTextSearchTests: XCTestCase {
+  func testScriptPriorityAndSpacesInRecognizedHeadings() {
+    XCTAssertEqual(LocalImageTextSearch.recognitionLanguages(for: "請求書 1042").first, "ja-JP")
+    XCTAssertEqual(LocalImageTextSearch.recognitionLanguages(for: "サンプル").first, "ja-JP")
+    XCTAssertEqual(LocalImageTextSearch.recognitionLanguages(for: "invoice").first, "en-US")
+    XCTAssertTrue(LocalImageTextSearch.matches("請 求　書 1042", query: "請求書"))
+    XCTAssertTrue(LocalImageTextSearch.matches("INVOICE 1042", query: "invoice"))
+    XCTAssertFalse(LocalImageTextSearch.matches("IN VOICE", query: "invoice"))
+    XCTAssertFalse(LocalImageTextSearch.matches("請求書 1042", query: "請求書1042"))
+    XCTAssertFalse(LocalImageTextSearch.matches("請求書 1042", query: "領収書"))
+  }
+
   @MainActor
   func testRecognizesSyntheticDownloadedInvoice() async throws {
     let bytes = try XCTUnwrap(invoice().jpegData(compressionQuality: 0.9))

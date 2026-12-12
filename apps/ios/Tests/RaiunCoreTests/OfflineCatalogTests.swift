@@ -89,6 +89,27 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testInspectionRefusesLinkedIndexesWithoutChangingThem() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let saved = record()
+      let savedFile = try catalog.commit(saved, downloadedFile: stage(saved, in: catalog))
+      let folder = savedFile.deletingLastPathComponent().deletingLastPathComponent()
+      let index = folder.appendingPathComponent("catalog.json")
+      let original = folder.appendingPathComponent("original.json")
+      let data = try Data(contentsOf: index)
+      let manager = FileManager.default
+      try manager.moveItem(at: index, to: original)
+      try manager.createSymbolicLink(at: index, withDestinationURL: original)
+      XCTAssertThrowsError(try catalog.inspectionURLs(for: [saved], accountID: account))
+      XCTAssertEqual(try Data(contentsOf: original), data)
+      try manager.removeItem(at: index)
+      try manager.linkItem(at: original, to: index)
+      XCTAssertThrowsError(try catalog.inspectionURLs(for: [saved], accountID: account))
+      XCTAssertEqual(try Data(contentsOf: original), data)
+    }
+  }
+
   func testCrossAccountSourceAndTraversalAreRejected() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)

@@ -37,7 +37,7 @@ struct SearchView: View {
   @State private var savedCopyHost = LocalPreviewPresentationHost()
   @State private var savedCopyPreview: LocalPreviewLifetime?
   @FocusState private var focused: Bool
-  @ScaledMetric(relativeTo: .body) private var queryLineMinimum = 24
+  @ScaledMetric(relativeTo: .body) private var queryLineMinimum = 30
 
   init(
     context: AccountSearchContext, initialPattern: String = "", notice: LocalizedStringKey? = nil,
@@ -89,7 +89,6 @@ struct SearchView: View {
         )
         .font(.body)
         .settingsProbeGeometry("Search query raw")
-        .fixedSize(horizontal: false, vertical: true)
         .textFieldStyle(.plain)
         .settingsProbeGeometry("Search query fixed")
         .frame(minHeight: queryLineMinimum)
@@ -216,6 +215,15 @@ struct SearchView: View {
   private func serverResults(_ page: SearchPage) -> some View {
     let locators = filters.apply(to: page.locators, now: .now)
     return Section {
+      // A pinned section header gets a compact system height on iOS 18.
+      // Give this heading a self-sizing row so it can wrap at large sizes.
+      PreferredSizeNotice(
+        text: String(localized: "Server results"), identifier: "search.account.server.section",
+        textStyle: .subheadline
+      )
+      .frame(minHeight: 32, alignment: .leading)
+      .accessibilityAddTraits(.isHeader)
+      .listRowBackground(Color(.secondarySystemBackground))
       if page.isCapped {
         Text("Showing up to 50 matches. Refine your search to find more.")
           .foregroundStyle(theme.mutedText)
@@ -235,12 +243,6 @@ struct SearchView: View {
       ForEach(locators, id: \.self) { locator in
         serverResultRow(locator)
       }
-    } header: {
-      PreferredSizeNotice(
-        text: String(localized: "Server results"), identifier: "search.account.server.section",
-        textStyle: .subheadline
-      )
-      .accessibilityAddTraits(.isHeader)
     }
   }
 

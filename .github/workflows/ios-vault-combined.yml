@@ -108,8 +108,18 @@ jobs:
             -disableAutomaticPackageResolution -resolvePackageDependencies \
             2>&1 | tee "$RAIUN_VAULT_EVIDENCE/resolve.log"
       - name: Run standalone core tests on macOS
+        id: standalone_core
         if: env.RAIUN_IOS_COMPACT_SMOKE != 'true' || env.RAIUN_IOS_COMPACT_REGRESSIONS == 'true' || env.RAIUN_IOS_BACKUP_NETWORK == 'true'
         run: swift test --parallel 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/core-tests.log"
+      - name: Publish failed core checks before starting Simulator
+        if: "!cancelled() && steps.standalone_core.outcome == 'failure'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: raiun-ios-core-failure-${{ matrix.xcode }}-${{ github.sha }}
+          path: |
+            ios-vault-combined-evidence/source.txt
+            ios-vault-combined-evidence/core-tests.log
+          retention-days: 7
       - name: Run scoped public-link core tests on macOS
         if: env.RAIUN_IOS_ACCOUNT_PUBLIC_LINK == 'true'
         run: swift test --filter 'AccountShareLocationClientTests|PublicLinksClientTests' 2>&1 | tee "$RAIUN_VAULT_EVIDENCE/account-public-link-tests.log"
@@ -342,6 +352,10 @@ jobs:
                 -only-testing:RaiunAppTests/LocalFileChecksTests
                 -only-testing:RaiunAppTests/LocalImageTextSearchTests
                 -only-testing:RaiunAppTests/DocumentScanFlowTests
+                -only-testing:RaiunAppTests/FileLibraryUploadTests/testReviewedScanNamesAreBoundedAndValidateEveryDestination
+                -only-testing:RaiunAppTests/FileLibraryUploadTests/testScanRetryKeepsOnlyUnsentSuffixAfterSecondPagePreflightFailure
+                -only-testing:RaiunAppTests/FileLibraryUploadTests/testScanBatchStopsAfterOccupiedOrUncertainSecondPage
+                -only-testing:RaiunAppTests/FileLibraryUploadTests/testStoppingDuringSecondScanHEADWaitsForSettlementAndRefusesPUT
                 -only-testing:RaiunAppTests/PermanentLinkCopyTests
                 -only-testing:RaiunAppTests/ScanEncoderTests
                 -only-testing:RaiunAppTests/ScanDestinationPickerTests

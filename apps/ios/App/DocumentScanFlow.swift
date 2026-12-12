@@ -7,6 +7,7 @@ enum DocumentScanFlow<Pages> {
   case camera(UUID)
   case problem(Problem)
   case review(Pages)
+  case batch
   case closed
 
   init() { self = .camera(UUID()) }

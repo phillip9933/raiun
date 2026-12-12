@@ -349,7 +349,13 @@ public struct OfflineCatalog {
 
   private static func readInspectionIndex(_ file: URL) throws -> Data {
     try Task.checkCancellation()
-    let fd = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+    // Foundation can abbreviate /private/var to /var. Use the system path
+    // directly, without resolving any link inside the app's storage.
+    let canonical =
+      file.path.hasPrefix("/var/") ? URL(fileURLWithPath: "/private" + file.path) : file
+    let fd = canonical.withUnsafeFileSystemRepresentation { path in
+      path.map { Darwin.open($0, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY) } ?? -1
+    }
     guard fd >= 0 else { throw OfflineCatalogError.invalidCatalog }
     defer { _ = Darwin.close(fd) }
     var info = stat()

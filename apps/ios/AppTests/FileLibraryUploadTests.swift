@@ -468,6 +468,7 @@ final class FileLibraryUploadTests: XCTestCase {
             credential: { .bearer("synthetic-token") })
         }, didSettle: { outcomes = $0 })
       XCTAssertEqual(outcomes, [.uploaded, occupied ? .occupied : .unknown])
+      XCTAssertTrue(batch.retryPages.isEmpty)
       let (requests, _, _) = await backend.snapshot()
       XCTAssertEqual(
         requests.compactMap { $0.url?.lastPathComponent },
@@ -483,6 +484,37 @@ final class FileLibraryUploadTests: XCTestCase {
       XCTAssertEqual(Set(library.transfers.map(\.id)).count, 2)
       XCTAssertTrue(try stagedNames(root).isEmpty)
     }
+  }
+
+  func testScanRetryKeepsOnlyUnsentSuffixAfterSecondPagePreflightFailure() async throws {
+    let root = try temporaryRoot()
+    let backend = LibraryUploadBackend(headStatus: {
+      $0.url?.lastPathComponent == "Scan 02.jpg" ? 503 : 404
+    })
+    let library = makeLibrary(root, backend: backend)
+    library.admit(accountID)
+    let space = space()
+    let targets = try ScanBatchTarget.review(baseName: "Scan", count: 3) {
+      space.davRoot.appendingPathComponent($0)
+    }
+    let batch = ScanBatchUpload(pages: [Data([1]), Data([2]), Data([3])], library: library)
+    var outcomes: [ScanBatchUpload.Outcome] = []
+    await batch.run(
+      targets: targets,
+      enqueue: { [lease = batch.lease] page, target, receipt in
+        library.upload(
+          generated: page, maximumBytes: 6, contentType: "image/jpeg", name: target.name,
+          destination: target.url, space: space, account: self.account(),
+          checkAdmission: { try lease.require() }, receipt: receipt,
+          credential: { .bearer("synthetic-token") })
+      }, didSettle: { outcomes = $0 })
+    XCTAssertEqual(outcomes, [.uploaded, .notSent])
+    XCTAssertEqual(batch.retryPages, [Data([2]), Data([3])])
+    let (requests, _, _) = await backend.snapshot()
+    XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT", "HEAD"])
+    XCTAssertTrue(try stagedNames(root).isEmpty)
+    batch.stop()
+    XCTAssertTrue(batch.retryPages.isEmpty)
   }
 
   func testStoppingDuringSecondScanHEADWaitsForSettlementAndRefusesPUT() async throws {
@@ -532,6 +564,7 @@ final class FileLibraryUploadTests: XCTestCase {
     let (requests, _, _) = await backend.snapshot()
     XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "PUT", "HEAD"])
     XCTAssertEqual(try readHistory(root).map(\.status), [.cancelled, .completed])
+    XCTAssertTrue(batch.retryPages.isEmpty)
     XCTAssertTrue(try stagedNames(root).isEmpty)
   }
 

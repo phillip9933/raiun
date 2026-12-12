@@ -6,8 +6,10 @@ import Synchronization
 @MainActor
 final class GeneratedUploadReceipt {
   private(set) var result: ScanBatchUpload.Outcome = .notSent
+  private(set) var failedBeforeSubmission = false
 
   func settle(status: TransferEntry.Status, occupied: Bool, mayHaveWritten: Bool) {
+    failedBeforeSubmission = status == .failed && !occupied && !mayHaveWritten
     if status == .completed {
       result = .uploaded
     } else if occupied {
@@ -61,6 +63,20 @@ struct ScanBatchReview {
   fileprivate let admission: AppLockController.Admission
 }
 
+/// A foreground retry keeps the reviewed names and the original destination admission.
+struct ScanBatchRetry {
+  let review: ScanBatchReview
+  let pages: [Data]
+
+  fileprivate init?(review: ScanBatchReview, remaining: [Data]) {
+    guard !remaining.isEmpty, remaining.count <= review.targets.count else { return nil }
+    self.review = ScanBatchReview(
+      baseName: review.baseName, targets: Array(review.targets.suffix(remaining.count)),
+      destinationID: review.destinationID, admission: review.admission)
+    pages = remaining
+  }
+}
+
 @MainActor
 final class ScanBatchUpload {
   enum Outcome: Equatable {
@@ -71,6 +87,7 @@ final class ScanBatchUpload {
   let ownerScene: AppLockSceneState.ID?
   private let library: FileLibrary
   private var pages: [Data]
+  private(set) var retryPages: [Data] = []
   private var activeID: String?
 
   init(pages: [Data], library: FileLibrary, ownerScene: AppLockSceneState.ID? = nil) {
@@ -81,6 +98,7 @@ final class ScanBatchUpload {
 
   func stop() {
     lease.revoke()
+    retryPages.removeAll()
     pages.removeAll()
     if let activeID { library.cancel(activeID) }
   }
@@ -110,6 +128,9 @@ final class ScanBatchUpload {
       let outcome = receipt.result
       outcomes.append(outcome)
       didSettle(outcomes)
+      if receipt.failedBeforeSubmission, (try? lease.require()) != nil {
+        retryPages = [page] + pages
+      }
       guard outcome == .uploaded else { break }
     }
   }
@@ -149,8 +170,8 @@ extension AppStore {
     _ review: ScanBatchReview, destination: OrdinaryFolderDestination,
     operation: ScanBatchUpload, choice: ChosenScanDestination? = nil,
     didSettle: ([ScanBatchUpload.Outcome]) -> Void
-  ) async {
-    guard activeScanBatch === operation else { return }
+  ) async -> ScanBatchRetry? {
+    guard activeScanBatch === operation else { return nil }
     defer { activeScanBatch = nil }
     let account = destination.session.account
     let client = makeClient(account)
@@ -181,6 +202,13 @@ extension AppStore {
               destination: destination, client: client, admission: admission, lease: lease)
           })
       }, didSettle: didSettle)
+    guard let owner = operation.ownerScene, activeScanBatch === operation,
+      appLock.accepts(admission), scanDestinationIsCurrent(destination, choice: choice),
+      choice == nil || choice?.scope.scene == owner,
+      !library.pendingLocalRecoveryAccounts.contains(account.id),
+      (try? lease.require()) != nil
+    else { return nil }
+    return ScanBatchRetry(review: review, remaining: operation.retryPages)
   }
 
   private func scanBatchCredential(
