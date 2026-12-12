@@ -19,8 +19,35 @@ enum FilesBrowserChrome {
     app.descendants(matching: .any)["navigation.dock"].exists
   }
 
+  /// Keep the FilesBrowserChrome checks together. Querying these seven attributes
+  /// independently made one SE run spend 34 seconds just reading the initial toolbar.
+  @MainActor
+  private static func hasPersonalChrome(in app: XCUIApplication) -> Bool {
+    guard let snapshot = try? app.snapshot() else { return false }
+    var pending = snapshot.children
+    var dock = false
+    var search = false
+    var toolbar = false
+    var location = false
+    while let node = pending.popLast() {
+      switch node.identifier {
+      case "navigation.dock": dock = true
+      case "files.top-search-bar": search = true
+      case "files.browse-toolbar": toolbar = true
+      case "files.all-spaces" where node.elementType == .button:
+        location = node.label == "All spaces" && node.value as? String == "Personal"
+      default: break
+      }
+      pending.append(contentsOf: node.children)
+    }
+    // Keep XCTest's native matching rules for the system navigation bar.
+    let personalBar = app.navigationBars["Personal"].exists
+    return dock ? search && toolbar && location && !personalBar : personalBar
+  }
+
   @MainActor
   static func isAt(_ location: String, in app: XCUIApplication) -> Bool {
+    if location == "Personal" { return hasPersonalChrome(in: app) }
     if isCompact(in: app) {
       guard app.descendants(matching: .any)["files.top-search-bar"].exists,
         !app.navigationBars[location].exists
