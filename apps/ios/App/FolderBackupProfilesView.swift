@@ -19,7 +19,7 @@ struct FolderBackupProfilesView: View {
   @State private var inspected: Inspection?
   @State private var approval: FolderBackupProfile?
   @State private var uploading: Task<FolderBackupSummary, Error>?
-  @State private var summary: FolderBackupSummary?
+  @State private var summary: CompletedRun?
   @State private var failure: String?
   @State private var exited = false
 
@@ -32,6 +32,11 @@ struct FolderBackupProfilesView: View {
   private struct Inspection {
     let plan: FolderBackupPreparation
     let revision: UUID
+  }
+
+  private struct CompletedRun {
+    let profileID: UUID
+    let result: FolderBackupSummary
   }
 
   private enum ProfileAction: Identifiable {
@@ -66,14 +71,6 @@ struct FolderBackupProfilesView: View {
           if task != nil {
             ProgressView("Checking the selected folder…")
             Button("Cancel check", role: .cancel) { task?.cancel() }
-          }
-          if runs.running {
-            ProgressView("Backing up files…")
-            if let uploading { Button("Stop backup", role: .cancel) { uploading.cancel() } }
-          }
-          if let summary {
-            Text("\(summary.uploaded) files backed up")
-            Text("\(summary.alreadyPresent) destinations already occupied")
           }
           if let snapshot {
             if snapshot.profiles.isEmpty {
@@ -234,6 +231,7 @@ struct FolderBackupProfilesView: View {
         Button("Back up now") { approval = profile }
           .disabled(!ready || inspected.plan.candidates.isEmpty)
       }
+      foregroundStatus(profile.id)
       Button {
         guard ready, let revision = snapshot?.revision else { return }
         approval = nil
@@ -281,6 +279,30 @@ struct FolderBackupProfilesView: View {
       Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
         .disabled(!ready)
     }
+  }
+
+  @ViewBuilder private func foregroundStatus(_ profileID: UUID) -> some View {
+    if scenePhase == .active {
+      if let uploading, let health = runs.folderHealth,
+        health.matches(profileID: profileID, accountID: session.account.id)
+      {
+        FolderBackupHealthView(health: health, library: store.library)
+        foregroundScope
+        Button("Stop backup", role: .cancel) { uploading.cancel() }
+          .accessibilityIdentifier("backup.foreground.stop")
+      } else if let summary, summary.profileID == profileID {
+        Text("\(summary.result.uploaded) files backed up")
+        Text("\(summary.result.alreadyPresent) destinations already occupied")
+        foregroundScope
+      }
+    }
+  }
+
+  private var foregroundScope: some View {
+    Text("Status reflects this foreground run. Cloud file integrity is unverified.")
+      .font(.caption)
+      .foregroundStyle(theme.mutedText)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func load() {
@@ -416,7 +438,7 @@ struct FolderBackupProfilesView: View {
         do {
           let report = try await active.value
           if current && scenePhase == .active {
-            summary = report
+            summary = CompletedRun(profileID: profile.id, result: report)
             snapshot = try store.setFolderBackupReviewRequired(
               false, profileID: profile.id, session: session, expectedRevision: inspected.revision)
           }

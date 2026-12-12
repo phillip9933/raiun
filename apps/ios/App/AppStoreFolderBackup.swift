@@ -187,7 +187,10 @@ extension AppStore {
       throw FolderBackupProfileError.destinationNeedsConfirmation
     }
     guard profile.needsReview else { throw FolderBackupProfileError.changed }
-    return try folderBackupRuns.start {
+    let health = FolderBackupHealth(
+      profileID: profile.id, accountID: session.account.id,
+      reviewedCount: preparation.candidates.count)
+    return try folderBackupRuns.start(folderHealth: health) {
       try await self.runFolderBackup(preparation, session: session, revision: revision)
     }
   }
@@ -243,6 +246,7 @@ extension AppStore {
             return access
           })
       else { throw FolderBackupRunError.fileStopped }
+      folderBackupRuns.beginFolderFile(transferID: id)
       let status = try await waitForBackupUpload(id, accountID: saved.id)
       _ = try currentBackupProfile(profile.id, session: session, revision: revision)
       switch status {
@@ -250,6 +254,7 @@ extension AppStore {
       case .alreadyPresent: summary.alreadyPresent += 1
       default: throw FolderBackupRunError.fileStopped
       }
+      folderBackupRuns.finishFolderFile(transferID: id)
     }
     return summary
   }

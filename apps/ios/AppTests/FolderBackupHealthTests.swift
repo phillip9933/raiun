@@ -1,0 +1,126 @@
+import Foundation
+import RaiunCore
+import XCTest
+
+@testable import Raiun
+
+final class FolderBackupHealthTests: XCTestCase {
+  func testOnlyTheOwnedActiveUploadCanShowProgress() {
+    var health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 2)
+    let progress = FileUploadProgress(sent: 25, total: 100)
+    XCTAssertEqual(health.phase(entry: entry(), progress: progress), .working)
+    health.beginFile(transferID: "transfer")
+
+    XCTAssertEqual(health.phase(entry: entry(), progress: progress), .sending(progress))
+    XCTAssertEqual(
+      health.phase(entry: entry(id: "other"), progress: progress), .working)
+    XCTAssertEqual(
+      health.phase(entry: entry(accountID: "other"), progress: progress), .working)
+    XCTAssertEqual(
+      health.phase(entry: entry(direction: .download), progress: progress), .working)
+    XCTAssertEqual(
+      health.phase(entry: entry(status: .failed), progress: progress), .working)
+    XCTAssertTrue(health.matches(profileID: health.profileID, accountID: "account"))
+    XCTAssertFalse(health.matches(profileID: UUID(), accountID: "account"))
+    XCTAssertFalse(health.matches(profileID: health.profileID, accountID: "other"))
+  }
+
+  func testByteTotalsMustBeKnownAndSendingAllBytesAwaitsConfirmation() {
+    var health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 1)
+    health.beginFile(transferID: "transfer")
+    XCTAssertEqual(
+      health.phase(entry: entry(status: .preparing), progress: nil), .preparing)
+    XCTAssertEqual(health.phase(entry: entry(), progress: nil), .uploading)
+    XCTAssertEqual(
+      health.phase(entry: entry(total: 0), progress: FileUploadProgress(sent: 0, total: 0)),
+      .uploading)
+    XCTAssertEqual(
+      health.phase(entry: entry(total: nil), progress: FileUploadProgress(sent: 50, total: 100)),
+      .uploading)
+    XCTAssertEqual(
+      health.phase(entry: entry(), progress: FileUploadProgress(sent: 25, total: 101)),
+      .uploading)
+    XCTAssertEqual(
+      health.phase(entry: entry(), progress: FileUploadProgress(sent: 101, total: 100)),
+      .uploading)
+    XCTAssertEqual(
+      health.phase(entry: entry(), progress: FileUploadProgress(sent: 100, total: 100)),
+      .confirming)
+  }
+
+  @MainActor
+  func testCompletedRunClearsStatusBeforeAnUnscopedRunStarts() async throws {
+    let coordinator = FolderBackupRunCoordinator()
+    let health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 2)
+    let run = try coordinator.start(folderHealth: health) {
+      coordinator.beginFolderFile(transferID: "first")
+      XCTAssertEqual(coordinator.folderHealth?.transferID, "first")
+      coordinator.finishFolderFile(transferID: "other")
+      XCTAssertEqual(coordinator.folderHealth?.processedCount, 0)
+      coordinator.finishFolderFile(transferID: "first")
+      coordinator.finishFolderFile(transferID: "first")
+      XCTAssertEqual(coordinator.folderHealth?.processedCount, 1)
+      XCTAssertNil(coordinator.folderHealth?.transferID)
+      coordinator.beginFolderFile(transferID: "second")
+      coordinator.finishFolderFile(transferID: "second")
+      XCTAssertEqual(coordinator.folderHealth?.processedCount, 2)
+      return FolderBackupSummary(uploaded: 1, alreadyPresent: 1)
+    }
+
+    XCTAssertTrue(coordinator.running)
+    XCTAssertEqual(coordinator.folderHealth, health)
+    XCTAssertThrowsError(try coordinator.start { FolderBackupSummary() })
+    let report = try await run.value
+    XCTAssertEqual(report.uploaded, 1)
+    XCTAssertEqual(report.alreadyPresent, 1)
+    XCTAssertFalse(coordinator.running)
+    XCTAssertNil(coordinator.folderHealth)
+
+    let otherRun = try coordinator.start {
+      XCTAssertNil(coordinator.folderHealth)
+      return FolderBackupSummary()
+    }
+    XCTAssertNil(coordinator.folderHealth)
+    _ = try await otherRun.value
+  }
+
+  @MainActor
+  func testCancellingAnActiveRunClearsItsTransientStatus() async throws {
+    let coordinator = FolderBackupRunCoordinator()
+    let health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 1)
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let run = try coordinator.start(folderHealth: health) {
+      coordinator.beginFolderFile(transferID: "active")
+      signal.yield()
+      signal.finish()
+      try await Task.sleep(for: .seconds(60))
+      return FolderBackupSummary()
+    }
+    for await _ in started {
+      XCTAssertEqual(coordinator.folderHealth?.transferID, "active")
+      coordinator.cancel()
+    }
+    do {
+      _ = try await run.value
+      XCTFail("Expected cancellation")
+    } catch is CancellationError {}
+    XCTAssertFalse(coordinator.running)
+    XCTAssertNil(coordinator.folderHealth)
+  }
+
+  private func entry(
+    id: String = "transfer", accountID: String = "account",
+    status: TransferEntry.Status = .uploading,
+    direction: TransferEntry.Direction = .upload, total: Int64? = 100
+  ) -> TransferEntry {
+    let root = URL(string: "https://backup.example.invalid/folder/")!
+    return TransferEntry(
+      id: id, accountID: accountID,
+      item: CloudItem(
+        id: "item", name: "Fixture.txt", url: root.appendingPathComponent("Fixture.txt"),
+        isFolder: false, size: 100, modifiedAt: nil, etag: nil),
+      space: CloudSpace(id: "personal", name: "Personal", davRoot: root, rootItemID: "root"),
+      startedAt: Date(timeIntervalSince1970: 0), status: status, received: 0, direction: direction,
+      totalBytes: total)
+  }
+}

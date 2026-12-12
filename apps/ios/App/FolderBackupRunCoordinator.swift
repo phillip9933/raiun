@@ -22,10 +22,12 @@ enum FolderBackupRunError: LocalizedError {
 @MainActor
 final class FolderBackupRunCoordinator: ObservableObject {
   @Published private(set) var running = false
+  @Published private(set) var folderHealth: FolderBackupHealth?
   private var task: Task<FolderBackupSummary, Error>?
 
   func start(
     revoke: @escaping @Sendable () -> Void = {},
+    folderHealth: FolderBackupHealth? = nil,
     _ operation: @escaping @MainActor () async throws -> FolderBackupSummary
   ) throws -> Task<FolderBackupSummary, Error> {
     try Task.checkCancellation()
@@ -34,6 +36,7 @@ final class FolderBackupRunCoordinator: ObservableObject {
       defer {
         revoke()
         task = nil
+        self.folderHealth = nil
         running = false
       }
       try Task.checkCancellation()
@@ -44,8 +47,19 @@ final class FolderBackupRunCoordinator: ObservableObject {
       }
     }
     task = work
+    self.folderHealth = folderHealth
     running = true
     return work
+  }
+
+  func beginFolderFile(transferID: String) {
+    guard !Task.isCancelled else { return }
+    folderHealth?.beginFile(transferID: transferID)
+  }
+
+  func finishFolderFile(transferID: String) {
+    guard !Task.isCancelled else { return }
+    folderHealth?.finishFile(transferID: transferID)
   }
 
   func cancel() { task?.cancel() }
