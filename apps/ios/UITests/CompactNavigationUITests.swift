@@ -509,9 +509,12 @@ final class CompactNavigationUITests: XCTestCase {
     editor.tap()
     XCTAssertTrue(reorder.waitForExistence(timeout: 5))
     XCTAssertFalse(moveDown.exists)
+    XCTAssertEqual(reorder.label, "Use arrows")
+    capture(app, name: "bottom-navigation-native-handles")
     reorder.tap()
 
     XCTAssertTrue(moveDown.waitForExistence(timeout: 5))
+    XCTAssertEqual(reorder.label, "Use drag handles")
     XCTAssertTrue(moveDown.isHittable && moveDown.isEnabled)
     XCTAssertFalse(moveUp.isEnabled)
     XCTAssertTrue(recents.isHittable && favorites.isHittable)

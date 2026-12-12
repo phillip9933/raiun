@@ -16,7 +16,7 @@ enum RaiunChromeSurface: String {
   var title: LocalizedStringKey {
     switch self {
     case .topBar: "Top bar"
-    case .dock: "Dock"
+    case .dock: "Bottom navigation"
     case .menu: "Menus"
     }
   }

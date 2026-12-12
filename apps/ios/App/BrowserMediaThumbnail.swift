@@ -69,31 +69,44 @@ final class BrowserThumbnails: ObservableObject {
     do {
       var thumbnail = try? await readSavedVideoPoster()
       guard !Task.isCancelled, revision == expected, current() else { return }
-      let saved = try? await readSaved()
-      guard !Task.isCancelled, revision == expected, current() else { return }
-      if let saved {
-        let decode = Task.detached(priority: .utility) { () -> CGImage? in
-          guard !Task.isCancelled else { return nil }
-          return FileThumbnailImage.decodeSharedStillImage(saved)
-        }
-        thumbnail = await withTaskCancellationHandler {
-          await decode.value
-        } onCancel: {
-          decode.cancel()
-        }
+      if thumbnail == nil {
+        let saved = try? await readSaved()
         guard !Task.isCancelled, revision == expected, current() else { return }
+        if let saved {
+          thumbnail = await decode(saved, source: .saved)
+          guard !Task.isCancelled, revision == expected, current() else { return }
+        }
       }
       if thumbnail == nil {
         guard let data = try await read(), !Task.isCancelled, revision == expected, current()
         else { return }
-        thumbnail = FileThumbnailImage.decode(data)
+        thumbnail = await decode(data, source: .server)
       }
-      guard let thumbnail else { return }
+      guard let thumbnail, !Task.isCancelled, revision == expected, current() else { return }
       if orderedKeys.count == 16 { images[orderedKeys.removeFirst()] = nil }
       orderedKeys.append(key)
       images[key] = thumbnail
     } catch {
       // An unavailable server thumbnail leaves the existing file glyph visible.
+    }
+  }
+
+  private enum Source: Sendable { case saved, server }
+
+  /// The same three read slots also bound off-main ImageIO work. Keep the stricter
+  /// server pixel limit independent of the saved-photo downsampling policy.
+  private func decode(_ data: Data, source: Source) async -> CGImage? {
+    let work = Task.detached(priority: .utility) { () -> CGImage? in
+      guard !Task.isCancelled else { return nil }
+      switch source {
+      case .saved: return FileThumbnailImage.decodeSharedStillImage(data)
+      case .server: return FileThumbnailImage.decode(data)
+      }
+    }
+    return await withTaskCancellationHandler {
+      await work.value
+    } onCancel: {
+      work.cancel()
     }
   }
 

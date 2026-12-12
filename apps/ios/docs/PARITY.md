@@ -10,11 +10,13 @@ breadcrumbs, quiet file row dividers and a compact transfer summary.
 iOS uses the matching artwork and palette with native toolbar, tab and
 sidebar controls.
 
-### Android 2.0 beta.4 comparison
+### Android 2.0 beta comparison
 
-The Android reference for this pass is the local 2.0.0-beta.4 source above
-Android 1.7.1 revision `361fdb7f`. The available rendered reference set
-includes earlier beta.3 screens. Native results below refer to specific
+The original Android comparison used local 2.0.0-beta.4 source above
+Android 1.7.1 revision `361fdb7f`. Glass and bottom navigation now use
+the December 12 local follow-up to 2.0.0-beta.5, including the rendered
+`glass_settings.png` and `navigation_settings_reordered.png` references.
+Earlier screen comparisons include beta.3 renders. Native results below refer to specific
 simulator revisions or the installed iPhone SE build.
 
 | Area | iOS implementation and verification |
@@ -762,7 +764,7 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Account identity and per-account color; app lock; appearance, language and file-opening preferences | `feature/account`, `feature/settings`, `core/security`; `docs/SHARED-DESIGN.md` | iOS has account colors, light/dark/system appearance and native app-language settings. The palette candidate brings Android's five named presets and three custom colors to Settings. System color pickers and optional hex input edit a draft that applies on Save. The selected palette retains separate light and dark contrast. The focused App Lock source passed five SE simulator journeys. The combined source adds the Settings activation and delay controls through device authentication. Updated palette, combined native and physical acceptance are pending. |
 | Ordinary folder file display | `feature/settings`, `feature/files`, `core/ui` | iOS has local switches for size, modification date, extensions and dot-prefixed names in Files. The size and date controls apply to the list. Name and visibility controls apply to list and grid. Native acceptance is pending. |
 | Current-folder quick filters | `feature/files/FolderQuickFilters.kt`, `core/database/ResourceDirectoryPaging.kt` | iOS uses the current DAV listing to filter ordinary files in list and grid by media type and modification date. Name search suspends the filters until the query is cleared. Refresh keeps the filter for the same admitted account, Space and folder. Native acceptance is pending. |
-| Navigation customization | `feature/settings/NavigationPinEditor.kt`, `feature/files/FileBrowserDock.kt` | The iPhone dock supports three to five of Android's seven destinations. Unpinned destinations and Settings remain in Menu. The app keeps a native iPad sidebar. Appearance includes dock styling and a separate Reorder tabs control. In reorder mode the pin switches stay visible alongside native drag handles and inline up and down buttons. At accessibility text sizes the buttons sit below the switch. Native acceptance of the updated controls and physical Save and drag checks are pending. |
+| Navigation customization | `feature/settings/NavigationPinEditor.kt`, `feature/files/FileBrowserDock.kt` | The iPhone dock supports three to five of Android's seven destinations. Unpinned destinations and Settings remain in Menu. The app keeps a native iPad sidebar. Bottom navigation shows native drag handles by default. Use arrows trades those handles for separate up and down buttons while keeping the pin switches visible. At accessibility text sizes the buttons sit below the switch. Native acceptance of the updated controls and physical Save and drag checks are pending. |
 | Ordinary folder sorting | `feature/files/FileBrowserScreen.kt`, `core/database/ResourceDirectoryPaging.kt` | The iOS list and grid share ascending and descending Name, Date modified, Date created, Size and File type options. Folders stay first. Date created uses the optional DAV creation date. File type uses the filename extension with a media-type fallback. Native and live acceptance are pending. |
 | Personal files and Spaces browsing, including encrypted Spaces | `feature/files`, `feature/spaces`; `app` route composition | Graph Space discovery and ordinary DAV browsing are present. The Spaces list can create one ordinary project Space when Graph confirms create permission. The app sends a reviewed name once. It stores the operation before sending and checks the returned ID in the current account’s Spaces list before it shows success. The focused macOS checks passed for the Graph client and the operation journal in [run 48168476120](https://github.com/phillip9933/raiun/actions/runs/48168476120). Native creation, live server and phone checks remain pending. The linked vault supports password-gated encrypted Space navigation. |
 | Search, favorites, recents and offline inventories | `feature/search`, `feature/files` | Partial source: current-folder search, account-wide REPORT search, Favorites, protected per-account Recents, and the Offline catalog are implemented. Maximum Files and Maximum Search passed on the iOS 18.5 phone and SE in run 47141598337, attempt 2. Earlier tablet and ordinary UI findings remain open. Physical acceptance remains pending. |

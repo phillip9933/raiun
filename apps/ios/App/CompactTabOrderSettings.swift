@@ -35,7 +35,9 @@ struct CompactTabOrderSettings: View {
   @AppStorage(CompactTabOrder.storageKey) private var storedOrder = ""
   @AppStorage(CompactTabOrder.legacyStorageKey) private var legacyOrder = ""
   @State private var draft = CompactTabOrder.defaults
-  @State private var editMode: EditMode = .inactive
+  // Native handles and tap targets occupy the same trailing space on small phones.
+  @State private var editMode: EditMode = .active
+  private var usesArrows: Bool { !editMode.isEditing }
 
   var body: some View {
     List {
@@ -43,10 +45,10 @@ struct CompactTabOrderSettings: View {
         ForEach(draft, id: \.self) { destination in
           row(destination, pinned: true)
             .accessibilityActions {
-              if !editMode.isEditing && draft.first != destination {
+              if !usesArrows && draft.first != destination {
                 Button("Move up") { move(destination, by: -1) }
               }
-              if !editMode.isEditing && draft.last != destination {
+              if !usesArrows && draft.last != destination {
                 Button("Move down") { move(destination, by: 1) }
               }
             }
@@ -66,10 +68,11 @@ struct CompactTabOrderSettings: View {
           HStack {
             Text("Pinned")
             Spacer(minLength: 8)
-            Button(editMode.isEditing ? "Done" : "Reorder tabs") {
+            Button(usesArrows ? "Use drag handles" : "Use arrows") {
               editMode = editMode.isEditing ? .inactive : .active
             }
             .textCase(nil)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 44)
             .accessibilityIdentifier("settings.tab-order.reorder")
           }
@@ -110,7 +113,7 @@ struct CompactTabOrderSettings: View {
       }
     }
     .onAppear {
-      editMode = .inactive
+      editMode = .active
       draft = CompactTabOrder.destinations(from: storedOrder, legacy: legacyOrder)
     }
   }
@@ -122,7 +125,7 @@ struct CompactTabOrderSettings: View {
       : AnyLayout(HStackLayout(spacing: 4))
     return layout {
       pinToggle(destination, pinned: pinned)
-      if pinned && editMode.isEditing {
+      if pinned && usesArrows {
         reorderButtons(destination)
       }
     }

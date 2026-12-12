@@ -178,12 +178,33 @@ final class BrowserThumbnailTests: XCTestCase {
       key,
       current: { true },
       readSavedVideoPoster: { image },
+      readSaved: {
+        XCTFail("A decoded video poster must not be replaced with a still image")
+        return nil
+      },
       read: {
         XCTFail("A valid saved video poster must not request a DAV thumbnail")
         return nil
       })
 
     XCTAssertNotNil(thumbnails.images[key])
+  }
+
+  func testServerThumbnailRejectsOversizedDimensionsWithoutRelaxingSavedPhotoPolicy() async throws {
+    let thumbnails = BrowserThumbnails()
+    let server = key(id: "server")
+    let saved = key(id: "saved")
+    let bytes = try png(width: 513)
+    await thumbnails.load(server, current: { true }, read: { bytes })
+    XCTAssertNil(thumbnails.images[server])
+    await thumbnails.load(
+      saved, current: { true }, readSaved: { bytes },
+      read: {
+        XCTFail("An admitted saved photo should downsample locally")
+        return nil
+      })
+    let image = try XCTUnwrap(thumbnails.images[saved])
+    XCTAssertLessThanOrEqual(image.width, 512)
   }
 
   func testRemovingOrReplacingSavedRecordDiscardsInflightRead() async throws {
@@ -265,10 +286,10 @@ final class BrowserThumbnailTests: XCTestCase {
     return FileActionsTarget(session: session, space: space, folder: root, item: item)
   }
 
-  private func png() throws -> Data {
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { context in
+  private func png(width: CGFloat = 4) throws -> Data {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: 4)).image { context in
       context.cgContext.setFillColor(UIColor.blue.cgColor)
-      context.cgContext.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+      context.cgContext.fill(CGRect(x: 0, y: 0, width: width, height: 4))
     }
     return try XCTUnwrap(image.pngData())
   }
