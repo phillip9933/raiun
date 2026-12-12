@@ -421,63 +421,68 @@ private struct TrashDetailsView: View {
   }
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        if let entry {
-          value("Account", context.session.account.displayName)
-          value(
-            "Server", context.session.account.server.host ?? "",
-            spokenLabel: "Server: \(context.session.account.server.host ?? "")")
-          value("Space", controller.listing?.space.name ?? context.space.name)
-          value("Name", entry.name)
-          value("Kind", entry.isFolder ? "Folder" : "File")
-          value("Original location", entry.originalPath ?? "Original location unknown")
-          value(
-            "Size",
-            entry.size.map {
-              $0 == 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-            } ?? "Size unknown")
-          VStack(alignment: .leading, spacing: 4) {
-            Text("Deleted").font(.caption).foregroundStyle(.primary)
-            if let date = entry.deletedAt {
-              Text(date, format: .dateTime.year().month().day().hour().minute())
-            } else {
-              Text("Deletion time unknown")
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          if let entry {
+            value("Account", context.session.account.displayName)
+            value(
+              "Server", context.session.account.server.host ?? "",
+              spokenLabel: "Server: \(context.session.account.server.host ?? "")")
+            value("Space", controller.listing?.space.name ?? context.space.name)
+            value("Name", entry.name)
+            value("Kind", entry.isFolder ? "Folder" : "File")
+            value("Original location", entry.originalPath ?? "Original location unknown")
+            value(
+              "Size",
+              entry.size.map {
+                $0 == 0
+                  ? "0 bytes" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+              } ?? "Size unknown")
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Deleted").font(.caption).foregroundStyle(.primary)
+              if let date = entry.deletedAt {
+                Text(date, format: .dateTime.year().month().day().hour().minute())
+              } else {
+                Text("Deletion time unknown")
+              }
             }
+            value("Encryption", TrashMetadata.encryption(entry))
+            Text(
+              "These are server-reported details. The original location is not a restore destination."
+            )
+            .font(.caption).foregroundStyle(.primary)
+            if !store.isUITest, let listing = controller.listing {
+              Button(role: .destructive) {
+                guard store.trashPurges.state(for: context) == .ready else { return }
+                purgeFailure = nil
+                purgeSelection = TrashPurgeSelection(
+                  context: context, listing: listing, entry: entry)
+              } label: {
+                Label("Delete permanently…", systemImage: "trash")
+                  .foregroundStyle(Color(uiColor: .label))
+                  .frame(minHeight: 48)
+              }.disabled(store.trashPurges.state(for: context) != .ready)
+                .accessibilityIdentifier("trash.purge-open")
+            }
+            if let purgeFailure {
+              Text(verbatim: purgeFailure).fixedSize(horizontal: false, vertical: true)
+            }
+          } else {
+            Text(AccountTrashError.unavailable.localizedDescription)
+              .accessibilityIdentifier("trash.detail-unavailable")
           }
-          value("Encryption", TrashMetadata.encryption(entry))
-          Text(
-            "These are server-reported details. The original location is not a restore destination."
-          )
-          .font(.caption).foregroundStyle(.primary)
-          if !store.isUITest, let listing = controller.listing {
-            Button(role: .destructive) {
-              guard store.trashPurges.state(for: context) == .ready else { return }
-              purgeFailure = nil
-              purgeSelection = TrashPurgeSelection(context: context, listing: listing, entry: entry)
-            } label: {
-              Label("Delete permanently…", systemImage: "trash")
-                .foregroundStyle(Color(uiColor: .label))
-                .frame(minHeight: 48)
-            }.disabled(store.trashPurges.state(for: context) != .ready)
-              .accessibilityIdentifier("trash.purge-open")
-          }
-          if let purgeFailure {
-            Text(verbatim: purgeFailure).fixedSize(horizontal: false, vertical: true)
-          }
-        } else {
-          Text(AccountTrashError.unavailable.localizedDescription)
-            .accessibilityIdentifier("trash.detail-unavailable")
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).padding()
       }
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading).padding()
+      .accessibilityIdentifier("trash.details")
+      .clipped()
+      .background {
+        if entry != nil { RaiunSettingsBackground() } else { theme.canvas }
+      }
+      TrashCloseButton(action: close)
     }
-    .accessibilityIdentifier("trash.details")
-    .background {
-      if entry != nil { RaiunSettingsBackground() } else { theme.canvas }
-    }
-    .safeAreaInset(edge: .bottom) { TrashCloseButton(action: close) }
     .navigationTitle("Deleted item")
     .opaqueNavigationBarOnModernIOS()
     .sheet(item: $purgeSelection) { selection in
@@ -522,10 +527,19 @@ private struct TrashDetailsView: View {
   }
 
   private func value(_ title: String, _ value: String, spokenLabel: String? = nil) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: title).font(.caption).foregroundStyle(.primary)
-      Text(verbatim: value).font(.body).fixedSize(horizontal: false, vertical: true)
-        .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
+    let label = Text(verbatim: title).font(.caption).foregroundStyle(.primary)
+    let detail = Text(verbatim: value).font(.body)
+      .accessibilityLabel(Text(verbatim: spokenLabel ?? value))
+    return ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        label.fixedSize()
+        Spacer(minLength: 0)
+        detail.fixedSize()
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        label
+        detail.fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 }

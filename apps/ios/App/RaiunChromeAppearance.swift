@@ -203,15 +203,49 @@ private struct GlassControl: View {
           @unknown default: break
           }
         }
-        HStack {
-          Text("Clear")
-          Spacer()
-          Text("Blurred")
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 4) {
+            Text("Clear").fixedSize()
+            Spacer(minLength: 0)
+            presets(percent)
+            Spacer(minLength: 0)
+            Text("Blurred").fixedSize()
+          }
+          VStack(spacing: 0) {
+            HStack {
+              Text("Clear")
+              Spacer()
+              Text("Blurred")
+            }
+            ViewThatFits(in: .horizontal) {
+              HStack { presets(percent) }
+              VStack { presets(percent) }
+            }
+          }
         }
         .font(.caption)
         .foregroundStyle(theme.mutedText)
-        .accessibilityHidden(true)
       }
+    }
+  }
+
+  private func presets(_ current: Int) -> some View {
+    ForEach([25, 50, 75], id: \.self) { value in
+      Button {
+        save(value)
+      } label: {
+        Text(Double(value) / 100, format: .percent.precision(.fractionLength(0)))
+          .monospacedDigit()
+          .fixedSize()
+          .foregroundStyle(current == value ? theme.onSelectedTile : theme.accent)
+          .padding(.horizontal, 4)
+          .frame(minWidth: 44, minHeight: 44)
+          .background(current == value ? theme.selectedTile : .clear, in: Capsule())
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(current == value ? .isSelected : [])
+      .accessibilityIdentifier(surface.accessibilityID + ".preset.\(value)")
     }
   }
 

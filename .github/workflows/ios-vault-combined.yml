@@ -53,7 +53,8 @@ jobs:
       RAIUN_IOS_PHOTO_DETAILS: ${{ contains(github.event.head_commit.message, '[ios-photo-details]') }}
       RAIUN_IOS_RECENT_COPY: ${{ contains(github.event.head_commit.message, '[ios-recent-copy]') }}
       RAIUN_IOS_TAB_ORDER: ${{ contains(github.event.head_commit.message, '[ios-tab-order]') }}
-      RAIUN_IOS_HOME_SEARCH: ${{ contains(github.event.head_commit.message, '[ios-home-search]') }}
+      # Run the same full selection for a scan correction in the parity checkpoint queue.
+      RAIUN_IOS_HOME_SEARCH: ${{ contains(github.event.head_commit.message, '[ios-home-search]') || contains(github.event.head_commit.message, '[ios-scan-recheck]') }}
       RAIUN_IOS_PARITY_CHECKPOINT: ${{ contains(github.event.head_commit.message, '[ios-parity-checkpoint]') }}
       RAIUN_IOS_PICKER_OFFLINE_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-picker-offline-recheck]') }}
       RAIUN_IOS_VAULT_PREFS_RECHECK: ${{ contains(github.event.head_commit.message, '[ios-vault-prefs-recheck]') }}

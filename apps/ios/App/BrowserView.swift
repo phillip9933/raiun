@@ -932,6 +932,7 @@ struct BrowserView: View {
         if !iconOnly {
           Text(verbatim: store.breadcrumbs.last?.name ?? store.selectedSpace?.name ?? "")
             .font(.headline)
+            .foregroundStyle(Color(uiColor: .label))
             .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 0)
           Image(systemName: "chevron.down")
@@ -1668,6 +1669,7 @@ struct BrowserView: View {
           sort.criterion.title,
           systemImage: sort.ascending ? "arrow.up" : "arrow.down"
         )
+        .foregroundStyle(Color(uiColor: .label))
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: 44)
       }
@@ -2053,7 +2055,7 @@ struct BrowserView: View {
     let fileCount = String(localized: "\(items.count - folders) files")
     return PreferredSizeNotice(
       text: "\(folderCount), \(fileCount)", identifier: "files.list-count",
-      textStyle: .footnote, color: UIColor(theme.mutedText)
+      textStyle: .footnote, color: .label
     )
     .frame(maxWidth: .infinity, alignment: .leading)
   }

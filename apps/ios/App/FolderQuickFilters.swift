@@ -131,7 +131,9 @@ struct FolderQuickFilterControls: View {
     } label: {
       HStack(spacing: 5) {
         Image(systemName: icon).accessibilityHidden(true)
-        Text(title).fixedSize(horizontal: false, vertical: true)
+        Text(title)
+          .foregroundStyle(Color(uiColor: .label))
+          .fixedSize(horizontal: false, vertical: true)
       }
       .font(.callout)
       .foregroundStyle(theme.accent)
