@@ -398,6 +398,17 @@ jobs:
               )
             elif [[ "$RAIUN_IOS_SETTINGS_RETURN" == true ]]; then
               checkpoint_selectors=(
+                -only-testing:RaiunAppTests/BackupHubContextTests
+                -only-testing:RaiunAppTests/BrowserThumbnailTests
+                -only-testing:RaiunAppTests/OfflineImageThumbnailTests
+                -only-testing:RaiunAppTests/CloudNoteRecoveryTests
+                -only-testing:RaiunAppTests/CloudNoteInterruptionTests
+                -only-testing:RaiunAppTests/OCNoteEditableBridgeTests
+                -only-testing:RaiunAppTests/DocumentScanFlowTests
+                -only-testing:RaiunAppTests/DraftHandoffCodecTests
+                -only-testing:RaiunAppTests/OAuthSessionTests
+                -only-testing:RaiunAppTests/SavedCopySearchTests
+                -only-testing:RaiunUITests/SettingsJourneyTests/testBackupRootRecoversAfterBackgroundWithoutStartingWork
                 -only-testing:RaiunAppTests/BrowserFileDisplayTests
                 -only-testing:RaiunAppTests/CompactTabOrderTests
                 -only-testing:RaiunAppTests/SavedFolderShortcutRequestTests
