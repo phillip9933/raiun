@@ -137,6 +137,9 @@ extension AppStore {
       destinationItemID: itemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
       mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+    try await checkBackupAgainstSync(profile, account: account)
+    try requireBackupDestination(target, choice: choice)
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     try profiles.write(
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
   }
@@ -204,6 +207,8 @@ extension AppStore {
       throw FolderBackupProfileError.destinationNeedsConfirmation
     }
     let saved = session.account
+    try await checkBackupAgainstSync(profile, account: folderBackupsAccount(session))
+    _ = try currentBackupProfile(profile.id, session: session, revision: revision)
     let networkPolicy: HTTPNetworkPolicy = profile.unmeteredOnly ? .unmeteredOnly : .standard
     let client = OpenCloudClient(
       account: try folderBackupsAccount(session), networkPolicy: networkPolicy)

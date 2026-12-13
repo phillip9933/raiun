@@ -62,6 +62,7 @@ struct ScanDestinationPicker: View {
     case scan
     case cameraBackup
     case folderBackup
+    case sync
 
     var canCreateFolder: Bool { self == .folderBackup }
     var title: LocalizedStringKey {
@@ -69,13 +70,14 @@ struct ScanDestinationPicker: View {
       case .scan: "Choose scan destination"
       case .cameraBackup: "Choose backup destination"
       case .folderBackup: "Choose backup destination"
+      case .sync: "Choose cloud folder"
       }
     }
     var confirmTitle: LocalizedStringKey {
       switch self {
       case .scan: "Use this folder"
       case .cameraBackup: "Back up in this folder"
-      case .folderBackup: "Use this folder"
+      case .folderBackup, .sync: "Use this folder"
       }
     }
     var unavailable: LocalizedStringKey {
@@ -83,6 +85,7 @@ struct ScanDestinationPicker: View {
       case .scan: "Scan destination is unavailable."
       case .cameraBackup: "Camera backup destination is unavailable."
       case .folderBackup: "Backup destination is unavailable."
+      case .sync: "Cloud folder is unavailable."
       }
     }
   }

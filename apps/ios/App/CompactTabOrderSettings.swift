@@ -131,7 +131,8 @@ struct CompactTabOrderSettings: View {
     }
     .frame(minHeight: 44)
     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-    .raiunSettingsRowSurface()
+    .raiunSettingsRowSurface(outline: pinned && !usesArrows)
+    .listRowSeparator(pinned && !usesArrows ? .hidden : .automatic)
   }
 
   private func pinToggle(_ destination: CompactTabDestination, pinned: Bool) -> some View {

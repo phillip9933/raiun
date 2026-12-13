@@ -3,17 +3,41 @@ import Foundation
 /// Read-only comparison of the direct children of one ordinary folder pair.
 /// Supply unfiltered inventories, including placeholders for skipped entries.
 /// An incomplete inventory cannot prove even a single name is safe to create.
-struct FolderSyncReview {
-  typealias Decision = FolderSyncDecision
-
-  struct Entry<Value: Sendable>: Sendable {
-    let name: String
-    let value: Value
+public enum FolderSyncReview {
+  public static let maximumFileBytes = 16 * 1_024 * 1_024
+  static func foldedName(_ name: String) -> String {
+    name.precomposedStringWithCompatibilityMapping.folding(
+      options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+  }
+  static func validCopyName(_ name: String) -> Bool {
+    let canonical = FolderSyncReview.foldedName(name)
+    return [name, canonical].allSatisfy {
+      $0.utf8.count <= 255 && !$0.hasPrefix(".") && !$0.lowercased().hasSuffix(".icloud")
+        && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        && (try? EndpointPolicy.validateName($0)) != nil
+    }
   }
 
-  struct Inventory<Version: Sendable>: Sendable {
-    let entries: [Entry<Decision.Observation<Version>>]
-    let complete: Bool
+  public typealias Decision = FolderSyncDecision
+
+  public struct Entry<Value: Sendable>: Sendable {
+    public let name: String
+    public let value: Value
+
+    public init(name: String, value: Value) {
+      self.name = name
+      self.value = value
+    }
+  }
+
+  public struct Inventory<Version: Sendable>: Sendable {
+    public let entries: [Entry<Decision.Observation<Version>>]
+    public let complete: Bool
+
+    public init(entries: [Entry<Decision.Observation<Version>>], complete: Bool) {
+      self.entries = entries
+      self.complete = complete
+    }
 
     func validate() throws {
       guard complete else { throw Failure.incomplete }
@@ -24,14 +48,19 @@ struct FolderSyncReview {
     }
   }
 
-  struct History: Sendable {
-    let baseline: Decision.Baseline?
-    let pendingDownload: Bool
+  public struct History: Sendable {
+    public let baseline: Decision.Baseline?
+    public let pendingDownload: Bool
+
+    public init(baseline: Decision.Baseline?, pendingDownload: Bool) {
+      self.baseline = baseline
+      self.pendingDownload = pendingDownload
+    }
   }
 
-  enum Failure: Error { case incomplete, tooLarge, invalidEntry }
+  public enum Failure: Error { case incomplete, tooLarge, invalidEntry }
 
-  static func compare(
+  public static func compare(
     local: Inventory<Decision.Local>, remote: Inventory<Decision.Remote>,
     history: [Entry<History>]
   ) throws -> [Entry<Decision>] {
@@ -50,6 +79,11 @@ struct FolderSyncReview {
       let decision: Decision
       if index.collisions.contains(name.folded) || name.folded.hasSuffix(".vault") {
         decision = .conflict(.occupied)
+      } else if phone[key] == nil, case .file(let remote)? = server[key],
+        let history = prior[key], !history.pendingDownload, let baseline = history.baseline,
+        baseline.remote == remote
+      {
+        decision = .offerDeviceRestore(baseline)
       } else {
         decision = Decision.compare(
           baseline: prior[key]?.baseline, local: phone[key] ?? .missing,
@@ -88,8 +122,7 @@ struct FolderSyncReview {
         }
         if names[key] != nil { continue }
         guard names.count < 10_000 else { throw Failure.tooLarge }
-        let folded = raw.precomposedStringWithCompatibilityMapping.folding(
-          options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        let folded = FolderSyncReview.foldedName(raw)
         for spelling in [raw, folded] {
           guard spelling == spelling.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw Failure.invalidEntry

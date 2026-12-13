@@ -131,7 +131,7 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
     }
   }
 
-  private func withResolvedDirectory<Value>(
+  func withResolvedDirectory<Value>(
     account: CloudAccount, read: (URL) throws -> Value
   ) throws -> Value {
     try Task.checkCancellation()
@@ -152,7 +152,7 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
     return try read(url)
   }
 
-  private static func coordinatedRead<Value: Sendable>(
+  static func coordinatedRead<Value: Sendable>(
     _ url: URL, failure: FolderBackupSourceError, read: @escaping @Sendable (URL) throws -> Value
   ) throws -> Value {
     let result = CoordinatedResult<Value>()
@@ -172,6 +172,29 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
       throw failure
     }
     return try value.get()
+  }
+
+  static func coordinatedSyncWrite(
+    _ url: URL, write: @escaping @Sendable (URL) throws -> Void
+  ) throws {
+    let result = CoordinatedResult<Void>()
+    var coordinationError: NSError?
+    NSFileCoordinator(filePresenter: nil).coordinate(
+      writingItemAt: url, options: [], error: &coordinationError
+    ) { coordinated in
+      result.value.withLock { output in
+        output = Result {
+          try Task.checkCancellation()
+          try write(coordinated)
+        }
+      }
+    }
+    guard coordinationError == nil else {
+      if result.value.withLock({ $0 }) != nil { throw FolderSyncLocalError.publicationUncertain }
+      throw FolderSyncLocalError.storage
+    }
+    guard let value = result.value.withLock({ $0 }) else { throw FolderSyncLocalError.storage }
+    try value.get()
   }
 
   private final class CoordinatedResult<Value: Sendable>: Sendable {

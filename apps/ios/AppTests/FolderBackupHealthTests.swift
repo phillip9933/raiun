@@ -85,6 +85,35 @@ final class FolderBackupHealthTests: XCTestCase {
   }
 
   @MainActor
+  func testSyncRevocationOnlyStopsTheOwningSceneAndLeavesBackupsAlone() async throws {
+    var scenes = AppLockSceneState()
+    let owner = scenes.register(.active)
+    let other = scenes.register(.active)
+    let coordinator = FolderBackupRunCoordinator()
+    let admission = ScanBatchAdmission()
+    let revoke: @Sendable () -> Void = { admission.revoke() }
+    let sync = try coordinator.start(revoke: revoke, syncScene: owner) {
+      XCTFail("The scene retired before the copy could start.")
+      return FolderBackupSummary()
+    }
+    coordinator.stopSync(in: other)
+    XCTAssertFalse(sync.isCancelled)
+    coordinator.stopSync(in: owner)
+    XCTAssertTrue(sync.isCancelled)
+    do {
+      _ = try await sync.value
+      XCTFail("Expected the sync to stop")
+    } catch is CancellationError {}
+    XCTAssertThrowsError(try admission.require())
+    XCTAssertFalse(coordinator.running)
+
+    let backup = try coordinator.start { FolderBackupSummary() }
+    coordinator.stopSync(in: owner)
+    XCTAssertFalse(backup.isCancelled)
+    _ = try await backup.value
+  }
+
+  @MainActor
   func testCancellingAnActiveRunClearsItsTransientStatus() async throws {
     let coordinator = FolderBackupRunCoordinator()
     let health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 1)

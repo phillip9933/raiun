@@ -101,6 +101,45 @@ final class SavedVideoPosterAccessTests: XCTestCase {
     XCTAssertLessThanOrEqual(poster.height, SavedVideoPosterAccess.maximumDimension)
   }
 
+  @MainActor
+  func testGeneratedCloudMP4ProducesBoundedPosterThroughTheDAVRangeLoader() async throws {
+    let file = try await Self.makeTinyMP4()
+    let bytes = try Data(contentsOf: file)
+    try FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    let url = URL(string: "https://example.test/dav/spaces/synthetic")!
+    let space = CloudSpace(id: "space", name: "Synthetic", davRoot: url, rootItemID: "root")
+    let item = CloudItem(
+      id: "video", name: "clip.mp4", url: url.appendingPathComponent("clip.mp4"),
+      isFolder: false, size: Int64(bytes.count), modifiedAt: nil, etag: "\"revision\"")
+    let account = SavedAccount(
+      id: "account", server: URL(string: "https://example.test")!, username: "fixture",
+      displayName: "Synthetic")
+    let transport = CloudPosterDAVFixture(item: item, space: space, bytes: bytes)
+    let source = try await CloudVideoPosterRangeSource.prepare(
+      account: CloudAccount(
+        id: account.id, server: account.server, displayName: account.displayName),
+      item: item, space: space, credential: .bearer("synthetic"), requireCurrent: {},
+      metadataTransport: transport, rangeTransport: transport)
+    let thumbnails = BrowserThumbnails()
+    let target = FileActionsTarget(
+      session: AccountSearchContext(account: account, generation: UUID()), space: space,
+      folder: space.davRoot, item: item)
+    let key = BrowserThumbnailKey(target)
+    await thumbnails.load(
+      key, current: { true },
+      readCloudVideoPoster: { try await CloudVideoPosterAccess.render(source) },
+      read: { nil })
+
+    let result = try XCTUnwrap(thumbnails.images[key])
+    XCTAssertEqual(result.width, 32)
+    XCTAssertEqual(result.height, 32)
+    XCTAssertNil(thumbnails.videoDurations[key])
+    let ranges = await transport.ranges
+    XCTAssertEqual(ranges.first, 0...11)
+    XCTAssertGreaterThan(ranges.count, 1)
+    XCTAssertLessThanOrEqual(ranges.count, CloudVideoPosterRangeSource.maximumReads)
+  }
+
   func testOnlyFinitePositiveDurationsCanAppearOnATimelineTile() {
     for value in [Double.nan, .infinity, -.infinity, 0, -1, .greatestFiniteMagnitude] {
       XCTAssertNil(SavedVideoPoster.seconds(value))
@@ -188,5 +227,81 @@ final class SavedVideoPosterAccessTests: XCTestCase {
       throw writer.error ?? NSError(domain: "SavedVideoPosterTests", code: 1)
     }
     return output
+  }
+}
+
+private actor CloudPosterDAVFixture: HTTPTransport, FileDownloadTransport {
+  let item: CloudItem
+  let space: CloudSpace
+  let bytes: Data
+  private(set) var ranges: [ClosedRange<Int>] = []
+
+  init(item: CloudItem, space: CloudSpace, bytes: Data) {
+    self.item = item
+    self.space = space
+    self.bytes = bytes
+  }
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
+    XCTAssertFalse(request.allowsCellularAccess)
+    if request.url?.path == "/graph/v1.0/me/drives" {
+      return HTTPResponse(
+        status: 200,
+        body: try JSONSerialization.data(withJSONObject: [
+          "value": [
+            [
+              "id": space.id, "name": space.name,
+              "root": ["id": space.rootItemID, "webDavUrl": space.davRoot.absoluteString],
+            ]
+          ]
+        ]))
+    }
+    guard request.httpMethod == "PROPFIND" else { throw CloudError.invalidResponse }
+    let root = row(for: space.davRoot, id: space.rootItemID, isFolder: true)
+    let file = row(for: item.url, id: item.id, isFolder: false)
+    let rows =
+      request.value(forHTTPHeaderField: "Depth") == "1"
+      ? root + file : (request.url == item.url ? file : root)
+    return HTTPResponse(
+      status: 207,
+      body: Data(
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:v=\"ocrclone\">\(rows)</d:multistatus>"
+          .utf8))
+  }
+
+  private func row(for url: URL, id: String, isFolder: Bool) -> String {
+    """
+    <d:response><d:href>\(url.absoluteString)</d:href><d:propstat><d:prop>
+    <oc:fileid>\(id)</oc:fileid><d:resourcetype>\(isFolder ? "<d:collection/>" : "")</d:resourcetype>
+    <d:getcontentlength>\(bytes.count)</d:getcontentlength><d:getetag>&quot;revision&quot;</d:getetag>
+    <d:getcontenttype>\(isFolder ? "httpd/unix-directory" : "video/mp4")</d:getcontenttype><v:integrity-id/>
+    </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+    """
+  }
+
+  func receive(
+    _ request: URLRequest,
+    validate: @Sendable (FileDownloadMetadata) async throws -> Void,
+    consume: @Sendable (Data) async throws -> Void
+  ) async throws {
+    XCTAssertEqual(request.url, item.url)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), item.etag)
+    XCTAssertFalse(request.allowsCellularAccess)
+    let range = try XCTUnwrap(request.value(forHTTPHeaderField: "Range"))
+    XCTAssertTrue(range.hasPrefix("bytes="))
+    let bounds = range.dropFirst(6).split(separator: "-")
+    guard bounds.count == 2, let first = Int(bounds[0]), let last = Int(bounds[1]),
+      first >= 0, last >= first, last < bytes.count
+    else { throw FileDownloadError.invalidRequest }
+    ranges.append(first...last)
+    try await validate(
+      FileDownloadMetadata(
+        url: item.url, status: 206,
+        headers: [
+          "ETag": try XCTUnwrap(item.etag), "OC-FileId": item.id,
+          "Content-Length": String(last - first + 1),
+          "Content-Range": "bytes \(first)-\(last)/\(bytes.count)",
+        ]))
+    try await consume(bytes.subdata(in: first..<(last + 1)))
   }
 }

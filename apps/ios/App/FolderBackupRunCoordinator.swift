@@ -24,9 +24,15 @@ final class FolderBackupRunCoordinator: ObservableObject {
   @Published private(set) var running = false
   @Published private(set) var folderHealth: FolderBackupHealth?
   private var task: Task<FolderBackupSummary, Error>?
+  private var syncScene: AppLockSceneState.ID?
+
+  func stopSync(in scene: AppLockSceneState.ID) {
+    if syncScene == scene { cancel() }
+  }
 
   func start(
     revoke: @escaping @Sendable () -> Void = {},
+    syncScene: AppLockSceneState.ID? = nil,
     folderHealth: FolderBackupHealth? = nil,
     _ operation: @escaping @MainActor () async throws -> FolderBackupSummary
   ) throws -> Task<FolderBackupSummary, Error> {
@@ -36,6 +42,7 @@ final class FolderBackupRunCoordinator: ObservableObject {
       defer {
         revoke()
         task = nil
+        self.syncScene = nil
         self.folderHealth = nil
         running = false
       }
@@ -47,6 +54,7 @@ final class FolderBackupRunCoordinator: ObservableObject {
       }
     }
     task = work
+    self.syncScene = syncScene
     self.folderHealth = folderHealth
     running = true
     return work

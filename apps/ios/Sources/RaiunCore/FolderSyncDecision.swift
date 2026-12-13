@@ -3,11 +3,11 @@ import Foundation
 /// One ordinary path in a single account and folder pair. The caller must
 /// bind both inventories and the last verified pair to that exact path.
 /// These suggestions never authorize a write or propagate a deletion.
-enum FolderSyncDecision: Equatable, Sendable {
-  struct Local: Equatable, Sendable {
-    let sha256: String
+public enum FolderSyncDecision: Equatable, Sendable {
+  public struct Local: Equatable, Sendable {
+    public let sha256: String
 
-    init?(sha256: String) {
+    public init?(sha256: String) {
       guard sha256.utf8.count == 64,
         sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
       else { return nil }
@@ -15,11 +15,11 @@ enum FolderSyncDecision: Equatable, Sendable {
     }
   }
 
-  struct Remote: Equatable, Sendable {
-    let resourceID: String
-    let etag: String
+  public struct Remote: Equatable, Sendable {
+    public let resourceID: String
+    public let etag: String
 
-    init?(resourceID: String, etag: String?) {
+    public init?(resourceID: String, etag: String?) {
       guard resourceID.utf8.count <= 4_096,
         !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
         !resourceID.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
@@ -29,18 +29,23 @@ enum FolderSyncDecision: Equatable, Sendable {
       self.etag = tag
     }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.resourceID.utf8.elementsEqual(rhs.resourceID.utf8)
         && lhs.etag.utf8.elementsEqual(rhs.etag.utf8)
     }
   }
 
-  struct Baseline: Equatable, Sendable {
-    let local: Local
-    let remote: Remote
+  public struct Baseline: Equatable, Sendable {
+    public let local: Local
+    public let remote: Remote
+
+    public init(local: Local, remote: Remote) {
+      self.local = local
+      self.remote = remote
+    }
   }
 
-  enum Observation<Version: Sendable>: Sendable {
+  public enum Observation<Version: Sendable>: Sendable {
     case file(Version)
     /// Only a complete inventory of the bound parent can establish absence.
     case missing
@@ -48,7 +53,7 @@ enum FolderSyncDecision: Equatable, Sendable {
     case unverified
   }
 
-  enum Conflict: Equatable, Sendable {
+  public enum Conflict: Equatable, Sendable {
     case occupied, noCommonBaseline, previousCopyMissing, remoteIdentityChanged, bothEdited
     case interruptedDownload
   }
@@ -56,12 +61,14 @@ enum FolderSyncDecision: Equatable, Sendable {
   case unchanged
   case awaitingVerification
   case conflict(Conflict)
+  /// Only an explicit restore can recreate a missing, previously verified local file.
+  case offerDeviceRestore(Baseline)
   /// A nil destination requires a create-only operation.
   case suggestUpload(source: Local, destination: Remote?)
   /// Keep a changed server file beside the local version when one exists.
   case suggestDownload(source: Remote, preserving: Local?)
 
-  static func compare(
+  public static func compare(
     baseline: Baseline?, local: Observation<Local>, remote: Observation<Remote>,
     pendingDownload: Bool
   ) -> Self {

@@ -458,6 +458,7 @@ public struct FolderBackupProfileStore {
   }
 
   public func removeAccount(_ id: String) throws {
+    try removeSyncPairs(accountID: id)
     let leaf = try path(for: id, create: false)
     guard let attributes = try attributes(leaf) else { return }
     guard attributes[.type] as? FileAttributeType == .typeRegular else {
@@ -475,7 +476,7 @@ public struct FolderBackupProfileStore {
     }
   }
 
-  private func path(for id: String, create: Bool) throws -> URL {
+  func path(for id: String, create: Bool) throws -> URL {
     guard UUID(uuidString: id) != nil, library.isFileURL,
       try attributes(library)?[.type] as? FileAttributeType == .typeDirectory
     else { throw FolderBackupProfileError.invalidProfile }
@@ -498,7 +499,7 @@ public struct FolderBackupProfileStore {
     return directory.appendingPathComponent(digest + ".json")
   }
 
-  private func attributes(_ url: URL) throws -> [FileAttributeKey: Any]? {
+  func attributes(_ url: URL) throws -> [FileAttributeKey: Any]? {
     do { return try files.attributesOfItem(atPath: url.path) } catch {
       let failure = error as NSError
       if failure.domain == NSCocoaErrorDomain

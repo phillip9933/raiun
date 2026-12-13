@@ -245,7 +245,7 @@ extension AppStore {
     else { throw CancellationError() }
   }
 
-  private func scanSpaceIsCurrent(_ space: CloudSpace) -> Bool {
+  func scanSpaceIsCurrent(_ space: CloudSpace) -> Bool {
     guard space.isPersonal == true || space.isProject == true else { return false }
     let matches = spaces.filter { $0.id.utf8.elementsEqual(space.id.utf8) }
     guard matches.count == 1, let match = matches.first else { return false }

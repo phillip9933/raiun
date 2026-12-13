@@ -4,13 +4,26 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ## Current iOS validation
 
+### December 13 follow-up to Android beta 11
+
+Android's local beta 11 fixes on `361fdb7` are the interaction reference.
+The installed iPhone SE baseline is still `9f9ccfe6`. That build displayed
+the JPEG and saved MP4 poster. The following changes are local and await
+Xcode and device checks.
+
+| Area | Implemented in source | Still to check or implement |
+| --- | --- | --- |
+| Two-way sync | Explicit device and cloud folders, Save & review, Compare files, single-file confirmation, verified receipts, explicit restoration of a missing device file | Real Files providers, concurrent server creates, nested folders, edits, server-copy conflict handling, restore to cloud, scheduling |
+| Cloud video | After an explicit missing server preview, request limited ranges for a foreground MP4 or MOV poster | AVFoundation and real DAV range headers on the SE, including a clip never saved offline |
+| Bottom navigation | Outline every pinned row while drag handles are visible | Verify the SE drag, neighboring row edges, arrow mode, cancellation and relaunch |
+
 ### December 13 local review
 
 The iOS candidate refreshes Backup & sync when account loading finishes
 or the selected account changes. A brief inactive interval keeps the local
 setup form and completed scan review. A previous picker destination needs
-a fresh selection. Foreground copies still stop on interruption. Two-way
-sync remains unavailable. The comparison planner rejects inventories with
+a fresh selection. Foreground copies still stop on interruption. The
+comparison planner rejects inventories with
 unusable names because another name could refer to the same file.
 
 Cloud duplicate checks leave empty files out, prefer SHA-256 over SHA-1
@@ -59,7 +72,7 @@ drawer separately because the hosted test fixture does not offer Vaults.
 | RaiunShortcutsWidget | App Shortcuts for Personal, Recents, Offline and New. Only a ready scene can act on a request. | Check Shortcuts discovery, device and app lock, and routing from a cold launch. No widget is included. |
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
-| Backup & sync | Drawer and iPad sidebar open one destination with Backups and Two-way sync tabs. Only reviewed, foreground one-way copies are available. | Pairing, conflict review, two-way transfers and automatic scheduling remain outstanding. |
+| Backup & sync | Drawer and iPad sidebar open one destination with Backups and Two-way sync tabs. Manual sync uses a separate pair list and explicit foreground copies. | See the December 13 follow-up for limits and pending checks. |
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
 | Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Show elapsed time on saved MP4 and MOV tiles when the poster reader can load it. Invalidation and eviction remove the duration with the poster. | Verify duration, playback, touch targets and return to the previous view on SE. A server thumbnail alone carries no duration. The timeline does not use EXIF capture dates. |
 | Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |

@@ -19,12 +19,24 @@ public struct HTTPResponse: Sendable {
   public let body: Data
   public let contentRange: String?
   public let url: URL?
+  public let etag: String?
+  public let contentEncoding: String?
+  public let contentLength: String?
+  public let link: String?
 
-  public init(status: Int, body: Data, contentRange: String? = nil, url: URL? = nil) {
+  public init(
+    status: Int, body: Data, contentRange: String? = nil, url: URL? = nil,
+    etag: String? = nil, contentEncoding: String? = nil, contentLength: String? = nil,
+    link: String? = nil
+  ) {
     self.status = status
     self.body = body
     self.contentRange = contentRange
     self.url = url
+    self.etag = etag
+    self.contentEncoding = contentEncoding
+    self.contentLength = contentLength
+    self.link = link
   }
 
   static func validateContentRange(_ value: String?) throws {
@@ -39,10 +51,11 @@ public protocol HTTPTransport: Sendable {
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse
 }
 
-/// Rechecks the owner's admission around every request in an admitted read.
+/// Rechecks the owner's admission around every request in a scoped operation.
 struct ScopedReadTransport: HTTPTransport {
   let base: any HTTPTransport
   let requireCurrent: @Sendable () async throws -> Void
+  var requireExactResponseURL = false
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
     try Task.checkCancellation()
@@ -52,6 +65,11 @@ struct ScopedReadTransport: HTTPTransport {
     try Task.checkCancellation()
     try await requireCurrent()
     try Task.checkCancellation()
+    if requireExactResponseURL {
+      guard let target = request.url, let returned = response.url,
+        target.absoluteString.utf8.elementsEqual(returned.absoluteString.utf8)
+      else { throw CloudError.invalidResponse }
+    }
     return response
   }
 }
@@ -125,7 +143,11 @@ public struct URLSessionTransport: HTTPTransport {
       }
       try Task.checkCancellation()
       return HTTPResponse(
-        status: http.statusCode, body: body, contentRange: contentRange, url: http.url)
+        status: http.statusCode, body: body, contentRange: contentRange, url: http.url,
+        etag: http.value(forHTTPHeaderField: "ETag"),
+        contentEncoding: http.value(forHTTPHeaderField: "Content-Encoding"),
+        contentLength: http.value(forHTTPHeaderField: "Content-Length"),
+        link: http.value(forHTTPHeaderField: "Link"))
     } catch is CancellationError {
       throw CancellationError()
     } catch let error as CloudError {

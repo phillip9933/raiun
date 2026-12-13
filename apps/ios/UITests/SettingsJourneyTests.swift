@@ -262,7 +262,8 @@ final class SettingsJourneyTests: XCTestCase {
     let tabs = app.segmentedControls.firstMatch
     tabs.buttons["Two-way sync"].tap()
     XCTAssertTrue(
-      app.descendants(matching: .any)["settings.sync.unavailable"].waitForExistence(timeout: 5))
+      app.descendants(matching: .any)["settings.sync.empty"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["settings.sync.add"].isEnabled)
     tabs.buttons["Backups"].tap()
     XCTAssertTrue(empty.waitForExistence(timeout: 5))
     app.buttons["settings.close"].tap()
@@ -306,7 +307,9 @@ final class SettingsJourneyTests: XCTestCase {
     let tabs = app.segmentedControls.firstMatch
     tabs.buttons["Two-way sync"].tap()
     XCTAssertTrue(
-      app.descendants(matching: .any)["settings.sync.unavailable"].waitForExistence(timeout: 5))
+      app.descendants(matching: .any)["settings.sync.empty"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["settings.sync.add"].exists)
+    XCTAssertFalse(app.buttons["settings.sync.add"].isEnabled)
     XCTAssertFalse(
       folders.exists || camera.exists || app.buttons["settings.backups.refresh"].exists)
     tabs.buttons["Backups"].tap()

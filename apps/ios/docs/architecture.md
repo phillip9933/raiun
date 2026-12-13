@@ -359,8 +359,17 @@ history entry never supplies a network path.
 Cloud-only videos use a poster from the server when available. If the server
 returns HTTP 425 while processing an upload, Files waits one second and
 checks the active scene, account, folder and item again before repeating the
-same bounded request once. Leaving the view cancels the wait. An unavailable
-preview leaves the file icon visible without downloading the original file.
+same bounded request once. Leaving the view cancels the wait.
+
+For HTTP 204, 404, 415 or 501, a foreground browser tile can ask AVFoundation
+for a poster from an ordinary cloud-only MP4 or MOV of up to 512 MiB. On an
+unmetered connection outside Low Data Mode, Raiun checks the Space and
+ordinary path, then requires exact HTTP 206 ranges with the resource ID,
+strong ETag and length. The loader allows at most 24 reads of up to 256 KiB
+each, bounded to 2 MiB in total. A small clip may fit entirely in those reads.
+The ten-second timeout starts after credentials are available. Source bytes
+stay in memory. Cancellation, a changed scene, unsupported response or budget
+exhaustion leaves the glyph. Offline records and transfers stay unchanged.
 
 ### Guest invitation inventory
 
@@ -532,6 +541,38 @@ a completed run while the screen is active, or dismissal of the reminder
 clears the flag. The file list stays in memory.
 
 [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
+
+### Manual two-way sync
+
+Each account can save 16 pairs in a separate protected, backup-excluded
+record. Save checks the Files grant and the ordinary Personal or project
+folder. It writes only the configuration. The app compares hashed path
+prefixes against other pairs across accounts and checks cloud ancestry
+within the same account and Space. Enabled backup grants are checked for
+the current account. Backups check pair reservations on save, resume and run.
+Different provider paths can still refer to the same storage.
+
+Only direct children are eligible. A complete comparison requires at most
+10,000 distinct names. Each file is limited to 16 MiB and local fingerprinting
+to 256 MiB per scan. Deferred, hidden, encrypted and ambiguous entries cannot
+prove absence. A single-use review expires after three minutes. The app
+recompares before the confirmed copy and checks the scene, account, pair
+revision, local folder and server identity again. Interruption revokes the
+copy. Neither scheduling nor delete propagation is enabled.
+
+An upload requires a fresh listing, HEAD 404, one PUT with
+`If-None-Match: *`, HTTP 201, a new listing and matching readback. Concurrent
+creation still depends on end-to-end enforcement of the conditional PUT by
+the deployment. The confirmation warns about simultaneous edits. A failed
+verification cannot undo a write the server already accepted.
+
+A download requires the reviewed resource ID and strong ETag. Raiun records
+an incomplete download before creating the local file, uses exclusive rename
+and checks the published bytes. Verified history stores the local SHA-256,
+server ID and ETag. A missing device copy can be restored only by explicit
+confirmation with the same remote version and the original SHA-256. The
+old receipt stays valid throughout restoration. Edited or conflicting files
+remain for manual review.
 
 ### Photo backup review
 

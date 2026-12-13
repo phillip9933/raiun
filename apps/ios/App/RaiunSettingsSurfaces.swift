@@ -30,6 +30,7 @@ struct RaiunSettingsRowSurface: ViewModifier {
   @AppStorage(RaiunChromeSurface.menu.storageKey)
   private var menuAppearance = RaiunSurfaceFinish.opaque.rawValue
   let kind: RaiunSettingsSurfaceKind
+  var outline = false
 
   private var isCompact: Bool {
     UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular
@@ -42,7 +43,20 @@ struct RaiunSettingsRowSurface: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    if isCompact {
+    if outline {
+      // The row background covers the system drag handle as well as the toggle.
+      // Keeping it visible in reorder mode avoids competing with the native drag.
+      content.listRowBackground(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(theme.settingsCard.opacity(usesTranslucentSurfaces ? kind.opacity : 1))
+          .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .strokeBorder(theme.mutedText.opacity(0.72), lineWidth: 1)
+          }
+          .padding(.horizontal, 2).padding(.vertical, 2)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true))
+    } else if isCompact {
       content.listRowBackground(
         theme.settingsCard.opacity(usesTranslucentSurfaces ? kind.opacity : 1))
     } else {
@@ -52,8 +66,10 @@ struct RaiunSettingsRowSurface: ViewModifier {
 }
 
 extension View {
-  func raiunSettingsRowSurface(_ kind: RaiunSettingsSurfaceKind = .card) -> some View {
-    modifier(RaiunSettingsRowSurface(kind: kind))
+  func raiunSettingsRowSurface(
+    _ kind: RaiunSettingsSurfaceKind = .card, outline: Bool = false
+  ) -> some View {
+    modifier(RaiunSettingsRowSurface(kind: kind, outline: outline))
   }
 }
 

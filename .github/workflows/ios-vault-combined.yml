@@ -400,6 +400,8 @@ jobs:
               checkpoint_selectors=(
                 -only-testing:RaiunAppTests/BackupHubContextTests
                 -only-testing:RaiunAppTests/BrowserThumbnailTests
+                -only-testing:RaiunAppTests/SavedVideoPosterAccessTests
+                -only-testing:RaiunUITests/CompactNavigationUITests/testInlineTabReorderCancelKeepsTheOriginalOrder
                 -only-testing:RaiunAppTests/OfflineImageThumbnailTests
                 -only-testing:RaiunAppTests/CloudNoteRecoveryTests
                 -only-testing:RaiunAppTests/CloudNoteInterruptionTests

@@ -11,6 +11,8 @@ struct FolderBackupSetupView: View {
   @Environment(\.raiunTheme) private var theme
   private let entry: Entry
   private let onSaved: @MainActor () -> Void
+  private var onSyncSaved: (@MainActor (UUID) -> Void)?
+  private var isSync: Bool { onSyncSaved != nil }
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
@@ -37,6 +39,12 @@ struct FolderBackupSetupView: View {
   init(settingsScope: ScanDestinationScope, onSaved: @escaping @MainActor () -> Void) {
     entry = .settings(settingsScope)
     self.onSaved = onSaved
+  }
+
+  init(syncScope: ScanDestinationScope, onSyncSaved: @escaping @MainActor (UUID) -> Void) {
+    entry = .settings(syncScope)
+    onSaved = {}
+    self.onSyncSaved = onSyncSaved
   }
 
   private var current: Bool {
@@ -74,15 +82,24 @@ struct FolderBackupSetupView: View {
     NavigationStack {
       Form {
         if current {
-          Section("Source folder") {
+          if isSync {
+            Section {
+              Text("Choose two folders. Saving the pair won’t copy any files.")
+            }
+          }
+          Section(isSync ? "Device folder" : "Source folder") {
             if source != nil {
               Text(verbatim: sourceName).fixedSize(horizontal: false, vertical: true)
             }
             Button("Choose folder in Files") { selecting = true }.disabled(!canChooseDestination)
-            Text("Raiun keeps access to the selected folder for this backup profile.")
-              .font(.caption).foregroundStyle(theme.mutedText)
+            Text(
+              isSync
+                ? "Raiun keeps access to this folder for manual sync."
+                : "Raiun keeps access to the selected folder for this backup profile."
+            )
+            .font(.caption).foregroundStyle(theme.mutedText)
           }
-          Section("Destination") {
+          Section(isSync ? "Cloud folder" : "Destination") {
             if let selectedDestination {
               Text(verbatim: selectedDestination.session.account.displayName)
               Text(verbatim: selectedDestination.session.account.server.host ?? "")
@@ -96,44 +113,51 @@ struct FolderBackupSetupView: View {
             .disabled(!canChooseDestination || sceneID == nil)
             .accessibilityIdentifier("backup.destination.change")
           }
-          Section {
-            FolderBackupMediaTypePicker(selection: $mediaType)
+          if !isSync {
+            Section {
+              FolderBackupMediaTypePicker(selection: $mediaType)
+            }
+            .disabled(!ready)
+            Section("Organization") {
+              FolderBackupDateOrganizationPicker(selection: $dateOrganization)
+            }
+            .disabled(!ready)
+            Section("Exclusions") {
+              FolderBackupExclusionFields(draft: $exclusionDraft, canEdit: { ready })
+            }
+            .disabled(!ready)
+            Section {
+              Toggle("Unmetered network only", isOn: $unmeteredOnly)
+                .accessibilityIdentifier("backup.setup.unmetered")
+            } footer: {
+              Text("Require an unmetered connection to the server while this backup runs.")
+                .font(.caption).foregroundStyle(theme.mutedText)
+            }
+            .disabled(!ready)
           }
-          .disabled(!ready)
-          Section("Organization") {
-            FolderBackupDateOrganizationPicker(selection: $dateOrganization)
+          if work != nil {
+            ProgressView(isSync ? "Checking folders…" : "Checking backup settings…")
           }
-          .disabled(!ready)
-          Section("Exclusions") {
-            FolderBackupExclusionFields(draft: $exclusionDraft, canEdit: { ready })
-          }
-          .disabled(!ready)
-          Section {
-            Toggle("Unmetered network only", isOn: $unmeteredOnly)
-              .accessibilityIdentifier("backup.setup.unmetered")
-          } footer: {
-            Text("Require an unmetered connection to the server while this backup runs.")
-              .font(.caption).foregroundStyle(theme.mutedText)
-          }
-          .disabled(!ready)
-          if work != nil { ProgressView("Checking backup settings…") }
           if let failure {
             Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
           }
         }
       }
-      .navigationTitle("Set up folder backup")
+      .navigationTitle(isSync ? "Add sync" : "Set up folder backup")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Save profile", action: save)
-            .disabled(!ready || source == nil || !dateOrganizationValid || !exclusionDraft.isValid)
+          Button(isSync ? "Save & review" : "Save profile", action: save)
+            .disabled(
+              !ready || source == nil
+                || (!isSync && (!dateOrganizationValid || !exclusionDraft.isValid)))
         }
       }
       .navigationDestination(isPresented: showsDestinationPicker) {
         if let scope = destinationScope {
-          ScanDestinationPicker(scope: scope, mode: .folderBackup, embedded: true) { selected in
+          ScanDestinationPicker(scope: scope, mode: isSync ? .sync : .folderBackup, embedded: true)
+          { selected in
             guard current, sceneID == scope.scene,
               store.scanDestinationScopeIsCurrent(scope),
               selected.scope.id == scope.id,
@@ -228,7 +252,9 @@ struct FolderBackupSetupView: View {
   }
 
   private func save() {
-    guard ready, dateOrganizationValid, exclusionDraft.isValid, let source else { return }
+    guard ready, isSync || (dateOrganizationValid && exclusionDraft.isValid), let source else {
+      return
+    }
     let exclusions = exclusionDraft.exclusions
     failure = nil
     work = Task {
@@ -245,6 +271,14 @@ struct FolderBackupSetupView: View {
           guard let chosenDestination, chosenDestination.scope.scene == scope.scene,
             chosenDestination.scope.session.id == scope.session.id
           else { return }
+          if let onSyncSaved {
+            let id = try await store.saveSyncPair(
+              source: source, name: sourceName, choice: chosenDestination)
+            guard current, destinationCurrent else { return }
+            onSyncSaved(id)
+            close()
+            return
+          }
           try await store.saveFolderBackup(
             source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
             timeZoneIdentifier: zone, settingsScope: chosenDestination.scope,
@@ -258,7 +292,13 @@ struct FolderBackupSetupView: View {
           close()
         }
       } catch {
-        if current && !Task.isCancelled { failure = Self.message(error) }
+        guard current, !Task.isCancelled else { return }
+        if isSync, error as? FolderSyncPreview.Failure != .overlap {
+          failure = String(
+            localized: "Couldn’t save this sync pair. Check both folders and try again.")
+        } else {
+          failure = Self.message(error)
+        }
       }
     }
   }
@@ -280,6 +320,10 @@ struct FolderBackupSetupView: View {
   }
 
   private static func message(_ error: Error) -> String {
+    if error as? FolderSyncPreview.Failure == .overlap {
+      return String(
+        localized: "Choose folders that don’t overlap another sync pair or active backup.")
+    }
     if let error = error as? FolderBackupSourceError { return error.localizedDescription }
     if let error = error as? FolderBackupProfileError { return error.localizedDescription }
     if error as? BackupPlanningError == .invalidRules { return "Check the exclusion patterns." }

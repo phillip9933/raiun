@@ -60,6 +60,7 @@ final class BrowserThumbnails: ObservableObject {
     _ key: BrowserThumbnailKey, current: @MainActor () -> Bool,
     readSavedVideoPoster: @MainActor () async throws -> SavedVideoPoster? = { nil },
     readSaved: @MainActor () async throws -> Data? = { nil },
+    readCloudVideoPoster: @MainActor () async throws -> CGImage? = { nil },
     read: @MainActor () async throws -> Data?
   ) async {
     guard current(), images[key] == nil else { return }
@@ -81,9 +82,13 @@ final class BrowserThumbnails: ObservableObject {
         }
       }
       if thumbnail == nil {
-        guard let data = try await read(), !Task.isCancelled, revision == expected, current()
-        else { return }
-        thumbnail = await decode(data, source: .server)
+        let data = try await read()
+        guard !Task.isCancelled, revision == expected, current() else { return }
+        if let data {
+          thumbnail = await decode(data, source: .server)
+        } else {
+          thumbnail = try await readCloudVideoPoster()
+        }
       }
       guard let thumbnail, !Task.isCancelled, revision == expected, current() else { return }
       if orderedKeys.count == 16 {
@@ -208,6 +213,10 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
         },
         readSavedVideoPoster: { try await savedVideo?.poster(in: store) },
         readSaved: { try await saved?.thumbnailBytes(in: store) },
+        readCloudVideoPoster: {
+          guard savedVideo == nil else { return nil }
+          return try await store.loadCloudVideoPoster(for: target, scene: sceneID)
+        },
         read: { try await store.loadThumbnail(for: target, scene: sceneID) })
     }
   }
@@ -225,25 +234,30 @@ extension AppStore {
   func loadThumbnail(for target: FileActionsTarget, scene: AppLockSceneState.ID?) async throws
     -> Data?
   {
-    guard !isUITest, !Task.isCancelled, target.isCurrent(in: self) else {
+    guard !isUITest, !Task.isCancelled, target.isCurrent(in: self), let scene,
+      let revision = appLock.ownerSceneRevision(scene)
+    else {
       throw CancellationError()
     }
-    let revision = scene.flatMap { appLock.ownerSceneRevision($0) }
     let saved = target.session.account
     let client = FileThumbnailClient(account: makeClient(saved).account)
     let credential = try await credential(saved)
-    guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
+    guard !Task.isCancelled, target.isCurrent(in: self),
+      appLock.ownerSceneRevision(scene) == revision
+    else { throw CancellationError() }
     let (item, space) = (target.item, target.space)
     let data = try await network {
       try await client.preview(for: item, in: space, credential: credential) {
         try await MainActor.run {
-          guard let scene, let revision, self.appLock.ownerSceneRevision(scene) == revision,
+          guard self.appLock.ownerSceneRevision(scene) == revision,
             target.isCurrent(in: self)
           else { throw CancellationError() }
         }
       }
     }
-    guard !Task.isCancelled, target.isCurrent(in: self) else { throw CancellationError() }
+    guard !Task.isCancelled, target.isCurrent(in: self),
+      appLock.ownerSceneRevision(scene) == revision
+    else { throw CancellationError() }
     return data
   }
 }

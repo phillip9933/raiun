@@ -3,7 +3,6 @@ import CoreGraphics
 import Darwin
 import Foundation
 import RaiunCore
-import UniformTypeIdentifiers
 
 struct SavedVideoPoster: Sendable {
   let image: CGImage
@@ -25,24 +24,7 @@ struct SavedVideoPosterAccess: Sendable {
   static let maximumDimension = 512
   static let maximumGenerationDuration: Duration = .seconds(5)
 
-  enum Container: Sendable {
-    case mp4
-    case mov
-
-    var typeIdentifier: String {
-      switch self {
-      case .mp4: UTType.mpeg4Movie.identifier
-      case .mov: UTType.quickTimeMovie.identifier
-      }
-    }
-
-    var schemeExtension: String {
-      switch self {
-      case .mp4: "mp4"
-      case .mov: "mov"
-      }
-    }
-  }
+  typealias Container = VideoPosterContainer
 
   private let source: FileVersionsContext
   let record: OfflineRecord
@@ -118,11 +100,7 @@ struct SavedVideoPosterAccess: Sendable {
   }
 
   static func container(for name: String) -> Container? {
-    switch (name as NSString).pathExtension.lowercased() {
-    case "mp4": .mp4
-    case "mov": .mov
-    default: nil
-    }
+    Container(filename: name)
   }
 
   nonisolated static func makePoster(
@@ -131,70 +109,9 @@ struct SavedVideoPosterAccess: Sendable {
     try Task.checkCancellation()
     let descriptor = try SavedVideoDescriptor.open(
       file, expectedLength: expectedLength, container: container)
-    let url = URL(
-      string: "raiun-offline-video://saved/\(UUID().uuidString).\(container.schemeExtension)")!
-    let loader = SavedVideoResourceLoader(
-      descriptor: descriptor, container: container, permit: permit, resourceURL: url)
-    let asset = AVURLAsset(
-      url: url,
-      options: [
-        AVURLAssetReferenceRestrictionsKey: NSNumber(
-          value: AVAssetReferenceRestrictions.forbidAll.rawValue)
-      ])
-    asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-    defer {
-      loader.stopAndWait()
-      asset.cancelLoading()
-    }
-    let generator = SavedVideoImageGenerator(asset: asset)
-    generator.value.maximumSize = CGSize(width: maximumDimension, height: maximumDimension)
-    generator.value.appliesPreferredTrackTransform = true
-    return try await withTaskCancellationHandler {
-      let poster = try await withThrowingTaskGroup(of: SavedVideoPoster.self) { group in
-        group.addTask {
-          try Task.checkCancellation()
-          guard permit.isValid else { throw CancellationError() }
-          let image = try await generator.value.image(at: .zero).image
-          try Task.checkCancellation()
-          guard permit.isValid else { throw CancellationError() }
-          // The same descriptor, byte limit, revocation and timer cover both reads.
-          let time = try? await generator.value.asset.load(.duration)
-          return SavedVideoPoster(
-            image: image, duration: time.flatMap { SavedVideoPoster.seconds($0.seconds) })
-        }
-        group.addTask {
-          try await Task.sleep(for: maximumGenerationDuration)
-          permit.revoke()
-          generator.cancel()
-          throw SavedVideoPosterError.generationTimedOut
-        }
-        defer { group.cancelAll() }
-        guard let poster = try await group.next() else {
-          throw SavedVideoPosterError.generationTimedOut
-        }
-        return poster
-      }
-      try Task.checkCancellation()
-      guard permit.isValid, descriptor.isUnchanged,
-        poster.image.width <= maximumDimension, poster.image.height <= maximumDimension
-      else { return nil }
-      return poster
-    } onCancel: {
-      permit.revoke()
-      generator.cancel()
-    }
-  }
-}
-
-/// AVFoundation invokes callbacks off the calling task; its generator API owns that synchronization.
-private final class SavedVideoImageGenerator: @unchecked Sendable {
-  let value: AVAssetImageGenerator
-
-  init(asset: AVAsset) { value = AVAssetImageGenerator(asset: asset) }
-
-  func cancel() {
-    value.cancelAllCGImageGeneration()
-    value.asset.cancelLoading()
+    let result = try await VideoPosterRenderer.render(
+      source: .saved(descriptor, container), permit: permit)
+    return permit.isValid && descriptor.isUnchanged ? result : nil
   }
 }
 
@@ -262,24 +179,10 @@ final class SavedVideoDescriptor: @unchecked Sendable {
     }
     let descriptor = SavedVideoDescriptor(value: value, info: info)
     let header = try descriptor.read(offset: 0, count: 12)
-    let boxLength = header.prefix(4).reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
-    guard header.count == 12, boxLength >= 16, Int64(boxLength) <= info.st_size,
-      header[4..<8].elementsEqual(Data("ftyp".utf8)),
-      Self.acceptsBrand(header[8..<12], container: container)
-    else { throw SavedVideoPosterError.invalidContainer }
-    return descriptor
-  }
-
-  private static func acceptsBrand(
-    _ data: Data.SubSequence, container: SavedVideoPosterAccess.Container
-  )
-    -> Bool
-  {
-    let brand = String(decoding: data, as: UTF8.self)
-    return switch container {
-    case .mov: brand == "qt  "
-    case .mp4: ["isom", "iso2", "mp41", "mp42", "avc1", "M4V ", "dash"].contains(brand)
+    guard container.acceptsHeader(header, length: info.st_size) else {
+      throw SavedVideoPosterError.invalidContainer
     }
+    return descriptor
   }
 
   func read(offset: Int64, count: Int) throws -> Data {
@@ -317,140 +220,5 @@ struct SavedVideoReadBudget {
     guard count > 0, count <= maximum - consumed else { return false }
     consumed += count
     return true
-  }
-}
-
-/// AVFoundation sees a synthetic URL; all media bytes come from the validated open inode.
-private final class SavedVideoResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked
-  Sendable
-{
-  let queue = DispatchQueue(label: "app.raiun.saved-video-resource-loader", qos: .utility)
-  private let descriptor: SavedVideoDescriptor
-  private let container: SavedVideoPosterAccess.Container
-  private let permit: SavedVideoPosterReadPermit
-  private let resourceURL: URL
-  private var requests: [ObjectIdentifier: AVAssetResourceLoadingRequest] = [:]
-  private var budget: SavedVideoReadBudget
-  private var requestCount = 0
-  private var stopped = false
-
-  init(
-    descriptor: SavedVideoDescriptor, container: SavedVideoPosterAccess.Container,
-    permit: SavedVideoPosterReadPermit, resourceURL: URL
-  ) {
-    self.descriptor = descriptor
-    self.container = container
-    self.permit = permit
-    self.resourceURL = resourceURL
-    budget = SavedVideoReadBudget(
-      maximum: min(SavedVideoPosterAccess.maximumAggregateReadBytes, descriptor.length * 4))
-  }
-
-  func resourceLoader(
-    _ resourceLoader: AVAssetResourceLoader,
-    shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
-  ) -> Bool {
-    guard !stopped else { return false }
-    let id = ObjectIdentifier(loadingRequest)
-    guard !stopped else {
-      loadingRequest.finishLoading(with: CancellationError())
-      return true
-    }
-    requests[id] = loadingRequest
-    requestCount += 1
-    guard loadingRequest.request.url?.absoluteString == resourceURL.absoluteString,
-      requestCount <= 256
-    else {
-      finish(id, error: SavedVideoPosterError.invalidRequest)
-      return true
-    }
-    process(id)
-    return true
-  }
-
-  func resourceLoader(
-    _ resourceLoader: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest
-  ) {
-    requests[ObjectIdentifier(loadingRequest)] = nil
-  }
-
-  func stopAndWait() {
-    queue.sync {
-      stopped = true
-      for id in Array(requests.keys) { finish(id, error: CancellationError()) }
-    }
-  }
-
-  private func process(_ id: ObjectIdentifier) {
-    guard let request = requests[id] else { return }
-    if request.isFinished || request.isCancelled {
-      requests[id] = nil
-      return
-    }
-    guard permit.isValid, !stopped else {
-      finish(id, error: CancellationError())
-      return
-    }
-    if let information = request.contentInformationRequest {
-      information.contentType = container.typeIdentifier
-      information.contentLength = descriptor.length
-      information.isByteRangeAccessSupported = true
-      information.isEntireLengthAvailableOnDemand = true
-    }
-    guard let dataRequest = request.dataRequest else {
-      finish(id)
-      return
-    }
-    guard dataRequest.requestedOffset >= 0, dataRequest.requestedOffset <= descriptor.length else {
-      finish(id, error: SavedVideoPosterError.invalidRange)
-      return
-    }
-    let offset = max(dataRequest.currentOffset, dataRequest.requestedOffset)
-    let end: Int64
-    if dataRequest.requestsAllDataToEndOfResource {
-      end = descriptor.length
-    } else {
-      guard dataRequest.requestedLength >= 0,
-        Int64(dataRequest.requestedLength) <= descriptor.length - dataRequest.requestedOffset
-      else {
-        finish(id, error: SavedVideoPosterError.invalidRange)
-        return
-      }
-      end = dataRequest.requestedOffset + Int64(dataRequest.requestedLength)
-    }
-    guard offset >= 0, offset <= end else {
-      finish(id, error: SavedVideoPosterError.invalidRange)
-      return
-    }
-    guard offset < end else {
-      finish(id)
-      return
-    }
-    let count = Int(min(Int64(SavedVideoPosterAccess.maximumChunkBytes), end - offset))
-    guard budget.consume(Int64(count)) else {
-      finish(id, error: SavedVideoPosterError.readLimit)
-      return
-    }
-    do {
-      let chunk = try descriptor.read(offset: offset, count: count)
-      guard permit.isValid else {
-        finish(id, error: CancellationError())
-        return
-      }
-      dataRequest.respond(with: chunk)
-      queue.async { [weak self] in self?.process(id) }
-    } catch {
-      finish(id, error: error)
-    }
-  }
-
-  private func finish(_ id: ObjectIdentifier, error: Error? = nil) {
-    guard let request = requests.removeValue(forKey: id), !request.isFinished, !request.isCancelled
-    else { return }
-    if let error {
-      request.finishLoading(with: error)
-    } else {
-      request.finishLoading()
-    }
   }
 }

@@ -99,7 +99,7 @@ enum DavMultistatus {
     _ data: Data, requested: URL, root: URL, policy: EndpointPolicy,
     children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false,
     graphRootID: String? = nil, requireExactSelf: Bool = false,
-    encryptedFoldersOnly: Bool = false,
+    encryptedFoldersOnly: Bool = false, completeInventory: Bool = false,
     inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
@@ -143,12 +143,25 @@ enum DavMultistatus {
             && Array(parts.prefix(requestedParts.count)) == requestedParts),
         paths.insert(parts.joined(separator: "/")).inserted
       else { throw CloudError.invalidResponse }
+      if completeInventory {
+        let statuses = response.direct("status")
+        guard statuses.count <= 1,
+          try statuses.first.map({ try statusCode($0.text) == 200 }) ?? true,
+          isSelf || EncryptedRootMetadata.sameCollection(url.deletingLastPathComponent(), requested)
+        else { throw CloudError.invalidResponse }
+      }
       let properties = try successfulProperties(response)
-      if requireOrdinaryMetadata || inspectChecksums != nil { try requireMarkerEvidence(response) }
+      if requireOrdinaryMetadata || inspectChecksums != nil || completeInventory {
+        try requireMarkerEvidence(response)
+      }
       let resourceType = try required(properties, "resourcetype")
       let collections = resourceType.direct("collection")
       guard collections.count <= 1 else { throw CloudError.invalidResponse }
       let folder = collections.count == 1
+      if completeInventory {
+        guard resourceType.children.count == collections.count, folder || !url.hasDirectoryPath
+        else { throw CloudError.invalidResponse }
+      }
       let id =
         optional(properties, "fileid", "http://owncloud.org/ns")
         ?? optional(properties, "id", "http://owncloud.org/ns")
@@ -158,10 +171,17 @@ enum DavMultistatus {
         ? ids.insert(id).inserted : checksumIDs.insert(Data(id.utf8)).inserted
       guard unique else { throw CloudError.invalidResponse }
       let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
+      if completeInventory, !isSelf || !children {
+        guard name.utf8.elementsEqual(url.lastPathComponent.utf8) else {
+          throw CloudError.invalidResponse
+        }
+      }
       let contentType = optional(properties, "getcontenttype")
       let encrypted =
         contentType?.caseInsensitiveCompare(
           "application/vnd.opencloud.vault") == .orderedSame
+        || (completeInventory
+          && contentType.flatMap(mediaType) == "application/vnd.opencloud.vault")
         || !(optional(properties, "integrity-id", "ocrclone") ?? "").isEmpty
         || name.lowercased().hasSuffix(".vault")
         || parts.contains(where: { $0.lowercased().hasSuffix(".vault") })
@@ -177,6 +197,13 @@ enum DavMultistatus {
         }
         foundSelf = true
         guard !encrypted else { throw CloudError.vaultUnsupported }
+      } else if encrypted, completeInventory {
+        // Preserve occupancy without giving the caller a usable vault item or version.
+        result.append(
+          CloudItem(
+            id: id, name: name, url: url, isFolder: folder, size: nil, modifiedAt: nil,
+            etag: nil, isEncryptedBoundary: true))
+        continue
       } else if encryptedFoldersOnly {
         guard encrypted, folder else { continue }
         guard EncryptedRootMetadata.sameCollection(url.deletingLastPathComponent(), requested),
@@ -197,7 +224,9 @@ enum DavMultistatus {
         optional(properties, "getcontentlength")
         ?? optional(properties, "size", "http://owncloud.org/ns")
       let size = sizeText.flatMap(Int64.init)
-      guard folder || (size.map { $0 >= 0 } == true) else { throw CloudError.invalidResponse }
+      guard completeInventory || folder || (size.map { $0 >= 0 } == true) else {
+        throw CloudError.invalidResponse
+      }
       try EndpointPolicy.validateName(name)
       let item = CloudItem(
         id: id, name: name, url: url, isFolder: folder, size: folder ? nil : size,

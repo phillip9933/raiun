@@ -194,6 +194,52 @@ final class BrowserThumbnailTests: XCTestCase {
     XCTAssertTrue(thumbnails.videoDurations.isEmpty)
   }
 
+  func testCloudVideoPosterRunsOnlyWhenTheServerReportsNoThumbnail() async throws {
+    let thumbnails = BrowserThumbnails()
+    let server = key(id: "server")
+    let failure = key(id: "failure")
+    let fallback = key(id: "fallback")
+    let bytes = try png()
+    let image = try XCTUnwrap(FileThumbnailImage.decode(bytes))
+    await thumbnails.load(
+      server, current: { true },
+      readCloudVideoPoster: {
+        XCTFail("An available DAV thumbnail should avoid cloud video bytes")
+        return nil
+      }, read: { bytes })
+    await thumbnails.load(
+      failure, current: { true },
+      readCloudVideoPoster: {
+        XCTFail("A DAV access error should not trigger a cloud video request")
+        return nil
+      }, read: { throw CloudError.http(403) })
+    await thumbnails.load(
+      fallback, current: { true }, readCloudVideoPoster: { image }, read: { nil })
+
+    XCTAssertNotNil(thumbnails.images[server])
+    XCTAssertNil(thumbnails.images[failure])
+    XCTAssertNotNil(thumbnails.images[fallback])
+    XCTAssertNil(thumbnails.videoDurations[fallback])
+  }
+
+  func testInvalidatingTheBrowserDropsACloudPosterAlreadyInFlight() async throws {
+    let thumbnails = BrowserThumbnails()
+    let target = key(id: "clip")
+    let reads = SuspendedReads()
+    let bytes = try png()
+    let task = Task {
+      await thumbnails.load(
+        target, current: { true },
+        readCloudVideoPoster: { await reads.read().flatMap(FileThumbnailImage.decode) },
+        read: { nil })
+    }
+    await waitForRead(reads)
+    thumbnails.invalidate()
+    reads.finish(bytes)
+    await task.value
+    XCTAssertNil(thumbnails.images[target])
+  }
+
   func testServerThumbnailRejectsOversizedDimensionsWithoutRelaxingSavedPhotoPolicy() async throws {
     let thumbnails = BrowserThumbnails()
     let server = key(id: "server")

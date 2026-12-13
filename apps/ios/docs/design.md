@@ -111,7 +111,9 @@ Planned screen groups from Android source:
 - On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
 - Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. It does not read the network name or save a certificate. Permissions explains that original media can include GPS data.
 - On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
-- Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. **Two-way sync** explains why no changes are downloaded in this build. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls. Review files before starting a foreground copy.
+- In **Bottom navigation**, each pinned row has an outline around the entire row and handle during drag editing. **Use arrows** switches to inline move controls.
+- Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls.
+- Under **Two-way sync**, choose **Add sync**, a device folder and a cloud folder. **Save & review** opens the saved pair without copying anything. **Compare files** shows the changes. Confirm one new file or an eligible restore at a time. **Back** returns to the sync tab. Removing a pair forgets its history and keeps both folders.
 - Temporary local files offers a confirmed cleanup for the selected account. Active previews block the action. Offline files and active import copies stay in place.
 - Personal files, search, favorites, recents, offline files, trash, and file details/previews.
 - Spaces list, Space members, and encrypted Space flows.

@@ -11,6 +11,10 @@ struct FolderBackupProfilesView: View {
   let onCameraBackup: () -> Void
   @State private var managedID: UUID?
   @State private var showingSync = false
+  @State private var pairs: SavedSyncPairs?
+  @State private var savedPairID: UUID?
+  @State private var reviewPair: FolderSyncPair?
+  @State private var syncFailure = false
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -85,16 +89,7 @@ struct FolderBackupProfilesView: View {
           }
         }
         if showingSync {
-          Section {
-            Label("Two-way sync is unavailable on iOS.", systemImage: "arrow.triangle.2.circlepath")
-              .fixedSize(horizontal: false, vertical: true)
-              .accessibilityIdentifier("settings.sync.unavailable")
-              .raiunSettingsRowSurface()
-          } footer: {
-            Text(
-              "Your backups only copy files to the cloud. They never download changes to your device."
-            )
-          }
+          syncRows
         } else {
           backupRows
         }
@@ -107,9 +102,10 @@ struct FolderBackupProfilesView: View {
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if !showingSync && current {
+      if current {
         RaiunCompactAddButton(
-          title: "Add backup", identifier: "settings.backups.folder",
+          title: showingSync ? "Add sync" : "Add backup",
+          identifier: showingSync ? "settings.sync.add" : "settings.backups.folder",
           isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
       }
     }
@@ -153,11 +149,24 @@ struct FolderBackupProfilesView: View {
         "Raiun will upload missing files for \(profile.name) while this screen is open. Existing files stay as they are."
       )
     }
-    .sheet(item: $setupScope) { scope in
-      FolderBackupSetupView(settingsScope: scope) {
-        guard setupScope?.id == scope.id, ready else { return }
-        load()
+    .sheet(item: $setupScope, onDismiss: openSavedPair) { scope in
+      if showingSync {
+        FolderBackupSetupView(syncScope: scope) { id in
+          guard setupScope?.id == scope.id, ready else { return }
+          savedPairID = id
+        }
+      } else {
+        FolderBackupSetupView(settingsScope: scope) {
+          guard setupScope?.id == scope.id, ready else { return }
+          load()
+        }
       }
+    }
+    .sheet(item: $reviewPair, onDismiss: loadSyncPairs) { pair in
+      FolderSyncReviewView(pair: pair, session: session, runs: runs)
+    }
+    .onChange(of: showingSync) { _, sync in
+      if sync { loadSyncPairs() }
     }
     .sheet(item: $exclusionsEdit) { edit in
       FolderBackupExclusionsEditor(
@@ -211,7 +220,10 @@ struct FolderBackupProfilesView: View {
           dateOrganizationEdit = nil
         })
     }
-    .task(id: ready) { if ready && snapshot == nil { load() } }
+    .task(id: ready) {
+      if ready && snapshot == nil { load() }
+      if ready && showingSync { loadSyncPairs() }
+    }
     .onAppear { visible = true }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background {
@@ -228,6 +240,58 @@ struct FolderBackupProfilesView: View {
     .onDisappear {
       visible = false
       invalidate()
+    }
+  }
+
+  private func loadSyncPairs() {
+    guard ready, showingSync else { return }
+    do {
+      pairs = try store.syncPairs(session)
+      syncFailure = false
+    } catch {
+      pairs = nil
+      syncFailure = true
+    }
+  }
+
+  private func openSavedPair() {
+    defer { savedPairID = nil }
+    guard ready, showingSync, let id = savedPairID else { return }
+    loadSyncPairs()
+    reviewPair = pairs?.pairs.first { $0.id == id }
+  }
+
+  @ViewBuilder private var syncRows: some View {
+    Section {
+      Text("Compare two folders, then choose new files to copy in either direction.")
+        .fixedSize(horizontal: false, vertical: true)
+        .raiunSettingsRowSurface()
+      if syncFailure {
+        Button("Couldn’t load sync pairs. Try again.", action: loadSyncPairs)
+          .disabled(!ready)
+      } else if pairs?.pairs.isEmpty != false {
+        Text("No sync pairs yet.")
+          .foregroundStyle(theme.mutedText)
+          .accessibilityIdentifier("settings.sync.empty")
+          .raiunSettingsRowSurface()
+      }
+      ForEach(pairs?.pairs ?? []) { pair in
+        Button {
+          reviewPair = pair
+        } label: {
+          HStack {
+            FolderSyncLabels(pair: pair)
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(theme.mutedText)
+          }
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!ready)
+        .raiunSettingsRowSurface()
+      }
+    } footer: {
+      Text("Manual sync only. Saving a pair doesn’t start a transfer.")
     }
   }
 
@@ -276,7 +340,11 @@ struct FolderBackupProfilesView: View {
     do {
       setupScope = try store.folderBackupDestinationScope(session: session, scene: sceneID)
     } catch {
-      failure = Self.message(error)
+      if showingSync {
+        syncFailure = true
+      } else {
+        failure = Self.message(error)
+      }
     }
   }
 
@@ -423,9 +491,25 @@ struct FolderBackupProfilesView: View {
 
   private func toggle(_ profile: FolderBackupProfile) {
     guard ready, let snapshot else { return }
-    write(
-      snapshot.profiles.map { $0.id == profile.id ? $0.withPaused(!profile.paused) : $0 },
-      expected: snapshot.revision)
+    let changed = snapshot.profiles.map {
+      $0.id == profile.id ? $0.withPaused(!profile.paused) : $0
+    }
+    guard profile.paused else {
+      write(changed, expected: snapshot.revision)
+      return
+    }
+    task = Task {
+      defer { task = nil }
+      do {
+        let account = try store.folderBackupsAccount(session)
+        try await store.checkBackupAgainstSync(profile, account: account)
+        try Task.checkCancellation()
+        guard current, scenePhase == .active else { return }
+        write(changed, expected: snapshot.revision)
+      } catch {
+        if current && !Task.isCancelled { failure = Self.message(error) }
+      }
+    }
   }
 
   private func remove(_ profile: FolderBackupProfile) {
@@ -564,6 +648,10 @@ struct FolderBackupProfilesView: View {
   }
 
   private func invalidate() {
+    pairs = nil
+    savedPairID = nil
+    reviewPair = nil
+    syncFailure = false
     managedID = nil
     task?.cancel()
     uploading?.cancel()
@@ -580,6 +668,10 @@ struct FolderBackupProfilesView: View {
   }
 
   private static func message(_ error: Error) -> String {
+    if error as? FolderSyncPreview.Failure == .overlap {
+      return String(
+        localized: "Choose folders that don’t overlap another sync pair or active backup.")
+    }
     if error is CancellationError { return "The folder check was cancelled." }
     if error as? FolderBackupProfileError == .destinationNeedsConfirmation {
       return String(localized: "Confirm the backup destination in Files before running it.")

@@ -51,6 +51,18 @@ public struct OpenCloudClient: Sendable {
     self.networkPolicy = networkPolicy
   }
 
+  func scoped(
+    to requireCurrent: @escaping @Sendable () async throws -> Void,
+    requireExactResponseURL: Bool = false
+  ) -> OpenCloudClient {
+    OpenCloudClient(
+      account: account,
+      transport: ScopedReadTransport(
+        base: transport, requireCurrent: requireCurrent,
+        requireExactResponseURL: requireExactResponseURL),
+      networkPolicy: networkPolicy)
+  }
+
   public func listSpaces(credential: AccessCredential) async throws -> [CloudSpace] {
     try await listSpaces(credential: credential, requireCurrent: nil)
   }
@@ -850,11 +862,11 @@ public struct OpenCloudClient: Sendable {
       item.url, in: space.davRoot, allowRoot: false)
   }
 
-  private func listing(
+  func listing(
     _ url: URL, space: CloudSpace, children: Bool, expectedID: String?,
     credential: AccessCredential, requireOrdinaryMetadata: Bool = false,
     requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false,
-    includeCreationDate: Bool = false,
+    includeCreationDate: Bool = false, completeInventory: Bool = false,
     inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
@@ -869,6 +881,7 @@ public struct OpenCloudClient: Sendable {
     if requireExactSelf {
       guard response.contentRange == nil else { throw CloudError.invalidResponse }
     }
+    if completeInventory, response.link != nil { throw CloudError.invalidResponse }
     let graphRootID: String? = expectedID.flatMap { id in
       id.utf8.elementsEqual(space.rootItemID.utf8) && id.utf8.elementsEqual(space.id.utf8)
         ? id : nil
@@ -877,10 +890,11 @@ public struct OpenCloudClient: Sendable {
       response.body, requested: url, root: space.davRoot, policy: policy,
       children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata,
       graphRootID: graphRootID, requireExactSelf: requireExactSelf,
-      encryptedFoldersOnly: encryptedFoldersOnly, inspectChecksums: inspectChecksums)
+      encryptedFoldersOnly: encryptedFoldersOnly, completeInventory: completeInventory,
+      inspectChecksums: inspectChecksums)
   }
 
-  private func request(_ url: URL, method: String, credential: AccessCredential) throws
+  func request(_ url: URL, method: String, credential: AccessCredential) throws
     -> URLRequest
   {
     try EndpointPolicy(server: account.server).sameOrigin(url, allowQuery: method == "GET")
@@ -895,16 +909,18 @@ public struct OpenCloudClient: Sendable {
     return request
   }
 
-  private func execute(_ request: URLRequest, expected: Set<Int>) async throws -> HTTPResponse {
+  func execute(
+    _ request: URLRequest, expected: Set<Int>,
+    maximumResponseBytes: Int = DavMultistatus.maximumBytes
+  ) async throws -> HTTPResponse {
     try Task.checkCancellation()
     let response: HTTPResponse
     do {
-      response = try await transport.send(
-        request, maximumResponseBytes: DavMultistatus.maximumBytes)
+      response = try await transport.send(request, maximumResponseBytes: maximumResponseBytes)
     } catch is CancellationError { throw CancellationError() } catch let error as CloudError {
       throw error
     } catch { throw CloudError.network }
-    guard response.body.count <= DavMultistatus.maximumBytes else {
+    guard response.body.count <= maximumResponseBytes else {
       throw CloudError.responseTooLarge
     }
     try Task.checkCancellation()
