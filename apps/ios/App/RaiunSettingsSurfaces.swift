@@ -31,6 +31,7 @@ struct RaiunSettingsRowSurface: ViewModifier {
   private var menuAppearance = RaiunSurfaceFinish.opaque.rawValue
   let kind: RaiunSettingsSurfaceKind
   var outline = false
+  var sectionEdges: Edge.Set = []
 
   private var isCompact: Bool {
     UIDevice.current.userInterfaceIdiom != .pad || horizontalSizeClass != .regular
@@ -45,15 +46,18 @@ struct RaiunSettingsRowSurface: ViewModifier {
   func body(content: Content) -> some View {
     if outline {
       // The row background covers the system drag handle as well as the toggle.
-      // Keeping it visible in reorder mode avoids competing with the native drag.
+      // Curve and inset the outer edges so the grouped list's section mask leaves the stroke visible.
+      let topRadius: CGFloat = sectionEdges.contains(.top) ? 24 : 10
+      let bottomRadius: CGFloat = sectionEdges.contains(.bottom) ? 24 : 10
+      let shape = UnevenRoundedRectangle(
+        topLeadingRadius: topRadius, bottomLeadingRadius: bottomRadius,
+        bottomTrailingRadius: bottomRadius, topTrailingRadius: topRadius)
       content.listRowBackground(
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
+        shape
           .fill(theme.settingsCard.opacity(usesTranslucentSurfaces ? kind.opacity : 1))
-          .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .strokeBorder(theme.mutedText.opacity(0.72), lineWidth: 1)
-          }
+          .overlay { shape.strokeBorder(theme.mutedText.opacity(0.72), lineWidth: 1) }
           .padding(.horizontal, 2).padding(.vertical, 2)
+          .padding(sectionEdges, 4)
           .allowsHitTesting(false)
           .accessibilityHidden(true))
     } else if isCompact {
@@ -67,9 +71,10 @@ struct RaiunSettingsRowSurface: ViewModifier {
 
 extension View {
   func raiunSettingsRowSurface(
-    _ kind: RaiunSettingsSurfaceKind = .card, outline: Bool = false
+    _ kind: RaiunSettingsSurfaceKind = .card, outline: Bool = false,
+    sectionEdges: Edge.Set = []
   ) -> some View {
-    modifier(RaiunSettingsRowSurface(kind: kind, outline: outline))
+    modifier(RaiunSettingsRowSurface(kind: kind, outline: outline, sectionEdges: sectionEdges))
   }
 }
 

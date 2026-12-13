@@ -119,6 +119,12 @@ struct CompactTabOrderSettings: View {
   }
 
   private func row(_ destination: CompactTabDestination, pinned: Bool) -> some View {
+    let outline = pinned && !usesArrows
+    var sectionEdges: Edge.Set = []
+    if #available(iOS 26.0, *), outline {
+      if draft.first == destination { sectionEdges.insert(.top) }
+      if draft.last == destination { sectionEdges.insert(.bottom) }
+    }
     let layout =
       dynamicTypeSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
@@ -131,8 +137,8 @@ struct CompactTabOrderSettings: View {
     }
     .frame(minHeight: 44)
     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-    .raiunSettingsRowSurface(outline: pinned && !usesArrows)
-    .listRowSeparator(pinned && !usesArrows ? .hidden : .automatic)
+    .raiunSettingsRowSurface(outline: outline, sectionEdges: sectionEdges)
+    .listRowSeparator(outline ? .hidden : .automatic)
   }
 
   private func pinToggle(_ destination: CompactTabDestination, pinned: Bool) -> some View {
