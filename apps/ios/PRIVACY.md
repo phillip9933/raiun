@@ -8,7 +8,7 @@ Account names and server addresses stay in the app's protected local storage. Ap
 
 When the selected server supplies an authenticated profile, Raiun keeps the user ID and any display name in protected local storage. It uses the verified ID to confirm that a later browser sign-in belongs to the same saved account. The app also remembers the selected account in protected storage for the next launch.
 
-Manual two-way sync remembers access to the folder you select in Files. Protected local storage holds the cloud folder, folder name, hashed path prefixes and a history of filenames, content hashes and server versions. Comparing folders reads filenames, metadata and eligible device files. Copying requires confirmation. Removing the pair clears its saved history and permission record. Copies already in either folder remain there.
+Manual two-way sync remembers access to the folder you select in Files. Protected local storage holds the cloud folder, folder name, hashes of the local folder identity and path prefixes, and a history of filenames, content hashes and server versions. Comparing folders reads filenames, metadata and eligible device files. Copying requires confirmation. Removing the pair clears its saved history and permission record. Copies already in either folder remain there.
 
 For cloud videos without a server thumbnail, Raiun can request up to 2 MiB of the video in memory on an unmetered connection to generate a poster. Those requests can cover all of a small clip. They do not save a video to Offline.
 

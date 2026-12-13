@@ -552,6 +552,12 @@ within the same account and Space. Enabled backup grants are checked for
 the current account. Backups check pair reservations on save, resume and run.
 Different provider paths can still refer to the same storage.
 
+The saved grant also includes a digest of the selected directory’s device
+and inode. Each coordinated scan, read or create checks that identity on
+the descriptor it uses. A replacement directory at the same path requires
+a new pairing. Old development pairs with only path hashes cannot transfer.
+An evicted iCloud placeholder reserves its visible filename.
+
 Only direct children are eligible. A complete comparison requires at most
 10,000 distinct names. Each file is limited to 16 MiB and local fingerprinting
 to 256 MiB per scan. Deferred, hidden, encrypted and ambiguous entries cannot

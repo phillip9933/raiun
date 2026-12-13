@@ -4,12 +4,14 @@ import Foundation
 public enum HTTPNetworkPolicy: Equatable, Sendable {
   case standard
   case unmeteredOnly
+  case unmeteredUnconstrained
 
   func apply(to request: inout URLRequest) {
-    guard self == .unmeteredOnly else { return }
+    guard self != .standard else { return }
     request.allowsCellularAccess = false
     #if canImport(Darwin)
       request.allowsExpensiveNetworkAccess = false
+      if self == .unmeteredUnconstrained { request.allowsConstrainedNetworkAccess = false }
     #endif
   }
 }

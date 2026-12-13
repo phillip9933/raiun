@@ -10,6 +10,23 @@ final class ScanDestinationPickerTests: XCTestCase {
     davRoot: URL(string: "https://cloud.example.test/dav/spaces/project")!, rootItemID: "project",
     isProject: true)
 
+  func testPersonalAndProjectDestinationsShowTheRelativePathAndKeepTheOriginalIdentity() {
+    let personal = CloudSpace(
+      id: "home", name: "Synthetic Account", davRoot: space.davRoot, rootItemID: "private-root",
+      isPersonal: true)
+    let root = ScanFolderCandidate(root: personal)
+    XCTAssertEqual(root.name, String(localized: "Personal"))
+    XCTAssertEqual(root.space.name, "Synthetic Account")
+    XCTAssertEqual(root.itemID, "private-root")
+    XCTAssertEqual(root.url, personal.davRoot)
+    let child = personal.davRoot.appendingPathComponent("Trip photos/2026", isDirectory: true)
+    XCTAssertEqual(
+      personal.destinationLabel(for: child), String(localized: "Personal") + " / Trip photos / 2026"
+    )
+    XCTAssertEqual(ScanFolderCandidate(root: space).name, "Synthetic Project")
+    XCTAssertEqual(space.destinationLabel(for: child), "Synthetic Project / Trip photos / 2026")
+  }
+
   func testPickerReturningToRootRejectsLateFolderAndPreviousRootResults() {
     let folder = ScanFolderCandidate(root: space)
     var listing = ScanPickerListing()

@@ -53,9 +53,12 @@ public struct SearchHydrator: Sendable {
   private let client: OpenCloudClient
   private static let maximumListings = 32
 
-  public init(account: CloudAccount, transport: any HTTPTransport = URLSessionTransport()) {
+  public init(
+    account: CloudAccount, transport: any HTTPTransport = URLSessionTransport(),
+    networkPolicy: HTTPNetworkPolicy = .standard
+  ) {
     self.account = account
-    client = OpenCloudClient(account: account, transport: transport)
+    client = OpenCloudClient(account: account, transport: transport, networkPolicy: networkPolicy)
   }
 
   public func resolve(_ locator: SearchLocator, credential: AccessCredential) async throws

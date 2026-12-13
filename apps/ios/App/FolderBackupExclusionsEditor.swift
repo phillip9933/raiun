@@ -111,8 +111,7 @@ struct FolderBackupExclusionsEditor: View {
       Form {
         Section("Destination") {
           Text(verbatim: profile.name).font(.headline)
-          Text(verbatim: profile.space.name)
-          Text(verbatim: profile.destination.lastPathComponent)
+          Text(verbatim: profile.space.destinationLabel(for: profile.destination))
             .font(.caption).foregroundStyle(theme.mutedText)
         }
         Section("Exclusions") {

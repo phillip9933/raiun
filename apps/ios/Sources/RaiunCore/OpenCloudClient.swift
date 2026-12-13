@@ -405,7 +405,8 @@ public struct OpenCloudClient: Sendable {
     try pin.validate()
     try EndpointPolicy(server: account.server).sameOrigin(pin.folderURL)
     let scopedTransport = ScopedReadTransport(base: transport, requireCurrent: requireCurrent)
-    let scoped = OpenCloudClient(account: account, transport: scopedTransport)
+    let scoped = OpenCloudClient(
+      account: account, transport: scopedTransport, networkPolicy: networkPolicy)
     let discovered = try await scoped.listSpaces(
       credential: credential, requireCurrent: requireCurrent)
     let matches = discovered.filter { $0.id.utf8.elementsEqual(pin.spaceID.utf8) }
@@ -415,8 +416,10 @@ public struct OpenCloudClient: Sendable {
     let locator = SearchLocator(
       accountID: account.id, space: space, resourceID: pin.folderID,
       url: pin.folderURL, name: pin.displayName, isFolder: true)
-    let location = try await SearchHydrator(account: account, transport: scopedTransport)
-      .resolve(locator, credential: credential)
+    let location = try await SearchHydrator(
+      account: account, transport: scopedTransport, networkPolicy: networkPolicy
+    )
+    .resolve(locator, credential: credential)
     try await requireCurrent()
     guard location.item.url.absoluteString.utf8.elementsEqual(pin.folderURL.absoluteString.utf8),
       location.space.id.utf8.elementsEqual(pin.spaceID.utf8),
@@ -650,8 +653,10 @@ public struct OpenCloudClient: Sendable {
     } else {
       readTransport = transport
     }
-    let location = try await SearchHydrator(account: account, transport: readTransport)
-      .resolve(locator, credential: credential)
+    let location = try await SearchHydrator(
+      account: account, transport: readTransport, networkPolicy: networkPolicy
+    )
+    .resolve(locator, credential: credential)
     try await requireCurrent?()
     try Task.checkCancellation()
     let current = try Self.strongETag(location.item.etag)

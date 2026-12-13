@@ -115,11 +115,9 @@ final class SavedVideoPosterAccessTests: XCTestCase {
       id: "account", server: URL(string: "https://example.test")!, username: "fixture",
       displayName: "Synthetic")
     let transport = CloudPosterDAVFixture(item: item, space: space, bytes: bytes)
-    let source = try await CloudVideoPosterRangeSource.prepare(
-      account: CloudAccount(
-        id: account.id, server: account.server, displayName: account.displayName),
-      item: item, space: space, credential: .bearer("synthetic"), requireCurrent: {},
-      metadataTransport: transport, rangeTransport: transport)
+    let owner = CloudAccount(
+      id: account.id, server: account.server, displayName: account.displayName)
+    let preview = FileThumbnailClient(account: owner, transport: transport)
     let thumbnails = BrowserThumbnails()
     let target = FileActionsTarget(
       session: AccountSearchContext(account: account, generation: UUID()), space: space,
@@ -127,14 +125,21 @@ final class SavedVideoPosterAccessTests: XCTestCase {
     let key = BrowserThumbnailKey(target)
     await thumbnails.load(
       key, current: { true },
-      readCloudVideoPoster: { try await CloudVideoPosterAccess.render(source) },
-      read: { nil })
+      readCloudVideoPoster: {
+        let source = try await CloudVideoPosterRangeSource.prepare(
+          account: owner, item: item, space: space, credential: .bearer("synthetic"),
+          requireCurrent: {}, metadataTransport: transport, rangeTransport: transport)
+        return try await CloudVideoPosterAccess.render(source)
+      },
+      read: { try await preview.preview(for: item, in: space, credential: .bearer("synthetic")) })
 
     let result = try XCTUnwrap(thumbnails.images[key])
     XCTAssertEqual(result.width, 32)
     XCTAssertEqual(result.height, 32)
     XCTAssertNil(thumbnails.videoDurations[key])
     let ranges = await transport.ranges
+    let previewCount = await transport.previewCount
+    XCTAssertEqual(previewCount, 1)
     XCTAssertEqual(ranges.first, 0...11)
     XCTAssertGreaterThan(ranges.count, 1)
     XCTAssertLessThanOrEqual(ranges.count, CloudVideoPosterRangeSource.maximumReads)
@@ -235,6 +240,7 @@ private actor CloudPosterDAVFixture: HTTPTransport, FileDownloadTransport {
   let space: CloudSpace
   let bytes: Data
   private(set) var ranges: [ClosedRange<Int>] = []
+  private(set) var previewCount = 0
 
   init(item: CloudItem, space: CloudSpace, bytes: Data) {
     self.item = item
@@ -243,7 +249,16 @@ private actor CloudPosterDAVFixture: HTTPTransport, FileDownloadTransport {
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
+    if request.httpMethod == "GET", request.url?.path == item.url.path,
+      request.url?.query?.contains("preview=1") == true
+    {
+      previewCount += 1
+      return HTTPResponse(status: 404, body: Data())
+    }
+    XCTAssertEqual(previewCount, 1)
     XCTAssertFalse(request.allowsCellularAccess)
+    XCTAssertFalse(request.allowsExpensiveNetworkAccess)
+    XCTAssertFalse(request.allowsConstrainedNetworkAccess)
     if request.url?.path == "/graph/v1.0/me/drives" {
       return HTTPResponse(
         status: 200,
@@ -287,6 +302,8 @@ private actor CloudPosterDAVFixture: HTTPTransport, FileDownloadTransport {
     XCTAssertEqual(request.url, item.url)
     XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), item.etag)
     XCTAssertFalse(request.allowsCellularAccess)
+    XCTAssertFalse(request.allowsExpensiveNetworkAccess)
+    XCTAssertFalse(request.allowsConstrainedNetworkAccess)
     let range = try XCTUnwrap(request.value(forHTTPHeaderField: "Range"))
     XCTAssertTrue(range.hasPrefix("bytes="))
     let bounds = range.dropFirst(6).split(separator: "-")

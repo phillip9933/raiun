@@ -104,8 +104,12 @@ struct FolderBackupSetupView: View {
               Text(verbatim: selectedDestination.session.account.displayName)
               Text(verbatim: selectedDestination.session.account.server.host ?? "")
                 .font(.caption).foregroundStyle(theme.mutedText)
-              Text(verbatim: selectedDestination.space.name)
-              Text(verbatim: selectedDestination.folderName).font(.headline)
+              Text(
+                verbatim: selectedDestination.space.destinationLabel(
+                  for: selectedDestination.folder)
+              )
+              .font(.headline)
+              .fixedSize(horizontal: false, vertical: true)
             }
             Button(selectedDestination == nil ? "Choose folder" : "Change folder") {
               beginDestinationSelection()

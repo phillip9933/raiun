@@ -6,6 +6,23 @@ import XCTest
 final class CheckedDownloadTests: XCTestCase {
   private let fixture = FavoritesFixture()
 
+  func testCloudPosterPolicyCoversDiscoveryListingAndConditionalGET() async throws {
+    let transport = FavoritesFixtureTransport(fixture.metadata())
+    let client = OpenCloudClient(
+      account: fixture.account, transport: transport, networkPolicy: .unmeteredUnconstrained)
+    let request = try await client.checkedDownloadRequest(
+      for: fixture.item(), in: fixture.space, credential: fixture.credential)
+    let metadata = await transport.recorded()
+    XCTAssertEqual(metadata.map(\.httpMethod), ["GET", "PROPFIND"])
+    for step in metadata + [request] {
+      XCTAssertFalse(step.allowsCellularAccess)
+      #if canImport(Darwin)
+        XCTAssertFalse(step.allowsExpensiveNetworkAccess)
+        XCTAssertFalse(step.allowsConstrainedNetworkAccess)
+      #endif
+    }
+  }
+
   func testReturnsConditionalIdentityGETOnlyAfterFreshOrdinaryLocationCheck() async throws {
     let transport = FavoritesFixtureTransport(fixture.metadata())
     let client = OpenCloudClient(account: fixture.account, transport: transport)

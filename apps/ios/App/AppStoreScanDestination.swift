@@ -2,6 +2,15 @@ import Foundation
 import RaiunCore
 import UIKit
 
+extension CloudSpace {
+  /// Display the selected Space and folders without leaking the DAV root identifier.
+  func destinationLabel(for folder: URL) -> String {
+    let title = isPersonal == true && isProject != true ? String(localized: "Personal") : name
+    let path = folder.pathComponents.dropFirst(davRoot.pathComponents.count)
+    return ([title] + path).joined(separator: " / ")
+  }
+}
+
 struct ScanDestinationScope: Identifiable, Sendable {
   let id = UUID()
   let origin: OrdinaryFolderDestination?
@@ -22,7 +31,7 @@ struct ScanFolderCandidate: Identifiable, Sendable {
   init(root space: CloudSpace) {
     self.space = space
     url = space.davRoot
-    name = space.name
+    name = space.destinationLabel(for: space.davRoot)
     itemID = space.rootItemID
   }
 

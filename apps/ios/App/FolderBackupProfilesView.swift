@@ -358,7 +358,7 @@ struct FolderBackupProfilesView: View {
         HStack(spacing: 12) {
           VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: profile.name).font(.headline).foregroundStyle(Color.primary)
-            Text(verbatim: profile.space.name + " · " + profile.destination.lastPathComponent)
+            Text(verbatim: profile.space.destinationLabel(for: profile.destination))
             Text(profile.mediaType.title)
             if profile.unmeteredOnly { Text("Unmetered network only") }
             if profile.paused { Text("Paused") }

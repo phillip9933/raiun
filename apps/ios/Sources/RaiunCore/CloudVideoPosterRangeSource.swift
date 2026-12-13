@@ -67,7 +67,7 @@ public struct CloudVideoPosterRangeSource: Sendable {
     let client = OpenCloudClient(
       account: account,
       transport: ScopedReadTransport(base: metadataTransport, requireCurrent: requireCurrent),
-      networkPolicy: .unmeteredOnly)
+      networkPolicy: .unmeteredUnconstrained)
     let source = try Self(
       item: item, request: client.downloadRequest(for: item, in: space, credential: credential),
       transport: rangeTransport, requireCurrent: requireCurrent)
@@ -98,10 +98,7 @@ public struct CloudVideoPosterRangeSource: Sendable {
     request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
     request.setValue(
       "video/mp4, video/quicktime, application/octet-stream", forHTTPHeaderField: "Accept")
-    HTTPNetworkPolicy.unmeteredOnly.apply(to: &request)
-    #if canImport(Darwin)
-      request.allowsConstrainedNetworkAccess = false
-    #endif
+    HTTPNetworkPolicy.unmeteredUnconstrained.apply(to: &request)
     self.length = length
     self.container = container
     resourceID = item.id

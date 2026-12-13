@@ -162,13 +162,12 @@ final class FolderSyncLocalTests: XCTestCase {
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
     let parentLineage = try FolderSyncLocal.lineage(of: root)
     let nestedLineage = try FolderSyncLocal.lineage(of: nested)
-    XCTAssertNoThrow(try FolderSyncLocal.requireSameURL(root, root, expectedLineage: parentLineage))
-    XCTAssertThrowsError(
-      try FolderSyncLocal.requireSameURL(nested, nested, expectedLineage: parentLineage)
-    ) {
-      XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged)
+    XCTAssertNoThrow(try FolderSyncLocal.requireSameURL(root, root))
+    XCTAssertThrowsError(try FolderSyncLocal.requireSameURL(root, nested)) {
+      XCTAssertEqual($0 as? FolderBackupSourceError, .invalidFolder)
     }
-    XCTAssertTrue(nestedLineage.starts(with: parentLineage))
+    XCTAssertNotEqual(nestedLineage.first, parentLineage.first)
+    XCTAssertTrue(nestedLineage.dropFirst().starts(with: parentLineage.dropFirst()))
     XCTAssertNotEqual(nestedLineage.last, parentLineage.last)
     XCTAssertNotEqual(try FolderSyncLocal.lineage(of: other).last, parentLineage.last)
     XCTAssertEqual(
@@ -176,6 +175,113 @@ final class FolderSyncLocalTests: XCTestCase {
       nestedLineage)
     XCTAssertThrowsError(try FolderSyncLocal.lineage(of: alias)) {
       XCTAssertEqual($0 as? FolderBackupSourceError, .invalidFolder)
+    }
+  }
+
+  func testSavedLineageRejectsReplacementAtSamePathEvenWithIdenticalFileBytes() throws {
+    let parent = try directory()
+    let root = try directory("Selected", in: parent)
+    let moved = child("Moved", at: parent)
+    let bytes = Data("reviewed bytes".utf8)
+    try bytes.write(to: child("note.txt", at: root))
+    let lineage = try FolderSyncLocal.lineage(of: root)
+    let version = try fileVersion(at: root)
+    XCTAssertEqual(
+      try FolderSyncLocal.read(
+        name: "note.txt", expected: version, at: root, expectedLineage: lineage),
+      bytes)
+    XCTAssertThrowsError(
+      try FolderSyncLocal.inventory(at: root, expectedLineage: Array(lineage.dropFirst()))
+    ) { XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged) }
+
+    try FileManager.default.moveItem(at: root, to: moved)
+    _ = try directory("Selected", in: parent)
+    try bytes.write(to: child("note.txt", at: root))
+    let replacementLineage = try FolderSyncLocal.lineage(of: root)
+    XCTAssertEqual(replacementLineage.last, lineage.last)
+    XCTAssertNotEqual(replacementLineage.first, lineage.first)
+    XCTAssertThrowsError(try FolderSyncLocal.inventory(at: root, expectedLineage: lineage)) {
+      XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged)
+    }
+    XCTAssertThrowsError(
+      try FolderSyncLocal.read(
+        name: "note.txt", expected: version, at: root, expectedLineage: lineage)
+    ) { XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged) }
+    XCTAssertThrowsError(
+      try FolderSyncLocal.create(
+        name: "incoming.bin", bytes: bytes, at: root, expectedLineage: lineage, requireCurrent: {})
+    ) { XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged) }
+    for folder in [root, moved] {
+      XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["note.txt"])
+      XCTAssertEqual(try Data(contentsOf: child("note.txt", at: folder)), bytes)
+    }
+  }
+
+  func testDirectoryReplacedDuringCreateKeepsBothFoldersFreeOfStagedBytes() throws {
+    let parent = try directory()
+    let root = try directory("Selected", in: parent)
+    let moved = child("Moved", at: parent)
+    let lineage = try FolderSyncLocal.lineage(of: root)
+    let bytes = Data(repeating: 4, count: 150_000)
+    var replaced = false
+    XCTAssertThrowsError(
+      try FolderSyncLocal.create(
+        name: "incoming.bin", bytes: bytes, at: root, expectedLineage: lineage
+      ) {
+        guard !replaced else { return }
+        for name in try FileManager.default.contentsOfDirectory(atPath: root.path)
+        where name.hasPrefix(".pending-raiun-sync-") {
+          let staged = try FileManager.default.attributesOfItem(atPath: child(name, at: root).path)
+          if let size = staged[.size] as? NSNumber, size.intValue > 0 {
+            try FileManager.default.moveItem(at: root, to: moved)
+            _ = try directory("Selected", in: parent)
+            replaced = true
+          }
+        }
+      }
+    ) { XCTAssertEqual($0 as? FolderBackupSourceError, .invalidFolder) }
+    XCTAssertTrue(replaced)
+    for folder in [root, moved] {
+      XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+  }
+
+  func testHiddenProviderPlaceholderBlocksCompareAndCreateUnderLogicalName() throws {
+    let root = try directory()
+    let placeholder = child(".report.pdf.icloud", at: root)
+    let marker = Data([7])
+    try marker.write(to: placeholder)
+    let remote = try XCTUnwrap(FolderSyncDecision.Remote(resourceID: "report-id", etag: "\"v1\""))
+    let inventory = try FolderSyncLocal.inventory(at: root)
+    let reviewed = try FolderSyncReview.compare(
+      local: inventory,
+      remote: .init(
+        entries: [.init(name: "report.pdf", value: .file(remote))],
+        complete: true), history: [])
+    XCTAssertEqual(reviewed.map(\.name), ["report.pdf"])
+    XCTAssertEqual(reviewed.map(\.value), [.awaitingVerification])
+    for name in ["report.pdf", "Report.pdf"] {
+      XCTAssertThrowsError(
+        try FolderSyncLocal.create(name: name, bytes: Data([1]), at: root, requireCurrent: {})
+      ) { XCTAssertEqual($0 as? FolderSyncLocalError, .occupied) }
+    }
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: root.path), [".report.pdf.icloud"])
+    XCTAssertEqual(try Data(contentsOf: placeholder), marker)
+
+    try marker.write(to: child("report.pdf", at: root))
+    let occupied = try FolderSyncLocal.inventory(at: root).entries
+    XCTAssertEqual(occupied.map(\.name), ["report.pdf"])
+    let existing = try XCTUnwrap(occupied.first)
+    guard case .unverified = existing.value else {
+      return XCTFail("The provider placeholder aliases an existing ordinary filename")
+    }
+    let version = try XCTUnwrap(
+      FolderSyncDecision.Local(
+        sha256: "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879"))
+    XCTAssertThrowsError(try FolderSyncLocal.read(name: "report.pdf", expected: version, at: root))
+    {
+      XCTAssertEqual($0 as? FolderSyncLocalError, .sourceChanged)
     }
   }
 

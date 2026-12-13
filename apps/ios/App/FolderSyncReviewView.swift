@@ -10,7 +10,7 @@ struct FolderSyncLabels: View {
       Label("Device folder", systemImage: "iphone").font(.caption).foregroundStyle(theme.mutedText)
       Text(verbatim: pair.name).font(.headline)
       Label("Cloud folder", systemImage: "cloud").font(.caption).foregroundStyle(theme.mutedText)
-      Text(verbatim: cloudName).font(.body)
+      Text(verbatim: pair.space.destinationLabel(for: pair.folder)).font(.body)
       if let date = pair.lastVerifiedCopy {
         Text("Last verified copy: \(date.formatted())")
           .font(.caption).foregroundStyle(theme.mutedText)
@@ -19,11 +19,6 @@ struct FolderSyncLabels: View {
     .fixedSize(horizontal: false, vertical: true)
   }
 
-  private var cloudName: String {
-    let depth = pair.space.davRoot.pathComponents.count
-    let names = pair.folder.pathComponents.dropFirst(depth)
-    return ([pair.space.name] + names).joined(separator: " / ")
-  }
 }
 
 struct FolderSyncReviewView: View {
@@ -128,7 +123,7 @@ struct FolderSyncReviewView: View {
     } message: { row in
       if case .suggestUpload = row.value {
         Text(
-          "Upload \(row.name) to \(pair.space.name)? Avoid simultaneous changes. Some servers may replace a file created at the same time."
+          "Upload \(row.name) to \(pair.space.destinationLabel(for: pair.folder))? Avoid simultaneous changes. Some servers may replace a file created at the same time."
         )
       } else if case .offerDeviceRestore = row.value {
         Text("Restore the missing file \(row.name) in \(pair.name) from the verified cloud copy?")
