@@ -220,11 +220,10 @@
       guard request.protection == .currentBiometrySetWhenPasscodeSetThisDeviceOnly,
         !request.synchronizable
       else { throw VaultBiometricKeychain.Failure.unavailable }
-      var error: Unmanaged<CFError>?
       guard
         let access = SecAccessControlCreateWithFlags(
           kCFAllocatorDefault, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-          .biometryCurrentSet, &error)
+          .biometryCurrentSet, nil)
       else { throw VaultBiometricKeychain.Failure.unavailable }
       let query: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,

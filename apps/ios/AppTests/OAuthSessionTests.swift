@@ -252,35 +252,45 @@ final class OAuthSessionTests: XCTestCase {
       }
     }
 
-    func testCancellationDuringPreparationLeavesMarkerAndDoesNotExecuteRefresh() async throws {
+    func testCancellationDuringPreparationDoesNotInterruptSavingRotatedCredentials() async throws {
       let binding = makeBinding()
       let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
       var durableCredential = archive
-      var executed = false
-      var persisted = false
+      var caller: Task<String, any Error>?
+      var refreshes = 0
+      var saves = 0
       let session = try OAuthSession(
         archive: archive, binding: binding,
         prepareForUse: {
           durableCredential = Data()
-          withUnsafeCurrentTask { $0?.cancel() }
+          caller?.cancel()
         },
-        persist: { _ in persisted = true },
-        refreshExecutor: { _, complete in
-          executed = true
-          complete("synthetic-access-token", nil)
+        persist: {
+          try Task.checkCancellation()
+          saves += 1
+          durableCredential = $0
+        },
+        refreshExecutor: { state, complete in
+          refreshes += 1
+          XCTAssertTrue(durableCredential.isEmpty)
+          do {
+            let response = try self.rotatedResponse(state)
+            state.update(with: response, error: nil)
+            complete(response.accessToken, nil)
+          } catch { complete(nil, error) }
         })
       let operation = Task { try await session.freshAccessToken() }
+      caller = operation
 
       do {
         _ = try await operation.value
         XCTFail("Cancelled preparation returned a token")
       } catch { XCTAssertTrue(error is CancellationError) }
-      XCTAssertTrue(durableCredential.isEmpty)
-      XCTAssertFalse(executed)
-      XCTAssertFalse(persisted)
-      XCTAssertThrowsError(try session.serializedArchive()) {
-        XCTAssertEqual($0 as? OAuthSessionError, .invalidated)
-      }
+      XCTAssertEqual(refreshes, 1)
+      XCTAssertEqual(saves, 1)
+      let restored = try OAuthSession(
+        archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
+      XCTAssertEqual(try restored.cachedAccessToken(), "synthetic-refreshed-access")
     }
 
     func testRotatedRefreshTokenIsPersistedBeforeAccessTokenIsReturned() async throws {
@@ -365,6 +375,7 @@ final class OAuthSessionTests: XCTestCase {
         refreshExecutor: held.start)
       let operation = Task { try await session.freshAccessToken() }
       await held.waitForRequest()
+      let second = await startRequest(session)
 
       XCTAssertTrue(durableCredential.isEmpty)
       XCTAssertThrowsError(
@@ -381,6 +392,11 @@ final class OAuthSessionTests: XCTestCase {
         _ = try await operation.value
         XCTFail("Invalidated session returned a token")
       } catch { XCTAssertEqual(error as? OAuthSessionError, .invalidated) }
+      do {
+        _ = try await second.value
+        XCTFail("Invalidated session returned a token to the second caller")
+      } catch { XCTAssertEqual(error as? OAuthSessionError, .invalidated) }
+      XCTAssertEqual(held.requests, 1)
       XCTAssertEqual(saves, 0)
       do {
         _ = try await session.freshAccessToken()
@@ -388,32 +404,116 @@ final class OAuthSessionTests: XCTestCase {
       } catch { XCTAssertEqual(error as? OAuthSessionError, .invalidated) }
     }
 
-    func testCancellationSignalRejectsQueuedRefreshBeforePersistence() async throws {
+    func testConcurrentRequestsShareOneRefreshAndOneDurableSave() async throws {
       let held = HeldRefresh()
       let binding = makeBinding()
       let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
+      var markers = 0
       var saves = 0
       var durableCredential = archive
       let session = try OAuthSession(
         archive: archive, binding: binding,
-        prepareForUse: { durableCredential = Data() }, persist: { _ in saves += 1 },
+        prepareForUse: {
+          markers += 1
+          durableCredential = Data()
+        },
+        persist: {
+          saves += 1
+          durableCredential = $0
+        },
+        refreshExecutor: held.start)
+      let first = Task { try await session.freshAccessToken() }
+      await held.waitForRequest()
+      let second = await startRequest(session)
+
+      XCTAssertTrue(durableCredential.isEmpty)
+      XCTAssertThrowsError(try session.cachedAccessToken()) {
+        XCTAssertEqual($0 as? OAuthSessionError, .busy)
+      }
+      XCTAssertThrowsError(try session.serializedArchive()) {
+        XCTAssertEqual($0 as? OAuthSessionError, .busy)
+      }
+      // A short expiry makes a late second request renew again instead of hitting the cache.
+      held.complete { try self.rotatedResponse($0, expiresIn: 1) }
+
+      let firstToken = try await first.value
+      let secondToken = try await second.value
+      XCTAssertEqual(firstToken, "synthetic-refreshed-access")
+      XCTAssertEqual(secondToken, firstToken)
+      XCTAssertEqual(markers, 1)
+      XCTAssertEqual(held.requests, 1)
+      XCTAssertEqual(saves, 1)
+      XCTAssertNoThrow(
+        try OAuthSession(
+          archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in }))
+    }
+
+    func testCancellingOneCallerCannotDiscardTheQueuedRefreshResult() async throws {
+      let held = HeldRefresh()
+      let binding = makeBinding()
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
+      var durableCredential = archive
+      let session = try OAuthSession(
+        archive: archive, binding: binding,
+        prepareForUse: { durableCredential = Data() }, persist: { durableCredential = $0 },
+        refreshExecutor: held.start)
+      let first = Task { try await session.freshAccessToken() }
+      await held.waitForRequest()
+      let second = await startRequest(session)
+
+      first.cancel()
+      // Deliver before the main-actor cancellation handler can remove the waiter.
+      held.complete { try self.rotatedResponse($0) }
+
+      do {
+        _ = try await first.value
+        XCTFail("Cancelled caller returned a token")
+      } catch { XCTAssertTrue(error is CancellationError) }
+      let token = try await second.value
+      XCTAssertEqual(token, "synthetic-refreshed-access")
+      XCTAssertEqual(held.requests, 1)
+      let restored = try OAuthSession(
+        archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
+      XCTAssertEqual(try restored.cachedAccessToken(), token)
+    }
+
+    func testLastCancelledWaiterExitsBeforeRefreshFinishes() async throws {
+      let held = HeldRefresh()
+      let binding = makeBinding()
+      let archive = try OAuthSession.bind(archive: rawArchive(expiresIn: 1), binding: binding)
+      var durableCredential = archive
+      let session = try OAuthSession(
+        archive: archive, binding: binding,
+        prepareForUse: { durableCredential = Data() }, persist: { durableCredential = $0 },
         refreshExecutor: held.start)
       let operation = Task { try await session.freshAccessToken() }
       await held.waitForRequest()
-
       operation.cancel()
-      // Return synchronously, before the main-actor cancellation handler can run.
-      held.complete()
-
       do {
         _ = try await operation.value
-        XCTFail("Cancelled refresh returned a token")
+        XCTFail("Cancelled caller returned a token")
       } catch { XCTAssertTrue(error is CancellationError) }
-      XCTAssertEqual(saves, 0)
       XCTAssertTrue(durableCredential.isEmpty)
-      XCTAssertThrowsError(try session.serializedArchive()) {
-        XCTAssertEqual($0 as? OAuthSessionError, .invalidated)
+
+      held.complete { try self.rotatedResponse($0) }
+
+      let restored = try OAuthSession(
+        archive: durableCredential, binding: binding, prepareForUse: {}, persist: { _ in })
+      XCTAssertEqual(try restored.cachedAccessToken(), "synthetic-refreshed-access")
+    }
+
+    private func startRequest(_ session: OAuthSession) async -> Task<String, any Error> {
+      let (events, started) = AsyncStream<Void>.makeStream()
+      let request = Task { @MainActor in
+        started.yield(())
+        started.finish()
+        return try await session.freshAccessToken()
       }
+      // Both tasks are main-actor isolated. The caller resumes after the new
+      // request has entered freshAccessToken and suspended on its result.
+      var iterator = events.makeAsyncIterator()
+      _ = await iterator.next()
+      return request
     }
 
     @MainActor
@@ -421,11 +521,18 @@ final class OAuthSessionTests: XCTestCase {
       private var state: OIDAuthState?
       private var completion: (@MainActor (String?, (any Error)?) -> Void)?
       private var waiter: CheckedContinuation<Void, Never>?
+      private(set) var requests = 0
 
       func start(
         _ state: OIDAuthState,
         completion: @escaping @MainActor (String?, (any Error)?) -> Void
       ) {
+        requests += 1
+        guard requests == 1 else {
+          XCTFail("The shared refresh started a second request")
+          completion(nil, OAuthSessionError.refreshFailed)
+          return
+        }
         self.state = state
         self.completion = completion
         waiter?.resume()
@@ -437,10 +544,17 @@ final class OAuthSessionTests: XCTestCase {
         await withCheckedContinuation { waiter = $0 }
       }
 
-      func complete() {
-        completion?(state?.lastTokenResponse?.accessToken, nil)
-        completion = nil
-        state = nil
+      func complete(updating response: ((OIDAuthState) throws -> OIDTokenResponse)? = nil) {
+        guard let completion, let state else {
+          XCTFail("There was no held refresh to complete")
+          return
+        }
+        self.completion = nil
+        self.state = nil
+        do {
+          if let response { state.update(with: try response(state), error: nil) }
+          completion(state.lastTokenResponse?.accessToken, nil)
+        } catch { completion(nil, error) }
       }
     }
 

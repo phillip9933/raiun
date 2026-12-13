@@ -2,7 +2,6 @@ import AppAuth
 import Foundation
 import OSLog
 import RaiunCore
-import Synchronization
 
 struct OAuthSessionBinding: Codable, Hashable, Sendable {
   let accountID: String
@@ -83,20 +82,12 @@ enum OAuthSessionError: Error, Equatable, Sendable, LocalizedError {
   }
 }
 
-// Cancellation can arrive off the main actor while a token callback is queued.
-// The lock makes that signal visible before persistence or token delivery.
-private final class OAuthRefreshCancellation: Sendable {
-  private let value = Mutex(false)
-  var isCancelled: Bool { value.withLock { $0 } }
-  func cancel() { value.withLock { $0 = true } }
-}
-
 /// The caller must check account admission before each call and again before
 /// using the returned token. Invalidate before removing, locking or replacing an
 /// account. Archives contain secrets and belong only in device-only Keychain.
 /// prepareForUse must durably replace the existing Keychain value with an empty
 /// marker before a refresh can rotate credentials. Cached reads leave it intact.
-/// persist replaces the marker with the complete refreshed archive.
+/// persist replaces the marker even when the requesting tasks have been canceled.
 /// An empty marker after interruption or failure means sign-in is required;
 /// it must never fall back to a previous archive. The caller owns account removal.
 @MainActor
@@ -107,10 +98,12 @@ final class OAuthSession {
     let authState: Data
   }
 
-  private struct Pending {
+  private typealias RefreshResult = Result<String, any Error>
+  private typealias RefreshWaiter = CheckedContinuation<RefreshResult, Never>
+
+  private struct PendingRefresh {
     let id: UUID
-    let continuation: CheckedContinuation<String, any Error>
-    let cancellation: OAuthRefreshCancellation
+    var waiters: [UUID: RefreshWaiter]
   }
 
   private static let maximumArchiveBytes = 2 * 1_024 * 1_024
@@ -119,7 +112,7 @@ final class OAuthSession {
   private var state: OIDAuthState?
   private let prepareForUse: @MainActor () throws -> Void
   private let persist: @MainActor (Data) throws -> Void
-  private var pending: Pending?
+  private var pending: PendingRefresh?
 
   #if DEBUG
     // DEV-LIMIT(IOS-004): Test-only refresh injection. Release always uses AppAuth.
@@ -216,65 +209,82 @@ final class OAuthSession {
 
   func freshAccessToken() async throws -> String {
     try Task.checkCancellation()
+    if let token = try readyAccessToken() {
+      try Task.checkCancellation()
+      return token
+    }
+    let waiterID = UUID()
+    let result = await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        addWaiter(continuation, id: waiterID)
+      }
+    } onCancel: { [weak self] in
+      Task { @MainActor in self?.cancelWaiter(id: waiterID) }
+    }
+    try Task.checkCancellation()
+    let token = try result.get()
+    guard self.state != nil else { throw OAuthSessionError.invalidated }
+    return token
+  }
+
+  func invalidate() {
+    state = nil
+    if let id = pending?.id { finish(id: id, with: .failure(OAuthSessionError.invalidated)) }
+  }
+
+  private func readyAccessToken() throws -> String? {
     guard let state else { throw OAuthSessionError.invalidated }
-    guard pending == nil else { throw OAuthSessionError.busy }
+    guard pending == nil else { return nil }
     do { try Self.validate(state, binding: binding) } catch {
       invalidate()
       throw error
     }
     if let token = Self.currentAccessToken(in: state, now: .now, allowUnknownExpiry: true) {
-      try Task.checkCancellation()
       return token
     }
     // AppAuth cannot make a refresh request without a refresh token.
     guard state.refreshToken?.isEmpty == false else { throw OAuthSessionError.refreshFailed }
-    let id = UUID()
-    let cancellation = OAuthRefreshCancellation()
-    return try await withTaskCancellationHandler {
+    return nil
+  }
+
+  private func addWaiter(_ waiter: RefreshWaiter, id: UUID) {
+    do {
       try Task.checkCancellation()
-      let token = try await withCheckedThrowingContinuation { continuation in
-        let operation = Pending(id: id, continuation: continuation, cancellation: cancellation)
-        pending = operation
-        guard !cancellation.isCancelled else {
-          cancel(id: id)
-          return
-        }
-        do { try prepareForUse() } catch {
-          guard pending?.id == id else { return }
-          stateDiscarded(operation, error: OAuthSessionError.persistenceFailed)
-          return
-        }
-        guard pending?.id == id, self.state != nil else { return }
-        guard !cancellation.isCancelled else {
-          cancel(id: id)
-          return
-        }
-        refresh(state, id: id)
+      if let token = try readyAccessToken() {
+        waiter.resume(returning: .success(token))
+        return
       }
-      if Task.isCancelled {
-        invalidate()
-        throw CancellationError()
-      }
-      return token
-    } onCancel: { [weak self] in
-      cancellation.cancel()
-      Task { @MainActor in self?.cancel(id: id) }
+    } catch {
+      waiter.resume(returning: .failure(error))
+      return
     }
+    if pending != nil {
+      pending?.waiters[id] = waiter
+      return
+    }
+    let refreshID = UUID()
+    pending = PendingRefresh(id: refreshID, waiters: [id: waiter])
+    // The refresh has its own lifetime. In particular, a canceled caller must
+    // not interrupt Keychain work or discard AppAuth's rotated credentials.
+    Task { @MainActor [weak self] in self?.startRefresh(id: refreshID) }
   }
 
-  func invalidate() {
-    state = nil
-    let operation = pending
-    pending = nil
-    operation?.continuation.resume(throwing: OAuthSessionError.invalidated)
+  private func cancelWaiter(id: UUID) {
+    pending?.waiters.removeValue(forKey: id)?.resume(returning: .failure(CancellationError()))
   }
 
-  private func cancel(id: UUID) {
-    guard pending?.id == id else { return }
-    state = nil
-    let operation = pending
-    pending = nil
-    operation?.continuation.resume(throwing: CancellationError())
+  private func startRefresh(id: UUID) {
+    guard let operation = pending, operation.id == id, let state else { return }
+    guard !operation.waiters.isEmpty else {
+      pending = nil
+      return
+    }
+    do { try prepareForUse() } catch {
+      discard(id: id, error: OAuthSessionError.persistenceFailed)
+      return
+    }
+    guard pending?.id == id, self.state != nil else { return }
+    refresh(state, id: id)
   }
 
   private func refresh(_ state: OIDAuthState, id: UUID) {
@@ -295,11 +305,7 @@ final class OAuthSession {
   }
 
   private func received(id: UUID, token: String?, error: (any Error)?) {
-    guard let operation = pending, operation.id == id, let state else { return }
-    guard !operation.cancellation.isCancelled else {
-      cancel(id: id)
-      return
-    }
+    guard pending?.id == id, let state else { return }
     do {
       guard error == nil else { throw OAuthSessionError.refreshFailed }
       try Self.validate(state, binding: binding)
@@ -307,24 +313,25 @@ final class OAuthSession {
         token.utf8.elementsEqual(recorded.utf8)
       else { throw OAuthSessionError.invalidToken }
       let archive = try Self.encode(state, binding: binding)
-      guard !operation.cancellation.isCancelled else { throw CancellationError() }
       do { try persist(archive) } catch { throw OAuthSessionError.persistenceFailed }
       // Persistence may synchronously invalidate the session after an admission
       // check. Never release credentials from that removed or replaced account.
-      guard pending?.id == id, self.state != nil else { return }
-      guard !operation.cancellation.isCancelled else { throw CancellationError() }
-      pending = nil
-      operation.continuation.resume(returning: token)
+      finish(id: id, with: .success(token))
     } catch {
-      guard pending?.id == id else { return }
-      stateDiscarded(operation, error: error)
+      discard(id: id, error: error)
     }
   }
 
-  private func stateDiscarded(_ operation: Pending, error: any Error) {
+  private func discard(id: UUID, error: any Error) {
+    guard pending?.id == id else { return }
     state = nil
+    finish(id: id, with: .failure(error))
+  }
+
+  private func finish(id: UUID, with result: RefreshResult) {
+    guard let operation = pending, operation.id == id else { return }
     pending = nil
-    operation.continuation.resume(throwing: error)
+    for waiter in operation.waiters.values { waiter.resume(returning: result) }
   }
 
   private static func decode(_ archive: Data) throws -> OIDAuthState {

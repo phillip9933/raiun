@@ -4,7 +4,11 @@
 
 The app offers browser sign-in and an app-password alternative. At `c3eb012`, all 91 core tests passed per GitHub runner, including discovery/callback checks. All twelve hosted OAuth session tests passed on iOS 18.5 phone/tablet and iOS 26.5 phone, and native Debug/test plus unsigned Release Simulator compilation passed. The overall jobs failed other gates; see [parity status](PARITY.md). No live sign-in acceptance is claimed.
 
-AppAuth 3.0.0 supplies S256 PKCE, browser authorization and refresh. A saved session includes an exact account/server/issuer/client/endpoint binding in its device-only Keychain archive. Account metadata contains no token. Before using the saved state, the app replaces its stored archive with an invalid marker. It replaces that marker with the new archive before returning a token. A crash, cancellation before commit or failed save can therefore require sign-in again; it cannot silently restore pre-refresh tokens. Account removal invalidates memory state before deleting Keychain data. Late refresh callbacks cannot restore the removed account. AppAuth does not expose cancellation of an in-flight token request.
+AppAuth 3.0.0 supplies S256 PKCE, browser authorization and refresh. A saved session includes an exact account/server/issuer/client/endpoint binding in its device-only Keychain archive. Account metadata contains no token.
+
+Requests for the same account share one active refresh. Before AppAuth can rotate credentials, the app replaces the saved archive with an invalid marker. The app saves the new archive before it returns a token. A canceled request receives no token. The refresh can still save the new archive if the account and App Lock admission are valid.
+
+App Lock, account removal and reauthorization invalidate the active refresh. A late callback cannot write credentials or return a token after invalidation. AppAuth does not expose cancellation of an in-flight token request. If an interruption or a failed save leaves the marker in Keychain, sign in again. The app never restores credentials from before that refresh.
 
 The native session tests cover exact binding, cached tokens, rotation storage, failure and cancellation. All twelve passed at the source above; physical Keychain and live provider acceptance remain pending. No client has been registered, no live credentials have been used, and no production signing is configured.
 
