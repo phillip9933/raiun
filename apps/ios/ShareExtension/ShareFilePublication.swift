@@ -76,7 +76,7 @@ final class ShareFilePublication: Sendable {
   }
 
   func publishFromCallback(
-    temporaryFile: URL?, providerFailed: Bool, suggestedName: String?
+    temporaryFile: URL?, providerFailed: Bool, suggestedName: String?, contentIdentifier: String
   ) -> Outcome? {
     let admitted = state.withLock { state in
       guard state == .waiting else { return false }
@@ -88,9 +88,15 @@ final class ShareFilePublication: Sendable {
     do {
       try checkCancellation()
       guard !providerFailed, let temporaryFile, temporaryFile.isFileURL else { return .invalidFile }
+      let suffix = temporaryFile.pathExtension
+      let matches =
+        !suffix.isEmpty && suffix.utf8.count <= 4
+        && UTType(filenameExtension: suffix)?.identifier == contentIdentifier
+      let filename = try ShareHandoffStore.providerFilename(
+        suggestedName: suggestedName, representation: temporaryFile, typeMatchesExtension: matches)
       let store = try Self.openStore()
       _ = try store.publish(
-        source: temporaryFile, filename: suggestedName ?? temporaryFile.lastPathComponent,
+        source: temporaryFile, filename: filename,
         checkCancellation: checkCancellation)
       return .saved
     } catch is CancellationError {

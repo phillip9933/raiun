@@ -5,6 +5,170 @@ import XCTest
 @testable import RaiunCore
 
 final class ShareHandoffStoreTests: XCTestCase {
+  func testReviewSkipsDamagedOversizedAndForeignLeavesWithoutClaimingAny() async throws {
+    let (base, root, store) = try workspace()
+    let source = base.appendingPathComponent("source")
+    let bytes = Data("synthetic".utf8)
+    try bytes.write(to: source)
+    let good = try store.publish(source: source, filename: "one.pdf")
+    let other = try store.publish(source: source, filename: "two.pdf")
+    func envelope(_ id: UUID) -> URL {
+      root.appendingPathComponent(id.uuidString.lowercased() + ".ready")
+    }
+    let damaged = envelope(try store.publish(source: source, filename: "bad.pdf"))
+    let oversized = envelope(try store.publish(source: source, filename: "large.pdf"))
+    let size = UInt64(ShareHandoffStore.maximumPayloadBytes + 2_061)
+    for (url, count) in [(damaged, UInt64(3)), (oversized, size)] {
+      let handle = try FileHandle(forWritingTo: url)
+      try handle.truncate(atOffset: count)
+      try handle.close()
+    }
+    let alias = envelope(UUID())
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: source)
+    for name in ["invalid.ready", "unrelated.claimed", ".unrelated.partial"] {
+      try bytes.write(to: root.appendingPathComponent(name))
+    }
+    let before = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
+    let otherBytes = try Data(contentsOf: envelope(other))
+    let page = try await store.pendingReader().next()
+    XCTAssertEqual(Set(page.items.map(\.id)), [good, other])
+    XCTAssertEqual(page.skipped, 4)
+    XCTAssertFalse(page.hasMore)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), before)
+    XCTAssertThrowsError(try store.pending())
+    _ = try store.consume(good) { _, data in XCTAssertEqual(data, bytes) }
+    XCTAssertEqual(try Data(contentsOf: envelope(other)), otherBytes)
+    XCTAssertEqual(try Data(contentsOf: damaged), Data("Rai".utf8))
+    XCTAssertEqual(try oversized.resourceValues(forKeys: [.fileSizeKey]).fileSize, Int(size))
+    XCTAssertEqual(try Data(contentsOf: source), bytes)
+    XCTAssertEqual(
+      try FileManager.default.destinationOfSymbolicLink(atPath: alias.path), source.path)
+    for name in ["invalid.ready", "unrelated.claimed", ".unrelated.partial"] {
+      XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(name)), bytes)
+    }
+  }
+
+  func testReviewAndExplicitImportPreserveOtherAccountStageAndUnselectedFiles() async throws {
+    let (base, root, store) = try workspace()
+    let staging = try UploadStaging(root: base.appendingPathComponent("Uploads", isDirectory: true))
+    let otherBytes = Data("other account".utf8)
+    let other = try await staging.importData(
+      otherBytes, accountID: UUID().uuidString, maximumBytes: 128)
+    defer { try? staging.discard(other) }
+    let source = base.appendingPathComponent("shared.pdf")
+    let bytes = Data("chosen".utf8)
+    try bytes.write(to: source)
+    let chosen = try store.publish(source: source, filename: "Shared.pdf")
+    let unselected = try store.publish(source: source, filename: "Later.pdf")
+    let unknown = root.appendingPathComponent("unknown.ready")
+    try otherBytes.write(to: unknown)
+
+    let page = try await store.pendingReader().next()
+    XCTAssertEqual(page.skipped, 1)
+    let item = try XCTUnwrap(page.items.first { $0.id == chosen })
+    let account = UUID().uuidString
+    let imported = try await staging.importIncomingShare(item, from: store, accountID: account)
+    defer { try? staging.discard(imported) }
+    XCTAssertEqual(imported.accountID, account.lowercased())
+    XCTAssertEqual(imported.url.deletingLastPathComponent().lastPathComponent, account.lowercased())
+    XCTAssertNotEqual(imported.accountID, other.accountID)
+    XCTAssertEqual(try Data(contentsOf: imported.url), bytes)
+    XCTAssertEqual(try Data(contentsOf: other.url), otherBytes)
+    XCTAssertEqual(try Data(contentsOf: unknown), otherBytes)
+    let remaining = try await store.pendingReader().next()
+    XCTAssertEqual(remaining.items.map(\.id), [unselected])
+    XCTAssertEqual(remaining.skipped, 1)
+  }
+
+  func testBoundedReviewReachesEveryItemAcrossPagesAndNeverRestartsAtEOF() async throws {
+    let (base, root, store) = try workspace()
+    let source = base.appendingPathComponent("source")
+    try Data().write(to: source)
+    var ids = Set<UUID>()
+    for i in 0..<128 { ids.insert(try store.publish(source: source, filename: "file-\(i).txt")) }
+    let exact = try await store.pendingReader().next()
+    XCTAssertEqual(exact.items.count, 128)
+    XCTAssertFalse(exact.hasMore)
+    XCTAssertEqual(try store.pending().count, 128)
+    ids.insert(try store.publish(source: source, filename: "last.txt"))
+    XCTAssertThrowsError(try store.pending()) {
+      XCTAssertEqual($0 as? ShareHandoffError, .sizeLimit)
+    }
+    let reader = store.pendingReader()
+    let first = try await reader.next()
+    XCTAssertEqual(first.items.count, 128)
+    XCTAssertTrue(first.hasMore)
+    let last = try await reader.next()
+    XCTAssertEqual(last.items.count, 1)
+    XCTAssertFalse(last.hasMore)
+    XCTAssertEqual(Set((first.items + last.items).map(\.id)), ids)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 129)
+    do {
+      _ = try await reader.next()
+      XCTFail("Exhausted reader restarted")
+    } catch { XCTAssertEqual(error as? ShareHandoffError, .unavailable) }
+  }
+
+  func testPageLimitCountsInvalidNamesAndRechecksRootBeforeContinuing() async throws {
+    let (base, root, store) = try workspace()
+    for i in 0..<129 {
+      try Data().write(to: root.appendingPathComponent("bad-\(i).ready"))
+    }
+    let reader = store.pendingReader()
+    let first = try await reader.next()
+    XCTAssertTrue(first.items.isEmpty)
+    XCTAssertEqual(first.skipped, 128)
+    XCTAssertTrue(first.hasMore)
+    try FileManager.default.moveItem(at: root, to: base.appendingPathComponent("original"))
+    try FileManager.default.createDirectory(
+      at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    do {
+      _ = try await reader.next()
+      XCTFail("Admitted a replaced root")
+    } catch { XCTAssertEqual(error as? ShareHandoffError, .invalidRoot) }
+  }
+
+  func testCancelledReviewLeavesReadyEnvelopeUntouched() async throws {
+    let (base, _, store) = try workspace()
+    let source = base.appendingPathComponent("source")
+    try Data().write(to: source)
+    let id = try store.publish(source: source, filename: "synthetic.txt")
+    let reader = store.pendingReader()
+    let cancelled = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await reader.next()
+    }
+    do {
+      _ = try await cancelled.value
+      XCTFail("Cancelled review returned a page")
+    } catch { XCTAssertTrue(error is CancellationError) }
+    XCTAssertEqual(try store.pending().map(\.id), [id])
+  }
+
+  func testProviderSuffixRequiresAgreementAndNeverRepairsAnUnsafeName() throws {
+    func resolve(_ name: String?, _ file: String, matches: Bool = true) throws -> String {
+      try ShareHandoffStore.providerFilename(
+        suggestedName: name, representation: URL(fileURLWithPath: "/private/" + file),
+        typeMatchesExtension: matches)
+    }
+    XCTAssertEqual(try resolve("写真", "tmp.JPG"), "写真.JPG")
+    XCTAssertEqual(try resolve("Receipt", "tmp.pdf"), "Receipt.pdf")
+    XCTAssertEqual(try resolve("Movie", "tmp.mp4"), "Movie.mp4")
+    XCTAssertEqual(try resolve("Audio", "tmp.m4a"), "Audio.m4a")
+    XCTAssertEqual(try resolve("Original.txt", "tmp.pdf"), "Original.txt")
+    XCTAssertEqual(try resolve("Original", "tmp.jpg", matches: false), "Original")
+    XCTAssertEqual(try resolve(nil, "file.png"), "file.png")
+    XCTAssertEqual(try resolve(".hidden", "tmp.png"), ".hidden")
+    let limit = String(repeating: "a", count: 255)
+    XCTAssertEqual(try resolve(limit, "tmp.jpg"), limit)
+    for suffix in ["tmp", "vault", "sh", "exe", "unknown", ""] {
+      XCTAssertEqual(try resolve("report", "tmp." + suffix), "report")
+    }
+    for invalid in ["", "..", "a/b", "bad\\name", "a\n", "%252f", "private.vault", limit + "a"] {
+      XCTAssertThrowsError(try resolve(invalid, "tmp.jpg"))
+    }
+  }
+
   func testSynchronousPublicationSurvivesCallbackSourceRemovalAndConsumesExactlyOnce() throws {
     let (base, root, store) = try workspace()
     let source = base.appendingPathComponent("provider-copy")

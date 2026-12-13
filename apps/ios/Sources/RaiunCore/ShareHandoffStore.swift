@@ -43,44 +43,131 @@ public struct ShareHandoffStore: Sendable {
     try verifyRoot(descriptor)
   }
 
-  /// An inventory of published handoffs for explicit in-app review.
-  /// Enumeration neither claims staged files nor makes their payloads accessible.
-  public func pending() throws -> [ShareHandoffMetadata] {
-    let directory = try openRoot()
-    defer { Darwin.close(directory) }
-    let scanFD = Darwin.dup(directory)
-    guard scanFD >= 0 else { throw ShareHandoffError.storage }
-    guard let scan = Darwin.fdopendir(scanFD) else {
-      Darwin.close(scanFD)
-      throw ShareHandoffError.storage
+  public struct PendingPage: Sendable {
+    public let items: [ShareHandoffMetadata]
+    public let skipped: Int
+    public let hasMore: Bool
+  }
+
+  /// A private directory stream per review. Actor isolation serializes reads,
+  /// and no directory offset is reused on a reopened or replaced directory.
+  public actor PendingReader {
+    private let store: ShareHandoffStore
+    private var scan: DirectoryScan?
+    private var finished = false
+
+    fileprivate init(_ store: ShareHandoffStore) { self.store = store }
+
+    public func next() throws -> PendingPage {
+      try Task.checkCancellation()
+      guard !finished else { throw ShareHandoffError.unavailable }
+      do {
+        let cursor = try scan ?? DirectoryScan(store)
+        let page = try store.readPage(cursor, strict: false)
+        finished = !page.hasMore
+        scan = finished ? nil : cursor
+        return page
+      } catch {
+        finished = true
+        scan = nil
+        throw error
+      }
     }
-    defer { Darwin.closedir(scan) }
+  }
+
+  public func pendingReader() -> PendingReader { PendingReader(self) }
+
+  /// Callers requiring an all-or-error inventory still reject incomplete scans.
+  public func pending() throws -> [ShareHandoffMetadata] {
+    let page = try readPage(DirectoryScan(self), strict: true)
+    guard !page.hasMore else { throw ShareHandoffError.sizeLimit }
+    return page.items
+  }
+
+  private final class DirectoryScan {
+    let directory: Int32
+    private let readName: () throws -> String?
+    private let closeStream: () -> Void
+    var lookahead: String?
+
+    init(_ store: ShareHandoffStore) throws {
+      let fd = try store.openRoot()
+      let scanFD = Darwin.dup(fd)
+      guard scanFD >= 0, let stream = Darwin.fdopendir(scanFD) else {
+        if scanFD >= 0 { Darwin.close(scanFD) }
+        Darwin.close(fd)
+        throw ShareHandoffError.storage
+      }
+      directory = fd
+      closeStream = {
+        Darwin.closedir(stream)
+        Darwin.close(fd)
+      }
+      readName = {
+        errno = 0
+        guard let entry = Darwin.readdir(stream) else {
+          guard errno == 0 else { throw ShareHandoffError.storage }
+          return nil
+        }
+        let capacity = MemoryLayout.size(ofValue: entry.pointee.d_name)
+        return withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+          pointer.withMemoryRebound(to: CChar.self, capacity: capacity) {
+            // An empty directory name is impossible. Count undecodable names
+            // against the same bound without using a lossy path to open them.
+            String(validatingCString: $0) ?? ""
+          }
+        }
+      }
+    }
+
+    deinit { closeStream() }
+
+    func nextName() throws -> String? {
+      if let lookahead {
+        self.lookahead = nil
+        return lookahead
+      }
+      return try readName()
+    }
+  }
+
+  private func readPage(_ scan: DirectoryScan, strict: Bool) throws -> PendingPage {
+    let directory = scan.directory
+    try verifyRoot(directory)
     var visited = 0
+    var skipped = 0
     var pending: [ShareHandoffMetadata] = []
     while true {
       try Task.checkCancellation()
-      errno = 0
-      guard let entry = Darwin.readdir(scan) else {
-        guard errno == 0 else { throw ShareHandoffError.storage }
+      guard let name = try scan.nextName() else { break }
+      if name == "." || name == ".." { continue }
+      // Only peek at the next name. No more than 128 leaves can be inspected.
+      if visited == Self.maximumScannedLeaves {
+        scan.lookahead = name
         break
       }
-      let capacity = MemoryLayout.size(ofValue: entry.pointee.d_name)
-      let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
-        pointer.withMemoryRebound(to: CChar.self, capacity: capacity) {
-          String(validatingCString: $0)
+      visited += 1
+      do {
+        guard !name.isEmpty else { throw ShareHandoffError.invalidSource }
+        guard name.hasSuffix(".ready") else { continue }
+        guard let id = UUID(uuidString: String(name.dropLast(6))), name == leaf(id, phase: "ready")
+        else { throw ShareHandoffError.invalidSource }
+        if let item = try pendingRecord(id, name: name, in: directory) { pending.append(item) }
+      } catch let error as ShareHandoffError {
+        guard !strict else { throw error }
+        switch error {
+        case .invalidSource, .invalidName, .sizeLimit, .changedFile, .storage:
+          // Only this leaf failed. Never claim, rename, repair or remove it.
+          skipped += 1
+        default: throw error
         }
       }
-      guard let name else { throw ShareHandoffError.storage }
-      if name == "." || name == ".." { continue }
-      visited += 1
-      guard visited <= Self.maximumScannedLeaves else { throw ShareHandoffError.sizeLimit }
-      guard name.hasSuffix(".ready") else { continue }
-      guard let id = UUID(uuidString: String(name.dropLast(6))), name == leaf(id, phase: "ready")
-      else { throw ShareHandoffError.invalidSource }
-      if let item = try pendingRecord(id, name: name, in: directory) { pending.append(item) }
     }
+    try Task.checkCancellation()
     try verifyRoot(directory)
-    return pending.sorted { $0.id.uuidString < $1.id.uuidString }
+    return PendingPage(
+      items: pending.sorted { $0.id.uuidString < $1.id.uuidString },
+      skipped: skipped, hasMore: scan.lookahead != nil)
   }
 
   private func pendingRecord(_ id: UUID, name: String, in directory: Int32) throws
@@ -97,6 +184,28 @@ public struct ShareHandoffStore: Sendable {
       throw ShareHandoffError.changedFile
     }
     return item
+  }
+
+  /// Only restore a common document or media suffix when the provider's
+  /// requested representation independently agrees with the temporary URL.
+  public static func providerFilename(
+    suggestedName: String?, representation: URL, typeMatchesExtension: Bool
+  ) throws -> String {
+    let original = suggestedName ?? representation.lastPathComponent
+    try name(original)
+    guard suggestedName != nil, typeMatchesExtension, !original.contains("."),
+      original == original.trimmingCharacters(in: .whitespacesAndNewlines)
+    else { return original }
+    let suffix = representation.pathExtension
+    guard suffix.utf8.allSatisfy({ $0 < 128 }),
+      [
+        "jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "avif", "tif", "tiff",
+        "pdf", "txt", "csv", "mp4", "mov", "m4v", "mp3", "m4a", "wav", "aac", "flac",
+      ].contains(suffix.lowercased())
+    else { return original }
+    let candidate = original + "." + suffix
+    guard (try? name(candidate)) != nil else { return original }
+    return candidate
   }
 
   /// Call inside loadFileRepresentation's callback, before its temporary URL expires. No await.

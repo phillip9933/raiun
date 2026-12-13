@@ -89,13 +89,15 @@ final class ShareFileViewController: UIViewController {
     saveButton.isEnabled = false
     report(String(localized: "Saving file…"))
     let suggestedName = attachment.suggestedName
+    let contentIdentifier = attachment.contentIdentifier
     providerProgress = attachment.provider.loadFileRepresentation(
-      forTypeIdentifier: attachment.contentIdentifier
+      forTypeIdentifier: contentIdentifier
     ) { [weak self] temporaryFile, error in
       // The provider can delete the URL when this callback returns. Only the outcome crosses actors.
       guard
         let result = job.publishFromCallback(
-          temporaryFile: temporaryFile, providerFailed: error != nil, suggestedName: suggestedName)
+          temporaryFile: temporaryFile, providerFailed: error != nil, suggestedName: suggestedName,
+          contentIdentifier: contentIdentifier)
       else { return }
       Task { @MainActor [weak self] in self?.finish(result) }
     }
