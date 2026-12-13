@@ -110,11 +110,124 @@ final class FolderSyncDecisionTests: XCTestCase {
 
   private func review(
     local: [Review.Entry<Phone>], remote: [Review.Entry<Server>] = [],
-    history: [Review.Entry<Review.History>] = []
+    history: [Review.Entry<Review.History>] = [], offerServerCopies: Bool = false
   ) throws -> [Review.Entry<Decision>] {
     try Review.compare(
       local: .init(entries: local, complete: true), remote: .init(entries: remote, complete: true),
-      history: history)
+      history: history, offerServerCopies: offerServerCopies)
+  }
+
+  func testConflictCopiesRequireOptInAndKeepTheTwoReviewedVersions() throws {
+    let name = "report.pdf"
+    let records: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: pair, pendingDownload: false))
+    ]
+    let local: [Review.Entry<Phone>] = [.init(name: name, value: .file(edit))]
+    let remote: [Review.Entry<Server>] = [.init(name: name, value: .file(revision))]
+    for (history, conflict) in [
+      ([], Decision.Conflict.noCommonBaseline), (records, .bothEdited),
+    ] {
+      XCTAssertEqual(
+        try review(local: local, remote: remote, history: history).first?.value,
+        .conflict(conflict))
+      XCTAssertEqual(
+        try review(local: local, remote: remote, history: history, offerServerCopies: true)
+          .first?.value,
+        .offerServerCopy(
+          .init(
+            local: edit, remote: revision,
+            destinationName: "Raiun server copy-f3d5555331a6b5dc-report.pdf")))
+    }
+    XCTAssertEqual(
+      try review(
+        local: [.init(name: name, value: .file(phone))], remote: remote, history: records,
+        offerServerCopies: true
+      ).first?.value,
+      .offerServerCopy(
+        .init(
+          local: phone, remote: revision,
+          destinationName: "Raiun server copy-f3d5555331a6b5dc-report.pdf")))
+  }
+
+  func testConflictCopiesRejectInterruptedMissingReplacedUnverifiedAndAliasedOriginals() throws {
+    let name = "café.pdf"
+    let local: [Review.Entry<Phone>] = [.init(name: name, value: .file(edit))]
+    let current: [Review.Entry<Server>] = [.init(name: name, value: .file(revision))]
+    let replaced = try XCTUnwrap(Decision.Remote(resourceID: "replacement", etag: revision.etag))
+    let tracked: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: pair, pendingDownload: false))
+    ]
+    let pending: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: nil, pendingDownload: true))
+    ]
+    XCTAssertEqual(
+      try review(local: local, remote: current, history: pending, offerServerCopies: true)
+        .first?.value, .conflict(.interruptedDownload))
+    XCTAssertEqual(
+      try review(
+        local: local, remote: [.init(name: name, value: .file(replaced))],
+        history: tracked, offerServerCopies: true
+      ).first?.value, .conflict(.remoteIdentityChanged))
+    XCTAssertEqual(
+      try review(local: local, history: tracked, offerServerCopies: true).first?.value,
+      .conflict(.previousCopyMissing))
+    XCTAssertEqual(
+      try review(
+        local: local, remote: [.init(name: name, value: .unverified)],
+        offerServerCopies: true
+      ).first?.value, .awaitingVerification)
+    XCTAssertEqual(
+      try review(
+        local: local, remote: [.init(name: "cafe\u{301}.pdf", value: .file(revision))],
+        offerServerCopies: true
+      ).map(\.value), [.conflict(.occupied), .conflict(.occupied)])
+  }
+
+  func testConflictCopyNameReservesBothInventoriesAndNeverOffersCopiesOfCopies() throws {
+    let original = "report.pdf"
+    let destination = "Raiun server copy-f3d5555331a6b5dc-report.pdf"
+    let local: [Review.Entry<Phone>] = [.init(name: original, value: .file(edit))]
+    let remote: [Review.Entry<Server>] = [.init(name: original, value: .file(revision))]
+    for occupied in [destination, destination.uppercased(), ".\(destination).icloud"] {
+      let withLocalOccupant = try review(
+        local: local + [.init(name: occupied, value: .unverified)], remote: remote,
+        offerServerCopies: true)
+      let withRemoteOccupant = try review(
+        local: local, remote: remote + [.init(name: occupied, value: .unverified)],
+        offerServerCopies: true)
+      for rows in [withLocalOccupant, withRemoteOccupant] {
+        XCTAssertEqual(rows.first { $0.name == original }?.value, .conflict(.noCommonBaseline))
+        XCTAssertFalse(rows.contains { $0.name == destination })
+      }
+    }
+    let later = try XCTUnwrap(Decision.Remote(resourceID: revision.resourceID, etag: "\"later\""))
+    let laterRows = try review(
+      local: local + [.init(name: destination, value: .file(phone))],
+      remote: [.init(name: original, value: .file(later))], offerServerCopies: true)
+    XCTAssertEqual(laterRows.map(\.name), [original])
+    let fresh = try XCTUnwrap(laterRows.first)
+    guard case .offerServerCopy(let copy) = fresh.value else {
+      return XCTFail("A new remote revision needs a different reviewed destination")
+    }
+    XCTAssertNotEqual(copy.destinationName, destination)
+  }
+
+  func testConflictCopyNameFitsLongUnicodeAndKeepsAnOrdinaryExtension() throws {
+    for name in [
+      String(repeating: "界", count: 83) + ".png",
+      String(repeating: "a", count: 59) + "📄.png",
+    ] {
+      let review = try review(
+        local: [.init(name: name, value: .file(edit))],
+        remote: [.init(name: name, value: .file(revision))], offerServerCopies: true)
+      guard case .offerServerCopy(let copy)? = review.first?.value else {
+        return XCTFail("Expected a legal sibling name for the long filename")
+      }
+      XCTAssertLessThanOrEqual(copy.destinationName.utf8.count, 255)
+      XCTAssertTrue(copy.destinationName.hasSuffix(".png"))
+      XCTAssertFalse(copy.destinationName.contains("\u{FFFD}"))
+      XCTAssertTrue(Review.validCopyName(copy.destinationName))
+    }
   }
 
   func testReviewUsesExactPerNameHistoryAndKeepsMissingPairsVisible() throws {

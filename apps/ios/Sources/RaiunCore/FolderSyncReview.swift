@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Read-only comparison of the direct children of one ordinary folder pair.
@@ -5,6 +6,8 @@ import Foundation
 /// An incomplete inventory cannot prove even a single name is safe to create.
 public enum FolderSyncReview {
   public static let maximumFileBytes = 16 * 1_024 * 1_024
+  private static let serverCopyPrefix = "Raiun server copy-"
+  private static let foldedServerCopyPrefix = foldedName(serverCopyPrefix)
   static func foldedName(_ name: String) -> String {
     name.precomposedStringWithCompatibilityMapping.folding(
       options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
@@ -62,7 +65,8 @@ public enum FolderSyncReview {
 
   public static func compare(
     local: Inventory<Decision.Local>, remote: Inventory<Decision.Remote>,
-    history: [Entry<History>]
+    history: [Entry<History>], offerServerCopies: Bool = false,
+    serverCopies: [Entry<Decision.Baseline>] = [], offerCloudRestore: Bool = false
   ) throws -> [Entry<Decision>] {
     try Task.checkCancellation()
     try local.validate()
@@ -71,6 +75,8 @@ public enum FolderSyncReview {
     let phone = try index.add(local.entries)
     let server = try index.add(remote.entries)
     let prior = try index.add(history)
+    // Sibling receipts can prove a matching version, never absence or a restore.
+    let copies = try index.add(serverCopies)
     var rows: [Entry<Decision>] = []
     for key in index.names.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       try Task.checkCancellation()
@@ -79,26 +85,102 @@ public enum FolderSyncReview {
       let decision: Decision
       if index.collisions.contains(name.folded) || name.folded.hasSuffix(".vault") {
         decision = .conflict(.occupied)
+      } else if copies[key] != nil, phone[key] == nil || server[key] == nil {
+        decision = .conflict(.previousCopyMissing)
+      } else if let saved = copies[key], case .file(let current)? = server[key],
+        !saved.remote.resourceID.utf8.elementsEqual(current.resourceID.utf8)
+      {
+        decision = .conflict(.remoteIdentityChanged)
+      } else if offerCloudRestore, server[key] == nil, case .file(let local)? = phone[key],
+        let history = prior[key], !history.pendingDownload, let baseline = history.baseline,
+        baseline.local == local
+      {
+        decision = .offerCloudRestore(baseline)
       } else if phone[key] == nil, case .file(let remote)? = server[key],
         let history = prior[key], !history.pendingDownload, let baseline = history.baseline,
         baseline.remote == remote
       {
         decision = .offerDeviceRestore(baseline)
       } else {
-        decision = Decision.compare(
+        let compared = Decision.compare(
           baseline: prior[key]?.baseline, local: phone[key] ?? .missing,
           remote: server[key] ?? .missing, pendingDownload: prior[key]?.pendingDownload ?? false)
+        if offerServerCopies, canSaveSibling(compared),
+          case .file(let local)? = phone[key], case .file(let remote)? = server[key],
+          let destinationName = serverCopyName(for: name.original, remote: remote)
+        {
+          let saved = copies[key]
+          let folded = foldedName(destinationName)
+          let placeholder = index.equivalents.contains(foldedName(".\(destinationName).icloud"))
+          if saved?.remote == remote, saved?.local == local {
+            // The user reconciled the originals. Do not change history during review.
+            decision = .unchanged
+          } else if !index.equivalents.contains(folded), !placeholder {
+            decision = .offerServerCopy(
+              .init(
+                local: local, remote: remote, destinationName: destinationName,
+                previousDownload: saved?.remote == remote ? saved?.local : nil))
+          } else if !placeholder, !index.collisions.contains(folded), saved?.remote == remote,
+            case .file(let sibling)? = phone[Data(destinationName.utf8)], saved?.local == sibling
+          {
+            decision = .serverCopySaved
+          } else {
+            decision = compared
+          }
+        } else {
+          decision = compared
+        }
       }
       rows.append(Entry(name: name.original, value: decision))
     }
     return rows
   }
 
+  private static func canSaveSibling(_ decision: Decision) -> Bool {
+    switch decision {
+    case .conflict(.noCommonBaseline), .conflict(.bothEdited),
+      .suggestDownload(_, preserving: .some):
+      true
+    default: false
+    }
+  }
+
+  static func serverCopyName(for original: String, remote: Decision.Remote) -> String? {
+    guard validCopyName(original) else { return nil }
+    // Match the Android version suffix without exposing the resource identifier or ETag.
+    var version = Data()
+    for part in [remote.resourceID, remote.etag] {
+      guard let length = UInt32(exactly: part.utf8.count) else { return nil }
+      var count = length.bigEndian
+      withUnsafeBytes(of: &count) { version.append(contentsOf: $0) }
+      version.append(contentsOf: part.utf8)
+    }
+    let suffix = SHA256.hash(data: version).prefix(8).map { String(format: "%02x", $0) }.joined()
+    var labelUnits = original.utf16.prefix(60)
+    if let last = labelUnits.last, (0xD800...0xDBFF).contains(last) {
+      labelUnits = labelUnits.dropLast()
+    }
+    let label = String(decoding: labelUnits, as: UTF16.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    var destination = "\(serverCopyPrefix)\(suffix)-\(label)"
+    if let dot = original.lastIndex(of: ".") {
+      let ext = original[original.index(after: dot)...]
+      if (1...10).contains(ext.utf8.count),
+        ext.utf8.allSatisfy({
+          (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        }), !label.hasSuffix(".\(ext)")
+      {
+        destination += ".\(ext)"
+      }
+    }
+    return validCopyName(destination) ? destination : nil
+  }
+
   private struct Name {
     let original: String
     let folded: String
     var artifact: Bool {
-      folded.hasPrefix("raiun server copy-") || folded.hasPrefix(".trashed-")
+      folded.hasPrefix(FolderSyncReview.foldedServerCopyPrefix) || folded.hasPrefix(".trashed-")
         || folded.hasPrefix(".pending-")
     }
   }

@@ -7,15 +7,34 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 ### December 13 follow-up to Android beta 11
 
 Android's local beta 11 fixes on `361fdb7` are the interaction reference.
-The installed iPhone SE baseline is still `9f9ccfe6`. That build displayed
-the JPEG and saved MP4 poster. The following changes are local and await
-Xcode and device checks.
+[Development build 21541d90](https://github.com/phillip9933/raiun/commit/21541d90f114622f3e7b8ff4c57e4227966db650)
+was installed in place on the second-generation SE running iOS 27.2.1.
+The [GitHub matrix](https://github.com/phillip9933/raiun/actions/runs/49069252902)
+passed 995 core and 190 focused app and UI tests on each toolchain. One
+physical file protection check was skipped on each simulator. The 27.2 job
+needed a new runner because the first had only the Duo-specific runtime.
+The development package includes the main app only.
 
-| Area | Implemented in source | Still to check or implement |
+| Area | Checked on the SE with synthetic data | Still to check or implement |
 | --- | --- | --- |
-| Two-way sync | Explicit device and cloud folders, Save & review, Compare files, single-file confirmation, verified receipts, explicit restoration of a missing device file | Real Files providers, concurrent server creates, nested folders, edits, server-copy conflict handling, restore to cloud, scheduling |
-| Cloud video | After an explicit missing server preview, request limited ranges for a foreground MP4 or MOV poster | AVFoundation and real DAV range headers on the SE, including a clip never saved offline |
-| Bottom navigation | Outline every pinned row while drag handles are visible | Verify the SE drag, neighboring row edges, arrow mode, cancellation and relaunch |
+| Backup & sync | Selected an empty On My iPhone folder and an isolated Personal subfolder. Save & review left the server file available for explicit download. Apple Files showed the 70-byte copy. Duplicating it locally produced a new upload with a space in its name. OpenCloud showed both names after reload. Both files compared up to date. | Other Files providers, restore to device, concurrent creates, nested folders, uploading edits and scheduling remain open. |
+| Cloud video | A new cloud-only H.264 MP4 changed from an icon on 9f9ccfe6 to a poster. It appeared alongside the saved MP4 and JPEG in all six samples after launch and navigation. | Large media, MOV, metered and interrupted playback cases on device. The screen checks do not identify which network response supplied a frame. |
+| Bottom navigation | Recents moved from first to third during a draft drag. Other row borders remained visible. Cancel kept the original five-tab order. | The simulator showed clipped outer corners. A local adjustment needs a native build and a visual recheck. |
+
+Returning from Apple Files reopened the Backups tab on 21541d90. The saved
+pair and its last verified copy were intact. The follow-up keeps the tab
+selection in the current scene for the same account, while discarding the
+old comparison. It lists available actions first and checks directory
+identity as well as path when reserving a local folder.
+
+The follow-up after 21541d90 adds explicit **Save server copy** for
+conflicts and remote edits. It creates a new device file, verifies its
+contents and records separate evidence. It leaves both originals in place.
+The **Restore to cloud** path is exercised only against a synthetic server
+with atomic create support. Live accounts have no verified guarantee of
+that behavior. The existing create-only upload still depends on the server
+honoring If-None-Match throughout publication. Avoid concurrent writers.
+These follow-ups have local test coverage and are outside the installed build.
 
 ### December 13 local review
 

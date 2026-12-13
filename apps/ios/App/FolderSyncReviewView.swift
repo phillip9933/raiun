@@ -125,8 +125,16 @@ struct FolderSyncReviewView: View {
         Text(
           "Upload \(row.name) to \(pair.space.destinationLabel(for: pair.folder))? Avoid simultaneous changes. Some servers may replace a file created at the same time."
         )
+      } else if case .offerCloudRestore = row.value {
+        Text(
+          "Restore \(row.name) to \(pair.space.destinationLabel(for: pair.folder)) from the verified device copy? Avoid simultaneous changes. Some servers may replace a file created at the same time."
+        )
       } else if case .offerDeviceRestore = row.value {
         Text("Restore the missing file \(row.name) in \(pair.name) from the verified cloud copy?")
+      } else if case .offerServerCopy(let conflict) = row.value {
+        Text(
+          "Save the server version of \(row.name) as \(conflict.destinationName) in \(pair.name)? Both originals will stay in place."
+        )
       } else {
         Text("Download \(row.name) to \(pair.name)?")
       }
@@ -147,18 +155,30 @@ struct FolderSyncReviewView: View {
   }
 
   @ViewBuilder private func results(_ preview: FolderSyncPreview) -> some View {
+    let results = FolderSyncReviewResults(rows: preview.rows)
     Section("Review changes") {
       if preview.rows.isEmpty {
         Text("Both folders are empty.").raiunSettingsRowSurface()
+      } else {
+        VStack(alignment: .leading, spacing: 3) {
+          LabeledContent("Actions available", value: results.actionable.count.formatted())
+          LabeledContent("Manual checks", value: results.manualChecks.count.formatted())
+          LabeledContent("Up to date", value: results.upToDate.count.formatted())
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
+        .raiunSettingsRowSurface()
       }
-      ForEach(preview.rows, id: \.name.utf8Identity) { row in
+      ForEach(results.orderedRows, id: \.name.utf8Identity) { row in
+        let copy = FolderSyncPreview.copy(for: row)
         VStack(alignment: .leading, spacing: 6) {
           Text(verbatim: row.name).fixedSize(horizontal: false, vertical: true)
-          if FolderSyncPreview.copy(for: row) != nil {
+          if let explanation = explanation(row.value, copy: copy) {
+            Text(explanation).font(.footnote).foregroundStyle(theme.mutedText)
+          }
+          if copy != nil {
             Button(copyLabel(row)) { pending = row }
               .buttonStyle(.borderless).disabled(!ready)
-          } else {
-            Text(explanation(row.value)).font(.footnote).foregroundStyle(theme.mutedText)
           }
         }
         .raiunSettingsRowSurface()
@@ -169,12 +189,23 @@ struct FolderSyncReviewView: View {
   private func copyLabel(_ row: FolderSyncPreview.Row) -> LocalizedStringKey {
     if case .suggestUpload = row.value { return "Upload to cloud" }
     if case .offerDeviceRestore = row.value { return "Restore to device" }
+    if case .offerCloudRestore = row.value { return "Restore to cloud" }
+    if case .offerServerCopy = row.value { return "Save server copy" }
     return "Download to device"
   }
 
-  private func explanation(_ decision: FolderSyncDecision) -> LocalizedStringKey {
-    switch decision {
+  private func explanation(
+    _ decision: FolderSyncDecision, copy: FolderSyncPreview.Copy?
+  ) -> LocalizedStringKey? {
+    switch copy {
+    case .upload?, .download?: return "New file"
+    case .restoreDevice?, .restoreCloud?: return nil
+    case .saveServerCopy?, nil: break
+    }
+    return switch decision {
     case .unchanged: "Up to date"
+    case .serverCopySaved: "Server copy saved. Review both originals."
+    case .conflict(.noCommonBaseline), .conflict(.bothEdited): "Conflict. Review both copies."
     case .conflict(.previousCopyMissing): "A previous copy is missing. Check both folders."
     case .conflict(.interruptedDownload): "Check the interrupted download."
     case .conflict(.occupied): "Skipped folder, protected item or ambiguous name."
@@ -227,7 +258,12 @@ struct FolderSyncReviewView: View {
       defer { task = nil }
       do {
         try await store.applyFolderSync(row, review: review)
-        if current { status = "Copy verified. Compare again to see remaining changes." }
+        guard current else { return }
+        if case .offerServerCopy(let conflict) = row.value {
+          status = "Saved \(conflict.destinationName). The originals still need review."
+        } else {
+          status = "Copy verified. Compare again to see remaining changes."
+        }
       } catch {
         if current { status = "Copy not confirmed. Check both folders and compare again." }
       }
@@ -247,6 +283,27 @@ struct FolderSyncReviewView: View {
       try store.forgetSyncPair(pair.id, revision: revision, context: session)
       dismiss()
     } catch { status = "Reopen sync to check this pair." }
+  }
+}
+
+struct FolderSyncReviewResults {
+  private(set) var actionable: [FolderSyncPreview.Row] = []
+  private(set) var manualChecks: [FolderSyncPreview.Row] = []
+  private(set) var upToDate: [FolderSyncPreview.Row] = []
+
+  var orderedRows: [FolderSyncPreview.Row] { actionable + manualChecks + upToDate }
+
+  init(rows: [FolderSyncPreview.Row]) {
+    // The comparison already orders names by their original UTF-8 bytes.
+    for row in rows {
+      if FolderSyncPreview.copy(for: row) != nil {
+        actionable.append(row)
+      } else if row.value == .unchanged {
+        upToDate.append(row)
+      } else {
+        manualChecks.append(row)
+      }
+    }
   }
 }
 

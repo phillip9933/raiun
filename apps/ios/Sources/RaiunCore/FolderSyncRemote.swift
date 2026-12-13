@@ -1,6 +1,11 @@
 import Foundation
 
 extension OpenCloudClient {
+  /// Restoring a deleted path can race another client's restore. HEAD and the
+  /// final response cannot prove that a conditional create is atomic through
+  /// publication. No current server discovery field guarantees that behavior.
+  public var supportsAtomicSyncCreation: Bool { false }
+
   /// The complete Depth 1 inventory can prove absence. A display listing cannot.
   public func folderSyncInventory(
     space: CloudSpace, folder: URL, folderID: String, credential: AccessCredential,

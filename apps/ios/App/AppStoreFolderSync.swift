@@ -144,7 +144,8 @@ extension AppStore {
         requireCurrent: { try await self.requireSync(scope) })
       try await self.requireSync(scope)
       let local = try pair.source.syncInventory(account: account, expectedLineage: pair.lineage)
-      return try pair.compare(local: local, remote: remote)
+      return try pair.compare(
+        local: local, remote: remote, offerCloudRestore: client.supportsAtomicSyncCreation)
     }
     try requireSync(scope)
     guard try syncPairs(scope.session).revision == revision else {
@@ -197,7 +198,10 @@ extension AppStore {
     var expected = revision
     let verified: FolderSyncDecision.Baseline
     switch copy {
-    case .upload(let local):
+    case .upload(let local), .restoreCloud(let local, _):
+      if case .restoreCloud = copy, !client.supportsAtomicSyncCreation {
+        throw FolderSyncPreview.Failure.stale
+      }
       let remote = try await network {
         let bytes = try pair.source.syncRead(
           name: name, expected: local, account: account, expectedLineage: pair.lineage,
@@ -208,7 +212,36 @@ extension AppStore {
           name: name, bytes: bytes, space: pair.space, folder: pair.folder, folderID: pair.folderID,
           credential: authorization, requireCurrent: check)
       }
+      if case .restoreCloud(_, let previous) = copy {
+        try await check()
+        _ = try disk.recordCloudRestore(
+          pair.id, name: name, previous: .init(local: local, remote: previous), created: remote,
+          for: account, revision: revision)
+        return
+      }
       verified = .init(local: local, remote: remote)
+    case .saveServerCopy(let conflict):
+      let published = try await network {
+        let bytes = try await client.folderSyncDownload(
+          name: name, expected: conflict.remote, space: pair.space, folder: pair.folder,
+          folderID: pair.folderID, credential: authorization, requireCurrent: check)
+        try await check()
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        guard let fingerprint = FolderSyncDecision.Local(sha256: digest),
+          conflict.previousDownload.map({ $0 == fingerprint }) ?? true
+        else { throw FolderSyncPreview.Failure.stale }
+        try pair.source.syncCreate(
+          name: conflict.destinationName, bytes: bytes, account: account,
+          expectedLineage: pair.lineage, preserving: (name, conflict.local),
+          requireCurrent: { try admission.require() })
+        return fingerprint
+      }
+      try await check()
+      // A sibling is not a common baseline for the two originals.
+      _ = try disk.recordServerCopy(
+        pair.id, name: name, verified: .init(local: published, remote: conflict.remote),
+        for: account, revision: revision)
+      return
     case .download(let remote), .restoreDevice(let remote, _):
       let bytes = try await network {
         try await client.folderSyncDownload(

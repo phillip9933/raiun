@@ -1,6 +1,321 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Actions available": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verfügbare Aktionen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acciones disponibles"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions disponibles"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行できる操作"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ações disponíveis"
+          }
+        }
+      }
+    },
+    "Manual checks": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuell prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisión manual"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifications manuelles"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動確認"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificações manuais"
+          }
+        }
+      }
+    },
+    "Conflict. Review both copies.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konflikt. Prüfe beide Kopien."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicto. Revisa ambas copias."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflit. Vérifiez les deux copies."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "競合しています。両方のコピーを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflito. Reveja ambas as cópias."
+          }
+        }
+      }
+    },
+    "Restore to cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Cloud wiederherstellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer dans le cloud"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドに復元"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar na nuvem"
+          }
+        }
+      }
+    },
+    "Restore %@ to %@ from the verified device copy? Avoid simultaneous changes. Some servers may replace a file created at the same time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ aus der geprüften Gerätekopie in %2$@ wiederherstellen? Vermeide gleichzeitige Änderungen. Manche Server ersetzen möglicherweise eine gleichzeitig erstellte Datei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Restaurar %1$@ en %2$@ desde la copia verificada del dispositivo? Evita los cambios simultáneos. Algunos servidores pueden reemplazar un archivo creado al mismo tiempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurer %1$@ dans %2$@ à partir de la copie vérifiée sur cet appareil ? Évitez les modifications simultanées. Certains serveurs peuvent remplacer un fichier créé au même moment."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス上の確認済みコピーから「%1$@」を「%2$@」に復元しますか？ 同時に変更しないでください。サーバーによっては同時に作成されたファイルが置き換えられる場合があります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar %1$@ em %2$@ a partir da cópia verificada do dispositivo? Evite alterações simultâneas. Alguns servidores podem substituir um ficheiro criado ao mesmo tempo."
+          }
+        }
+      }
+    },
+    "Save server copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serverkopie sichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia del servidor"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la copie du serveur"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーのコピーを保存"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia do servidor"
+          }
+        }
+      }
+    },
+    "Save the server version of %@ as %@ in %@? Both originals will stay in place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Serverversion von %1$@ als %2$@ in %3$@ sichern? Beide Originale bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Guardar la versión del servidor de %1$@ como %2$@ en %3$@? Se conservarán ambos originales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la version de %1$@ du serveur sous le nom %2$@ dans %3$@ ? Les deux originaux seront conservés."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」のサーバー版を「%3$@」に「%2$@」として保存しますか？ 元のファイルは両方ともそのまま残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar a versão do servidor de %1$@ como %2$@ em %3$@? Ambos os originais serão mantidos."
+          }
+        }
+      }
+    },
+    "Saved %@. The originals still need review.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ gesichert. Prüfe noch die beiden Originale."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha guardado %@. Aún debes revisar los originales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ enregistré. Les originaux restent à vérifier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」を保存しました。元のファイルを両方確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ guardado. Ainda é necessário rever os originais."
+          }
+        }
+      }
+    },
+    "Server copy saved. Review both originals.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serverkopie gesichert. Prüfe beide Originale."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia del servidor guardada. Revisa ambos originales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie du serveur enregistrée. Vérifiez les deux originaux."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーのコピーを保存しました。両方の元ファイルを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia do servidor guardada. Reveja ambos os originais."
+          }
+        }
+      }
+    },
     "Recovered unsaved edits. Save on this device to keep them.": {
       "extractionState": "manual",
       "localizations": {

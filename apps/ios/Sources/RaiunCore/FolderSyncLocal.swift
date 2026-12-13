@@ -54,12 +54,20 @@ extension FolderBackupSource {
 
   public func syncCreate(
     name: String, bytes: Data, account: CloudAccount, expectedLineage: [Data],
+    preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
     requireCurrent: @escaping @Sendable () throws -> Void
   ) throws {
     try requireCurrent()
     try withResolvedDirectory(account: account) { root in
       try Self.coordinatedSyncWrite(root) { coordinated in
         try FolderSyncLocal.requireSameURL(root, coordinated)
+        // An editor may have saved during the download. Check again under the
+        // same provider coordination as the exclusive sibling creation.
+        if let original {
+          _ = try FolderSyncLocal.read(
+            name: original.name, expected: original.version, at: coordinated,
+            expectedLineage: expectedLineage, requireCurrent: requireCurrent)
+        }
         try FolderSyncLocal.create(
           name: name, bytes: bytes, at: coordinated, expectedLineage: expectedLineage,
           requireCurrent: requireCurrent)

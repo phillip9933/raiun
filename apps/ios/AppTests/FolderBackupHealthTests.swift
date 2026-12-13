@@ -5,6 +5,36 @@ import XCTest
 @testable import Raiun
 
 final class FolderBackupHealthTests: XCTestCase {
+  func testSyncReviewShowsEligibleActionsBeforeManualChecksAndCurrentFiles() throws {
+    let local = try XCTUnwrap(FolderSyncDecision.Local(sha256: String(repeating: "a", count: 64)))
+    let remote = try XCTUnwrap(FolderSyncDecision.Remote(resourceID: "fixture", etag: "\"1\""))
+    let baseline = FolderSyncDecision.Baseline(local: local, remote: remote)
+    let rows: [FolderSyncPreview.Row] = [
+      .init(name: "a-current.txt", value: .unchanged),
+      .init(name: "b-conflict.txt", value: .conflict(.bothEdited)),
+      .init(name: "c-upload.txt", value: .suggestUpload(source: local, destination: nil)),
+      .init(name: "d-restore.txt", value: .offerCloudRestore(baseline)),
+      .init(name: "e-replace.txt", value: .suggestUpload(source: local, destination: remote)),
+      .init(name: "f-current.txt", value: .unchanged),
+      .init(name: "g-saved-copy.txt", value: .serverCopySaved),
+      .init(name: "h-download.txt", value: .suggestDownload(source: remote, preserving: nil)),
+    ]
+
+    let review = FolderSyncReviewResults(rows: rows)
+
+    XCTAssertEqual(
+      review.actionable.map(\.name), ["c-upload.txt", "d-restore.txt", "h-download.txt"])
+    XCTAssertEqual(
+      review.manualChecks.map(\.name), ["b-conflict.txt", "e-replace.txt", "g-saved-copy.txt"])
+    XCTAssertEqual(review.upToDate.map(\.name), ["a-current.txt", "f-current.txt"])
+    XCTAssertEqual(
+      review.orderedRows.map(\.name),
+      [
+        "c-upload.txt", "d-restore.txt", "h-download.txt", "b-conflict.txt", "e-replace.txt",
+        "g-saved-copy.txt", "a-current.txt", "f-current.txt",
+      ])
+  }
+
   func testOnlyTheOwnedActiveUploadCanShowProgress() {
     var health = FolderBackupHealth(profileID: UUID(), accountID: "account", reviewedCount: 2)
     let progress = FileUploadProgress(sent: 25, total: 100)

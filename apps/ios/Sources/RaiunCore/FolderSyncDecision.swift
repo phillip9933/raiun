@@ -45,6 +45,26 @@ public enum FolderSyncDecision: Equatable, Sendable {
     }
   }
 
+  public struct ServerCopy: Equatable, Sendable {
+    public let local: Local
+    public let remote: Remote
+    public let destinationName: String
+    public let previousDownload: Local?
+
+    init(local: Local, remote: Remote, destinationName: String, previousDownload: Local? = nil) {
+      self.local = local
+      self.remote = remote
+      self.destinationName = destinationName
+      self.previousDownload = previousDownload
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.local == rhs.local && lhs.remote == rhs.remote
+        && lhs.previousDownload == rhs.previousDownload
+        && lhs.destinationName.utf8.elementsEqual(rhs.destinationName.utf8)
+    }
+  }
+
   public enum Observation<Version: Sendable>: Sendable {
     case file(Version)
     /// Only a complete inventory of the bound parent can establish absence.
@@ -63,6 +83,10 @@ public enum FolderSyncDecision: Equatable, Sendable {
   case conflict(Conflict)
   /// Only an explicit restore can recreate a missing, previously verified local file.
   case offerDeviceRestore(Baseline)
+  case offerCloudRestore(Baseline)
+  /// Save this exact server version beside both unchanged originals.
+  case offerServerCopy(ServerCopy)
+  case serverCopySaved
   /// A nil destination requires a create-only operation.
   case suggestUpload(source: Local, destination: Remote?)
   /// Keep a changed server file beside the local version when one exists.

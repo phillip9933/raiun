@@ -18,6 +18,8 @@ public final class FolderSyncPreview: Identifiable {
     case upload(FolderSyncDecision.Local)
     case download(FolderSyncDecision.Remote)
     case restoreDevice(FolderSyncDecision.Remote, matching: FolderSyncDecision.Local)
+    case restoreCloud(FolderSyncDecision.Local, previous: FolderSyncDecision.Remote)
+    case saveServerCopy(FolderSyncDecision.ServerCopy)
   }
 
   public init(
@@ -36,6 +38,12 @@ public final class FolderSyncPreview: Identifiable {
     case .suggestUpload(let local, nil): return .upload(local)
     case .suggestDownload(let remote, nil): return .download(remote)
     case .offerDeviceRestore(let saved): return .restoreDevice(saved.remote, matching: saved.local)
+    case .offerCloudRestore(let saved): return .restoreCloud(saved.local, previous: saved.remote)
+    case .offerServerCopy(let copy):
+      guard let expected = FolderSyncReview.serverCopyName(for: row.name, remote: copy.remote),
+        expected.utf8.elementsEqual(copy.destinationName.utf8)
+      else { return nil }
+      return .saveServerCopy(copy)
     default: return nil
     }
   }

@@ -14,6 +14,10 @@ final class FolderSyncPairTests: XCTestCase {
   private let folder = Data(repeating: 2, count: 32)
   private let sibling = Data(repeating: 3, count: 32)
   private let child = Data(repeating: 4, count: 32)
+  private let rootIdentity = Data(repeating: 5, count: 32)
+  private let folderIdentity = Data(repeating: 6, count: 32)
+  private let siblingIdentity = Data(repeating: 7, count: 32)
+  private let childIdentity = Data(repeating: 8, count: 32)
 
   private func account() -> CloudAccount {
     CloudAccount(id: UUID().uuidString, server: server, displayName: "Test")
@@ -36,7 +40,7 @@ final class FolderSyncPairTests: XCTestCase {
     return FolderSyncPair(
       name: "Device", source: source, space: space,
       folder: space.davRoot.appendingPathComponent(name, isDirectory: true),
-      folderID: "folder", lineage: local ?? [root, folder])
+      folderID: "folder", lineage: local ?? [folderIdentity, root, folder])
   }
 
   private func fixture() throws -> FolderBackupProfileStore {
@@ -56,7 +60,7 @@ final class FolderSyncPairTests: XCTestCase {
     XCTAssertTrue(try store.read(for: first).profiles.isEmpty)
     XCTAssertNil(try store.syncPairs(for: first).pairs.first?.lastVerifiedCopy)
     XCTAssertTrue(try store.syncPairs(for: other).pairs.isEmpty)
-    let different = try pair(other, local: [root, sibling])
+    let different = try pair(other, local: [siblingIdentity, root, sibling])
     try store.addSyncPair(different, for: other)
     try store.removeAccount(first.id)
     XCTAssertTrue(try store.syncPairs(for: first).pairs.isEmpty)
@@ -69,17 +73,89 @@ final class FolderSyncPairTests: XCTestCase {
     let second = account()
     let p = try pair(first)
     try store.addSyncPair(p, for: first)
-    for lineage in [[root], [root, folder], [root, folder, child]] {
-      XCTAssertThrowsError(try store.addSyncPair(pair(second, local: lineage), for: second))
+    for lineage in [
+      [rootIdentity, root],
+      [siblingIdentity, root, folder],  // Same path after the directory identity changed.
+      [childIdentity, root, folder, child],
+      [folderIdentity, root, sibling],  // Same directory through an alternate path.
+    ] {
+      XCTAssertThrowsError(try store.addSyncPair(pair(second, local: lineage), for: second)) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .overlap)
+      }
     }
     for cloud in ["folder", "Folder/child", "FOLDER"] {
       XCTAssertThrowsError(
-        try store.addSyncPair(pair(first, local: [root, sibling], name: cloud), for: first))
+        try store.addSyncPair(
+          pair(first, local: [siblingIdentity, root, sibling], name: cloud), for: first))
     }
-    try store.addSyncPair(pair(first, local: [root, sibling], name: "Folder2"), for: first)
+    try store.addSyncPair(
+      pair(first, local: [siblingIdentity, root, sibling], name: "Folder2"), for: first)
     XCTAssertTrue(p.overlaps(space: p.space, folder: p.space.davRoot))
     XCTAssertFalse(
       p.overlaps(space: p.space, folder: p.space.davRoot.appendingPathComponent("Folder2")))
+  }
+
+  func testUnusableLineageCannotClearAReservation() async throws {
+    let store = try fixture()
+    let owner = account()
+    let valid = [folderIdentity, root, folder]
+    for lineage in [[], [root], [Data([1]), root], [folderIdentity, Data([1])], [root, root]] {
+      XCTAssertTrue(FolderSyncPair.overlaps(lineage, valid))
+      XCTAssertTrue(FolderSyncPair.overlaps(valid, lineage))
+      XCTAssertThrowsError(try store.requireFreeLocalFolder(lineage, account: owner)) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .overlap)
+      }
+    }
+  }
+
+  func testSeparateServerReceiptRecognizesOnlyTheExactSavedVersion() async throws {
+    let store = try fixture()
+    let owner = account()
+    let p = try pair(owner)
+    try store.addSyncPair(p, for: owner)
+    let revision = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    let name = "plan.txt"
+    let other = try XCTUnwrap(Decision.Local(sha256: String(repeating: "c", count: 64)))
+    let version = Decision.Baseline(local: other, remote: remote)
+    let saved = try store.recordServerCopy(
+      p.id, name: name, verified: version, for: owner, revision: revision)
+    let reopened = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    let copy = try XCTUnwrap(FolderSyncReview.serverCopyName(for: name, remote: remote))
+    func decision(
+      _ original: Decision.Local?, sibling: Decision.Local?, current: Decision.Remote?
+    ) throws -> Decision {
+      var entries: [FolderSyncReview.Entry<Decision.Observation<Decision.Local>>] = []
+      if let original { entries.append(.init(name: name, value: .file(original))) }
+      if let sibling { entries.append(.init(name: copy, value: .file(sibling))) }
+      let rows = try reopened.compare(
+        local: .init(entries: entries, complete: true),
+        remote: .init(
+          entries: current.map { [.init(name: name, value: .file($0))] } ?? [], complete: true))
+      XCTAssertEqual(rows.map(\.name), [name])
+      return try XCTUnwrap(rows.first?.value)
+    }
+    XCTAssertEqual(try decision(local, sibling: other, current: remote), .serverCopySaved)
+    XCTAssertEqual(
+      try decision(local, sibling: local, current: remote), .conflict(.noCommonBaseline))
+    XCTAssertEqual(try decision(other, sibling: nil, current: remote), .unchanged)
+    XCTAssertEqual(
+      try decision(nil, sibling: other, current: remote), .conflict(.previousCopyMissing))
+    XCTAssertEqual(
+      try decision(local, sibling: other, current: nil), .conflict(.previousCopyMissing))
+    let replacement = try XCTUnwrap(Decision.Remote(resourceID: "new", etag: remote.etag))
+    XCTAssertEqual(
+      try decision(other, sibling: nil, current: replacement), .conflict(.remoteIdentityChanged))
+    guard case .offerServerCopy(let repeatCopy) = try decision(local, sibling: nil, current: remote)
+    else { return XCTFail("Missing sibling should require a new reviewed copy") }
+    XCTAssertEqual(repeatCopy.previousDownload, other)
+    XCTAssertThrowsError(
+      try store.recordServerCopy(
+        p.id, name: name, verified: version, for: owner, revision: revision))
+    XCTAssertThrowsError(
+      try store.recordServerCopy(
+        p.id, name: name, verified: .init(local: local, remote: remote), for: owner, revision: saved
+      ))
+    XCTAssertEqual(try store.syncPairs(for: owner).revision, saved)
   }
 
   func testInterruptedDownloadAndSuccessfulReceiptSurviveReopening() async throws {
@@ -137,6 +213,50 @@ final class FolderSyncPairTests: XCTestCase {
     XCTAssertNil(
       FolderSyncPreview.copy(
         for: Row(name: ".hidden", value: .suggestUpload(source: local, destination: nil))))
+  }
+
+  func testCloudRestoreRequiresPositiveAbsenceOriginalBytesAndPreviousReceipt() async throws {
+    let owner = account()
+    let store = try fixture()
+    let p = try pair(owner)
+    try store.addSyncPair(p, for: owner)
+    let original = Decision.Baseline(local: local, remote: remote)
+    let first = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    let revision = try store.recordSync(
+      p.id, name: "A", verified: original, for: owner, revision: first)
+    let saved = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    let changed = try XCTUnwrap(Decision.Local(sha256: String(repeating: "b", count: 64)))
+    func action(
+      _ file: Decision.Local, occupied: String? = nil, complete: Bool = true
+    ) throws -> FolderSyncPreview.Copy? {
+      let cloud: [FolderSyncReview.Entry<Decision.Observation<Decision.Remote>>] =
+        occupied.map { [.init(name: $0, value: .unverified)] } ?? []
+      let rows = try saved.compare(
+        local: .init(entries: [.init(name: "A", value: .file(file))], complete: true),
+        remote: .init(entries: cloud, complete: complete), offerCloudRestore: true)
+      return FolderSyncPreview.copy(for: try XCTUnwrap(rows.first { $0.name == "A" }))
+    }
+    XCTAssertEqual(try action(local), .restoreCloud(local, previous: remote))
+    XCTAssertNil(try action(changed))
+    XCTAssertNil(try action(local, occupied: "a"))
+    XCTAssertNil(try action(local, occupied: "A"))
+    XCTAssertThrowsError(try action(local, complete: false))
+    let created = try XCTUnwrap(Decision.Remote(resourceID: "new", etag: "\"created\""))
+    XCTAssertThrowsError(
+      try store.recordCloudRestore(
+        p.id, name: "A", previous: original, created: created, for: owner, revision: first))
+    XCTAssertThrowsError(
+      try store.recordCloudRestore(
+        p.id, name: "A", previous: .init(local: changed, remote: remote), created: created,
+        for: owner, revision: revision))
+    _ = try store.recordCloudRestore(
+      p.id, name: "A", previous: original, created: created, for: owner, revision: revision)
+    let updated = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertEqual(
+      try updated.compare(
+        local: .init(entries: [.init(name: "A", value: .file(local))], complete: true),
+        remote: .init(entries: [.init(name: "A", value: .file(created))], complete: true)
+      ).first?.value, .unchanged)
   }
 
   func testRestoreRequiresAnAbsentDeviceFileAndUnchangedVerifiedServerCopy() async throws {
@@ -197,5 +317,64 @@ final class FolderSyncPairTests: XCTestCase {
     _ = try accepted.consume(row, pairID: pair, revision: revision)
     XCTAssertNoThrow(try accepted.confirm(row, against: make([row])))
     XCTAssertThrowsError(try accepted.confirm(row, against: make([row])))
+  }
+
+  func testConflictCopyPreviewBindsTheExactSiblingAndBothVersions() async throws {
+    let name = "café.pdf"
+    let pairID = UUID()
+    let revision = UUID()
+    let now = ContinuousClock.now
+    func make(_ rows: [Row]) -> FolderSyncPreview {
+      FolderSyncPreview(pairID: pairID, revision: revision, rows: rows, now: now)
+    }
+    func rows(
+      phone: Decision.Local, cloud: Decision.Remote, occupied: String? = nil
+    ) throws -> [Row] {
+      var localEntries: [FolderSyncReview.Entry<Decision.Observation<Decision.Local>>] = [
+        .init(name: name, value: .file(phone))
+      ]
+      if let occupied { localEntries.append(.init(name: occupied, value: .unverified)) }
+      return try FolderSyncReview.compare(
+        local: .init(entries: localEntries, complete: true),
+        remote: .init(entries: [.init(name: name, value: .file(cloud))], complete: true),
+        history: [], offerServerCopies: true)
+    }
+    let originalRows = try rows(phone: local, cloud: remote)
+    let row = try XCTUnwrap(originalRows.first)
+    guard case .offerServerCopy(let copy) = row.value else {
+      return XCTFail("Expected a reviewed server copy")
+    }
+    let equivalent = Decision.ServerCopy(
+      local: local, remote: remote,
+      destinationName: copy.destinationName.decomposedStringWithCanonicalMapping)
+    XCTAssertNotEqual(copy, equivalent)
+    let forged = Row(name: name, value: .offerServerCopy(equivalent))
+    XCTAssertNil(FolderSyncPreview.copy(for: forged))
+    XCTAssertThrowsError(try make(originalRows).consume(forged, pairID: pairID, revision: revision))
+    XCTAssertThrowsError(
+      try make(originalRows).confirm(row, against: make(originalRows)))
+
+    let changedLocal = try XCTUnwrap(Decision.Local(sha256: String(repeating: "b", count: 64)))
+    let changedRemote = try XCTUnwrap(
+      Decision.Remote(resourceID: remote.resourceID, etag: "\"new\""))
+    let rejected = [
+      try rows(phone: changedLocal, cloud: remote),
+      try rows(phone: local, cloud: changedRemote),
+      try rows(phone: local, cloud: remote, occupied: copy.destinationName),
+      [forged],
+    ]
+    for refreshed in rejected {
+      let preview = make(originalRows)
+      XCTAssertEqual(
+        try preview.consume(row, pairID: pairID, revision: revision), .saveServerCopy(copy))
+      XCTAssertThrowsError(try preview.confirm(row, against: make(refreshed))) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .stale)
+      }
+    }
+    let confirmed = make(originalRows)
+    XCTAssertEqual(
+      try confirmed.consume(row, pairID: pairID, revision: revision), .saveServerCopy(copy))
+    XCTAssertNoThrow(try confirmed.confirm(row, against: make(originalRows)))
+    XCTAssertThrowsError(try confirmed.confirm(row, against: make(originalRows)))
   }
 }

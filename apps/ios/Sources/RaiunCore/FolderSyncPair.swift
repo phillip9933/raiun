@@ -11,6 +11,8 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   public let lineage: [Data]
   public private(set) var lastVerifiedCopy: Date?
   private var receipts: [Receipt] = []
+  // Optional for pairs saved before conflict copies were available.
+  private var serverCopies: [Receipt]?
 
   public init(
     name: String, source: FolderBackupSource, space: CloudSpace, folder: URL,
@@ -49,10 +51,60 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
 
   public func compare(
     local: FolderSyncReview.Inventory<FolderSyncDecision.Local>,
-    remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>
+    remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>,
+    offerCloudRestore: Bool = false
   ) throws -> [FolderSyncPreview.Row] {
     try FolderSyncReview.compare(
-      local: local, remote: remote, history: receipts.map { try $0.history() })
+      local: local, remote: remote, history: receipts.map { try $0.history() },
+      offerServerCopies: true, serverCopies: try copyEvidence(),
+      offerCloudRestore: offerCloudRestore)
+  }
+
+  private func copyEvidence() throws -> [FolderSyncReview.Entry<FolderSyncDecision.Baseline>] {
+    let records = serverCopies ?? []
+    guard records.count <= 10_000, Set(records.map { Data($0.name.utf8) }).count == records.count
+    else { throw FolderBackupProfileError.invalidProfile }
+    return try records.map { receipt in
+      guard let version = try receipt.history().value.baseline,
+        FolderSyncReview.serverCopyName(for: receipt.name, remote: version.remote) != nil
+      else { throw FolderBackupProfileError.invalidProfile }
+      return .init(name: receipt.name, value: version)
+    }
+  }
+
+  fileprivate mutating func recordServerCopy(
+    name: String, verified: FolderSyncDecision.Baseline
+  ) throws {
+    let receipt = Receipt(
+      name: name, digest: verified.local.sha256, resourceID: verified.remote.resourceID,
+      etag: verified.remote.etag)
+    var records = serverCopies ?? []
+    if let index = records.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }) {
+      guard let previous = try records[index].history().value.baseline,
+        previous.remote.resourceID.utf8.elementsEqual(verified.remote.resourceID.utf8),
+        previous.remote != verified.remote || previous.local == verified.local
+      else { throw FolderSyncPreview.Failure.stale }
+      records[index] = receipt
+    } else {
+      records.append(receipt)
+    }
+    serverCopies = records
+    _ = try copyEvidence()
+    lastVerifiedCopy = Date()
+  }
+
+  // Only an explicitly reviewed, verified create can replace the old server
+  // identity. A stale preview or an outstanding conflict keeps its history.
+  fileprivate mutating func recordCloudRestore(
+    name: String, previous: FolderSyncDecision.Baseline, created: FolderSyncDecision.Remote
+  ) throws {
+    guard let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      try receipts[index].history().value.baseline == previous,
+      serverCopies?.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) != true
+    else { throw FolderSyncPreview.Failure.stale }
+    receipts[index] = Receipt(
+      name: name, digest: previous.local.sha256, resourceID: created.resourceID, etag: created.etag)
+    lastVerifiedCopy = Date()
   }
 
   mutating func record(name: String, verified: FolderSyncDecision.Baseline?) throws {
@@ -85,11 +137,22 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
       exclusions: "", dateOrganization: "NONE", timeZoneIdentifier: "UTC"
     ).validate(for: account)
     for receipt in receipts { _ = try receipt.history() }
+    _ = try copyEvidence()
   }
 
   public static func overlaps(_ lhs: [Data], _ rhs: [Data]) -> Bool {
-    guard let left = lhs.last, let right = rhs.last else { return true }
-    return lhs.contains(right) || rhs.contains(left)
+    guard hasUsableLineage(lhs), hasUsableLineage(rhs),
+      let leftLeaf = lhs.last, let rightLeaf = rhs.last
+    else { return true }
+    // The first fingerprint identifies the directory even through a different provider path.
+    return lhs.first == rhs.first
+      || lhs.dropFirst().contains(rightLeaf) || rhs.dropFirst().contains(leftLeaf)
+  }
+
+  fileprivate static func hasUsableLineage(_ lineage: [Data]) -> Bool {
+    // A reservation needs the directory identity and at least one path component.
+    (2...256).contains(lineage.count) && lineage.allSatisfy { $0.count == 32 }
+      && Set(lineage).count == lineage.count
   }
 
   public func overlaps(space other: CloudSpace, folder url: URL) -> Bool {
@@ -162,6 +225,7 @@ extension FolderBackupProfileStore {
   public func requireFreeLocalFolder(
     _ lineage: [Data], account: CloudAccount, excluding: UUID? = nil
   ) throws {
+    guard FolderSyncPair.hasUsableLineage(lineage) else { throw FolderSyncPreview.Failure.overlap }
     struct Reservations: Decodable {
       struct Pair: Decodable {
         let id: UUID
@@ -213,12 +277,39 @@ extension FolderBackupProfileStore {
     _ id: UUID, name: String, verified: FolderSyncDecision.Baseline?,
     for account: CloudAccount, revision: UUID
   ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision) {
+      try $0.record(name: name, verified: verified)
+    }
+  }
+
+  public func recordServerCopy(
+    _ id: UUID, name: String, verified: FolderSyncDecision.Baseline,
+    for account: CloudAccount, revision: UUID
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision) {
+      try $0.recordServerCopy(name: name, verified: verified)
+    }
+  }
+
+  public func recordCloudRestore(
+    _ id: UUID, name: String, previous: FolderSyncDecision.Baseline,
+    created: FolderSyncDecision.Remote, for account: CloudAccount, revision: UUID
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision) {
+      try $0.recordCloudRestore(name: name, previous: previous, created: created)
+    }
+  }
+
+  private func updatePair(
+    _ id: UUID, account: CloudAccount, revision: UUID,
+    change: (inout FolderSyncPair) throws -> Void
+  ) throws -> UUID {
     let saved = try syncPairs(for: account)
     var pairs = saved.pairs
     guard saved.revision == revision, let index = pairs.firstIndex(where: { $0.id == id }) else {
       throw FolderSyncPreview.Failure.stale
     }
-    try pairs[index].record(name: name, verified: verified)
+    try change(&pairs[index])
     return try persistSync(pairs, account: account)
   }
 
