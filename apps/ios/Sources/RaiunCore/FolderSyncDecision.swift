@@ -1,0 +1,95 @@
+import Foundation
+
+/// One ordinary path in a single account and folder pair. The caller must
+/// bind both inventories and the last verified pair to that exact path.
+/// These suggestions never authorize a write or propagate a deletion.
+enum FolderSyncDecision: Equatable, Sendable {
+  struct Local: Equatable, Sendable {
+    let sha256: String
+
+    init?(sha256: String) {
+      guard sha256.utf8.count == 64,
+        sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+      else { return nil }
+      self.sha256 = sha256
+    }
+  }
+
+  struct Remote: Equatable, Sendable {
+    let resourceID: String
+    let etag: String
+
+    init?(resourceID: String, etag: String?) {
+      guard resourceID.utf8.count <= 4_096,
+        !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        !resourceID.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+        let tag = try? OpenCloudClient.strongETag(etag)
+      else { return nil }
+      self.resourceID = resourceID
+      self.etag = tag
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.resourceID.utf8.elementsEqual(rhs.resourceID.utf8)
+        && lhs.etag.utf8.elementsEqual(rhs.etag.utf8)
+    }
+  }
+
+  struct Baseline: Equatable, Sendable {
+    let local: Local
+    let remote: Remote
+  }
+
+  enum Observation<Version: Sendable>: Sendable {
+    case file(Version)
+    /// Only a complete inventory of the bound parent can establish absence.
+    case missing
+    case nonFile
+    case unverified
+  }
+
+  enum Conflict: Equatable, Sendable {
+    case occupied, noCommonBaseline, previousCopyMissing, remoteIdentityChanged, bothEdited
+    case interruptedDownload
+  }
+
+  case unchanged
+  case awaitingVerification
+  case conflict(Conflict)
+  /// A nil destination requires a create-only operation.
+  case suggestUpload(source: Local, destination: Remote?)
+  /// Keep a changed server file beside the local version when one exists.
+  case suggestDownload(source: Remote, preserving: Local?)
+
+  static func compare(
+    baseline: Baseline?, local: Observation<Local>, remote: Observation<Remote>,
+    pendingDownload: Bool
+  ) -> Self {
+    switch (local, remote) {
+    case (.unverified, _), (_, .unverified):
+      return .awaitingVerification
+    case (.nonFile, _), (_, .nonFile):
+      return .conflict(.occupied)
+    case (.missing, .missing):
+      return baseline == nil ? .unchanged : .conflict(.previousCopyMissing)
+    case (.missing, .file(let server)):
+      guard baseline == nil else { return .conflict(.previousCopyMissing) }
+      return .suggestDownload(source: server, preserving: nil)
+    case (.file(let phone), .missing):
+      guard !pendingDownload else { return .conflict(.interruptedDownload) }
+      guard baseline == nil else { return .conflict(.previousCopyMissing) }
+      return .suggestUpload(source: phone, destination: nil)
+    case (.file(let phone), .file(let server)):
+      if baseline == Baseline(local: phone, remote: server) { return .unchanged }
+      // A partial download must never become an upload or a new baseline.
+      guard !pendingDownload else { return .conflict(.interruptedDownload) }
+      guard let baseline else { return .conflict(.noCommonBaseline) }
+      guard baseline.remote.resourceID.utf8.elementsEqual(server.resourceID.utf8) else {
+        return .conflict(.remoteIdentityChanged)
+      }
+      if baseline.local == phone { return .suggestDownload(source: server, preserving: phone) }
+      guard baseline.remote == server else { return .conflict(.bothEdited) }
+      return .suggestUpload(source: phone, destination: server)
+    }
+  }
+}
