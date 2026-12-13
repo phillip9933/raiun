@@ -82,6 +82,7 @@ enum AppLockSceneHost {
     let window: UIWindow
     let privacy: PrivacyWindow
     let presentationObservation = AppLockPresentationObservation()
+    private let backupHubTab = BackupHubTabSelection()
     private(set) var safe: HostingRoot
     private weak var owner: Owner?
     private weak var windowRoot: UIViewController?
@@ -883,6 +884,7 @@ enum AppLockSceneHost {
         .environmentObject(store).environmentObject(store.library)
         .environment(\.appLockSettingsActions, actions)
         .environment(\.raiunSceneID, sceneID)
+        .environment(\.raiunBackupHubTab, backupHubTab)
         .modifier(RaiunPaletteScope()))
       content = host
       host.changed = { [weak self] in self?.reconcile() }

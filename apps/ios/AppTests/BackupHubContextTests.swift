@@ -4,9 +4,9 @@ import XCTest
 @testable import Raiun
 
 final class BackupHubContextTests: XCTestCase {
-  private func account(_ id: String) -> SavedAccount {
+  private func account(_ id: String, server: String = "https://example.invalid") -> SavedAccount {
     SavedAccount(
-      id: id, server: URL(string: "https://example.invalid")!,
+      id: id, server: URL(string: server)!,
       username: "synthetic", displayName: "Fixture")
   }
 
@@ -30,5 +30,28 @@ final class BackupHubContextTests: XCTestCase {
     let refreshed = BackupHubContext.ready(accountA, UUID()).session(retaining: old)
     XCTAssertNotEqual(refreshed?.generation, generation)
     XCTAssertNotEqual(refreshed?.id, old.id)
+  }
+
+  @MainActor
+  func testHubTabSurvivesFreshSessionAndStaysWithItsSceneAndAccount() throws {
+    let sceneTab = BackupHubTabSelection()
+    let otherSceneTab = BackupHubTabSelection()
+    let savedAccount = account("first")
+    let initial = try XCTUnwrap(
+      BackupHubContext.ready(savedAccount, UUID()).session(retaining: nil))
+    XCTAssertFalse(sceneTab.showsSync(for: initial.account))
+    sceneTab.selectSync(true, for: initial.account)
+
+    let cleared = BackupHubContext.unavailable.session(retaining: initial)
+    let resumed = try XCTUnwrap(
+      BackupHubContext.ready(savedAccount, UUID()).session(retaining: cleared))
+    XCTAssertNotEqual(resumed.id, initial.id)
+    XCTAssertTrue(sceneTab.showsSync(for: resumed.account))
+    XCTAssertFalse(otherSceneTab.showsSync(for: resumed.account))
+    XCTAssertFalse(sceneTab.showsSync(for: account("second")))
+    XCTAssertFalse(sceneTab.showsSync(for: account("first", server: "https://other.invalid")))
+
+    sceneTab.selectSync(false, for: resumed.account)
+    XCTAssertFalse(sceneTab.showsSync(for: resumed.account))
   }
 }

@@ -1,4 +1,5 @@
 import AVFoundation
+import Observation
 import Photos
 import SwiftUI
 import UIKit
@@ -415,12 +416,41 @@ enum BackupHubContext: Equatable {
   }
 }
 
+/// Per-scene navigation only. A rebuilt hub must still acquire a fresh session.
+@MainActor
+@Observable
+final class BackupHubTabSelection {
+  private struct AccountIdentity: Equatable {
+    let id: Data
+    let server: Data
+
+    init(_ account: SavedAccount) {
+      id = Data(account.id.utf8)
+      server = Data(account.server.absoluteString.utf8)
+    }
+  }
+
+  private var syncOwner: AccountIdentity?
+
+  func showsSync(for account: SavedAccount) -> Bool { syncOwner == AccountIdentity(account) }
+
+  func selectSync(_ showsSync: Bool, for account: SavedAccount) {
+    syncOwner = showsSync ? AccountIdentity(account) : nil
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var raiunBackupHubTab: BackupHubTabSelection? = nil
+}
+
 private struct BackupSettingsHub: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.raiunBackupHubTab) private var sceneTab
   @ObservedObject var access: AppLockController
   @State private var session: AccountSearchContext?
+  @State private var localTab = BackupHubTabSelection()
   let photoAccessNeedsPermission: Bool
   let cameraEnabled: Bool
   let requestingPhotoAccess: Bool
@@ -438,13 +468,25 @@ private struct BackupSettingsHub: View {
     return .ready(fresh.account, fresh.generation)
   }
 
+  private func syncTab(for session: AccountSearchContext) -> Binding<Bool> {
+    let tab = sceneTab ?? localTab
+    return Binding(
+      get: { tab.showsSync(for: session.account) },
+      set: { showsSync in
+        guard scenePhase == .active, let sceneID, access.sceneIsActive(sceneID),
+          store.searchContextIsCurrent(session)
+        else { return }
+        tab.selectSync(showsSync, for: session.account)
+      })
+  }
+
   var body: some View {
     Group {
       if let session, context != .unavailable,
         context == .interrupted || store.searchContextIsCurrent(session)
       {
         FolderBackupProfilesView(
-          session: session, runs: store.folderBackupRuns,
+          session: session, runs: store.folderBackupRuns, showingSync: syncTab(for: session),
           photoAccessNeedsPermission: photoAccessNeedsPermission,
           cameraEnabled: cameraEnabled, requestingPhotoAccess: requestingPhotoAccess,
           onCameraBackup: onCameraBackup

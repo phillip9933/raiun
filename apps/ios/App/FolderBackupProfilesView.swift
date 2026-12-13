@@ -5,12 +5,12 @@ struct FolderBackupProfilesView: View {
   @Environment(\.raiunTheme) private var theme
   let session: AccountSearchContext
   @ObservedObject var runs: FolderBackupRunCoordinator
+  @Binding var showingSync: Bool
   let photoAccessNeedsPermission: Bool
   let cameraEnabled: Bool
   let requestingPhotoAccess: Bool
   let onCameraBackup: () -> Void
   @State private var managedID: UUID?
-  @State private var showingSync = false
   @State private var pairs: SavedSyncPairs?
   @State private var savedPairID: UUID?
   @State private var reviewPair: FolderSyncPair?
