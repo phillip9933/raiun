@@ -33,6 +33,8 @@ struct FolderSyncReviewView: View {
   @State private var review: FolderSyncReviewSession?
   @State private var refreshedPair: FolderSyncPair?
   @State private var pending: FolderSyncPreview.Row?
+  @State private var batchReviewID: UUID?
+  @State private var batchProgress: (verified: Int, total: Int)?
   @State private var removeRevision: UUID?
   @State private var task: Task<Void, Never>?
   @State private var status: LocalizedStringKey?
@@ -57,7 +59,11 @@ struct FolderSyncReviewView: View {
             if task != nil {
               HStack {
                 ProgressView()
-                Text(comparing ? "Comparing files…" : "Copying file…")
+                if let batchProgress {
+                  Text("Verified \(batchProgress.verified) of \(batchProgress.total)")
+                } else {
+                  Text(comparing ? "Comparing files…" : "Copying file…")
+                }
                 Spacer()
                 Button("Stop") { task?.cancel() }
               }
@@ -102,6 +108,7 @@ struct FolderSyncReviewView: View {
       do { try await Task.sleep(until: preview.expires, clock: .continuous) } catch { return }
       guard current, review?.preview.id == preview.id else { return }
       pending = nil
+      batchReviewID = nil
       review = nil
       status = "This comparison expired. Compare files again."
     }
@@ -112,6 +119,14 @@ struct FolderSyncReviewView: View {
     .onDisappear {
       visible = false
       stop()
+    }
+    .sheet(
+      isPresented: Binding(
+        get: { batchReviewID != nil }, set: { if !$0 { batchReviewID = nil } })
+    ) {
+      if let review, current, review.preview.id == batchReviewID {
+        newFilesReview(review.preview)
+      }
     }
     .confirmationDialog(
       "Copy this file?",
@@ -173,6 +188,12 @@ struct FolderSyncReviewView: View {
         .font(.subheadline)
         .fixedSize(horizontal: false, vertical: true)
         .raiunSettingsRowSurface()
+        if preview.newFiles.count >= 2 {
+          Button("Review new files") { batchReviewID = preview.id }
+            .accessibilityIdentifier("sync.reviewNew")
+            .disabled(!ready)
+            .raiunSettingsRowSurface()
+        }
       }
       ForEach(results.orderedRows, id: \.name.utf8Identity) { row in
         let copy = FolderSyncPreview.copy(for: row)
@@ -189,6 +210,44 @@ struct FolderSyncReviewView: View {
         .raiunSettingsRowSurface()
       }
     }
+  }
+
+  private func newFilesReview(_ preview: FolderSyncPreview) -> some View {
+    let rows = preview.newFiles
+    return NavigationStack {
+      List {
+        FolderSyncLabels(pair: refreshedPair ?? pair).raiunSettingsRowSurface()
+        Section {
+          ForEach(rows, id: \.name.utf8Identity) { row in
+            VStack(alignment: .leading, spacing: 4) {
+              Text(verbatim: row.name).fixedSize(horizontal: false, vertical: true)
+              Text(copyLabel(row)).font(.footnote).foregroundStyle(theme.mutedText)
+            }
+            .raiunSettingsRowSurface()
+          }
+        } footer: {
+          if rows.contains(where: { if case .suggestUpload = $0.value { true } else { false } }) {
+            Text(
+              "Avoid simultaneous changes. Some servers may replace a file created at the same time."
+            )
+          }
+        }
+        Button("Copy new files") { applyNewFiles(preview.id) }
+          .accessibilityIdentifier("sync.copyNew")
+          .disabled(!ready)
+          .raiunSettingsRowSurface()
+      }
+      .scrollContentBackground(.hidden)
+      .background { RaiunSettingsBackground() }
+      .navigationTitle("Review new files")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("Cancel") { batchReviewID = nil }
+        }
+      }
+    }
+    .privacySensitive()
   }
 
   private func copyLabel(_ row: FolderSyncPreview.Row) -> LocalizedStringKey {
@@ -223,6 +282,7 @@ struct FolderSyncReviewView: View {
 
   private func stop() {
     task?.cancel()
+    batchReviewID = nil
     pending = nil
     removeRevision = nil
     review = nil
@@ -274,6 +334,37 @@ struct FolderSyncReviewView: View {
         }
       } catch {
         if current { status = "Copy not confirmed. Check both folders and compare again." }
+      }
+    }
+  }
+
+  private func applyNewFiles(_ id: UUID) {
+    guard ready, let review, batchReviewID == id, review.preview.id == id,
+      review.scene == scene, review.context.id == session.id, pair.id == review.pair.id
+    else { return }
+    let total = review.preview.newFiles.count
+    batchReviewID = nil
+    self.review = nil
+    status = nil
+    batchProgress = (0, total)
+    task = Task {
+      defer {
+        task = nil
+        batchProgress = nil
+      }
+      do {
+        try await store.applyNewSyncFiles(review: review) { count in
+          batchProgress = (count, total)
+        }
+        if current { status = "New files verified. Compare again to see remaining changes." }
+      } catch {
+        if current {
+          status =
+            "Copy stopped. Some files may have been copied. Compare again before continuing."
+        }
+      }
+      if current {
+        refreshedPair = try? store.syncPairs(session).pairs.first { $0.id == pair.id }
       }
     }
   }

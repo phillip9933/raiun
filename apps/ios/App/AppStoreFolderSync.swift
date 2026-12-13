@@ -170,7 +170,7 @@ extension AppStore {
       let fresh = try await self.compare(scope, revision: preview.revision)
       try self.requireSync(scope)
       try preview.confirm(row, against: fresh)
-      try await self.copySyncFile(
+      _ = try await self.copySyncFile(
         row.name, copy: copy, scope: scope, revision: preview.revision, admission: admission)
       return FolderBackupSummary()
     }
@@ -182,10 +182,54 @@ extension AppStore {
     }
   }
 
+  /// Only the original selection is eligible. Each verified write issues the
+  /// sole revision that may authorize the next file, even after a download
+  /// temporarily recorded an incomplete receipt.
+  func applyNewSyncFiles(
+    review: FolderSyncReviewSession, didVerify: @escaping @MainActor (Int) -> Void
+  ) async throws {
+    let scope = SyncScope(
+      session: review.context, scene: review.scene, epoch: review.sceneRevision,
+      permission: review.admission, pair: review.pair)
+    try requireSync(scope)
+    let preview = review.preview
+    let rows = try preview.consumeNewFiles(pairID: scope.pair.id, revision: preview.revision)
+    let admission = ScanBatchAdmission()
+    let revoke: @Sendable () -> Void = { admission.revoke() }
+    let work = try folderBackupRuns.start(revoke: revoke, syncScene: scope.scene) {
+      var revision = preview.revision
+      for (index, row) in rows.enumerated() {
+        try self.requireSync(scope)
+        try admission.require()
+        let snapshot = try self.syncPairs(scope.session)
+        guard snapshot.revision == revision, ContinuousClock.now < preview.expires,
+          let pair = snapshot.pairs.first(where: { $0.id == scope.pair.id })
+        else { throw FolderSyncPreview.Failure.stale }
+        let current = SyncScope(
+          session: scope.session, scene: scope.scene, epoch: scope.epoch,
+          permission: scope.permission, pair: pair)
+        let fresh = try await self.compare(current, revision: revision)
+        try self.requireSync(current)
+        let copy = try fresh.consumeNextNewFile(
+          rows[index...], pairID: pair.id, revision: revision, deadline: preview.expires)
+        revision = try await self.copySyncFile(
+          row.name, copy: copy, scope: current, revision: revision, admission: admission)
+        didVerify(index + 1)
+      }
+      return FolderBackupSummary()
+    }
+    try await withTaskCancellationHandler {
+      _ = try await work.value
+    } onCancel: {
+      admission.revoke()
+      work.cancel()
+    }
+  }
+
   private func copySyncFile(
     _ name: String, copy: FolderSyncPreview.Copy, scope: SyncScope, revision: UUID,
     admission: ScanBatchAdmission
-  ) async throws {
+  ) async throws -> UUID {
     let account = try folderBackupsAccount(scope.session)
     let pair = scope.pair
     let client = makeClient(scope.session.account)
@@ -220,17 +264,15 @@ extension AppStore {
       }
       if case .uploadEdit(_, let previous) = copy {
         try await check()
-        _ = try disk.recordLocalEdit(
+        return try disk.recordLocalEdit(
           pair.id, name: name, previous: previous,
           verified: .init(local: local, remote: remote), for: account, revision: revision)
-        return
       }
       if case .restoreCloud(_, let previous) = copy {
         try await check()
-        _ = try disk.recordCloudRestore(
+        return try disk.recordCloudRestore(
           pair.id, name: name, previous: .init(local: local, remote: previous), created: remote,
           for: account, revision: revision)
-        return
       }
       verified = .init(local: local, remote: remote)
     case .saveServerCopy(let conflict):
@@ -251,10 +293,9 @@ extension AppStore {
       }
       try await check()
       // A sibling is not a common baseline for the two originals.
-      _ = try disk.recordServerCopy(
+      return try disk.recordServerCopy(
         pair.id, name: name, verified: .init(local: published, remote: conflict.remote),
         for: account, revision: revision)
-      return
     case .download(let remote), .restoreDevice(let remote, _):
       let bytes = try await network {
         try await client.folderSyncDownload(
@@ -285,7 +326,7 @@ extension AppStore {
       verified = .init(local: local, remote: remote)
     }
     try await check()
-    _ = try disk.recordSync(
+    return try disk.recordSync(
       pair.id, name: name, verified: verified, for: account, revision: expected)
   }
 }

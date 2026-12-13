@@ -41,6 +41,12 @@ resource ID, strong ETag and SHA-256. A conditional PUT and readback must
 pass before history advances. This is a foreground action. Cancel, server
 precondition failures and a successful replacement need native acceptance.
 
+**Review new files** groups two to eight new files for an explicit foreground
+copy after showing the user the name and direction of each transfer. The local
+tests cover a mixed upload and download, changed pending files, an interrupted
+batch and preview expiry. The SE still needs a mixed batch check. This does
+not enable automatic sync, nested folders or propagation of deletions.
+
 ### December 13 local review
 
 The iOS candidate refreshes Backup & sync when account loading finishes

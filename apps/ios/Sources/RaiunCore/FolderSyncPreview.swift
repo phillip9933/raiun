@@ -9,6 +9,7 @@ public final class FolderSyncPreview: Identifiable {
   public let revision: UUID
   public let rows: [Row]
   public let expires: ContinuousClock.Instant
+  private static let maximumNewFiles = 8
   private var consumed = false
   private var selection: Row?
 
@@ -54,17 +55,76 @@ public final class FolderSyncPreview: Identifiable {
     }
   }
 
+  public private(set) lazy var newFiles: [Row] = {
+    var eligible: [Row] = []
+    for row in rows {
+      switch row.value {
+      case .suggestUpload(_, nil), .suggestDownload(_, nil):
+        guard Self.copy(for: row) != nil else { continue }
+        guard eligible.count < Self.maximumNewFiles else { return [] }
+        eligible.append(row)
+      default: continue
+      }
+    }
+    guard !eligible.isEmpty else { return [] }
+    let names = Set(eligible.map { FolderSyncReview.foldedName($0.name) })
+    guard names.count == eligible.count,
+      rows.lazy.filter({ names.contains(FolderSyncReview.foldedName($0.name)) }).count
+        == eligible.count
+    else { return [] }
+    return eligible
+  }()
+
+  public func consumeNewFiles(
+    pairID: UUID, revision: UUID, now: ContinuousClock.Instant = .now
+  ) throws -> [Row] {
+    try beginConsumption(pairID: pairID, revision: revision, now: now)
+    let eligible = newFiles
+    guard eligible.count >= 2 else { throw Failure.manual }
+    return eligible
+  }
+
+  /// Revalidate every outstanding selection before consuming the current row.
+  /// Files that appeared later are never added to the user's reviewed list.
+  public func consumeNextNewFile(
+    _ pending: ArraySlice<Row>, pairID: UUID, revision: UUID,
+    deadline: ContinuousClock.Instant, now: ContinuousClock.Instant = .now
+  ) throws -> Copy {
+    try beginConsumption(pairID: pairID, revision: revision, now: now)
+    guard now < deadline, let first = pending.first, pending.count <= Self.maximumNewFiles,
+      pending.allSatisfy({ selected in
+        rows.contains {
+          $0.name.utf8.elementsEqual(selected.name.utf8) && $0.value == selected.value
+        }
+      })
+    else { throw Failure.stale }
+    switch Self.copy(for: first) {
+    case .upload(let local)?: return .upload(local)
+    case .download(let remote)?: return .download(remote)
+    default: throw Failure.manual
+    }
+  }
+
   public func consume(
     _ row: Row, pairID: UUID, revision: UUID, now: ContinuousClock.Instant = .now
   ) throws -> Copy {
-    guard !consumed else { throw Failure.stale }
-    consumed = true
-    guard now < expires, self.pairID == pairID, self.revision == revision,
+    try beginConsumption(pairID: pairID, revision: revision, now: now)
+    guard
       rows.contains(where: { $0.name.utf8.elementsEqual(row.name.utf8) && $0.value == row.value })
     else { throw Failure.stale }
     guard let copy = Self.copy(for: row) else { throw Failure.manual }
     selection = row
     return copy
+  }
+
+  private func beginConsumption(
+    pairID: UUID, revision: UUID, now: ContinuousClock.Instant
+  ) throws {
+    guard !consumed else { throw Failure.stale }
+    consumed = true
+    guard now < expires, self.pairID == pairID, self.revision == revision else {
+      throw Failure.stale
+    }
   }
 
   public func confirm(

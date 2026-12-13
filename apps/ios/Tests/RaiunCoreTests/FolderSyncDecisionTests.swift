@@ -108,6 +108,125 @@ final class FolderSyncDecisionTests: XCTestCase {
 
   private typealias Review = FolderSyncReview
 
+  @MainActor
+  func testBatchRechecksRemainingSelectionsAndOriginalDeadlineBeforeEachWrite() async throws {
+    typealias Row = FolderSyncPreview.Row
+    let now = ContinuousClock.now
+    let id = UUID()
+    let revision = UUID()
+    let a = Row(name: "a", value: .suggestDownload(source: server, preserving: nil))
+    let b = Row(name: "b", value: .suggestUpload(source: phone, destination: nil))
+    let plan = FolderSyncPreview(pairID: id, revision: revision, rows: [a, b], now: now)
+    let pending = try plan.consumeNewFiles(pairID: id, revision: revision, now: now)
+    func next(_ rows: [Row], at time: ContinuousClock.Instant) throws -> FolderSyncPreview.Copy {
+      let fresh = FolderSyncPreview(pairID: id, revision: revision, rows: rows, now: time)
+      return try fresh.consumeNextNewFile(
+        pending[...], pairID: id, revision: revision, deadline: plan.expires, now: time)
+    }
+    XCTAssertThrowsError(try next([a], at: now))
+    XCTAssertThrowsError(try next([a, b], at: plan.expires))
+    let changed = Row(name: "b", value: .suggestUpload(source: edit, destination: nil))
+    XCTAssertThrowsError(try next([a, changed], at: now))
+    let extra = Row(name: "c", value: .suggestUpload(source: edit, destination: nil))
+    XCTAssertEqual(try next([extra, b, a], at: now), .download(server))
+    let nextRevision = UUID()
+    let after = FolderSyncPreview(pairID: id, revision: nextRevision, rows: [extra, b], now: now)
+    XCTAssertEqual(
+      try after.consumeNextNewFile(
+        pending.dropFirst(), pairID: id, revision: nextRevision, deadline: plan.expires, now: now),
+      .upload(phone))
+    XCTAssertThrowsError(
+      try after.consumeNextNewFile(
+        pending.dropFirst(), pairID: id, revision: nextRevision, deadline: plan.expires, now: now))
+  }
+
+  @MainActor
+  func testNewFilesBatchKeepsReviewOrderAndExcludesOtherCopies() async throws {
+    let rows: [FolderSyncPreview.Row] = [
+      .init(name: "z.txt", value: .suggestDownload(source: server, preserving: nil)),
+      .init(name: "edit.txt", value: .offerLocalEdit(local: edit, previous: pair)),
+      .init(name: "restore-device.txt", value: .offerDeviceRestore(pair)),
+      .init(name: "restore-cloud.txt", value: .offerCloudRestore(pair)),
+      .init(
+        name: "report.pdf",
+        value: .offerServerCopy(
+          .init(
+            local: edit, remote: revision,
+            destinationName: "Raiun server copy-f3d5555331a6b5dc-report.pdf"))),
+      .init(name: "folder/file.txt", value: .suggestUpload(source: phone, destination: nil)),
+      .init(name: "a.txt", value: .suggestUpload(source: phone, destination: nil)),
+    ]
+    let preview = FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: rows)
+    XCTAssertEqual(preview.newFiles.map(\.name), ["z.txt", "a.txt"])
+    XCTAssertEqual(
+      try preview.consumeNewFiles(pairID: preview.pairID, revision: preview.revision).map(\.name),
+      ["z.txt", "a.txt"])
+    let fresh = FolderSyncPreview(pairID: preview.pairID, revision: preview.revision, rows: rows)
+    XCTAssertThrowsError(try preview.confirm(rows[0], against: fresh))
+    XCTAssertThrowsError(
+      try preview.consume(rows[0], pairID: preview.pairID, revision: preview.revision))
+    XCTAssertThrowsError(
+      try preview.consumeNewFiles(pairID: preview.pairID, revision: preview.revision))
+    _ = try fresh.consume(rows[0], pairID: fresh.pairID, revision: fresh.revision)
+    XCTAssertThrowsError(try fresh.consumeNewFiles(pairID: fresh.pairID, revision: fresh.revision))
+  }
+
+  @MainActor
+  func testNewFilesBatchRequiresTwoThroughEightUnambiguousNames() async throws {
+    let rows: [FolderSyncPreview.Row] = (1...9).map {
+      .init(name: "\($0).txt", value: .suggestUpload(source: phone, destination: nil))
+    }
+    let accepted = FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: Array(rows.prefix(8)))
+    XCTAssertEqual(
+      try accepted.consumeNewFiles(pairID: accepted.pairID, revision: accepted.revision).count, 8)
+    let single = FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: [rows[0]])
+    XCTAssertEqual(single.newFiles.map(\.name), [rows[0].name])
+    XCTAssertThrowsError(
+      try single.consumeNewFiles(pairID: single.pairID, revision: single.revision))
+
+    for ambiguous in [
+      rows,
+      [rows[0], rows[1], rows[0]],
+      [
+        rows[0], rows[1],
+        .init(name: "1.TXT", value: .conflict(.occupied)),
+      ],
+    ] {
+      let preview = FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: ambiguous)
+      XCTAssertTrue(preview.newFiles.isEmpty)
+      XCTAssertThrowsError(
+        try preview.consumeNewFiles(pairID: preview.pairID, revision: preview.revision)
+      ) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .manual)
+      }
+    }
+  }
+
+  @MainActor
+  func testNewFilesBatchRequiresExactBindingAndUnexpiredPreview() async throws {
+    let rows: [FolderSyncPreview.Row] = [
+      .init(name: "phone.txt", value: .suggestUpload(source: phone, destination: nil)),
+      .init(name: "cloud.txt", value: .suggestDownload(source: server, preserving: nil)),
+    ]
+    let now = ContinuousClock.now
+    let pairID = UUID()
+    let revision = UUID()
+    for (requestedPair, requestedRevision, requestedAt) in [
+      (UUID(), revision, now), (pairID, UUID(), now),
+      (pairID, revision, now.advanced(by: .seconds(180))),
+    ] {
+      let preview = FolderSyncPreview(pairID: pairID, revision: revision, rows: rows, now: now)
+      XCTAssertThrowsError(
+        try preview.consumeNewFiles(
+          pairID: requestedPair, revision: requestedRevision, now: requestedAt)
+      ) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .stale)
+      }
+      XCTAssertThrowsError(
+        try preview.consumeNewFiles(pairID: pairID, revision: revision, now: now))
+    }
+  }
+
   private func review(
     local: [Review.Entry<Phone>], remote: [Review.Entry<Server>] = [],
     history: [Review.Entry<Review.History>] = [], offerServerCopies: Bool = false,

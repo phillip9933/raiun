@@ -566,6 +566,15 @@ recompares before the confirmed copy and checks the scene, account, pair
 revision, local folder and server identity again. Interruption revokes the
 copy. Neither scheduling nor delete propagation is enabled.
 
+When a comparison offers two through eight new files, the user can review
+all their names and directions together and explicitly start copying. The
+limit bounds the combined file sizes to 128 MiB. Larger sets keep individual
+actions. Replacements, restores and server copies always require a separate
+decision. Each step requires the original review deadline, the exact revision
+from the previous verified copy and a fresh comparison of all pending names.
+On cancellation or failure, completed receipts stay recorded. A new comparison
+is required to proceed.
+
 A new upload requires a fresh listing, HEAD 404, one PUT with
 `If-None-Match: *`, HTTP 201, a new listing and matching readback. Concurrent
 creation still depends on end-to-end enforcement of the conditional PUT by
