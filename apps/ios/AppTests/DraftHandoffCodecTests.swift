@@ -84,6 +84,14 @@ final class DraftHandoffCodecTests: XCTestCase {
     }
   }
 
+  func testCodeFieldAcceptsClipboardPaddingWithoutTruncatingExtraCharacters() {
+    XCTAssertEqual(DraftHandoffCodec.codeFieldInput(" \t" + fixtureCode + "\r\n"), fixtureCode)
+    XCTAssertNil(DraftHandoffCodec.codeFieldInput(fixtureCode + "0"))
+    XCTAssertNil(DraftHandoffCodec.codeFieldInput(String(repeating: " ", count: 129)))
+    XCTAssertEqual(DraftHandoffCodec.codeFieldInput("a-b"), "a-b")
+    XCTAssertEqual(DraftHandoffCodec.codeFieldInput(""), "")
+  }
+
   func testMalformedCodesAndEnvelopesFailBeforeAuthentication() throws {
     let bytes = try knownEnvelope()
     for code in [

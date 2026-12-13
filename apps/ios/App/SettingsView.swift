@@ -241,6 +241,7 @@ struct SettingsView: View {
 
   private var backupHub: some View {
     BackupSettingsHub(
+      access: store.appLock,
       photoAccessNeedsPermission: photoAccess == .notDetermined,
       cameraEnabled: !store.isUITest && !requestingPhotoAccess && !store.loading
         && !store.recoveryRequired && sceneID != nil && store.selectedAccount != nil,
@@ -390,27 +391,75 @@ struct SettingsView: View {
 
 }
 
+/// A temporary interruption hides the controls but must not turn a root
+/// destination into a permanently dismissed sheet.
+enum BackupHubContext: Equatable {
+  case interrupted
+  case unavailable
+  case ready(SavedAccount, UUID)
+
+  func session(retaining previous: AccountSearchContext?) -> AccountSearchContext? {
+    switch self {
+    case .interrupted: return previous
+    case .unavailable: return nil
+    case .ready(let account, let generation):
+      if let previous, previous.generation == generation, previous.account == account,
+        previous.account.id.utf8.elementsEqual(account.id.utf8),
+        previous.account.server.absoluteString.utf8.elementsEqual(
+          account.server.absoluteString.utf8)
+      {
+        return previous
+      }
+      return AccountSearchContext(account: account, generation: generation)
+    }
+  }
+}
+
 private struct BackupSettingsHub: View {
   @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
+  @ObservedObject var access: AppLockController
   @State private var session: AccountSearchContext?
   let photoAccessNeedsPermission: Bool
   let cameraEnabled: Bool
   let requestingPhotoAccess: Bool
   let onCameraBackup: () -> Void
 
+  private var context: BackupHubContext {
+    if scenePhase == .background { return .unavailable }
+    guard scenePhase == .active, let sceneID, access.sceneIsActive(sceneID) else {
+      return .interrupted
+    }
+    if let session, store.searchContextIsCurrent(session) {
+      return .ready(session.account, session.generation)
+    }
+    guard let fresh = store.searchContext() else { return .unavailable }
+    return .ready(fresh.account, fresh.generation)
+  }
+
   var body: some View {
     Group {
-      if let session, store.searchContextIsCurrent(session) {
+      if let session, context != .unavailable,
+        context == .interrupted || store.searchContextIsCurrent(session)
+      {
         FolderBackupProfilesView(
           session: session, runs: store.folderBackupRuns,
           photoAccessNeedsPermission: photoAccessNeedsPermission,
           cameraEnabled: cameraEnabled, requestingPhotoAccess: requestingPhotoAccess,
-          onCameraBackup: onCameraBackup)
+          onCameraBackup: onCameraBackup
+        )
+        .id(session.id)
+        .disabled(context == .interrupted)
+      } else if store.loading || context != .unavailable {
+        ProgressView()
       } else {
         Text("Select an account")
       }
     }
-    .onAppear { if session == nil { session = store.searchContext() } }
+    .onChange(of: context, initial: true) { _, next in
+      session = next.session(retaining: session)
+    }
   }
 }
 

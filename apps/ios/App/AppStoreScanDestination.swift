@@ -97,6 +97,16 @@ extension AppStore {
     scope.isFolderBackupSettings && scope.origin == nil && scanDestinationScopeIsCurrent(scope)
   }
 
+  /// Only the local form survives a temporary interruption. A previously
+  /// selected destination still needs its original, uninterrupted scene.
+  func folderBackupFormIsCurrent(_ scope: ScanDestinationScope) -> Bool {
+    scope.isFolderBackupSettings && scope.origin == nil && !folderBackupRuns.running
+      && !loading && appLock.accepts(scope.admission)
+      && appLock.sceneIsActive(scope.scene) && UIApplication.shared.applicationState == .active
+      && UIApplication.shared.isProtectedDataAvailable
+      && (try? folderBackupsAccount(scope.session)) != nil
+  }
+
   func scanDestinationScopeIsCurrent(_ scope: ScanDestinationScope) -> Bool {
     if let origin = scope.origin {
       return folderDestinationIsCurrent(origin) && appLock.accepts(scope.admission)

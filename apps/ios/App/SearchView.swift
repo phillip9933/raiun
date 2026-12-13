@@ -192,7 +192,9 @@ struct SearchView: View {
     }
     .task(id: "\(retryCount):\(query)") { await runSearch() }
     .onChange(of: available) { _, current in
-      if !current {
+      if current {
+        captureSavedCopyScope()
+      } else {
         selectionTask?.cancel()
         focused = false
         page = nil
@@ -203,6 +205,7 @@ struct SearchView: View {
     }
     .onChange(of: sceneID) { _, _ in
       revokeSavedCopyScope()
+      captureSavedCopyScope()
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
@@ -216,7 +219,11 @@ struct SearchView: View {
       if current.isEmpty { filters = SearchResultFilters() }
     }
     .onReceive(store.appLock.objectWillChange) { _ in
+      // Other windows can change without revoking this scene. Keep a
+      // current preview, but never transfer it to a new admission.
+      guard !savedCopyScopeIsCurrent else { return }
       revokeSavedCopyScope()
+      captureSavedCopyScope()
     }
     .onAppear {
       captureSavedCopyScope()

@@ -4,6 +4,18 @@ import XCTest
 @testable import Raiun
 
 final class DocumentScanFlowTests: XCTestCase {
+  func testOnlyCompletedLocalReviewRetainsPagesDuringInterruption() {
+    var flow = DocumentScanFlow<[Int]>()
+    XCTAssertFalse(flow.retainsPagesDuringInterruption)
+    guard case .camera(let id) = flow else { return XCTFail("Expected camera") }
+    flow.finish(id, pages: [1, 2], count: 2, maximum: 20, active: true)
+    XCTAssertTrue(flow.retainsPagesDuringInterruption)
+    flow = .batch
+    XCTAssertFalse(flow.retainsPagesDuringInterruption)
+    flow = .closed
+    XCTAssertFalse(flow.retainsPagesDuringInterruption)
+  }
+
   func testScanNameUsesOneFormatSuffixAndPreservesTheRestOfTheName() {
     for input in [" Notes.v2.PDF ", "Notes.v2.jpg", "Notes.v2.JpEg", "Notes.v2"] {
       XCTAssertEqual(ScanFileName.base(input), "Notes.v2")

@@ -17,6 +17,15 @@ enum OCNoteEditableBridge {
     let status = 'loading';
     let pending;
     let lastSnapshotID = 0;
+    let observing = false;
+    let latest;
+    let waiting;
+
+    function deliverChange() {
+      if (!waiting || !latest) return;
+      waiting.resolve(latest);
+      waiting = latest = undefined;
+    }
 
     function conclude(value, failed = false) {
       if (!pending) return;
@@ -30,6 +39,8 @@ enum OCNoteEditableBridge {
     function retire() {
       if (status === 'retired') return;
       status = 'retired';
+      waiting?.reject(new Error('Note session unavailable'));
+      waiting = latest = undefined;
       port.close();
       const editor = document.querySelector('.ProseMirror');
       if (editor) {
@@ -64,6 +75,7 @@ enum OCNoteEditableBridge {
       }
       if (data.length > envelopeLimit || encoder.encode(data).length > envelopeLimit) {
         // A pasted document may exceed the transfer ceiling. Keep the page editable.
+        latest = undefined;
         if (status !== 'ready') retire();
         return;
       }
@@ -85,9 +97,18 @@ enum OCNoteEditableBridge {
           }
         }
         if (status === 'ready') {
-          // Tiptap posts each change before a requested snapshot. Never send changes to native.
+          // Only an explicitly subscribed editor can pull the latest change. Never blur for it.
           if (exactKeys(reply, ['type', 'document']) && reply.type === 'change' &&
-              typeof reply.document === 'string') return;
+              typeof reply.document === 'string') {
+            if (!observing || pending?.kind === 'snapshot') return;
+            latest = undefined;
+            if (reply.document.length <= maxBytes && reply.document.isWellFormed() &&
+                encoder.encode(reply.document).length <= maxBytes) {
+              latest = { id: String(lastSnapshotID), document: reply.document };
+              deliverChange();
+            }
+            return;
+          }
           if (exactKeys(reply, ['type', 'id', 'document']) && reply.type === 'snapshot' &&
               Number.isSafeInteger(reply.id) && reply.id > 0 && reply.id <= lastSnapshotID &&
               typeof reply.document === 'string' && reply.document.isWellFormed()) {
@@ -96,6 +117,7 @@ enum OCNoteEditableBridge {
             if (reply.document.length > maxBytes || encoder.encode(reply.document).length > maxBytes) {
               conclude(new Error('Note snapshot unavailable'), true);
             } else {
+              latest = undefined;
               conclude({ id: String(reply.id), document: reply.document });
             }
             return;
@@ -114,7 +136,16 @@ enum OCNoteEditableBridge {
         retire();
         return 'retired';
       }
-      if (status !== 'ready' || pending) throw new Error('Note session unavailable');
+      if (status !== 'ready') throw new Error('Note session unavailable');
+      if (operation === 'nextChange') {
+        if (waiting) throw new Error('Overlapping change request');
+        observing = true;
+        return new Promise((resolve, reject) => {
+          waiting = { resolve, reject };
+          deliverChange();
+        });
+      }
+      if (pending) throw new Error('Note session unavailable');
       if (operation === 'command') {
         if (!commands.includes(value)) throw new Error('Unknown formatting command');
         port.postMessage(JSON.stringify({ type: 'command', command: value }));

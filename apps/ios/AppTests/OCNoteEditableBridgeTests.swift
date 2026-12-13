@@ -86,6 +86,44 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     XCTAssertEqual(second, .completed)
   }
 
+  func testAdmittedChangePullDoesNotBlockFormattingOrExplicitSnapshot() async throws {
+    let ready = expectation(description: "Editor mounted")
+    let owner = makeOwner(
+      editingAdmitted: { true },
+      onStatus: { status in
+        XCTAssertEqual(status, .ready)
+        ready.fulfill()
+      })
+    let (window, previousKey) = try mount(owner)
+    defer {
+      owner.revoke()
+      unmount(window, previousKey: previousKey)
+    }
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
+    XCTAssertEqual(mounted, .completed)
+    let changed = expectation(description: "Received formatted change without snapshot")
+    var checkpoint: Data?
+    XCTAssertTrue(
+      owner.observeChanges { bytes in
+        checkpoint = bytes
+        XCTAssertTrue(String(decoding: bytes, as: UTF8.self).contains(#""type":"heading""#))
+        changed.fulfill()
+      })
+    XCTAssertFalse(owner.observeChanges { _ in XCTFail("Duplicate observer") })
+    XCTAssertTrue(owner.sendFormatting(.heading))
+    let received = await XCTWaiter().fulfillment(of: [changed], timeout: 3)
+    XCTAssertEqual(received, .completed)
+    let saved = expectation(description: "Explicit snapshot matches change")
+    XCTAssertTrue(
+      owner.requestSnapshot { bytes in
+        XCTAssertNotNil(bytes)
+        XCTAssertEqual(checkpoint, bytes)
+        saved.fulfill()
+      })
+    let result = await XCTWaiter().fulfillment(of: [saved], timeout: 3)
+    XCTAssertEqual(result, .completed)
+  }
+
   private func mountedState(_ owner: UIViewController, window: UIWindow) -> String {
     let view = owner.viewIfLoaded
     let webView = view?.subviews.compactMap { $0 as? WKWebView }.first
@@ -114,6 +152,7 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
     XCTAssertEqual(mounted, .completed)
     XCTAssertFalse(owner.sendFormatting(.bold))
+    XCTAssertFalse(owner.observeChanges { _ in XCTFail("Read-only note published a change") })
     XCTAssertFalse(owner.requestSnapshot { _ in XCTFail("Read-only note published bytes") })
   }
 
@@ -136,10 +175,12 @@ final class OCNoteEditableBridgeTests: XCTestCase {
 
     let late = expectation(description: "Revoked snapshot delivered")
     late.isInverted = true
+    XCTAssertTrue(owner.observeChanges { _ in late.fulfill() })
     XCTAssertTrue(owner.requestSnapshot { _ in late.fulfill() })
     admission.isCurrent = false
     XCTAssertFalse(owner.recheckAdmission())
     admission.isCurrent = true
+    XCTAssertFalse(owner.observeChanges { _ in late.fulfill() })
     XCTAssertFalse(owner.requestSnapshot { _ in late.fulfill() })
     XCTAssertTrue(owner.view.subviews.isEmpty)
     let discarded = await XCTWaiter().fulfillment(of: [late], timeout: 2.2)

@@ -16,6 +16,8 @@
       private(set) var dismissals = 0
       private var completion: (() -> Void)?
       private var announced = false
+      var failFirstDismissal: Bool?
+      var onFailedDismissal: (() -> Void)?
 
       init(content: UIViewController, completed: XCTestExpectation) {
         self.content = content
@@ -33,6 +35,11 @@
       }
       override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
         dismissals += 1
+        if dismissals == 1, let deliverEarly = failFirstDismissal {
+          if deliverEarly { completion?() }
+          onFailedDismissal?()
+          return
+        }
         super.dismiss(animated: flag) { [weak self] in
           guard let self, !self.announced, let completion else {
             completion?()
@@ -710,6 +717,64 @@
       modal.dismiss(animated: false) { dismissed.fulfill() }
       let detached = await XCTWaiter().fulfillment(of: [dismissed], timeout: 5)
       XCTAssertEqual(detached, .completed)
+    }
+
+    func testIncompleteDismissalRechecksTheOldGraphBeforeReadmission() async throws {
+      try await checkIncompleteDismissal(deliverEarly: true)
+    }
+
+    func testIgnoredDismissalRetriesOnlyWhileOldPresentationIsStillAttached() async throws {
+      try await checkIncompleteDismissal(deliverEarly: false)
+    }
+
+    private func checkIncompleteDismissal(deliverEarly: Bool) async throws {
+      let held = expectation(description: "The second dismissal actually removed the modal")
+      let mounted = try Mounted(self, enabled: true, heldDismissal: held)
+      let root = try XCTUnwrap(mounted.heldRoot)
+      root.failFirstDismissal = deliverEarly
+      await mounted.fixture.store.startRestorationIfNeeded().value
+      let coordinator = try mounted.coordinator
+      let initial = await appeared(coordinator.safe)
+      XCTAssertTrue(initial)
+      coordinator.performAction(from: coordinator.safe, action: .unlock)
+      try mounted.fixture.succeed()
+      await mounted.fixture.access.waitForReadmission()
+      let old = try XCTUnwrap(mounted.container.children.first as? AppLockSceneHost.HostingRoot)
+      let didAppear = await appeared(old)
+      XCTAssertTrue(didAppear)
+      let permit = try mounted.fixture.access.captureAdmission()
+      let modal = UIViewController()
+      modal.modalPresentationStyle = .fullScreen
+      let shown = expectation(description: "The old modal is visible")
+      mounted.container.present(modal, animated: false) { shown.fulfill() }
+      let result = await XCTWaiter().fulfillment(of: [shown], timeout: 5)
+      XCTAssertEqual(result, .completed)
+      root.onFailedDismissal = {
+        XCTAssertFalse(coordinator.privacy.isHidden)
+        XCTAssertTrue(mounted.window.accessibilityElementsHidden)
+        XCTAssertTrue(old.parent === mounted.container)
+        XCTAssertNotNil(modal.viewIfLoaded?.window)
+        XCTAssertFalse(mounted.fixture.access.accepts(permit))
+      }
+      defer { root.onFailedDismissal = nil }
+      mounted.fixture.access.lock()
+      let safe = await appeared(coordinator.safe)
+      XCTAssertTrue(safe)
+      coordinator.performAction(from: coordinator.safe, action: .unlock)
+      try mounted.fixture.succeed()
+      await mounted.fixture.access.waitForReadmission()
+      let retried = await XCTWaiter().fulfillment(of: [held], timeout: 5)
+      XCTAssertEqual(retried, .completed)
+      XCTAssertEqual(root.dismissals, 2)
+      XCTAssertFalse(coordinator.privacy.isHidden)
+      root.deliverCompletion()
+      let fresh = try XCTUnwrap(mounted.container.children.first as? AppLockSceneHost.HostingRoot)
+      let visible = await appeared(fresh)
+      XCTAssertTrue(visible)
+      XCTAssertFalse(fresh === old)
+      XCTAssertNil(old.parent)
+      XCTAssertNil(modal.viewIfLoaded?.window)
+      XCTAssertTrue(coordinator.privacy.isHidden)
     }
 
     func testSecondSealKeepsOneOldHostRetirementAndOnlyCurrentEpochCanUncover() async throws {

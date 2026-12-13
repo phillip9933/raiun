@@ -24,6 +24,7 @@ struct FolderBackupSetupView: View {
   @State private var selecting = false
   @State private var destinationScope: ScanDestinationScope?
   @State private var chosenDestination: ChosenScanDestination?
+  @State private var needsNewDestination = false
   @State private var work: Task<Void, Never>?
   @State private var failure: String?
   @State private var exited = false
@@ -44,11 +45,12 @@ struct FolderBackupSetupView: View {
     case .files(let origin):
       return store.folderDestinationIsCurrent(origin)
     case .settings(let scope):
-      return sceneID == scope.scene && store.folderBackupDestinationScopeIsCurrent(scope)
+      return sceneID == scope.scene && store.folderBackupFormIsCurrent(scope)
     }
   }
 
   private var destinationCurrent: Bool {
+    guard !needsNewDestination else { return false }
     guard let chosenDestination else {
       if case .files = entry { return true }
       return false
@@ -62,6 +64,7 @@ struct FolderBackupSetupView: View {
       dateOrganization, timeZoneIdentifier: TimeZone.current.identifier)
   }
   private var selectedDestination: OrdinaryFolderDestination? {
+    guard !needsNewDestination else { return nil }
     if let chosenDestination { return chosenDestination.target }
     if case .files(let origin) = entry { return origin }
     return nil
@@ -137,15 +140,31 @@ struct FolderBackupSetupView: View {
               store.scanDestinationIsCurrent(selected.target, choice: selected)
             else { return }
             chosenDestination = selected
+            needsNewDestination = false
             failure = nil
           }
         }
       }
     }
     .fileImporter(isPresented: $selecting, allowedContentTypes: [.folder], onCompletion: picked)
-    .onChange(of: current) { _, valid in if !valid && !exited { close() } }
+    .onChange(of: scenePhase == .active && !current) { _, invalid in
+      if invalid, !exited, let sceneID, store.appLock.sceneIsActive(sceneID),
+        UIApplication.shared.applicationState == .active
+      {
+        close()
+      }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { close() }
+      if phase == .inactive {
+        work?.cancel()
+        destinationScope = nil
+        if chosenDestination != nil {
+          chosenDestination = nil
+          needsNewDestination = true
+          failure = String(localized: "Choose the destination again before saving.")
+        }
+      }
     }
     .onDisappear { work?.cancel() }
   }
@@ -163,7 +182,8 @@ struct FolderBackupSetupView: View {
       case .files(let origin):
         destinationScope = try store.scanDestinationScope(origin: origin, scene: sceneID)
       case .settings(let scope):
-        destinationScope = scope
+        destinationScope = try store.folderBackupDestinationScope(
+          session: scope.session, scene: sceneID)
       }
     } catch {
       failure = Self.message(error)
@@ -222,10 +242,13 @@ struct FolderBackupSetupView: View {
             timeZoneIdentifier: zone, destination: origin,
             mediaType: mediaType, unmeteredOnly: unmeteredOnly, choice: chosenDestination)
         case .settings(let scope):
-          guard let chosenDestination else { return }
+          guard let chosenDestination, chosenDestination.scope.scene == scope.scene,
+            chosenDestination.scope.session.id == scope.session.id
+          else { return }
           try await store.saveFolderBackup(
             source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
-            timeZoneIdentifier: zone, settingsScope: scope, choice: chosenDestination,
+            timeZoneIdentifier: zone, settingsScope: chosenDestination.scope,
+            choice: chosenDestination,
             mediaType: mediaType, unmeteredOnly: unmeteredOnly)
         }
         try Task.checkCancellation()

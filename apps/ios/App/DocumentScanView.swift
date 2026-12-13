@@ -29,6 +29,7 @@ struct DocumentScanView: View {
   @State private var failure: String?
   @State private var destinationScope: ScanDestinationScope?
   @State private var chosenDestination: ChosenScanDestination?
+  @State private var needsNewDestination = false
   @State private var showDestinationPicker = false
   @State private var confirmDiscard = false
 
@@ -100,12 +101,26 @@ struct DocumentScanView: View {
     } message: {
       Text("Scans that have not been queued for upload will be removed from this device.")
     }
-    .onChange(of: current) { _, isCurrent in
-      if !isCurrent { close() }
+    .onChange(of: scenePhase == .active && !current) { _, invalid in
+      if invalid { close() }
     }
     .onChange(of: scenePhase) { _, phase in
-      // The first system camera permission prompt can temporarily deactivate this scene.
-      if phase == .background || (phase == .inactive && !flow.capturing) { close() }
+      if phase == .background { close() }
+      guard phase == .inactive, !flow.capturing else { return }
+      guard flow.retainsPagesDuringInterruption else {
+        close()
+        return
+      }
+      // A picker choice belongs to one uninterrupted scene revision. Keep
+      // the pages and name, but never silently upload to the original folder.
+      destinationScope = nil
+      showDestinationPicker = false
+      if chosenDestination != nil {
+        chosenDestination = nil
+        needsNewDestination = true
+        review = nil
+        failure = String(localized: "Choose the scan destination again before uploading.")
+      }
     }
     .onDisappear {
       if !showDestinationPicker { discard() }
@@ -158,20 +173,24 @@ struct DocumentScanView: View {
               VStack(alignment: .leading, spacing: 4) {
                 Label("Change scan destination", systemImage: "folder")
                   .font(.subheadline)
-                Text(verbatim: uploadDestination.folderName).foregroundStyle(.primary)
+                if !needsNewDestination {
+                  Text(verbatim: uploadDestination.folderName).foregroundStyle(.primary)
+                }
               }
               .fixedSize(horizontal: false, vertical: true)
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
               .contentShape(Rectangle())
             }
             .accessibilityLabel("Change scan destination")
-            .accessibilityValue(Text(verbatim: uploadDestination.folderName))
+            .accessibilityValue(
+              Text(verbatim: needsNewDestination ? "" : uploadDestination.folderName)
+            )
             .disabled(!ready || sceneID == nil || encoding != nil)
             .accessibilityIdentifier("scan.destination.change")
           } else {
             destinationRow("Folder", value: uploadDestination.folderName)
           }
-          destinationRow("Space", value: uploadDestination.space.name)
+          if !needsNewDestination { destinationRow("Space", value: uploadDestination.space.name) }
           destinationRow("Account", value: destination.session.account.displayName)
           destinationRow("Server", value: destination.session.account.server.host ?? "")
         }
@@ -194,6 +213,7 @@ struct DocumentScanView: View {
               return
             }
             chosenDestination = choice
+            needsNewDestination = false
             failure = nil
           }
         }
@@ -351,7 +371,7 @@ struct DocumentScanView: View {
     } else {
       let cancel = Button("Cancel", role: .cancel) { confirmDiscard = true }.buttonStyle(.bordered)
       let submit = Button(submitLabel, action: upload).buttonStyle(.borderedProminent)
-        .disabled(!ready || (encoded == nil && jpegPages == nil) || !canName)
+        .disabled(!ready || needsNewDestination || (encoded == nil && jpegPages == nil) || !canName)
       if textSize.isAccessibilitySize {
         VStack {
           submit
@@ -434,7 +454,7 @@ struct DocumentScanView: View {
   }
 
   private func upload() {
-    guard ready, batchTask == nil, !batchFinished, canName else { return }
+    guard ready, !needsNewDestination, batchTask == nil, !batchFinished, canName else { return }
     failure = nil
     if let jpegPages {
       if let review {
@@ -464,7 +484,7 @@ struct DocumentScanView: View {
   }
 
   private func startBatch(_ pages: [Data], review: ScanBatchReview) {
-    guard ready, batchTask == nil, let original = self.review else { return }
+    guard ready, !needsNewDestination, batchTask == nil, let original = self.review else { return }
     let prefix = Array(outcomes.prefix { $0 == .uploaded })
     guard prefix.count + review.targets.count == original.targets.count else { return }
     let target = uploadDestination

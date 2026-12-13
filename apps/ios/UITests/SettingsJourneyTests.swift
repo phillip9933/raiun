@@ -240,6 +240,36 @@ final class SettingsJourneyTests: XCTestCase {
   }
 
   @MainActor
+  func testBackupRootRecoversAfterBackgroundWithoutStartingWork() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--ui-theme", "dark"]
+    app.launch()
+    defer { app.terminate() }
+    try NavigationJourney.open("backups", in: app)
+    let empty = app.staticTexts["settings.backups.empty"]
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(
+      app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+    app.activate()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Select an account"].exists)
+    let add = app.buttons["settings.backups.folder"]
+    XCTAssertTrue(add.exists)
+    XCTAssertFalse(add.isEnabled)
+    let tabs = app.segmentedControls.firstMatch
+    tabs.buttons["Two-way sync"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["settings.sync.unavailable"].waitForExistence(timeout: 5))
+    tabs.buttons["Backups"].tap()
+    XCTAssertTrue(empty.waitForExistence(timeout: 5))
+    app.buttons["settings.close"].tap()
+    XCTAssertTrue(app.buttons["files.account-menu"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testSettingsGroupsFolderAndCameraBackups() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

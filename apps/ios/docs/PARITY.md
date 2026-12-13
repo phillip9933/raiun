@@ -4,6 +4,24 @@ The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/rel
 
 ## Current iOS validation
 
+### December 13 local review
+
+The iOS candidate refreshes Backup & sync when account loading finishes
+or the selected account changes. A brief inactive interval keeps the local
+setup form and completed scan review. A previous picker destination needs
+a fresh selection. Foreground copies still stop on interruption. Two-way
+sync remains unavailable. The comparison planner rejects inventories with
+unusable names because another name could refer to the same file.
+
+Cloud duplicate checks leave empty files out, prefer SHA-256 over SHA-1
+and MD5 for overlapping matches, and show the algorithm beside each
+group. An empty checksum means missing evidence. Malformed nonempty
+checksums still stop the comparison. All matches are for manual review.
+
+Local synthetic Swift tests cover the session, scan state, comparison
+and checksum parsing. App Lock recovery has separate synthetic coverage.
+The new hosted, simulator and iPhone checks remain pending.
+
 ### December 12 Android follow-up
 
 The comparison includes the Android beta 9 working copy. The iOS

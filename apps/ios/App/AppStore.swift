@@ -117,8 +117,10 @@ final class AppStore: ObservableObject {
   let localPreview = LocalPreviewPresenter()
   let onlinePreview = OnlinePreviewModel()
   private let storage = AccountStorage()
+  var cloudNoteRecovery = CloudNoteRecovery()
   private var generation = UUID() {
     didSet {
+      cloudNoteRecovery.clearAll()
       #if RAIUN_VAULT_LINKED
         encryptedSpaceBrowser.revoke()
       #endif
@@ -335,6 +337,12 @@ final class AppStore: ObservableObject {
       restored = try prepareSavedAccounts()
     #endif
     try appLock.requirePreparation(preparation)
+    // The sealed UI cannot run the preview's ordinary cleanup action. Retry
+    // its retained lease after draining viewers, before publishing any data.
+    if onlinePreview.cleanupRequired {
+      onlinePreview.retryCleanup()
+      try appLock.requirePreparation(preparation)
+    }
     guard !onlinePreview.cleanupRequired else { throw AppLockAccessError.recoveryRequired }
     for account in restored.values {
       try library.retryLocalCleanupForAppLock(
@@ -1002,6 +1010,8 @@ final class AppStore: ObservableObject {
       throw OAuthSessionError.busy
     } catch OAuthSessionError.refreshRequired {
       throw OAuthSessionError.refreshRequired
+    } catch is CancellationError {
+      throw CancellationError()
     } catch {
       session.invalidate()
       if oauthSessions[account.id] === session { oauthSessions[account.id] = nil }

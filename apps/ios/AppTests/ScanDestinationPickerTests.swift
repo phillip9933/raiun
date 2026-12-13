@@ -10,6 +10,63 @@ final class ScanDestinationPickerTests: XCTestCase {
     davRoot: URL(string: "https://cloud.example.test/dav/spaces/project")!, rootItemID: "project",
     isProject: true)
 
+  func testPickerReturningToRootRejectsLateFolderAndPreviousRootResults() {
+    let folder = ScanFolderCandidate(root: space)
+    var listing = ScanPickerListing()
+    let oldRoot = listing.revision
+    listing.finish(oldRoot, rows: [folder])
+    XCTAssertTrue(listing.ready(for: nil))
+    XCTAssertFalse(listing.ready(for: folder.id))
+    listing.reload(folderID: folder.id)
+    let child = listing.revision
+    XCTAssertTrue(listing.rows.isEmpty)
+    listing.reload(folderID: nil)
+    listing.finish(child, rows: nil)
+    listing.finish(oldRoot, rows: [folder])
+    listing.allowRetry(for: child)
+    XCTAssertTrue(listing.loading)
+    XCTAssertFalse(listing.failed || listing.slow)
+    XCTAssertTrue(listing.rows.isEmpty)
+    listing.finish(listing.revision, rows: [folder])
+    XCTAssertTrue(listing.ready(for: nil))
+    XCTAssertEqual(listing.rows.first?.id, folder.id)
+  }
+
+  func testSlowFolderCanRefreshWithoutAdmittingTheSupersededRead() {
+    let parent = UUID()
+    var listing = ScanPickerListing()
+    listing.reload(folderID: parent)
+    let initial = listing.revision
+    listing.allowRetry(for: initial)
+    XCTAssertTrue(listing.slow)
+    XCTAssertFalse(listing.ready(for: parent))
+    listing.reload(folderID: parent)
+    listing.finish(initial, rows: [])
+    XCTAssertTrue(listing.loading)
+    XCTAssertFalse(listing.slow)
+    let retry = listing.revision
+    listing.finish(retry, rows: [])
+    listing.allowRetry(for: retry)
+    listing.finish(initial, rows: nil)
+    XCTAssertFalse(listing.slow)
+    XCTAssertTrue(listing.ready(for: parent))
+    XCTAssertFalse(listing.ready(for: UUID()))
+  }
+
+  func testFailedFolderRemainsUnavailableUntilSuccessfulRetry() {
+    let parent = UUID()
+    var listing = ScanPickerListing()
+    listing.reload(folderID: parent)
+    listing.finish(listing.revision, rows: nil)
+    XCTAssertTrue(listing.failed)
+    XCTAssertFalse(listing.loading)
+    XCTAssertFalse(listing.ready(for: parent))
+    listing.reload(folderID: parent)
+    XCTAssertFalse(listing.ready(for: parent))
+    listing.finish(listing.revision, rows: [])
+    XCTAssertTrue(listing.ready(for: parent))
+  }
+
   func testCandidateKeepsExactOrdinaryChildIdentityAndParentSpace() throws {
     let root = ScanFolderCandidate(root: space)
     let expected = root.url.appendingPathComponent("Notes")
@@ -90,9 +147,11 @@ final class ScanDestinationPickerTests: XCTestCase {
       XCTAssertNil(scope.origin)
       XCTAssertEqual(scope.session.id, session.id)
       XCTAssertTrue(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertTrue(store.folderBackupFormIsCurrent(scope))
       XCTAssertTrue(try store.scanDestinationRoots(scope).isEmpty)
       let cameraScope = try store.cameraBackupDestinationScope(scene: scene)
       XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(cameraScope))
+      XCTAssertFalse(store.folderBackupFormIsCurrent(cameraScope))
 
       let otherScene = store.appLock.registerScene(state: .active, at: 1)
       XCTAssertTrue(store.folderBackupDestinationScopeIsCurrent(scope))
@@ -100,13 +159,19 @@ final class ScanDestinationPickerTests: XCTestCase {
       XCTAssertThrowsError(
         try store.folderBackupDestinationScope(session: session, scene: scene))
       XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertFalse(store.folderBackupFormIsCurrent(scope))
       XCTAssertNoThrow(try store.folderBackupDestinationScope(session: session, scene: otherScene))
       store.appLock.sceneChanged(scene, to: .active, at: 3)
       XCTAssertFalse(store.folderBackupDestinationScopeIsCurrent(scope))
+      XCTAssertTrue(store.folderBackupFormIsCurrent(scope))
+      let replacement = try store.folderBackupDestinationScope(session: session, scene: scene)
+      XCTAssertNotEqual(replacement.id, scope.id)
+      XCTAssertTrue(store.folderBackupDestinationScopeIsCurrent(replacement))
 
       store.adoptUITest(account: account, space: nil, items: [], sampleMode: false)
       let refreshed = try XCTUnwrap(store.searchContext())
       XCTAssertNotEqual(refreshed.generation, session.generation)
+      XCTAssertFalse(store.folderBackupFormIsCurrent(scope))
       XCTAssertThrowsError(try store.folderBackupDestinationScope(session: session, scene: scene))
       XCTAssertNoThrow(try store.folderBackupDestinationScope(session: refreshed, scene: scene))
       XCTAssertNil(store.folder)

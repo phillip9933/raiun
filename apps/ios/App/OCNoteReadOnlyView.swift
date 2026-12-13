@@ -72,6 +72,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
   private let editOwner = UUID().uuidString
   private var editingAdmission: (@MainActor () -> Bool)?
   private var editOperation: EditOperation?
+  private var changeHandler: (@MainActor (Data) -> Void)?
   private var editDeadline: Task<Void, Never>?
   private var snapshotID = 0
   private var admission: (@MainActor () -> Bool)?
@@ -396,6 +397,35 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     browser === webView && webView.url?.absoluteString == OCNoteReadOnlyAssets.page
   }
 
+  /// Existing ordinary notes opt in after capturing their baseline. One outstanding pull
+  /// sleeps in WebKit until the editor changes, independent of formatting and Save.
+  @discardableResult
+  func observeChanges(_ handler: @escaping @MainActor (Data) -> Void) -> Bool {
+    guard phase == .visible, editingAdmission != nil, recheckAdmission(), changeHandler == nil,
+      let browser, ownsPage(browser)
+    else { return false }
+    changeHandler = handler
+    requestNextChange()
+    return true
+  }
+
+  private func requestNextChange() {
+    guard changeHandler != nil, recheckAdmission(), let browser, ownsPage(browser) else { return }
+    browser.callAsyncJavaScript(
+      OCNoteEditableBridge.call, arguments: editArguments("nextChange", value: ""),
+      in: nil, in: .page
+    ) { [weak self, weak browser] result in
+      guard let self, let browser, self.recheckAdmission(), self.ownsPage(browser),
+        case .success(let reply) = result
+      else { return }
+      // A late change cannot resurrect bytes superseded by an explicit snapshot.
+      if let data = Self.snapshotBytes(reply, id: self.snapshotID) {
+        self.changeHandler?(data)
+      }
+      self.requestNextChange()
+    }
+  }
+
   private func editArguments(_ operation: String, value: Any) -> [String: Any] {
     ["page": OCNoteReadOnlyAssets.page, "owner": editOwner, "operation": operation, "value": value]
   }
@@ -488,6 +518,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     editDeadline?.cancel()
     editDeadline = nil
     editOperation = nil
+    changeHandler = nil
     editingAdmission = nil
     onStatus = nil
     admission = nil

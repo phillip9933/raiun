@@ -117,7 +117,10 @@ struct ExistingCloudNoteEditor: View {
         Button("Discard draft", role: .destructive, action: discard)
       case .close:
         Button("Save on this device") { saveOnDevice(andClose: true) }
-        Button("Discard unsaved edits", role: .destructive, action: exit)
+        Button("Discard unsaved edits", role: .destructive) {
+          discardCheckpoint()
+          exit()
+        }
       }
       Button("Cancel", role: .cancel) {}
     } message: { action in
@@ -188,12 +191,29 @@ struct ExistingCloudNoteEditor: View {
   private func prepare() {
     guard current, owner == nil, !failed else { return }
     savedDraft = session.initialDraft
-    let bytes =
-      latestOnly
-      ? session.source.encodedBytes
-      : savedDraft?.encodedBytes
-        ?? session.source.encodedBytes
-    mount(bytes, editable: !latestOnly)
+    if latestOnly {
+      mount(session.source.encodedBytes, editable: false)
+    } else if let recoveryKey, let bytes = store.cloudNoteRecovery.restored(for: recoveryKey) {
+      message = "Recovered unsaved edits. Save on this device to keep them."
+      mount(bytes, editable: true)
+    } else {
+      mount(savedDraft?.encodedBytes ?? session.source.encodedBytes, editable: true)
+    }
+  }
+
+  private var recoveryKey: CloudNoteRecovery.Key? {
+    guard !closing, scenePhase == .active else { return nil }
+    return store.noteRecoveryKey(session, draftRevision: savedDraft?.revision)
+  }
+
+  private func checkpoint(_ bytes: Data) {
+    guard let recoveryKey else { return }
+    store.cloudNoteRecovery.record(
+      bytes, for: recoveryKey, savedBytes: savedDraft?.encodedBytes ?? session.source.encodedBytes)
+  }
+
+  private func discardCheckpoint() {
+    if let recoveryKey { store.cloudNoteRecovery.discard(recoveryKey) }
   }
 
   private func mount(_ bytes: Data, editable: Bool) {
@@ -240,6 +260,10 @@ struct ExistingCloudNoteEditor: View {
         return
       }
       baseline = bytes
+      owner?.observeChanges { changed in
+        guard ownerID == id, !replaced, !reloadRequired, let mountedBytes else { return }
+        checkpoint(changed == bytes ? mountedBytes : changed)
+      }
     }
     if started != true { failed = true }
   }
@@ -272,7 +296,9 @@ struct ExistingCloudNoteEditor: View {
         onFailure()
         return
       }
-      completion(bytes == baseline ? mountedBytes : bytes)
+      let document = bytes == baseline ? mountedBytes : bytes
+      checkpoint(document)
+      completion(document)
     }
     if !started {
       busy = false
@@ -286,12 +312,14 @@ struct ExistingCloudNoteEditor: View {
     if bytes == session.source.encodedBytes {
       if let savedDraft {
         try store.discardExistingNoteDraft(savedDraft.revision, session: session)
+        discardCheckpoint()
         self.savedDraft = nil
       }
       return nil
     }
     let draft = try store.saveExistingNoteDraft(
       bytes, session: session, replacing: savedDraft?.revision)
+    discardCheckpoint()
     savedDraft = draft
     return draft
   }
@@ -386,7 +414,9 @@ struct ExistingCloudNoteEditor: View {
     guard current, !busy, let savedDraft else { return }
     do {
       try store.discardExistingNoteDraft(savedDraft.revision, session: session)
+      discardCheckpoint()
       self.savedDraft = nil
+      message = nil
       mount(session.source.encodedBytes, editable: true)
     } catch {
       message = "The note could not be saved."

@@ -270,12 +270,14 @@ final class AppLockController: ObservableObject {
   ) {
     let previous = scenes.aggregate
     guard scenes.update(id, to: state) else { return }
+    if state == .background { owner?.cloudNoteRecovery.clear(scene: id) }
     applySceneChange(from: previous, at: time)
   }
 
   func unregisterScene(_ id: AppLockSceneState.ID, at time: TimeInterval) {
     let previous = scenes.aggregate
     guard scenes.remove(id) else { return }
+    owner?.cloudNoteRecovery.clear(scene: id)
     applySceneChange(from: previous, at: time)
   }
 

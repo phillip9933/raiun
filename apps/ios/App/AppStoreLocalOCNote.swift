@@ -6,7 +6,7 @@ struct LocalOCNoteAccess: Identifiable, Sendable {
   let id = UUID()
   fileprivate let generation: UUID
   fileprivate let admission: AppLockController.Admission
-  fileprivate let scene: AppLockSceneState.ID
+  let scene: AppLockSceneState.ID
 
   func ownsScene(_ owner: AppLockSceneState.ID?) -> Bool { scene == owner }
 }

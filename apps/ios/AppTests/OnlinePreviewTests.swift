@@ -84,7 +84,7 @@
     let root: URL
     let library: FileLibrary
     let files: PreviewFiles
-    let model = OnlinePreviewModel()
+    let model: OnlinePreviewModel
     let driver = OnlineViewerDriver()
     let backend: OnlinePreviewBytes
     let presenter: LocalPreviewPresenter
@@ -95,7 +95,8 @@
     var receipts = 0
     var gate: OnlineCredentialGate?
 
-    init(test: XCTestCase, held: Bool = false) throws {
+    init(test: XCTestCase, held: Bool = false, model: OnlinePreviewModel? = nil) throws {
+      self.model = model ?? OnlinePreviewModel()
       root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "online-preview-\(UUID().uuidString)", isDirectory: true
       ).resolvingSymlinksInPath()
@@ -106,7 +107,7 @@
       presenter = driver.presenter()
       library.admit(data.accountID)
       let root = root
-      let model = model
+      let model = self.model
       let driver = driver
       let backend = backend
       test.addTeardownBlock { [weak self] in
@@ -322,6 +323,38 @@
       h.model.retryCleanup()
       XCTAssertFalse(h.model.cleanupRequired)
       XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+      try h.noDurableSave()
+    }
+
+    func testLockedRecoveryRetriesOnlyTheFailedLeaseBeforeReadmission() async throws {
+      let lock = try AppLockHostedHarness(self, enabled: true)
+      await lock.store.restore()
+      let h = try OnlineHarness(test: self, model: lock.store.onlinePreview)
+      try h.start()
+      try await wait { h.driver.url != nil }
+      let url = try XCTUnwrap(h.driver.url)
+      h.driver.appear()
+      let obstruction = url.deletingLastPathComponent().appendingPathComponent("unknown")
+      try Data().write(to: obstruction)
+      h.model.cancel()
+      h.driver.finishDismissal()
+      await h.model.drain()
+      XCTAssertTrue(h.model.cleanupRequired)
+
+      lock.access.requestUnlock(from: lock.scene)
+      try lock.succeed()
+      await lock.access.waitForReadmission()
+      XCTAssertEqual(lock.access.phase, .blocked)
+      XCTAssertThrowsError(try lock.access.captureAdmission())
+      XCTAssertTrue(h.model.cleanupRequired)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: obstruction.path))
+
+      try FileManager.default.removeItem(at: obstruction)
+      await lock.access.retryPreparation()
+      XCTAssertFalse(h.model.cleanupRequired)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+      XCTAssertTrue(lock.store.contentIsReady)
+      XCTAssertNoThrow(try lock.access.captureAdmission())
       try h.noDurableSave()
     }
 

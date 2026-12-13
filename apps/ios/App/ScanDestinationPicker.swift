@@ -24,6 +24,39 @@ private final class ScanPickerMutationAdmission {
   func withdraw() { isWithdrawn = true }
 }
 
+/// Each visit owns its read, even when navigating back to the same folder.
+/// Invalidate before SwiftUI schedules the next task, never from onChange.
+struct ScanPickerListing {
+  private(set) var folderID: UUID?
+  private(set) var revision = UUID()
+  private(set) var rows: [ScanFolderCandidate] = []
+  private(set) var loading = true
+  private(set) var slow = false
+  var failed = false
+
+  mutating func reload(folderID: UUID?) {
+    self = Self()
+    self.folderID = folderID
+  }
+
+  func ready(for folderID: UUID?) -> Bool {
+    self.folderID == folderID && !loading && !failed
+  }
+
+  mutating func allowRetry(for request: UUID) {
+    guard revision == request, loading else { return }
+    slow = true
+  }
+
+  mutating func finish(_ request: UUID, rows: [ScanFolderCandidate]?) {
+    guard revision == request, loading else { return }
+    self.rows = rows ?? []
+    failed = rows == nil
+    loading = false
+    slow = false
+  }
+}
+
 struct ScanDestinationPicker: View {
   enum Mode: Equatable {
     case scan
@@ -63,30 +96,26 @@ struct ScanDestinationPicker: View {
   @Environment(\.scenePhase) private var phase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var trail: [ScanFolderCandidate] = []
-  @State private var rows: [ScanFolderCandidate] = []
-  @State private var loadedLevel: UUID?
-  @State private var loading = true
-  @State private var failed = false
+  @State private var listing = ScanPickerListing()
   @State private var failureMessage: LocalizedStringKey?
   @State private var confirming: Task<Void, Never>?
   @State private var creationTask: Task<Void, Never>?
   @State private var mutationAdmission: ScanPickerMutationAdmission?
-  @State private var refreshTask: Task<Void, Never>?
   @State private var newFolderName = ""
   @State private var creating = false
   @State private var withdrawn = false
-  @State private var loadRevision = UUID()
-  @State private var refreshRevision = UUID()
 
   private var location: ScanFolderCandidate? { trail.last }
   private var busy: Bool { confirming != nil || creating }
-  private var locationLoaded: Bool { !loading && !failed && loadedLevel == location?.id }
+  private var locationLoaded: Bool { listing.ready(for: location?.id) }
   private var current: Bool {
     !withdrawn && phase == .active && sceneID == scope.scene
       && store.scanDestinationScopeIsCurrent(scope)
   }
 
   var body: some View {
+    let folder = location
+    let request = current ? listing.revision : nil
     Group {
       if embedded {
         navigationContent
@@ -95,19 +124,14 @@ struct ScanDestinationPicker: View {
       }
     }
     .privacySensitive()
-    .task(id: location?.id) { await load(location) }
+    .task(id: request) {
+      if let request { await load(folder, request: request) }
+    }
     .onChange(of: current) { _, value in
       if !value {
         withdraw()
         dismiss()
       }
-    }
-    .onChange(of: location?.id) { _, _ in
-      mutationAdmission?.withdraw()
-      mutationAdmission = nil
-      loadRevision = UUID()
-      refreshTask?.cancel()
-      refreshRevision = UUID()
     }
     .onDisappear { withdraw() }
   }
@@ -130,7 +154,7 @@ struct ScanDestinationPicker: View {
       Button(mode.confirmTitle, action: confirm)
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
-        .disabled(!current || location == nil || loading || failed || busy)
+        .disabled(!current || location == nil || !locationLoaded || busy)
         .accessibilityIdentifier("scan.destination.confirm")
         .frame(maxWidth: .infinity)
         .padding()
@@ -149,23 +173,31 @@ struct ScanDestinationPicker: View {
       if let location {
         Text(verbatim: location.name).font(.headline)
         Button("Up one folder", systemImage: "arrow.up") {
+          guard current, !busy, self.location?.id == location.id else { return }
           trail.removeLast()
-          failed = false
+          reload()
         }
         .disabled(busy)
       }
       if mode.canCreateFolder, location != nil {
         createFolderControls
       }
-      if loading || loadedLevel != location?.id {
+      if listing.loading {
+        let request = listing.revision
         ProgressView("Checking folders…")
-      } else if rows.isEmpty && !failed {
+          .task(id: request) {
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard current, !Task.isCancelled else { return }
+            listing.allowRetry(for: request)
+          }
+      } else if listing.rows.isEmpty && !listing.failed {
         Text(location == nil ? "No ordinary Spaces are available." : "No folders are available.")
       } else {
-        ForEach(rows) { row in
+        ForEach(listing.rows) { row in
           Button {
+            guard current, !busy, listing.rows.contains(where: { $0.id == row.id }) else { return }
             trail.append(row)
-            failed = false
+            reload()
           } label: {
             Label {
               Text(verbatim: row.name)
@@ -176,10 +208,15 @@ struct ScanDestinationPicker: View {
           .disabled(busy)
         }
       }
-      if failed {
+      if listing.failed {
         Text(failureMessage ?? "This destination could not be verified. Choose a different folder.")
-        Button("Refresh") { refresh() }
-          .disabled(!current || busy)
+      }
+      if listing.failed || listing.slow {
+        Button("Refresh") {
+          guard current, !busy else { return }
+          reload()
+        }
+        .disabled(!current || busy)
       }
     }
   }
@@ -208,60 +245,38 @@ struct ScanDestinationPicker: View {
     }
   }
 
-  private func load(_ folder: ScanFolderCandidate?) async {
-    guard current else { return }
-    let revision = UUID()
-    loadRevision = revision
-    loading = true
-    rows = []
+  private func reload() {
+    mutationAdmission?.withdraw()
+    mutationAdmission = nil
+    failureMessage = nil
+    listing.reload(folderID: location?.id)
+  }
+
+  private func load(_ folder: ScanFolderCandidate?, request: UUID) async {
+    guard current, !Task.isCancelled, listing.revision == request, listing.loading,
+      location?.id == folder?.id, listing.folderID == folder?.id
+    else { return }
+    let result: [ScanFolderCandidate]?
     do {
-      let result: [ScanFolderCandidate]
       if let folder {
         result = try await store.scanDestinationFolders(in: folder, scope: scope)
       } else {
         result = try store.scanDestinationRoots(scope)
       }
-      guard !Task.isCancelled, current, loadRevision == revision,
-        location?.id == folder?.id
-      else { return }
-      rows = result
-      failed = false
-      failureMessage = nil
     } catch {
-      guard !Task.isCancelled, current, loadRevision == revision,
-        location?.id == folder?.id
-      else { return }
-      failed = true
-      failureMessage = nil
+      result = nil
     }
-    loadedLevel = folder?.id
-    loading = false
-  }
-
-  private func refresh() {
-    guard current, !busy else { return }
-    refreshTask?.cancel()
-    failed = false
-    failureMessage = nil
-    loading = true
-    let folder = location
-    let revision = UUID()
-    refreshRevision = revision
-    refreshTask = Task { @MainActor in
-      defer {
-        if refreshRevision == revision { refreshTask = nil }
-      }
-      await load(folder)
-    }
+    guard !Task.isCancelled, current, location?.id == folder?.id else { return }
+    listing.finish(request, rows: result)
   }
 
   private func createFolder() {
     guard current, let parent = location, mode.canCreateFolder, !busy else { return }
     let name = newFolderName
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    guard locationLoaded, loadedLevel == parent.id else { return }
+    guard locationLoaded else { return }
     creating = true
-    failed = false
+    listing.failed = false
     failureMessage = nil
     creationTask = Task { @MainActor in
       defer { creating = false }
@@ -272,7 +287,7 @@ struct ScanDestinationPicker: View {
       }
       do {
         guard current, location?.id == parent.id, locationLoaded,
-          loadedLevel == parent.id, !Task.isCancelled
+          !Task.isCancelled
         else { throw CancellationError() }
         let admission = ScanPickerMutationAdmission(
           store: store, scope: scope, parentID: parent.id)
@@ -281,7 +296,7 @@ struct ScanDestinationPicker: View {
           try await MainActor.run { try admission.requireCurrent(for: parent.id) }
         }
         try await requireCurrent()
-        guard current, location?.id == parent.id, loadedLevel == parent.id,
+        guard current, location?.id == parent.id,
           locationLoaded, !Task.isCancelled
         else { throw CancellationError() }
         _ = try await store.createBackupPickerFolder(
@@ -290,10 +305,10 @@ struct ScanDestinationPicker: View {
         try await requireCurrent()
         guard current, location?.id == parent.id else { return }
         newFolderName = ""
-        await load(parent)
+        reload()
       } catch {
         guard current, !Task.isCancelled else { return }
-        failed = true
+        listing.failed = true
         if let creationError = error as? VerifiedFolderCreationError,
           creationError == .outcomeUncertain
         {
@@ -309,26 +324,24 @@ struct ScanDestinationPicker: View {
   private func withdraw() {
     guard !withdrawn else { return }
     withdrawn = true
-    loadRevision = UUID()
-    refreshRevision = UUID()
+    listing.reload(folderID: nil)
     mutationAdmission?.withdraw()
     mutationAdmission = nil
     confirming?.cancel()
     creationTask?.cancel()
-    refreshTask?.cancel()
   }
 
   private func confirm() {
-    guard current, let folder = location, confirming == nil, !creating else { return }
+    guard current, locationLoaded, let folder = location, !busy else { return }
     confirming = Task { @MainActor in
       defer { confirming = nil }
       do {
         let choice = try await store.chooseScanDestination(folder, scope: scope)
-        guard !Task.isCancelled, current, location?.id == folder.id else { return }
+        guard !Task.isCancelled, current, location?.id == folder.id, locationLoaded else { return }
         onChoose(choice)
         if mode != .cameraBackup || embedded { dismiss() }
       } catch {
-        if !Task.isCancelled, current { failed = true }
+        if !Task.isCancelled, current { listing.failed = true }
       }
     }
   }

@@ -59,7 +59,12 @@ registered requests and account tasks, then validates protected preparation
 before exposing a fresh epoch. This includes foreground folder backup and
 the in-flight guest, notification and permanent-delete actions. Native
 per-scene cover and exact owned-modal
-retirement remain required; no overlay-only access claim is made. Account colors
+retirement remain required. After the drain, preparation retries a failed
+preview cleanup using its retained file ownership and checks admission again.
+If cleanup still fails, protected content stays blocked. The retiring host
+keeps every captured modal until it detaches. A bounded retry can request
+dismissal again while a modal remains attached. A timer cannot acknowledge
+a missing completion after the modal disappears. Account colors
 now use the same masked projection and protected preparation as account metadata.
 Color removal precedes the account-removal receipt. Private cosmetic read errors
 retain the existing readable warning rather than substituting policy defaults.
@@ -132,8 +137,18 @@ leave earlier files or folders on the server. This source requires Swift,
 provider, live-server and device validation. Scheduled execution remains pending.
 
 An incoming Share handoff holds one ordinary file in an opaque, protected
-envelope under a dedicated App Group directory. The app enumerates metadata only
-while the user reviews a current ordinary destination. Confirmation claims the
+envelope under a dedicated App Group directory. A provider name without a dot
+can regain a common document or media suffix when the temporary file extension
+matches the requested content type exactly. The original and completed names
+must both pass the same filename checks.
+
+The app reads metadata only while the user reviews a current ordinary
+destination. Each page inspects at most 128 directory entries, including
+partial and claimed files. **Next page** continues the open directory stream.
+**Refresh** starts a new review. A page can skip unreadable or oversized
+entries with a warning. Skipped items stay untouched for recovery. The app
+still rejects a changed root, a directory read failure or cancellation.
+Concurrent publications can require a refresh. Confirmation claims the
 exact envelope. The foreground queue publishes its protected account copy
 before retiring the handoff, then uses the usual create-only upload. Interrupted
 claims stay quarantined. The Xcode host embeds the Share extension, and both
@@ -299,6 +314,19 @@ initial normalization is the only difference. Drafts record the item, project
 root, original URL, version and revision. A newer server version opens before
 the app offers to apply the exact local draft to that version.
 
+An existing ordinary note also has a temporary recovery copy. After the
+baseline snapshot the editor pulls bounded changes from its own page without
+blurring the keyboard. One copy per window stays in memory. A brief inactive
+interval still closes the editor and revokes its access. Reopen the same
+note and choose Edit note to recover the last received change. The fresh
+session must match the window, account, browsing generation, lock epoch,
+Space, item, URL, server version, original bytes and saved draft revision.
+Recovery never writes a draft or uploads. Saving, reverting or discarding
+the edits clears the matching copy. Changing browsing context or sealing the
+app clears all copies. Backgrounding or disconnecting a window clears its
+copy. Edits still being composed or in transit can be lost. Use Save on this
+device for durable storage. Native interruption testing remains pending.
+
 Save to server reviews the file and Space. The upload queue rechecks ordinary
 item and ancestor metadata and submits one conditional PUT with the saved
 version. The local draft survives a stopped or unconfirmed request. A
@@ -375,6 +403,10 @@ Select PDF for one document, JPEG for one page, or JPEG batch for up to 20
 separate files. A JPEG batch has a 6 MiB limit for each file, a 32 MiB limit for
 all files, and a 64 MP limit for all rendered pages. These files stay in memory
 until the user reviews the ordered names and selects **Upload all**.
+
+A brief inactive interval preserves the completed scan and name in memory.
+If the user picked a different destination, the old choice expires and
+upload requires a new selection. Backgrounding still discards the review.
 
 The batch uses the ordinary protected, backup-excluded upload stage. It
 submits one file at a time and waits for that transfer and its local cleanup.
@@ -485,6 +517,12 @@ preflight, and the upload itself. The credential path can use an admitted
 app password or unexpired saved OAuth token. If OAuth needs to renew, the
 user can open Files over an unmetered connection before reviewing again.
 This setting applies to Raiun's foreground folder backup traffic.
+
+The Backup & sync root follows the current account and browser generation.
+An inactive scene pauses editing and cancels foreground work. The local
+setup form can return with the same admission and account. Any picker
+choice that expired with its scene must be selected again before saving.
+Backgrounding closes the form. Returning to the hub never starts a copy.
 
 Starting a review saves one Boolean in the protected profile. If the app
 closes before the review or backup completes, the reminder offers a new scan.

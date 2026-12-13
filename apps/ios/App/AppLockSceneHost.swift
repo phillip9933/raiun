@@ -132,7 +132,10 @@ enum AppLockSceneHost {
     private final class Retirement {
       let host: HostingRoot
       var presentations: [UIViewController] = []
-      var dismissing = false
+      var attempt: UUID?
+      var retries = 0
+      var retryAttached = false
+      var pendingRetry: Task<Void, Never>?
       init(_ host: HostingRoot) { self.host = host }
     }
 
@@ -227,6 +230,9 @@ enum AppLockSceneHost {
 
     private func sceneEvent(_ state: AppLockSceneState.Activation) {
       guard !disconnected else { return }
+      if state == .active && localState != .active {
+        retirement?.retries = 0
+      }
       if localState != state { shortcutSceneEpoch = UUID() }
       localState = state
       if state != .active {
@@ -905,33 +911,98 @@ enum AppLockSceneHost {
     #endif
 
     private func retire(_ record: Retirement) {
-      guard !record.dismissing, let root = windowRoot else { return }
-      record.dismissing = true
-      record.presentations = presentationGraph(root)
-      let finished = { [weak self, record] in
-        guard let self, self.retirement === record else { return }
-        guard
+      guard record.pendingRetry == nil, let root = windowRoot else { return }
+      let graph = presentationGraph(root)
+      guard graph.isEmpty || record.retries < 4 else { return }
+      if let outstanding = record.attempt {
+        // Only supersede a missing UIKit callback at the point where a
+        // replacement dismissal can actually be sent to the owned window.
+        guard record.retryAttached, !graph.isEmpty else { return }
+        if graph.contains(where: { $0.isBeingPresented || $0.isBeingDismissed }) {
+          retryRetirement(record, id: outstanding, awaitingCompletion: true)
+          return
+        }
+      }
+      let id = UUID()
+      record.attempt = id
+      record.retryAttached = false
+      for node in graph where !record.presentations.contains(where: { $0 === node }) {
+        record.presentations.append(node)
+      }
+      let finished = { [weak self, weak record, weak root] in
+        guard let self, let record, self.retirement === record, record.attempt == id,
+          !self.disposed, !self.disconnected
+        else { return }
+        record.pendingRetry?.cancel()
+        record.pendingRetry = nil
+        record.retryAttached = false
+        guard let root, self.windowRoot === root, self.window.rootViewController === root,
+          self.window.windowScene === self.scene
+        else {
+          record.attempt = nil
+          return
+        }
+        guard self.presentationGraph(root).isEmpty,
           record.presentations.allSatisfy({
             $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
               && !$0.isBeingPresented && !$0.isBeingDismissed
           })
-        else { return }
+        else {
+          self.retryRetirement(record, id: id)
+          return
+        }
         let host = record.host
-        let wasAppeared = host.appeared
-        host.willMove(toParent: nil)
-        if wasAppeared { host.beginAppearanceTransition(false, animated: false) }
-        host.viewIfLoaded?.removeFromSuperview()
-        if wasAppeared { host.endAppearanceTransition() }
-        host.removeFromParent()
-        guard host.viewIfLoaded?.window == nil else { return }
+        if host.parent === self.container {
+          let wasAppeared = host.appeared
+          host.willMove(toParent: nil)
+          if wasAppeared { host.beginAppearanceTransition(false, animated: false) }
+          host.viewIfLoaded?.removeFromSuperview()
+          if wasAppeared { host.endAppearanceTransition() }
+          host.removeFromParent()
+        }
+        guard host.parent == nil, host.viewIfLoaded?.window == nil,
+          self.presentationGraph(root).isEmpty
+        else {
+          self.retryRetirement(record, id: id)
+          return
+        }
         self.retirement = nil
         self.reconcile()
       }
-      if record.presentations.isEmpty {
+      if graph.isEmpty {
         finished()
+      } else if graph.contains(where: { $0.isBeingPresented || $0.isBeingDismissed }) {
+        retryRetirement(record, id: id)
       } else {
-        // Only the captured ordinary Raiun window's graph, after the service drain barrier.
+        // A late completion may still arrive. A timer can ask for another
+        // dismissal of an attached presentation, never acknowledge detachment.
+        retryRetirement(record, id: id, awaitingCompletion: true)
         root.dismiss(animated: false, completion: finished)
+      }
+    }
+
+    private func retryRetirement(
+      _ record: Retirement, id: UUID, awaitingCompletion: Bool = false
+    ) {
+      guard record.retries < 4 else {
+        if !awaitingCompletion { record.attempt = nil }
+        return
+      }
+      record.pendingRetry = Task { @MainActor [weak self, weak record] in
+        do { try await Task.sleep(for: .milliseconds(awaitingCompletion ? 750 : 250)) } catch {
+          return
+        }
+        guard let self, let record, !Task.isCancelled, self.retirement === record,
+          !self.disposed, !self.disconnected, record.attempt == id
+        else { return }
+        record.pendingRetry = nil
+        record.retries += 1
+        if awaitingCompletion {
+          record.retryAttached = true
+        } else {
+          record.attempt = nil
+        }
+        self.reconcile()
       }
     }
 
@@ -979,10 +1050,11 @@ enum AppLockSceneHost {
     private func releaseDisposedIfDetached() {
       guard window.isHidden, window.rootViewController == nil,
         container.viewIfLoaded?.window == nil,
-        presentationGraph(windowRoot ?? container).allSatisfy({
-          $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
-            && !$0.isBeingPresented && !$0.isBeingDismissed
-        }),
+        (presentationGraph(windowRoot ?? container) + (retirement?.presentations ?? [])).allSatisfy(
+          {
+            $0.presentingViewController == nil && $0.viewIfLoaded?.window == nil
+              && !$0.isBeingPresented && !$0.isBeingDismissed
+          }),
         content?.viewIfLoaded?.window == nil, retirement?.host.viewIfLoaded?.window == nil
       else { return }
       disconnect()
@@ -1004,6 +1076,7 @@ enum AppLockSceneHost {
       #endif
       disposalRecheck?.cancel()
       disposalRecheck = nil
+      retirement?.pendingRetry?.cancel()
       if let sceneID {
         self.sceneID = nil
         container.store.appLock.unregisterScene(sceneID, at: ProcessInfo.processInfo.systemUptime)

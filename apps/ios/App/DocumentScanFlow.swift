@@ -30,6 +30,11 @@ enum DocumentScanFlow<Pages> {
     return false
   }
 
+  var retainsPagesDuringInterruption: Bool {
+    if case .review = self { return true }
+    return false
+  }
+
   mutating func finish(
     _ id: UUID, pages: Pages, count: Int, maximum: Int, active: Bool
   ) {

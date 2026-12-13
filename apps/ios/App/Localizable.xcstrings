@@ -1,6 +1,41 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Recovered unsaved edits. Save on this device to keep them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ungespeicherte Änderungen wiederhergestellt. Speichere sie auf diesem Gerät, um sie zu behalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se han recuperado los cambios sin guardar. Guárdalos en este dispositivo para conservarlos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifications non enregistrées récupérées. Enregistrez-les sur cet appareil pour les conserver."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存の編集内容を復元しました。保持するにはこのデバイスに保存してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As alterações não guardadas foram recuperadas. Guarde-as neste dispositivo para as manter."
+          }
+        }
+      }
+    },
     "Two-way sync": {
       "extractionState": "manual",
       "localizations": {
@@ -24104,6 +24139,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "As permissões de partilha foram atualizadas."
+          }
+        }
+      }
+    },
+    "Some shared files could not be read. They were left in place.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige geteilte Dateien konnten nicht gelesen werden. Sie blieben unverändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron leer algunos archivos compartidos. Se dejaron en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains fichiers partagés n’ont pas pu être lus. Ils sont restés à leur emplacement."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部の共有ファイルを読み込めませんでした。ファイルは元の場所に残っています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler alguns ficheiros partilhados. Foram mantidos no local de origem."
           }
         }
       }

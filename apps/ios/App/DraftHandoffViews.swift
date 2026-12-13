@@ -147,22 +147,31 @@ struct ReceiveDraftView: View {
         Text(
           "Enter the code from your other device. This creates a separate local draft in Personal. No existing files will change."
         )
-        SecureField("Draft code", text: $code)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .disabled(operation != nil)
-          .accessibilityIdentifier("draft-handoff.code")
-          .onChange(of: code) { _, value in
-            if value.utf8.count > 39 { code = "" }
-          }
-          .onSubmit(receive)
+        SecureField(
+          "Draft code",
+          text: Binding(
+            get: { code },
+            set: { value in
+              if let input = DraftHandoffCodec.codeFieldInput(value) {
+                code = input
+                failed = false
+              } else {
+                failed = true
+              }
+            })
+        )
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .disabled(operation != nil)
+        .accessibilityIdentifier("draft-handoff.code")
+        .onSubmit(receive)
         if failed {
           Text(
             "Check the code and that this is the original file in Personal for the same account.")
         }
         if operation == nil {
           Button("Open draft", action: receive)
-            .disabled(!DraftHandoffCodec.isValidCode(code))
+            .disabled(failed || !DraftHandoffCodec.isValidCode(code))
         } else {
           ProgressView()
         }
@@ -178,7 +187,8 @@ struct ReceiveDraftView: View {
   }
 
   private func receive() {
-    guard admitted, operation == nil, draft == nil, DraftHandoffCodec.isValidCode(code) else {
+    guard admitted, operation == nil, draft == nil, !failed, DraftHandoffCodec.isValidCode(code)
+    else {
       return
     }
     let submitted = code

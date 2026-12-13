@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 
 struct CloudNoteResourceKey: Hashable {
-  private let identity: [Data]
+  fileprivate let identity: [Data]
 
   init(_ selection: CloudOCNoteSelection) {
     let account = selection.target.session.account
@@ -100,6 +100,19 @@ extension AppStore {
 
   func existingNoteEditorIsCurrent(_ session: ExistingCloudNoteSession) -> Bool {
     (try? requireExistingNoteEditor(session)) != nil
+  }
+
+  func noteRecoveryKey(_ session: ExistingCloudNoteSession, draftRevision: UUID?)
+    -> CloudNoteRecovery.Key?
+  {
+    guard existingNoteEditorIsCurrent(session) else { return nil }
+    let selection = session.selection
+    return CloudNoteRecovery.Key(
+      scene: selection.access.scene, generation: contextGeneration,
+      lockEpoch: appLock.presentationIdentity, resource: CloudNoteResourceKey(selection).identity,
+      url: Data(selection.target.item.url.absoluteString.utf8),
+      version: Data(session.source.baseETag.utf8), source: session.source.encodedBytes,
+      draftRevision: draftRevision)
   }
 
   func saveExistingNoteDraft(

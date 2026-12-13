@@ -56,6 +56,14 @@ enum DraftHandoffCodec {
     (try? decodeCode(code)) != nil
   }
 
+  /// Trim clipboard padding at the field boundary. Never truncate an
+  /// overlong paste into a different valid key or clear the existing input.
+  static func codeFieldInput(_ value: String) -> String? {
+    guard value.utf8.prefix(129).count <= 128 else { return nil }
+    let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return input.utf8.count <= groupedCodeLength ? input : nil
+  }
+
   static func seal(
     serverURL: String, driveID: String, name: String, text: String
   ) throws -> SealedDraftHandoff {

@@ -12,7 +12,6 @@ struct FolderBackupProfilesView: View {
   @State private var managedID: UUID?
   @State private var showingSync = false
   @EnvironmentObject private var store: AppStore
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
   @State private var snapshot: SavedFolderBackupProfiles?
@@ -27,7 +26,7 @@ struct FolderBackupProfilesView: View {
   @State private var uploading: Task<FolderBackupSummary, Error>?
   @State private var summary: CompletedRun?
   @State private var failure: String?
-  @State private var exited = false
+  @State private var visible = true
 
   private struct ProfileEdit: Identifiable {
     let id = UUID()
@@ -57,16 +56,19 @@ struct FolderBackupProfilesView: View {
   }
 
   private var current: Bool {
-    !exited && (try? store.folderBackupsAccount(session)) != nil
+    guard visible else { return false }
+    if store.isUITest { return store.searchContextIsCurrent(session) }
+    return (try? store.folderBackupsAccount(session)) != nil
   }
 
   private var ready: Bool {
-    current && scenePhase == .active && task == nil && uploading == nil && !runs.running
+    !store.isUITest && current && scenePhase == .active && task == nil && uploading == nil
+      && !runs.running
   }
 
   var body: some View {
     List {
-      if current || store.isUITest {
+      if current {
         Section {
           Picker("Backup & sync", selection: $showingSync) {
             Text("Backups").tag(false)
@@ -105,7 +107,7 @@ struct FolderBackupProfilesView: View {
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if !showingSync && (current || store.isUITest) {
+      if !showingSync && current {
         RaiunCompactAddButton(
           title: "Add backup", identifier: "settings.backups.folder",
           isEnabled: ready && setupScope == nil && sceneID != nil, action: openSetup)
@@ -210,12 +212,23 @@ struct FolderBackupProfilesView: View {
         })
     }
     .task(id: ready) { if ready && snapshot == nil { load() } }
-    .onChange(of: current) { _, valid in if !valid && !exited { close() } }
+    .onAppear { visible = true }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .inactive && requestingPhotoAccess { return }
-      if phase != .active { close() }
+      if phase == .background {
+        invalidate()
+      } else if phase == .inactive {
+        // Foreground work must be reviewed again. Keep the tab and draft.
+        task?.cancel()
+        uploading?.cancel()
+        inspected = nil
+        approval = nil
+        profileAction = nil
+      }
     }
-    .onDisappear { invalidate() }
+    .onDisappear {
+      visible = false
+      invalidate()
+    }
   }
 
   @ViewBuilder private var backupRows: some View {
@@ -550,13 +563,7 @@ struct FolderBackupProfilesView: View {
     } catch { failure = Self.message(error) }
   }
 
-  private func close() {
-    invalidate()
-    dismiss()
-  }
-
   private func invalidate() {
-    exited = true
     managedID = nil
     task?.cancel()
     uploading?.cancel()
