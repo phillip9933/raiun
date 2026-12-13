@@ -145,7 +145,8 @@ extension AppStore {
       try await self.requireSync(scope)
       let local = try pair.source.syncInventory(account: account, expectedLineage: pair.lineage)
       return try pair.compare(
-        local: local, remote: remote, offerCloudRestore: client.supportsAtomicSyncCreation)
+        local: local, remote: remote, offerCloudRestore: client.supportsAtomicSyncCreation,
+        offerLocalEdits: true)
     }
     try requireSync(scope)
     guard try syncPairs(scope.session).revision == revision else {
@@ -198,7 +199,7 @@ extension AppStore {
     var expected = revision
     let verified: FolderSyncDecision.Baseline
     switch copy {
-    case .upload(let local), .restoreCloud(let local, _):
+    case .upload(let local), .restoreCloud(let local, _), .uploadEdit(let local, _):
       if case .restoreCloud = copy, !client.supportsAtomicSyncCreation {
         throw FolderSyncPreview.Failure.stale
       }
@@ -208,9 +209,21 @@ extension AppStore {
           requireCurrent: { try admission.require() }
         )
         try await check()
+        if case .uploadEdit(_, let previous) = copy {
+          return try await client.folderSyncUploadEdit(
+            name: name, bytes: bytes, previous: previous, space: pair.space, folder: pair.folder,
+            folderID: pair.folderID, credential: authorization, requireCurrent: check)
+        }
         return try await client.folderSyncUpload(
           name: name, bytes: bytes, space: pair.space, folder: pair.folder, folderID: pair.folderID,
           credential: authorization, requireCurrent: check)
+      }
+      if case .uploadEdit(_, let previous) = copy {
+        try await check()
+        _ = try disk.recordLocalEdit(
+          pair.id, name: name, previous: previous,
+          verified: .init(local: local, remote: remote), for: account, revision: revision)
+        return
       }
       if case .restoreCloud(_, let previous) = copy {
         try await check()

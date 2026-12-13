@@ -17,7 +17,7 @@ The development package includes the main app only.
 
 | Area | Checked on the SE with synthetic data | Still to check or implement |
 | --- | --- | --- |
-| Backup & sync | Selected an empty On My iPhone folder and an isolated Personal subfolder. Save & review left the server file available for explicit download. Apple Files showed the 70-byte copy. Duplicating it locally produced a new upload with a space in its name. OpenCloud showed both names after reload. Both files compared up to date. | Other Files providers, restore to device, concurrent creates, nested folders, uploading edits and scheduling remain open. |
+| Backup & sync | Selected an empty On My iPhone folder and an isolated Personal subfolder. Save & review left the server file available for explicit download. Apple Files showed the 70-byte copy. Duplicating it locally produced a new upload with a space in its name. OpenCloud showed both names after reload. After renaming one local file, Restore to device brought back the original. Both linked files compared up to date and the renamed file stayed local. | Other Files providers, concurrent creates, nested folders, uploading edits and scheduling remain open. |
 | Cloud video | A new cloud-only H.264 MP4 changed from an icon on 9f9ccfe6 to a poster. It appeared alongside the saved MP4 and JPEG in all six samples after launch and navigation. | Large media, MOV, metered and interrupted playback cases on device. The screen checks do not identify which network response supplied a frame. |
 | Bottom navigation | Recents moved from first to third during a draft drag. Other row borders remained visible. Cancel kept the original five-tab order. | The simulator showed clipped outer corners. A local adjustment needs a native build and a visual recheck. |
 
@@ -35,6 +35,11 @@ with atomic create support. Live accounts have no verified guarantee of
 that behavior. The existing create-only upload still depends on the server
 honoring If-None-Match throughout publication. Avoid concurrent writers.
 These follow-ups have local test coverage and are outside the installed build.
+
+**Upload device edits** requires confirmation and the previous cloud
+resource ID, strong ETag and SHA-256. A conditional PUT and readback must
+pass before history advances. This is a foreground action. Cancel, server
+precondition failures and a successful replacement need native acceptance.
 
 ### December 13 local review
 

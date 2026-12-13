@@ -84,6 +84,8 @@ public enum FolderSyncDecision: Equatable, Sendable {
   /// Only an explicit restore can recreate a missing, previously verified local file.
   case offerDeviceRestore(Baseline)
   case offerCloudRestore(Baseline)
+  /// Review a changed device copy against the last verified server version.
+  case offerLocalEdit(local: Local, previous: Baseline)
   /// Save this exact server version beside both unchanged originals.
   case offerServerCopy(ServerCopy)
   case serverCopySaved

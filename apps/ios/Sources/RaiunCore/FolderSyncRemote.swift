@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 extension OpenCloudClient {
@@ -91,6 +92,57 @@ extension OpenCloudClient {
     else { throw CloudError.preconditionRequired }
     let returned = try await scoped.readFolderSyncItem(
       item, version: version, space: space, folder: folder, folderID: folderID,
+      credential: credential)
+    guard returned == bytes else { throw CloudError.preconditionRequired }
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return version
+  }
+
+  /// Sends one reviewed replacement. An uncertain result requires a new comparison.
+  public func folderSyncUploadEdit(
+    name: String, bytes: Data, previous: FolderSyncDecision.Baseline, space: CloudSpace,
+    folder: URL, folderID: String, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> FolderSyncDecision.Remote {
+    guard bytes.count <= FolderSyncReview.maximumFileBytes else {
+      throw CloudError.responseTooLarge
+    }
+    try Self.validateFolderSyncName(name)
+    let scoped = scoped(to: requireCurrent, requireExactResponseURL: true)
+    let before = try await scoped.folderSyncItems(
+      space: space, folder: folder, folderID: folderID, credential: credential)
+    let original = try Self.folderSyncItem(named: name, in: before)
+    guard Self.folderSyncVersion(original) == previous.remote else {
+      throw CloudError.preconditionRequired
+    }
+    let originalBytes = try await scoped.readFolderSyncItem(
+      original, version: previous.remote, space: space, folder: folder, folderID: folderID,
+      credential: credential)
+    let digest = SHA256.hash(data: originalBytes).map { String(format: "%02x", $0) }.joined()
+    guard digest == previous.local.sha256, originalBytes != bytes else {
+      throw CloudError.preconditionRequired
+    }
+
+    var put = try scoped.uploadRequest(
+      to: original.url, in: space, length: Int64(bytes.count),
+      contentType: original.listedContentType ?? "application/octet-stream",
+      condition: .replace(expectedETag: previous.remote.etag), credential: credential)
+    put.httpBody = bytes
+    let replaced = try await scoped.execute(
+      put, expected: [200, 204], maximumResponseBytes: 64 * 1_024)
+    guard replaced.contentRange == nil else { throw CloudError.invalidResponse }
+    let after = try await scoped.folderSyncItems(
+      space: space, folder: folder, folderID: folderID, credential: credential)
+    let current = try Self.folderSyncItem(named: name, in: after)
+    guard let version = Self.folderSyncVersion(current),
+      version.resourceID.utf8.elementsEqual(previous.remote.resourceID.utf8),
+      version != previous.remote, current.size == Int64(bytes.count),
+      current.url.absoluteString.utf8.elementsEqual(original.url.absoluteString.utf8),
+      replaced.etag.map({ $0.utf8.elementsEqual(version.etag.utf8) }) ?? true
+    else { throw CloudError.preconditionRequired }
+    let returned = try await scoped.readFolderSyncItem(
+      current, version: version, space: space, folder: folder, folderID: folderID,
       credential: credential)
     guard returned == bytes else { throw CloudError.preconditionRequired }
     try await requireCurrent()

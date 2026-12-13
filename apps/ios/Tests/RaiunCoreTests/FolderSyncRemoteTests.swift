@@ -222,6 +222,103 @@ final class FolderSyncRemoteTests: XCTestCase {
     }
   }
 
+  func testReviewedEditUsesOnlyIfMatchAndVerifiesTheNewVersionAndBytes() async throws {
+    let acknowledgements = [
+      HTTPResponse(status: 200, body: Data(), etag: fixture.editedETag),
+      HTTPResponse(status: 204, body: Data()),
+    ]
+    for acknowledgement in acknowledgements {
+      let transport = FolderSyncTransport(fixture.editStart + [acknowledgement] + fixture.editEnd)
+      let result = try await fixture.uploadEdit(transport)
+      XCTAssertEqual(result.resourceID, fixture.version.resourceID)
+      XCTAssertEqual(result.etag, fixture.editedETag)
+      let requests = await transport.requests
+      let puts = requests.filter { $0.httpMethod == "PUT" }
+      XCTAssertEqual(puts.count, 1)
+      let put = try XCTUnwrap(puts.first)
+      XCTAssertEqual(put.url, fixture.fileURL)
+      XCTAssertEqual(put.value(forHTTPHeaderField: "If-Match"), fixture.etag)
+      XCTAssertNil(put.value(forHTTPHeaderField: "If-None-Match"))
+      XCTAssertFalse(requests.contains { $0.httpMethod == "HEAD" })
+      XCTAssertEqual(put.httpBody, fixture.editedBytes)
+      let reads = requests.filter { $0.httpMethod == "GET" && $0.url == fixture.fileURL }
+      XCTAssertEqual(
+        reads.map { $0.value(forHTTPHeaderField: "If-Match") },
+        [
+          fixture.etag, fixture.editedETag,
+        ])
+    }
+  }
+
+  func testReviewedEditRequiresTheOriginalIdentityVersionAndBytesBeforePUT() async throws {
+    let routes = [
+      fixture.verification + [
+        fixture.listing([fixture.file("note.txt", explicitID: "replacement")])
+      ],
+      fixture.verification + [
+        fixture.listing([fixture.file("note.txt", etag: fixture.editedETag)])
+      ],
+      fixture.readStart + [fixture.content(bytes: fixture.editedBytes)] + fixture.readEnd,
+    ]
+    for replies in routes {
+      let transport = FolderSyncTransport(replies)
+      do {
+        _ = try await fixture.uploadEdit(transport)
+        XCTFail("An unverified baseline reached replacement")
+      } catch {
+        XCTAssertEqual(error as? CloudError, .preconditionRequired)
+      }
+      let methods = await transport.requests.map(\.httpMethod)
+      XCTAssertFalse(methods.contains("PUT"))
+    }
+  }
+
+  func testReviewedEditDoesNotRetryOrAcceptUncertainReplacement() async throws {
+    let acknowledgement = HTTPResponse(status: 204, body: Data())
+    let substituted = fixture.file("note.txt", explicitID: "replacement", etag: fixture.editedETag)
+    let substitutedRead = fixture.verification + [fixture.listing([substituted])]
+    let corruptContent = fixture.content(etag: fixture.editedETag)
+    let corruptRead = fixture.editEndPrefix + [corruptContent] + fixture.editEndSuffix
+    let differentAcknowledgement = HTTPResponse(status: 204, body: Data(), etag: fixture.etag)
+    let postWrite: [[HTTPResponse]] = [
+      [HTTPResponse(status: 201, body: Data())],
+      [HTTPResponse(status: 302, body: Data())],
+      [HTTPResponse(status: 412, body: Data())],
+      [HTTPResponse(status: 204, body: Data(), url: fixture.folder)],
+      [acknowledgement] + fixture.readStart,  // The tag did not change.
+      [acknowledgement] + substitutedRead,
+      [acknowledgement] + corruptRead,
+      [differentAcknowledgement] + fixture.editEndPrefix,
+    ]
+    for replies in postWrite {
+      let transport = FolderSyncTransport(fixture.editStart + replies)
+      do {
+        _ = try await fixture.uploadEdit(transport)
+        XCTFail("An unverified replacement became a new version")
+      } catch {
+        XCTAssertTrue(error is CloudError)
+      }
+      let methods = await transport.requests.map(\.httpMethod)
+      XCTAssertEqual(methods.filter { $0 == "PUT" }.count, 1)
+    }
+  }
+
+  func testReviewedEditRechecksAdmissionBeforeAndAfterPUT() async throws {
+    let before = FolderSyncTransport(fixture.editStart, stopAfterCount: fixture.editStart.count)
+    let after = FolderSyncTransport(
+      fixture.editStart + [HTTPResponse(status: 204, body: Data())], stopAfter: "PUT")
+    for (transport, expectedWrites) in [(before, 0), (after, 1)] {
+      do {
+        _ = try await fixture.uploadEdit(transport)
+        XCTFail("A revoked edit was accepted")
+      } catch {
+        XCTAssertTrue(error is CancellationError)
+      }
+      let methods = await transport.requests.map(\.httpMethod)
+      XCTAssertEqual(methods.filter { $0 == "PUT" }.count, expectedWrites)
+    }
+  }
+
   func testRevokedAdmissionAndUnsafeNamesDoNotReachPUT() async throws {
     let transport = FolderSyncTransport(
       fixture.verification + [fixture.listing([]), fixture.absent], stopAfter: "HEAD")
@@ -259,16 +356,19 @@ final class FolderSyncRemoteTests: XCTestCase {
 private actor FolderSyncTransport: HTTPTransport {
   private var replies: [HTTPResponse]
   private let stopAfter: String?
+  private let stopAfterCount: Int?
   private(set) var requests: [URLRequest] = []
   private(set) var limits: [Int] = []
 
-  init(_ replies: [HTTPResponse], stopAfter: String? = nil) {
+  init(_ replies: [HTTPResponse], stopAfter: String? = nil, stopAfterCount: Int? = nil) {
     self.replies = replies
     self.stopAfter = stopAfter
+    self.stopAfterCount = stopAfterCount
   }
 
   func requireCurrent() throws {
     if let stopAfter, requests.last?.httpMethod == stopAfter { throw CancellationError() }
+    if requests.count == stopAfterCount { throw CancellationError() }
   }
 
   func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
@@ -290,6 +390,8 @@ private struct FolderSyncFixture {
   var fileURL: URL { folder.appendingPathComponent("note.txt") }
   let etag = #""v1""#
   let bytes = Data([1, 2, 3, 4])
+  let editedETag = #""v2""#
+  let editedBytes = Data([4, 3, 2, 1])
   let absent = HTTPResponse(status: 404, body: Data())
   let credential = AccessCredential.bearer("synthetic-token")
   var version: FolderSyncDecision.Remote { .init(resourceID: "file-note.txt", etag: etag)! }
@@ -302,6 +404,16 @@ private struct FolderSyncFixture {
   var readStart: [HTTPResponse] { verification + [listing([file("note.txt")])] }
   var readEnd: [HTTPResponse] {
     verification + [xml([file("note.txt")])]
+  }
+  var editStart: [HTTPResponse] { readStart + [content()] + readEnd }
+  var editEndPrefix: [HTTPResponse] {
+    verification + [listing([file("note.txt", etag: editedETag)])]
+  }
+  var editEndSuffix: [HTTPResponse] {
+    verification + [xml([file("note.txt", etag: editedETag)])]
+  }
+  var editEnd: [HTTPResponse] {
+    editEndPrefix + [content(bytes: editedBytes, etag: editedETag)] + editEndSuffix
   }
 
   func graph(type: String = "personal") -> HTTPResponse {
@@ -391,6 +503,16 @@ private struct FolderSyncFixture {
     try await client(transport).folderSyncUpload(
       name: name, bytes: bytes ?? self.bytes, space: space, folder: folder, folderID: "folder",
       credential: credential, requireCurrent: { try await transport.requireCurrent() })
+  }
+
+  func uploadEdit(_ transport: FolderSyncTransport) async throws -> FolderSyncDecision.Remote {
+    let fingerprint = try XCTUnwrap(
+      FolderSyncDecision.Local(
+        sha256: "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"))
+    return try await client(transport).folderSyncUploadEdit(
+      name: "note.txt", bytes: editedBytes, previous: .init(local: fingerprint, remote: version),
+      space: space, folder: folder, folderID: "folder", credential: credential,
+      requireCurrent: { try await transport.requireCurrent() })
   }
 
   private func client(_ transport: FolderSyncTransport) -> OpenCloudClient {

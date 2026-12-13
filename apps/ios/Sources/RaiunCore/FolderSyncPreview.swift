@@ -16,6 +16,7 @@ public final class FolderSyncPreview: Identifiable {
 
   public enum Copy: Sendable, Equatable {
     case upload(FolderSyncDecision.Local)
+    case uploadEdit(local: FolderSyncDecision.Local, previous: FolderSyncDecision.Baseline)
     case download(FolderSyncDecision.Remote)
     case restoreDevice(FolderSyncDecision.Remote, matching: FolderSyncDecision.Local)
     case restoreCloud(FolderSyncDecision.Local, previous: FolderSyncDecision.Remote)
@@ -36,6 +37,11 @@ public final class FolderSyncPreview: Identifiable {
     guard FolderSyncReview.validCopyName(row.name) else { return nil }
     switch row.value {
     case .suggestUpload(let local, nil): return .upload(local)
+    case .offerLocalEdit(let local, let previous):
+      guard local != previous.local, FolderSyncReview.validLocalEditName(row.name) else {
+        return nil
+      }
+      return .uploadEdit(local: local, previous: previous)
     case .suggestDownload(let remote, nil): return .download(remote)
     case .offerDeviceRestore(let saved): return .restoreDevice(saved.remote, matching: saved.local)
     case .offerCloudRestore(let saved): return .restoreCloud(saved.local, previous: saved.remote)

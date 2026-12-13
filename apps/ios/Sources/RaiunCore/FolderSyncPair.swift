@@ -52,12 +52,12 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   public func compare(
     local: FolderSyncReview.Inventory<FolderSyncDecision.Local>,
     remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>,
-    offerCloudRestore: Bool = false
+    offerCloudRestore: Bool = false, offerLocalEdits: Bool = false
   ) throws -> [FolderSyncPreview.Row] {
     try FolderSyncReview.compare(
       local: local, remote: remote, history: receipts.map { try $0.history() },
       offerServerCopies: true, serverCopies: try copyEvidence(),
-      offerCloudRestore: offerCloudRestore)
+      offerCloudRestore: offerCloudRestore, offerLocalEdits: offerLocalEdits)
   }
 
   private func copyEvidence() throws -> [FolderSyncReview.Entry<FolderSyncDecision.Baseline>] {
@@ -104,6 +104,21 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     else { throw FolderSyncPreview.Failure.stale }
     receipts[index] = Receipt(
       name: name, digest: previous.local.sha256, resourceID: created.resourceID, etag: created.etag)
+    lastVerifiedCopy = Date()
+  }
+
+  fileprivate mutating func recordLocalEdit(
+    name: String, previous: FolderSyncDecision.Baseline, verified: FolderSyncDecision.Baseline
+  ) throws {
+    guard let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      try receipts[index].history().value.baseline == previous,
+      serverCopies?.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) != true,
+      verified.remote.resourceID.utf8.elementsEqual(previous.remote.resourceID.utf8),
+      verified.remote != previous.remote, verified.local != previous.local
+    else { throw FolderSyncPreview.Failure.stale }
+    receipts[index] = Receipt(
+      name: name, digest: verified.local.sha256, resourceID: verified.remote.resourceID,
+      etag: verified.remote.etag)
     lastVerifiedCopy = Date()
   }
 
@@ -279,6 +294,15 @@ extension FolderBackupProfileStore {
   ) throws -> UUID {
     try updatePair(id, account: account, revision: revision) {
       try $0.record(name: name, verified: verified)
+    }
+  }
+
+  public func recordLocalEdit(
+    _ id: UUID, name: String, previous: FolderSyncDecision.Baseline,
+    verified: FolderSyncDecision.Baseline, for account: CloudAccount, revision: UUID
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision) {
+      try $0.recordLocalEdit(name: name, previous: previous, verified: verified)
     }
   }
 

@@ -21,6 +21,10 @@ public enum FolderSyncReview {
     }
   }
 
+  static func validLocalEditName(_ name: String) -> Bool {
+    validCopyName(name) && !foldedName(name).hasPrefix(foldedServerCopyPrefix)
+  }
+
   public typealias Decision = FolderSyncDecision
 
   public struct Entry<Value: Sendable>: Sendable {
@@ -66,7 +70,8 @@ public enum FolderSyncReview {
   public static func compare(
     local: Inventory<Decision.Local>, remote: Inventory<Decision.Remote>,
     history: [Entry<History>], offerServerCopies: Bool = false,
-    serverCopies: [Entry<Decision.Baseline>] = [], offerCloudRestore: Bool = false
+    serverCopies: [Entry<Decision.Baseline>] = [], offerCloudRestore: Bool = false,
+    offerLocalEdits: Bool = false
   ) throws -> [Entry<Decision>] {
     try Task.checkCancellation()
     try local.validate()
@@ -105,7 +110,15 @@ public enum FolderSyncReview {
         let compared = Decision.compare(
           baseline: prior[key]?.baseline, local: phone[key] ?? .missing,
           remote: server[key] ?? .missing, pendingDownload: prior[key]?.pendingDownload ?? false)
-        if offerServerCopies, canSaveSibling(compared),
+        // A non-create upload suggestion requires a changed local hash, an exact remote
+        // baseline match and no pending download. Sibling history cannot authorize replacement.
+        if offerLocalEdits, case .suggestUpload(let edited, .some) = compared,
+          let baseline = prior[key]?.baseline, copies[key] == nil,
+          validLocalEditName(name.original),
+          !index.equivalents.contains(foldedName(".\(name.original).icloud"))
+        {
+          decision = .offerLocalEdit(local: edited, previous: baseline)
+        } else if offerServerCopies, canSaveSibling(compared),
           case .file(let local)? = phone[key], case .file(let remote)? = server[key],
           let destinationName = serverCopyName(for: name.original, remote: remote)
         {

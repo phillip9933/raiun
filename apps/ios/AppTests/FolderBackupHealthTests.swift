@@ -7,6 +7,7 @@ import XCTest
 final class FolderBackupHealthTests: XCTestCase {
   func testSyncReviewShowsEligibleActionsBeforeManualChecksAndCurrentFiles() throws {
     let local = try XCTUnwrap(FolderSyncDecision.Local(sha256: String(repeating: "a", count: 64)))
+    let edited = try XCTUnwrap(FolderSyncDecision.Local(sha256: String(repeating: "b", count: 64)))
     let remote = try XCTUnwrap(FolderSyncDecision.Remote(resourceID: "fixture", etag: "\"1\""))
     let baseline = FolderSyncDecision.Baseline(local: local, remote: remote)
     let rows: [FolderSyncPreview.Row] = [
@@ -18,20 +19,22 @@ final class FolderBackupHealthTests: XCTestCase {
       .init(name: "f-current.txt", value: .unchanged),
       .init(name: "g-saved-copy.txt", value: .serverCopySaved),
       .init(name: "h-download.txt", value: .suggestDownload(source: remote, preserving: nil)),
+      .init(name: "i-edit.txt", value: .offerLocalEdit(local: edited, previous: baseline)),
     ]
 
     let review = FolderSyncReviewResults(rows: rows)
 
     XCTAssertEqual(
-      review.actionable.map(\.name), ["c-upload.txt", "d-restore.txt", "h-download.txt"])
+      review.actionable.map(\.name),
+      ["c-upload.txt", "d-restore.txt", "h-download.txt", "i-edit.txt"])
     XCTAssertEqual(
       review.manualChecks.map(\.name), ["b-conflict.txt", "e-replace.txt", "g-saved-copy.txt"])
     XCTAssertEqual(review.upToDate.map(\.name), ["a-current.txt", "f-current.txt"])
     XCTAssertEqual(
       review.orderedRows.map(\.name),
       [
-        "c-upload.txt", "d-restore.txt", "h-download.txt", "b-conflict.txt", "e-replace.txt",
-        "g-saved-copy.txt", "a-current.txt", "f-current.txt",
+        "c-upload.txt", "d-restore.txt", "h-download.txt", "i-edit.txt", "b-conflict.txt",
+        "e-replace.txt", "g-saved-copy.txt", "a-current.txt", "f-current.txt",
       ])
   }
 

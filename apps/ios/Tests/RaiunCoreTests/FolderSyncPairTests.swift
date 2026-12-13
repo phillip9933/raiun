@@ -215,6 +215,56 @@ final class FolderSyncPairTests: XCTestCase {
         for: Row(name: ".hidden", value: .suggestUpload(source: local, destination: nil))))
   }
 
+  func testLocalEditCanAdvanceOnlyTheReviewedReceiptAndSameServerIdentity() async throws {
+    let owner = account()
+    let store = try fixture()
+    let p = try pair(owner)
+    try store.addSyncPair(p, for: owner)
+    let previous = Decision.Baseline(local: local, remote: remote)
+    let initial = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    let revision = try store.recordSync(
+      p.id, name: "A.txt", verified: previous, for: owner, revision: initial)
+    let edited = try XCTUnwrap(Decision.Local(sha256: String(repeating: "c", count: 64)))
+    let current = try XCTUnwrap(Decision.Remote(resourceID: "file", etag: "\"next\""))
+    let replaced = try XCTUnwrap(Decision.Remote(resourceID: "different", etag: "\"next\""))
+    let updated = Decision.Baseline(local: edited, remote: current)
+    func save(
+      _ version: Decision.Baseline, previous old: Decision.Baseline,
+      name: String = "A.txt", token: UUID
+    ) throws -> UUID {
+      try store.recordLocalEdit(
+        p.id, name: name, previous: old, verified: version, for: owner, revision: token)
+    }
+    XCTAssertThrowsError(try save(updated, previous: previous, token: initial))
+    XCTAssertThrowsError(try save(updated, previous: previous, name: "a.txt", token: revision))
+    XCTAssertThrowsError(try save(updated, previous: updated, token: revision))
+    XCTAssertThrowsError(
+      try save(.init(local: edited, remote: replaced), previous: previous, token: revision))
+    XCTAssertThrowsError(
+      try save(.init(local: edited, remote: remote), previous: previous, token: revision))
+    XCTAssertThrowsError(
+      try save(.init(local: local, remote: current), previous: previous, token: revision))
+    let pair = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    let device = FolderSyncReview.Inventory<Decision.Local>(
+      entries: [.init(name: "A.txt", value: .file(edited))], complete: true)
+    let cloud = FolderSyncReview.Inventory<Decision.Remote>(
+      entries: [.init(name: "A.txt", value: .file(remote))], complete: true)
+    XCTAssertNil(
+      FolderSyncPreview.copy(for: try XCTUnwrap(pair.compare(local: device, remote: cloud).first)))
+    let offer = try XCTUnwrap(
+      pair.compare(local: device, remote: cloud, offerLocalEdits: true).first)
+    XCTAssertEqual(
+      FolderSyncPreview.copy(for: offer), .uploadEdit(local: edited, previous: previous))
+    let saved = try save(updated, previous: previous, token: revision)
+    XCTAssertThrowsError(try save(updated, previous: previous, token: saved))
+    let reopened = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertEqual(
+      try reopened.compare(
+        local: device,
+        remote: .init(entries: [.init(name: "A.txt", value: .file(current))], complete: true)
+      ).first?.value, .unchanged)
+  }
+
   func testCloudRestoreRequiresPositiveAbsenceOriginalBytesAndPreviousReceipt() async throws {
     let owner = account()
     let store = try fixture()

@@ -566,19 +566,29 @@ recompares before the confirmed copy and checks the scene, account, pair
 revision, local folder and server identity again. Interruption revokes the
 copy. Neither scheduling nor delete propagation is enabled.
 
-An upload requires a fresh listing, HEAD 404, one PUT with
+A new upload requires a fresh listing, HEAD 404, one PUT with
 `If-None-Match: *`, HTTP 201, a new listing and matching readback. Concurrent
 creation still depends on end-to-end enforcement of the conditional PUT by
 the deployment. The confirmation warns about simultaneous edits. A failed
 verification cannot undo a write the server already accepted.
+
+For an explicitly confirmed device edit, Raiun checks the cloud resource ID,
+strong ETag and original bytes against the last verified receipt. It sends
+one PUT with `If-Match` for that ETag. A new listing must show the same ID,
+a changed strong ETag and the expected size. Only matching readback advances
+the receipt. This depends on the server enforcing the condition and avoiding
+ETag reuse across replacements. The ID checks before and after the PUT cannot
+atomically bind it to a resource ID. An uncertain result requires a new
+comparison. Raiun neither retries nor rolls back the write.
 
 A download requires the reviewed resource ID and strong ETag. Raiun records
 an incomplete download before creating the local file, uses exclusive rename
 and checks the published bytes. Verified history stores the local SHA-256,
 server ID and ETag. A missing device copy can be restored only by explicit
 confirmation with the same remote version and the original SHA-256. The
-old receipt stays valid throughout restoration. Edited or conflicting files
-remain for manual review.
+old receipt stays valid throughout restoration. For a changed cloud file
+or conflicting edits the user can save a versioned server copy beside the
+original. Its separate receipt cannot authorize a replacement of either file.
 
 ### Photo backup review
 

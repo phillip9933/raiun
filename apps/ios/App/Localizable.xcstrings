@@ -1,6 +1,111 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Upload device edits": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen hochladen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subir cambios del dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer les modifications"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末の変更をアップロード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar alterações do dispositivo"
+          }
+        }
+      }
+    },
+    "Edited on this device": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät bearbeitet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editado en este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifié sur cet appareil"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末で編集済み"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editado neste dispositivo"
+          }
+        }
+      }
+    },
+    "Replace %@ in %@ with your device edits? Raiun will check that the cloud file still matches the last verified copy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei %1$@ in %2$@ durch die bearbeitete Version auf diesem Gerät ersetzen? Raiun prüft, ob die Cloud-Datei noch der letzten bestätigten Kopie entspricht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Reemplazar %1$@ en %2$@ con la versión editada en el dispositivo? Raiun comprobará que el archivo de la nube aún coincide con la última copia verificada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer %1$@ dans %2$@ par la version modifiée sur cet appareil ? Raiun vérifiera que le fichier en ligne correspond toujours à la dernière copie vérifiée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%2$@」の「%1$@」をこの端末で編集した内容に置き換えますか？ クラウドのファイルが前回確認したコピーと一致することを確認します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir %1$@ em %2$@ pela versão editada neste dispositivo? O Raiun verificará se o ficheiro na nuvem ainda corresponde à última cópia verificada."
+          }
+        }
+      }
+    },
     "Actions available": {
       "extractionState": "manual",
       "localizations": {

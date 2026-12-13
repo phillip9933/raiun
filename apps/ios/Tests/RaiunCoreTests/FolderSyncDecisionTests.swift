@@ -110,11 +110,141 @@ final class FolderSyncDecisionTests: XCTestCase {
 
   private func review(
     local: [Review.Entry<Phone>], remote: [Review.Entry<Server>] = [],
-    history: [Review.Entry<Review.History>] = [], offerServerCopies: Bool = false
+    history: [Review.Entry<Review.History>] = [], offerServerCopies: Bool = false,
+    serverCopies: [Review.Entry<Decision.Baseline>] = [], offerLocalEdits: Bool = false
   ) throws -> [Review.Entry<Decision>] {
     try Review.compare(
       local: .init(entries: local, complete: true), remote: .init(entries: remote, complete: true),
-      history: history, offerServerCopies: offerServerCopies)
+      history: history, offerServerCopies: offerServerCopies, serverCopies: serverCopies,
+      offerLocalEdits: offerLocalEdits)
+  }
+
+  @MainActor
+  func testVerifiedLocalEditRequiresExplicitOptIn() async throws {
+    let name = "report.pdf"
+    let history: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: pair, pendingDownload: false))
+    ]
+    let local: [Review.Entry<Phone>] = [.init(name: name, value: .file(edit))]
+    let remote: [Review.Entry<Server>] = [.init(name: name, value: .file(server))]
+    let pairID = UUID()
+    let revision = UUID()
+    let now = ContinuousClock.now
+    let manual = try XCTUnwrap(review(local: local, remote: remote, history: history).first)
+    XCTAssertEqual(manual.value, .suggestUpload(source: edit, destination: server))
+    let defaultPreview = FolderSyncPreview(
+      pairID: pairID, revision: revision, rows: [manual], now: now)
+    XCTAssertThrowsError(
+      try defaultPreview.consume(manual, pairID: pairID, revision: revision, now: now)
+    ) {
+      XCTAssertEqual($0 as? FolderSyncPreview.Failure, .manual)
+    }
+
+    let rows = try review(local: local, remote: remote, history: history, offerLocalEdits: true)
+    let offered = try XCTUnwrap(rows.first)
+    XCTAssertEqual(offered.value, .offerLocalEdit(local: edit, previous: pair))
+    let preview = FolderSyncPreview(pairID: pairID, revision: revision, rows: rows, now: now)
+    XCTAssertEqual(
+      try preview.consume(offered, pairID: pairID, revision: revision, now: now),
+      .uploadEdit(local: edit, previous: pair))
+    let fresh = FolderSyncPreview(pairID: pairID, revision: revision, rows: rows, now: now)
+    XCTAssertNoThrow(try preview.confirm(offered, against: fresh, now: now))
+    XCTAssertNil(
+      FolderSyncPreview.copy(
+        for: .init(name: name, value: .offerLocalEdit(local: phone, previous: pair))))
+  }
+
+  func testLocalEditReviewRefusesChangedMissingOrUnverifiedEvidence() throws {
+    let name = "report.pdf"
+    let tracked = Review.History(baseline: pair, pendingDownload: false)
+    let pending = Review.History(baseline: pair, pendingDownload: true)
+    let replaced = try XCTUnwrap(Decision.Remote(resourceID: "cafe\u{301}", etag: server.etag))
+    let cases: [(Phone, [Review.Entry<Server>], Review.History?, Decision)] = [
+      (.file(edit), [.init(name: name, value: .file(revision))], tracked, .conflict(.bothEdited)),
+      (
+        .file(edit), [.init(name: name, value: .file(replaced))], tracked,
+        .conflict(.remoteIdentityChanged)
+      ),
+      (.file(edit), [], tracked, .conflict(.previousCopyMissing)),
+      (.file(edit), [.init(name: name, value: .unverified)], tracked, .awaitingVerification),
+      (
+        .file(edit), [.init(name: name, value: .file(server))], pending,
+        .conflict(.interruptedDownload)
+      ),
+      (.file(edit), [.init(name: name, value: .file(server))], nil, .conflict(.noCommonBaseline)),
+      (.file(phone), [.init(name: name, value: .file(server))], tracked, .unchanged),
+    ]
+    for (local, remote, history, expected) in cases {
+      let rows = try review(
+        local: [.init(name: name, value: local)], remote: remote,
+        history: history.map { [.init(name: name, value: $0)] } ?? [], offerLocalEdits: true)
+      XCTAssertEqual(rows.map(\.value), [expected])
+      XCTAssertNil(FolderSyncPreview.copy(for: try XCTUnwrap(rows.first)))
+    }
+  }
+
+  func testLocalEditReviewRefusesAliasesArtifactsAndServerCopyHistory() throws {
+    let name = "report.pdf"
+    let local: [Review.Entry<Phone>] = [.init(name: name, value: .file(edit))]
+    let remote: [Review.Entry<Server>] = [.init(name: name, value: .file(server))]
+    let history: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: pair, pendingDownload: false))
+    ]
+
+    for occupant in ["REPORT.pdf", ".\(name).icloud"] {
+      let rows = try review(
+        local: local + [.init(name: occupant, value: .unverified)], remote: remote,
+        history: history, offerLocalEdits: true)
+      XCTAssertNil(FolderSyncPreview.copy(for: try XCTUnwrap(rows.first { $0.name == name })))
+    }
+    let withSavedSibling = try review(
+      local: local, remote: remote, history: history,
+      serverCopies: [.init(name: name, value: pair)], offerLocalEdits: true)
+    XCTAssertNil(FolderSyncPreview.copy(for: try XCTUnwrap(withSavedSibling.first)))
+
+    for artifact in [
+      "Raiun server copy-1234-report.pdf", ".pending-report.pdf", ".trashed-report.pdf",
+    ] {
+      let rows = try review(
+        local: [.init(name: artifact, value: .file(edit))],
+        remote: [.init(name: artifact, value: .file(server))],
+        history: [.init(name: artifact, value: .init(baseline: pair, pendingDownload: false))],
+        offerLocalEdits: true)
+      XCTAssertTrue(rows.isEmpty)
+      XCTAssertNil(
+        FolderSyncPreview.copy(
+          for: .init(name: artifact, value: .offerLocalEdit(local: edit, previous: pair))))
+    }
+  }
+
+  @MainActor
+  func testReviewedLocalEditCannotBeConfirmedAfterTheLocalHashOrRemoteRevisionChanges() async throws
+  {
+    let name = "report.pdf"
+    let history: [Review.Entry<Review.History>] = [
+      .init(name: name, value: .init(baseline: pair, pendingDownload: false))
+    ]
+    let anotherEdit = try XCTUnwrap(Decision.Local(sha256: String(repeating: "c", count: 64)))
+    let pairID = UUID()
+    let revisionID = UUID()
+    let now = ContinuousClock.now
+    let reviewedRows = try review(
+      local: [.init(name: name, value: .file(edit))],
+      remote: [.init(name: name, value: .file(server))], history: history, offerLocalEdits: true)
+    let selection = try XCTUnwrap(reviewedRows.first)
+
+    for (local, remote) in [(anotherEdit, server), (edit, revision)] {
+      let initial = FolderSyncPreview(
+        pairID: pairID, revision: revisionID, rows: reviewedRows, now: now)
+      let freshRows = try review(
+        local: [.init(name: name, value: .file(local))],
+        remote: [.init(name: name, value: .file(remote))], history: history, offerLocalEdits: true)
+      let fresh = FolderSyncPreview(pairID: pairID, revision: revisionID, rows: freshRows, now: now)
+      _ = try initial.consume(selection, pairID: pairID, revision: revisionID, now: now)
+      XCTAssertThrowsError(try initial.confirm(selection, against: fresh, now: now)) {
+        XCTAssertEqual($0 as? FolderSyncPreview.Failure, .stale)
+      }
+    }
   }
 
   func testConflictCopiesRequireOptInAndKeepTheTwoReviewedVersions() throws {

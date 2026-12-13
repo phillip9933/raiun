@@ -31,6 +31,7 @@ struct FolderSyncReviewView: View {
   @Environment(\.raiunSceneID) private var scene
   @Environment(\.raiunTheme) private var theme
   @State private var review: FolderSyncReviewSession?
+  @State private var refreshedPair: FolderSyncPair?
   @State private var pending: FolderSyncPreview.Row?
   @State private var removeRevision: UUID?
   @State private var task: Task<Void, Never>?
@@ -48,7 +49,7 @@ struct FolderSyncReviewView: View {
       List {
         if current {
           Section {
-            FolderSyncLabels(pair: pair).raiunSettingsRowSurface()
+            FolderSyncLabels(pair: refreshedPair ?? pair).raiunSettingsRowSurface()
             Button("Compare files", systemImage: "arrow.left.arrow.right", action: compare)
               .accessibilityIdentifier("sync.compare")
               .disabled(!ready)
@@ -121,7 +122,11 @@ struct FolderSyncReviewView: View {
       Button(copyLabel(row)) { apply(row) }
       Button("Cancel", role: .cancel) {}
     } message: { row in
-      if case .suggestUpload = row.value {
+      if case .offerLocalEdit = row.value {
+        Text(
+          "Replace \(row.name) in \(pair.space.destinationLabel(for: pair.folder)) with your device edits? Raiun will check that the cloud file still matches the last verified copy."
+        )
+      } else if case .suggestUpload = row.value {
         Text(
           "Upload \(row.name) to \(pair.space.destinationLabel(for: pair.folder))? Avoid simultaneous changes. Some servers may replace a file created at the same time."
         )
@@ -188,6 +193,7 @@ struct FolderSyncReviewView: View {
 
   private func copyLabel(_ row: FolderSyncPreview.Row) -> LocalizedStringKey {
     if case .suggestUpload = row.value { return "Upload to cloud" }
+    if case .offerLocalEdit = row.value { return "Upload device edits" }
     if case .offerDeviceRestore = row.value { return "Restore to device" }
     if case .offerCloudRestore = row.value { return "Restore to cloud" }
     if case .offerServerCopy = row.value { return "Save server copy" }
@@ -199,6 +205,7 @@ struct FolderSyncReviewView: View {
   ) -> LocalizedStringKey? {
     switch copy {
     case .upload?, .download?: return "New file"
+    case .uploadEdit?: return "Edited on this device"
     case .restoreDevice?, .restoreCloud?: return nil
     case .saveServerCopy?, nil: break
     }
@@ -259,6 +266,7 @@ struct FolderSyncReviewView: View {
       do {
         try await store.applyFolderSync(row, review: review)
         guard current else { return }
+        refreshedPair = try? store.syncPairs(session).pairs.first { $0.id == pair.id }
         if case .offerServerCopy(let conflict) = row.value {
           status = "Saved \(conflict.destinationName). The originals still need review."
         } else {
